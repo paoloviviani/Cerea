@@ -39,7 +39,10 @@ editor and `ENABLE_FORMS` (see Editing below).
 - **The stylesheet** is written for a whole page (`:root`, `color-scheme`, `.dialog`).
   `scopePdfViewerCss` in `vite.config.ts` nests all of it under `.cerea-pdf`. After a
   pdf.js upgrade, check it still has no `@keyframes` or `@font-face`, which cannot be
-  nested. Tailwind's `box-sizing: border-box` has to be undone on `.page`, or the text
+  nested. pdf.js reads `--freetext-padding` and `--outline-width` from
+  `document.documentElement`, so the plugin also declares those two on the real `:root`: without
+  the first, a text note is saved at `NaN` (`pdfRootVariables.spec.ts` fails if a release reads
+  others, and the save refuses such numbers). Tailwind's `box-sizing: border-box` has to be undone on `.page`, or the text
   layer no longer sits on the drawing; the rule that does it has no specificity
   (`:where`), so that pdf.js's own `box-sizing` rules (bordered links) still win.
 - **The first page** is read before the viewer is set up: with a broken page tree pdf.js

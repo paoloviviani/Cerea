@@ -1,0 +1,9 @@
+{
+	"_meta": { "spec": "§10.9", "direction": "M→C", "note": "the browser extension's first frame" },
+	"frame": {
+		"type": "connect",
+		"token": "eyJhbGciOiJSUzI1NiJ9.e30.sig",
+		"machineId": "3f0c8a54-9a43-4d7a-8b0e-2d1f5c6a7b88",
+		"machineName": "Chrome on Windows"
+	}
+}

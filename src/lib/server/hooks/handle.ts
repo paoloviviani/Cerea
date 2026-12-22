@@ -2,6 +2,8 @@ import type { Handle } from "@sveltejs/kit/hooks";
 import { isRedirect, type RequestEvent } from "@sveltejs/kit";
 import { touchAnonymousSettings } from "#lib/server/anonymousSettings.ts";
 import { frameAncestorsPolicy } from "./frameAncestors";
+import { localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
+import { browserEnabled } from "#lib/server/browser/settings.ts";
 import { collections } from "#lib/server/database.ts";
 import { base } from "#lib/utils/base.ts";
 import { dev } from "$app/env";
@@ -64,14 +66,19 @@ const MACHINE_ADMIN_PATHS = ["/admin/stats/compute"];
 /**
  * Routes anyone may fetch with no session: galopin's binaries and installer
  * (`/galopin/[file]`), fetched by `curl` on a machine that has never signed
- * in, and the web app manifest (`/manifest.webmanifest`), which an install
+ * in; what the browser extension needs to sign in
+ * (`/api/v2/browser-extension/config`), read before it has; and the web app manifest (`/manifest.webmanifest`), which an install
  * prompt — and the analyzers that score one — resolves without a session,
  * exactly as the static manifest file it replaced was served. Matched by
  * route id, not path prefix, so nothing else that happens to live under the
  * path inherits the exemption; the galopin route itself serves only a fixed
  * allowlist of names (`galopinDist.ts`).
  */
-const PUBLIC_ROUTES = new Set(["/galopin/[file]", "/manifest.webmanifest"]);
+const PUBLIC_ROUTES = new Set([
+	"/galopin/[file]",
+	"/manifest.webmanifest",
+	"/api/v2/browser-extension/config",
+]);
 
 /**
  * The gateway's own service-to-service calls (ADR 0093 §9.3): a static
@@ -187,6 +194,10 @@ export const SIGNED_OUT_GET_ROUTES: ReadonlyMap<string, string> = new Map([
 	["/models/[...model]", "linkable model page"],
 	["/models/[...model]/thumbnail.png", "social preview image of a model page"],
 	// What the root layout load fetches before anyone is signed in.
+	[
+		"/api/v2/browser-extension/config",
+		"how to sign in, read by the browser extension before it has a token",
+	],
 	["/api/v2/public-config", "root layout: deployment's public settings"],
 	["/api/v2/feature-flags", "root layout: tells the page whether login is enabled"],
 	["/api/v2/user", "root layout: null when signed out, which is how the page knows"],
@@ -664,8 +675,12 @@ async function handleInContext(
 			updateRequestContext({ statusCode: response.status });
 
 			// Add CSP header to control iframe embedding
-			// Only this origin may frame the app unless ALLOW_IFRAME=true.
-			const frameAncestors = frameAncestorsPolicy(appConfig.ALLOW_IFRAME);
+			// Only this origin may frame the app unless ALLOW_IFRAME=true, plus the browser
+			// extension where it can connect (ADR 0149).
+			const frameAncestors = frameAncestorsPolicy(
+				appConfig.ALLOW_IFRAME,
+				localConnectorsEnabled() && browserEnabled()
+			);
 			if (frameAncestors) {
 				response.headers.append("Content-Security-Policy", frameAncestors);
 			}

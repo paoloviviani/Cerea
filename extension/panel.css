@@ -1,0 +1,241 @@
+:root {
+	--bg: #ffffff;
+	--surface: #f3f4f6;
+	--text: #111827;
+	--muted: #6b7280;
+	--border: #e5e7eb;
+	--accent: #2563eb;
+	--accent-text: #ffffff;
+	--danger: #b91c1c;
+	--warning-bg: #fef3c7;
+	--warning-text: #78350f;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #111827;
+		--surface: #1f2937;
+		--text: #f3f4f6;
+		--muted: #9ca3af;
+		--border: #374151;
+		--accent: #2563eb;
+		--accent-text: #ffffff;
+		--danger: #fca5a5;
+		--warning-bg: #422006;
+		--warning-text: #fde68a;
+	}
+}
+* {
+	box-sizing: border-box;
+}
+[hidden] {
+	display: none !important;
+}
+html,
+body {
+	height: 100%;
+	margin: 0;
+}
+body {
+	display: flex;
+	flex-direction: column;
+	background: var(--bg);
+	color: var(--text);
+	font:
+		14px/1.5 system-ui,
+		sans-serif;
+}
+header {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 4px 8px 4px 12px;
+	border-bottom: 1px solid var(--border);
+}
+.title {
+	font-weight: 600;
+}
+.status {
+	margin-left: auto;
+	color: var(--muted);
+	font-size: 12px;
+}
+.status::before {
+	content: "";
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-right: 6px;
+	border-radius: 50%;
+	background: var(--muted);
+}
+.status:empty::before {
+	display: none;
+}
+.status[data-state="online"]::before {
+	background: #16a34a;
+}
+.status[data-state="connecting"]::before,
+.status[data-state="waiting"]::before {
+	background: #d97706;
+}
+.status[data-state="update"]::before,
+.status[data-state="not_allowed"]::before,
+.status[data-state="replaced"]::before,
+.status[data-state="removed"]::before {
+	background: #dc2626;
+}
+button {
+	font: inherit;
+	color: var(--text);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 6px 14px;
+	cursor: pointer;
+}
+button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+}
+button.link {
+	background: none;
+	border: 0;
+	padding: 4px 6px;
+	color: var(--text);
+	text-decoration: underline;
+}
+button.icon {
+	display: grid;
+	place-items: center;
+	background: none;
+	border: 0;
+	padding: 6px;
+}
+button.icon svg {
+	fill: currentColor;
+}
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.menu {
+	position: absolute;
+	top: 38px;
+	right: 8px;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	min-width: 180px;
+	padding: 4px;
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+}
+.menu button {
+	border: 0;
+	background: none;
+	text-align: left;
+}
+.menu button:hover {
+	background: var(--surface);
+}
+.menu p {
+	margin: 4px 0 0;
+	padding: 6px 14px 4px;
+	border-top: 1px solid var(--border);
+	font-size: 12px;
+}
+.bar {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 12px;
+	background: var(--surface);
+	border-bottom: 1px solid var(--border);
+	font-size: 13px;
+}
+.bar.warning {
+	background: var(--warning-bg);
+	color: var(--warning-text);
+}
+.bar.warning button {
+	color: inherit;
+	flex: none;
+}
+main {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: auto;
+}
+section {
+	padding: 24px 20px;
+}
+h1 {
+	margin: 0 0 8px;
+	font-size: 18px;
+	line-height: 1.3;
+}
+p {
+	margin: 0 0 12px;
+}
+.muted {
+	color: var(--muted);
+}
+#signin-address {
+	overflow-wrap: anywhere;
+}
+label {
+	display: block;
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+input {
+	width: 100%;
+	margin-bottom: 12px;
+	padding: 8px 10px;
+	font: inherit;
+	color: var(--text);
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+}
+.error {
+	color: var(--danger);
+}
+.code {
+	font:
+		600 28px/1.2 ui-monospace,
+		monospace;
+	letter-spacing: 3px;
+	text-align: center;
+	padding: 16px 8px;
+	background: var(--surface);
+	border-radius: 10px;
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+#signin-wait button.link,
+#signin-start button.link {
+	display: block;
+	margin-top: 8px;
+}
+iframe {
+	flex: 1;
+	width: 100%;
+	border: 0;
+}
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

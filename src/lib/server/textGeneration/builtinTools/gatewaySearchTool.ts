@@ -2,6 +2,7 @@ import { gatewayFetch } from "#lib/server/gatewayFetch.ts";
 import { classifyGatewayError, quotaNoticeForModel } from "#lib/server/gatewayErrors.ts";
 import { gateway, GatewayCallFailed } from "#lib/server/gatewayServer.ts";
 import type { BuiltinTool } from "./types";
+import { tokenNow } from "../utils/freshAuth";
 import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
@@ -266,7 +267,7 @@ export function createGatewaySearchBuiltins(params: {
 				`training data, error messages, recent releases, current documentation. Prefer 3-8 precise ` +
 				`keywords over full sentences, and cite the link you used. Do not search for what this ` +
 				`conversation already established.`,
-			async execute(args) {
+			async execute(args, ctx) {
 				const parsed = args as Record<string, unknown>;
 				const query = String(parsed.query ?? "").trim();
 				if (!query) return { error: "The search needs a query." };
@@ -286,7 +287,8 @@ export function createGatewaySearchBuiltins(params: {
 						backend?: unknown;
 						warnings?: unknown;
 					};
-					const answer = await gateway.post<Answer>(params.token, "search", {
+					const token = await tokenNow(params.token, ctx?.freshToken);
+					const answer = await gateway.post<Answer>(token, "search", {
 						query,
 						max_results: max,
 						...(params.backend ? { backend: params.backend } : {}),

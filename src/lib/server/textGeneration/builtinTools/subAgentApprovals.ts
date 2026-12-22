@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { keepAlive } from "#lib/server/jobs/index.ts";
 import { turnAwaitingInput } from "#lib/server/generation/turnState.ts";
 import {
 	MessageToolUpdateType,
@@ -31,8 +32,13 @@ import { openToolApprovalPrompt } from "./toolApproval";
 
 /** A paused loop is kept whole; one this large is refused as before rather than stored. */
 const MAX_PAUSED_BYTES = 8 * 1024 * 1024;
-/** A run claimed to be resumed whose process died is claimable again after this long. */
-const CLAIM_LEASE_MS = 5 * 60_000;
+/**
+ * A run claimed to be resumed whose process died is claimable again after this long. Shorter than
+ * the parked row's lease (`parkedSweeper.ts`, five minutes) by more than one renewal: the turn that
+ * is resumed after a restart must find its helpers claimable, or it would go on without them.
+ */
+export const CLAIM_LEASE_MS = 3 * 60_000;
+const CLAIM_RENEW_MS = 60_000;
 
 export interface PauseInput {
 	ctx: BuiltinToolContext;
@@ -62,6 +68,8 @@ export async function pauseSubAgent({
 }: PauseInput): Promise<boolean> {
 	const sink = ctx.elicitationSink;
 	if (!sink || !ctx.conversationId || !ctx.messageId) return false;
+	// Stopped: there is nobody to ask any more.
+	if (ctx.abortSignal?.aborted) return false;
 	try {
 		if (JSON.stringify(paused).length > MAX_PAUSED_BYTES) return false;
 	} catch {
@@ -110,6 +118,7 @@ export async function pauseSubAgent({
 		subAgent: { runId, kind: tool, title: params.title },
 		userId: ctx.userId,
 		sessionId: ctx.sessionId,
+		signal: ctx.abortSignal,
 	});
 	if (!opened.opened) {
 		logger.warn({ reason: opened.reason }, "[sub-agent] the approval could not be shown");
@@ -252,6 +261,14 @@ export async function* resumeAnsweredSubAgents(input: {
 	const finished = Promise.all(
 		runs.map(async (run) => {
 			const tool = input.tools.find((t) => t.name === run.tool);
+			// A run may work far longer than the claim lasts: keep it while it does.
+			const stopRenewing = keepAlive(CLAIM_RENEW_MS, async () => {
+				const { matchedCount } = await collections.subAgentRuns.updateOne(
+					{ runId: run.runId, status: "running" },
+					{ $set: { takenAt: new Date() } }
+				);
+				return matchedCount > 0;
+			});
 			try {
 				if (!tool || !isNestedAgentTool(tool) || !tool.resumeRun) {
 					push(
@@ -300,6 +317,7 @@ export async function* resumeAnsweredSubAgents(input: {
 				);
 				push(cardUpdate(run, "failed"));
 			} finally {
+				stopRenewing();
 				// A Stop that came meanwhile abandoned the row: only a running one is finished.
 				await collections.subAgentRuns
 					.updateOne(
@@ -348,16 +366,32 @@ export async function closeUnresumedSubAgents(
 	return updates;
 }
 
+/** The cards of helpers still at work or waiting in a turn the user stopped, saying so. */
+export function stoppedCards(updates: readonly MessageUpdate[]): MessageSubAgentUpdate[] {
+	return updates.flatMap((update) =>
+		update.type === MessageUpdateType.SubAgent &&
+		(update.status === "running" || update.status === "waiting")
+			? [{ ...update, status: "stopped" as const }]
+			: []
+	);
+}
+
 /**
  * The user stopped the turn: runs still waiting or decided are abandoned, and their cards say
- * stopped. Returns the card updates per message, for the caller to store with the turn.
+ * stopped. Returns the card updates per message, for the caller to store with the turn. With a
+ * `generationId`, only what that run paused.
  */
 export async function stopSubAgentRuns(
-	conversationId: ObjectId
+	conversationId: ObjectId,
+	generationId?: string
 ): Promise<Map<string, MessageUpdate[]>> {
 	const stopped = new Map<string, MessageUpdate[]>();
 	const rows = await collections.subAgentRuns
-		.find({ conversationId, status: { $in: ["waiting", "answered", "running"] } })
+		.find({
+			conversationId,
+			...(generationId ? { generationId } : {}),
+			status: { $in: ["waiting", "answered", "running"] },
+		})
 		.toArray();
 	for (const run of rows) {
 		const closed = await collections.subAgentRuns.updateOne(

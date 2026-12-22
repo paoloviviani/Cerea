@@ -18,6 +18,7 @@ import { contentFetch, isValidUrl } from "#lib/server/urlSafety.ts";
 import { documentMime, isExtractableDocument } from "#lib/server/files/extractDocument.ts";
 import type { FetchBackend, FetchedPage } from "./index";
 import { FetchStatusError } from "./status";
+import { PermanentFetchError } from "./failure";
 
 export const TIMEOUT_MS = 30_000;
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -41,7 +42,7 @@ export interface FetchedBytes {
 
 function assertValid(url: string): void {
 	if (!isValidUrl(url, { blockInternalNetworks: true })) {
-		throw new Error("Invalid or unsafe URL (only HTTPS is supported).");
+		throw new PermanentFetchError("Invalid or unsafe URL (only HTTPS is supported).");
 	}
 }
 
@@ -151,7 +152,7 @@ export async function pageFromBytes(
 	const mime = await sniffDocument(fetched.bytes, fetched.url);
 	if (mime) {
 		if (fetched.cut) {
-			throw new Error(
+			throw new PermanentFetchError(
 				`That document is larger than ${MAX_BYTES / (1024 * 1024)} MB, which is more than can be read.`
 			);
 		}

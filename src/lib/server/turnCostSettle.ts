@@ -12,10 +12,39 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { turnGatewayCost, type TurnCostResult } from "#lib/server/turnCost.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import type { SubAgentTime } from "#lib/server/generation/subAgentTime.ts";
+import {
+	createRefreshAuth,
+	freshTokenFrom,
+	tokenNow,
+} from "#lib/server/textGeneration/utils/freshAuth.ts";
 
 /** The credential the turn's own requests used: the user's token, or the deployment's key. */
 export function turnGatewayToken(locals: { token?: string } | undefined): string | undefined {
 	return (appConfig.USE_USER_TOKEN ? locals?.token : appConfig.OPENAI_API_KEY) || undefined;
+}
+
+/** The same, replaced by a current one when a sub-agent may have outlasted the turn's. */
+export async function settlementToken(
+	locals: App.Locals | undefined,
+	subAgentTime: SubAgentTime | undefined
+): Promise<string | undefined> {
+	return appConfig.USE_USER_TOKEN
+		? currentUserToken(locals, subAgentTime)
+		: turnGatewayToken(locals);
+}
+
+/** The user's token after a turn, replaced by a current one when a sub-agent may have outlasted it. */
+export async function currentUserToken(
+	locals: App.Locals | undefined,
+	subAgentTime: SubAgentTime | undefined
+): Promise<string | undefined> {
+	const held = locals?.token || undefined;
+	if (!held || !locals?.user?._id || !subAgentTime?.used) return held;
+	const refresh = createRefreshAuth(locals.user._id, {
+		forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
+	});
+	return tokenNow(held, freshTokenFrom(refresh));
 }
 
 /**
@@ -50,14 +79,16 @@ export function settleTurnCost(params: {
 	messageId: string;
 	/** The message carries `turnTagVersion: 2`; one without it may sit under the legacy tag. */
 	scopedTag?: boolean;
-	token: string | undefined;
+	token: string | undefined | Promise<string | undefined>;
 	/** Test seam. */
 	read?: typeof turnGatewayCost;
 }): void {
 	const { conversationId, messageId, scopedTag, token, read = turnGatewayCost } = params;
 	if (!token) return;
 	void (async () => {
-		const result = await read(token, messageId, {
+		const held = await token;
+		if (!held) return;
+		const result = await read(held, messageId, {
 			conversationId,
 			scopedTag,
 		});

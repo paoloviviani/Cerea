@@ -50,6 +50,7 @@ vi.mock("#lib/server/codeEnabled.ts", () => ({
 	codeFilesEnabled: () => true,
 	codeFileWriteEnabled: () => true,
 	codeTerminalEnabled: () => terminalGate.enabled,
+	localConnectorsEnabled: () => false,
 }));
 
 const VALID_ORIGIN = "https://vitest.invalid"; // matches the mocked PUBLIC_ORIGIN (vitest-setup-server.ts)

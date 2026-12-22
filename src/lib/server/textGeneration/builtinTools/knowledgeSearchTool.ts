@@ -1,3 +1,4 @@
+import { tokenNow } from "../utils/freshAuth";
 import { logger } from "#lib/server/logger.ts";
 import type { Caller } from "#lib/server/knowledge/service.ts";
 import { searchKnowledge, type KnowledgeScope } from "#lib/server/projects.ts";
@@ -47,7 +48,7 @@ export function createKnowledgeSearchBuiltins(params: {
 					const hits = await searchKnowledge({
 						scope,
 						caller,
-						token,
+						token: await tokenNow(token, ctx.freshToken),
 						query,
 						limit,
 						...(typeof args.base === "string" && args.base.trim() ? { only: args.base } : {}),

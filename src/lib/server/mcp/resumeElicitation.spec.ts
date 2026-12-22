@@ -710,6 +710,45 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 		expect(outcome.updates.some((u) => "subtype" in u && u.subtype === "request")).toBe(false);
 	});
 
+	it("runs nothing more of the queue, and asks nothing, once the turn was stopped", async () => {
+		const conversationId = new ObjectId();
+		await seedConversation(conversationId);
+		const stop = new AbortController();
+		fetchPageMock.mockImplementationOnce(async () => {
+			stop.abort();
+			return {
+				url: "https://a.test/1",
+				title: "A",
+				content: "<p>first page</p>",
+				contentType: "text/html",
+				backend: "playwright",
+			};
+		});
+		const id = await parkToolApproval(conversationId, "accept", {
+			tool: "web_fetch",
+			args: { url: "https://a.test/1" },
+			scope: "conversation",
+			toolUuid: "u1",
+			queue: [
+				{ toolUuid: "u2", toolCallId: "c2", tool: "web_fetch", args: { url: "https://a.test/2" } },
+				{ toolUuid: "u3", toolCallId: "c3", tool: "srv:write", args: {} },
+			],
+		});
+
+		const outcome = await resumeParkedToolCall({
+			viaServer: true,
+			conversationId,
+			elicitationId: id,
+			signal: stop.signal,
+		});
+
+		expect(fetchPageMock).toHaveBeenCalledTimes(1);
+		expect(outcome.parkedAgain).toBeUndefined();
+		expect(
+			await collections.mcpElicitations.countDocuments({ conversationId, status: "pending" })
+		).toBe(0);
+	});
+
 	it("opens a fresh prompt for a queued call needing its own approval, and parks again", async () => {
 		const conversationId = new ObjectId();
 		await seedConversation(conversationId);

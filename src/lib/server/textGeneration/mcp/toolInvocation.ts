@@ -56,6 +56,7 @@ import type { QueuedApprovalCall } from "#lib/types/McpElicitation.ts";
 import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import { clampSchedulePermission, decide, type RunKind } from "#lib/server/approval/decide.ts";
 import { settleReview } from "#lib/server/approval/settle.ts";
+import type { FreshToken } from "../utils/freshAuth";
 import {
 	enterPlaywright,
 	isPlaywrightConfig,
@@ -118,6 +119,8 @@ export interface ExecuteToolCallsParams {
 	browserLeases?: BrowserLeaseScope;
 	/** The user's gateway token, for a downloaded document the privacy pipelines read. */
 	gatewayToken?: string;
+	/** A current token for the builtins and the reviewer, when this run can outlast the turn's. */
+	freshToken?: FreshToken;
 	/** Locally-executed tools, dispatched before the MCP mapping lookup. */
 	builtinTools?: BuiltinTool[];
 	/** Policy gate consulted around every MCP dispatch (not builtins) — see toolGuard.ts. */
@@ -334,6 +337,7 @@ export async function* executeToolCalls({
 	owner,
 	browserLeases,
 	gatewayToken,
+	freshToken,
 	builtinTools,
 	guard,
 	clientKind,
@@ -548,6 +552,7 @@ export async function* executeToolCalls({
 							owner,
 							browserLeases,
 							gatewayToken,
+							...(freshToken ? { freshToken } : {}),
 							builtinTools: (builtinTools ?? []).filter((b) => canNest(b.name)),
 							guard,
 							clientKind,
@@ -703,7 +708,11 @@ export async function* executeToolCalls({
 				);
 				const settled = await settleReview(
 					decision,
-					{ tool: target.qualifiedName, args: target.args ?? p.argsObj ?? {} },
+					{
+						tool: target.qualifiedName,
+						args: target.args ?? p.argsObj ?? {},
+						...(freshToken ? { freshToken } : {}),
+					},
 					gate.reviewer,
 					{
 						signal: abortSignal,
@@ -853,6 +862,7 @@ export async function* executeToolCalls({
 						queue,
 						userId: owner?.userId,
 						sessionId: owner?.sessionId,
+						signal: abortSignal,
 					})
 				: { opened: false as const, reason: "no chat to ask" };
 
@@ -912,6 +922,7 @@ export async function* executeToolCalls({
 					elicitationSink,
 					abortSignal,
 					...(nestedTools ? { nestedTools } : {}),
+					...(freshToken ? { freshToken } : {}),
 				});
 
 				if ("awaitingInput" in outcome) {

@@ -480,6 +480,14 @@ describe("browser_click", () => {
 		expect(h.asks).toHaveLength(0);
 	});
 
+	it("answers the extension's stop during the fact read with its words: no card", async () => {
+		const STOPPED = "The user stopped browser control from the browser's debugging bar.";
+		const h = harness({ call: async () => ({ text: STOPPED, isError: true }) });
+		const verdict = await h.judge("browser_click", { target: "e6" });
+		expect(verdict).toEqual({ allow: false, message: STOPPED });
+		expect(h.asks).toHaveLength(0);
+	});
+
 	it("names an element the page gave no label by the model's own words, never as the page's", async () => {
 		const h = harness({}, { "#timesheetMonth": "fail" });
 		await h.judge("browser_click", { element: "month input", target: "#timesheetMonth" });
@@ -2998,4 +3006,21 @@ describe("Post, Share, Reply and Accept ask by name", () => {
 			expect(h.asks).toMatchObject([{ reason: "verb", taskScope: true }]);
 		}
 	);
+});
+
+describe("a browser the Cerea extension serves (ADR 0149)", () => {
+	it.each([
+		["browser_file_upload", { paths: ["/Users/me/Documents/a.pdf"] }],
+		["browser_drop", { paths: [{ $file: "report.pdf" }] }],
+	])("%s: no file goes into a page, and nothing is asked", async (tool, args) => {
+		const sharedFolders = vi.fn(async () => ["/Users/me/Documents"]);
+		const h = harness({ noFiles: true, sharedFolders });
+		const verdict = await h.judge(tool, args);
+		expect(verdict).toEqual({
+			allow: false,
+			message: expect.stringContaining("through the Cerea browser extension"),
+		});
+		expect(sharedFolders).not.toHaveBeenCalled();
+		expect(h.asks).toEqual([]);
+	});
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # release.sh X.Y.Z: publish a release whose release commit is already on main
-# (package.json at X.Y.Z, `kit/tools/pin --cerea X.Y.Z`, `scripts/release/galopin-last-changed.sh X.Y.Z`, a `## vX.Y.Z` entry in
+# (package.json at X.Y.Z, `kit/tools/pin --cerea X.Y.Z` (which also writes the extension's
+# manifest version), `scripts/release/galopin-last-changed.sh X.Y.Z`, a `## vX.Y.Z` entry in
 # kit/CHANGELOG.md). Every step is checked and the script stops at the first
 # failure; `stable` moves only after the fresh-kit test printed E2E_OK. See
 # AGENTS.md "Releasing".
@@ -26,6 +27,8 @@ git fetch -q origin || stop "fetch"
 SHA=$(git rev-parse origin/main)
 [ "$(git show "$SHA:package.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')" = "$V" ] ||
 	stop "origin/main's package.json is not $V: push the release commit first"
+[ "$(git show "$SHA:extension/manifest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')" = "$V" ] ||
+	stop "extension/manifest.json is not $V (kit/tools/pin --cerea $V writes it)"
 # No -q on purpose: grep -q exits at the first match while git show is still
 # writing the blob into the pipe, and under pipefail the writer's SIGPIPE
 # fails the pipeline even though the entry is there (it stopped a release

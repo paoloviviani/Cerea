@@ -566,6 +566,16 @@ message, with a title, the model it runs on, a live line for what it is doing
 steps it took. The assistant starts one with its `delegate` tool, and several
 `delegate` calls in one step run side by side.
 
+To see what a sub-agent did, choose **Open transcript** on its card, or open it
+from the **Helpers** list in the **In this chat** panel. The transcript shows in
+the side pane what it was asked, what it wrote, and each tool call: open a call
+for its arguments and result; a call that failed or was refused shows why
+without opening it. It updates while the sub-agent works. Passwords, tokens and
+keys that are recognised are hidden, very long results are shortened, and the
+transcript is kept as long as the chat (it is part of your data export). Sharing
+an artifact or a file never shares it. A sub-agent you moved to the background is
+listed under **Background work** instead.
+
 - **Which model.** By default the chat's model. The assistant may pick
   another tool-capable model you can use (never one of your custom models), for
   instance a cheaper one for a simple lookup. The card names the model it ran on.
@@ -583,16 +593,22 @@ steps it took. The assistant starts one with its `delegate` tool, and several
   helper from then on. Several sub-agents that wait at once ask one at a time, in
   order, and the message goes on once you have answered them all. The wait can
   last as long as you take (even past a restart of the server) and does not use up
-  the sub-agent's eight minutes. **Stop** ends a waiting sub-agent with the rest
+  the sub-agent's 30 minutes or its tool calls. **Stop** ends a waiting sub-agent with the rest
   of the message. In a background task or a [scheduled chat](#scheduled-chats)
   nobody can answer: the tool is refused, and the assistant is told which one needs
   your approval.
 - **Limits.** **Three** run at once (a fourth is refused until one returns) and
   one message may start **ten** in all; the eleventh is refused, and the assistant
   is told to finish the rest itself or say what is left. Each sub-agent stops after
-  **25 rounds** of tool calls, a budget of **400,000 tokens** or **eight minutes**,
-  whichever comes first, and answers with what it has. The per-message limit on
-  pages read is shared with it.
+  **100 tool calls** or **30 minutes**, whichever comes first (or when its model's
+  context is full), and answers with what it has. It has no limit on tokens. Each
+  one may read **20 web pages**, counted apart from the message's own 20 and from
+  other sub-agents; after that it can still search, but not open pages. A page
+  that could not be read for good (not found, refused, too large, behind a wall)
+  is not fetched again, and one that timed out gets one more try. A sub-agent you
+  move to the background, or continue there later, starts its counts again.
+- **Long answers.** The time a sub-agent works does not count against the
+  message's own time limit.
 - **Stop.** The composer's **Stop** ends the message, and every running sub-agent
   with it.
 - **Cost.** A sub-agent's model calls are billed to you like any message, and

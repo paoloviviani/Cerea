@@ -55,10 +55,13 @@ import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdate
 import { applyUpdateToMessage } from "#lib/server/generation/applyUpdate.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
-import { settleTurnCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
+import { stoppedCards } from "#lib/server/textGeneration/builtinTools/subAgentApprovals.ts";
+import { closeOwnParks } from "#lib/server/generation/parkedSweeper.ts";
+import { currentUserToken, settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
 import { createGenerationWriter, type GenerationWriter } from "#lib/server/generation/writer.ts";
 import { turnHeldByAnother, turnEnded, turnRunning } from "#lib/server/generation/turnState.ts";
 import { armTurnCap, classifyTurnAbort, untilCapped } from "#lib/server/generation/turnCap.ts";
+import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { clampStoppedContent } from "#lib/server/stopTruncation.ts";
 import { MetricsServer } from "#lib/server/metrics.ts";
 import { randomUUID } from "#lib/utils/randomUuid.ts";
@@ -549,6 +552,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// The stamp is what tells a reader a log exists; every run records one.
 	const effectiveGenerationId = generationId ?? randomUUID();
 	messageToWriteTo.generationId = effectiveGenerationId;
+	// Kept for a resume (`parkedSweeper.ts`); a browser continuing the answer clears it.
+	if (locals.scheduledRun) messageToWriteTo.scheduledTurn = true;
+	else delete messageToWriteTo.scheduledTurn;
 
 	// update the conversation with the new messages
 	await collections.conversations.updateOne(
@@ -619,7 +625,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// A parked turn (an approval or a question) ends this stream: runMcpFlow
 			// returns when it parks, and the resume is a new request with its own
 			// controller and its own cap.
-			const turnCapTimer = armTurnCap(ctrl);
+			// Time a sub-agent works is not counted: it has a time limit of its own.
+			const subAgentTime = createSubAgentTime();
+			const disarmTurnCap = armTurnCap(ctrl, undefined, subAgentTime);
 
 			// Cross-pod and pre-first-token abort path. The in-process registry
 			// only works when the stop request lands on this pod, and the cached
@@ -893,6 +901,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					artifactsOverride: userSettings?.artifactsOverrides?.[model.id],
 					locals,
 					abortController: ctrl,
+					subAgentTime,
 					generationId: effectiveGenerationId,
 					messageId: messageToWriteTo.id,
 				};
@@ -1007,6 +1016,17 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				}
 			}
 
+			if (abortedByUser) {
+				// A helper or the round may have asked for an approval just before it saw the Stop:
+				// closed, or the answer (or its expiry) would bring the stopped turn back.
+				await closeOwnParks(turnKey);
+				for (const card of stoppedCards(messageToWriteTo.updates ?? [])) {
+					await update(card).catch((err) =>
+						logger.warn({ err: String(err) }, "[turn] could not close a stopped helper's card")
+					);
+				}
+			}
+
 			if (!hasError && !finishedStatusSent) {
 				await update({
 					type: MessageUpdateType.Status,
@@ -1039,6 +1059,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						);
 					}
 				}
+
+				// Again, right before the end: a helper still at work when the loop left may have asked since.
+				if (abortedByUser) await closeOwnParks(turnKey);
 
 				// CAS: misses when a park moved the state on mid-run, and the parked
 				// state (waiting / awaiting_input) stands — nothing is emitted.
@@ -1083,7 +1106,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						project,
 						conversation: conv,
 						messages: conv.messages,
-						token: locals.token,
+						token: await currentUserToken(locals, subAgentTime),
 						locals,
 					});
 				})().catch((err) =>
@@ -1096,10 +1119,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				conversationId: convId,
 				messageId: messageToWriteTo.id,
 				scopedTag: messageToWriteTo.turnTagVersion === 2,
-				token: turnGatewayToken(locals),
+				token: settlementToken(locals, subAgentTime),
 			});
 			clearInterval(abortMarkerWatcher);
-			clearTimeout(turnCapTimer);
+			disarmTurnCap();
 			abortRegistry.unregister(conversationKey, ctrl);
 
 			// Consume the stop marker once the stop has been honored and the

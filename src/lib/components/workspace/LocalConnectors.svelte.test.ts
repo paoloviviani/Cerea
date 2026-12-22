@@ -473,3 +473,34 @@ describe("LocalConnectors", () => {
 		});
 	});
 });
+
+describe("a browser connected by the Cerea extension (ADR 0149)", () => {
+	afterEach(() => {
+		unmountRendered();
+		vi.unstubAllGlobals();
+	});
+
+	it("reads as a browser, with no galopin wording about it, and keeps the how-to", async () => {
+		stubApi(() => [
+			machine({
+				id: "b1",
+				name: "Chrome on Mac",
+				extension: true,
+				online: false,
+				browser: "offline",
+			}),
+		]);
+		const screen = await mount({ browserUseEnabled: true });
+		await expect.element(screen.getByText("Browser: not open")).toBeInTheDocument();
+		const card = () =>
+			screen.baseElement.querySelector('[data-testid="local-machine"]')?.textContent ?? "";
+		expect(card()).toContain("Browser extension");
+		expect(card()).toContain("Remove");
+		expect(card()).not.toContain("galopin");
+		// A browser is not a computer running galopin: the how-to for one is still offered.
+		expect(screen.baseElement.querySelector('[data-testid="local-howto"]')).not.toBeNull();
+		expect(
+			screen.baseElement.querySelector('[data-testid="local-browser-extension"]')
+		).not.toBeNull();
+	});
+});

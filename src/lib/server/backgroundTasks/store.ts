@@ -15,7 +15,6 @@ import { claim, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { maxRunningTasksPerUser } from "./limits";
 import type {
 	BackgroundTask,
-	BackgroundTaskBudgets,
 	BackgroundTaskState,
 	BackgroundTaskView,
 } from "#lib/types/BackgroundTask.ts";
@@ -74,7 +73,6 @@ export async function createTask(input: {
 	model?: string;
 	tools: string[];
 	preset?: "research";
-	budgets: BackgroundTaskBudgets;
 	/** A thread to start from (a sub-agent moved to the background keeps its own). */
 	thread?: ChatCompletionMessageParam[];
 }): Promise<{ task: BackgroundTask; runId: string }> {
@@ -90,7 +88,6 @@ export async function createTask(input: {
 		...(input.model ? { model: input.model } : {}),
 		tools: input.tools,
 		...(input.preset ? { preset: input.preset } : {}),
-		budgets: input.budgets,
 		state: "running",
 		thread: input.thread ?? [{ role: "user", content: input.task }],
 		runs: 1,
@@ -150,11 +147,13 @@ export async function heartbeat(
 export async function saveThread(
 	taskId: ObjectId,
 	runId: string,
-	thread: ChatCompletionMessageParam[]
+	thread: ChatCompletionMessageParam[],
+	/** The tools it may use by now: it may have loaded some, and keeps them when it is continued. */
+	tools: string[]
 ): Promise<void> {
 	await collections.backgroundTasks.updateOne(
 		{ _id: taskId, runId, state: "running" },
-		{ $set: { thread, updatedAt: new Date() } }
+		{ $set: { thread, tools, updatedAt: new Date() } }
 	);
 }
 

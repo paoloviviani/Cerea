@@ -501,9 +501,14 @@ export const ENV_KEYS = {
 		"Minutes a cached page is reused without a new download.",
 		"10 (max 1440)"
 	),
-	CHAT_TURN_MAX_MINUTES: num(CHAT, "Hard cap on one chat turn.", "30 (at least 1)", {
-		readAsInt: true,
-	}),
+	CHAT_TURN_MAX_MINUTES: num(
+		CHAT,
+		"Hard cap on one chat turn. Time a sub-agent works is not counted.",
+		"30 (at least 1)",
+		{
+			readAsInt: true,
+		}
+	),
 	CHAT_STREAM_IDLE_TIMEOUT_MS: num(
 		CHAT,
 		"Longest silence inside a model stream.",
@@ -817,6 +822,9 @@ export const NOT_CONFIGURATION: readonly string[] = [
 	// Docker build variables in `.env`, read by the build and the adapter, not by application code.
 	"APP_BASE",
 	"BODY_SIZE_LIMIT",
+	// The Node adapter's own, read again for the browser extension's endpoint (`machineServer.ts`).
+	"ADDRESS_HEADER",
+	"XFF_DEPTH",
 	"MODE",
 	// Vite built-in, import.meta.env.DEV.
 	"DEV",

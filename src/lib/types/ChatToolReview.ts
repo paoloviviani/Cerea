@@ -45,6 +45,8 @@ export interface ToolReviewAsk {
 	args: Record<string, unknown>;
 	/** What the user asked and what the run did so far; absent where the caller holds no history. */
 	context?: ReviewContext;
+	/** A current gateway token for the review, where the run may have outlasted the turn's. */
+	freshToken?: (held: string) => Promise<string>;
 }
 
 /** What a review decided: let it run, or send it to the person as a card. Never a refusal. */

@@ -219,7 +219,8 @@ export function chatToolReviewer(
 			if (!underCap(input.userId.toString(), MAX_PER_HOUR_DEFAULT, now)) {
 				return escalate("The hourly limit of reviews was reached.");
 			}
-			const token = await deps.token(input.userId, input.turnToken);
+			const held = await deps.token(input.userId, input.turnToken);
+			const token = held && ask.freshToken ? await ask.freshToken(held) : held;
 			if (!token) return escalate("There is no sign-in to ask the reviewer with.", "error");
 			const result = await deps.call({
 				token,

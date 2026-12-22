@@ -59,6 +59,8 @@ const mocks = vi.hoisted(() => ({
 	execParams: [] as unknown[],
 	fetchUrls: undefined as unknown,
 	requestSignal: undefined as AbortSignal | undefined,
+	// Set, the turn's token refresh is this and what it was asked for is kept.
+	refresh: undefined as undefined | { asked: unknown[][] },
 }));
 
 const record = (kind: string, data: unknown) => {
@@ -74,6 +76,21 @@ const record = (kind: string, data: unknown) => {
 		),
 	});
 };
+
+vi.mock("../utils/freshAuth", async (importOriginal) => {
+	const real = await importOriginal<typeof import("../utils/freshAuth")>();
+	return {
+		...real,
+		createRefreshAuth: (...args: Parameters<typeof real.createRefreshAuth>) => {
+			if (!mocks.refresh) return real.createRefreshAuth(...args);
+			mocks.refresh.asked.push([String(args[0]), args[1]]);
+			return async (headers: Record<string, string>) => ({
+				...headers,
+				Authorization: "Bearer fresh-token",
+			});
+		},
+	};
+});
 
 vi.mock("openai", async (importOriginal) => ({
 	...(await importOriginal<typeof import("openai")>()),
@@ -2130,5 +2147,76 @@ describe("turn loop pins: the transcripts", () => {
 	it("every transcript file belongs to a scenario, and every scenario has its file", () => {
 		const files = readdirSync(new URL("./__pins__/", import.meta.url));
 		expect(files.filter((f) => f.endsWith(".txt")).sort()).toEqual([...pinned].sort());
+	});
+});
+
+describe("a turn's token once a sub-agent has worked (utils/freshAuth.ts)", () => {
+	/** A stand-in sub-agent, and a tool that notes the token it would use. */
+	async function run(scheduled: boolean) {
+		mocks.config.USE_USER_TOKEN = "true";
+		mocks.refresh = { asked: [] };
+		realTools();
+		const seen: string[] = [];
+		let bound: { subAgentTime?: { working(ms: number): () => void }; refreshAuth?: unknown } = {};
+		const definition = (name: string) => ({
+			type: "function" as const,
+			function: { name, description: name, parameters: { type: "object", properties: {} } },
+		});
+		const probe: BuiltinTool = {
+			name: "probe",
+			definition: definition("probe"),
+			execute: async (_args, ctx) => {
+				seen.push((await ctx.freshToken?.("user-token")) ?? "none");
+				return { resultText: "ok" };
+			},
+		};
+		const helper = {
+			name: "helper",
+			definition: definition("helper"),
+			bind: (deps: typeof bound) => {
+				bound = deps;
+			},
+			resumeRun: async () => ({ resultText: "" }),
+			execute: async () => {
+				bound.subAgentTime?.working(1_000)();
+				return { resultText: "done" };
+			},
+		};
+		mocks.extraBuiltins = [probe, helper];
+		script([
+			tool("a", "{}", "probe"),
+			tool("b", "{}", "helper"),
+			tool("c", "{}", "probe"),
+			{ content: "All done." },
+		]);
+		await turn({
+			locals: {
+				token: "user-token",
+				user: { _id: new ObjectId(USER) },
+				...(scheduled ? { scheduledRun: { permissionMode: "allow", turnKind: "wake" } } : {}),
+			},
+		});
+		const sent = entries("request").map(
+			(r) => (r as { headers: Record<string, string> }).headers.Authorization
+		);
+		return { seen, sent, bound, asked: mocks.refresh.asked };
+	}
+
+	afterEach(() => {
+		mocks.refresh = undefined;
+	});
+
+	it("is replaced for the requests and the tools that follow", async () => {
+		const { seen, sent, bound, asked } = await run(false);
+		expect(sent.slice(0, 2)).toEqual(["Bearer user-token", "Bearer user-token"]);
+		expect(sent.slice(2)).toEqual(["Bearer fresh-token", "Bearer fresh-token"]);
+		expect(seen).toEqual(["user-token", "fresh-token"]);
+		expect(bound.refreshAuth).toBeTypeOf("function");
+		expect(asked).toEqual([[USER, { forSchedule: false }]]);
+	});
+
+	it("comes from the schedule's grant in a turn nobody started by hand", async () => {
+		const { asked } = await run(true);
+		expect(asked).toEqual([[USER, { forSchedule: true }]]);
 	});
 });

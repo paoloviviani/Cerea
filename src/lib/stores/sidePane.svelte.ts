@@ -19,7 +19,8 @@ export type SidePaneView =
 	| "files"
 	| "terminal"
 	| "tasks"
-	| "backgroundTask";
+	| "backgroundTask"
+	| "subAgent";
 
 /**
  * A one-shot rendered view of a single fence or file: no registry entry, no
@@ -88,6 +89,8 @@ class SidePaneStore {
 	identifier = $state<string | null>(null);
 	/** The background task whose thread shows, when `view` is "backgroundTask" (ADR 0143). */
 	backgroundTaskId = $state<string | null>(null);
+	/** The sub-agent whose transcript shows, when `view` is "subAgent": its call's uuid. */
+	subAgentUuid = $state<string | null>(null);
 	/** 1-based version to display; null follows the latest version (including streaming growth) */
 	version = $state<number | null>(null);
 	tab = $state<"preview" | "code">("preview");
@@ -272,6 +275,16 @@ class SidePaneStore {
 		this.noteOpening("backgroundTask");
 		this.view = "backgroundTask";
 		this.backgroundTaskId = taskId;
+		this.open = true;
+		this.revealNonce += 1;
+	}
+
+	/** A sub-agent's transcript, opened from its card or from the list; Back returns to the list. */
+	openSubAgent(uuid: string) {
+		if (!this.mayLeaveArtifact()) return;
+		this.noteOpening("subAgent");
+		this.view = "subAgent";
+		this.subAgentUuid = uuid;
 		this.open = true;
 		this.revealNonce += 1;
 	}
@@ -464,6 +477,7 @@ class SidePaneStore {
 		this.preview = null;
 		this.identifier = null;
 		this.backgroundTaskId = null;
+		this.subAgentUuid = null;
 		this.version = null;
 		this.tab = "preview";
 		this.userPinnedTab = false;

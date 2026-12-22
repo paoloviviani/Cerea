@@ -5,7 +5,8 @@ released only when all of these pass, in this order:
 
 1. The release commit: version bumped in `package.json`, the kit pinned
    (`kit/tools/pin --cerea X.Y.Z --pystino P.Q.R`, then `--check`, and the kit's
-   unit tests), and the entry written in `kit/CHANGELOG.md`.
+   unit tests), and the entry written in `kit/CHANGELOG.md`. `pin --cerea`
+   also writes the browser extension's version (`extension/manifest.json`).
 2. CI green on that commit (`ci` and `kit`). When `agent/` changed, also the
    `opencode` workflow: `release.sh` does not wait for it.
 3. Tag (annotated `vX.Y.Z`), then the `images` workflow green, which publishes

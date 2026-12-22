@@ -64,6 +64,7 @@ export interface PlaywrightDownloadDeps {
 	maxBytes?: number;
 	signal?: AbortSignal;
 	/** Test seams. */
+	browserExtension?: boolean;
 	call?: typeof callMcpTool;
 	save?: typeof saveBrowserDownloads;
 }
@@ -83,6 +84,21 @@ export async function savePlaywrightDownloads(
 	const call = deps.call ?? callMcpTool;
 	const save = deps.save ?? saveBrowserDownloads;
 	const out: BrowseFile[] = [];
+	// A browser the Cerea extension serves (ADR 0149) has no files connector to read through.
+	const ref = parseLocalServerUrl(deps.serverCfg.url);
+	const extension =
+		deps.browserExtension ??
+		(ref !== null &&
+			(await import("#lib/server/code/machines.ts")).deviceMachineCapabilities(ref.deviceId)
+				?.browserPipe === true);
+	if (extension) {
+		return names.slice(0, MAX_PER_RESULT).map((name) => ({
+			name,
+			saved: false,
+			size: 0,
+			note: `[${name} was not brought into this chat: a file a page downloads through the Cerea browser extension stays with that browser]`,
+		}));
+	}
 	const wanted = names.slice(0, MAX_PER_RESULT);
 	for (const name of names.slice(MAX_PER_RESULT)) {
 		out.push({

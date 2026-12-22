@@ -362,7 +362,15 @@ export interface MachinePrincipal {
 
 export type MachineAuthResult =
 	| { ok: true; principal: MachinePrincipal; token: string }
-	| { ok: false; status: 401 | 403; message: string };
+	| {
+			ok: false;
+			status: 401 | 403;
+			message: string;
+			/** The check could not be made (issuer or gateway away): not a verdict on the token. */
+			unavailable?: true;
+			/** The gateway's own error code, when it sent one. */
+			code?: string;
+	  };
 
 /** What the gateway says this person holds, for the machine kinds Cerea serves (Pystino's
  * `code_agents` and `local_connectors` capabilities). Absent on a resolution means no
@@ -582,7 +590,6 @@ export async function authenticateMachineRequest(
 			: machineId.trim();
 
 	const token = authorization.slice("Bearer ".length).trim();
-	let validated: ValidatedMachineToken;
 	// A cloud environment's bearer is a token Cerea itself handed out for its credential: it is
 	// recognised by hash, bound to that environment's machine id and user, and then goes through
 	// the same user resolution as any other. Everything else is validated by signature as before.
@@ -611,13 +618,27 @@ export async function authenticateMachineRequest(
 			token,
 		};
 	}
+	return authenticateMachineToken(token, machineId.trim(), machineName);
+}
+
+/**
+ * A bearer checked by signature and issuer (or with the issuer, when opaque) and mapped to its
+ * user: what every machine token goes through but a cloud environment's. The browser endpoint
+ * (§10.9) takes its token from the first frame and calls only this.
+ */
+export async function authenticateMachineToken(
+	token: string,
+	machineId: string,
+	machineName: string
+): Promise<MachineAuthResult> {
+	let validated: ValidatedMachineToken;
 	try {
 		validated = await validateMachineToken(token);
 	} catch (err) {
 		if (err instanceof MachineAuthError)
 			return { ok: false, status: err.status, message: err.message };
 		logger.warn({ err }, "machine link: unexpected auth failure");
-		return { ok: false, status: 401, message: "Authentication failed." };
+		return { ok: false, status: 401, message: "Authentication failed.", unavailable: true };
 	}
 
 	const resolution = await resolveMachineUser(validated.sub, validated.exp, token);
@@ -631,7 +652,7 @@ export async function authenticateMachineRequest(
 			// which is fine: there is nothing to leave enrolled.
 			await collections.codeDevices
 				.updateOne(
-					{ sub: validated.sub, machineId: machineId.trim() },
+					{ sub: validated.sub, machineId },
 					{
 						$set: {
 							status: "revoked",
@@ -646,7 +667,13 @@ export async function authenticateMachineRequest(
 					logger.warn({ err, sub: validated.sub }, "machine link: failed to revoke device row")
 				);
 		}
-		return { ok: false, status: resolution.status, message: resolution.message };
+		return {
+			ok: false,
+			status: resolution.status,
+			message: resolution.message,
+			...(resolution.refused ? {} : { unavailable: true as const }),
+			...(resolution.code ? { code: resolution.code } : {}),
+		};
 	}
 
 	return {
@@ -656,7 +683,7 @@ export async function authenticateMachineRequest(
 			sub: validated.sub,
 			iss: validated.iss,
 			exp: validated.exp,
-			machineId: machineId.trim(),
+			machineId,
 			machineName,
 		},
 		token,
@@ -669,10 +696,12 @@ export async function authenticateMachineRequest(
 export async function revalidateMachineAuth(
 	token: string,
 	expectedSub: string,
-	machineId?: string
+	machineId?: string,
+	/** False on the browser endpoint, which never accepts a cloud environment's token. */
+	{ cloud: acceptCloud = true }: { cloud?: boolean } = {}
 ): Promise<ValidatedMachineToken> {
 	const { cloudLinkPrincipal } = await import("#lib/server/code/cloud/environments.ts");
-	const cloud = await cloudLinkPrincipal(token, machineId).catch(() => null);
+	const cloud = acceptCloud ? await cloudLinkPrincipal(token, machineId).catch(() => null) : null;
 	const validated: ValidatedMachineToken = cloud
 		? { sub: cloud.sub, iss: machineIssuer(), exp: cloud.exp }
 		: await validateMachineToken(token);

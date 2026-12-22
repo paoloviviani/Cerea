@@ -25,6 +25,7 @@
  * only runtime-side limit: this gate is Cerea's judgement, not a second check.
  */
 
+import { FILES_NOT_THROUGH_EXTENSION } from "./extensionCeiling";
 import { z } from "zod";
 import type { Client } from "@modelcontextprotocol/client";
 import type { ObjectId } from "mongodb";
@@ -672,6 +673,8 @@ export interface PlaywrightGateDeps {
 	 * (no conversation, or a machine that cannot stage): a reference is refused.
 	 */
 	uploads?: UploadDeps;
+	/** The browser is one the Cerea extension serves (ADR 0149): no file goes into a page. */
+	noFiles?: boolean;
 }
 
 export interface UploadDeps {
@@ -755,11 +758,13 @@ function blankStart(state: PlaywrightState): string {
 }
 
 /**
- * The desktop bridge answers every command with this while the user has the browser to themselves
- * (`TAKEN_OVER_MESSAGE`, desktop/src/main/control.ts). A fact read that gets it did not fail on the
- * page: nothing about the element is unknown, the browser is simply not Cerea's right now.
+ * The desktop bridge answers every command with the first of these while the user has the browser
+ * to themselves (`TAKEN_OVER_MESSAGE`, desktop/src/main/control.ts); the browser extension says the
+ * second after Cancel on the debugging bar (`STOPPED_DETAIL`, extension/sw/app.js). A fact read
+ * that gets one did not fail on the page: nothing about the element is unknown, the browser is
+ * simply not Cerea's right now.
  */
-const TAKEN_OVER = /user has taken over the browser/i;
+const TAKEN_OVER = /user (has taken over the browser|stopped browser control)/i;
 
 /** The gate's own read ran into a take-over: the call is answered with the bridge's words, unasked. */
 class TakenOverError extends Error {}
@@ -1151,6 +1156,8 @@ async function planFiles(
 	if (entries.length > MAX_UPLOAD_FILES) {
 		return refuse(`At most ${MAX_UPLOAD_FILES} files can be sent in one call.`);
 	}
+	// Said first: a browser has no shared folders, so nothing below could be asked of it.
+	if (deps.noFiles) return refuse(FILES_NOT_THROUGH_EXTENSION);
 	const paths = entries.flatMap((e) => ("path" in e ? [e.path] : []));
 	if (paths.length > 0) {
 		const refused = await outsideShared(deps, paths);
@@ -1669,8 +1676,12 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 			add: (key) => mongoKeptStore.scopeAdd(ref.deviceId, userId, conversationId, key),
 		};
 	}
+	const noFiles = ref
+		? (await import("#lib/server/code/machines.ts")).deviceMachineCapabilities(ref.deviceId)
+				?.browserPipe === true
+		: false;
 	let uploads: UploadDeps | undefined;
-	if (ref && w.conversationId && /^[0-9a-f]{24}$/.test(w.conversationId)) {
+	if (!noFiles && ref && w.conversationId && /^[0-9a-f]{24}$/.test(w.conversationId)) {
 		const deviceId = ref.deviceId;
 		const conversationId = w.conversationId;
 		const messageId = w.messageId;
@@ -1739,6 +1750,7 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 		...(scopes ? { scopes } : {}),
 		sharedFolders: () => listSharedFolders(w.serverCfg, w.signal),
 		...(uploads ? { uploads } : {}),
+		...(noFiles ? { noFiles } : {}),
 		...w.overrides,
 	};
 }
