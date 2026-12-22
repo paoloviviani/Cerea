@@ -64,6 +64,15 @@ const busy: PdfSaveResult = {
 	message: PDF_BUSY_MESSAGE,
 };
 
+export const PDF_UNAVAILABLE_MESSAGE = "The PDF could not be checked. Try again in a moment.";
+
+/** The check could not be run at all: nothing is known about the file. */
+const unavailable: PdfSaveResult = {
+	kind: "refused",
+	status: 503,
+	message: PDF_UNAVAILABLE_MESSAGE,
+};
+
 export interface PdfAttachmentStatus {
 	/** These bytes are the newest version of the name, so they may be edited. */
 	latest: boolean;
@@ -182,6 +191,34 @@ async function withheldBytes(conversationId: ObjectId, sha256: string): Promise<
 	);
 }
 
+/**
+ * `branch` and the messages that follow `tip` while there is only one way to go: where the
+ * conversation forks, which of the answers the user would be looking at cannot be told.
+ */
+async function withLineBelow(
+	conversationId: ObjectId,
+	tip: string,
+	branch: Branch | undefined
+): Promise<Branch | undefined> {
+	if (!branch) return undefined;
+	const conversation = await collections.conversations.findOne(
+		{ _id: conversationId },
+		{ projection: { "messages.id": 1, "messages.ancestors": 1 } }
+	);
+	const children = new Map<string, string[]>();
+	for (const message of conversation?.messages ?? []) {
+		const parent = message.ancestors?.at(-1);
+		if (parent) children.set(parent, [...(children.get(parent) ?? []), message.id]);
+	}
+	const line = new Set(branch);
+	let next = children.get(tip);
+	while (next?.length === 1 && !line.has(next[0])) {
+		line.add(next[0]);
+		next = children.get(next[0]);
+	}
+	return line;
+}
+
 export async function commitPdfSave(options: {
 	conversationId: ObjectId;
 	userId?: ObjectId;
@@ -210,6 +247,7 @@ export async function commitPdfSave(options: {
 
 	const before = await inspectPdf(base.bytes);
 	if (!before.ok) {
+		if (before.reason === "unavailable") return unavailable;
 		return before.reason === "busy"
 			? busy
 			: refused(400, "not_pdf", "This file cannot be read as a PDF, so it cannot be edited.");
@@ -219,6 +257,7 @@ export async function commitPdfSave(options: {
 
 	const after = await inspectPdf(bytes);
 	if (!after.ok) {
+		if (after.reason === "unavailable") return unavailable;
 		return after.reason === "busy"
 			? busy
 			: refused(400, "not_pdf", "What was sent is not a readable PDF.");
@@ -234,8 +273,12 @@ export async function commitPdfSave(options: {
 	// What the user sees: the branch they are looking at, when the opened version is on it, else
 	// that version's own. A version another branch made is neither newer nor a place to save to.
 	const leaf = leafId ? await branchOf(conversationId, leafId) : undefined;
-	const branch = leaf?.has(messageId) ? leaf : await branchOf(conversationId, messageId);
+	const onLeaf = leaf?.has(messageId) ? leaf : undefined;
+	const tip = onLeaf && leafId ? leafId : messageId;
+	const upToTip = onLeaf ?? (await branchOf(conversationId, messageId));
 	return withPdfNameLock(conversationId, storedName, async (): Promise<PdfSaveResult> => {
+		// A page that is behind (or names no leaf) does not know of the later answers on its line.
+		const branch = await withLineBelow(conversationId, tip, upToTip);
 		// The newest version of the name on this branch, whether an attachment or a stored file.
 		const listing = await listFileVersions(conversationId, storedName, branch);
 		const current = listing?.versions.find((v) => v.current);

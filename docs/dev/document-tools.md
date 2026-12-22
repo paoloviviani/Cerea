@@ -80,13 +80,15 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   has since replaced in place; withheld bytes are refused. A retry with the same `saveKey` gets the version already
   stored. One save per user (per session when anonymous) is in flight; another answers 429. `inspect.ts` checks
   both the base and the new bytes with pdf.js in a process of its own (`node`, empty environment), killed past
-  512 MB of resident memory (read from `/proc`; without it the process watches itself) or 10 s, at most two at
-  once. A V8 heap limit would not do: decompressed streams are `ArrayBuffer`s. It refuses a signed (a signature pdf.js
+  512 MB of resident memory (read from `/proc`) or 10 s, at most two at once; the process also keeps those
+  limits itself (its time limit 2 s later) and ends when the server does. A check that cannot be started
+  answers 503, not `not_pdf`. A V8 heap limit would not do: decompressed streams are `ArrayBuffer`s. It refuses a signed (a signature pdf.js
   reports, or a `/ByteRange` over the file) or encrypted one. The version rules are the Office editor's
   (`execution/userVersion.ts`, shared): tool `pdf_editor`, author "user", derived from the base, never overwrites;
   a save that does not contain the newest version is stored as the newest and records `supersededSha256` and
   `supersededVersion`. "Newest" and the message a save is listed on are those of the branch (`branchOf` of
-  `leafId`, when the opened version's message is on it, else of `messageId`); numbers stay the conversation's. Writes of one PDF name, the user's and the assistant's, run one at a time
+  `leafId`, when the opened version's message is on it, else of `messageId`), followed down from there while there
+  is only one later message (a page may be behind); numbers stay the conversation's. Writes of one PDF name, the user's and the assistant's, run one at a time
   (`withPdfNameLock`; one process).
 - **What the assistant is told about them** (`pdfNewsFor`): the first `doc_outline`, `doc_edit`, `look_doc` or
   `doc_extract` that reads the user's save starts with it, once; a read of another version points to the unread

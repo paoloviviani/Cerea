@@ -4,8 +4,9 @@
  * Node (its "fake worker"), decompressing into memory that no V8 heap limit counts (a few kilobytes
  * of doubly deflated data become gigabytes). So it runs in a process of its own, `node` with an
  * empty environment (none of the server's secrets), which is killed past a resident memory budget
- * or a time limit, and at most `MAX_INSPECT_PROCESSES` run at once. The bytes go over stdin and the
- * answer comes back on a pipe of its own.
+ * or a time limit, and at most `MAX_INSPECT_PROCESSES` run at once. The child also keeps those
+ * limits itself and ends when the server does, for a server that is gone or too busy to look.
+ * The bytes go over stdin and the answer comes back on a pipe of its own.
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -20,11 +21,16 @@ export const INSPECT_MEMORY_BUDGET_BYTES = 512 * 1024 * 1024;
 export const MAX_INSPECT_PROCESSES = 2;
 const QUEUE_WAIT_MS = 15_000;
 const POLL_MS = 10;
+/** The child's own time limit is this much later, so that the server's is the one that is logged. */
+const SELF_TIMEOUT_GRACE_MS = 2_000;
 
 export type PdfInspection =
 	| { ok: true; signed: boolean; encrypted: boolean }
-	/** Not a PDF, or one that cannot be read within the limits. */
-	| { ok: false; reason: "not_pdf" | "busy" };
+	/**
+	 * Not a PDF, or one that cannot be read within the limits; too many checks at once; or the
+	 * check could not be run.
+	 */
+	| { ok: false; reason: "not_pdf" | "busy" | "unavailable" };
 
 export interface InspectLimits {
 	timeoutMs?: number;
@@ -33,18 +39,19 @@ export interface InspectLimits {
 	onPeak?: (bytes: number) => void;
 }
 
-// `argv`: the pdf.js module, and the memory budget when the parent cannot watch it (no `/proc`).
+// `argv`: the pdf.js module, the memory budget, the time limit and the server's process id. The
+// watch is a thread of its own, since pdf.js keeps the main one busy while it parses.
 const CHILD_SOURCE = `
 const fs = require("node:fs");
-const [pdfjsUrl, selfBudget] = process.argv.slice(1);
-if (Number(selfBudget) > 0) {
-	const { Worker } = require("node:worker_threads");
-	new Worker(
-		"const { workerData } = require('node:worker_threads');" +
-			"setInterval(() => process.memoryUsage.rss() > workerData && process.kill(process.pid, 'SIGKILL'), 10);",
-		{ eval: true, workerData: Number(selfBudget) }
-	).unref();
-}
+const { Worker } = require("node:worker_threads");
+const [pdfjsUrl, budget, timeLimit, parent] = process.argv.slice(1);
+new Worker(
+	"const { workerData: w } = require('node:worker_threads');" +
+		"const end = Date.now() + w.timeLimit;" +
+		"setInterval(() => (process.memoryUsage.rss() > w.budget || Date.now() > end || process.ppid !== w.parent)" +
+		" && process.kill(process.pid, 'SIGKILL'), 10);",
+	{ eval: true, workerData: { budget: Number(budget), timeLimit: Number(timeLimit), parent: Number(parent) } }
+).unref();
 (async () => {
 	const chunks = [];
 	for await (const chunk of process.stdin) chunks.push(chunk);
@@ -118,14 +125,17 @@ export async function inspectPdf(
 	if (!(await acquire())) return { ok: false, reason: "busy" };
 	try {
 		const found = await run(bytes, limits);
-		if (!found.ok) return { ok: false, reason: "not_pdf" };
+		if (!found.ok) return { ok: false, reason: found.failed ? "unavailable" : "not_pdf" };
 		return { ...found, signed: found.signed || hasSignatureByteRange(bytes) };
 	} finally {
 		release();
 	}
 }
 
-type ChildResult = { ok: true; signed: boolean; encrypted: boolean } | { ok: false };
+type ChildResult =
+	| { ok: true; signed: boolean; encrypted: boolean }
+	/** `failed`: no process was started. */
+	| { ok: false; failed?: boolean };
 
 /** A process's resident memory from `/proc`; 0 once it has gone. */
 function residentBytes(pid: number): number {
@@ -147,11 +157,26 @@ async function run(bytes: Buffer, limits: InspectLimits): Promise<ChildResult> {
 		createRequire(import.meta.url).resolve("pdfjs-dist/legacy/build/pdf.mjs")
 	).href;
 	const hasProc = existsSync("/proc/self/status");
-	const child = spawn(
-		process.execPath,
-		["-e", CHILD_SOURCE, "--", pdfjs, String(hasProc ? 0 : memoryBudgetBytes)],
-		{ env: {}, stdio: ["pipe", "ignore", "ignore", "pipe"] }
-	);
+	const args = [
+		pdfjs,
+		String(memoryBudgetBytes),
+		String(timeoutMs + SELF_TIMEOUT_GRACE_MS),
+		String(process.pid),
+	];
+	const notStarted = (err: unknown): ChildResult => {
+		logger.warn({ err: (err as Error).message }, "[pdf-edit] checking a PDF could not start");
+		return { ok: false, failed: true };
+	};
+	let child: ReturnType<typeof spawn>;
+	try {
+		child = spawn(process.execPath, ["-e", CHILD_SOURCE, "--", ...args], {
+			env: {},
+			stdio: ["pipe", "ignore", "ignore", "pipe"],
+		});
+	} catch (err) {
+		return notStarted(err);
+	}
+	let failure: ChildResult | undefined;
 	let peak = 0;
 	let answer = "";
 	let poll: ReturnType<typeof setInterval> | undefined;
@@ -164,7 +189,9 @@ async function run(bytes: Buffer, limits: InspectLimits): Promise<ChildResult> {
 		await new Promise<void>((resolve) => {
 			child.once("close", () => resolve());
 			child.once("error", (err) => {
-				logger.warn({ err: err.message }, "[pdf-edit] checking a PDF failed");
+				// With no process id it never ran; otherwise it could not be signalled.
+				if (child.pid === undefined) failure = notStarted(err);
+				else logger.warn({ err: err.message }, "[pdf-edit] checking a PDF failed");
 				resolve();
 			});
 			(child.stdio[3] as Readable | undefined)?.on("data", (chunk: Buffer) => {
@@ -191,6 +218,7 @@ async function run(bytes: Buffer, limits: InspectLimits): Promise<ChildResult> {
 		if (child.exitCode === null) child.kill("SIGKILL");
 		onPeak?.(peak);
 	}
+	if (failure) return failure;
 	try {
 		return JSON.parse(answer) as ChildResult;
 	} catch {

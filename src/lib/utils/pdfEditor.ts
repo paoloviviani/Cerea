@@ -175,6 +175,7 @@ function isFormField(target: EventTarget | null): boolean {
 interface WidgetData {
 	id: string;
 	fieldType?: string;
+	fieldName?: string;
 	fieldValue?: unknown;
 	buttonValue?: string | null;
 	exportValue?: string;
@@ -182,11 +183,20 @@ interface WidgetData {
 	radioButton?: boolean;
 }
 
-/** What the file says a field holds, as pdf.js would store it. */
-function originalValue(field: WidgetData): unknown {
+/**
+ * What the file says a field holds, as pdf.js would store it. In a radio group whose export values
+ * repeat, several buttons match the value: pdf.js checks the first it draws and unchecks the rest,
+ * so only the first (`chosen` holds the groups that have one) is on in the file.
+ */
+function originalValue(field: WidgetData, chosen: Set<string>): unknown {
 	if (field.checkBox) return field.exportValue === field.fieldValue;
-	if (field.radioButton)
-		return field.buttonValue !== null && field.fieldValue === field.buttonValue;
+	if (field.radioButton) {
+		const group = field.fieldName ?? field.id;
+		if (field.buttonValue === null || field.fieldValue !== field.buttonValue) return false;
+		if (chosen.has(group)) return false;
+		chosen.add(group);
+		return true;
+	}
 	return field.fieldValue;
 }
 
@@ -237,7 +247,8 @@ export interface PdfEditorHandle {
 	isDirty: () => boolean;
 	/** The whole file with the changes; it does not reset `dirty`, see `markSaved`. */
 	bytes: () => Promise<Uint8Array>;
-	markSaved: () => void;
+	/** A save took the changes `state` describes: what `state()` answered when its bytes were made. */
+	markSaved: (state: string) => void;
 }
 
 export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
@@ -261,8 +272,6 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	/** Typed or drawn and not yet taken by pdf.js into the document. */
 	let pending = false;
 	let baseline = "[]";
-	/** The state the last `bytes()` was made from: what `markSaved` calls saved. */
-	let taken = baseline;
 	let locked = false;
 	let dirtyNow = false;
 	let lastPointerInside = false;
@@ -276,6 +285,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	 * when it differs from the file's own value. Those values are read as pages are drawn.
 	 */
 	const originals = new Map<string, string>();
+	const chosenRadios = new Set<string>();
 	const reads = new Map<number, Promise<void>>();
 	let allRead = false;
 	let readingAll: Promise<void> | undefined;
@@ -285,7 +295,8 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			read = (async () => {
 				const page = await doc.getPage(number);
 				for (const field of (await page.getAnnotations()) as WidgetData[]) {
-					if (field.fieldType) originals.set(field.id, fieldValue(originalValue(field)));
+					if (field.fieldType)
+						originals.set(field.id, fieldValue(originalValue(field, chosenRadios)));
 				}
 			})().catch(() => undefined);
 			reads.set(number, read);
@@ -412,17 +423,20 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	on<{ uiManager: UIManager }>("annotationeditoruimanager", ({ uiManager }) => {
 		ui = uiManager;
 		uiManager.cereaAllows = allows;
-		baseline = taken = snapshot();
+		baseline = snapshot();
 	});
 	on<{ details: Record<string, boolean> }>("editingstateschanged", ({ details }) => {
+		// Every change carries all the states, so for the pen only a changed one says something:
+		// the last stroke was undone (nothing is waiting) or redone (it is, though pdf.js has not
+		// put it into the document yet). Elsewhere, everything undone leaves nothing waiting.
+		const undo = details.hasSomethingToUndo;
+		if (undo !== undefined && (tool === "draw" ? undo !== states.canUndo : !undo)) pending = undo;
 		states = {
 			canUndo: details.hasSomethingToUndo ?? states.canUndo,
 			canRedo: details.hasSomethingToRedo ?? states.canRedo,
 			hasSelected: details.hasSelectedEditor ?? states.hasSelected,
 			hasText: details.hasSelectedText ?? states.hasText,
 		};
-		// Everything undone: nothing drawn is left to wait for.
-		if (details.hasSomethingToUndo === false) pending = false;
 		later();
 	});
 	on<{ mode: number }>("annotationeditormodechanged", ({ mode }) => {
@@ -701,12 +715,11 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 		async bytes() {
 			ui?.endCurrentEditing();
 			pending = false;
-			taken = snapshot(true);
 			return await doc.saveDocument();
 		},
-		markSaved() {
+		markSaved(state) {
 			pending = false;
-			baseline = taken;
+			baseline = state;
 			// Said again even if unchanged: the caller has forgotten what it was told.
 			reported = "";
 			report();

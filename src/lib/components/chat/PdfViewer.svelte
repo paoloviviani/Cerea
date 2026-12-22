@@ -330,7 +330,7 @@
 			if (!movedOn()) {
 				failed = null;
 				release();
-				editor.markSaved();
+				editor.markSaved(attempt.state);
 			}
 			if (result.unchanged) {
 				if (!movedOn()) notice = m["chat.pdf.edit.unchanged"]();

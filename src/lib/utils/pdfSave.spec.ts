@@ -84,6 +84,34 @@ describe("savePdf", () => {
 		expect(result.ok ? "" : result.message.toLowerCase()).toContain(words.toLowerCase());
 	});
 
+	it("gives up on a save that gets no answer, so it can be sent again", async () => {
+		const stalled = new AbortController();
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(stalled.signal);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				(_url: string, init: RequestInit) =>
+					new Promise<Response>((_resolve, reject) =>
+						init.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+					)
+			)
+		);
+		const saving = savePdf(input);
+		expect(timeout).toHaveBeenCalledWith(2 * 60 * 1000);
+		stalled.abort(new DOMException("timed out", "TimeoutError"));
+		const result = await saving;
+		expect(result.ok ? "" : result.message).toContain("could not be reached");
+		timeout.mockRestore();
+	});
+
+	it("asks to try again when the file could not be checked", async () => {
+		answer({ message: "The PDF could not be checked. Try again in a moment." }, 503);
+		const result = await savePdf(input);
+		expect(result.ok ? "" : result.message).toBe(
+			"Not saved. Your changes are still here; try again."
+		);
+	});
+
 	it("says when the server cannot be reached", async () => {
 		vi.stubGlobal(
 			"fetch",

@@ -25,8 +25,12 @@ const unsaved = () => q('[data-testid="pdf-unsaved"]') !== null;
 /** Long enough for the viewer to have looked at the document again. */
 const settled = () => wait(800);
 
-/** Pages with a radio group each on the first and the last, "A" chosen in the file. */
-function radioPdf(pages: number): Uint8Array {
+/**
+ * Pages with a radio group each on the first and the last, "A" chosen in the file. With
+ * `sameExport` the two buttons give the same export value, and the file has the first.
+ */
+function radioPdf(pages: number, sameExport = false): Uint8Array {
+	const states = sameExport ? ["0", "1"] : ["A", "B"];
 	const objects: string[] = [
 		"",
 		"",
@@ -40,13 +44,14 @@ function radioPdf(pages: number): Uint8Array {
 		if (n === 1 || n === pages) {
 			const field = add("");
 			fields.push(field);
-			const widgets = ["A", "B"].map((name, i) =>
+			const widgets = states.map((name, i) =>
 				add(
-					`<< /Type /Annot /Subtype /Widget /Parent ${field} 0 R /Rect [${50 + i * 50} 100 ${70 + i * 50} 120] /AS /${name === "A" ? "A" : "Off"} /AP << /N << /${name} 3 0 R /Off 3 0 R >> >> >>`
+					`<< /Type /Annot /Subtype /Widget /Parent ${field} 0 R /Rect [${50 + i * 50} 100 ${70 + i * 50} 120] /AS /${i === 0 ? name : "Off"} /AP << /N << /${name} 3 0 R /Off 3 0 R >> >> >>`
 				)
 			);
+			const opt = sameExport ? " /Opt [(x) (x)]" : "";
 			objects[field - 1] =
-				`<< /FT /Btn /Ff 49152 /T (choice${n}) /V /A /Kids [${widgets.map((w) => `${w} 0 R`).join(" ")}] >>`;
+				`<< /FT /Btn /Ff 49152 /T (choice${n}) /V /${states[0]}${opt} /Kids [${widgets.map((w) => `${w} 0 R`).join(" ")}] >>`;
 			annots.push(...widgets);
 		}
 		kids.push(
@@ -196,6 +201,25 @@ describe("what counts as an unsaved change", { timeout: 90_000 }, () => {
 		await expect.poll(unsaved, slow).toBe(false);
 	});
 
+	it("is not a radio group whose export values repeat", async () => {
+		await edit(radioPdf(3, true));
+		await expect.poll(() => radios(1).length, slow).toBe(2);
+		await settled();
+		expect(unsaved()).toBe(false);
+		expect(save().disabled).toBe(true);
+
+		await userEvent.click(radios(1)[1]);
+		await expect.poll(unsaved, slow).toBe(true);
+		await userEvent.click(radios(1)[0]);
+		await expect.poll(unsaved, slow).toBe(false);
+
+		const scroll = q('[data-testid="pdf-scroll"]') as HTMLElement;
+		scroll.scrollTop = scroll.scrollHeight;
+		await expect.poll(() => radios(3).length, slow).toBe(2);
+		await settled();
+		expect(unsaved()).toBe(false);
+	});
+
 	it("is not a field typed back to what it was", async () => {
 		await edit(minimalPdf(1, { field: "Ada" }));
 		await expect.poll(textField, slow).not.toBeNull();
@@ -212,6 +236,12 @@ describe("what counts as an unsaved change", { timeout: 90_000 }, () => {
 		await expect.poll(() => button("Undo").disabled, slow).toBe(false);
 		await userEvent.click(button("Undo"));
 		await expect.poll(unsaved, slow).toBe(false);
+		// Redone, still on the pen: the stroke is back on the page.
+		await expect.poll(() => button("Redo").disabled, slow).toBe(false);
+		await userEvent.click(button("Redo"));
+		await settled();
+		expect(unsaved()).toBe(true);
+		expect(save().disabled).toBe(false);
 	});
 
 	it("frees the copies of an added picture it takes to look", async () => {
@@ -347,5 +377,29 @@ describe("a save that fails", { timeout: 90_000 }, () => {
 		expect(posts[2].form.get("saveKey")).not.toBe(posts[0].form.get("saveKey"));
 		posts[2].reply(stored());
 		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).toBeNull();
+	});
+
+	it("is called saved after the same save succeeds, whatever was downloaded between", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await fillAndSave(posts);
+		posts[0].reply(new TypeError("offline"));
+		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).not.toBeNull();
+
+		await userEvent.fill(textField() as Element, "Eve");
+		await settled();
+		await userEvent.click(q('[data-testid="pdf-download-mine"]') as Element);
+		await expect.poll(() => vi.mocked(triggerBrowserDownload).mock.calls.length, slow).toBe(1);
+		await userEvent.fill(textField() as Element, "Grace");
+		await settled();
+
+		await userEvent.click(save());
+		await expect.poll(() => posts.length, slow).toBe(2);
+		expect(posts[1].form.get("saveKey")).toBe(posts[0].form.get("saveKey"));
+		posts[1].reply(stored());
+		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).toBeNull();
+		await expect.poll(() => save().textContent?.trim(), slow).toBe("Save");
+		await settled();
+		expect(unsaved()).toBe(false);
 	});
 });

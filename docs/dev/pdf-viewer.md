@@ -110,14 +110,17 @@ Traps of the editor:
   box or a drawing not yet committed. The storage is not a list of changes: pdf.js writes
   `false` for every sibling of a preselected radio button as it draws it, page by page. So
   a form field's entry counts only when it differs from the value in the file
-  (`getAnnotations`, read as pages are drawn). `saveDocument` does not reset it:
-  `markSaved` does, to the state the bytes were made from.
+  (`getAnnotations`, read as pages are drawn; in a radio group whose export values repeat,
+  only the first button drawn is on). `saveDocument` does not reset it:
+  `markSaved` does, to the state the caller says the saved bytes were made from. pdf.js sends
+  every undo state with each `editingstateschanged`, so only a changed one is acted on.
 - **Image copies.** Each reading of `serializable` `structuredClone`s the bitmap of every
   added image: close what is in `transfer`, and do not read it on every event (the viewer
   looks less often once it knows there are changes).
 - **While a save is out** the editor is locked (`lock`): the pages are `inert`, the edit
   bar is disabled and pdf.js's window and document listeners get nothing. A save that
-  comes back after the viewer moved on still lists its version.
+  comes back after the viewer moved on still lists its version. A save with no answer is
+  given up after two minutes (`SAVE_TIMEOUT_MS`).
 - **Dialogs and popups.** pdf.js expects the application to supply `signatureManager`,
   `commentManager` and `altTextManager`; with a `commentManager` given it draws no
   comment popups of its own. A dialog's close handler may run after it is gone.

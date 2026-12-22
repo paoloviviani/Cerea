@@ -31,11 +31,14 @@ import { GET, POST } from "./+server";
 
 /** Holds the check of the new bytes until `count` saves are there, so they then commit at once. */
 const together = vi.hoisted(() => ({ count: 0, waiting: [] as Array<() => void> }));
+/** The check could not be run. */
+const noCheck = vi.hoisted(() => ({ on: false }));
 vi.mock("#lib/server/pdfEditor/inspect.ts", async (importOriginal) => {
 	const real = await importOriginal<typeof import("#lib/server/pdfEditor/inspect.ts")>();
 	return {
 		...real,
 		inspectPdf: async (bytes: Buffer) => {
+			if (noCheck.on) return { ok: false, reason: "unavailable" };
 			const result = await real.inspectPdf(bytes);
 			// Only bytes a save brought (pdf.js wrote them), not the version it was opened on.
 			if (together.count && bytes.includes("/FreeText")) {
@@ -52,6 +55,7 @@ vi.mock("#lib/server/pdfEditor/inspect.ts", async (importOriginal) => {
 afterEach(async () => {
 	together.count = 0;
 	together.waiting = [];
+	noCheck.on = false;
 	await cleanupTestData();
 });
 
@@ -638,6 +642,53 @@ describe("a save on one branch of the conversation", () => {
 		);
 		expect(body).toMatchObject({ version: 4, supersededVersion: 3 });
 		expect(body.update.messageId).toBe(later.id);
+	});
+
+	/** Opened at the first answer; a later message on the same line then wrote a newer version. */
+	async function behind() {
+		const at = await chat();
+		const first = await answerTo(at);
+		await written(at, "opened", first.id);
+		const later = await answerTo(at, [at.messageId, first.id]);
+		await written(at, "newer", later.id);
+		const opened = plainPdf("opened");
+		const send = async (leafId?: string) =>
+			save({ ...at, messageId: first.id }, await annotatedPdf(opened, "mine"), {
+				baseSha: shaOf(opened),
+				...(leafId ? { leafId } : {}),
+			});
+		return { at, first, later, send };
+	}
+
+	it.each(["stale", "missing", "unknown"])(
+		"sees a later answer's version with a %s leaf",
+		async (which) => {
+			const { first, later, send } = await behind();
+			const leafId = { stale: first.id, unknown: randomUUID(), missing: undefined }[which];
+			const { body } = await send(leafId);
+			expect(body).toMatchObject({ version: 4, supersededVersion: 3 });
+			expect(body.update.messageId).toBe(later.id);
+		}
+	);
+
+	it("stops where the conversation forks below the leaf", async () => {
+		const { at, first, later, send } = await behind();
+		// A retry of the later answer: which of the two is looked at cannot be told.
+		const retry = await answerTo(at, [at.messageId, first.id]);
+		await written(at, "retried", retry.id);
+		const { body } = await send(first.id);
+		expect(body.supersededVersion).toBeUndefined();
+		expect(body.update.messageId).toBe(first.id);
+		expect([later.id, retry.id]).not.toContain(body.update.messageId);
+	});
+
+	it("says to try again when the file could not be checked", async () => {
+		const at = await chat();
+		noCheck.on = true;
+		const { status: code, body } = await save(at, await annotatedPdf(at.bytes, "n"));
+		expect(code).toBe(503);
+		expect(body.message).toContain("Try again");
+		expect(await rows(at.id)).toHaveLength(0);
 	});
 
 	it("points the assistant only to saves on its own branch", async () => {

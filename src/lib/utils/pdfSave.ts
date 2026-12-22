@@ -40,6 +40,9 @@ export type PdfSaveResult =
 	  }
 	| { ok: false; message: string };
 
+/** A save that gets no answer for this long is given up, so the editor is not left locked. */
+export const SAVE_TIMEOUT_MS = 2 * 60 * 1000;
+
 export async function savePdf(input: {
 	conversationId: string;
 	name: string;
@@ -70,6 +73,8 @@ export async function savePdf(input: {
 		res = await fetch(`${base}/conversation/${input.conversationId}/pdf-edit`, {
 			method: "POST",
 			body: form,
+			// Sending it again is safe: `saveKey` stores it once.
+			signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
 		});
 	} catch {
 		return { ok: false, message: m["chat.pdf.edit.error_offline"]() };
@@ -91,6 +96,7 @@ export async function savePdf(input: {
 		return { ok: false, message: m["chat.pdf.edit.error_too_large"]() };
 	}
 	if (res.status === 429) return { ok: false, message: m["chat.pdf.edit.error_busy"]() };
+	if (res.status === 503) return { ok: false, message: m["chat.pdf.edit.error_failed"]() };
 	if (reason === "conflict" || res.status === 409) {
 		return { ok: false, message: m["chat.pdf.edit.error_conflict"]() };
 	}
