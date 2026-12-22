@@ -2,4 +2,158 @@
 
 !!! info "For everyone"
 
-    (skeleton)
+    What the assistant can do besides writing: search, memory, plans, helpers and tools, and how to see what an answer cost.
+
+## Web search and reading pages { #web-search-and-web-fetch }
+
+![A chat answered with web search, showing the cited source.](assets/screenshots/chat-web-search.webp)
+
+The assistant searches the web whenever it needs to, as long as your administrator has set up a search
+service. There is no search button in the message box. To stop it, turn off **Use web search when
+available** in **Settings → Application** (on by default; applies to all your chats). A
+[project](knowledge.md) can also switch it off for its chats, while your own setting wins when it is
+off.
+
+- Searches are charged to you.
+- A model that cannot use tools cannot search.
+- Where the search service supports it, the assistant can narrow results by date, language or site.
+- If your account has no search service, the setting is greyed out and says so.
+
+The assistant can also **open a page** you pasted or a search found, and read it. Pages on private and
+internal network addresses are refused. Some sites stay empty without JavaScript; whether Cerea has a
+browser to read those depends on your deployment.
+
+## Location
+
+**Settings → Application → Location** lets the assistant use where you are, for weather, local time and
+nearby places. It is off by default.
+
+- **A place I type**, for example "Torino, Italy" (up to 100 characters).
+- **From this device**: your browser asks permission. Your position is rounded to about 1 km, read when
+  you open a chat, and not stored by Cerea.
+
+While it is on, your place and time zone go to the model provider with every chat message. It applies
+to chats only.
+
+## Memory
+
+Memory keeps short **facts about you** ("I reply in Italian") and gives them to every chat. It is
+**off until you turn it on**, in **Resources → Memory**.
+
+- With it on, just say "remember that…" or "forget that…". You see the change in the chat and can
+  undo it.
+- The **Memory** tab shows exactly what the model sees. Add, edit and delete facts there.
+- A fact is at most 400 characters and you can keep 200. If they do not all fit (1,500 characters),
+  the oldest stop being sent, and the tab marks them.
+- Turning memory off stops it being used and written, but keeps the facts. Delete them on the tab.
+- Never keep a password or key there: every chat sees it.
+
+For more than a list, use a [knowledge base](knowledge.md). A project has its own shared
+[notes](knowledge.md#project-notes).
+
+## Skills
+
+A [skill](skills.md) is a saved way of doing a task. The assistant uses one when your request matches,
+or when you write `@skill-name`.
+
+## The plan { #plans }
+
+For work with several steps, a model that can use tools keeps a **plan**: a short list of steps, one in
+progress, ticked off as it goes. It stays in the chat, so you can ask to change it. There is nothing to
+approve, and it does not change what the assistant may do.
+
+## Helpers
+
+The assistant can hand a self-contained part of a job to a **helper** (also called a sub-agent): a
+second run of a model that sees only the brief it was given and returns only its answer. A research
+helper searches the web, reads sources, checks them against each other and cites them.
+
+Each helper is a card in the answer, with its title, its model, what it is doing and, when done, its
+answer and steps. **Stop** ends the message and every helper with it.
+
+### What a helper did
+
+**Open transcript** on the card, or the **Helpers** list in the **In this chat** panel, shows in the
+side pane what it was asked, what it wrote and each tool call, with arguments and result. A failed or
+refused call shows why. It updates while the helper works. Recognised passwords and keys are hidden
+(not all may be), long results are shortened, and the transcript is kept as long as the chat.
+
+### What a helper can use
+
+Web search, reading pages and your [connectors](connectors.md). It cannot run code in your browser,
+make a plan or start helpers of its own. The assistant may give it another model you can use (never a
+custom model).
+
+When it needs a tool that writes or acts, it **pauses and asks you**, on a card naming the helper. Deny
+it and the helper carries on without it. **Allow for this chat** covers all helpers. Several helpers
+ask one at a time. The time you take does not count against the helper's limits.
+
+### Limits
+
+| Limit                           | Value      |
+| ------------------------------- | ---------- |
+| Helpers running at once         | 3          |
+| Helpers started for one message | 10         |
+| Tool calls per helper           | 100        |
+| Time per helper                 | 30 minutes |
+| Web pages read per helper       | 20         |
+
+- A helper also stops when its model's context window is full. It then answers with what it has.
+- There is no token limit of its own, so a helper can cost much more than one answer. Your quotas
+  apply.
+- Its page reads are counted apart from your message's own 20 and from other helpers. After 20 it can
+  still search. Where a headless browser is set up, reading a page's structure has a separate count of 20.
+- A page that failed for good (not found, refused, too large) is not fetched again; after a timeout it
+  gets one more try.
+- Helper time does not count against the message's time limit, so such a message can run much longer
+  than usual.
+- A helper you move to the background starts its counts again.
+
+Your administrator can turn helpers off. Coding agents have their own, separate
+[delegation](agent-delegation.md).
+
+## Background tasks { #background-tasks }
+
+For long jobs, the assistant can start a **background task**: a helper that keeps working after the
+answer is written, even if you close the tab. You can also press **Continue in background** on a
+running helper's card. When the task finishes or fails, the chat is woken and the assistant reports.
+
+- Tasks are listed under **Background work** in the **In this chat** panel, with their state (Working,
+  Needs you, Done, Failed, Interrupted, Cancelled), and can be cancelled or resumed there.
+- A task cannot ask you a question. If it needs a tool you have not allowed, it ends **Needs you** and
+  the chat asks on its own card.
+- **Stop** on the message does not stop a task.
+- You can have **3** tasks running at once (your administrator can change this). A restart of the
+  server interrupts running tasks.
+- A long task uses your background access, like a [scheduled chat](schedules.md#background-access).
+
+## Tools
+
+**Tools**, at the foot of the sidebar, has three pages: [Schedules](schedules.md), **Document
+extraction** and **Transcription**. The last two do on demand what a chat does with an attachment,
+charged to you, under the same limits and privacy rules.
+
+**Document extraction.** Choose a PDF, a Word, Excel, PowerPoint, OpenDocument or EPUB file, or a PNG,
+JPEG or WebP image (up to **30 MB**), and get its text. For a PDF you can give a page range (`3`,
+`2-4, 7`); a reader that cannot pick pages reads, and bills, the whole document. Copy the text or
+download it as `.md` or `.txt`.
+
+**Transcription.** Choose an audio file (MP3, M4A, WAV, OGG/Opus, FLAC, WebM) or a video (MP4, MOV,
+M4V, 3GP, WebM, MKV) up to **25 MB**. Pick the language if you know it. Download the text as `.txt`;
+there is no subtitle file.
+
+**Recent** keeps each run, with the file and its results, **until you delete it**. **Open** shows the
+result again; **Run again with these options** reuses the stored file. Running the same options again
+costs nothing. Deleting an entry removes the file and results for good.
+
+## Turn details
+
+The small **i** under an answer shows the model, input, output and reasoning tokens, time to the first
+token, speed, cost and total time. In an answer with helpers, the token counts include theirs, and a
+**Helpers** row shows their share. Time to first token and speed are the chat model's only.
+
+The **cost** may appear a moment after the answer ends. It covers the answer's model calls, helpers and
+generated images, but not the chat title, coding agent work or your own-key models. "—" means it is not
+available.
+
+The **i** turns yellow or red when [redaction](chat.md#redaction) acted on the turn.
