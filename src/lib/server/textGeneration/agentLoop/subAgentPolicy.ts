@@ -10,6 +10,8 @@ import type {
 	ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
 import { logger } from "#lib/server/logger.ts";
+import { defaultRefusal, grantCovers, subAgentGrant } from "#lib/server/runTools/grant.ts";
+import { createLoopTools } from "#lib/server/runTools/loopTools.ts";
 import type { McpToolMapping, OpenAiTool } from "#lib/server/mcp/tools.ts";
 import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { runsWithoutAsking } from "#lib/server/mcp/readOnlyTool.ts";
@@ -237,6 +239,21 @@ export function buildSubAgentPolicy(input: {
 	];
 	if (nestedTools.length === 0) return { error: spec.failure.noTools };
 	const availableNames = new Set(nestedTools.map((tool) => tool.function.name));
+	const owner = {
+		userId: ctx.userId?.toString(),
+		conversationId: ctx.conversationId?.toString(),
+		sessionId: ctx.sessionId,
+		runKind: deps.toolApproval?.unattended ? ("scheduled" as const) : ("subAgent" as const),
+	};
+	// What the model may call.
+	const offer = subAgentGrant(owner, availableNames, spec.label);
+	// What may run. A call kept from before a pause was admitted then and still runs, though this
+	// run's own list may no longer name it (a tool it had loaded). The model is not offered it again.
+	const kept = spec.resume?.paused.round.waiting.map((call) => call.name) ?? [];
+	const runnable = kept.length > 0 ? new Set([...availableNames, ...kept]) : availableNames;
+	const tools = createLoopTools({
+		grant: runnable === availableNames ? offer : subAgentGrant(owner, runnable, spec.label),
+	});
 	// A sub-agent allowed `load_tools` may call what it loads, and what it loads is loaded for the
 	// whole conversation. The list it was given at the start grows as the turn's does.
 	// Only tools added after this agent started count: one that was on offer at the start and left
@@ -257,6 +274,7 @@ export function buildSubAgentPolicy(input: {
 			if (spec.requireToolServer && !(server && spec.requireToolServer(server))) continue;
 			nestedTools.push(tool);
 			availableNames.add(name);
+			runnable.add(name);
 		}
 	};
 	// Preflight first: it books nothing, which is the ordering composeGuards requires.
@@ -752,6 +770,7 @@ export function buildSubAgentPolicy(input: {
 			return content ? { resultText: content } : { error: spec.failure.noSummary };
 		},
 		calls: {
+			tools,
 			open: async ({ reply, calls, thread }) => {
 				let repeated = false;
 				const allowedCalls: NormalizedToolCall[] = [];
@@ -770,11 +789,11 @@ export function buildSubAgentPolicy(input: {
 					if (count >= REPETITION_THRESHOLD) repeated = true;
 					repeatCounts.set(call.id, count);
 
-					if (!availableNames.has(name)) {
+					if (!grantCovers(offer, name)) {
 						refusals.push({
 							role: "tool",
 							tool_call_id: call.id,
-							content: `Tool '${name}' not available for ${spec.label}.`,
+							content: (offer.refusal ?? defaultRefusal)(name),
 						});
 						refusedCalls.push({ id: call.id, name, arguments: rawArguments, repeatCount: count });
 						continue;

@@ -12,6 +12,7 @@ import type {
 	ChatCompletionMessageFunctionToolCall,
 	ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
+import type { LoopTools } from "#lib/server/runTools/loopTools.ts";
 import type {
 	ExecuteToolCallsParams,
 	NormalizedToolCall,
@@ -96,7 +97,7 @@ export interface Repair<U, R> {
 	detect(input: RepairInput): RepairVerdict<U, R>;
 }
 
-/** Runs calls through `executeToolCalls`. `watch` sees every event, and may end the run. */
+/** Runs calls through the policy's `calls.tools`. `watch` sees every event, and may end the run. */
 export type ExecuteCalls<U, R> = (
 	params: ExecuteToolCallsParams,
 	watch?: (event: ToolExecutionEvent) => Generator<U, { ended: R } | undefined>
@@ -219,6 +220,8 @@ export interface AgentLoopPolicy<U, R, K> {
 	finish(reply: ModelReply, state: RunState, exhausted: ReadonlySet<string>): Yielding<U, R>;
 	/** Tools, approvals and guards. */
 	calls: {
+		/** What runs a round's calls: the run's grant, then `executeToolCalls`. */
+		tools: LoopTools;
 		/** Sort a round's calls; the assistant message is already in `thread`. */
 		open(input: {
 			reply: ModelReply;

@@ -11,6 +11,10 @@ admin switch is `CHAT_CODE_MODE` (`src/lib/server/codeMode.ts`).
 - Chat side: `codeExecution/toolBridge.ts` (`serveBridge`: the file transport), `runTools/` (the run
   tool server of ADR 0166: grant, limits via `withRunBudget`, MCP results), `nestedApproval.ts`,
   `serverBackend.runWithTools`, `sandboxSessions.run({ bridge })` (`bridge` is the run's `RunToolServer`).
+- The chat turn and its sub-agents reach their tools through the same grant, in process
+  (`runTools/loopTools.ts`, ADR 0166 step 3; `agentLoop/engine.ts` runs a round's calls through the
+  policy's `calls.tools`): the grant (`turnGrant`, `subAgentGrant`) first, then `executeToolCalls` with
+  the loop's own params. No JSON-RPC, no token, and no call, byte or waiting budget.
 - The request and answer files carry MCP JSON-RPC 2.0: `tools/list` and `tools/call` in, a JSON-RPC
   response with an MCP tool result out (`content`, `structuredContent`, `isError`; the failure kind and
   a non-object structured result ride in `_meta`, keys in `runTools/codec.ts` and `cerea_tools.py`,

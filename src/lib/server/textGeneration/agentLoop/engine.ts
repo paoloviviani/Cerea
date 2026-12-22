@@ -7,7 +7,7 @@
  * nudges, model call, usage, repairs, then the calls (completed by `recoverCalls`) or the end.
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { executeToolCalls, type ToolExecutionEvent } from "../mcp/toolInvocation";
+import type { ToolExecutionEvent } from "../mcp/toolInvocation";
 import { withUpstreamRetry } from "../utils/upstreamRetry";
 import type { ModelReader, ModelReply } from "./modelCall";
 import type {
@@ -98,7 +98,7 @@ export async function* runAgentLoop<U, R, K>(
 
 	const execute: ExecuteCalls<U, R> = async function* (params, watch) {
 		let summary: Extract<ToolExecutionEvent, { type: "complete" }>["summary"] | undefined;
-		for await (const event of executeToolCalls(params)) {
+		for await (const event of policy.calls.tools.run(params)) {
 			if (event.type === "complete") summary = event.summary;
 			if (!watch) continue;
 			const ended = yield* watch(event);

@@ -23,6 +23,8 @@ import type { PriorCall } from "#lib/server/review/context.ts";
 import { codeModeAvailable } from "#lib/server/codeExecution/codeMode.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { logger } from "#lib/server/logger.ts";
+import { turnGrant } from "#lib/server/runTools/grant.ts";
+import { createLoopTools } from "#lib/server/runTools/loopTools.ts";
 import { redactionFromError, type TurnStatsCollector } from "#lib/server/turnStats.ts";
 import { remainingImageBudget, type makeImageProcessor } from "#lib/server/endpoints/images.ts";
 import type { SdkEffort } from "#lib/server/reasoningEffort.ts";
@@ -199,6 +201,17 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		toolReviewer,
 		reviewRun,
 	} = input;
+	// Nobody to ask: a call that needs approval is refused, as a sub-agent's is.
+	// (A woken chat parks on a card instead: its person is told by push.)
+	const unattended = Boolean(locals?.scheduledRun && !locals.scheduledRun.parkApprovals);
+	const tools = createLoopTools({
+		grant: turnGrant({
+			userId: locals?.user?._id?.toString(),
+			conversationId: conversationId.toString(),
+			sessionId: locals?.sessionId,
+			unattended,
+		}),
+	});
 	const think = { open: false };
 	// The last round's text and whether any of it was streamed: what an answer without tools
 	// falls back on.
@@ -469,9 +482,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				...(toolReviewer ? { reviewer: toolReviewer } : {}),
 				webFetchAllowedUrls: input.allowedFetchUrls,
 				...(input.askBeforeImages ? { askBeforeImages: true } : {}),
-				// Nobody to ask: a call that needs approval is refused, as a sub-agent's is.
-				// (A woken chat parks on a card instead: its person is told by push.)
-				...(locals?.scheduledRun && !locals.scheduledRun.parkApprovals ? { unattended: true } : {}),
+				...(unattended ? { unattended: true } : {}),
 			},
 		};
 		// Stop is noticed by polling the abort record, and the loop only polls
@@ -719,6 +730,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			return "completed";
 		},
 		calls: {
+			tools,
 			open: async ({ reply, calls: toolCalls }) => {
 				const { content, reasoning } = splitReply(reply);
 				const calls: NormalizedToolCall[] = toolCalls.map((call) => ({

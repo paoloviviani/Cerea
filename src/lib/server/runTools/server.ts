@@ -22,7 +22,7 @@ import {
 	type JSONRPCResponse,
 	type Transport,
 } from "@modelcontextprotocol/server";
-import { grantCovers, type RunGrant } from "./grant.ts";
+import { defaultRefusal, grantCovers, type RunGrant } from "./grant.ts";
 import { withRunBudget } from "./budget.ts";
 import { encodeOutcome, encodeTool } from "./codec.ts";
 import type { RunToolOutcome, RunToolSource } from "./outcome.ts";
@@ -100,7 +100,7 @@ export function createRunToolServer(options: RunToolServerOptions): RunToolServe
 		},
 		grant.limits
 	);
-	const refusal = grant.refusal ?? ((name: string) => `${name} is not a tool this run is offered.`);
+	const refusal = grant.refusal ?? defaultRefusal;
 
 	const server = new Server(
 		{ name: "cerea-run-tools", version: "1" },

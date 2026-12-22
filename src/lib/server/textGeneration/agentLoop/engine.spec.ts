@@ -24,6 +24,8 @@ vi.mock("../mcp/toolInvocation", () => ({
 }));
 
 const { runAgentLoop } = await import("./engine");
+import { turnGrant } from "#lib/server/runTools/grant.ts";
+import { createLoopTools } from "#lib/server/runTools/loopTools.ts";
 import type { ModelReply } from "./modelCall";
 import type { AgentLoopPolicy, Ending, Repair } from "./types";
 
@@ -68,6 +70,7 @@ function policy(replies: ModelReply[], extra: Partial<Policy> = {}): Policy {
 		repairs: [],
 		finish: (r) => `finished: ${r.content}`,
 		calls: {
+			tools: createLoopTools({ grant: turnGrant({}) }),
 			open: () => {
 				h.log.push("open");
 				return { park: false };
