@@ -33,7 +33,7 @@ import {
 } from "#lib/server/approval/decide.ts";
 import { recordNestedAgentCalls, type LoggedCall } from "../builtinTools/nestedAgentCallLog";
 import { LOAD_TOOLS_TOOL_NAME } from "../builtinTools/loadToolsTool";
-import type { BuiltinToolContext, BuiltinToolResult } from "../builtinTools/types";
+import type { BuiltinToolContext, BuiltinToolResult, PageReads } from "../builtinTools/types";
 import type { NestedAgentDeps, NestedAgentSpec } from "../builtinTools/nestedAgent";
 import type { NormalizedToolCall } from "../mcp/toolInvocation";
 import { composeGuards, type ToolCallGuard } from "../mcp/toolGuard";
@@ -228,10 +228,19 @@ export function buildSubAgentPolicy(input: {
 }): SubAgentPolicy | { error: string } {
 	const { spec, ctx, deps, browserLeases, systemContent } = input;
 	// A tool that counts or remembers gets an instance of its own for this run: a sub-agent's
-	// page reads are not the turn's, nor another sub-agent's.
+	// page reads are not the turn's, nor another sub-agent's. The run's page-reading tools share
+	// one count. On resume it includes the reads of a tool that is not on offer now (the browser
+	// may be down).
+	const storedToolState = spec.resume?.paused.toolState ?? {};
+	const pageReads: PageReads = {
+		used: Object.values(storedToolState).reduce<number>(
+			(sum, state) => sum + ((state as { uses?: number } | null)?.uses ?? 0),
+			0
+		),
+	};
 	const allowedBuiltins = deps.hostBuiltinTools
 		.filter((tool) => spec.allowedTools.has(tool.name))
-		.map((tool) => tool.forSubAgent?.(spec.resume?.paused.toolState?.[tool.name]) ?? tool);
+		.map((tool) => tool.forSubAgent?.(storedToolState[tool.name], pageReads) ?? tool);
 	const builtinNames = new Set(allowedBuiltins.map((tool) => tool.name));
 	// Builtins run in this process, so provenance is not a question for them.
 	const serversByName = new Map(deps.servers.map((server) => [server.name, server]));
@@ -563,7 +572,8 @@ export function buildSubAgentPolicy(input: {
 		const kept = allowedBuiltins.flatMap((tool) =>
 			tool.runState ? [[tool.name, tool.runState()] as const] : []
 		);
-		return kept.length > 0 ? { toolState: Object.fromEntries(kept) } : {};
+		const state = { ...storedToolState, ...Object.fromEntries(kept) };
+		return Object.keys(state).length > 0 ? { toolState: state } : {};
 	};
 
 	/**

@@ -60,15 +60,19 @@
 import { clearedToUse } from "#lib/server/approval/decide.ts";
 import { accessibilitySnapshotWithPlaywright } from "#lib/server/fetching/playwright.ts";
 import { canonicalUrl } from "./fetchUrlUtils";
-import { MAX_FETCH_RESULT_CHARS, subAgentPageLimitMessage } from "./webFetchTool";
-import type { BuiltinTool } from "./types";
+import {
+	MAX_FETCH_RESULT_CHARS,
+	MAX_FETCHES_PER_TURN,
+	subAgentPageLimitMessage,
+} from "./webFetchTool";
+import type { BuiltinTool, PageReads } from "./types";
 
 export const WEB_FETCH_STRUCTURED_TOOL_NAME = "web_fetch_structured";
 
 // Rendering a page is heavier than fetching its bytes, and every call here
-// already costs a click (or an always-allow policy an administrator chose) —
-// a smaller ceiling than web_fetch's MAX_FETCHES_PER_TURN (20) still leaves
-// room for real use while bounding a runaway loop under always-allow.
+// already costs a click (or an always-allow policy an administrator chose).
+// This bounds a runaway loop under always-allow in the turn itself; a sub-agent
+// run has MAX_FETCHES_PER_TURN page reads for this tool and web_fetch together.
 export const MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN = 20;
 
 /** Same result shape `performFetch` (webFetchTool.ts) uses, so the resume dispatch table in resumeElicitation.ts can treat every gated builtin uniformly. */
@@ -120,15 +124,20 @@ function isCleared(name: string, params: GatedToolParams): boolean {
 export function createWebFetchStructuredBuiltin(
 	params: GatedToolParams,
 	/** Present for a sub-agent run's own instance. */
-	subRun?: { state?: { uses: number } }
+	subRun?: { state?: { uses: number }; pageReads: PageReads }
 ): BuiltinTool {
-	let callsThisTurn = subRun?.state?.uses ?? 0;
+	let uses = subRun?.state?.uses ?? 0;
+	const pageReads = subRun?.pageReads ?? { used: 0 };
+	const limit = subRun ? MAX_FETCHES_PER_TURN : MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN;
 	return {
 		name: WEB_FETCH_STRUCTURED_TOOL_NAME,
-		forSubAgent: (state) =>
-			createWebFetchStructuredBuiltin(params, { state: state as { uses: number } | undefined }),
-		usedUp: () => callsThisTurn >= MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN,
-		runState: () => ({ uses: callsThisTurn }),
+		forSubAgent: (state, shared) =>
+			createWebFetchStructuredBuiltin(params, {
+				state: state as { uses: number } | undefined,
+				pageReads: shared,
+			}),
+		usedUp: () => pageReads.used >= limit,
+		runState: () => ({ uses }),
 		definition: {
 			type: "function",
 			function: {
@@ -158,14 +167,15 @@ export function createWebFetchStructuredBuiltin(
 			if (!isCleared(WEB_FETCH_STRUCTURED_TOOL_NAME, params)) {
 				return { error: "That call was not approved." };
 			}
-			if (callsThisTurn >= MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN) {
+			if (pageReads.used >= limit) {
 				return {
 					error: subRun
-						? subAgentPageLimitMessage(MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN)
-						: `web_fetch_structured has reached its limit of ${MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN} calls for this turn.`,
+						? subAgentPageLimitMessage(limit)
+						: `web_fetch_structured has reached its limit of ${limit} calls for this turn.`,
 				};
 			}
-			callsThisTurn += 1;
+			uses += 1;
+			pageReads.used += 1;
 			const { result } = await performAccessibilitySnapshot(requested);
 			return result;
 		},

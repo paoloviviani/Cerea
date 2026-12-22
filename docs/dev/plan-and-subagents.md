@@ -40,12 +40,14 @@ turn has tool calling on (`toolsEnabled`).
     turn's abort signal. A pause for approval carries the counts; a background run and each
     `task_send` start from zero.
   - Page reads: a builtin with `forSubAgent` gives each run an instance of its own
-    (`web_fetch`, `web_fetch_structured`: 20 reads each, apart from the turn's and from other
-    runs', same allowed URLs, approvals, token and persistent cache). One that is `usedUp` is
-    no longer offered in the request, and still answers with the limit if called. What must
-    survive a pause is in `PausedNestedRun.toolState`. `web_fetch` remembers a page that failed
-    (keyed like the page cache): a lasting failure (`fetching/failure.ts`, by type) is not
-    fetched again, a temporary one after a second try.
+    (`web_fetch`, `web_fetch_structured`), with the same allowed URLs, approvals, token and
+    persistent cache. The two share one count of 20 reads (`PageReads`), apart from the turn's
+    and from other runs'. A tool that is `usedUp` is no longer offered in the request, and still
+    answers with the limit if called. What must survive a pause is in `PausedNestedRun.toolState`:
+    each tool keeps its own reads there, and a resumed run adds them up, those of a tool that is
+    not on offer at the time included. `web_fetch` remembers a page that failed (keyed like the
+    page cache): a lasting failure (`fetching/failure.ts`, by type) is not fetched again, a
+    temporary one after a second try.
   - Clocks: while a foreground sub-agent works, the turn's cap (`CHAT_TURN_MAX_MINUTES`) stands
     still and the tool phase's 20 minutes do not count it (`generation/subAgentTime.ts`). A
     hold ends by itself five minutes after the sub-agent's own limit.
