@@ -64,7 +64,13 @@ export interface ApprovalAsk {
 }
 
 export type ApprovalOutcome =
-	| { verdict: "approved"; id: string; scope?: "site" | "task" }
+	| {
+			verdict: "approved";
+			id: string;
+			scope?: "site" | "task";
+			/** The action will not run after all: the card and the row stop saying it was allowed. */
+			withdraw?: () => Promise<void>;
+	  }
 	| { verdict: "denied" }
 	| { verdict: "expired" }
 	| { verdict: "aborted" };
@@ -181,16 +187,19 @@ export function createElicitationApprover(options: {
 			generation: signal,
 			server: withdrawn,
 		});
-		// The Allow was saved just before whoever it was for gave up: nothing will run, so neither
-		// the card nor the row may say it was allowed.
-		if (outcome.action === "accept" && withdrawn?.aborted) {
-			outcome = { action: "cancel", resolution: "withdrawn" };
-			await collections.mcpElicitations
+		// Takes a saved Allow back, in the row (the caller says it on the card).
+		const withdrawRow = () =>
+			collections.mcpElicitations
 				.updateOne(
 					{ elicitationId },
 					{ $set: { action: "cancel", updatedAt: new Date() }, $unset: { content: "" } }
 				)
 				.catch((err) => logger.error({ err }, "[browse] failed to withdraw an approval"));
+		// The Allow was saved just before whoever it was for gave up: nothing will run, so neither
+		// the card nor the row may say it was allowed.
+		if (outcome.action === "accept" && withdrawn?.aborted) {
+			outcome = { action: "cancel", resolution: "withdrawn" };
+			await withdrawRow();
 		}
 		sink.emit({
 			type: MessageUpdateType.Elicitation,
@@ -205,6 +214,16 @@ export function createElicitationApprover(options: {
 			return {
 				verdict: "approved",
 				id: elicitationId,
+				withdraw: async () => {
+					await withdrawRow();
+					sink.emit({
+						type: MessageUpdateType.Elicitation,
+						subtype: MessageElicitationUpdateType.Resolved,
+						elicitationId,
+						action: "cancel",
+						resolution: "withdrawn",
+					});
+				},
 				...(ask.siteScope && outcome.content?.scope === "site" ? { scope: "site" as const } : {}),
 				...(ask.taskScope && !ask.challenge && outcome.content?.scope === "task"
 					? { scope: "task" as const }

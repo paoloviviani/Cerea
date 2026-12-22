@@ -82,6 +82,7 @@ describe("the browse approver (the existing approval card, a durable row, a wait
 
 		await expect(pending).resolves.toEqual({
 			verdict: "approved",
+			withdraw: expect.any(Function),
 			id: raised.request.elicitationId,
 		});
 		const resolved = h.updates.find(isMessageElicitationResolvedUpdate);
@@ -108,6 +109,7 @@ describe("the browse approver (the existing approval card, a durable row, a wait
 		});
 		await expect(pending).resolves.toEqual({
 			verdict: "approved",
+			withdraw: expect.any(Function),
 			id: raised.request.elicitationId,
 			scope: "site",
 		});
@@ -155,6 +157,7 @@ describe("the browse approver (the existing approval card, a durable row, a wait
 		});
 		await expect(pending).resolves.toEqual({
 			verdict: "approved",
+			withdraw: expect.any(Function),
 			id: raised.request.elicitationId,
 		});
 	});
@@ -192,6 +195,7 @@ describe("the browse approver (the existing approval card, a durable row, a wait
 			);
 			await expect(pending).resolves.toEqual({
 				verdict: "approved",
+				withdraw: expect.any(Function),
 				id: raised.request.elicitationId,
 			});
 		}
@@ -340,6 +344,28 @@ describe("a card for an action nobody can run any more", () => {
 			content: { scope: "once" },
 		});
 		expect(late).toMatchObject({ ok: false, status: 409 });
+	});
+});
+
+describe("an Allow taken back after it was given", () => {
+	it("says so on the card and in the row", async () => {
+		const h = harness();
+		const pending = h.approve(ask);
+		const { elicitationId } = (await h.requested()).request;
+		await submitElicitationAnswer({
+			elicitationId,
+			conversationId: h.conversationId,
+			action: "accept",
+			content: { scope: "once" },
+		});
+		const outcome = await pending;
+		if (outcome.verdict !== "approved") throw new Error(outcome.verdict);
+		await outcome.withdraw?.();
+
+		expect(h.updates.at(-1)).toMatchObject({ action: "cancel", resolution: "withdrawn" });
+		const row = await collections.mcpElicitations.findOne({ elicitationId });
+		expect(row?.action).toBe("cancel");
+		expect(row?.content).toBeUndefined();
 	});
 });
 

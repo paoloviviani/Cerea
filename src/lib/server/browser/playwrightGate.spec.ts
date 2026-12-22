@@ -2622,6 +2622,27 @@ describe("the recheck after the answer", () => {
 		expect(await runs(before, after)).toBe(true);
 	});
 
+	it.each([
+		["answers", false],
+		["fails", true],
+	])("takes the Allow back when the browser is stopped as the recheck %s", async (_, fails) => {
+		const stop = new AbortController();
+		const { h, click } = taskHarness({ e1: { pageUrl: FORMS, ...LINK } });
+		Object.assign(h.deps, { stopped: stop.signal });
+		let withdrawn = 0;
+		h.deps.approve = async () => {
+			const call = h.deps.call;
+			h.deps.call = async (tool, args) => {
+				stop.abort("Stopped by the user.");
+				if (fails) throw new Error("user stopped browser control");
+				return call(tool, args);
+			};
+			return { verdict: "approved", id: "a", withdraw: async () => void withdrawn++ };
+		};
+		expect(await click()).toMatchObject({ allow: false, message: "Stopped by the user." });
+		expect(withdrawn).toBe(1);
+	});
+
 	it("refuses Enter when the default button was swapped while the user decided", async () => {
 		const field = {
 			tag: "input",

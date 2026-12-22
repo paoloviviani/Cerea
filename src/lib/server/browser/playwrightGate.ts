@@ -1482,19 +1482,31 @@ async function settle(
 	if (answer.verdict === "aborted")
 		return stopped() ?? { allow: false, message: "Aborted by user", aborted: true };
 	if (answer.verdict !== "approved") return refusedAnswer(answer.verdict);
-	const afterAnswer = stopped();
+	// Stopped from here on: nothing runs, so the card must not stay "Allowed".
+	const stoppedAfterAllow = async (): Promise<GateVerdict | undefined> => {
+		const verdict = stopped();
+		if (verdict) await answer.withdraw?.();
+		return verdict;
+	};
+	const afterAnswer = await stoppedAfterAllow();
 	if (afterAnswer) return afterAnswer;
 
 	// The page may have moved while the user decided: what was approved must still be what runs.
 	// A read that ran into the stop did not see a changed page.
-	if (j.recheck && !(await j.recheck())) {
-		return (
-			stopped() ?? {
+	if (j.recheck) {
+		const unchanged = await j.recheck().catch((err) => {
+			if (stopped()) return false;
+			throw err;
+		});
+		const afterRecheck = await stoppedAfterAllow();
+		if (afterRecheck) return afterRecheck;
+		if (!unchanged) {
+			return {
 				allow: false,
 				message:
 					"REFUSED (the page changed while the user decided). Nothing was run. Look at the page again and choose, or stop.",
-			}
-		);
+			};
+		}
 	}
 	if (answer.scope === "site" && allowance) {
 		state.scopes.add(allowance);
