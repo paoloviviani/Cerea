@@ -76,10 +76,10 @@ theme:
 extra_css:
   - stylesheets/brand.css
 
-# An old deep link into the pre-split agent-machines page lands on the
-# reference page when its anchor moved there (see the script's header).
+# An old link to a section that moved to another page lands where the text is
+# now (see the script's header; scripts/docs-check-moved.py checks it).
 extra_javascript:
-  - assets/agent-machines-redirect.js
+  - assets/moved-sections.js
 
 markdown_extensions:
   - admonition

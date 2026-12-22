@@ -22,16 +22,33 @@ on:
       - "mkdocs.yml"
       # The kit's own README rides along: deploy-kit.md includes it.
       - "kit/README.md"
+  # On a pull request the site is only built and checked, never published.
+  pull_request:
+    paths:
+      - "docs/**"
+      - "scripts/docs-check-moved.py"
+      - "mkdocs.yml"
+      - "kit/README.md"
+      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: docs-pages
+  group: docs-pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv run --with-requirements docs/requirements.txt mkdocs build --strict --site-dir public/docs
+      - run: python3 scripts/docs-check-moved.py public/docs
+
   publish:
     runs-on: ubuntu-latest
     # GitHub Pages deploys from the default branch only.
@@ -53,6 +70,7 @@ jobs:
       # docs/requirements.txt with no Python project file in the repo.
       - uses: astral-sh/setup-uv@v5
       - run: uv run --with-requirements docs/requirements.txt mkdocs build --strict --site-dir public/docs
+      - run: python3 scripts/docs-check-moved.py public/docs
       # The landing page at the root, redirects from the old root-level docs
       # URLs, and the old image paths (scripts/build-pages.py).
       - run: python3 scripts/build-pages.py public
