@@ -48,8 +48,9 @@ interface Turn {
 	counts?: number;
 	/** It also refuses input and token limit over the window, not only input. */
 	strict?: boolean;
-	/** Requests (from 0) it answers with a 400. */
+	/** Requests (from 0) it refuses, with a 400 unless `refusal` says another status. */
 	refused?: number[];
+	refusal?: number;
 	/** Token limit keys of the request base, when not `max_tokens`. */
 	base?: Record<string, number>;
 	/** A tool definition loaded while the first round's calls run. */
@@ -76,7 +77,7 @@ interface Request {
 	max_new_tokens?: number;
 }
 
-const badRequest = () => Object.assign(new Error("bad request"), { status: 400 });
+const badRequest = (status = 400) => Object.assign(new Error("bad request"), { status });
 
 /** Runs one turn against a scripted model, and tells what it sent and how it ended. */
 async function run(turn: Turn) {
@@ -89,7 +90,7 @@ async function run(turn: Turn) {
 	const create = vi.fn(async (request: Request) => {
 		const round = requests.push({ ...request, tools: request.tools?.slice() }) - 1;
 		if (turn.stopOnLast && request.tools === undefined) stopped = true;
-		if (turn.refused?.includes(round)) throw badRequest();
+		if (turn.refused?.includes(round)) throw badRequest(turn.refusal);
 		if (turn.lastRefused && request.tools === undefined) throw badRequest();
 		let used = turn.usage?.[round];
 		if (turn.counts) {
@@ -434,6 +435,11 @@ describe("a refused request", () => {
 	it("is answered without tools when it may be too large", async () => {
 		const result = await run({ ...turn, refused: [1] });
 		expect(result).toMatchObject({ requests: 3, stopped: true, result: "completed" });
+	});
+
+	it("is thrown when the refusal is not about the request, however large the context", async () => {
+		const turn = { contextLength: 200_000, usage: [150_000], refused: [1], refusal: 403 };
+		await expect(run(turn)).rejects.toMatchObject({ status: 403 });
 	});
 
 	it("throws the error of the answer when that is refused too", async () => {
