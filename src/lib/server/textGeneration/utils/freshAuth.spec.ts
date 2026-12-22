@@ -10,8 +10,14 @@ vi.mock("#lib/server/logger.ts", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const { createRefreshAuth, freshTokenFrom, tokenNow, AUTH_LEEWAY_MS, AUTH_RETRY_MS } =
-	await import("./freshAuth");
+const {
+	createRefreshAuth,
+	freshTokenFrom,
+	tokenNow,
+	AUTH_LEEWAY_MS,
+	AUTH_RETRY_MS,
+	AUTH_BUSY_RETRY_MS,
+} = await import("./freshAuth");
 
 const MIN = 60_000;
 const userId = new ObjectId();
@@ -80,14 +86,17 @@ describe("the token of a long run", () => {
 		expect(await refresh(turn)).toEqual(turn);
 	});
 
-	it("is asked for again at once when another refresh was under way", async () => {
+	it("is asked for again in a moment when another refresh was under way", async () => {
 		accessTokenFor.mockRejectedValueOnce(
 			Object.assign(new Error("busy"), { name: "GrantBusyError" })
 		);
 		accessTokenFor.mockResolvedValueOnce(grant("one", 60 * MIN));
 		const refresh = createRefreshAuth(userId);
 		expect(await refresh(turn)).toEqual(turn);
+		expect(await refresh(turn)).toEqual(turn);
+		vi.advanceTimersByTime(AUTH_BUSY_RETRY_MS);
 		expect((await refresh(turn)).Authorization).toBe("Bearer one");
+		expect(accessTokenFor).toHaveBeenCalledTimes(2);
 	});
 
 	it("leaves headers without a token alone", async () => {

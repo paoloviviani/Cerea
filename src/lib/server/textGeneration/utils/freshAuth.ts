@@ -12,6 +12,8 @@ import { logger } from "#lib/server/logger.ts";
 export const AUTH_LEEWAY_MS = 5 * 60_000;
 /** After a failed refresh, how long before the grant is asked again. */
 export const AUTH_RETRY_MS = 60_000;
+/** The same when another refresh was under way: that one is over in a moment. */
+export const AUTH_BUSY_RETRY_MS = 3_000;
 
 /** The headers for the next model request. */
 export type RefreshAuth = (headers: Record<string, string>) => Promise<Record<string, string>>;
@@ -25,7 +27,7 @@ export function createRefreshAuth(
 	options: { forSchedule?: boolean } = {}
 ): RefreshAuth {
 	let current: { value: string; expiresAt: Date } | undefined;
-	let failedAt = 0;
+	let retryAt = 0;
 	// Parallel calls share one refresh.
 	let pending: Promise<void> | undefined;
 	const renew = async () => {
@@ -37,8 +39,8 @@ export function createRefreshAuth(
 				...(options.forSchedule ? { forSchedule: true } : {}),
 			});
 		} catch (err) {
-			// Another refresh under way is over in a moment; anything else is left alone for a while.
-			if ((err as Error).name !== "GrantBusyError") failedAt = Date.now();
+			const busy = (err as Error).name === "GrantBusyError";
+			retryAt = Date.now() + (busy ? AUTH_BUSY_RETRY_MS : AUTH_RETRY_MS);
 			// The error's name only: nothing of a token or of the identity provider's answer.
 			logger.debug({ reason: (err as Error).name }, "run_token_refresh_skipped");
 		}
@@ -46,7 +48,7 @@ export function createRefreshAuth(
 	return async (headers) => {
 		if (!headers.Authorization) return headers;
 		const due = !current || current.expiresAt.getTime() - Date.now() <= AUTH_LEEWAY_MS;
-		if (due && Date.now() - failedAt >= AUTH_RETRY_MS) {
+		if (due && Date.now() >= retryAt) {
 			pending ??= renew().finally(() => {
 				pending = undefined;
 			});

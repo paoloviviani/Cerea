@@ -250,6 +250,7 @@ describe("a count of tokens beside a secret", () => {
 		'LOGIN_PASSWORD="S3cretValue99 horse tokens 42"',
 		"Cookie: sid=S3cretValue99; tokens=12",
 		'{"Cookie": ["sid=S3cretValue99", "a=b"]}',
+		"'set-cookie': ['sid=1', 'b=[x]; c=S3cretValue99']",
 	])("does not keep the secret: %s", (text) => {
 		expect(redactSecrets(text)).not.toContain("S3cretValue99");
 	});
@@ -266,6 +267,8 @@ describe("a count of tokens beside a secret", () => {
 		"--max-tokens 4096",
 		'{"prompt_tokens": 512, "max_tokens": "4096"}',
 		"tests_pass=true all_tests_pass=3",
+		"total_tokens=123456789 author_tokens=12",
+		"const cookie: [string, number] = x",
 	])("leaves a plain count alone: %s", (text) => {
 		expect(redactSecrets(text)).toBe(text);
 	});
@@ -274,11 +277,29 @@ describe("a count of tokens beside a secret", () => {
 describe("a PEM header with no END", () => {
 	const BEGIN = "-----BEGIN PRIVATE KEY-----";
 	it("takes the key's body and keeps what follows it", () => {
-		expect(redactSecrets(`a\n${BEGIN}\nMIIEvQ/ab+cd==\n`)).toBe("a\n<redacted>");
+		expect(redactSecrets(`a\n${BEGIN}\nMIIEvQ/ab+cd==\n`)).toBe("a\n<redacted>\n");
 		const out = redactSecrets(
 			`${BEGIN}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\nMIIEvQabcd`
 		);
 		expect(out).toBe("<redacted>");
+	});
+	const line = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7Vq0hB1k3xYzR";
+	it.each([
+		["grep -n", (l: string, i: number) => `${i + 1}:${l}`],
+		["grep -r", (l: string) => `id_rsa:${l}`],
+		["a diff", (l: string) => `-${l}`],
+		["a quote", (l: string) => `> ${l}`],
+		["a log", (l: string) => `app-1  | ${l}`],
+		["an array", (l: string) => `"${l}",`],
+	])("takes a cut key whose lines carry the prefix of %s", (_, prefix) => {
+		const cut = [BEGIN, "X-Any: header", ...Array<string>(30).fill(line)].map(prefix).join("\n");
+		expect(redactSecrets(cut)).not.toContain("MIIEvQ");
+		// Followed by a whole key, and with its END far away.
+		const whole = `${BEGIN}\n${line}\n-----END PRIVATE KEY-----\nafter`;
+		expect(redactSecrets(`${cut}\n${whole}`)).not.toContain("MIIEvQ");
+		expect(redactSecrets(`${cut}\n${whole}`)).toContain("after");
+		const long = Array<string>(400).fill(line).map(prefix).join("\n");
+		expect(redactSecrets(`${BEGIN}\n${long}\n-----END PRIVATE KEY-----`)).toBe("<redacted>");
 	});
 	it("keeps the code around a mention of the header", () => {
 		const code = `if s.startswith("${BEGIN}"):\n    return parse(s)`;
