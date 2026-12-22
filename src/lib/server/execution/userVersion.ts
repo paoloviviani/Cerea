@@ -28,7 +28,11 @@ export async function versionNumberOf(
 			{ projection: { version: 1 } }
 		));
 	if (row?.version) return row.version;
-	const attached = await attachmentNamed(conversationId, name, undefined, true).catch(() => null);
+	// Two attachments can share a name: the one these bytes are, not the first one mounted
+	// under it.
+	const mounted = await attachmentNamed(conversationId, name, undefined, true).catch(() => null);
+	const newest = await attachmentNamed(conversationId, name).catch(() => null);
+	const attached = [mounted, newest].find((a) => a?.planned.file.value === sha256) ?? mounted;
 	return attached?.planned.file.version ?? 1;
 }
 

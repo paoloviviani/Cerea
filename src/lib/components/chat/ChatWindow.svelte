@@ -17,6 +17,7 @@
 	import { collectTrackioDashboards } from "#lib/utils/trackio.ts";
 	import { trackioStatus } from "#lib/stores/trackioStatus.svelte.ts";
 	import { collectFileArtifacts, withLiveRunFiles } from "#lib/utils/fileArtifacts.ts";
+	import { setPdfAttachmentHost } from "#lib/utils/pdfAttachment.ts";
 	import { prunedVersions } from "#lib/stores/prunedVersions.svelte.ts";
 	import { clientArtifactEdits } from "#lib/stores/artifactEdits.svelte.ts";
 	import { runFiles } from "#lib/stores/runFiles.svelte.ts";
@@ -387,6 +388,14 @@
 	let fileRegistry = $derived(
 		collectFileArtifacts(withLiveRunFiles(messages, runFiles.all), prunedVersions.all)
 	);
+
+	// An attached PDF can be edited in the user's own chat (ADR 0168).
+	setPdfAttachmentHost({
+		conversationId: () =>
+			!isReadOnly && page.route.id === "/conversation/[id]" ? page.params.id : undefined,
+		answerMessageId: () => messages.findLast((message) => message.from === "assistant")?.id,
+		hasFile: (name) => fileRegistry.artifacts.has(name),
+	});
 
 	// One ordered list of everything the pane can show, so its next/previous walks
 	// artifacts and dashboards together instead of each view navigating only its

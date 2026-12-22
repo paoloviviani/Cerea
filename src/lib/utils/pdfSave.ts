@@ -3,20 +3,9 @@ import { m } from "#lib/paraglide/messages.js";
 import { base } from "#lib/utils/base.ts";
 import type { MessageCodeExecutionOutputsUpdate } from "#lib/types/MessageUpdate.ts";
 import type { PdfDocument } from "#lib/utils/pdfRender.ts";
+import { hasSignatureByteRange } from "#lib/utils/pdfSignature.ts";
 
 export type PdfReadOnlyReason = "signed" | "encrypted";
-
-const BYTE_RANGE = "/ByteRange";
-
-/** A signature dictionary is never inside a compressed stream: its byte range is in the clear. */
-function hasByteRange(bytes: Uint8Array): boolean {
-	for (let at = bytes.indexOf(0x2f); at >= 0; at = bytes.indexOf(0x2f, at + 1)) {
-		let i = 0;
-		while (i < BYTE_RANGE.length && bytes[at + i] === BYTE_RANGE.charCodeAt(i)) i += 1;
-		if (i === BYTE_RANGE.length) return true;
-	}
-	return false;
-}
 
 /** Why the file may only be read, or null when it may be edited. */
 export async function pdfReadOnlyReason(
@@ -26,7 +15,7 @@ export async function pdfReadOnlyReason(
 	// Encrypted even when it opens with no password: an owner password alone sets this.
 	const { info } = await doc.getMetadata();
 	if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) return "encrypted";
-	if ((await doc.getSignatures())?.length || hasByteRange(bytes)) return "signed";
+	if ((await doc.getSignatures())?.length || hasSignatureByteRange(bytes)) return "signed";
 	return null;
 }
 
@@ -90,6 +79,13 @@ export async function savePdf(input: {
 	if (reason === "encrypted") return { ok: false, message: m["chat.pdf.edit.encrypted"]() };
 	if (reason === "too_large" || res.status === 413) {
 		return { ok: false, message: m["chat.pdf.edit.error_too_large"]() };
+	}
+	if (res.status === 429) return { ok: false, message: m["chat.pdf.edit.error_busy"]() };
+	if (reason === "conflict" || res.status === 409) {
+		return { ok: false, message: m["chat.pdf.edit.error_conflict"]() };
+	}
+	if (reason === "base_missing") {
+		return { ok: false, message: m["chat.pdf.edit.error_base_missing"]() };
 	}
 	return {
 		ok: false,

@@ -4,7 +4,11 @@ import { ObjectId } from "mongodb";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { MAX_DELIVERABLE_BYTES } from "#lib/server/execution/deliverables.ts";
-import { PDF_TOO_LARGE_MESSAGE, commitPdfSave } from "#lib/server/pdfEditor/save.ts";
+import {
+	PDF_TOO_LARGE_MESSAGE,
+	commitPdfSave,
+	pdfAttachmentStatus,
+} from "#lib/server/pdfEditor/save.ts";
 
 /** The file plus the multipart framing and the three short fields. */
 const MAX_BODY_BYTES = MAX_DELIVERABLE_BYTES + 64 * 1024;
@@ -32,20 +36,50 @@ async function readCapped(request: Request): Promise<Buffer | null> {
 	return Buffer.concat(chunks);
 }
 
+/** A name the store could hold for a PDF: no path, no control bytes. */
+const isPdfName = (name: string) =>
+	name.length <= 512 &&
+	/\.pdf$/i.test(name) &&
+	// eslint-disable-next-line no-control-regex -- control bytes are not part of a file name
+	!/[/\\\u0000-\u001f]/.test(name);
+
+/** The conversation, when it is the caller's own; otherwise the request fails. */
+async function ownConversation(id: string, locals: App.Locals): Promise<ObjectId> {
+	if (!locals.user && !locals.sessionId) error(401, "Unauthorized");
+	if (!ObjectId.isValid(id)) error(404, "Conversation not found");
+	const conversationId = new ObjectId(id);
+	const conversation = await collections.conversations.findOne(
+		{ _id: conversationId, ...ownerCondition(locals) },
+		{ projection: { _id: 1 } }
+	);
+	if (!conversation) error(404, "Conversation not found");
+	return conversationId;
+}
+
+/**
+ * Whether an attached PDF (`name`, `sha`, on the branch of `messageId`) is still the newest
+ * version of its name. The page asks before it offers Edit on an attachment.
+ */
+export const GET: RequestHandler = async ({ params, locals, url }) => {
+	const conversationId = await ownConversation(params.id, locals);
+	const name = url.searchParams.get("name") ?? "";
+	const sha = url.searchParams.get("sha") ?? "";
+	const messageId = url.searchParams.get("messageId") ?? "";
+	const status =
+		isPdfName(name) && /^[0-9a-f]{64}$/.test(sha)
+			? await pdfAttachmentStatus(conversationId, name, sha, messageId)
+			: null;
+	if (!status) return answer(404, "There is no such PDF in this chat.", "base_missing");
+	return json(status);
+};
+
 /**
  * A save from the PDF viewer (ADR 0168): `file` (the PDF pdf.js wrote), `name`, `baseSha` (the
  * version that was open) and `messageId`. The owner of the conversation only; the rules are in
  * `server/pdfEditor/save.ts`.
  */
 export const POST: RequestHandler = async ({ params, locals, request }) => {
-	if (!locals.user && !locals.sessionId) error(401, "Unauthorized");
-	if (!ObjectId.isValid(params.id)) error(404, "Conversation not found");
-	const conversationId = new ObjectId(params.id);
-	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...ownerCondition(locals) },
-		{ projection: { _id: 1 } }
-	);
-	if (!conversation) error(404, "Conversation not found");
+	const conversationId = await ownConversation(params.id, locals);
 
 	const body = await readCapped(request);
 	if (!body) return answer(413, PDF_TOO_LARGE_MESSAGE, "too_large");
@@ -67,8 +101,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	) {
 		return answer(400, "Invalid request");
 	}
-	// eslint-disable-next-line no-control-regex -- control bytes are not part of a file name
-	if (name.length > 512 || !/\.pdf$/i.test(name) || /[/\\\u0000-\u001f]/.test(name)) {
+	if (!isPdfName(name)) {
 		return answer(404, "There is no such PDF in this chat.", "base_missing");
 	}
 	const message = await collections.conversations.findOne(

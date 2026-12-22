@@ -44,6 +44,14 @@ export function signedPdf(announced = true): Buffer {
 	return build("Signed", catalog, [field, value]).bytes;
 }
 
+/** A form with a signature field nobody has signed yet: it may be edited. */
+export function emptySignatureFieldPdf(): Buffer {
+	const field =
+		"<< /FT /Sig /T (Signature1) /Type /Annot /Subtype /Widget /Rect [72 100 272 140] >>";
+	const catalog = "/AcroForm << /Fields [6 0 R] /SigFlags 3 >> ";
+	return build("Unsigned", catalog, [field]).bytes;
+}
+
 /** What `annotationStorage` + `saveDocument` of pdf.js, the viewer's own writer, makes of a file. */
 export async function annotatedPdf(bytes: Buffer, note: string): Promise<Buffer> {
 	const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");

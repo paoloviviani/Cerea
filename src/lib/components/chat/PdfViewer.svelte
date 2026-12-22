@@ -73,10 +73,15 @@
 		 */
 		showDownload?: boolean;
 		/**
-		 * The newest stored version of a PDF of the user's own conversation: it may be
-		 * edited, unless it is signed or encrypted. Absent everywhere else.
+		 * The newest stored version of a PDF of the user's own conversation (or the newest
+		 * attachment): it may be edited, unless it is signed or encrypted. Absent everywhere else.
 		 */
-		edit?: { conversationId: string; version: FileArtifactVersion };
+		edit?: {
+			conversationId: string;
+			version: FileArtifactVersion;
+			/** Asked on Edit, when the props do not follow newer versions (an attachment). */
+			stillLatest?: () => Promise<boolean>;
+		};
 		/** A newer version arrived while this one has unsaved changes. */
 		newer?: boolean;
 	}
@@ -236,6 +241,12 @@
 	async function startEditing(): Promise<void> {
 		if (!canEdit || editing || !handle) return;
 		notice = "";
+		const current = handle;
+		if (edit?.stillLatest && !(await edit.stillLatest())) {
+			canEdit = false;
+			return;
+		}
+		if (handle !== current || editing) return;
 		await attach?.(true, handle.viewState());
 		container?.focus({ preventScroll: true });
 	}
@@ -314,7 +325,9 @@
 				runKey: result.update.runKey,
 				files: result.update.files,
 			});
-			sidePane.version = null;
+			// An attachment is edited in the plain preview: its new version is in the file panel.
+			if (sidePane.view === "preview") sidePane.openArtifact(result.update.files[0].name);
+			else sidePane.version = null;
 		} catch {
 			saveError = m["chat.pdf.edit.error_failed"]();
 		} finally {

@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { logger } from "#lib/server/logger.ts";
+import { hasSignatureByteRange } from "#lib/utils/pdfSignature.ts";
 
 export const INSPECT_TIMEOUT_MS = 10_000;
 export const MAX_INSPECT_WORKERS = 2;
@@ -17,26 +18,6 @@ export type PdfInspection =
 	| { ok: true; signed: boolean; encrypted: boolean }
 	/** Not a PDF, or one that cannot be read within the limits. */
 	| { ok: false; reason: "not_pdf" | "busy" };
-
-/**
- * A signature's `/ByteRange [0 b c d]`, with the two spans inside the file. A signature dictionary
- * cannot sit in a compressed object stream (the range is over the file's own bytes), so this also
- * finds a signature whose form does not announce itself (`SigFlags`), which pdf.js then skips.
- */
-export function hasSignatureByteRange(bytes: Buffer): boolean {
-	let at = bytes.indexOf("/ByteRange");
-	for (let seen = 0; at >= 0 && seen < 1000; seen += 1) {
-		const match = /^\/ByteRange\s*\[\s*0\s+(\d{1,12})\s+(\d{1,12})\s+(\d{1,12})\s*\]/.exec(
-			bytes.toString("latin1", at, at + 200)
-		);
-		if (match) {
-			const [, firstLength, secondStart, secondLength] = match.map(Number);
-			if (firstLength < secondStart && secondStart + secondLength <= bytes.length) return true;
-		}
-		at = bytes.indexOf("/ByteRange", at + 1);
-	}
-	return false;
-}
 
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");

@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { MAX_FILE_BYTES } from "#lib/utils/execution/protocol.ts";
-import { onBranch, type Branch } from "#lib/server/execution/fileVersions.ts";
+import { branchOf, onBranch, type Branch } from "#lib/server/execution/fileVersions.ts";
 import {
 	startedFrom,
 	storeUserVersion,
@@ -56,6 +56,31 @@ const busy: PdfSaveResult = {
 	status: 429,
 	message: "Too many PDFs are being saved. Try again in a moment.",
 };
+
+export interface PdfAttachmentStatus {
+	/** These bytes are the newest version of the name, so they may be edited. */
+	latest: boolean;
+	/** The newest version: its number, and whether it is an attachment or a saved file. */
+	version: number;
+	origin: "attachment" | "output";
+}
+
+/**
+ * Whether an attached PDF is still the newest version of its name on the branch `messageId` is
+ * on (a later attachment or a saved or produced file may be): the page offers Edit only then.
+ */
+export async function pdfAttachmentStatus(
+	conversationId: ObjectId,
+	name: string,
+	sha256: string,
+	messageId: string
+): Promise<PdfAttachmentStatus | null> {
+	const branch = await branchOf(conversationId, messageId);
+	const listing = await listFileVersions(conversationId, name, branch);
+	const current = listing?.versions.find((v) => v.current);
+	if (!current) return null;
+	return { latest: current.sha256 === sha256, version: current.version, origin: current.origin };
+}
 
 /** The bytes of the version `baseSha` of `name`, if the conversation has it and may read it. */
 async function readBase(

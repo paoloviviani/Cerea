@@ -17,6 +17,7 @@ import {
 import { pdfNewsFor, pendingPdfEditsNote } from "#lib/server/pdfEditor/save.ts";
 import {
 	annotatedPdf,
+	emptySignatureFieldPdf,
 	ownerEncryptedPdf,
 	plainPdf,
 	signedPdf,
@@ -26,7 +27,7 @@ import { collectFileArtifacts } from "#lib/utils/fileArtifacts.ts";
 import { findConversationFile } from "#lib/server/textGeneration/builtinTools/conversationFiles.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { MessageCodeExecutionUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
-import { POST } from "./+server";
+import { GET, POST } from "./+server";
 
 /** Holds the check of the new bytes until `count` saves are there, so they then commit at once. */
 const together = vi.hoisted(() => ({ count: 0, waiting: [] as Array<() => void> }));
@@ -421,6 +422,86 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 		const stored = await rows(at.id);
 		expect(stored.map((r) => r.sha256).sort()).toEqual([shaOf(theirs), shaOf(mine)].sort());
 		expect(new Set(stored.map((r) => r.version)).size).toBe(2);
+	});
+});
+
+/** The GET the page asks before it offers Edit on an attachment. */
+async function latest(at: Save, over: { sha?: string; name?: string; locals?: App.Locals } = {}) {
+	const url = new URL("http://localhost/x");
+	url.searchParams.set("name", over.name ?? NAME);
+	url.searchParams.set("sha", over.sha ?? at.sha);
+	url.searchParams.set("messageId", at.messageId);
+	const response = await (GET({
+		params: { id: at.id.toString() },
+		locals: over.locals ?? at.locals,
+		url,
+	} as never) as Promise<Response>);
+	return { status: response.status, body: await response.json() };
+}
+
+/** A second, different `report.pdf` attached later in the same chat. */
+async function attachAgain(at: Save & { id: ObjectId }, bytes: Buffer) {
+	const sha = shaOf(bytes);
+	const user = message("user", {
+		files: [{ type: "hash", name: NAME, value: sha, mime: "application/pdf", version: 2 }],
+		createdAt: new Date(Date.now() - 30_000),
+		ancestors: [at.messageId],
+	});
+	await collections.conversations.updateOne({ _id: at.id }, { $push: { messages: user } });
+	await upload(at.id, bytes);
+	return { ...at, sha, messageId: user.id };
+}
+
+describe("an attached PDF", () => {
+	it("is the newest until a save or a newer file of its name", async () => {
+		const at = await chat();
+		expect(await latest(at)).toEqual({
+			status: 200,
+			body: { latest: true, version: 1, origin: "attachment" },
+		});
+		await save(at, await annotatedPdf(at.bytes, "mine"));
+		expect((await latest(at)).body).toEqual({ latest: false, version: 2, origin: "output" });
+	});
+
+	it("says nothing to anyone but the owner, or about a name it does not have", async () => {
+		const at = await chat();
+		const other = (await createTestUser()).locals;
+		expect(await status(latest(at, { locals: other }))).toBe(404);
+		expect((await latest(at, { name: "other.pdf" })).status).toBe(404);
+		expect((await latest(at, { sha: "no" })).status).toBe(404);
+	});
+
+	it("with the same name as a later one: only the later is editable, and saves as version 3", async () => {
+		const first = await chat();
+		const second = await attachAgain(first, plainPdf("A second report"));
+		expect((await latest(second, { sha: first.sha })).body).toEqual({
+			latest: false,
+			version: 2,
+			origin: "attachment",
+		});
+		expect((await latest(second)).body).toMatchObject({ latest: true, version: 2 });
+
+		const edited = await annotatedPdf(second.bytes, "on the second");
+		const made = await save({ ...second, bytes: plainPdf("A second report") }, edited);
+		expect(made.status).toBe(200);
+		expect(made.body).toMatchObject({ version: 3 });
+		expect(made.body.supersededVersion).toBeUndefined();
+		const [row] = await rows(first.id);
+		expect(row).toMatchObject({ name: NAME, version: 3, basedOnVersion: 2 });
+
+		// And again, from what the first save returned: no false "made meanwhile".
+		const again = await save(second, await annotatedPdf(edited, "more"), {
+			baseSha: made.body.sha256,
+		});
+		expect(again.body).toMatchObject({ version: 4 });
+		expect(again.body.supersededVersion).toBeUndefined();
+	});
+
+	it("takes a form whose signature field is empty", async () => {
+		const at = await chat(emptySignatureFieldPdf());
+		const { status: code, body } = await save(at, await annotatedPdf(at.bytes, "Note"));
+		expect(body).toMatchObject({ version: 2 });
+		expect(code).toBe(200);
 	});
 });
 
