@@ -287,4 +287,37 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 		reply?.close();
 		screen.unmount();
 	});
+
+	it("that never got through is not counted against a later send", async () => {
+		const { screen, stop, calls } = await mount();
+		// The turn ended meanwhile, so the next message can be sent.
+		appNavigation().invalidate.mockImplementation(async () => {
+			const done = [
+				{ type: "finalAnswer", text: "done" },
+				{ type: "status", status: "finished" },
+			];
+			await screen.rerender({ data: dataFor(treeWith(done, { content: "done" })) } as never);
+		});
+		stopStatus = 500;
+		await stop();
+		await vi.waitFor(() => expect(calls("/stop-generating")).toBe(4), { timeout: 8000 });
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
+		await userEvent.fill(box, "another question");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(reply).toBeDefined(), { timeout: 8000 });
+		say("The first words");
+		await expect.element(screen.getByText("The first words")).toBeInTheDocument();
+		appNavigation().invalidate.mockClear();
+		// Its stream is cut by opening this chat again: nothing to refresh over that.
+		const to = { params: { id: "c1" }, route: { id: "/conversation/[id]" } };
+		for (const [guard] of appNavigation().beforeNavigate.mock.calls as unknown as [
+			(navigation: unknown) => void,
+		][])
+			guard({ type: "link", to, complete: new Promise(() => {}) });
+		reply?.close();
+		await new Promise((ok) => setTimeout(ok, 300));
+		expect(appNavigation().invalidate).not.toHaveBeenCalled();
+		screen.unmount();
+	});
 });

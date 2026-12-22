@@ -1925,6 +1925,7 @@
 	"chat.silence.minutes": "Ancora al lavoro — nessun output da {n} min",
 	"chat.silence.seconds": "Ancora al lavoro — nessun output da {n} s",
 	"chat.tool_writing": "Scrittura di {name}… {kb} KB",
+	"chat.page.attachments_not_kept": "I file allegati al messaggio non inviato non sono stati conservati. Allegali di nuovo quando lo invii.",
 	"chat.page.not_found": "Messaggio non trovato",
 	"chat.page.overloaded": "Troppi utenti stanno usando il servizio in questo momento. Riprova tra un momento.",
 	"chat.page.stop_failed": "Impossibile fermare la risposta. Riprova.",

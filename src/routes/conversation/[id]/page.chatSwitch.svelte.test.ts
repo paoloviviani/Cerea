@@ -9,6 +9,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { writable } from "svelte/store";
 import superjson from "superjson";
 import { page as browserPage } from "vitest/browser";
+import { navigating } from "$app/state";
+import { get } from "svelte/store";
+import { error } from "#lib/stores/errors.ts";
+import { pendingComposerPayload } from "#lib/stores/pendingComposerPayload.ts";
+import { elicitationToResume } from "#lib/stores/elicitationResume.ts";
 import {
 	newConversationsStore,
 	CONVERSATIONS_CONTEXT_KEY,
@@ -70,6 +75,15 @@ vi.mock("#lib/stores/mcpConnectors.ts", async () => {
 		addConnector: vi.fn(async () => ({})),
 	};
 });
+
+/** Set to hold the reading of attachments until the returned promise resolves. */
+let reading: Promise<void> | undefined;
+vi.mock("#lib/utils/file2base64.ts", () => ({
+	default: async () => {
+		await reading;
+		return "eA==";
+	},
+}));
 
 const model = { id: "m", name: "M", displayName: "M", providers: [] } as never;
 const t = new Date();
@@ -152,6 +166,10 @@ beforeEach(() => {
 	settled = true;
 	respond = () => finished("ok");
 	stopAnswer = () => new Response("{}", { status: 200 });
+	reading = undefined;
+	Object.assign(navigating, { to: null });
+	error.set(undefined);
+	elicitationToResume.set(null);
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -209,14 +227,35 @@ async function mount() {
 		box().dispatchEvent(new Event("input", { bubbles: true }));
 		box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 	};
-	/** A click on another chat: the route changes and its data replaces the old one. */
-	const switchTo = (chat: string) => {
-		for (const [leave] of appNavigation().beforeNavigate.mock.calls as unknown as [
-			(navigation: { type: string }) => void,
+	/** The click: Kit runs the guards and starts loading; the page still shows the old chat. */
+	const leave = (chat: string, complete: Promise<void> = new Promise(() => {})) => {
+		const to = chat
+			? { params: { id: chat }, route: { id: "/conversation/[id]" } }
+			: { params: {}, route: { id: "/" } };
+		Object.assign(navigating, { to });
+		for (const [guard] of appNavigation().beforeNavigate.mock.calls as unknown as [
+			(navigation: unknown) => void,
 		][])
-			leave({ type: "link" });
+			guard({ type: "link", to, complete });
+	};
+	/** The next chat has loaded: the route changes and its data replaces the old one. */
+	const arrive = (chat: string) => {
+		Object.assign(navigating, { to: null });
 		route.id = chat;
 		void screen.rerender({ data: dataFor(chat) } as never);
+	};
+	const switchTo = (chat: string) => {
+		leave(chat);
+		arrive(chat);
+	};
+	const attach = async (name: string) => {
+		pendingComposerPayload.set({ files: [new File(["x"], name, { type: "text/plain" })] });
+		await vi.waitFor(() => expect(screen.container.textContent).toContain(name));
+	};
+	/** Typed, not sent. */
+	const write = (text: string) => {
+		box().value = text;
+		box().dispatchEvent(new Event("input", { bubbles: true }));
 	};
 	const stop = async () => {
 		const button = await vi.waitFor(() => {
@@ -226,7 +265,7 @@ async function mount() {
 		});
 		button.click();
 	};
-	return { screen, box, type, switchTo, stop };
+	return { screen, box, type, write, attach, leave, arrive, switchTo, stop };
 }
 
 /** Holds the post-turn refresh until the returned function is called. */
@@ -291,6 +330,168 @@ describe("a send that is still waiting when the user opens another chat", () => 
 		await settle(300);
 		expect(posts).toEqual([{ chat: "c1", inputs: "two" }]);
 		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+});
+
+describe("while the next chat is still loading", () => {
+	it("a send whose wait ends is not posted, and stays as its chat's draft", async () => {
+		const { screen, type, box, leave, arrive } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		leave("c2");
+		// Stored at once, before anything is waited for.
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three");
+		release();
+		await settle(300);
+		arrive("c2");
+		await settle();
+		expect(posts).toEqual([{ chat: "c1", inputs: "two" }]);
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three");
+		expect(readComposerDraft(chatDraftKey("c2"))).toBeNull();
+		expect(box().value).toBe("");
+		expect(screen.container.querySelector(".stop-generating-btn")).toBeNull();
+	});
+
+	it("a send made then is not posted either", async () => {
+		const { type, leave, arrive } = await mount();
+		respond = running;
+		leave("c2");
+		await settle(50);
+		type("two");
+		await settle(300);
+		arrive("c2");
+		await settle();
+		expect(posts).toEqual([]);
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+
+	it("an answered prompt is not resumed until its chat is back", async () => {
+		const { leave } = await mount();
+		respond = running;
+		leave("c2");
+		await settle(50);
+		elicitationToResume.set({ conversationId: "c1", elicitationId: "e" });
+		await settle(300);
+		expect(posts).toEqual([]);
+		expect(get(elicitationToResume)).not.toBeNull();
+	});
+});
+
+describe("leaving keeps the text", () => {
+	it("of a waiting send ahead of what was typed after it", async () => {
+		const { type, write, switchTo } = await mount();
+		holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		write("four");
+		switchTo("c2");
+		await settle(600);
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three\n\nfour");
+	});
+
+	it("in the box of a new page for the same chat", async () => {
+		const { screen, type, leave } = await mount();
+		holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		leave("");
+		await settle(50);
+		await screen.unmount();
+		appNavigation().beforeNavigate.mockClear();
+		Object.assign(navigating, { to: null });
+		const again = await mount();
+		await vi.waitFor(() => expect(again.box().value).toBe("three"));
+	});
+
+	it("but not when the same chat is opened again, or another guard cancels", async () => {
+		const { type, box, leave, arrive } = await mount();
+		let release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		leave("c1");
+		Object.assign(navigating, { to: null });
+		leave("c2", Promise.reject(new Error("navigation cancelled")));
+		Object.assign(navigating, { to: null });
+		await settle(50);
+		expect(box().value).toBe("");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+		release();
+		await vi.waitFor(() => expect(posts).toContainEqual({ chat: "c1", inputs: "three" }));
+		arrive("c1");
+		release = () => {};
+	});
+});
+
+describe("attachments", () => {
+	it("that were not sent do not follow into the other chat", async () => {
+		const { screen, attach, switchTo } = await mount();
+		await attach("notes.txt");
+		switchTo("c2");
+		await vi.waitFor(() => expect(screen.container.textContent).not.toContain("notes.txt"));
+	});
+
+	it("of a send that was held back are reported as not kept", async () => {
+		const { screen, type, attach, switchTo } = await mount();
+		holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await attach("notes.txt");
+		type("three");
+		await settle();
+		switchTo("c2");
+		await vi.waitFor(() => expect(get(error)).toContain("not kept"), { timeout: 7000 });
+		expect(posts).toHaveLength(1);
+		expect(screen.container.textContent).not.toContain("notes.txt");
+	});
+});
+
+describe("a send left while its attachments are read", () => {
+	const hold = () => {
+		let release = () => {};
+		reading = new Promise<void>((resolve) => (release = resolve));
+		return () => release();
+	};
+
+	it("adds nothing to the chat on the way back", async () => {
+		const { screen, type, attach, switchTo } = await mount();
+		await attach("notes.txt");
+		const release = hold();
+		type("never sent");
+		await settle();
+		switchTo("c2");
+		await settle();
+		switchTo("c1");
+		await settle();
+		release();
+		await settle(300);
+		expect(posts).toEqual([]);
+		const thread = [...screen.container.querySelectorAll("[data-message-id]")];
+		expect(thread.map((el) => el.textContent).join()).not.toContain("never sent");
+	});
+
+	it("leaves the newer send's stream alone", async () => {
+		const { screen, type, attach, switchTo } = await mount();
+		await attach("notes.txt");
+		const release = hold();
+		type("two");
+		await settle();
+		switchTo("c2");
+		await settle();
+		respond = running;
+		type("over here");
+		await vi.waitFor(() => expect(posts).toEqual([{ chat: "c2", inputs: "over here" }]));
+		release();
+		await settle(300);
+		expect(screen.container.querySelector(".stop-generating-btn")).not.toBeNull();
 	});
 });
 
