@@ -5,7 +5,8 @@ import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { MAX_DELIVERABLE_BYTES } from "#lib/server/execution/deliverables.ts";
 import {
-	PDF_BUSY_MESSAGE,
+	PDF_SAVE_RUNNING_MESSAGE,
+	PDF_SAVE_RUNNING_REASON,
 	PDF_TOO_LARGE_MESSAGE,
 	baseName,
 	commitPdfSave,
@@ -91,7 +92,9 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 export const POST: RequestHandler = async ({ params, locals, request }) => {
 	const conversationId = await ownConversation(params.id, locals);
 	const owner = locals.user ? `user:${locals.user._id}` : `session:${locals.sessionId}`;
-	if (saving.has(owner)) return answer(429, PDF_BUSY_MESSAGE);
+	if (saving.has(owner)) {
+		return answer(429, PDF_SAVE_RUNNING_MESSAGE, PDF_SAVE_RUNNING_REASON);
+	}
 	saving.add(owner);
 	try {
 		return await save(conversationId, locals, request);

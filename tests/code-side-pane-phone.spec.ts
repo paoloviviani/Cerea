@@ -28,6 +28,10 @@ const PHONE = devices["Pixel 7"];
  * desktop's side panel (role "complementary") instead of the phone's dialog. The CI failure of the
  * changes test (backlog C268) shows exactly that: an "Agent changes" aside at 1280 px. So the override
  * is applied again after every load, and the call waits until the page really is that wide.
+ *
+ * The width changes before the app has drawn its phone layout. Until then the header still has the
+ * desktop's inline buttons: one looked up there is gone by the time it is clicked. So the call also
+ * waits for them to go.
  */
 async function becomePhone(page: Page) {
 	const cdp = await page.context().newCDPSession(page);
@@ -43,6 +47,7 @@ async function becomePhone(page: Page) {
 	await apply();
 	page.on("load", () => void apply().catch(() => undefined));
 	await expect.poll(() => page.evaluate(() => innerWidth)).toBe(PHONE.viewport.width);
+	await expect(page.getByTestId("pane-buttons")).toBeHidden();
 }
 
 /** How many history entries the pane holds right now. */
