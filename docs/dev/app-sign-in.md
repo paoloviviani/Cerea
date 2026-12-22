@@ -16,11 +16,24 @@ tokens never reach an app. Code: `src/lib/server/appSignIn/`, `src/routes/app-si
    with `issuer` from discovery and refuse the answer otherwise (server mix-up).
 4. `POST /api/v3/auth/token` (form-encoded) exchanges the code (`authorization_code`,
    `code_verifier`) and later rotates (`refresh_token`). The answer also has `sign_in_id`.
+   A refresh, and a renewal (`sign_in_id` on the sign-in page), must send the same `client_id` as
+   the first sign-in: another one is `invalid_grant` for a refresh and an unknown id for a renewal.
 5. `POST /api/v3/auth/revoke` (RFC 7009) ends the sign-in of either token.
 
 Written by hand: `@node-oauth/oauth2-server` revokes the old refresh token and saves the new one as
 two calls with no link between them, so it can neither rotate atomically nor tell a retry from
 reuse, and it takes only printable ASCII as `client_id`.
+
+A request that is good but cannot go on gets a page that says why, with a button back to the app.
+Nothing is sent until the user presses it. The answer has `state`, `iss` and:
+
+- `error=access_denied`: the sign-in could not be made recent enough for `max_age`, or it cannot
+  give the lasting access apps need;
+- `error=invalid_request` with `error_description=unknown_sign_in_id`: `sign_in_id` names no
+  sign-in of this user and app (another user's answers the same). The app starts over without it.
+
+A bad request (return address, PKCE, names, other parameters), a stale form or too many tries send
+the app nothing.
 
 ## Rules
 
@@ -64,9 +77,11 @@ token that was sent, and the answer is cached per sign-in. The grant is read aga
 and the gateway asked again with the current token; only a refusal of the current, unexpired token
 ends the sign-in, anything else is a 503.
 
-Step-up is the route's job: check `locals.authTime` and answer `reauth_required`. The app then
-opens `/app-sign-in?max_age=…&sign_in_id=…`, which forces the provider to authenticate again if
-`auth_time` is older, and the new code replaces that sign-in's tokens.
+Step-up is the route's job: check `locals.authTime` and answer `reauth_required`. The age the app
+must ask for comes in `WWW-Authenticate` (`error="insufficient_user_authentication",
+max_age="<seconds>"`, RFC 9470). The app then opens `/app-sign-in?max_age=…&sign_in_id=…`, which
+forces the provider to authenticate again if `auth_time` is older (under 60 seconds counts as 60),
+and the new code replaces that sign-in's tokens.
 
 ## The grant a sign-in was made over
 
@@ -75,7 +90,8 @@ it. `scheduleGrants.generation` is a random id minted when the grant row is made
 could no longer be opened): refreshes and later logins keep it, a grant dropped (refused, subject
 changed, merged) and made again has a new one, and "Stop background access" in Settings replaces
 it. The consent click copies it to the code, the exchange to the sign-in. A bearer request with
-another grant, or none, is `reauth_required`; a refresh is `invalid_grant`. The sign-in is not
+another grant, or none, is `reauth_required` with `max_age="0"`, as is a grant the provider
+refuses; a refresh over another grant, or none, is `invalid_grant`. The sign-in is not
 ended: the user signs in again and the app renews it. Rows from before the id have none, and match
 a sign-in that has none. There is no migration.
 
