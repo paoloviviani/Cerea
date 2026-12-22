@@ -89,7 +89,8 @@
 		{#each colors as color (color.name)}
 			<button
 				type="button"
-				class="flex size-8 items-center justify-center rounded-full border-2 border-transparent aria-pressed:border-ink"
+				class="flex size-8 items-center justify-center rounded-full border-2 border-transparent disabled:opacity-40 aria-pressed:border-ink"
+				disabled={saving}
 				aria-pressed={current === color.value}
 				aria-label={colorName(color.name)}
 				title={colorName(color.name)}
@@ -114,6 +115,7 @@
 			<button
 				type="button"
 				class={button}
+				disabled={saving}
 				aria-pressed={editState.tool === tool.id}
 				aria-label={tool.label()}
 				title={tool.label()}
@@ -126,6 +128,7 @@
 		<button
 			type="button"
 			class={button}
+			disabled={saving}
 			aria-pressed={editState.tool === "image"}
 			aria-label={m["chat.pdf.edit.tool_image"]()}
 			title={m["chat.pdf.edit.tool_image"]()}
@@ -137,6 +140,7 @@
 		<button
 			type="button"
 			class={button}
+			disabled={saving}
 			aria-label={m["chat.pdf.edit.tool_comment"]()}
 			title={m["chat.pdf.edit.tool_comment"]()}
 			onpointerdown={keep}
@@ -147,6 +151,7 @@
 		<button
 			type="button"
 			class={button}
+			disabled={saving}
 			aria-pressed={editState.tool === "signature"}
 			aria-label={m["chat.pdf.edit.tool_signature"]()}
 			title={m["chat.pdf.edit.tool_signature"]()}
@@ -161,7 +166,7 @@
 			<button
 				type="button"
 				class={button}
-				disabled={!editState.canUndo}
+				disabled={saving || !editState.canUndo}
 				aria-label={m["chat.pdf.edit.undo"]()}
 				title={m["chat.pdf.edit.undo"]()}
 				onpointerdown={keep}
@@ -172,7 +177,7 @@
 			<button
 				type="button"
 				class={button}
-				disabled={!editState.canRedo}
+				disabled={saving || !editState.canRedo}
 				aria-label={m["chat.pdf.edit.redo"]()}
 				title={m["chat.pdf.edit.redo"]()}
 				onpointerdown={keep}
@@ -183,7 +188,7 @@
 			<button
 				type="button"
 				class={button}
-				disabled={!editState.hasSelected}
+				disabled={saving || !editState.hasSelected}
 				aria-label={m["chat.pdf.edit.delete_selected"]()}
 				title={m["chat.pdf.edit.delete_selected"]()}
 				onpointerdown={keep}
@@ -229,6 +234,7 @@
 					<select
 						class="h-8 rounded-md border border-line bg-surface px-1 text-ink"
 						value={settings.textSize}
+						disabled={saving}
 						onchange={(event) => set({ textSize: Number(event.currentTarget.value) })}
 					>
 						{#each TEXT_SIZES as size (size)}<option value={size}>{size}</option>{/each}
@@ -241,6 +247,7 @@
 					<select
 						class="h-8 rounded-md border border-line bg-surface px-1 text-ink"
 						value={settings.drawThickness}
+						disabled={saving}
 						onchange={(event) => set({ drawThickness: Number(event.currentTarget.value) })}
 					>
 						{#each DRAW_THICKNESSES as size (size)}<option value={size}>{size}</option>{/each}

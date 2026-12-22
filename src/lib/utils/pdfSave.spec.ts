@@ -17,7 +17,9 @@ describe("pdfReadOnlyReason", () => {
 
 	it("says signed for a signature pdf.js lists or a byte range in the file", async () => {
 		expect(await pdfReadOnlyReason(doc(null, [{}]), bytes("%PDF"))).toBe("signed");
-		expect(await pdfReadOnlyReason(doc(null, null), bytes("/ /ByteRange [0 1]"))).toBe("signed");
+		expect(await pdfReadOnlyReason(doc(null, null), bytes("/ /ByteRange [0 1 2 3]"))).toBe(
+			"signed"
+		);
 	});
 
 	it("lets any other file be edited", async () => {
@@ -32,6 +34,7 @@ describe("savePdf", () => {
 		name: "out/report.pdf",
 		baseSha: "a".repeat(64),
 		messageId: "m1",
+		saveKey: "0123456789abcdef",
 		bytes: bytes("%PDF-1.7"),
 	};
 	const answer = (body: unknown, status = 200, type = "application/json") =>
@@ -52,7 +55,9 @@ describe("savePdf", () => {
 		const [url, init] = vi.mocked(fetch).mock.calls[0];
 		expect(String(url)).toMatch(/\/conversation\/c1\/pdf-edit$/);
 		const form = init?.body as FormData;
-		expect(form.get("name")).toBe("out/report.pdf");
+		// The name the store keeps, without the run's folder.
+		expect(form.get("name")).toBe("report.pdf");
+		expect(form.get("saveKey")).toBe("0123456789abcdef");
 		expect(form.get("baseSha")).toBe(input.baseSha);
 		expect(form.get("messageId")).toBe("m1");
 		expect((form.get("file") as File).name).toBe("report.pdf");
@@ -62,6 +67,13 @@ describe("savePdf", () => {
 		["a sign-in page", "<html>", 200, "text/html", "signed out"],
 		["a 401", { message: "no" }, 401, "application/json", "signed out"],
 		["too large", "big", 413, "text/plain", "too large"],
+		[
+			"a full chat",
+			{ message: "x", reason: "storage_full" },
+			413,
+			"application/json",
+			"limit for saved files",
+		],
 		["a signed file", { message: "x", reason: "signed" }, 400, "application/json", "signed"],
 		["another refusal", { message: "Not a PDF." }, 400, "application/json", "Not a PDF."],
 		["a bare failure", "oops", 500, "text/plain", "not saved"],

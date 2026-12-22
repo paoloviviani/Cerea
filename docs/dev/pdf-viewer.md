@@ -106,8 +106,18 @@ Traps of the editor:
 - **Leaving a text box.** The toolbar's buttons do not take the focus (selected text must
   survive). With a box still being typed in, pdf.js focuses it again while finishing it
   and switches back to the text tool, so `setTool` moves the focus to the pane first.
-- **Dirty state** is the hash of `annotationStorage.serializable`, plus a flag for a box
-  or a drawing not yet committed. `saveDocument` does not reset it: `markSaved` does.
+- **Dirty state** is what differs in `annotationStorage.serializable`, plus a flag for a
+  box or a drawing not yet committed. The storage is not a list of changes: pdf.js writes
+  `false` for every sibling of a preselected radio button as it draws it, page by page. So
+  a form field's entry counts only when it differs from the value in the file
+  (`getAnnotations`, read as pages are drawn). `saveDocument` does not reset it:
+  `markSaved` does, to the state the bytes were made from.
+- **Image copies.** Each reading of `serializable` `structuredClone`s the bitmap of every
+  added image: close what is in `transfer`, and do not read it on every event (the viewer
+  looks less often once it knows there are changes).
+- **While a save is out** the editor is locked (`lock`): the pages are `inert`, the edit
+  bar is disabled and pdf.js's window and document listeners get nothing. A save that
+  comes back after the viewer moved on still lists its version.
 - **Dialogs and popups.** pdf.js expects the application to supply `signatureManager`,
   `commentManager` and `altTextManager`; with a `commentManager` given it draws no
   comment popups of its own. A dialog's close handler may run after it is gone.

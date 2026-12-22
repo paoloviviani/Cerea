@@ -28,6 +28,7 @@ export type PdfSaveResult =
 	| {
 			ok: true;
 			unchanged: false;
+			name: string;
 			version: number;
 			sha256: string;
 			supersededVersion?: number;
@@ -44,18 +45,25 @@ export async function savePdf(input: {
 	name: string;
 	baseSha: string;
 	messageId: string;
+	/** The last answer of the branch shown, so the server looks at that branch. */
+	leafId?: string;
+	/** Names this save, so that sending it again after a lost answer stores nothing twice. */
+	saveKey: string;
 	bytes: Uint8Array;
 }): Promise<PdfSaveResult> {
 	const form = new FormData();
+	// The store keeps a run's file in a folder under its base name.
 	const file = input.name.split("/").pop() || input.name;
 	form.set(
 		"file",
 		new Blob([input.bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }),
 		file
 	);
-	form.set("name", input.name);
+	form.set("name", file);
 	form.set("baseSha", input.baseSha);
 	form.set("messageId", input.messageId);
+	if (input.leafId) form.set("leafId", input.leafId);
+	form.set("saveKey", input.saveKey);
 
 	let res: Response;
 	try {
@@ -77,6 +85,8 @@ export async function savePdf(input: {
 	const message = (body as { message?: string } | null)?.message;
 	if (reason === "signed") return { ok: false, message: m["chat.pdf.edit.signed"]() };
 	if (reason === "encrypted") return { ok: false, message: m["chat.pdf.edit.encrypted"]() };
+	if (reason === "storage_full")
+		return { ok: false, message: m["chat.pdf.edit.error_storage_full"]() };
 	if (reason === "too_large" || res.status === 413) {
 		return { ok: false, message: m["chat.pdf.edit.error_too_large"]() };
 	}
@@ -93,4 +103,11 @@ export async function savePdf(input: {
 			? m["chat.pdf.edit.error_other"]({ message })
 			: m["chat.pdf.edit.error_failed"](),
 	};
+}
+
+/** A save's name. `crypto.randomUUID` is missing on a page served over plain http. */
+export function newSaveKey(): string {
+	return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+		byte.toString(16).padStart(2, "0")
+	).join("");
 }

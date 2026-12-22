@@ -23,7 +23,9 @@
 		type PdfToolSettings,
 		type SignatureInput,
 	} from "#lib/utils/pdfEditor.ts";
+	import { getPdfAttachmentHost } from "#lib/utils/pdfAttachment.ts";
 	import {
+		newSaveKey,
 		pdfReadOnlyReason,
 		readOnlyText,
 		savePdf,
@@ -129,6 +131,12 @@
 	let toolSettings = $state<PdfToolSettings>({ ...DEFAULT_TOOL_SETTINGS });
 	let saving = $state(false);
 	let saveError = $state("");
+	/** The save that failed, with the bytes it made: for Download and for sending it again. */
+	let failed = $state.raw<{ state: string; bytes: Uint8Array; key: string } | null>(null);
+	/** The component is gone: a save that comes back then still lists its version. */
+	let destroyed = false;
+	// The chat, for the branch it shows; absent where there is none.
+	const chat = getPdfAttachmentHost();
 	let notice = $state("");
 	let commentView = $state.raw<CommentView | null>(null);
 	let commentDialog = $state.raw<{ initial: string; done: (v: string | null) => void } | null>(
@@ -235,6 +243,7 @@
 		if (!confirmDiscard()) navigation.cancel();
 	});
 	onDestroy(() => {
+		destroyed = true;
 		if (pdfDraft.held?.version.sha256 === target?.version.sha256) pdfDraft.held = null;
 	});
 
@@ -255,6 +264,7 @@
 		if (unsaved && !confirmDiscard()) return;
 		notice = "";
 		saveError = "";
+		failed = null;
 		// The document is read again from the file, so nothing of the discarded changes stays.
 		reopen?.(handle?.viewState());
 	}
@@ -282,32 +292,64 @@
 		saveError = "";
 		notice = "";
 		const { conversationId, version } = target;
+		// Another file, or no viewer at all, by the time the answer comes.
+		const movedOn = () => destroyed || handle !== current;
+		let attempt: typeof failed = null;
 		try {
+			commentView = null;
+			closeDialogs();
 			if (!editor.commit()) {
+				failed = null;
 				notice = m["chat.pdf.edit.unchanged"]();
 				return;
 			}
-			const data = await editor.bytes();
+			// Nothing changes the document until the answer is here.
+			editor.lock(true);
+			const state = editor.state();
+			// Sent again unchanged: the same bytes under the same name, which the server knows.
+			attempt =
+				failed?.state === state
+					? failed
+					: { state, bytes: await editor.bytes(), key: newSaveKey() };
+			const data = attempt.bytes;
 			const result = await savePdf({
 				conversationId,
 				name: version.name,
 				baseSha: version.sha256,
 				messageId: version.messageId,
+				leafId: chat?.answerMessageId(),
+				saveKey: attempt.key,
 				bytes: data,
 			});
-			// The pane moved on while the request was out.
-			if (handle !== current) return;
 			if (!result.ok) {
+				if (movedOn()) return;
+				failed = attempt;
 				saveError = result.message;
 				return;
 			}
-			editor.markSaved();
-			release();
+			if (!movedOn()) {
+				failed = null;
+				release();
+				editor.markSaved();
+			}
 			if (result.unchanged) {
-				notice = m["chat.pdf.edit.unchanged"]();
+				if (!movedOn()) notice = m["chat.pdf.edit.unchanged"]();
 				return;
 			}
 			if (sha256HexSync(data) === result.sha256) cacheFileBytes(result.sha256, data);
+			// Listed as a file of the answer it came from, whether or not the pane is still here:
+			// the server has the version either way.
+			const list = () =>
+				runFiles.add(result.update.messageId, {
+					type: MessageUpdateType.CodeExecution,
+					subtype: MessageCodeExecutionUpdateType.Outputs,
+					runKey: result.update.runKey,
+					files: result.update.files,
+				});
+			if (movedOn()) {
+				list();
+				return;
+			}
 			const saved = m["chat.pdf.edit.saved"]({ version: result.version });
 			const kept = result.supersededVersion
 				? ` ${m["chat.pdf.edit.superseded"]({ version: result.supersededVersion })}`
@@ -318,20 +360,38 @@
 				view: current.viewState(),
 				notice,
 			};
-			// Listed as a file of the answer it came from: the pane moves to it.
-			runFiles.add(result.update.messageId, {
-				type: MessageUpdateType.CodeExecution,
-				subtype: MessageCodeExecutionUpdateType.Outputs,
-				runKey: result.update.runKey,
-				files: result.update.files,
-			});
+			list();
 			// An attachment is edited in the plain preview: its new version is in the file panel.
-			if (sidePane.view === "preview") sidePane.openArtifact(result.update.files[0].name);
-			else sidePane.version = null;
+			// A file in a folder is stored, and so listed, under its base name.
+			if (sidePane.view === "preview" || sidePane.identifier !== result.name) {
+				sidePane.openArtifact(result.name);
+			} else sidePane.version = null;
 		} catch {
-			saveError = m["chat.pdf.edit.error_failed"]();
+			if (!movedOn()) {
+				failed = attempt;
+				saveError = m["chat.pdf.edit.error_failed"]();
+			}
 		} finally {
+			editor.lock(false);
 			saving = false;
+		}
+	}
+
+	/** The file with the unsaved changes, after a save that failed. */
+	async function downloadMine(): Promise<void> {
+		const editor = handle?.editor;
+		if (!editor || !failed || !target) return;
+		try {
+			editor.commit();
+			// Changed since: the bytes are made again.
+			const data = editor.state() === failed.state ? failed.bytes : await editor.bytes();
+			const name = target.version.name;
+			triggerBrowserDownload(
+				name.slice(name.lastIndexOf("/") + 1),
+				data.slice() as Uint8Array<ArrayBuffer>
+			);
+		} catch {
+			// Nothing to download.
 		}
 	}
 
@@ -369,6 +429,8 @@
 		};
 		toolSettings = { ...DEFAULT_TOOL_SETTINGS };
 		saveError = "";
+		failed = null;
+		saving = false;
 		notice = "";
 		commentView = null;
 		closeDialogs();
@@ -465,7 +527,7 @@
 		return () => {
 			attach = undefined;
 			viewer?.destroy();
-			viewer = undefined;
+			viewer = handle = undefined;
 			abort.abort();
 			void destroy?.();
 		};
@@ -768,6 +830,16 @@
 			data-testid="pdf-save-error"
 		>
 			{saveError}
+			{#if failed}
+				<button
+					type="button"
+					class="ml-1 font-semibold underline"
+					onclick={() => void downloadMine()}
+					data-testid="pdf-download-mine"
+				>
+					{m["chat.pdf.edit.download_mine"]()}
+				</button>
+			{/if}
 		</p>
 	{:else if unsaved}
 		<p

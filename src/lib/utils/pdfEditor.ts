@@ -171,6 +171,38 @@ function isFormField(target: EventTarget | null): boolean {
 	);
 }
 
+/** A form field's annotation, the parts of `getAnnotations()` used here. */
+interface WidgetData {
+	id: string;
+	fieldType?: string;
+	fieldValue?: unknown;
+	buttonValue?: string | null;
+	exportValue?: string;
+	checkBox?: boolean;
+	radioButton?: boolean;
+}
+
+/** What the file says a field holds, as pdf.js would store it. */
+function originalValue(field: WidgetData): unknown {
+	if (field.checkBox) return field.exportValue === field.fieldValue;
+	if (field.radioButton)
+		return field.buttonValue !== null && field.fieldValue === field.buttonValue;
+	return field.fieldValue;
+}
+
+/** A field's value in one form: a lone choice, its list and "nothing" read the same. */
+function fieldValue(value: unknown): string {
+	const list = (Array.isArray(value) ? value : [value])
+		.filter((entry) => entry !== null && entry !== undefined && entry !== "")
+		.map((entry) => (typeof entry === "string" ? entry.replace(/\r\n?/g, "\n") : entry));
+	return JSON.stringify(list.map(String).sort());
+}
+
+/** A storage entry of a form field, not an editor's (those say what kind they are). */
+function isFieldEntry(value: object): boolean {
+	return Object.keys(value).every((key) => key === "value" || key === "formattedValue");
+}
+
 export interface PdfEditorOptions {
 	lib: PdfJs;
 	viewer: PDFViewer;
@@ -196,6 +228,10 @@ export interface PdfEditorHandle {
 	undo: () => void;
 	redo: () => void;
 	removeSelected: () => void;
+	/** While a save is out: nothing that would change the document is let through. */
+	lock: (locked: boolean) => void;
+	/** What the document holds now that a save would take: equal strings, equal changes. */
+	state: () => string;
 	/** Finish what is being typed or drawn and say whether a save has something to take. */
 	commit: () => boolean;
 	isDirty: () => boolean;
@@ -224,24 +260,87 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	let states = { canUndo: false, canRedo: false, hasSelected: false, hasText: false };
 	/** Typed or drawn and not yet taken by pdf.js into the document. */
 	let pending = false;
-	let baseline = "";
+	let baseline = "[]";
+	/** The state the last `bytes()` was made from: what `markSaved` calls saved. */
+	let taken = baseline;
+	let locked = false;
+	let dirtyNow = false;
 	let lastPointerInside = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let reported = "";
 	signal.addEventListener("abort", () => clearTimeout(timer));
 
-	function hash(): string {
+	/**
+	 * pdf.js keeps an entry for every form field it was asked about, changed or not (drawing a
+	 * preselected radio button stores `false` for each of its siblings), so an entry counts only
+	 * when it differs from the file's own value. Those values are read as pages are drawn.
+	 */
+	const originals = new Map<string, string>();
+	const reads = new Map<number, Promise<void>>();
+	let allRead = false;
+	let readingAll: Promise<void> | undefined;
+	function readPage(number: number): Promise<void> {
+		let read = reads.get(number);
+		if (!read) {
+			read = (async () => {
+				const page = await doc.getPage(number);
+				for (const field of (await page.getAnnotations()) as WidgetData[]) {
+					if (field.fieldType) originals.set(field.id, fieldValue(originalValue(field)));
+				}
+			})().catch(() => undefined);
+			reads.set(number, read);
+		}
+		return read;
+	}
+	/** An entry whose field is on a page never drawn: read them all, once. */
+	function readAll(): void {
+		readingAll ??= (async () => {
+			for (let n = 1; n <= doc.numPages && !signal.aborted; n += 1) await readPage(n);
+			allRead = true;
+			later();
+		})();
+	}
+
+	/**
+	 * The changes the document holds, as one comparable string. With `strict`, a form entry whose
+	 * field is not read yet counts as a change (a save must not miss it).
+	 */
+	function snapshot(strict = false): string {
+		let serialized: ReturnType<() => typeof storage.serializable>;
 		try {
-			return storage.serializable.hash;
+			serialized = storage.serializable;
 		} catch {
 			// An image still loading cannot be serialised yet: it is a change.
 			return "?";
 		}
+		const changes: [string, string][] = [];
+		for (const [key, value] of (serialized.map ?? new Map()) as Map<string, object>) {
+			if (isFieldEntry(value)) {
+				const original = originals.get(key);
+				const now = fieldValue((value as { value?: unknown }).value);
+				if (original === undefined && !allRead) {
+					readAll();
+					if (!strict) continue;
+				}
+				if (original !== now) changes.push([key, now]);
+			} else changes.push([key, JSON.stringify(value)]);
+		}
+		// Each reading of `serializable` clones every added image: the clones are ours to free.
+		for (const item of (serialized.transfer ?? []) as { close?: () => void }[]) item.close?.();
+		return JSON.stringify(changes.sort(([a], [b]) => (a < b ? -1 : 1)));
 	}
-	const isDirty = () => pending || hash() !== baseline;
+	const isDirty = () => pending || snapshot() !== baseline;
 
 	function report(): void {
 		if (signal.aborted) return;
+		// A note left empty, or typed and then left, is pdf.js's to keep or drop by now.
+		if (
+			pending &&
+			tool !== "draw" &&
+			!pages.querySelector('.freeTextEditor [contenteditable="true"]')
+		) {
+			pending = false;
+		}
 		const state: PdfEditState = {
 			tool,
 			dirty: isDirty(),
@@ -249,6 +348,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			canRedo: states.canRedo,
 			hasSelected: states.hasSelected,
 		};
+		dirtyNow = state.dirty;
 		const next = JSON.stringify(state);
 		if (next === reported) return;
 		reported = next;
@@ -256,7 +356,8 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	}
 	function later(): void {
 		clearTimeout(timer);
-		timer = setTimeout(report, 60);
+		// Looking again serialises the whole document: less often once it is known to have changes.
+		timer = setTimeout(report, dirtyNow ? 250 : 60);
 	}
 
 	function param(type: number, value: unknown): void {
@@ -277,6 +378,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	/** Whether pdf.js may act on this event: only what happens in the PDF is its business. */
 	function allows(name: GuardedName, event: Event): boolean {
 		const target = event.target;
+		if (locked) return false;
 		if (name === "drop" || name === "dragOver") {
 			return inside(target) && !(target instanceof HTMLElement && target.isContentEditable);
 		}
@@ -310,7 +412,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	on<{ uiManager: UIManager }>("annotationeditoruimanager", ({ uiManager }) => {
 		ui = uiManager;
 		uiManager.cereaAllows = allows;
-		baseline = hash();
+		baseline = taken = snapshot();
 	});
 	on<{ details: Record<string, boolean> }>("editingstateschanged", ({ details }) => {
 		states = {
@@ -319,9 +421,13 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			hasSelected: details.hasSelectedEditor ?? states.hasSelected,
 			hasText: details.hasSelectedText ?? states.hasText,
 		};
+		// Everything undone: nothing drawn is left to wait for.
+		if (details.hasSomethingToUndo === false) pending = false;
 		later();
 	});
 	on<{ mode: number }>("annotationeditormodechanged", ({ mode }) => {
+		// Leaving the pen: pdf.js has put the drawing into the document.
+		if (tool === "draw") pending = false;
 		tool = (Object.keys(modes) as PdfTool[]).find((name) => modes[name] === mode) ?? "select";
 		applySettings();
 		later();
@@ -335,6 +441,9 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			}
 		);
 	}
+	on<{ pageNumber: number }>("annotationlayerrendered", ({ pageNumber }) => {
+		void readPage(pageNumber).then(later);
+	});
 	// Typed as `null` only in pdf.js's declarations.
 	Object.assign(storage, { onSetModified: later, onResetModified: later });
 
@@ -354,7 +463,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 				container.focus({ preventScroll: true });
 			}
 			const target = event.target as Element;
-			if (tool === "draw" && target.closest(".annotationEditorLayer")) {
+			if (!locked && tool === "draw" && target.closest(".annotationEditorLayer")) {
 				pending = true;
 				later();
 			}
@@ -399,7 +508,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	}
 
 	async function setTool(next: PdfTool): Promise<void> {
-		if (!ui) return;
+		if (!ui || locked) return;
 		const hadText = states.hasText;
 		const mode = modes[next];
 		// Read as a number, written as an object: the published types say otherwise.
@@ -445,8 +554,9 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 		},
 		showDialog(_ui: unknown, target: Editor) {
 			hideComment();
+			if (locked) return;
 			void editing.dialogs.comment(commentText(target)).then((text) => {
-				if (text === null || signal.aborted) return;
+				if (text === null || signal.aborted || locked) return;
 				target.comment = text.trim();
 				later();
 			});
@@ -454,6 +564,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 		toggleCommentPopup(target: Editor | null, selected: boolean, visibility?: boolean) {
 			// Hovering does nothing: a comment opens when its button is pressed.
 			if (visibility !== undefined) return;
+			if (locked) return;
 			if (!target || !selected) {
 				if (!target || shown === target) hideComment();
 				return;
@@ -483,7 +594,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			return none;
 		},
 		async getSignature({ editor }: { editor: Editor }) {
-			const input = await editing.dialogs.signature();
+			const input = locked ? null : await editing.dialogs.signature();
 			if (signal.aborted) return;
 			let data: unknown;
 			if (input?.kind === "draw") {
@@ -516,11 +627,12 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	const altTextManager = {
 		destroy() {},
 		async editAltText(_ui: unknown, editor: Editor) {
+			if (locked) return;
 			const value = await editing.dialogs.altText({
 				altText: editor.altTextData?.altText ?? "",
 				decorative: editor.altTextData?.decorative ?? false,
 			});
-			if (value && !signal.aborted) editor.altTextData = value;
+			if (value && !signal.aborted && !locked) editor.altTextData = value;
 			later();
 		},
 	};
@@ -531,16 +643,18 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	return {
 		setTool,
 		async addImage() {
+			if (locked) return;
 			await setTool("image");
 			param(Param.CREATE, {});
 			later();
 		},
 		async addSignature() {
+			if (locked) return;
 			await setTool("signature");
 			param(Param.CREATE, {});
 		},
 		comment() {
-			if (!ui) return false;
+			if (!ui || locked) return false;
 			if (states.hasText && !document.getSelection()?.isCollapsed) {
 				ui.commentSelection("toolbar");
 				return true;
@@ -552,38 +666,49 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			return false;
 		},
 		setSettings(next) {
+			if (locked) return;
 			settings = next;
 			applySettings();
 			later();
 		},
 		undo: () => {
+			if (locked) return;
 			ui?.undo();
 			later();
 		},
 		redo: () => {
+			if (locked) return;
 			ui?.redo();
 			later();
 		},
 		removeSelected: () => {
+			if (locked) return;
 			ui?.delete();
 			later();
 		},
+		lock(value) {
+			locked = value;
+		},
+		state: () => snapshot(true),
 		commit() {
 			// A field being typed in has already stored its value.
 			ui?.endCurrentEditing();
 			pending = false;
 			report();
-			return isDirty();
+			return snapshot(true) !== baseline;
 		},
 		isDirty,
 		async bytes() {
 			ui?.endCurrentEditing();
 			pending = false;
+			taken = snapshot(true);
 			return await doc.saveDocument();
 		},
 		markSaved() {
 			pending = false;
-			baseline = hash();
+			baseline = taken;
+			// Said again even if unchanged: the caller has forgotten what it was told.
+			reported = "";
 			report();
 		},
 	};

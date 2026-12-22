@@ -348,12 +348,18 @@ Open a PDF the assistant made in your chat, or one you attached, and press
 - **Undo, redo and delete** for what you added.
 
 **Save** makes a new version of the file and shows it; the earlier versions stay
-in the list, and nothing is overwritten. If the assistant made a newer version
-while you were editing, yours is kept on screen and saving adds it as one more
-version. Until you save, "Download" and "New tab" give the saved file, without
-your changes. Closing the panel, switching file or version, leaving the chat or
+in the list, and nothing is overwritten. While it saves, the file cannot be
+changed. If the assistant made a newer version while you were editing, yours is
+kept on screen and saving adds it as one more version. Until you save, "Download"
+and "New tab" give the saved file, without your changes. If a save fails (no
+connection, signed out, the chat's limit for saved files), your changes stay on
+screen and **Download with my changes** gives you a copy that has them. You can
+save one PDF at a time. Closing the panel, switching file or version, leaving the chat or
 closing the tab asks before unsaved changes are dropped. **Stop editing** does the
 same and returns to reading.
+
+A file a run wrote into a folder (`out/report.pdf`) is saved under its name alone
+(`report.pdf`), and the panel moves to it.
 
 **A PDF you attached** (a contract to mark up, a form to fill) opens from its
 message. Saving leaves the file you sent as it was and makes the next version,
