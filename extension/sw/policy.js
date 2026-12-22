@@ -90,11 +90,14 @@ export function tabParams(method, params) {
 	/** @type {Record<string, any>} */
 	const out = {};
 	for (const name of names) if (params?.[name] !== undefined) out[name] = params[name];
+	// Chrome keeps only the low bits of these (86 + 65536 is V): nothing outside them may reach it.
+	if (method.startsWith("Input.dispatch")) integerIn(method, out, "modifiers", 15);
 	switch (method) {
 		case "Input.dispatchDragEvent":
 			out.data = dragData(method, params?.data);
 			break;
 		case "Input.dispatchKeyEvent":
+			integerIn(method, out, "windowsVirtualKeyCode", 255);
 			if (pastes(out)) throw refuse(method, "it would paste the user's clipboard");
 			break;
 		case "Input.dispatchMouseEvent":
@@ -115,6 +118,22 @@ export function tabParams(method, params) {
 			break;
 	}
 	return out;
+}
+
+/**
+ * Refuses a parameter that is present and not a whole number from 0 to `max`.
+ *
+ * @param {string} method
+ * @param {Record<string, any>} params
+ * @param {string} name
+ * @param {number} max
+ */
+function integerIn(method, params, name, max) {
+	const value = params[name];
+	if (value === undefined) return;
+	if (!Number.isInteger(value) || value < 0 || value > max) {
+		throw refuse(method, `${name} must be a whole number from 0 to ${max}`);
+	}
 }
 
 /**

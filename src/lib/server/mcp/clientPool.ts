@@ -27,8 +27,9 @@ type PoolEntry = {
 };
 
 const pool = new Map<string, PoolEntry>();
-/** Connects in flight by key, shared by the callers that arrive meanwhile: a browser serves one
- * channel, so a second connect would close the first in the middle of its handshake. */
+/** Connects to local servers in flight by key, shared by the callers that arrive meanwhile: a
+ * browser serves one channel, so a second connect would close the first in the middle of its
+ * handshake. */
 const connecting = new Map<string, Promise<Client>>();
 
 /**
@@ -45,6 +46,9 @@ const PING_TIMEOUT_MS = 5_000;
 // never closes a client with an in-flight call.
 const IDLE_TTL_MS = 10 * 60_000;
 const SWEEP_INTERVAL_MS = 60_000;
+// The most a shared connect may take in all: above an era probe plus the SDK's own 60 s wait for
+// `initialize`, and an end for the steps that have none, which every later caller would wait on.
+const LOCAL_CONNECT_DEADLINE_MS = 90_000;
 
 let sweeper: ReturnType<typeof setInterval> | undefined;
 
@@ -91,7 +95,11 @@ function keyOf(server: McpServerConfig, isolation?: string, kind: McpClientKind 
  * only as long as a process takes to start (`localEra.ts`), and remembers the outcome: a server
  * known to be legacy is connected as one directly, without a probe it would ignore.
  */
-async function connectLocal(url: string, kind: McpClientKind): Promise<Client> {
+async function connectLocal(
+	url: string,
+	kind: McpClientKind,
+	deadline: AbortSignal
+): Promise<Client> {
 	// Imported on demand: the machine link pulls in the database, which a pool user that never
 	// meets a local server should not need.
 	const { createLocalTransport } = await import("./localTransport");
@@ -100,11 +108,18 @@ async function connectLocal(url: string, kind: McpClientKind): Promise<Client> {
 	const fingerprint = target ? localServerFingerprint(target.deviceId, target.server) : undefined;
 	const attempt = async (negotiate: boolean) => {
 		const client = createMcpClient(kind, { negotiate, probeTimeoutMs: LOCAL_PROBE_TIMEOUT_MS });
+		const close = () => void client.close?.().catch(() => {});
+		deadline.addEventListener("abort", close, { once: true });
 		try {
-			await client.connect(await createLocalTransport(url, () => forgetLocalEra(url)));
+			const transport = await createLocalTransport(url, () => forgetLocalEra(url));
+			deadline.throwIfAborted();
+			await client.connect(transport);
+			deadline.throwIfAborted();
 		} catch (err) {
 			await client.close?.().catch(() => {});
 			throw err;
+		} finally {
+			deadline.removeEventListener("abort", close);
 		}
 		return client;
 	};
@@ -132,7 +147,11 @@ async function connectLocal(url: string, kind: McpClientKind): Promise<Client> {
 	try {
 		return rememberOnListing(await attempt(true));
 	} catch (err) {
-		if (!/time(d)? ?out/i.test(err instanceof Error ? err.message : String(err))) throw err;
+		if (
+			deadline.aborted ||
+			!/time(d)? ?out/i.test(err instanceof Error ? err.message : String(err))
+		)
+			throw err;
 		return rememberOnListing(await attempt(false));
 	}
 }
@@ -169,24 +188,61 @@ export async function getClient(
 		}
 	}
 
+	// A remote server's callers each connect for themselves: one whose handshake never settles
+	// then holds back nobody else.
+	if (!isLocalServerUrl(server.url)) return connectPooled(server, key, kind);
+
 	let pending = connecting.get(key);
 	if (!pending) {
 		// Another caller may have reconnected while this one was pinging.
 		const current = pool.get(key);
 		if (current) return current.client;
-		pending = connectPooled(server, key, kind).finally(() => connecting.delete(key));
+		pending = connectShared(server, key, kind).finally(() => connecting.delete(key));
 		connecting.set(key, pending);
 	}
-	return pending;
+	return waitUnlessAborted(pending, signal);
+}
+
+/** A local server's connect, which fails, and closes its client, when it outlasts the deadline. */
+async function connectShared(
+	server: McpServerConfig,
+	key: string,
+	kind: McpClientKind
+): Promise<Client> {
+	const deadline = new AbortController();
+	const timer = setTimeout(
+		() => deadline.abort(new Error("The connector did not answer in time.")),
+		LOCAL_CONNECT_DEADLINE_MS
+	);
+	try {
+		return await waitUnlessAborted(
+			connectPooled(server, key, kind, deadline.signal),
+			deadline.signal
+		);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** `promise`, or the signal's reason once it aborts; the work behind the promise goes on. */
+function waitUnlessAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+	if (!signal) return promise;
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(signal.reason);
+		promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+		if (signal.aborted) onAbort();
+		else signal.addEventListener("abort", onAbort, { once: true });
+	});
 }
 
 async function connectPooled(
 	server: McpServerConfig,
 	key: string,
-	kind: McpClientKind
+	kind: McpClientKind,
+	deadline = new AbortController().signal
 ): Promise<Client> {
 	if (isLocalServerUrl(server.url)) {
-		const client = await connectLocal(server.url, kind);
+		const client = await connectLocal(server.url, kind, deadline);
 		const entry: PoolEntry = {
 			client,
 			lastUsedAt: Date.now(),

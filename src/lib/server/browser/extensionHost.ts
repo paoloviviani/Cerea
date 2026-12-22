@@ -22,9 +22,18 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+	lstat,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	readlink,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { createServer, type Server } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
 import {
@@ -55,7 +64,7 @@ const READY_TIMEOUT_MS = 15_000;
 /** The most queued, unsent bytes toward either side before the session is given up. */
 const MAX_BACKLOG_BYTES = 2 * MAX_BROWSER_MESSAGE_BYTES;
 const DIR_PREFIX = "cerea-browser-";
-/** In each process's folder: the pid of the Cerea it belongs to. */
+/** In each process's folder: the pid of the Cerea it belongs to, and where that pid counts. */
 const OWNER_FILE = "owner.pid";
 /** Playwright listens on "localhost", which is ::1 on a host that prefers IPv6. */
 export const RELAY_URL = /^ws:\/\/(?:127\.0\.0\.1|\[::1\]):\d{1,5}\/extension\/[0-9a-f-]{36}$/;
@@ -153,18 +162,31 @@ function alive(pid: number): boolean {
 }
 
 /**
+ * Where a pid means something: the host and, on Linux, the pid namespace. Containers sharing a
+ * temporary folder may each have a pid 1, and none can see whether another's is alive.
+ */
+export async function ownerIdentity(): Promise<string> {
+	const namespace = await readlink("/proc/self/ns/pid").catch(() => "");
+	return `${hostname()} ${namespace}`;
+}
+
+/**
  * Removes the temporary folders of Cerea processes that are gone: only this user's, and only
- * those whose owner file names no live process. One with this process's own pid is from before a
+ * those whose owner file names this host and pid namespace and no live process. One with this
+ * process's own pid is from before a
  * restart (in a container the pid repeats), so this must run before any folder is made here.
  */
 export async function removeLeftoverFolders(root = tmpdir()): Promise<void> {
+	const identity = await ownerIdentity();
 	for (const name of await readdir(root).catch(() => [] as string[])) {
 		if (!name.startsWith(DIR_PREFIX)) continue;
 		const dir = path.join(root, name);
 		try {
 			const info = await lstat(dir);
 			if (!info.isDirectory() || info.uid !== process.getuid?.()) continue;
-			const pid = Number(await readFile(path.join(dir, OWNER_FILE), "utf8"));
+			const [first, where] = (await readFile(path.join(dir, OWNER_FILE), "utf8")).split("\n");
+			if (where !== identity) continue;
+			const pid = Number(first);
 			if (!Number.isInteger(pid) || pid <= 0 || (pid !== process.pid && alive(pid))) continue;
 			await rm(dir, { recursive: true, force: true });
 		} catch {
@@ -233,7 +255,8 @@ class BrowserProcess {
 		await (swept ??= removeLeftoverFolders());
 		const dir = realpathSync(await mkdtemp(path.join(tmpdir(), DIR_PREFIX)));
 		this.dir = dir;
-		await writeFile(path.join(dir, OWNER_FILE), String(process.pid), { mode: 0o600 });
+		const owner = `${process.pid}\n${await ownerIdentity()}`;
+		await writeFile(path.join(dir, OWNER_FILE), owner, { mode: 0o600 });
 		if (this.stopped) return this.removeDir();
 		const out = path.join(dir, "out");
 		await mkdir(out, { mode: 0o700 });
@@ -479,6 +502,8 @@ class BrowserProcess {
 					([, p]) => p.channelId === channel.id && p.clientId === message.params?.requestId
 				);
 				if (!cancelled) return;
+				// No answer follows a cancellation: left pending, the call would count as running.
+				this.pending.delete(cancelled[0]);
 				message = { ...message, params: { ...message.params, requestId: cancelled[0] } };
 			}
 			this.writeChild(JSON.stringify(message));

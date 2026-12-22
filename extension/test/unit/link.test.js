@@ -212,6 +212,15 @@ test("a 4000 before connected is retried unless it refuses the frame; after, it 
 	assert.equal(sockets.length, 1);
 });
 
+test("a hello that came too late is tried again, whenever its 4000 arrives", async () => {
+	const { link, sockets, time } = await setup();
+	await sockets[0].open();
+	await close(sockets[0], 4000, "expected a hello frame");
+	assert.equal(link.state, "waiting");
+	await time.advance(1000);
+	assert.equal(sockets.length, 2);
+});
+
 test("a welcome without the pipe, or with a newer one, asks for an update", async () => {
 	for (const [features, words] of [
 		[undefined, /administrator to update Cerea/],

@@ -38,6 +38,9 @@ The version in `manifest.json` is the version of the root `package.json`. At a r
 - Each allowed debugger command keeps only the parameters the extension knows. Dragged files,
   scripts for new pages, pasting (Ctrl+V, Shift+Insert, the macOS paste command) and the middle
   mouse button (which pastes on Linux) are refused: they would reach the user's files or clipboard.
+  This covers what the extension is asked to press, not what a page may do by itself: on a site the
+  user has already let read the clipboard, a script of the page (one Cerea runs included) can read
+  it.
 - **Cancel** on the debugging bar stops the extension until **Resume** in the side panel, a new
   sign-in or a browser restart. Meanwhile every `browser` `open` is answered with `closed`.
 - The machine id is kept for the same user (the access token's `sub`) at the same Cerea and issuer.
@@ -67,6 +70,11 @@ The end-to-end test loads the extension into Chromium (`CHROMIUM_PATH`, else
 `agent/internal/pwmcp` (or uses `PWMCP_DIR`). The identity provider and Cerea are stand-ins.
 The test copy of the extension is granted the hosts of the test up front, because a test cannot
 answer Chrome's permission prompt.
+
+The test of **Cancel** sends the detach event itself, because a test cannot press the button on
+the browser's debugging bar. Before a release that changes what Cancel does, check once by hand:
+start a browser task, press **Cancel** on the bar, and see that the extension stops until
+**Resume**.
 
 Set `SCREENSHOT_DIR` to keep pictures of the panel, `HEADED=1` to watch, `TRACE_CALLS=1` or
 `TRACE_CDP=1` to see the traffic.

@@ -16,6 +16,7 @@
  */
 
 import type { IncomingMessage } from "node:http";
+import { isIPv6 } from "node:net";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import { base } from "#lib/utils/base.ts";
@@ -97,8 +98,8 @@ async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer)
 
 /** The only page that may open it. A browser sets `Origin` itself. */
 const EXTENSION_ORIGIN = `chrome-extension://${BROWSER_EXTENSION_ID}`;
-/** Sockets upgraded but not yet authenticated, at most: in all, and from one client address (an
- * office behind one address reconnecting at once stays under it). */
+/** Sockets upgraded but not yet authenticated, at most: in all, and from one client address (IPv6:
+ * one /64). An office behind one address reconnecting at once stays under it. */
 export const MAX_UNAUTHENTICATED_BROWSERS = 256;
 export const MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS = 32;
 /** The most the first frame may weigh: a token and two short fields. */
@@ -134,6 +135,25 @@ function clientAddress(req: IncomingMessage): string {
 	return req.socket.remoteAddress ?? "";
 }
 
+/**
+ * What the per-address cap counts by: a whole IPv6 /64, which one client has to itself, and the
+ * IPv4 address inside an IPv4-mapped one.
+ */
+function addressBucket(address: string): string {
+	const bare = address.split("%")[0];
+	if (!isIPv6(bare)) return address;
+	// The URL parser writes every group in hex and the longest run of zeros as "::".
+	const [head, tail = ""] = new URL(`http://[${bare}]`).hostname.slice(1, -1).split("::");
+	const left = head ? head.split(":") : [];
+	const right = tail ? tail.split(":") : [];
+	const groups = [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
+	if (groups.slice(0, 6).join(":") === "0:0:0:0:0:ffff") {
+		const [high, low] = groups.slice(6).map((g) => parseInt(g, 16));
+		return [high >> 8, high & 255, low >> 8, low & 255].join(".");
+	}
+	return `${groups.slice(0, 4).join(":")}::/64`;
+}
+
 /** A socket's payload limit, raised once its owner is known (`ws` sets it per server only). */
 function raisePayloadLimit(client: WebSocket, bytes: number): void {
 	const { _receiver: receiver } = client as unknown as { _receiver: { _maxPayload: number } };
@@ -150,7 +170,7 @@ function closeQuietly(client: WebSocket, code: number, reason: string): void {
 
 /** The first frame: `connect`, with the token a browser cannot put in a header. */
 function awaitConnect(client: WebSocket, req: IncomingMessage): void {
-	const address = clientAddress(req);
+	const address = addressBucket(clientAddress(req));
 	unauthenticated++;
 	unauthenticatedByAddress.set(address, (unauthenticatedByAddress.get(address) ?? 0) + 1);
 	let waiting = true;
@@ -230,7 +250,7 @@ function handleBrowserUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer
 	}
 	if (
 		unauthenticated >= MAX_UNAUTHENTICATED_BROWSERS ||
-		(unauthenticatedByAddress.get(clientAddress(req)) ?? 0) >=
+		(unauthenticatedByAddress.get(addressBucket(clientAddress(req))) ?? 0) >=
 			MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS
 	) {
 		writeHttpRejection(socket, 503, "Too many connections are waiting. Try again shortly.");

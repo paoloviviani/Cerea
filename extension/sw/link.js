@@ -8,6 +8,8 @@ export const BROWSER_PIPE_VERSION = 1;
 const SUBPROTOCOL = "pystino-machine.v1";
 /** The reason of a 4000 that is a real refusal of our `connect` (§10.9). */
 export const UNSUPPORTED_CONNECT = "unsupported connect frame";
+/** The reason of a 4000 for a `hello` that did not arrive in time: a slow line, not a refusal. */
+const LATE_HELLO = "expected a hello frame";
 export const PING_MS = 20_000;
 export const SILENCE_MS = 60_000;
 const HANDSHAKE_MS = 15_000;
@@ -297,7 +299,7 @@ export class Link {
 			case 4000:
 				// Before `connected`, only a refusal of the frame itself is about versions; a
 				// frame that came late, on a slow line or a busy server, is tried again.
-				if (!this.connected && reason !== UNSUPPORTED_CONNECT) {
+				if (reason === LATE_HELLO || (!this.connected && reason !== UNSUPPORTED_CONNECT)) {
 					this.#retry();
 					return;
 				}

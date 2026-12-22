@@ -227,3 +227,32 @@ test("a reused id that Cerea accepted is not replaced when it is removed later",
 	assert.equal((await auth.credential()).machineId, machineId, "a refresh keeps the id");
 	assert.equal(await auth.replaceRefusedMachine(), false);
 });
+
+test("an accepted machine and a refresh do not overwrite each other", async () => {
+	const { auth, api, later } = await signedIn([granted(2)]);
+	await api.storage.local.set({
+		auth: { ...(await auth.credential()), reusedMachine: true },
+	});
+	// The first write of the credential is held, between its read and its write.
+	const set = api.storage.local.set;
+	let release;
+	const held = new Promise((resolve) => (release = resolve));
+	let first = true;
+	api.storage.local.set = async (values) => {
+		if (first) {
+			first = false;
+			await held;
+		}
+		await set(values);
+	};
+	later(800_000);
+	const accepted = auth.acceptedMachine();
+	const refreshed = auth.refresh();
+	// Everything that can run without the held write runs now.
+	await new Promise((resolve) => setImmediate(resolve));
+	release();
+	await Promise.all([accepted, refreshed]);
+	const credential = await auth.credential();
+	assert.equal(credential.refreshToken, "r2", "the rotated token is kept");
+	assert.equal(credential.reusedMachine, undefined);
+});

@@ -396,6 +396,14 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 				{ type: "rawKeyDown", modifiers: 2, windowsVirtualKeyCode: 86, code: "KeyV", key: "v" },
 			],
 			["Input.dispatchKeyEvent", { type: "rawKeyDown", key: "q", commands: ["paste"] }],
+			[
+				"Input.dispatchKeyEvent",
+				{ type: "rawKeyDown", modifiers: 2, windowsVirtualKeyCode: 86 + 65536 },
+			],
+			[
+				"Input.dispatchKeyEvent",
+				{ type: "rawKeyDown", modifiers: 2 + 65536, windowsVirtualKeyCode: 86 },
+			],
 			["Input.dispatchMouseEvent", { type: "mousePressed", x: 5, y: 5, button: "middle" }],
 			// Script runs only in a context of the page that was reported to Cerea.
 			["Runtime.evaluate", { expression: "1" }],

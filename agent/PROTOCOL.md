@@ -705,12 +705,15 @@ by the manifest's `key`). The galopin endpoint (§3) and its header checks are u
    reason `unsupported connect frame`: the two are of different versions, and the extension stops and
    asks for an update. No frame in time, or a second one before `connected`, closes with `4000` and
    another reason; the extension retries those. At most 256 connections may be waiting to
-   authenticate, 32 from one client address (read as for HTTP requests); more get `503`.
+   authenticate, 32 from one client address (read as for HTTP requests; IPv6 counted by /64, IPv4-mapped as IPv4);
+   more get `503`.
 2. C→M: `{"type":"connected"}`.
 3. M→C: `hello` as in §5, with `backends: []` and
    `machine: {"mode":"connectors","capabilities":{"browserPipe":true}}`. `browserPipe` is accepted
    only on this endpoint, and this endpoint accepts nothing else; a mismatch closes with `4000`.
-4. C→M: `welcome` with `features.browserPipe: 1`. An extension that does not find it, or finds a
+4. C→M: `welcome` with `features.browserPipe: 1`. A `hello` that does not arrive within 10 s of
+   `connected` closes with `4000` and the reason `expected a hello frame`, which the extension
+   retries. An extension that does not find it, or finds a
    higher number, stops and asks the user to update.
 
 Like any connectors machine it arrives `paired` (§4), needs the `local_connectors` capability, renews

@@ -135,6 +135,33 @@ test("keys and buttons that paste are refused, typing is not", () => {
 	assert.equal(mouse("right").button, "right");
 });
 
+test("key codes and modifiers Chrome would cut down are refused", () => {
+	const key = (params) => tabParams("Input.dispatchKeyEvent", { type: "rawKeyDown", ...params });
+	for (const params of [
+		{ modifiers: 2, windowsVirtualKeyCode: 86 + 65536 },
+		{ modifiers: 2 + 16, windowsVirtualKeyCode: 86 },
+		{ modifiers: 65536 + 2 },
+		{ modifiers: "2" },
+		{ modifiers: -1 },
+		{ windowsVirtualKeyCode: -65450 },
+		{ windowsVirtualKeyCode: 86.5 },
+		{ windowsVirtualKeyCode: "86" },
+		{ windowsVirtualKeyCode: 256 },
+	]) {
+		assert.throws(() => key(params), /Cerea refused/, JSON.stringify(params));
+	}
+	assert.doesNotThrow(() => key({ modifiers: 15, windowsVirtualKeyCode: 255 }));
+	assert.doesNotThrow(() => key({ modifiers: 0, windowsVirtualKeyCode: 0 }));
+	for (const method of ["Input.dispatchMouseEvent", "Input.dispatchDragEvent"]) {
+		assert.throws(() => tabParams(method, { modifiers: 65536, data: {} }), /Cerea refused/);
+	}
+	assert.equal(
+		key({ nativeVirtualKeyCode: 86 + 65536 }).nativeVirtualKeyCode,
+		undefined,
+		"not passed on"
+	);
+});
+
 test("a tab's history does not name Cerea's or the identity provider's pages", () => {
 	const history = scrubHistory(
 		{

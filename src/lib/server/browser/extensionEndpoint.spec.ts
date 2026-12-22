@@ -234,6 +234,34 @@ describe("the browser endpoint", () => {
 		vi.unstubAllEnvs();
 	}, 60_000);
 
+	it("counts an IPv6 /64 as one address, and an IPv4-mapped one as its IPv4", async () => {
+		vi.stubEnv("ADDRESS_HEADER", "X-Forwarded-For");
+		const waiting: Array<InstanceType<typeof FakeExtension>> = [];
+		const from = (address: string) => ({ "x-forwarded-for": address });
+		const fill = async (address: (i: number) => string) => {
+			for (let i = 0; i < MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS; i++) {
+				waiting.push(await dial({ headers: from(address(i)) }));
+			}
+		};
+		const status = (address: string) =>
+			refusedStatus({ origin: EXTENSION_ORIGIN, ...from(address) });
+		const allowed = async (address: string) => {
+			const fake = await dial({ headers: from(address) });
+			fake.connect();
+			await fake.waitFor((f) => f.type === "connected");
+		};
+
+		await fill((i) => `2001:db8:1:2:${i.toString(16)}::1`);
+		expect(await status("2001:0DB8:0001:0002:ffff:ffff:ffff:ffff")).toBe(503);
+		await allowed("2001:db8:1:3::1");
+
+		await fill((i) => (i % 2 ? "198.51.100.7" : "::ffff:198.51.100.7"));
+		expect(await status("::ffff:c633:6407")).toBe(503);
+		await allowed("::ffff:198.51.100.8");
+		for (const fake of waiting) fake.close();
+		vi.unstubAllEnvs();
+	}, 60_000);
+
 	it("answers a refused token 4401, and an unavailable check 1013", async () => {
 		const bad = await dial({ token: "bad" });
 		bad.connect();
@@ -358,26 +386,60 @@ describe("what reaches the engine, and what a crash left", () => {
 		expect(withoutMeta(meta)).toBe(meta);
 	});
 
+	it.each([
+		["ws://127.0.0.1:4321/extension/ID", true],
+		["ws://[::1]:4321/extension/ID", true],
+		["ws://localhost:4321/extension/ID", false],
+		["ws://127.0.0.2:4321/extension/ID", false],
+		["ws://10.0.0.1:4321/extension/ID", false],
+		["ws://[::]:4321/extension/ID", false],
+		["ws://[::2]:4321/extension/ID", false],
+		["ws://[::ffff:127.0.0.1]:4321/extension/ID", false],
+		["ws://::1:4321/extension/ID", false],
+		["ws://127.0.0.1:4321@evil.example/extension/ID", false],
+		["ws://[::1]:4321@evil.example/extension/ID", false],
+		["ws://evil.example@127.0.0.1:4321/extension/ID", false],
+		["ws://127.0.0.1.evil.example:4321/extension/ID", false],
+		["ws://evil.example:4321/extension/ID", false],
+		["wss://127.0.0.1:4321/extension/ID", false],
+		["ws://127.0.0.1/extension/ID", false],
+		["ws://127.0.0.1:4321/extension/ID?to=evil.example", false],
+		["ws://127.0.0.1:4321/extension/ID#@evil.example", false],
+		["ws://127.0.0.1:4321/extension/ID\n", false],
+	])("the engine's address %j is accepted: %s", (address, accepted) => {
+		const url = address.replace("ID", "3f0c8a54-9a43-4d7a-8b0e-2d1f5c6a7b88");
+		expect(host.RELAY_URL.test(url)).toBe(accepted);
+	});
+
 	it("removes the folders of processes that are gone, and no others", async () => {
 		const root = await mkdtemp(path.join(tmpdir(), "sweep-"));
 		const gone = spawnSync(process.execPath, ["-e", ""]).pid as number;
-		const folder = async (name: string, owner?: number) => {
+		const here = await host.ownerIdentity();
+		const folder = async (name: string, owner?: number, where: string | null = here) => {
 			const dir = path.join(root, name);
 			await mkdir(dir);
-			if (owner !== undefined) await writeFile(path.join(dir, "owner.pid"), String(owner));
+			const text = where === null ? String(owner) : `${owner}\n${where}`;
+			if (owner !== undefined) await writeFile(path.join(dir, "owner.pid"), text);
 			return dir;
 		};
 		await folder("cerea-browser-dead", gone);
 		await folder("cerea-browser-before-restart", process.pid);
 		await folder("cerea-browser-live", process.ppid);
 		await folder("cerea-browser-unmarked");
+		// Another container's, or another host's: its pid says nothing here.
+		await folder("cerea-browser-elsewhere", gone, "other-host pid:[1]");
+		await folder("cerea-browser-same-pid-elsewhere", process.pid, `${here}0`);
+		await folder("cerea-browser-pid-alone", gone, null);
 		await folder("another-dead", gone);
 		await symlink(path.join(root, "another-dead"), path.join(root, "cerea-browser-link"));
 		await host.removeLeftoverFolders(root);
 		expect((await readdir(root)).sort()).toEqual([
 			"another-dead",
+			"cerea-browser-elsewhere",
 			"cerea-browser-link",
 			"cerea-browser-live",
+			"cerea-browser-pid-alone",
+			"cerea-browser-same-pid-elsewhere",
 			"cerea-browser-unmarked",
 		]);
 		await rm(root, { recursive: true, force: true });
@@ -506,6 +568,33 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		host.setBrowserHostOptionsForTests(null);
 		const again = await getClient(serverFor(deviceId));
 		expect((await again.listTools()).tools.length).toBeGreaterThan(0);
+	}, 60_000);
+
+	it("counts a cancelled call as over, so the idle stop still comes", async () => {
+		const { fake, deviceId } = await paired();
+		host.setBrowserHostOptionsForTests({ idleMs: 1_500 });
+		const client = await getClient(serverFor(deviceId));
+		await client.callTool({ name: "browser_tabs", arguments: { action: "list" } });
+		const transport = client.transport;
+		if (!transport) throw new Error("no transport");
+		const send = transport.send.bind(transport);
+		let sent = () => {};
+		const inFlight = new Promise<void>((resolve) => (sent = resolve));
+		transport.send = async (message, options) => {
+			await send(message, options);
+			if ("method" in message && message.method === "tools/call") sent();
+		};
+		const cancel = new AbortController();
+		const call = client.callTool(
+			{ name: "browser_wait_for", arguments: { time: 30 } },
+			{ signal: cancel.signal }
+		);
+		await inFlight;
+		cancel.abort();
+		await expect(call).rejects.toThrow();
+		const frame = await fake.waitFor((f) => f.type === "browser" && f.closed !== undefined, 8_000);
+		expect(frame.closed).toMatchObject({ reason: "idle" });
+		expect(host.browserProcessCount()).toBe(0);
 	}, 60_000);
 
 	it("stops when the link drops, closing the channel", async () => {

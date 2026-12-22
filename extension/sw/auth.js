@@ -100,8 +100,27 @@ export class Auth {
 		this.refreshing = null;
 		/** @type {AbortController | null} */
 		this.polling = null;
+		/** The end of the queue of writes to what is stored. */
+		this.writes = Promise.resolve();
 		/** Sign-out and a new sign-in make an in-flight refresh stale. */
 		this.generation = 0;
+	}
+
+	/**
+	 * One change at a time to what is stored: each reads and then writes, so two at once would
+	 * each undo the other's.
+	 *
+	 * @template T
+	 * @param {() => Promise<T>} change
+	 * @returns {Promise<T>}
+	 */
+	#write(change) {
+		const done = this.writes.then(change);
+		this.writes = done.then(
+			() => {},
+			() => {}
+		);
+		return done;
 	}
 
 	/** @returns {Promise<Credential | null>} */
@@ -227,12 +246,16 @@ export class Auth {
 						"The sign-in service did not let this browser stay signed in. Ask your administrator."
 					);
 				}
-				const credential = {
-					...this.#credential(pending, body, ""),
-					...(await this.#machineFor(pending, body.access_token)),
-				};
-				this.generation++;
-				await this.api.storage.local.set({ [KEY]: credential });
+				const approved = pending;
+				const credential = await this.#write(async () => {
+					const next = {
+						...this.#credential(approved, body, ""),
+						...(await this.#machineFor(approved, body.access_token)),
+					};
+					this.generation++;
+					await this.api.storage.local.set({ [KEY]: next });
+					return next;
+				});
 				await this.api.storage.session.remove(PENDING);
 				this.polling = null;
 				return credential;
@@ -282,10 +305,12 @@ export class Auth {
 
 	/** Cerea let this machine id connect. */
 	async acceptedMachine() {
-		const credential = await this.credential();
-		if (!credential?.reusedMachine) return;
-		delete credential.reusedMachine;
-		await this.api.storage.local.set({ [KEY]: credential });
+		await this.#write(async () => {
+			const credential = await this.credential();
+			if (!credential?.reusedMachine) return;
+			delete credential.reusedMachine;
+			await this.api.storage.local.set({ [KEY]: credential });
+		});
 	}
 
 	/**
@@ -294,6 +319,10 @@ export class Auth {
 	 * carries on with a new id.
 	 */
 	async replaceRefusedMachine() {
+		return this.#write(() => this.#replaceRefusedMachine());
+	}
+
+	async #replaceRefusedMachine() {
 		const credential = await this.credential();
 		if (!credential?.machineKey) return false;
 		const machines = await this.#machines();
@@ -365,22 +394,27 @@ export class Auth {
 		});
 		if (generation !== this.generation) throw new AuthError("signed_out", "Signed out.");
 		if (status === 200 && body.access_token) {
-			// Read again: the machine id may have been replaced while the provider answered.
-			const held = (await this.credential()) ?? credential;
-			const next = {
-				...this.#credential(
-					credential,
-					{ ...body, refresh_token: body.refresh_token || credential.refreshToken },
-					held.machineId
-				),
-				...(held.machineKey ? { machineKey: held.machineKey } : {}),
-				...(held.reusedMachine ? { reusedMachine: true } : {}),
-			};
-			await this.api.storage.local.set({ [KEY]: next });
-			return next;
+			return this.#write(async () => {
+				if (generation !== this.generation) throw new AuthError("signed_out", "Signed out.");
+				// Read again: the machine id may have been replaced while the provider answered.
+				const held = (await this.credential()) ?? credential;
+				const next = {
+					...this.#credential(
+						credential,
+						{ ...body, refresh_token: body.refresh_token || credential.refreshToken },
+						held.machineId
+					),
+					...(held.machineKey ? { machineKey: held.machineKey } : {}),
+					...(held.reusedMachine ? { reusedMachine: true } : {}),
+				};
+				await this.api.storage.local.set({ [KEY]: next });
+				return next;
+			});
 		}
 		if (body.error === "invalid_grant") {
-			await this.api.storage.local.remove(KEY);
+			await this.#write(async () => {
+				if (generation === this.generation) await this.api.storage.local.remove(KEY);
+			});
 			throw new AuthError("signed_out", "Your sign-in ended. Sign in again.");
 		}
 		throw new AuthError("unreachable", "Could not reach the sign-in service.");
@@ -390,8 +424,11 @@ export class Auth {
 	async signOut() {
 		this.generation++;
 		await this.cancelDeviceFlow();
-		const credential = await this.credential();
-		await this.api.storage.local.remove(KEY);
+		const credential = await this.#write(async () => {
+			const held = await this.credential();
+			await this.api.storage.local.remove(KEY);
+			return held;
+		});
 		if (credential?.revocationEndpoint) {
 			await this.#form(credential.revocationEndpoint, {
 				token: credential.refreshToken,
