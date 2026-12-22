@@ -236,6 +236,7 @@ describe("FileArtifactView — editing a PDF", () => {
 		);
 		const screen = await render(FileArtifactView, {
 			version: file("report.pdf", "e1".repeat(32)),
+			conversationId: "conv1",
 			...props,
 		});
 		screen.container.style.height = "500px";
