@@ -78,6 +78,7 @@ async function machineView(device: CodeDevice): Promise<LocalMachineView> {
 		status: device.status === "paired" ? "paired" : "pending",
 		mode: machineMode(device.machine),
 		online,
+		...(device.machine?.capabilities?.browserPipe ? { extension: true as const } : {}),
 		createdAt: device.createdAt.toISOString(),
 		...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt.toISOString() } : {}),
 		...(device.pairedAt ? { pairedAt: device.pairedAt.toISOString() } : {}),

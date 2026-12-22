@@ -89,3 +89,12 @@ describe("a computer's browser state", () => {
 		expect((await viewOf(device())).servers.map((s) => s.name)).toEqual(["notes"]);
 	});
 });
+
+describe("the user's own browser, connected by the extension (ADR 0149)", () => {
+	it("is marked as one, so the tab does not speak of galopin", async () => {
+		state.servers = [{ name: "cerea-playwright", state: "ready" }];
+		const machine = { mode: "connectors", capabilities: { browserPipe: true } };
+		expect(await viewOf(device({ machine }))).toMatchObject({ extension: true, browser: "ready" });
+		expect((await viewOf(device())).extension).toBeUndefined();
+	});
+});
