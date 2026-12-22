@@ -112,9 +112,10 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   whose recheck passed. The recheck compares the element's document by origin, path and `#/` route
   (the query may be rewritten under the card, unless an `id` parameter changes), a stated form action and
   a link also by query, never a plain anchor; a changed `formChoices` is refused too.
-- **Words that ask.** "Cancel", "Apply", "Accept", "Share", "Reply" and "Post" (and the Italian forms,
-  `SUBMIT_ONLY_WORDS`) are not commit words: they ask when they submit a form, whatever its method (a
-  GET form can act: WordPress's bulk "Apply"). A click asks for them on anything that belongs to a form
+- **Words that ask.** "Post", "Share", "Reply" and "Accept" (and the Italian forms) are commit words:
+  they ask by name anywhere, in a form or not. "Cancel" and "Apply" (and the Italian forms,
+  `SUBMIT_ONLY_WORDS`) are not: they ask when they submit a form, whatever its method (a GET form can
+  act: WordPress's bulk "Apply"). A click asks for them on anything that belongs to a form
   (inside it or a button of it, a label for one, a custom element, a shadow root inside it, `form=`),
   except a native field, `type=button` or `type=reset`, and a link to another page. Enter in a field is
   also judged by the name of the form's default button, unless the field is a real search box
@@ -122,7 +123,7 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   submit control's `formmethod`). A GET form with a single text field and no stated method still reads
   as a search, and its button is judged. "Cancel" with a subscription, account, order, booking,
   contract, flight, meeting and the like still asks anywhere (`nameMeansCommit`). `browser-runtime/`
-  keeps the old list.
+  keeps the old list, where "Cancel" and "Apply" ask anywhere too.
 - **Where a link leads.** A link leaves (`new-domain`) only when it is another site than both the tab's
   and the element's own document's, and is not a plain `#anchor` of it; those two exceptions hold only
   when the link opens in place (its `target`, else the `<base target>`, is empty or `_self`). The deny
