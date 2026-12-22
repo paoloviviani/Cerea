@@ -304,7 +304,7 @@ for (const scheme of ["light", "dark"] as const) {
 		const phone = await phonePage(browser, page);
 		await phone.emulateMedia({ colorScheme: scheme });
 		await phone.goto(page.url());
-		await phone.getByText("Volunteer programme: spring update").first().click();
+		// The address names the artifact, so the phone opens its panel by itself.
 		const panel = panelOf(phone);
 		await expect(panel.getByRole("heading", { name: "Where we are" })).toBeVisible({
 			timeout: 20_000,

@@ -595,7 +595,7 @@
 			},
 			"patch": {
 				"operationId": "updateConnector",
-				"summary": "Switch one connector on or off for all of the user's chats.",
+				"summary": "Switch one connector on or off for all of the user's chats. Turning on a `computer` connector needs a sign-in from the last 7 days.",
 				"tags": [
 					"connectors"
 				],
@@ -651,7 +651,7 @@
 						}
 					},
 					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"description": "Codes: reauth_required, unauthenticated, invalid_token.",
 						"headers": {
 							"WWW-Authenticate": {
 								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",

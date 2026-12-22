@@ -88,3 +88,30 @@ and then put it after our sentence.
 
 API error strings that tests or other code match on are not interface text:
 change them only together with their matchers.
+
+## Writing a documentation page
+
+The pages in `docs/` that the site publishes follow the tone and terms above, and
+these rules. Notes for whoever changes the code go in `docs/dev/`, which is not
+published.
+
+- **One reader, one job.** The note at the top says who the page is for. A user's
+  page never explains how Cerea is built; an administrator's page says what to
+  set, what it changes and what can go wrong.
+- **Lead with what the reader came for.** What it is in a sentence or two, how to
+  do it, then the limits. Reasons only where they change what the reader does.
+- **Keep it short.** Aim for under 2,500 words. A longer page is usually two
+  pages, or holds text for `docs/dev/`.
+- **Say each thing once.** Explain it on one page and link to it from the others.
+- **Describe the current release.** No "used to", no ADR, issue or pull request
+  numbers, no name of a function, file or table. What changed between releases is
+  in the changelog.
+- **Short paragraphs, small tables.** One idea per paragraph. A table cell holds a
+  few words, not a paragraph: use a list or a heading instead.
+- **Quote the interface exactly.** A label in bold is the label on the screen; check
+  it in `messages/en.json`.
+- **A new feature is findable the day it ships**: in `features.md`, on the page of
+  the area it belongs to, in the navigation when it has its own page, and with a
+  screenshot when it has a screen (`docs/dev/ui-screenshots.md`).
+- **Moving a section** to another page: add it to `docs/assets/moved-sections.js`,
+  so old links still land on it.

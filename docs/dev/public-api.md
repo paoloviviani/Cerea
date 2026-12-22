@@ -56,16 +56,19 @@ it: an app has none, even when its user is an administrator.
   with its id in the body of `PATCH /connectors`.
 - **A default the user may not use** is `defaultModelId: null`. A gateway 403 on the user's model
   list means the billing account grants nothing, unlike an outage, which lists the whole catalogue.
+  The web's pages (`webModels`) list the whole catalogue for both, as a chat needs a model to draw.
 - A model's `abilities` already include the user's own switches in the settings.
 - **`PATCH /settings`** changes the fields sent in one write. The per-model records change per
   model id (null removes one) and are written only if unchanged since they were read, so two
   devices do not undo each other. The web interface still saves its whole copy through
   `/settings`, which can overwrite a change made elsewhere since its page was loaded.
-- **A settings row has a size limit** (`settings_too_large`), below the 64 KB the web's save of
-  the whole row accepts.
+- **A settings row has a size limit** in bytes (`settings_too_large`), well below what the web's
+  save of the whole row accepts.
 - **A route's own refusals that need no body** (a feature off, a missing token, a rate limit) go
   in `apiRoute`'s `before`, which runs before the body is read.
 - **Connectors** are switched per user (ADR 0104): there is no switch per tool or per chat.
+  Turning on a computer's connector asks for a recent sign-in: only some requests need it, so the
+  entry lists `reauth_required` and the route calls `requireRecentSignIn`.
 - **Left out of the settings**, as only the web page uses them: `accent`, `sidebar`, `background`,
   `streamingMode`, `directPaste`, `hapticsEnabled`, `hidePromptExamples` and
   `pyodidePyPiInstallEnabled` (Python in the browser).

@@ -460,7 +460,10 @@ class UserFeed {
 const feeds = new Map<string, UserFeed>();
 
 function follow(locals: App.Locals, sse: SseWriter, minGapMs: number) {
-	const key = locals.user ? `u:${locals.user._id}` : `s:${locals.sessionId}`;
+	// The reader keeps the record it was made with: a user whose keys changed gets a new one.
+	const key = locals.user
+		? `u:${locals.user._id}:${keysOfUser(locals.user).map(String).sort().join()}`
+		: `s:${locals.sessionId}`;
 	let feed = feeds.get(key);
 	if (!feed) feeds.set(key, (feed = new UserFeed(key, locals, minGapMs)));
 	sse.onClose(

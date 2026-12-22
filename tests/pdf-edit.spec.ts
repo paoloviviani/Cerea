@@ -334,7 +334,10 @@ test("a drawing and a typed signature are saved", async ({ page, db, seedConvers
 	// Nothing of the signature is left in the browser's storage.
 	const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
 	expect(stored).not.toContain("Ada Lovelace");
-	// Escape closes the signature dialog once, without an error.
+	// Escape closes the signature dialog once, without an error. First the saved version has to
+	// be open and its pages ready for editing: a tool picked before that opens no dialog.
+	await expect(versionLabel(page, 2, 2)).toBeVisible();
+	await expect(viewer.locator(".page .annotationEditorLayer").first()).toBeAttached();
 	await viewer.getByRole("button", { name: "Signature", exact: true }).click();
 	await expect(dialog).toBeVisible();
 	await page.keyboard.press("Escape");
@@ -553,8 +556,274 @@ function buttonsPdf(): Uint8Array {
 	return new TextEncoder().encode(changed);
 }
 
+/**
+ * Watches the page area and the first page on every frame: while the user edits, neither may move
+ * or change size, or the stroke under the pen goes wrong.
+ */
+async function watchArea(page: Page) {
+	await page.evaluate(() => {
+		const seen = { area: new Set<string>(), page: new Set<string>(), frames: 0 };
+		const rect = (selector: string) => {
+			const box = document.querySelector(selector)?.getBoundingClientRect();
+			return box && box.width > 0
+				? [box.x, box.y, box.width, box.height].map((n) => Math.round(n)).join(" ")
+				: undefined;
+		};
+		const look = () => {
+			const area = rect('[data-testid="pdf-scroll"]');
+			const first = rect('[data-testid="pdf-scroll"] .page');
+			if (area) seen.area.add(area);
+			if (first) seen.page.add(first);
+			seen.frames++;
+			requestAnimationFrame(look);
+		};
+		look();
+		Object.assign(window, { pdfSeen: seen });
+	});
+	const read = () =>
+		page.evaluate(async () => {
+			await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+			const seen = (
+				window as unknown as {
+					pdfSeen: { area: Set<string>; page: Set<string>; frames: number };
+				}
+			).pdfSeen;
+			return { area: [...seen.area], page: [...seen.page], frames: seen.frames };
+		});
+	const first = await read();
+	return {
+		/** Nothing has moved since the watch began; `after` says what was just done. */
+		async still(after: string) {
+			const now = await read();
+			expect({ after, area: now.area, page: now.page }).toEqual({
+				after,
+				area: first.area,
+				page: first.page,
+			});
+		},
+		/** A save opens the new version: forget what was seen of the page while it was drawn. */
+		async forgetPage() {
+			await page.evaluate(() =>
+				(window as unknown as { pdfSeen: { page: Set<string> } }).pdfSeen.page.clear()
+			);
+		},
+	};
+}
+
+/** Press, move and lift a finger (real touch events) or the mouse. */
+async function pen(page: Page, touch: boolean) {
+	if (!touch) {
+		return {
+			down: async (x: number, y: number) => {
+				await page.mouse.move(x, y);
+				await page.mouse.down();
+			},
+			move: (x: number, y: number) => page.mouse.move(x, y),
+			up: () => page.mouse.up(),
+		};
+	}
+	const session = await page.context().newCDPSession(page);
+	const send = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+		session.send("Input.dispatchTouchEvent", {
+			type,
+			touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+		});
+	return {
+		down: (x: number, y: number) => send("touchStart", x, y),
+		move: (x: number, y: number) => send("touchMove", x, y),
+		up: () => send("touchEnd"),
+	};
+}
+
+async function nothingMovesWhileEditing(
+	page: Page,
+	db: Db,
+	seedConversation: SeedFn,
+	touch: boolean
+) {
+	const original = minimalPdf(1, extras);
+	const { cid, files } = await seedPdf(db, seedConversation, [original]);
+	let fail = true;
+	const saves = await interceptSave(page, db, cid, async (route) => {
+		if (!fail) return false;
+		await route.fulfill({
+			status: 400,
+			json: { message: "The file could not be read.", reason: "not_pdf" },
+		});
+		return true;
+	});
+	const viewer = await startEditing(page, cid);
+	const press = (target: Locator) => (touch ? target.tap() : target.click());
+	const tool = (name: string) => press(viewer.getByRole("button", { name, exact: true }));
+	const area = await watchArea(page);
+
+	for (const name of ["Highlight", "Text", "Draw", "Select and fill in"]) {
+		await tool(name);
+		await expect(viewer.getByRole("button", { name, exact: true })).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+		await area.still(name);
+	}
+	// A notice comes, and goes with the next tool.
+	await tool("Comment");
+	await expect(viewer.getByTestId("pdf-notice")).toBeVisible();
+	await area.still("a notice");
+	await tool("Draw");
+	await expect(viewer.getByTestId("pdf-notice")).toHaveCount(0);
+	await area.still("the notice gone");
+
+	// A stroke of many moves, slow enough for the viewer to see the change in the middle of it.
+	const box = await pageBox(viewer);
+	const from = { x: box.x + box.width * 0.2, y: box.y + box.height * 0.65 };
+	const to = { x: box.x + box.width * 0.8, y: box.y + box.height * 0.85 };
+	const finger = await pen(page, touch);
+	const stroke = async (
+		start: { x: number; y: number },
+		end: { x: number; y: number },
+		halfway?: () => Promise<void>
+	) => {
+		await finger.down(start.x, start.y);
+		for (let i = 1; i <= 20; i++) {
+			await finger.move(
+				start.x + ((end.x - start.x) * i) / 20,
+				start.y + ((end.y - start.y) * i) / 20
+			);
+			await page.waitForTimeout(20);
+			if (i === 10) await halfway?.();
+		}
+		await area.still("during a stroke");
+		await finger.up();
+	};
+	await stroke(from, to, async () => {
+		await expect(viewer.getByTestId("pdf-unsaved")).toBeVisible();
+		await area.still("the first stroke counted as a change");
+	});
+	await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	await area.still("a stroke");
+
+	await press(viewer.getByRole("button", { name: "Undo" }));
+	await expect(viewer.getByTestId("pdf-unsaved")).toHaveCount(0);
+	await area.still("undo to clean");
+	await press(viewer.getByRole("button", { name: "Redo" }));
+	await expect(viewer.getByTestId("pdf-unsaved")).toBeVisible();
+	await area.still("redo");
+
+	// A newer version of the file arrives in the middle of a stroke.
+	await stroke({ x: from.x, y: to.y }, { x: from.x + 40, y: to.y }, async () => {
+		const newer = await seedStoredFile(db, cid, "report.pdf", Buffer.from(minimalPdf(2)));
+		await setUpdates(db, cid, 2, [
+			...codeRunUpdates("exec-1", { files: [files[0]] }),
+			...codeRunUpdates("exec-2", { files: [newer] }),
+			finalAnswer("Here it is."),
+		]);
+		// What the app does when it comes back to the front: it reads the conversation again.
+		await page.evaluate(() => window.dispatchEvent(new Event("online")));
+		await expect(viewer.getByTestId("pdf-newer")).toBeVisible({ timeout: 30_000 });
+		await area.still("a newer version during a stroke");
+	});
+	await expect(viewer.getByTestId("pdf-page-total")).toHaveText("/ 1");
+
+	await press(viewer.getByTestId("pdf-save"));
+	await expect(viewer.getByTestId("pdf-save-error")).toContainText("could not be read");
+	await area.still("a failed save");
+	await press(viewer.getByTestId("pdf-save-error").getByRole("button", { name: "Close" }));
+	await expect(viewer.getByTestId("pdf-save-error")).toHaveCount(0);
+	await press(viewer.getByTestId("pdf-newer").getByRole("button", { name: "Close" }));
+	await expect(viewer.getByTestId("pdf-newer")).toHaveCount(0);
+	await area.still("closing the messages");
+
+	fail = false;
+	await press(viewer.getByTestId("pdf-save"));
+	await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED, { timeout: 30_000 });
+	await expect(viewer.locator(".textLayer").first()).toContainText("Page 1");
+	await area.forgetPage();
+	await area.still("saving");
+	// The notice goes by itself.
+	await expect(viewer.getByTestId("pdf-notice")).toHaveCount(0, { timeout: 15_000 });
+	await area.still("the notice going");
+
+	await tool("Signature");
+	await press(page.getByTestId("pdf-signature-dialog").getByRole("button", { name: "Cancel" }));
+	await area.still("Signature");
+	// The stroke in the file is where the pointer went, in points of the 300 x 200 page.
+	const ink = (await readPdf(saves[1].bytes)).filter((a) => a.subtype === "Ink");
+	const points: number[] = ink.flatMap((a) => a.inkLists.flatMap((list: number[]) => [...list]));
+	const xs = points.filter((_, i) => i % 2 === 0);
+	const ys = points.filter((_, i) => i % 2 === 1);
+	const inPage = (p: { x: number; y: number }) => ({
+		x: ((p.x - box.x) / box.width) * 300,
+		y: 200 - ((p.y - box.y) / box.height) * 200,
+	});
+	expect(Math.abs(Math.min(...xs) - inPage(from).x)).toBeLessThan(5);
+	expect(Math.abs(Math.max(...xs) - inPage(to).x)).toBeLessThan(5);
+	expect(Math.abs(Math.max(...ys) - inPage(from).y)).toBeLessThan(5);
+	expect(Math.abs(Math.min(...ys) - inPage(to).y)).toBeLessThan(5);
+}
+
+test("a card that comes under the pen does not cut the stroke", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	const { cid, files } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
+	const saves = await interceptSave(page, db, cid);
+	const viewer = await startEditing(page, cid);
+	await viewer.getByRole("button", { name: "Draw", exact: true }).click();
+	// Zoomed until the page reaches under where the card comes: the bottom of the area.
+	const area = await viewer.getByTestId("pdf-scroll").boundingBox();
+	if (!area) throw new Error("no page area");
+	const bottom = area.y + area.height;
+	await expect(async () => {
+		const box = await pageBox(viewer);
+		if (box.y + box.height < bottom) await viewer.getByRole("button", { name: "Zoom in" }).click();
+		expect((await pageBox(viewer)).y + (await pageBox(viewer)).height).toBeGreaterThan(bottom);
+	}).toPass();
+
+	// Down the middle, from above the card's place to near the bottom of the area.
+	const x = area.x + area.width / 2;
+	const from = bottom - 140;
+	const to = bottom - 20;
+	const box = await pageBox(viewer);
+	await page.mouse.move(x, from);
+	await page.mouse.down();
+	const newer = await seedStoredFile(db, cid, "report.pdf", Buffer.from(minimalPdf(2)));
+	await setUpdates(db, cid, 2, [
+		...codeRunUpdates("exec-1", { files: [files[0]] }),
+		...codeRunUpdates("exec-2", { files: [newer] }),
+		finalAnswer("Here it is."),
+	]);
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	const card = viewer.getByTestId("pdf-newer");
+	await expect(card).toBeVisible({ timeout: 30_000 });
+	const at = await card.boundingBox();
+	// The path does cross it.
+	expect(at && at.x < x && x < at.x + at.width && from < at.y && at.y < to).toBe(true);
+	for (let y = from; y <= to; y += 6) await page.mouse.move(x, y);
+	await page.mouse.up();
+
+	// With the pen up the card takes presses again.
+	await card.getByRole("button", { name: "Close" }).click();
+	await viewer.getByTestId("pdf-save").click();
+	await expect.poll(() => saves.length).toBe(1);
+	const ink = (await readPdf(saves[0].bytes)).filter((a) => a.subtype === "Ink");
+	const points: number[] = ink.flatMap((a) => a.inkLists.flatMap((list: number[]) => [...list]));
+	const ys = points.filter((_, i) => i % 2 === 1);
+	// The end of the stroke, in points of the 300 x 200 page: nothing of it was lost.
+	const end = 200 - ((to - box.y) / box.height) * 200;
+	expect(Math.abs(Math.min(...ys) - end)).toBeLessThan(5);
+});
+
+test("nothing moves the page while it is edited", async ({ page, db, seedConversation }) => {
+	await nothingMovesWhileEditing(page, db, seedConversation, false);
+});
+
 test.describe("on a phone", () => {
 	test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+	test("nothing moves the page while it is edited", async ({ page, db, seedConversation }) => {
+		await nothingMovesWhileEditing(page, db, seedConversation, true);
+	});
 
 	test("a finger draws on the page", async ({ page, db, seedConversation }) => {
 		const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1)]);

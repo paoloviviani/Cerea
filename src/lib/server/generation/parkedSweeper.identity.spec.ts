@@ -9,6 +9,8 @@ const env = vi.hoisted(() => ({ userTokens: true }));
 const seen = vi.hoisted(() => ({
 	turns: [] as { token?: string; sessionId: string }[],
 	approvals: [] as { token?: string; sessionId?: string }[],
+	/** What `agent_sessions`, run as the approved call, answered. */
+	tools: [] as object[],
 }));
 
 vi.mock("#lib/server/appConfig.ts", async (original) => {
@@ -30,6 +32,16 @@ vi.mock("#lib/server/textGeneration/index.ts", () => ({
 vi.mock("#lib/server/mcp/resumeElicitation.ts", () => ({
 	resumeParkedToolCall: async (input: { token?: string; sessionId?: string }) => {
 		seen.approvals.push({ token: input.token, sessionId: input.sessionId });
+		const { runAgentSessionTool } =
+			await import("#lib/server/textGeneration/builtinTools/agentSessionTools.ts");
+		const row = await (await import("#lib/server/database.ts")).collections.users.findOne({});
+		seen.tools.push(
+			await runAgentSessionTool(
+				"agent_sessions",
+				{},
+				{ userId: row?._id, sessionId: input.sessionId }
+			)
+		);
 		return { resumed: true, updates: [] };
 	},
 }));
@@ -47,6 +59,12 @@ const { collections } = database;
 const { sweepParkedCalls, MAX_TOKEN_WAITS } = await import("./parkedSweeper.ts");
 const { seal } = await import("#lib/server/mcp/secretBox.ts");
 const { appSessionId } = await import("#lib/server/appSignIn/sessionId.ts");
+const { newGrantGeneration } = await import("#lib/server/schedules/grants.ts");
+const { createScheduleFromApproval } =
+	await import("#lib/server/textGeneration/builtinTools/scheduleTool.ts");
+const { sweepExpiredToolApprovals } = await import("./toolApprovalSweeper.ts");
+const { backfillApprovalResumes } = await import("./roundJoin.ts");
+const { POST } = await import("../../../routes/conversation/[id]/elicitation/+server.ts");
 const { runAgentSessionTool } =
 	await import("#lib/server/textGeneration/builtinTools/agentSessionTools.ts");
 const auth = await import("#lib/server/auth.ts");
@@ -64,6 +82,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	seen.turns.length = 0;
 	seen.approvals.length = 0;
+	seen.tools.length = 0;
 	await Promise.all(
 		[
 			collections.users,
@@ -80,10 +99,10 @@ afterEach(async () => {
 	);
 });
 
-async function webSession(tokenExpiresIn: number, authTime = new Date()) {
+async function webSession(tokenExpiresIn: number, authTime = new Date(), sessionId = "web") {
 	await collections.sessions.insertOne({
 		_id: new ObjectId(),
-		sessionId: "web",
+		sessionId,
 		userId,
 		authTime,
 		oauth: { token: { value: "web-token", expiresAt: new Date(Date.now() + tokenExpiresIn) } },
@@ -93,7 +112,7 @@ async function webSession(tokenExpiresIn: number, authTime = new Date()) {
 	} as never);
 }
 
-async function grant() {
+async function grant(over: object = {}) {
 	await collections.scheduleGrants.insertOne({
 		_id: new ObjectId(),
 		userId,
@@ -104,6 +123,7 @@ async function grant() {
 		issuedAt: new Date(),
 		createdAt: new Date(),
 		updatedAt: new Date(),
+		...over,
 	} as never);
 }
 
@@ -160,7 +180,7 @@ describe("a resumed turn's token", () => {
 		await grant();
 		await park();
 		await sweepParkedCalls();
-		expect(seen.approvals).toEqual([{ token: "web-token", sessionId: undefined }]);
+		expect(seen.approvals).toEqual([{ token: "web-token", sessionId: "web" }]);
 		expect(seen.turns).toEqual([{ token: "web-token", sessionId: "web" }]);
 	});
 
@@ -187,6 +207,27 @@ describe("a resumed turn's token", () => {
 		expect(await state()).toMatchObject({ status: "failed" });
 		expect((await state())?.error).toContain("Sign in again");
 		expect((await row())?.status).toBe("abandoned");
+	});
+
+	it.each([
+		["has no web session left", async () => {}],
+		["has a web session that ran out", () => webSession(-HOUR, new Date(), "old")],
+	])("asks to sign in again when the user stopped background access and %s", async (_, session) => {
+		await session();
+		await collections.sessions.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1) } });
+		await grant({ scheduleUse: false });
+		await park();
+		await sweepParkedCalls();
+		expect(seen.approvals).toEqual([]);
+		expect((await state())?.error).toContain("Sign in again");
+	});
+
+	it("still refreshes a live web session's token after background access was stopped", async () => {
+		await webSession(-HOUR);
+		await grant({ scheduleUse: false });
+		await park();
+		await sweepParkedCalls();
+		expect(seen.approvals.map((a) => a.token)).toEqual(["grant-token"]);
 	});
 
 	it("waits for a provider that does not answer, and gives up in the end", async () => {
@@ -225,27 +266,58 @@ describe("a resumed turn's token", () => {
 describe("a turn an app answered", () => {
 	const signInId = new ObjectId();
 	const app = appSessionId(signInId);
-	const signIn = (authTime: Date) =>
-		collections.appSignIns.insertOne({
+	const signIn = async (authTime = new Date(), grantGeneration = "g1") => {
+		await collections.appSignIns.insertOne({
 			_id: signInId,
 			userId,
 			authTime,
+			grantGeneration,
 			lastUsedAt: new Date(),
 		} as never);
+	};
 	const stale = new Date(Date.now() - 30 * 24 * HOUR);
 	const agents = () => runAgentSessionTool("agent_sessions", {}, { userId, sessionId: app });
 
-	it("runs as the app's sign-in, not as the newest web session", async () => {
+	it("runs as the app's sign-in, on its grant and not the web session's token", async () => {
 		await webSession(HOUR);
+		await grant({ generation: "g1" });
+		await signIn();
 		await park({ sessionId: app });
 		await sweepParkedCalls();
-		expect(seen.approvals).toEqual([{ token: "web-token", sessionId: app }]);
-		expect(seen.turns).toEqual([{ token: "web-token", sessionId: app }]);
+		expect(seen.approvals).toEqual([{ token: "grant-token", sessionId: app }]);
+		expect(seen.turns).toEqual([{ token: "grant-token", sessionId: app }]);
+	});
+
+	it.each([
+		[
+			"the user stopped background access",
+			async () => {
+				await signIn();
+				await newGrantGeneration(userId);
+			},
+		],
+		["the app was removed", async () => {}],
+		[
+			"the app's sign-in was revoked",
+			async () => {
+				await signIn();
+				await collections.appSignIns.updateOne({}, { $set: { revokedAt: new Date() } });
+			},
+		],
+	])("ends before the call runs when %s", async (_, then) => {
+		await webSession(HOUR);
+		await grant({ generation: "g1" });
+		await then();
+		await park({ sessionId: app });
+		await sweepParkedCalls();
+		expect(seen.approvals).toEqual([]);
+		expect(seen.turns).toEqual([]);
+		expect((await state())?.error).toContain("Sign in again");
 	});
 
 	it("takes a recent app sign-in for agent tools", async () => {
 		await webSession(HOUR, stale);
-		await signIn(new Date());
+		await signIn();
 		expect(await agents()).not.toHaveProperty("error");
 	});
 
@@ -253,5 +325,122 @@ describe("a turn an app answered", () => {
 		await webSession(HOUR);
 		await signIn(stale);
 		expect(await agents()).toHaveProperty("error");
+	});
+});
+
+describe("an approval an app's turn raised", () => {
+	const signInId = new ObjectId();
+	const app = appSessionId(signInId);
+	const elicitationId = "00000000-0000-4000-8000-000000000001";
+	const signIn = async () => {
+		await collections.appSignIns.insertOne({
+			_id: signInId,
+			userId,
+			authTime: new Date(),
+			grantGeneration: "g1",
+			lastUsedAt: new Date(),
+		} as never);
+	};
+	const stale = new Date(Date.now() - 30 * 24 * HOUR);
+
+	async function raised(expiresAt = new Date(Date.now() + HOUR)) {
+		// The turn is parked on the card alone: no row is due until it is answered.
+		await park();
+		await collections.parkedCalls.deleteMany({});
+		await collections.mcpElicitations.insertOne({
+			_id: new ObjectId(),
+			elicitationId,
+			conversationId,
+			status: "pending",
+			request: { elicitationId, server: "s", mode: "form", message: "?" },
+			pending: {
+				kind: "tool-approval",
+				messageId: "a",
+				toolCallId: "c",
+				toolUuid: "u",
+				tool: "agent_start",
+				args: {},
+				queue: [],
+				userId,
+				sessionId: app,
+			},
+			expiresAt,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+	}
+
+	/** The web page's own endpoint, then the sweep it kicks. */
+	async function answeredOnWeb(sessionId = "web") {
+		await POST({
+			params: { id: conversationId.toString() },
+			locals: { user: { _id: userId }, sessionId },
+			request: new Request("http://localhost", {
+				method: "POST",
+				body: JSON.stringify({ elicitationId, action: "accept" }),
+			}),
+		} as never);
+		await vi.waitFor(async () => {
+			await sweepParkedCalls();
+			expect((await state())?.status).toMatch(/done|failed/);
+		});
+	}
+
+	it("is judged by the web sign-in that answered: an old one is refused", async () => {
+		await webSession(HOUR, stale);
+		// A newer session does not speak for the one that answered.
+		await webSession(HOUR, new Date(), "other");
+		await grant({ generation: "g1" });
+		await signIn();
+		await raised();
+		await answeredOnWeb();
+		expect(seen.approvals.map((a) => a.sessionId)).toEqual(["web"]);
+		expect(seen.turns.map((t) => t.sessionId)).toEqual(["web"]);
+		expect(seen.tools[0]).toHaveProperty("error");
+		expect(
+			await createScheduleFromApproval({
+				args: {},
+				conversationId,
+				userId,
+				token: "t",
+				sessionId: "web",
+			})
+		).toMatchObject({ error: expect.stringContaining("older than 7 days") });
+	});
+
+	it("goes on with a fresh web sign-in after the app was removed", async () => {
+		await webSession(HOUR);
+		await raised();
+		await answeredOnWeb();
+		expect(seen.approvals.map((a) => a.sessionId)).toEqual(["web"]);
+		expect(seen.tools[0]).not.toHaveProperty("error");
+		expect((await state())?.status).toBe("done");
+	});
+
+	it("keeps the answering session when the answer is queued later", async () => {
+		await webSession(HOUR);
+		await raised();
+		await collections.mcpElicitations.updateOne(
+			{ elicitationId },
+			{
+				$set: {
+					status: "resolved",
+					action: "accept",
+					resolvedAt: new Date(),
+					answeredBy: { sessionId: "web" },
+				},
+			}
+		);
+		await backfillApprovalResumes();
+		expect((await row())?.sessionId).toBe("web");
+	});
+
+	it("keeps the asker's session when it is denied by timeout", async () => {
+		await webSession(HOUR);
+		await grant({ generation: "g1" });
+		await signIn();
+		await raised(new Date(Date.now() - 1_000));
+		await sweepExpiredToolApprovals();
+		expect(seen.approvals.map((a) => a.sessionId)).toEqual([app]);
 	});
 });

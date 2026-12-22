@@ -72,6 +72,7 @@ const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
 const settings = await import("../../../../../routes/api/v3/settings/+server.ts");
+const webSettings = await import("../../../../../routes/settings/(nav)/+server.ts");
 const billing = await import("../../../../../routes/api/v3/billing-accounts/+server.ts");
 const models = await import("../../../../../routes/api/v3/models/+server.ts");
 const readers = await import("../../../../../routes/api/v3/document-readers/+server.ts");
@@ -342,7 +343,7 @@ describe("PATCH /api/v3/settings", () => {
 		const who = await testCaller();
 		const many = (prefix: string) =>
 			Object.fromEntries(
-				Array.from({ length: 250 }, (_, i) => [`${prefix}/${"m".repeat(90)}-${i}`, true])
+				Array.from({ length: 400 }, (_, i) => [`${prefix}/${"m".repeat(190)}-${i}`, true])
 			);
 		expect((await patch(who.app, { toolOverrides: many("a") })).status).toBe(200);
 		const res = await patch(who.app, { imageOverrides: many("b"), memoryEnabled: true });
@@ -357,6 +358,39 @@ describe("PATCH /api/v3/settings", () => {
 		expect((await patch(who.app, { toolOverrides: { [first]: null } })).status).toBe(200);
 		const huge = await patch(who.app, { instructions: "x".repeat(300_000) });
 		expect([huge.status, (await huge.json()).code]).toEqual([413, "body_too_large"]);
+	});
+});
+
+describe("the row cap and the web's save", () => {
+	// With the length a browser declares: the web's route judges that first, in bytes.
+	const webSave = (who: Caller, body: object) =>
+		who.web(webSettings.POST, "/settings", {
+			method: "POST",
+			body,
+			headers: { "content-length": String(Buffer.byteLength(JSON.stringify(body))) },
+		});
+
+	it("keeps a row the API accepted saveable by the web, in any script", async () => {
+		const who = await testCaller();
+		const instructions = "字".repeat(20_000);
+		expect((await patch(who.app, { instructions })).status).toBe(200);
+		// What the web posts: its whole copy, the administrator's instructions included.
+		const row = { ...((await rowOf(who)) as unknown as Record<string, unknown>) };
+		for (const own of ["_id", "userId", "createdAt", "updatedAt"]) delete row[own];
+		const res = await webSave(who, { ...row, adminInstructions: "管".repeat(4_000) });
+		expect(res.status).toBe(200);
+		expect((await rowOf(who))?.globalSystemPrompt).toBe(instructions);
+	});
+
+	it("counts bytes, not characters", async () => {
+		const who = await testCaller();
+		expect((await patch(who.app, { instructions: "字".repeat(20_000) })).status).toBe(200);
+		// Under the cap in characters, over it in bytes.
+		const toolOverrides = Object.fromEntries(
+			Array.from({ length: 130 }, (_, i) => [`${"型".repeat(190)}-${i}`, true])
+		);
+		const res = await patch(who.app, { toolOverrides });
+		expect([res.status, (await res.json()).code]).toEqual([413, "settings_too_large"]);
 	});
 });
 

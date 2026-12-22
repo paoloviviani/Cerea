@@ -76,10 +76,10 @@ theme:
 extra_css:
   - stylesheets/brand.css
 
-# An old deep link into the pre-split agent-machines page lands on the
-# reference page when its anchor moved there (see the script's header).
+# An old link to a section that moved to another page lands where the text is
+# now (see the script's header; scripts/docs-check-moved.py checks it).
 extra_javascript:
-  - assets/agent-machines-redirect.js
+  - assets/moved-sections.js
 
 markdown_extensions:
   - admonition
@@ -114,41 +114,57 @@ validation:
     not_found: warn
     anchors: warn
 
+# Pages split into others: kept so old links land somewhere, out of the menu.
+not_in_nav: |
+  /agent-machines-reference.md
+  /browser-runtime.md
+
 # The nav lists only pages that exist.
 nav:
   - Home: index.md
   - Features: features.md
   - "How Cerea compares": comparison.md
   - Using Cerea:
-      - Chat: chat.md
-      - Artifacts: artifacts.md
-      - "Documents: writing and editing": documents.md
-      - "Python in the browser": pyodide.md
-      - Skills: skills.md
-      - Notifications: notifications.md
-      - "Knowledge and projects": knowledge.md
-      - Connectors: connectors.md
-      - "Google Workspace connectors": connectors-google-workspace.md
-      - "Microsoft connectors": connectors-microsoft.md
-      - "Agent machines":
+      - Chat:
+          - "Chat basics": chat.md
+          - "Files, images and dictation": attachments.md
+          - "Search, tools and helpers": chat-tools.md
+          - Schedules: schedules.md
+          - Skills: skills.md
+          - "Knowledge and projects": knowledge.md
+          - Notifications: notifications.md
+      - "Documents and files":
+          - Artifacts: artifacts.md
+          - "Documents: writing and editing": documents.md
+          - "Word, Excel, PowerPoint and PDF files": office.md
+          - "Office editor (Euro-Office)": office-editor.md
+          - "Python in the browser": pyodide.md
+      - Connectors:
+          - Connectors: connectors.md
+          - "Google Workspace": connectors-google-workspace.md
+          - "Microsoft 365": connectors-microsoft.md
+          - "Local connectors": local-connectors.md
+      - "Browser use":
+          - "Letting Cerea use a browser": browser-use.md
+          - "The browser extension": browser-extension.md
+      - "Coding agents":
           - "Getting started": agent-machines.md
-          - "Reference": agent-machines-reference.md
-      - "Local connectors": local-connectors.md
-      - "The browser on your computer": browser-runtime.md
-      - "The headless browser": browser.md
-      - "Browser use": browser-use.md
-      - "The browser extension": browser-extension.md
-      - "Word, Excel, PowerPoint and PDF files": office.md
-      - "Office editor (Euro-Office)": office-editor.md
+          - "The Agents panel": agents-panel.md
+          - Permissions: agent-permissions.md
+          - "Delegating work": agent-delegation.md
+          - "Coding engines": agent-engines.md
+          - "Installing and running galopin": galopin.md
   - Operating Cerea:
       - Deploying: deploy.md
       - "The deploy kit": deploy-kit.md
-      - "Server sandboxes": sandboxes.md
       - Configuration: configuration.md
+      - "Administering the chat": chat-admin.md
+      - "Running the Agents panel": code-panel.md
+      - "Server sandboxes": sandboxes.md
+      - "Cloud environments": cloud-environments.md
+      - "Reading web pages (headless browser)": browser.md
       - "File storage": storage.md
       - "Setting up the Office editor": office-editor-setup.md
-      - "Administering the chat": chat-admin.md
-      - "The /code panel": code-panel.md
   - Reference:
       - reference.md
   - Development:

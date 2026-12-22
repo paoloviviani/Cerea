@@ -2,6 +2,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDateTime } from "#lib/i18n/format.ts";
 	import { onDestroy, tick, untrack } from "svelte";
+	import { SvelteSet } from "svelte/reactivity";
 	import { beforeNavigate } from "$app/navigation";
 	import { dataUrlBytes, openPdf } from "#lib/utils/pdfRender.ts";
 	import commentIcon from "pdfjs-dist/legacy/web/images/comment-editButton.svg?url";
@@ -84,11 +85,11 @@
 			/** Asked on Edit, when the props do not follow newer versions (an attachment). */
 			stillLatest?: () => Promise<boolean>;
 		};
-		/** A newer version arrived while this one has unsaved changes. */
-		newer?: boolean;
+		/** The hash of a newer version that arrived while this one is being edited. */
+		newer?: string;
 	}
 
-	let { title, bytes, dataUrl, showDownload = true, edit, newer = false }: Props = $props();
+	let { title, bytes, dataUrl, showDownload = true, edit, newer }: Props = $props();
 
 	let container: HTMLDivElement | undefined = $state();
 	let pages: HTMLDivElement | undefined = $state();
@@ -156,6 +157,26 @@
 	let reopen: ((view?: PdfViewState) => void) | undefined;
 	const unsaved = $derived(editState.dirty);
 
+	// While editing, nothing may move or resize the page area (`pdf-scroll`): a message that
+	// comes or goes would move the page under the pen. So messages float over its bottom.
+	/** How long a plain notice stays. */
+	const NOTICE_MS = 8000;
+	$effect(() => {
+		if (!notice) return;
+		const timer = setTimeout(() => (notice = ""), NOTICE_MS);
+		return () => clearTimeout(timer);
+	});
+	/** The newer version whose message was closed; a later one, or editing again, says it again. */
+	let newerClosed = $state<string>();
+	$effect(() => {
+		if (!(newer && editing)) newerClosed = undefined;
+	});
+
+	/** The pointers that went down on the page and are still down. */
+	const pointers = new SvelteSet<number>();
+	/** Forgets a pointer that is up, however that was learned. */
+	const lift = (event: PointerEvent) => pointers.delete(event.pointerId);
+
 	/** One dialog at a time: whatever pdf.js asked for before is cancelled. */
 	function ask<T>(open: (done: (value: T | null) => void) => void): Promise<T | null> {
 		closeDialogs();
@@ -174,7 +195,11 @@
 			commentAnchor: commentAnchor as HTMLDivElement,
 			signatureDescription: m["chat.pdf.edit.signature_description"](),
 			label: editorLabel,
-			onState: (state) => (editState = state),
+			onState: (state) => {
+				// A change is what the user went on to do: the notice has been read.
+				if (state.dirty && !editState.dirty) notice = "";
+				editState = state;
+			},
 			dialogs: {
 				comment: (initial) =>
 					ask<string>((resolve) => {
@@ -210,32 +235,54 @@
 		};
 	}
 
-	/** Forget the unsaved changes: the user said so, or they are saved. */
-	function release(): void {
+	/**
+	 * Stops editing and drops the changes: the document is read again from the file, so nothing
+	 * of them stays, even where what asked shows the same file.
+	 */
+	function discard(): void {
 		editState = { ...editState, dirty: false };
-		if (pdfDraft.held?.version.sha256 === target?.version.sha256) pdfDraft.held = null;
+		reopen?.(handle?.viewState());
 	}
 
 	function confirmDiscard(): boolean {
 		if (!confirm(m["chat.pdf.edit.leave_confirm"]())) return false;
-		release();
+		discard();
 		return true;
 	}
+
+	/** Keeps the version shown in place of a newer one (see `pdfDraft`). */
+	function hold(): void {
+		if (target) pdfDraft.held = { identifier: sidePane.identifier, version: target.version };
+	}
+	// A newer version does not take the document away from somebody editing it, changed or not:
+	// it is held until editing ends (stop, a version that did not open for editing, the viewer
+	// going away), the user opens another (the file panel), or a save makes a new one. Nothing
+	// that opens by itself replaces it either.
+	$effect(() => {
+		if (!editing || !target) return;
+		const sha256 = target.version.sha256;
+		untrack(hold);
+		const guard = {
+			editing: true,
+			dirty: () => unsaved,
+			newer: () => !!newer,
+			confirm: confirmDiscard,
+		};
+		sidePane.artifactEditGuard = guard;
+		return () => {
+			if (pdfDraft.held?.version.sha256 === sha256) pdfDraft.held = null;
+			if (sidePane.artifactEditGuard === guard) sidePane.artifactEditGuard = null;
+		};
+	});
 
 	// Leaving with unsaved changes asks first: another file or version and closing the pane ask
 	// the side pane's guard, navigating in the app and closing the tab are caught below.
 	$effect(() => {
-		if (!unsaved || !target) return;
-		const version = target.version;
-		const guard = { dirty: () => unsaved, confirm: confirmDiscard };
-		untrack(() => (pdfDraft.held = { identifier: sidePane.identifier, version }));
-		sidePane.artifactEditGuard = guard;
+		if (!unsaved) return;
+		untrack(hold);
 		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
 		window.addEventListener("beforeunload", warn);
-		return () => {
-			window.removeEventListener("beforeunload", warn);
-			if (sidePane.artifactEditGuard === guard) sidePane.artifactEditGuard = null;
-		};
+		return () => window.removeEventListener("beforeunload", warn);
 	});
 	beforeNavigate((navigation) => {
 		if (navigation.shallow && navigation.type === "goto") return;
@@ -246,7 +293,6 @@
 	});
 	onDestroy(() => {
 		destroyed = true;
-		if (pdfDraft.held?.version.sha256 === target?.version.sha256) pdfDraft.held = null;
 	});
 
 	async function startEditing(): Promise<void> {
@@ -263,12 +309,8 @@
 	}
 
 	function stopEditing(): void {
-		if (unsaved && !confirmDiscard()) return;
-		notice = "";
-		saveError = "";
-		failed = null;
-		// The document is read again from the file, so nothing of the discarded changes stays.
-		reopen?.(handle?.viewState());
+		if (unsaved) confirmDiscard();
+		else discard();
 	}
 
 	function runTool(tool: PdfTool): void {
@@ -331,7 +373,7 @@
 			}
 			if (!movedOn()) {
 				failed = null;
-				release();
+				editState = { ...editState, dirty: false };
 				editor.markSaved(attempt.state);
 			}
 			if (result.unchanged) {
@@ -359,6 +401,8 @@
 				view: current.viewState(),
 				notice,
 			};
+			// The pane moves on to what was saved.
+			pdfDraft.held = null;
 			list();
 			// An attachment is edited in the plain preview: its new version is in the file panel.
 			// A file in a folder is stored, and so listed, under its base name.
@@ -450,6 +494,8 @@
 			pdfDraft.restore = null;
 			notice = saved.notice;
 			view = saved.view;
+			// The bar is there from the start, so the page area is the same size as before the save.
+			editing = true;
 		}
 
 		async function build(doc: PdfDocument, editable: boolean, state?: PdfViewState) {
@@ -525,6 +571,8 @@
 				if (signal.aborted) return;
 				status = "error";
 				failure = m["chat.pdf.error"]();
+				// Set before loading after a save: there is nothing to edit, or to hold.
+				editing = false;
 			}
 		})();
 		return () => {
@@ -666,7 +714,37 @@
 		"flex h-8 min-w-8 flex-none items-center justify-center gap-1 rounded-md px-1.5 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-hover aria-pressed:text-ink aria-expanded:bg-hover aria-expanded:text-ink";
 	const field =
 		"h-7 rounded-md border border-line bg-surface px-1.5 text-ink focus:outline-hidden focus:ring-2 focus:ring-line-strong";
+	// A card over the page takes no presses while one is down on it: pdf.js draws with the moves
+	// that reach the page, so a card that came under the pen would cut the stroke.
+	const pointer = $derived(pointers.size > 0 ? "pointer-events-none" : "pointer-events-auto");
+	const card =
+		"flex min-h-0 w-full max-w-sm items-start gap-1 overflow-auto rounded-xl border border-warn/30 bg-warn-subtle py-1 pr-1 pl-3 text-xs text-warn shadow-lg";
 </script>
+
+<svelte:window
+	onpointerupcapture={lift}
+	onpointercancelcapture={lift}
+	onpointermovecapture={(event) => {
+		// A release that never reached the page (a menu, another window).
+		if (event.buttons === 0) lift(event);
+	}}
+/>
+
+{#snippet close(onclose: () => void)}
+	<button
+		type="button"
+		class="flex size-8 flex-none items-center justify-center rounded-md hover:bg-hover"
+		aria-label={m["app.close"]()}
+		title={m["app.close"]()}
+		onclick={() => {
+			onclose();
+			// The button goes away with its card: keep the focus in the viewer.
+			container?.focus({ preventScroll: true });
+		}}
+	>
+		<LucideX class="size-4" />
+	</button>
+{/snippet}
 
 {#snippet contents(items: PdfOutlineItem[])}
 	<ul class="pl-3 first:pl-0">
@@ -782,7 +860,9 @@
 				type="button"
 				class={button}
 				onclick={openInNewTab}
-				aria-label={m["chat.pdf.open_label"]({ title })}
+				aria-label={unsaved
+					? `${m["chat.pdf.open_label"]({ title })}. ${m["chat.pdf.edit.open_saved"]()}`
+					: m["chat.pdf.open_label"]({ title })}
 				title={unsaved ? m["chat.pdf.edit.open_saved"]() : m["chat.pdf.open_title"]()}
 			>
 				<LucideExternalLink class="size-4" />
@@ -793,7 +873,9 @@
 					type="button"
 					class={button}
 					onclick={download}
-					aria-label={m["chat.pdf.download_label"]({ title })}
+					aria-label={unsaved
+						? `${m["chat.pdf.download_label"]({ title })}. ${m["chat.pdf.edit.download_saved"]()}`
+						: m["chat.pdf.download_label"]({ title })}
 					title={unsaved ? m["chat.pdf.edit.download_saved"]() : m["chat.pdf.download_as"]()}
 					data-testid="pdf-download"
 				>
@@ -804,11 +886,11 @@
 		</span>
 	</div>
 
-	{#if editing && status === "ready"}
+	{#if editing && (status === "ready" || status === "loading")}
 		<PdfEditBar
 			{editState}
 			settings={toolSettings}
-			{saving}
+			saving={saving || status !== "ready"}
 			ontool={runTool}
 			onimage={() => void handle?.editor?.addImage()}
 			onsignature={() => void handle?.editor?.addSignature()}
@@ -828,49 +910,6 @@
 			data-testid="pdf-read-only"
 		>
 			{readOnlyText(readOnly)}
-		</p>
-	{/if}
-	{#if newer && unsaved}
-		<p
-			class="flex-none border-b border-warn/30 bg-warn-subtle px-3 py-1.5 text-xs text-warn"
-			role="status"
-			data-testid="pdf-newer"
-		>
-			{m["chat.pdf.edit.newer"]()}
-		</p>
-	{/if}
-	{#if saveError}
-		<p
-			class="flex-none border-b border-warn/30 bg-warn-subtle px-3 py-1.5 text-xs text-warn"
-			role="alert"
-			data-testid="pdf-save-error"
-		>
-			{saveError}
-			{#if failed}
-				<button
-					type="button"
-					class="ml-1 font-semibold underline"
-					onclick={() => void downloadMine()}
-					data-testid="pdf-download-mine"
-				>
-					{m["chat.pdf.edit.download_mine"]()}
-				</button>
-			{/if}
-		</p>
-	{:else if unsaved}
-		<p
-			class="flex-none border-b border-line bg-sunken px-3 py-1 text-xs text-ink-muted"
-			data-testid="pdf-unsaved"
-		>
-			{m["chat.pdf.edit.unsaved"]()}
-		</p>
-	{:else if notice}
-		<p
-			class="flex-none border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
-			role="status"
-			data-testid="pdf-notice"
-		>
-			{notice}
 		</p>
 	{/if}
 
@@ -946,6 +985,7 @@
 			aria-label={title}
 			data-testid="pdf-scroll"
 			onkeydowncapture={onKeydownCapture}
+			onpointerdowncapture={(event) => pointers.add(event.pointerId)}
 		>
 			<!-- Nothing is typed or drawn while a save is being made: it would be lost. -->
 			<div bind:this={pages} class="pdfViewer" inert={saving}></div>
@@ -953,29 +993,69 @@
 		<div bind:this={alertElement} class="sr-only" aria-live="polite"></div>
 		<div bind:this={commentAnchor} id="commentPopup" class="sr-only"></div>
 
-		{#if commentView}
-			<div
-				class="absolute inset-x-2 bottom-2 z-20 mx-auto flex max-h-[60%] max-w-sm flex-col gap-2 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg"
-				role="dialog"
-				aria-label={m["chat.pdf.edit.comment_title"]()}
-				data-testid="pdf-comment-view"
-			>
-				<p class="min-h-0 overflow-auto break-words whitespace-pre-wrap text-ink">
-					{commentView.text}
-				</p>
-				<div class="flex flex-wrap justify-end gap-1 text-xs">
-					<button type="button" class={button} onclick={() => commentView?.edit()}>
-						{m["chat.pdf.edit.comment_edit"]()}
-					</button>
-					<button type="button" class={button} onclick={() => commentView?.remove()}>
-						{m["chat.pdf.edit.comment_delete"]()}
-					</button>
-					<button type="button" class={button} onclick={() => (commentView = null)}>
-						{m["chat.pdf.edit.comment_close"]()}
-					</button>
+		<!-- Messages float over the bottom of the page and take no room; the comment is the
+		     lowest, so nothing covers it and it covers nothing. -->
+		<div
+			class="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-end gap-2"
+		>
+			{#if newer && editing && newer !== newerClosed}
+				<div class="{card} {pointer}" role="status" data-testid="pdf-newer">
+					<p class="min-w-0 flex-1 self-center">
+						{unsaved ? m["chat.pdf.edit.newer"]() : m["chat.pdf.edit.newer_clean"]()}
+					</p>
+					{@render close(() => (newerClosed = newer))}
 				</div>
-			</div>
-		{/if}
+			{/if}
+			{#if saveError}
+				<div class="{card} {pointer}" role="alert" data-testid="pdf-save-error">
+					<p class="min-w-0 flex-1 self-center">
+						{saveError}
+						{#if failed}
+							<button
+								type="button"
+								class="ml-1 font-semibold underline"
+								onclick={() => void downloadMine()}
+								data-testid="pdf-download-mine"
+							>
+								{m["chat.pdf.edit.download_mine"]()}
+							</button>
+						{/if}
+					</p>
+					{@render close(() => (saveError = ""))}
+				</div>
+			{:else if notice}
+				<p
+					class="max-w-full rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-muted shadow-md"
+					role="status"
+					data-testid="pdf-notice"
+				>
+					{notice}
+				</p>
+			{/if}
+			{#if commentView}
+				<div
+					class="{pointer} flex max-h-[60%] w-full max-w-sm flex-col gap-2 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg"
+					role="dialog"
+					aria-label={m["chat.pdf.edit.comment_title"]()}
+					data-testid="pdf-comment-view"
+				>
+					<p class="min-h-0 overflow-auto break-words whitespace-pre-wrap text-ink">
+						{commentView.text}
+					</p>
+					<div class="flex flex-wrap justify-end gap-1 text-xs">
+						<button type="button" class={button} onclick={() => commentView?.edit()}>
+							{m["chat.pdf.edit.comment_edit"]()}
+						</button>
+						<button type="button" class={button} onclick={() => commentView?.remove()}>
+							{m["chat.pdf.edit.comment_delete"]()}
+						</button>
+						<button type="button" class={button} onclick={() => (commentView = null)}>
+							{m["chat.pdf.edit.comment_close"]()}
+						</button>
+					</div>
+				</div>
+			{/if}
+		</div>
 
 		{#if outlineOpen}
 			<nav

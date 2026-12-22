@@ -26,6 +26,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { signInActive } from "#lib/server/appSignIn/active.ts";
 import { APP_SESSION_PREFIX, isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export const STEP_UP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -65,4 +66,26 @@ export async function sessionAuthFresh(
 		{ projection: { authTime: 1 } }
 	);
 	return authTimeFresh(session?.authTime, now);
+}
+
+/**
+ * Whether the user's sign-in is fresh for something a turn does: the session the turn runs as, else
+ * their newest one. A turn an app runs is judged by that app's sign-in alone.
+ */
+export async function userSignInFresh(
+	userId: ObjectId,
+	sessionId: string | undefined
+): Promise<boolean> {
+	if (
+		sessionId &&
+		(isAppSessionId(sessionId) ||
+			(await collections.sessions.countDocuments({ sessionId }, { limit: 1 })))
+	) {
+		return sessionAuthFresh(sessionId);
+	}
+	const newest = await collections.sessions
+		.find({ userId: await ownerFilterValue(userId) })
+		.sort({ updatedAt: -1 })
+		.next();
+	return authTimeFresh(newest?.authTime);
 }

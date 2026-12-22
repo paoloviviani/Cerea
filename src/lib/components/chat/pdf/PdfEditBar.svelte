@@ -213,13 +213,25 @@
 				onclick={onsave}
 				data-testid="pdf-save"
 			>
-				{saving ? m["chat.pdf.edit.saving"]() : m["chat.pdf.edit.save"]()}
+				<!-- Both labels hold the width: a button that grew could wrap the bar. -->
+				<span class="grid justify-items-center">
+					<span
+						class="col-start-1 row-start-1 {saving ? 'invisible' : ''}"
+						aria-hidden={saving ? "true" : undefined}>{m["chat.pdf.edit.save"]()}</span
+					>
+					<span
+						class="col-start-1 row-start-1 {saving ? '' : 'invisible'}"
+						aria-hidden={saving ? undefined : "true"}>{m["chat.pdf.edit.saving"]()}</span
+					>
+				</span>
 			</button>
 		</span>
 	</div>
-	{#if editState.tool === "highlight" || editState.tool === "text" || editState.tool === "draw"}
+	<!-- Always here and one line high, whatever the tool: pdf.js changes the tool by itself, and
+	     the page must not move. -->
+	<div class="flex h-10 flex-nowrap items-center gap-2 overflow-hidden px-2 py-1">
 		<div
-			class="flex flex-wrap items-center gap-2 px-2 pb-1"
+			class="flex flex-none items-center gap-2"
 			role="group"
 			aria-label={m["chat.pdf.edit.options"]()}
 		>
@@ -230,7 +242,7 @@
 			{:else if editState.tool === "text"}
 				{@render swatches(INK_COLORS, settings.textColor, (value) => set({ textColor: value }))}
 				<label class="flex items-center gap-1">
-					{m["chat.pdf.edit.size"]()}
+					<span class="@max-md:sr-only">{m["chat.pdf.edit.size"]()}</span>
 					<select
 						class="h-8 rounded-md border border-line bg-surface px-1 text-ink"
 						value={settings.textSize}
@@ -240,10 +252,10 @@
 						{#each TEXT_SIZES as size (size)}<option value={size}>{size}</option>{/each}
 					</select>
 				</label>
-			{:else}
+			{:else if editState.tool === "draw"}
 				{@render swatches(INK_COLORS, settings.drawColor, (value) => set({ drawColor: value }))}
 				<label class="flex items-center gap-1">
-					{m["chat.pdf.edit.thickness"]()}
+					<span class="@max-md:sr-only">{m["chat.pdf.edit.thickness"]()}</span>
 					<select
 						class="h-8 rounded-md border border-line bg-surface px-1 text-ink"
 						value={settings.drawThickness}
@@ -255,5 +267,10 @@
 				</label>
 			{/if}
 		</div>
-	{/if}
+		{#if editState.dirty}
+			<span class="ml-auto min-w-0 truncate text-ink-muted" data-testid="pdf-unsaved">
+				{m["chat.pdf.edit.unsaved"]()}
+			</span>
+		{/if}
+	</div>
 </div>

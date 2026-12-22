@@ -39,6 +39,13 @@ PLAIN = {
     "user-menu-quota": "screenshots/user-menu-quota.webp",
     "project-settings": "screenshots/project-settings.webp",
     "project-advanced": "screenshots/project-advanced.webp",
+    "pdf-edit": "screenshots/pdf-edit.webp",
+    "helper-transcript": "screenshots/helper-transcript.webp",
+    "browser-extension-setup": "screenshots/browser-extension-setup.webp",
+    "browser-extension-panel": "screenshots/browser-extension-panel.webp",
+    "browser-approval": "screenshots/browser-approval.webp",
+    "connectors-browser": "screenshots/connectors-browser.webp",
+    "agent-shown-file": "screenshots/agent-shown-file.webp",
     # office.spec.ts: documents, decks, tables and the Office editor (docs and the landing page)
     "office-document-light": "screenshots/office-document-light.webp",
     "office-document-dark": "screenshots/office-document-dark.webp",

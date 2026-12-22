@@ -3,10 +3,12 @@ import { logger } from "#lib/server/logger.ts";
 import { onExit } from "#lib/server/exitHandler.ts";
 import type { McpElicitation } from "#lib/types/McpElicitation.ts";
 import { sweepParkedCalls } from "./parkedSweeper";
-import { queueApprovalResume } from "./roundJoin";
+import { backfillApprovalResumes, queueApprovalResume } from "./roundJoin";
 
 const SWEEP_BATCH = 20;
 const SWEEP_INTERVAL_MS = 30_000;
+/** An answer this old with nothing queued for it lost its queue write. */
+const UNQUEUED_AFTER_MS = 60_000;
 
 /**
  * Deny-timeout sweep for the tool-approval gate (ADR 0075): "unanswered
@@ -55,6 +57,9 @@ export async function sweepExpiredToolApprovals(): Promise<void> {
 			)
 		);
 	}
+	await backfillApprovalResumes({ minAgeMs: UNQUEUED_AFTER_MS }).catch((err) =>
+		logger.error({ err }, "[tool-approval] queueing answered approvals failed")
+	);
 	await sweepParkedCalls();
 }
 
