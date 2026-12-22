@@ -125,7 +125,7 @@ function spec(extra: Partial<NestedAgentSpec> = {}): NestedAgentSpec {
 			contextMax: "ctx-max",
 			iterationLimit: "iteration-limit",
 			repetition: "repetition",
-			budget: "budget-spent",
+			callLimit: "call-limit",
 			timeLimit: "time-up",
 		},
 		failure: {
@@ -496,18 +496,77 @@ describe("a sub-agent's limits", () => {
 		expect(last?.messages.at(-1)?.content).toBe("iteration-limit");
 	});
 
-	it("stops when the tokens it spent in total pass the budget, even though no one request is large", async () => {
+	it("has no limit on tokens: a run goes on however much its requests add up to", async () => {
+		const big = (q: string) => ({
+			calls: [{ name: "web_search", args: { query: q } }],
+			tokens: 150_000,
+		});
 		const { openai, requests } = upstream([
-			{ calls: [{ name: "web_search", args: { query: "a" } }], tokens: 60 },
-			{ calls: [{ name: "web_search", args: { query: "b" } }], tokens: 60 },
-			{ content: "budget answer" },
+			...["a", "b", "c", "d", "e", "f"].map(big),
+			{ content: "done" },
 		]);
-		const result = await runNestedAgent(spec({ maxTotalTokens: 100 }), ctx(), deps(openai));
-		expect(result).toEqual({ resultText: "budget answer" });
-		// two working requests (60 + 60 > 100), then the forced summary
-		expect(requests).toHaveLength(3);
+		const result = await runNestedAgent(spec({ maxIterations: 20 }), ctx(), deps(openai));
+		expect(result).toEqual({ resultText: "done" });
+		expect(requests.at(-1)?.req.tools).toBeDefined();
+	});
+
+	const searches = (from: number, n: number) => ({
+		calls: Array.from({ length: n }, (_, i) => ({
+			name: "web_search",
+			args: { query: `q${from + i}` },
+		})),
+	});
+
+	it("counts every call, not every round, and wraps up at the limit", async () => {
+		const { openai, requests } = upstream([
+			searches(0, 40),
+			searches(40, 40),
+			searches(80, 20),
+			{ content: "what I have" },
+		]);
+		const result = await runNestedAgent(
+			spec({ maxCalls: 100, maxIterations: 110 }),
+			ctx(),
+			deps(openai)
+		);
+		expect(result).toEqual({ resultText: "what I have" });
+		expect(requests).toHaveLength(4);
+		expect(requests[3].req.tools).toBeUndefined();
+		expect(requests[3].req.messages.at(-1)?.content).toBe("call-limit");
+	});
+
+	it("runs a round's calls up to the limit and answers the rest as not run", async () => {
+		const outcomes: string[] = [];
+		const { openai, requests } = upstream([searches(0, 3), searches(3, 4), { content: "enough" }]);
+		const result = await runNestedAgent(
+			spec({
+				maxCalls: 5,
+				maxIterations: 15,
+				observer: { step: (step) => outcomes.push(step.outcome) },
+			}),
+			ctx(),
+			deps(openai)
+		);
+		expect(result).toEqual({ resultText: "enough" });
+		const messages = requests[2].req.messages;
+		const answers = messages.filter((m) => m.role === "tool");
+		// Every call of the round has an answer, or the next request is rejected.
+		expect(answers).toHaveLength(7);
+		expect(
+			answers.filter((m) => String(m.content).startsWith("Not run: the limit on tool calls"))
+		).toHaveLength(2);
+		expect(outcomes.filter((o) => o === "refused")).toHaveLength(2);
+		expect(outcomes.filter((o) => o === "ok")).toHaveLength(5);
 		expect(requests[2].req.tools).toBeUndefined();
-		expect(requests[2].req.messages.at(-1)?.content).toBe("budget-spent");
+	});
+
+	it("counts calls that were refused", async () => {
+		const { openai, requests } = upstream([
+			{ calls: [{ name: "nope" }, { name: "nope" }] },
+			{ content: "fine" },
+		]);
+		await runNestedAgent(spec({ maxCalls: 2, maxIterations: 12 }), ctx(), deps(openai));
+		expect(requests[1].req.tools).toBeUndefined();
 	});
 
 	it("stops at the wall-clock limit, cancels the request in flight, and still answers", async () => {
@@ -928,30 +987,25 @@ describe("a sub-agent that asks the person (ADR 0147)", () => {
 		expect(mocks.callMcpTool).toHaveBeenCalledTimes(2);
 	});
 
-	it("keeps counting where it stopped: the budget it spent before pausing still counts", async () => {
-		const first = upstream([{ calls: [{ name: "srv_do" }], tokens: 10 }]);
+	it("keeps counting calls across the pause, in a run paused before there was anything else to keep", async () => {
+		const first = upstream([{ calls: [{ name: "srv_do" }] }]);
 		const pauses: Array<{ paused: PausedNestedRun; ask: SubAgentCallAsk }> = [];
-		await runNestedAgent(relaySpec(pauses, { maxTotalTokens: 15 }), ctx(), relayDeps(first.openai));
-		expect(pauses[0].paused.spentTokens).toBe(10);
+		await runNestedAgent(relaySpec(pauses, { maxCalls: 2 }), ctx(), relayDeps(first.openai));
+		// As a row stored before the update has it: counts, no tool state.
+		const stored = JSON.parse(JSON.stringify(pauses[0].paused)) as PausedNestedRun;
+		delete stored.toolState;
 
-		const next = upstream([
-			{ calls: [{ name: "srv_read" }], tokens: 10 },
-			{ content: "from what I have" },
-		]);
+		const next = upstream([{ calls: [{ name: "srv_read" }] }, { content: "from what I have" }]);
 		const result = await runNestedAgent(
-			relaySpec([], {
-				task: "",
-				maxTotalTokens: 15,
-				resume: { paused: pauses[0].paused, allow: true },
-			}),
+			relaySpec([], { task: "", maxCalls: 2, resume: { paused: stored, allow: true } }),
 			ctx(),
 			relayDeps(next.openai)
 		);
 
-		// 10 before the pause and 10 after: over 15, so the next round is the forced summary.
+		// One call before the pause and one after: the limit.
 		expect(next.requests).toHaveLength(2);
 		expect(next.requests[1].req.tools).toBeUndefined();
-		expect(JSON.stringify(next.requests[1].req.messages)).toContain("budget-spent");
+		expect(JSON.stringify(next.requests[1].req.messages)).toContain("call-limit");
 		expect(result).toEqual({ resultText: "from what I have" });
 	});
 

@@ -36,7 +36,7 @@ describe("turn cap", () => {
 		expect(ctrl.signal.reason).toBeInstanceOf(TurnTimeoutError);
 
 		const done = new AbortController();
-		clearTimeout(armTurnCap(done, 1));
+		armTurnCap(done, 1)();
 		vi.advanceTimersByTime(10 * 60_000);
 		expect(done.signal.aborted).toBe(false);
 	});

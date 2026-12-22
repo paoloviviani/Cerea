@@ -170,3 +170,15 @@ describe("the origin of a stored user message", () => {
 		expect((await stored(id2)).find((m) => m.id === NU)?.origin).toBeUndefined();
 	});
 });
+
+describe("the mark of a scheduled or woken answer", () => {
+	it("is set for a headless turn and not for a browser one", async () => {
+		const body = { inputs: "x", id: A, userMessageId: NU, assistantMessageId: NA };
+		const woken = await chat("m1");
+		await settle(await send(woken, "m1", body, { permissionMode: "allow", turnKind: "wake" }));
+		expect((await stored(woken)).find((m) => m.id === NA)?.scheduledTurn).toBe(true);
+		const typed = await chat("m2");
+		await settle(await send(typed, "m2", body));
+		expect((await stored(typed)).find((m) => m.id === NA)).not.toHaveProperty("scheduledTurn");
+	});
+});

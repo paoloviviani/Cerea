@@ -253,3 +253,18 @@ describe("a deleted conversation's paused helpers", () => {
 		expect(await collections.subAgentRuns.countDocuments({ conversationId: kept })).toBe(1);
 	});
 });
+
+describe("a deleted conversation's sub-agent transcripts", () => {
+	it("go with it, and only with it", async () => {
+		await collections.subAgentTranscripts.deleteMany({});
+		const gone = new ObjectId();
+		const kept = new ObjectId();
+		await collections.subAgentTranscripts.insertMany([
+			{ conversationId: gone, uuid: "a" },
+			{ conversationId: kept, uuid: "b" },
+		] as never);
+		await deleteConversationStorage(gone);
+		expect(await collections.subAgentTranscripts.countDocuments({ conversationId: gone })).toBe(0);
+		expect(await collections.subAgentTranscripts.countDocuments({ conversationId: kept })).toBe(1);
+	});
+});

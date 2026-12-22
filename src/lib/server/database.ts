@@ -36,6 +36,7 @@ import type { McpElicitation } from "#lib/types/McpElicitation.ts";
 import type { ParkedCall } from "#lib/types/ParkedCall.ts";
 import type { NestedAgentCall } from "#lib/types/NestedAgentCall.ts";
 import type { SubAgentRun } from "#lib/types/SubAgentRun.ts";
+import type { SubAgentTranscript } from "#lib/types/SubAgentTranscript.ts";
 import type { Settings } from "#lib/types/Settings.ts";
 import type { User } from "#lib/types/User.ts";
 import type { MessageEvent } from "#lib/types/MessageEvent.ts";
@@ -253,6 +254,7 @@ export class Database {
 		const parkedCalls = db.collection<ParkedCall>("parkedCalls");
 		const nestedAgentCalls = db.collection<NestedAgentCall>("nestedAgentCalls");
 		const subAgentRuns = db.collection<SubAgentRun>("subAgentRuns");
+		const subAgentTranscripts = db.collection<SubAgentTranscript>("subAgentTranscripts");
 		const semaphores = db.collection<Semaphore>("semaphores");
 		const configCollection = db.collection<ConfigKey>("config");
 		const migrationResults = db.collection<MigrationResult>("migrationResults");
@@ -480,6 +482,7 @@ export class Database {
 			parkedCalls,
 			nestedAgentCalls,
 			subAgentRuns,
+			subAgentTranscripts,
 			settings,
 			users,
 			sessions,
@@ -557,6 +560,7 @@ export class Database {
 			parkedCalls,
 			nestedAgentCalls,
 			subAgentRuns,
+			subAgentTranscripts,
 			settings,
 			users,
 			sessions,
@@ -1042,6 +1046,11 @@ export class Database {
 		subAgentRuns
 			.createIndex({ createdAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for subAgentRuns by createdAt"));
+
+		// A sub-agent's transcript: one per call, kept as long as the conversation.
+		subAgentTranscripts
+			.createIndex({ conversationId: 1, uuid: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for subAgentTranscripts"));
 
 		mcpElicitations
 			.createIndex({ elicitationId: 1 }, { unique: true })

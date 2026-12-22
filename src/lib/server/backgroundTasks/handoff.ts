@@ -11,22 +11,16 @@ import type {
 	BuiltinToolResult,
 } from "#lib/server/textGeneration/builtinTools/types.ts";
 import type { NestedAgentDeps } from "#lib/server/textGeneration/builtinTools/nestedAgent.ts";
-import {
-	SUBAGENT_MAX_STEPS,
-	SUBAGENT_TIMEOUT_MS,
-	SUBAGENT_TOKEN_BUDGET,
-	type DelegateModel,
-} from "#lib/server/textGeneration/builtinTools/delegateTool.ts";
+import type { DelegateModel } from "#lib/server/textGeneration/builtinTools/delegateTool.ts";
 import { createTask, TaskLimitError } from "./store";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { startRun } from "./runner";
 import { maxRunningTasksPerUser } from "./limits";
+import { MOVED_NOTE } from "#lib/server/subAgentTranscripts/notes.ts";
 import { collections } from "#lib/server/database.ts";
 import type { ObjectId } from "mongodb";
 
-/** What the sub-agent is told when it is moved: it carries on from where it stopped. */
-export const MOVED_NOTE =
-	"[You were moved to the background: nobody waits for your answer now. Carry on from where you stopped, finish the task, then give your final answer.]";
+export { MOVED_NOTE };
 
 export interface BackgroundStart {
 	ctx: BuiltinToolContext;
@@ -59,11 +53,6 @@ export async function startBackgroundTask(
 		model: input.model ?? input.deps.completionBase.model,
 		tools: [...input.allowed],
 		...(input.preset ? { preset: input.preset } : {}),
-		budgets: {
-			maxSteps: SUBAGENT_MAX_STEPS,
-			maxTokens: SUBAGENT_TOKEN_BUDGET,
-			timeoutMs: SUBAGENT_TIMEOUT_MS,
-		},
 		...(input.thread ? { thread: input.thread } : {}),
 	});
 	startRun(created.task, created.runId, {

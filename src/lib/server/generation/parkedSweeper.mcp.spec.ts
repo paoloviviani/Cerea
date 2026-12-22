@@ -115,6 +115,27 @@ type SeenLocals = {
 };
 
 describe("resuming a parked turn", () => {
+	it("says a scheduled or woken turn is background use, without making it unattended", async () => {
+		await seedParkedTurn();
+		await collections.conversations.updateOne(
+			{ _id: conversationId, "messages.id": "asst-1" },
+			{ $set: { "messages.$.scheduledTurn": true } }
+		);
+
+		await sweepParkedCalls();
+
+		expect(seen.locals[0]).toMatchObject({ forSchedule: true });
+		expect(seen.locals[0]).not.toHaveProperty("scheduledRun");
+	});
+
+	it("says nothing of the kind for a turn the user started, or one parked before", async () => {
+		await seedParkedTurn();
+
+		await sweepParkedCalls();
+
+		expect(seen.locals[0]).not.toHaveProperty("forSchedule");
+	});
+
 	it("restores the connectors the conversation loaded, with their credential, after execute_code", async () => {
 		await seedParkedTurn([`connector:${connectorId}`]);
 

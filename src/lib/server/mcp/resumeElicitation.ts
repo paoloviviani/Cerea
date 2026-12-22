@@ -593,6 +593,8 @@ export async function resumeParkedToolCall({
 
 		let queue: PendingToolApprovalCall["queue"] = pending.queue;
 		while (queue.length > 0) {
+			// Stopped while a call ran: the rest neither runs nor asks.
+			if (signal?.aborted) break;
 			const [next, ...rest] = queue;
 			if (next.subAgent && grantedNow.has(next.tool)) {
 				// A helper's call the click just covered: it runs when its run carries on.

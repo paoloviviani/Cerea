@@ -27,9 +27,17 @@ import { logger } from "#lib/server/logger.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { PDF_EDITOR_TOOL } from "#lib/utils/pdfEditorTool.ts";
 import { inspectPdf } from "./inspect";
+import { hasNonFinitePosition } from "./positions";
 
 export type PdfSaveReason =
-	"signed" | "encrypted" | "not_pdf" | "too_large" | "storage_full" | "base_missing" | "conflict";
+	| "signed"
+	| "encrypted"
+	| "not_pdf"
+	| "bad_position"
+	| "too_large"
+	| "storage_full"
+	| "base_missing"
+	| "conflict";
 
 export type PdfSaveResult =
 	| { kind: "unchanged" }
@@ -264,6 +272,16 @@ export async function commitPdfSave(options: {
 	}
 	if (after.signed) return refused(400, "signed", "A digitally signed PDF cannot be saved.");
 	if (after.encrypted) return refused(400, "encrypted", "An encrypted PDF cannot be saved.");
+	// Only what this save appended (pdf.js writes incrementally): a file that already held such a
+	// number can still be edited.
+	const appended = bytes.subarray(0, base.bytes.length).equals(base.bytes);
+	if (hasNonFinitePosition(appended ? bytes.subarray(base.bytes.length) : bytes)) {
+		logger.warn(
+			{ conversationId: conversationId.toString(), name },
+			"[pdf-edit] a save with a position that is not a number was refused"
+		);
+		return refused(400, "bad_position", "Something added to the page has no valid position.");
+	}
 
 	const sha256 = createHash("sha256").update(bytes).digest("hex");
 	if (sha256 === baseSha) return { kind: "unchanged" };

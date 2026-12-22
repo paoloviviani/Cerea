@@ -149,3 +149,11 @@ describe("the chat's tool reviewer (ADR 0147)", () => {
 		});
 	});
 });
+
+describe("a review late in a long run", () => {
+	it("is asked with the current token", async () => {
+		const { d, call } = deps({ ok: true, probability: 0.99 });
+		await reviewer(d).review({ ...ASK, freshToken: async () => "fresh-token" });
+		expect(call).toHaveBeenCalledWith(expect.objectContaining({ token: "fresh-token" }));
+	});
+});

@@ -1,0 +1,9 @@
+{
+	"_meta": { "spec": "§10.9", "direction": "C→M", "variant": "browser" },
+	"frame": {
+		"type": "welcome",
+		"deviceId": "65f1a2b3c4d5e6f708192a3b",
+		"status": "paired",
+		"features": { "machineCalls": [], "browserPipe": 1 }
+	}
+}

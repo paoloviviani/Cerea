@@ -1,0 +1,8 @@
+{
+	"_meta": { "spec": "§10.9", "direction": "C→M", "null": true },
+	"frame": {
+		"type": "browser",
+		"sessionId": "bs_7f3a",
+		"closed": { "reason": "idle", "detail": null }
+	}
+}
