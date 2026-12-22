@@ -21,9 +21,11 @@
 	}
 </script>
 
+<!-- Bottom right only where the composer cannot be under it: in a narrow window (a phone, the
+     browser extension's side panel) a notice there took the clicks meant for Send and Stop. -->
 <Portal>
 	<div
-		class="pointer-events-none fixed right-0 bottom-0 z-50 flex flex-col items-end gap-2 p-4 max-sm:text-sm"
+		class="pointer-events-none fixed right-0 bottom-0 z-50 flex flex-col items-end gap-2 p-4 max-xl:top-16 max-xl:bottom-auto max-sm:text-sm"
 	>
 		{#each notifications.messages as message (message.id)}
 			<div
