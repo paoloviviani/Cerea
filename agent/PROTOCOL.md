@@ -737,7 +737,9 @@ A browser has one open session: a second `open` replaces the first (`replaced`).
 protocol version the extension does not speak is answered `closed`, `unsupported`. After the user
 cancels the browser's debugging bar, every `open` is answered `closed`, `error`, until they resume in
 the side panel. The `detail` of an extension's `closed` is the tool error of each call then in
-flight. A message is at
+flight. A `detail` that says the user stopped browser control also closes, as withdrawn, any approval
+card waiting for an action on that browser, and answers that action's call with the `detail`; no
+other end of a session touches a card. A message is at
 most 32 MiB. Frames for an unknown session are dropped.
 
 **Limits on each side.** The extension reaches only the tabs of its "Cerea" tab group, checked on

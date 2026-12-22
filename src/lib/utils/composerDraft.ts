@@ -120,10 +120,18 @@ export function restoresSendText(send: {
 }
 
 /**
- * Leaving the page before the server accepted a send aborts it, and the text has already left the
- * box. Keep it as the draft so it can be sent again, unless something newer was typed since.
+ * Leaving the chat before the server accepted a send aborts it, and the text has already left the
+ * box. Keep it as the draft, ahead of anything typed since (`typed`: the box's text when it is
+ * newer than the stored one). Keeping the same text twice adds nothing. Returns the draft.
  */
-export function keepUnsentSendAsDraft(key: string, sent: string): void {
-	if (!sent.trim() || readComposerDraft(key)) return;
-	writeComposerDraft(key, sent);
+export function keepUnsentSendAsDraft(
+	key: string,
+	sent: string,
+	typed = readComposerDraft(key) ?? ""
+): string {
+	if (!sent.trim()) return typed;
+	const already = typed === sent || typed.startsWith(`${sent}\n\n`);
+	const kept = already ? typed : typed.trim() ? `${sent}\n\n${typed}` : sent;
+	writeComposerDraft(key, kept);
+	return kept;
 }

@@ -17,6 +17,13 @@ declare global {
 			/** The session's OIDC `auth_time` (set once at login). Missing means
 			 * the sign-in is treated as stale by the /code guard. */
 			authTime?: Date;
+			/**
+			 * Set only when the request carries an app's token (ADR 0169): which app sign-in it is. Then
+			 * `sessionId` is `app:<id>`, which never names a session row, `authTime` is that sign-in's own,
+			 * and `isAdmin` is false. Code that needs a web session must refuse when this is set, never
+			 * look for another sign-in of the same user.
+			 */
+			appSignIn?: { id: string; appName: string; deviceName: string };
 			/** Organization to bill inference requests to (from settings) */
 			billingOrganization?: string;
 			/** The user's "Show hidden values" setting, read for the turn's gateway calls. */

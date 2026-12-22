@@ -25,21 +25,17 @@ export async function withholdStoredFile(
 			},
 		}
 	);
-	const conversation = await collections.conversations.findOne(
+	// Addressed by the file's hash, not by position: messages may be added or removed meanwhile.
+	await collections.conversations.updateOne(
 		{ _id: conversationId },
-		{ projection: { messages: 1 } }
+		{ $set: { "messages.$[m].files.$[f].withheld": withheld } },
+		{
+			arrayFilters: [
+				{ "m.files.value": sha },
+				{ "f.type": "hash", "f.value": sha, "f.withheld": null },
+			],
+		}
 	);
-	const set: Record<string, WithheldByPrivacy> = {};
-	conversation?.messages.forEach((message, i) =>
-		message.files?.forEach((file, j) => {
-			if (file.type === "hash" && file.value === sha && !file.withheld) {
-				set[`messages.${i}.files.${j}.withheld`] = withheld;
-			}
-		})
-	);
-	if (Object.keys(set).length > 0) {
-		await collections.conversations.updateOne({ _id: conversationId }, { $set: set });
-	}
 }
 
 /** The files of a request that went to the model as pictures: images, and a scan's page images. */

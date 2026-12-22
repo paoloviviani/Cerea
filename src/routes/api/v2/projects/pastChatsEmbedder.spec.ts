@@ -128,17 +128,17 @@ describe("past-chats embedder on create", () => {
 		await collections.conversations.insertOne({
 			_id: conversationId,
 			userId: who.user.user._id,
+			projectId: project._id,
 			title: "t",
-			messages: [],
+			messages: [
+				{ from: "user", content: "What is the plan for the quarterly budget review?" },
+				{ from: "assistant", content: "The plan is to review the quarterly budget in March." },
+			],
 		} as never);
 		beforeTurn?.();
 		await indexConversation({
 			project,
 			conversation: { _id: conversationId, title: "t" } as never,
-			messages: [
-				{ from: "user", content: "What is the plan for the quarterly budget review?" },
-				{ from: "assistant", content: "The plan is to review the quarterly budget in March." },
-			] as never,
 			token: "tok",
 			locals: { ...who.locals, token: "tok" } as never,
 		});

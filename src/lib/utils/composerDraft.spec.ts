@@ -80,9 +80,16 @@ describe("keepUnsentSendAsDraft", () => {
 		expect(store.get(KEY)).toBe("my question");
 	});
 
-	it("leaves newer typing alone", () => {
+	it("goes ahead of what was typed since, once", () => {
 		store.set(KEY, "newer");
 		keepUnsentSendAsDraft(KEY, "my question");
-		expect(store.get(KEY)).toBe("newer");
+		keepUnsentSendAsDraft(KEY, "my question");
+		expect(store.get(KEY)).toBe("my question\n\nnewer");
+	});
+
+	it("takes the box's text over the stored one", () => {
+		store.set(KEY, "old");
+		expect(keepUnsentSendAsDraft(KEY, "sent", "typed")).toBe("sent\n\ntyped");
+		expect(store.get(KEY)).toBe("sent\n\ntyped");
 	});
 });

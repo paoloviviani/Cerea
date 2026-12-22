@@ -64,13 +64,27 @@ export interface ApprovalAsk {
 }
 
 export type ApprovalOutcome =
-	| { verdict: "approved"; id: string; scope?: "site" | "task" }
+	| {
+			verdict: "approved";
+			id: string;
+			scope?: "site" | "task";
+			/** The action will not run after all: the card and the row stop saying it was allowed. */
+			withdraw?: () => Promise<void>;
+	  }
 	| { verdict: "denied" }
 	| { verdict: "expired" }
 	| { verdict: "aborted" };
 
-/** What the loop calls. The production one is `createElicitationApprover`; tests script it. */
-export type Approver = (ask: ApprovalAsk, signal?: AbortSignal) => Promise<ApprovalOutcome>;
+/**
+ * What the loop calls. The production one is `createElicitationApprover`; tests script it.
+ * `signal` is the turn being stopped; `withdrawn` is whoever the action was for giving up on it
+ * (the card closes as withdrawn). Either one answers `aborted`.
+ */
+export type Approver = (
+	ask: ApprovalAsk,
+	signal?: AbortSignal,
+	withdrawn?: AbortSignal
+) => Promise<ApprovalOutcome>;
 
 export function createElicitationApprover(options: {
 	sink: ElicitationSink;
@@ -81,7 +95,7 @@ export function createElicitationApprover(options: {
 	timeoutMs?: number;
 }): Approver {
 	const { sink, toolUuid } = options;
-	return async (ask, signal) => {
+	return async (ask, signal, withdrawn) => {
 		const elicitationId = randomUUID();
 		const expiresAt = new Date(Date.now() + (options.timeoutMs ?? getElicitationTimeoutMs()));
 		const browse: BrowseApprovalPayload = {
@@ -168,10 +182,25 @@ export function createElicitationApprover(options: {
 			}).catch(() => undefined);
 		}
 
-		const outcome = await awaitAnswer(elicitationId, {
+		let outcome = await awaitAnswer(elicitationId, {
 			deadlineAt: expiresAt.getTime(),
 			generation: signal,
+			server: withdrawn,
 		});
+		// Takes a saved Allow back, in the row (the caller says it on the card).
+		const withdrawRow = () =>
+			collections.mcpElicitations
+				.updateOne(
+					{ elicitationId },
+					{ $set: { action: "cancel", updatedAt: new Date() }, $unset: { content: "" } }
+				)
+				.catch((err) => logger.error({ err }, "[browse] failed to withdraw an approval"));
+		// The Allow was saved just before whoever it was for gave up: nothing will run, so neither
+		// the card nor the row may say it was allowed.
+		if (outcome.action === "accept" && withdrawn?.aborted) {
+			outcome = { action: "cancel", resolution: "withdrawn" };
+			await withdrawRow();
+		}
 		sink.emit({
 			type: MessageUpdateType.Elicitation,
 			subtype: MessageElicitationUpdateType.Resolved,
@@ -185,6 +214,16 @@ export function createElicitationApprover(options: {
 			return {
 				verdict: "approved",
 				id: elicitationId,
+				withdraw: async () => {
+					await withdrawRow();
+					sink.emit({
+						type: MessageUpdateType.Elicitation,
+						subtype: MessageElicitationUpdateType.Resolved,
+						elicitationId,
+						action: "cancel",
+						resolution: "withdrawn",
+					});
+				},
 				...(ask.siteScope && outcome.content?.scope === "site" ? { scope: "site" as const } : {}),
 				...(ask.taskScope && !ask.challenge && outcome.content?.scope === "task"
 					? { scope: "task" as const }

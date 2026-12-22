@@ -1,0 +1,323 @@
+import ConversationPage from "./+page.svelte";
+import { renderWithApp, appNavigation, setPage } from "#lib/components/__tests__/renderWithApp.ts";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { writable } from "svelte/store";
+import superjson from "superjson";
+import { page as browserPage, userEvent } from "vitest/browser";
+import {
+	newConversationsStore,
+	CONVERSATIONS_CONTEXT_KEY,
+} from "#lib/stores/conversations.svelte.ts";
+import {
+	ActiveGenerationsStore,
+	ACTIVE_GENERATIONS_CONTEXT_KEY,
+} from "#lib/stores/activeGenerations.svelte.ts";
+
+/**
+ * A page reloaded while a browser approval card waits follows the turn over the re-attach
+ * stream. Stop closes that stream, so the card's end has to come from a refresh: without one
+ * the card kept live buttons whose click ran nothing.
+ */
+vi.mock("$env/dynamic/public", () => ({
+	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
+}));
+vi.mock("#lib/stores/mcpServers.ts", async () => {
+	const { writable, derived } = await import("svelte/store");
+	const { vi } = await import("vitest");
+	const allMcpServers = writable([]);
+	const selectedServerIds = writable(new Set<string>());
+	const enabledServers = derived([allMcpServers, selectedServerIds], ([$a, $s]) =>
+		($a as { id: string }[]).filter((s) => ($s as Set<string>).has(s.id))
+	);
+	return {
+		allMcpServers,
+		selectedServerIds,
+		enabledServers,
+		enabledServersCount: derived(enabledServers, ($enabled) => ($enabled as unknown[]).length),
+		mcpServersLoaded: writable(true),
+		toggleServer: vi.fn(),
+		disableAllServers: vi.fn(),
+		healthCheckServer: vi.fn(async () => ({ status: "unknown" })),
+	};
+});
+vi.mock("#lib/stores/mcpConnectors.ts", async () => {
+	const { writable, derived } = await import("svelte/store");
+	const { vi } = await import("vitest");
+	const connectors = writable([]);
+	const selectedConnectorIds = writable(new Set<string>());
+	const enabledConnectors = derived([connectors, selectedConnectorIds], ([$a, $s]) =>
+		($a as { id: string }[]).filter((c) => ($s as Set<string>).has(c.id))
+	);
+	return {
+		connectors,
+		connectorsLoaded: writable(true),
+		connectorsFailed: writable(false),
+		selectedConnectorIds,
+		enabledConnectors,
+		enabledConnectorsCount: derived(enabledConnectors, ($e) => ($e as unknown[]).length),
+		totalEnabledMcpCount: derived(enabledConnectors, () => 0),
+		refreshConnectors: vi.fn(async () => {}),
+		toggleConnector: vi.fn(),
+		disableAllConnectors: vi.fn(),
+		selectConnector: vi.fn(),
+		migrateCustomServers: vi.fn(async () => 0),
+		addConnector: vi.fn(async () => ({})),
+	};
+});
+
+const model = { id: "m", name: "M", displayName: "M", providers: [] } as never;
+const t = new Date();
+
+const request = {
+	type: "elicitation",
+	subtype: "request",
+	toolUuid: "call-1",
+	request: {
+		elicitationId: "11111111-1111-4111-8111-111111111111",
+		server: "browser_act",
+		mode: "form",
+		message: "Click Save",
+		fields: [],
+		toolApproval: { tool: "browser_act", args: {} },
+		browse: { sentence: "Click Save", site: "example.com" },
+	},
+};
+const stopped = {
+	type: "elicitation",
+	subtype: "resolved",
+	elicitationId: "11111111-1111-4111-8111-111111111111",
+	action: "cancel",
+	resolution: "aborted",
+};
+
+const treeWith = (updates: unknown[], extra: Record<string, unknown> = {}) => [
+	{
+		id: "u0",
+		from: "user",
+		content: "save it",
+		ancestors: [],
+		children: ["a0"],
+		createdAt: t,
+		updatedAt: t,
+	},
+	{
+		id: "a0",
+		from: "assistant",
+		content: "",
+		generationId: "g0",
+		ancestors: ["u0"],
+		children: [],
+		createdAt: t,
+		updatedAt: t,
+		updates,
+		...extra,
+	},
+];
+const running = { type: "turnState", state: "running", serverNow: t.getTime() };
+const dataFor = (messages: unknown[]) => ({
+	models: [model],
+	oldModels: [],
+	model: "m",
+	title: "Chat",
+	messages,
+	rootMessageId: "u0",
+	knowledgeBases: [],
+	prunedArtifactVersions: [],
+	turnState: null,
+});
+
+/** The re-attach stream: open and silent, as while a card waits. */
+class SilentEventSource {
+	static opened = 0;
+	constructor() {
+		SilentEventSource.opened++;
+	}
+	addEventListener() {}
+	close() {}
+}
+
+/** What the server holds once the stopped turn is saved, and while it is not. */
+let saved = false;
+/** Set to hold the stop request open. */
+let stopHeld: Promise<void> | undefined;
+/** The status the stop request is answered with. */
+let stopStatus = 200;
+/** The reply stream of a send, fed by the test. */
+let reply: ReadableStreamDefaultController<Uint8Array> | undefined;
+
+const line = (update: unknown) => new TextEncoder().encode(JSON.stringify(update) + "\n");
+/** A token and a keep-alive: the second makes the page show the first at once. */
+const say = (token: string) => {
+	reply?.enqueue(line({ type: "stream", token }));
+	reply?.enqueue(line({ type: "status", status: "keepAlive" }));
+};
+
+beforeEach(() => {
+	saved = false;
+	stopHeld = undefined;
+	stopStatus = 200;
+	reply = undefined;
+	vi.stubGlobal("EventSource", SilentEventSource);
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url.endsWith("/stop-generating")) {
+				await stopHeld;
+				return new Response("{}", { status: stopStatus });
+			} else if (url.endsWith("/conversations/c1")) {
+				const extra = saved ? { interrupted: true } : {};
+				return new Response(
+					superjson.stringify({ messages: treeWith([running, request], extra) }),
+					{ status: 200 }
+				);
+			} else if (url.endsWith("/conversation/c1") && init?.method === "POST") {
+				return new Response(new ReadableStream({ start: (c) => void (reply = c) }), {
+					status: 200,
+					headers: { "Content-Type": "application/jsonl" },
+				});
+			}
+			return new Response("{}", { status: 200 });
+		})
+	);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+async function mount() {
+	setPage({ params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} });
+	const store = newConversationsStore();
+	store.prepend({ id: "c1", title: "Chat", model: "m", updatedAt: new Date() });
+	const settings = writable({ directPaste: false, activeModel: "m", streamingMode: "raw" });
+	const screen = await renderWithApp(
+		ConversationPage,
+		{ data: dataFor(treeWith([running, request])) } as never,
+		{
+			page: { params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} },
+			context: new Map<unknown, unknown>([
+				["settings", settings],
+				[CONVERSATIONS_CONTEXT_KEY, store],
+				[ACTIVE_GENERATIONS_CONTEXT_KEY, new ActiveGenerationsStore()],
+			]),
+		}
+	);
+	const allow = () =>
+		[...screen.container.querySelectorAll("button")].find((b) =>
+			b.textContent?.includes("Allow this action")
+		);
+	await vi.waitFor(() => expect(allow()).toBeDefined());
+	const stop = () =>
+		vi.waitFor(() => {
+			const button = screen.container.querySelector(".stop-generating-btn");
+			if (!button) throw new Error("no stop button yet");
+			(button as HTMLButtonElement).click();
+		});
+	const calls = (suffix: string) =>
+		vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(suffix)).length;
+	return { screen, allow, stop, calls };
+}
+
+describe("Stop on a reloaded page with a waiting approval", () => {
+	it("refreshes once the stopped turn is saved, so the card closes", async () => {
+		const { screen, allow, stop, calls } = await mount();
+		appNavigation().invalidate.mockImplementation(async () => {
+			// A refresh before the turn is saved would bring back the running turn.
+			await screen.rerender({
+				data: dataFor(
+					saved
+						? treeWith([running, request, stopped], { interrupted: true })
+						: treeWith([running, request])
+				),
+			} as never);
+		});
+		await stop();
+		// Still running on the server: asked again, and not refreshed yet.
+		await vi.waitFor(() => expect(calls("/conversations/c1")).toBeGreaterThan(1));
+		expect(appNavigation().invalidate).not.toHaveBeenCalled();
+		saved = true;
+		await vi.waitFor(() => expect(allow()).toBeUndefined(), { timeout: 8000 });
+		await expect.element(screen.getByText("Cancelled with the response")).toBeInTheDocument();
+		screen.unmount();
+	});
+
+	it("follows the turn again, with Stop back, when the stop never gets through", async () => {
+		const { screen, stop, calls } = await mount();
+		appNavigation().invalidate.mockImplementation(async () => {
+			// The server never heard of the stop: the turn runs on, card and all.
+			await screen.rerender({ data: dataFor(treeWith([running, request])) } as never);
+		});
+		stopStatus = 500;
+		const followed = SilentEventSource.opened;
+		await stop();
+		await vi.waitFor(() => expect(calls("/stop-generating")).toBe(4), { timeout: 8000 });
+		await vi.waitFor(() => expect(SilentEventSource.opened).toBe(followed + 1));
+		await vi.waitFor(() =>
+			expect(screen.container.querySelector(".stop-generating-btn")).not.toBeNull()
+		);
+		screen.unmount();
+	});
+
+	it("keeps a send made during the stop request streaming on screen", async () => {
+		await (
+			browserPage as unknown as { viewport: (w: number, h: number) => Promise<void> }
+		).viewport(1000, 800);
+		const { screen, stop, calls } = await mount();
+		saved = true;
+		let release = () => {};
+		stopHeld = new Promise((ok) => (release = ok));
+		// A refresh loads the server as it is then: the new turn, still empty, once it was sent.
+		let refreshed = 0;
+		appNavigation().invalidate.mockImplementation(async () => {
+			refreshed++;
+			await screen.rerender({ data: dataFor(treeWith([running], { interrupted: true })) } as never);
+		});
+		await stop();
+		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
+		await userEvent.fill(box, "another question");
+		await userEvent.keyboard("{Enter}");
+		release();
+		await vi.waitFor(() => expect(reply).toBeDefined(), { timeout: 8000 });
+		reply?.enqueue(line({ type: "status", status: "started" }));
+		say("The first words");
+		await expect.element(screen.getByText("The first words")).toBeInTheDocument();
+		// Everything the stop was going to do has been done by now.
+		await vi.waitFor(() => expect(refreshed).toBe(1));
+		say(" and the rest");
+		await expect.element(screen.getByText("The first words and the rest")).toBeInTheDocument();
+		expect(calls("/conversation/c1")).toBe(1);
+		reply?.close();
+		screen.unmount();
+	});
+
+	it("that never got through is not counted against a later send", async () => {
+		const { screen, stop, calls } = await mount();
+		// The turn ended meanwhile, so the next message can be sent.
+		appNavigation().invalidate.mockImplementation(async () => {
+			const done = [
+				{ type: "finalAnswer", text: "done" },
+				{ type: "status", status: "finished" },
+			];
+			await screen.rerender({ data: dataFor(treeWith(done, { content: "done" })) } as never);
+		});
+		stopStatus = 500;
+		await stop();
+		await vi.waitFor(() => expect(calls("/stop-generating")).toBe(4), { timeout: 8000 });
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
+		await userEvent.fill(box, "another question");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(reply).toBeDefined(), { timeout: 8000 });
+		say("The first words");
+		await expect.element(screen.getByText("The first words")).toBeInTheDocument();
+		appNavigation().invalidate.mockClear();
+		// Its stream is cut by opening this chat again: nothing to refresh over that.
+		const to = { params: { id: "c1" }, route: { id: "/conversation/[id]" } };
+		for (const [guard] of appNavigation().beforeNavigate.mock.calls as unknown as [
+			(navigation: unknown) => void,
+		][])
+			guard({ type: "link", to, complete: new Promise(() => {}) });
+		reply?.close();
+		await new Promise((ok) => setTimeout(ok, 300));
+		expect(appNavigation().invalidate).not.toHaveBeenCalled();
+		screen.unmount();
+	});
+});
