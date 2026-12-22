@@ -90,8 +90,8 @@ export type ArtifactSegment =
 // (`<<artifact …>`, `<<old_str>`), so every opening matcher tolerates a run of
 // `<` and consumes it whole — otherwise the extra bracket leaks into the prose
 // and, worse, `<old_str>…<new_str>` adjacency silently stops matching.
-const OPEN_TAG_REGEX = /<+artifact\b([^>]*)>/i;
-const CLOSE_TAG_REGEX = /<+\/artifact>/i;
+export const OPEN_TAG_REGEX = /<+artifact\b([^>]*)>/i;
+export const CLOSE_TAG_REGEX = /<+\/artifact>/i;
 // Accept either closer for each half: models under token pressure routinely swap
 // them (`<old_str>A</new_str>` or `<new_str>B</old_str>`), which a strict
 // `</old_str>`-then-`</new_str>` matcher silently drops. Observed live with both
@@ -101,7 +101,7 @@ const CLOSE_TAG_REGEX = /<+\/artifact>/i;
 const UPDATE_PAIR_REGEX =
 	/<+old_str>([\s\S]*?)<+\/(?:old|new)_str>\s*<+new_str>([\s\S]*?)<+\/(?:new|old)_str>/g;
 
-function parseAttributes(raw: string): Record<string, string> {
+export function parseAttributes(raw: string): Record<string, string> {
 	const attrs: Record<string, string> = {};
 	const attrRegex = /([\w-]+)\s*=\s*"([^"]*)"/g;
 	let match: RegExpExecArray | null;
@@ -143,7 +143,7 @@ function parseUpdatePairs(inner: string): ArtifactUpdatePair[] {
 	return pairs;
 }
 
-function buildOperation(attrs: Record<string, string>, inner: string, closed: boolean) {
+export function buildOperation(attrs: Record<string, string>, inner: string, closed: boolean) {
 	const identifier = attrs.identifier || attrs.id || "untitled-artifact";
 	const rawType = (attrs.type ?? "").trim().toLowerCase();
 	if (rawType === "update") {

@@ -34,3 +34,13 @@ export function thinkBlockWholePattern(flags?: string): RegExp {
 export function thinkTagPattern(flags?: string): RegExp {
 	return new RegExp("<\\/?" + "think>", flags);
 }
+
+/** The opening tag alone. */
+export function thinkOpenPattern(flags?: string): RegExp {
+	return new RegExp(OPEN_SOURCE, flags);
+}
+
+/** The closing tag alone. */
+export function thinkClosePattern(flags?: string): RegExp {
+	return new RegExp(CLOSE_SOURCE, flags);
+}

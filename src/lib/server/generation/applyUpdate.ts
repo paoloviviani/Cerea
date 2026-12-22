@@ -114,6 +114,87 @@ function firstVisibleIndex(step: PendingStep, token: string): number {
 }
 
 /**
+ * The message's content once a turn's final answer arrives. `initialContent` is what the message
+ * held before this turn, which the answer does not replace.
+ */
+export function finalAnswerContent({
+	content,
+	initialContent,
+	finalText,
+	hadTools,
+}: {
+	content: string;
+	initialContent: string;
+	finalText: string;
+	hadTools: boolean;
+}): string {
+	// Default behavior: replace the streamed text with the provider's final text.
+	// However, when tools (MCP/function calls) were used, providers often stream
+	// some content (e.g., a story) before triggering tools, then return a
+	// different follow-up message afterwards (e.g., an image caption). Our
+	// previous logic overwrote the pre-tool content. Preserve it by merging in
+	// the pre-tool stream when tool updates occurred and the final text does
+	// not already include the streamed prefix.
+	if (hadTools) {
+		const existing = content.slice(initialContent.length);
+		// Whitespace-tolerant matching, mirroring the client's
+		// mergeFinalAnswerContent (including its normForCompare: line
+		// endings and Unicode normalization routinely differ between a
+		// provider's streamed tokens and its final text while rendering
+		// identically — byte comparison would duplicate the stored
+		// message permanently). The two implementations must stay in
+		// sync or views diverge.
+		const norm = (text: string): string => text.replace(/\r\n/g, "\n").normalize("NFC");
+		const normExisting = norm(existing);
+		const normFinal = norm(finalText ?? "");
+		const final = finalText ?? "";
+		const trimmedExistingSuffix = normExisting.replace(/\s+$/, "");
+		const trimmedFinalPrefix = normFinal.replace(/^\s+/, "");
+		// Right-trimmed final for the trailing-junk case: a provider
+		// final that is the streamed text plus a trailing newline (or
+		// CRLF) must still count as streamed, or it falls through to
+		// the paragraph-break join and the answer is stored twice,
+		// permanently.
+		const trimmedFinalSuffix = normFinal.replace(/\s+$/, "");
+		// The step break this function inserts after a tool lands right after
+		// a closing think tag for a reasoning model — inside the final text, not at its
+		// edges — so compare whitespace-free too, or the answer is stored twice.
+		const squash = (text: string): string => text.replace(/\s+/g, "");
+		const squashedFinal = squash(normFinal);
+		const alreadyStreamed =
+			!!final &&
+			(normExisting.endsWith(normFinal) ||
+				(trimmedFinalPrefix.length > 0 && trimmedExistingSuffix.endsWith(trimmedFinalPrefix)) ||
+				(trimmedFinalSuffix.length > 0 && trimmedExistingSuffix.endsWith(trimmedFinalSuffix)) ||
+				(squashedFinal.length > 0 && squash(normExisting).endsWith(squashedFinal)));
+		if (existing && existing.length > 0) {
+			// A. If we already streamed the same final text, keep as-is.
+			if (alreadyStreamed) {
+				return initialContent + existing;
+			}
+			// B. If the final text already includes the streamed prefix, use it verbatim.
+			else if (
+				final &&
+				(normFinal.startsWith(normExisting) ||
+					(trimmedExistingSuffix.length > 0 &&
+						trimmedFinalPrefix.startsWith(trimmedExistingSuffix)))
+			) {
+				return initialContent + final;
+			}
+			// C. Otherwise, merge with a paragraph break for readability.
+			else {
+				const needsGap = !/\n\n$/.test(existing) && !/^\n/.test(finalText ?? "");
+				return initialContent + existing + (needsGap ? "\n\n" : "") + (finalText ?? "");
+			}
+		} else {
+			return initialContent + (finalText ?? "");
+		}
+	} else {
+		return initialContent + finalText;
+	}
+}
+
+/**
  * Fold one update into the message a turn is building.
  *
  * Extracted from the conversation route so a turn woken by the sweeper persists
@@ -209,73 +290,12 @@ export function applyUpdateToMessage(
 		titleChanged = true;
 	} else if (event.type === MessageUpdateType.FinalAnswer) {
 		message.interrupted = event.interrupted;
-		// Default behavior: replace the streamed text with the provider's final text.
-		// However, when tools (MCP/function calls) were used, providers often stream
-		// some content (e.g., a story) before triggering tools, then return a
-		// different follow-up message afterwards (e.g., an image caption). Our
-		// previous logic overwrote the pre-tool content. Preserve it by merging in
-		// the pre-tool stream when tool updates occurred and the final text does
-		// not already include the streamed prefix.
-		const hadTools = (message.updates ?? []).some((u) => u.type === MessageUpdateType.Tool);
-
-		if (hadTools) {
-			const existing = message.content.slice(initialContent.length);
-			// Whitespace-tolerant matching, mirroring the client's
-			// mergeFinalAnswerContent (including its normForCompare: line
-			// endings and Unicode normalization routinely differ between a
-			// provider's streamed tokens and its final text while rendering
-			// identically — byte comparison would duplicate the stored
-			// message permanently). The two implementations must stay in
-			// sync or views diverge.
-			const norm = (text: string): string => text.replace(/\r\n/g, "\n").normalize("NFC");
-			const normExisting = norm(existing);
-			const normFinal = norm(event.text ?? "");
-			const finalText = event.text ?? "";
-			const trimmedExistingSuffix = normExisting.replace(/\s+$/, "");
-			const trimmedFinalPrefix = normFinal.replace(/^\s+/, "");
-			// Right-trimmed final for the trailing-junk case: a provider
-			// final that is the streamed text plus a trailing newline (or
-			// CRLF) must still count as streamed, or it falls through to
-			// the paragraph-break join and the answer is stored twice,
-			// permanently.
-			const trimmedFinalSuffix = normFinal.replace(/\s+$/, "");
-			// The step break this function inserts after a tool lands right after
-			// a closing think tag for a reasoning model — inside the final text, not at its
-			// edges — so compare whitespace-free too, or the answer is stored twice.
-			const squash = (text: string): string => text.replace(/\s+/g, "");
-			const squashedFinal = squash(normFinal);
-			const alreadyStreamed =
-				!!finalText &&
-				(normExisting.endsWith(normFinal) ||
-					(trimmedFinalPrefix.length > 0 && trimmedExistingSuffix.endsWith(trimmedFinalPrefix)) ||
-					(trimmedFinalSuffix.length > 0 && trimmedExistingSuffix.endsWith(trimmedFinalSuffix)) ||
-					(squashedFinal.length > 0 && squash(normExisting).endsWith(squashedFinal)));
-			if (existing && existing.length > 0) {
-				// A. If we already streamed the same final text, keep as-is.
-				if (alreadyStreamed) {
-					message.content = initialContent + existing;
-				}
-				// B. If the final text already includes the streamed prefix, use it verbatim.
-				else if (
-					finalText &&
-					(normFinal.startsWith(normExisting) ||
-						(trimmedExistingSuffix.length > 0 &&
-							trimmedFinalPrefix.startsWith(trimmedExistingSuffix)))
-				) {
-					message.content = initialContent + finalText;
-				}
-				// C. Otherwise, merge with a paragraph break for readability.
-				else {
-					const needsGap = !/\n\n$/.test(existing) && !/^\n/.test(event.text ?? "");
-					message.content =
-						initialContent + existing + (needsGap ? "\n\n" : "") + (event.text ?? "");
-				}
-			} else {
-				message.content = initialContent + (event.text ?? "");
-			}
-		} else {
-			message.content = initialContent + event.text;
-		}
+		message.content = finalAnswerContent({
+			content: message.content,
+			initialContent,
+			finalText: event.text,
+			hadTools: (message.updates ?? []).some((u) => u.type === MessageUpdateType.Tool),
+		});
 		finalAnswerReceived = true;
 	} else if (event.type === MessageUpdateType.File) {
 		message.files = [
