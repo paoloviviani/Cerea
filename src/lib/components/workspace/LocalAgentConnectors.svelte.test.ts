@@ -72,6 +72,16 @@ describe("Resources -> Agents: the one list of connectors your agents may use", 
 		await expect.element(page.getByTestId("local-agent-local:d1:calendar")).not.toBeChecked();
 	});
 
+	it("draws no empty block when the only connectors are on computers", async () => {
+		stub({ options: [], selected: [] });
+		await renderWithApp(LocalAgentConnectors, {});
+		await expect.element(page.getByTestId("local-agents-computer-d1")).toBeVisible();
+		const section = page.getByTestId("local-agent-connectors").element();
+		for (const list of section.querySelectorAll("ul")) {
+			expect(list.children.length).toBeGreaterThan(0);
+		}
+	});
+
 	it("saves a computer's server with the same list", async () => {
 		stub();
 		await renderWithApp(LocalAgentConnectors, {});
