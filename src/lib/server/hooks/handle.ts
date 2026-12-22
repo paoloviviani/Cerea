@@ -274,6 +274,92 @@ export function codeReauthResponse(): Response {
 	);
 }
 
+function contentTypeOf(event: RequestEvent): string {
+	return event.request.headers.get("content-type")?.split(";")[0] ?? "";
+}
+
+/**
+ * Why this request's body is refused by its type, or null.
+ *
+ * Every /api body must say what it is. The Origin check in the hook only looks at the *native form*
+ * content types a <form> can produce; a cross-site `fetch(url, { mode: "no-cors", body: new
+ * Blob([json]) })` needs no preflight and — because a typeless Blob gets no Content-Type header at
+ * all — carries neither an Origin header the hook demands nor a content-type it recognises, and
+ * would sail through with the cookie attached. A request with an actual body has to name a type
+ * this app understands.
+ */
+function unsupportedBody(event: RequestEvent): string | null {
+	// Routes with their own raw-body contract (checked against their own
+	// allow-list downstream) are named here rather than widening the
+	// types accepted everywhere: `/api/transcribe` takes the recorded
+	// clip's own MIME type (audio/webm, audio/wav, ...), never JSON or a
+	// form.
+	const RAW_BODY_API_PATHS = new Set([`${base}/api/transcribe`]);
+
+	// The file browser's upload chunk (`codeApi.ts` `uploadWorkspaceFile`)
+	// is raw bytes sent as `application/octet-stream`. That type is not
+	// CORS-safelisted, so a cross-site page cannot send it without a
+	// preflight, which this app never grants: the CSRF property the gate
+	// protects is kept. It is accepted on this one path only, and a
+	// typeless body (which no-cors can send) is still refused there.
+	const isUploadChunkPath = new RegExp(
+		`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/v2/code/v1/workspaces/[A-Za-z0-9_.:~%-]+/files/upload/chunk$`
+	).test(event.url.pathname);
+
+	if (
+		event.url.pathname.startsWith(`${base}/api/`) &&
+		!["GET", "HEAD", "OPTIONS"].includes(event.request.method) &&
+		!RAW_BODY_API_PATHS.has(event.url.pathname)
+	) {
+		const contentLength = event.request.headers.get("content-length");
+		const hasBody =
+			(contentLength !== null && contentLength !== "0") ||
+			event.request.headers.get("transfer-encoding") !== null;
+
+		if (hasBody) {
+			const type = contentTypeOf(event).toLowerCase();
+			const allowed =
+				type === "application/json" ||
+				type === "multipart/form-data" ||
+				(OAUTH_FORM_ROUTES.has(event.route.id ?? "") &&
+					type === "application/x-www-form-urlencoded") ||
+				(isUploadChunkPath &&
+					event.request.method === "POST" &&
+					type === "application/octet-stream");
+			if (!allowed) {
+				return "Unsupported Media Type: /api requests with a body need Content-Type: application/json (or multipart/form-data for uploads)";
+			}
+		}
+	}
+	return null;
+}
+
+/** What every answer of a signed-in request gets, however it signed in. */
+function secureResponse(event: RequestEvent, response: Response): void {
+	// Add CSP header to control iframe embedding
+	// Only this origin may frame the app unless ALLOW_IFRAME=true, plus the browser
+	// extension where it can connect (ADR 0149).
+	const frameAncestors = frameAncestorsPolicy(
+		appConfig.ALLOW_IFRAME,
+		localConnectorsEnabled() && browserEnabled()
+	);
+	if (frameAncestors) {
+		response.headers.append("Content-Security-Policy", frameAncestors);
+	}
+
+	if (event.url.pathname.startsWith(`${base}/api/`)) {
+		// Account-scoped JSON (minted keys, one-time passwords and tickets pass through
+		// here) must not be stored by a shared cache or the browser's history. A route
+		// that set its own Cache-Control keeps it.
+		if (
+			!response.headers.has("Cache-Control") &&
+			(response.headers.get("content-type") ?? "").includes("json")
+		) {
+			response.headers.set("Cache-Control", "no-store");
+		}
+	}
+}
+
 export async function handleRequest(input: HandleInput): Promise<Response> {
 	// Generate a unique request ID for this request
 	const requestId = crypto.randomUUID();
@@ -324,7 +410,17 @@ async function handleInContext(
 			) {
 				return problemResponse(new ApiProblem("body_too_large"));
 			}
-			const bearer = await handleAppBearer(event, resolve);
+			const bearer = await handleAppBearer(event, resolve, {
+				refuse: () => {
+					const why = unsupportedBody(event);
+					return why ? problemResponse(new ApiProblem("unsupported_media_type", why)) : null;
+				},
+				finish: (response) => {
+					updateRequestContext({ statusCode: response.status });
+					secureResponse(event, response);
+					logger.info("Request completed");
+				},
+			});
 			if (bearer) return bearer;
 
 			// Public artifact links (ADR 0120) have their own, cookie-free path: before
@@ -509,7 +605,7 @@ async function handleInContext(
 			}
 
 			// CSRF protection
-			const requestContentType = event.request.headers.get("content-type")?.split(";")[0] ?? "";
+			const requestContentType = contentTypeOf(event);
 			/** https://developer.mozilla.org/en-US/docs/Web/HTML/Element/form#attr-enctype */
 			const nativeFormContentTypes = [
 				"multipart/form-data",
@@ -536,60 +632,8 @@ async function handleInContext(
 				}
 			}
 
-			// Every /api body must say what it is. The Origin check above only
-			// looks at the *native form* content types a <form> can produce; a
-			// cross-site `fetch(url, { mode: "no-cors", body: new Blob([json]) })`
-			// needs no preflight and — because a typeless Blob gets no
-			// Content-Type header at all — carries neither an Origin header this
-			// hook demands nor a content-type the old check recognized, and
-			// sailed through with the cookie attached regardless. A request with
-			// an actual body now has to name a type this app understands.
-			//
-			// Routes with their own raw-body contract (checked against their own
-			// allow-list downstream) are named here rather than widening the
-			// types accepted everywhere: `/api/transcribe` takes the recorded
-			// clip's own MIME type (audio/webm, audio/wav, ...), never JSON or a
-			// form.
-			const RAW_BODY_API_PATHS = new Set([`${base}/api/transcribe`]);
-
-			// The file browser's upload chunk (`codeApi.ts` `uploadWorkspaceFile`)
-			// is raw bytes sent as `application/octet-stream`. That type is not
-			// CORS-safelisted, so a cross-site page cannot send it without a
-			// preflight, which this app never grants: the CSRF property the gate
-			// protects is kept. It is accepted on this one path only, and a
-			// typeless body (which no-cors can send) is still refused there.
-			const isUploadChunkPath = new RegExp(
-				`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/v2/code/v1/workspaces/[A-Za-z0-9_.:~%-]+/files/upload/chunk$`
-			).test(event.url.pathname);
-
-			if (
-				event.url.pathname.startsWith(`${base}/api/`) &&
-				!["GET", "HEAD", "OPTIONS"].includes(event.request.method) &&
-				!RAW_BODY_API_PATHS.has(event.url.pathname)
-			) {
-				const contentLength = event.request.headers.get("content-length");
-				const hasBody =
-					(contentLength !== null && contentLength !== "0") ||
-					event.request.headers.get("transfer-encoding") !== null;
-
-				if (hasBody) {
-					const type = requestContentType.toLowerCase();
-					const allowed =
-						type === "application/json" ||
-						type === "multipart/form-data" ||
-						(OAUTH_FORM_ROUTES.has(event.route.id ?? "") &&
-							type === "application/x-www-form-urlencoded") ||
-						(isUploadChunkPath &&
-							event.request.method === "POST" &&
-							type === "application/octet-stream");
-					if (!allowed) {
-						return errorResponse(
-							415,
-							"Unsupported Media Type: /api requests with a body need Content-Type: application/json (or multipart/form-data for uploads)"
-						);
-					}
-				}
-			}
+			const unsupported = unsupportedBody(event);
+			if (unsupported) return errorResponse(415, unsupported);
 
 			if (
 				event.request.method === "POST" ||
@@ -703,16 +747,7 @@ async function handleInContext(
 			// Update request context with status code
 			updateRequestContext({ statusCode: response.status });
 
-			// Add CSP header to control iframe embedding
-			// Only this origin may frame the app unless ALLOW_IFRAME=true, plus the browser
-			// extension where it can connect (ADR 0149).
-			const frameAncestors = frameAncestorsPolicy(
-				appConfig.ALLOW_IFRAME,
-				localConnectorsEnabled() && browserEnabled()
-			);
-			if (frameAncestors) {
-				response.headers.append("Content-Security-Policy", frameAncestors);
-			}
+			secureResponse(event, response);
 
 			if (
 				event.url.pathname.startsWith(`${base}/login/callback`) ||
@@ -722,18 +757,6 @@ async function handleInContext(
 			}
 
 			protectConsentPage(event.route.id, response);
-
-			if (event.url.pathname.startsWith(`${base}/api/`)) {
-				// Account-scoped JSON (minted keys, one-time passwords and tickets pass through
-				// here) must not be stored by a shared cache or the browser's history. A route
-				// that set its own Cache-Control keeps it.
-				if (
-					!response.headers.has("Cache-Control") &&
-					(response.headers.get("content-type") ?? "").includes("json")
-				) {
-					response.headers.set("Cache-Control", "no-store");
-				}
-			}
 
 			// No cross-origin permission for the public API, localhost included (ADR 0169).
 			if (!isV3 && event.url.pathname.startsWith(`${base}/api/`)) {

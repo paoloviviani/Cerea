@@ -34,16 +34,21 @@ export async function handleAppOAuth(event: RequestEvent, resolve: Resolve): Pro
 	return response;
 }
 
-/** A bearer request under `/api/v3/`; null for every other request. */
+/**
+ * A bearer request under `/api/v3/`; null for every other request. It leaves the hook here, so the
+ * caller passes what the normal path also does: `refuse` before the route, `finish` on its answer.
+ */
 export async function handleAppBearer(
 	event: RequestEvent,
-	resolve: Resolve
+	resolve: Resolve,
+	{ refuse, finish }: { refuse: () => Response | null; finish: (response: Response) => void }
 ): Promise<Response | null> {
 	if (!isApiV3(event)) return null;
 	if (!/(^|,)\s*bearer(\s|$)/i.test(event.request.headers.get("authorization") ?? "")) return null;
-	const refused = await authenticateApp(event);
+	const refused = (await authenticateApp(event)) ?? refuse();
 	if (refused) return refused;
 	const response = await resolve(event);
+	finish(response);
 	if (!response.headers.has("Cache-Control")) response.headers.set("Cache-Control", "no-store");
 	return response;
 }
@@ -61,6 +66,8 @@ export function protectConsentPage(routeId: string | null, response: Response): 
 		"frame-ancestors 'none'; script-src 'self' 'unsafe-inline'"
 	);
 	response.headers.set("X-Frame-Options", "DENY");
+	// Whoever opened the window keeps no handle on it.
+	response.headers.set("Cross-Origin-Opener-Policy", "same-origin");
 	response.headers.set("Cache-Control", "no-store");
 	const leaving = response.status >= 300 && response.status < 400;
 	response.headers.set("Referrer-Policy", leaving ? "no-referrer" : "same-origin");
