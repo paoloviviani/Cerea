@@ -19,7 +19,8 @@ await database.ready;
 const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { appToken, call, conversationOf, twoUsers } = await import("./apiHarness.ts");
-const { appendToUpload, createUpload } = await import("#lib/server/uploads/userUploads.ts");
+const { appendToUpload, createUpload, takeUploads, MAX_OPEN_UPLOADS } =
+	await import("#lib/server/uploads/userUploads.ts");
 const route =
 	await import("../../../../../routes/api/v3/conversations/[id]/code-runs/[executionId]/+server.ts");
 
@@ -38,13 +39,19 @@ afterEach(async () => {
 
 const POST = route.POST as RequestHandler;
 
-async function upload(userId: ObjectId, name: string, text: string) {
-	const bytes = Buffer.from(text);
+async function upload(
+	userId: ObjectId,
+	name: string,
+	content: string | Buffer,
+	purpose?: "code_output"
+) {
+	const bytes = Buffer.from(content);
 	const { id } = await createUpload(userId, {
 		name,
-		type: "text/plain",
+		type: purpose ? "" : "text/plain",
 		size: bytes.length,
 		metadata: "",
+		...(purpose ? { purpose } : {}),
 	});
 	await appendToUpload(userId, id, 0, [bytes] as never, bytes.length);
 	return id;
@@ -164,5 +171,95 @@ describe("POST /api/v3/conversations/{id}/code-runs/{executionId}", { concurrent
 		).toMatchObject({ status: 409, body: { code: "no_longer_waiting" } });
 		const ticket = await collections.transferTickets.findOne({ _id: new ObjectId(id) });
 		expect(ticket?.userUpload?.claim).toBeUndefined();
+	});
+
+	it("takes a run output of any type, which a send does not", async () => {
+		const { owner, params, conversationId } = await parked();
+		const bytes = Buffer.from([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0, 0, 0]);
+		const asMessage = upload(owner.user._id, "data.npy", bytes);
+		await expect(asMessage).rejects.toMatchObject({ code: "unsupported_file_type" });
+		const id = await upload(owner.user._id, "data.npy", bytes, "code_output");
+
+		const conversation = await collections.conversations.findOne({ _id: conversationId });
+		await expect(
+			takeUploads(owner.user._id, [id], conversation as never, {
+				messageId: "m",
+				locals: owner.locals,
+			})
+		).rejects.toMatchObject({ code: "invalid_request" });
+
+		const res = await call(POST, owner, { params, body: { ...answer, uploads: [id] } });
+		expect(res.status).toBe(200);
+		expect((await row())?.outcome?.fileRefs).toMatchObject([{ name: "data.npy", uploaded: true }]);
+	});
+
+	it("records files that were made and not sent, and keeps names without their paths", async () => {
+		const { owner, params } = await parked();
+		const id = await upload(owner.user._id, "out/deep/result.csv", "a,b\n", "code_output");
+		const body = {
+			...answer,
+			uploads: [id],
+			notSent: [{ name: "..\\big\\model.pkl", size: 99_000_000 }],
+		};
+		expect((await call(POST, owner, { params, body })).status).toBe(200);
+		expect((await call(POST, owner, { params, body })).status).toBe(200);
+		expect((await row())?.outcome).toMatchObject({
+			files: [
+				{ path: "/mnt/output/result.csv", size: 4 },
+				{ path: "/mnt/output/model.pkl", size: 99_000_000 },
+			],
+			fileRefs: [
+				{ name: "result.csv", uploaded: true },
+				{ name: "model.pkl", size: 99_000_000, uploaded: false },
+			],
+		});
+		expect(await collections.codeExecutionOutputs.countDocuments({})).toBe(1);
+	});
+
+	it("reads one file at a time, and once however many identical answers arrive", async () => {
+		const { owner, params } = await parked();
+		const ids = [
+			await upload(owner.user._id, "a.csv", "a\n"),
+			await upload(owner.user._id, "b.csv", "b\n"),
+		];
+		const order: string[] = [];
+		const { blobStore } = collections;
+		const read = blobStore.read.bind(blobStore);
+		const put = blobStore.put.bind(blobStore);
+		vi.spyOn(blobStore, "read").mockImplementation((...args) => {
+			order.push("read");
+			return read(...args);
+		});
+		vi.spyOn(blobStore, "put").mockImplementation((...args) => {
+			order.push("put");
+			return put(...args);
+		});
+		const body = { ...answer, uploads: ids };
+		const results = await Promise.all([
+			call(POST, owner, { params, body }),
+			call(POST, owner, { params, body }),
+		]);
+		expect(results.map((r) => r.status)).toEqual([200, 200]);
+		expect(order).toEqual(["read", "put", "read", "put"]);
+		vi.restoreAllMocks();
+	});
+
+	it("refuses files that are too large together before reading any", async () => {
+		const { owner, params } = await parked();
+		const id = await upload(owner.user._id, "a.csv", "a\n");
+		await collections.transferTickets.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { "upload.size": 251 * 1024 * 1024, "upload.offset": 251 * 1024 * 1024 } }
+		);
+		const res = await call(POST, owner, { params, body: { ...answer, uploads: [id] } });
+		expect(res).toMatchObject({ status: 413, body: { code: "file_too_large" } });
+		expect((await row())?.outcome).toBeUndefined();
+	});
+
+	it("takes no more uploads in one answer than a user can have open", async () => {
+		const { owner, params } = await parked();
+		const uploads = Array.from({ length: MAX_OPEN_UPLOADS + 1 }, () => new ObjectId().toString());
+		const res = await call(POST, owner, { params, body: { ...answer, uploads } });
+		expect(res).toMatchObject({ status: 400, body: { code: "invalid_request" } });
 	});
 });
