@@ -30,6 +30,9 @@ from the same entries.
 4. Refuse with `throw new ApiProblem(code, detail)`. `detail` reaches the user's app. A new code
    goes into `ERROR_CODES` (`problem.ts`), and into the entry's `errors`.
 5. Run `npm run api-schema` and commit `docs/api/openapi-v3.json`.
+6. Add the route file's row to [public-api-routes.md](public-api-routes.md), which gives every route
+   of the app a step or a place outside the API. The same holds for any new, renamed or removed
+   route, in or outside `/api/v3`: `routeTable.spec.ts` fails until the table agrees.
 
 `ownResponse: true` lets a handler answer its own `Response`, unparsed: only for a body built once
 from code, as `openapi.json` is, never for anything of a user's.
