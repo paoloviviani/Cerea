@@ -11,6 +11,8 @@ type Resolve = HandleInput["resolve"];
 const OAUTH_ROUTES = new Set(["/api/v3/auth/token", "/api/v3/auth/revoke"]);
 export const CONSENT_ROUTE = "/app-sign-in";
 
+const APP_TOKEN = /cerea_[ar]t_/i;
+
 export const isAppOAuthRoute = (routeId: string | null): boolean => OAUTH_ROUTES.has(routeId ?? "");
 
 /** By the route that will answer; by the path only when none will. */
@@ -24,7 +26,7 @@ export function isApiV3(event: Pick<RequestEvent, "route" | "url">): boolean {
 export function refuseAppToken(event: RequestEvent): Response | null {
 	if (isApiV3(event)) return null;
 	const header = event.request.headers.get("authorization");
-	return header && /cerea_[ar]t_/i.test(header) ? invalidToken() : null;
+	return header && APP_TOKEN.test(header) ? invalidToken() : null;
 }
 
 /** The token and revocation endpoints: no session is looked up or made, no cookie is set. */
@@ -44,7 +46,9 @@ export async function handleAppBearer(
 	{ refuse, finish }: { refuse: () => Response | null; finish: (response: Response) => void }
 ): Promise<Response | null> {
 	if (!isApiV3(event)) return null;
-	if (!/(^|,)\s*bearer(\s|$)/i.test(event.request.headers.get("authorization") ?? "")) return null;
+	const header = event.request.headers.get("authorization") ?? "";
+	// An app token under another scheme is refused too: the cookie must not answer in its place.
+	if (!/(^|,)\s*bearer(\s|$)/i.test(header) && !APP_TOKEN.test(header)) return null;
 	const refused = (await authenticateApp(event)) ?? refuse();
 	if (refused) return refused;
 	const response = await resolve(event);
