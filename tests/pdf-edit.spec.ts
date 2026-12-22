@@ -156,6 +156,17 @@ function expectAtClick(note: Awaited<ReturnType<typeof noteAt>>) {
 	expect(note.above).toBeLessThan(18);
 }
 
+/**
+ * Type in the text box just made, as a person would. pdf.js moves a new box in the DOM once, in a
+ * timer, and the browser drops the focus for some 15 ms while it does: letters sent within
+ * milliseconds of the click are lost, which no user can do.
+ */
+async function typeNote(page: Page, text: string) {
+	await page.waitForTimeout(100);
+	await expect(page.locator(".freeTextEditor .internal:focus")).toHaveCount(1);
+	await page.keyboard.type(text);
+}
+
 /** The first page's drawing, without the border around it. */
 async function pageBox(viewer: Locator) {
 	const box = await viewer.locator(".page .canvasWrapper").first().boundingBox();
@@ -232,10 +243,12 @@ test("text typed on the page and a comment are in the saved file", async ({
 	const saves = await interceptSave(page, db, cid);
 	const viewer = await startEditing(page, cid);
 	await viewer.getByRole("button", { name: "Text", exact: true }).click();
+	// The tool's row of colours moves the page down when it appears.
+	await expect(viewer.getByRole("button", { name: "Black" })).toBeVisible();
 	const box = await pageBox(viewer);
 	const click = { x: box.x + box.width / 2, y: box.y + box.height * 0.8 };
 	await page.mouse.click(click.x, click.y);
-	await page.keyboard.type("My remark");
+	await typeNote(page, "My remark");
 	// Straight from a text box still being typed in to another tool.
 	await highlightTool(viewer);
 	await selectLine(page, "highlight this line");
@@ -263,7 +276,7 @@ test("a text note is saved where the page was clicked", async ({ page, db, seedC
 	const box = await pageBox(viewer);
 	const click = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.55 };
 	await page.mouse.click(click.x, click.y);
-	await page.keyboard.type("Right here");
+	await typeNote(page, "Right here");
 	await viewer.getByTestId("pdf-save").click();
 	await expect.poll(() => saves.length).toBe(1);
 	const note = await noteAt(saves[0].bytes, box, click);
@@ -564,7 +577,7 @@ test.describe("on a phone", () => {
 		const box = await pageBox(viewer);
 		const tap = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 };
 		await page.touchscreen.tap(tap.x, tap.y);
-		await page.keyboard.type("Typed on a phone");
+		await typeNote(page, "Typed on a phone");
 		await viewer.getByTestId("pdf-save").tap();
 		await expect.poll(() => saves.length).toBe(1);
 		const note = await noteAt(saves[0].bytes, box, tap);
