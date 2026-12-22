@@ -419,7 +419,8 @@ export async function revokeByToken(token: string): Promise<void> {
 			: null;
 	if (!filter) return;
 	const row = await collections.appSignIns.findOne(filter);
-	if (row) await endAppSignIn(row._id, "revoked_by_app", filter);
+	// By the family, which a refresh keeps and a renewal replaces.
+	if (row) await endAppSignIn(row._id, "revoked_by_app", { familyHash: row.familyHash });
 }
 
 /** Who a revocation is about, for the per-user limit; null when the token names nothing. */

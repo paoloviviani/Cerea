@@ -322,6 +322,24 @@ describe("ending", () => {
 		expect(await alive(first)).toBe(false);
 	});
 
+	it.each(["accessToken", "refreshToken"] as const)(
+		"revokes by the %s although a refresh lands in between",
+		async (kind) => {
+			const tokens = await signIn(userId);
+			const find = collections.appSignIns.findOne.bind(collections.appSignIns);
+			const spy = vi.spyOn(collections.appSignIns, "findOne").mockImplementationOnce((async (
+				filter: Parameters<typeof find>[0]
+			) => {
+				const read = await find(filter ?? {});
+				must(await refresh(tokens));
+				return read;
+			}) as never);
+			await revokeByToken(tokens[kind]);
+			spy.mockRestore();
+			expect(await alive(tokens)).toBe(false);
+		}
+	);
+
 	it("revokes by either token, and ignores anything else", async () => {
 		for (const kind of ["accessToken", "refreshToken"] as const) {
 			const tokens = await signIn(userId);
