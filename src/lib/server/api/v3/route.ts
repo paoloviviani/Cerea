@@ -1,0 +1,191 @@
+/**
+ * `apiRoute(entry, handler)`: the one wrapper every `/api/v3` route goes through (ADR 0169,
+ * section 2), in the pattern of `codeRoute` (ADR 0165).
+ *
+ * In order: the caller (access, then a recent sign-in where the entry asks for one), the content
+ * type, then the path, query and body against the entry's schemas. The handler returns a value,
+ * which is sent as plain JSON with only the fields of the entry's response schema, or, for a
+ * stream, its own `Response`. Every failure is a problem document.
+ */
+import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
+import type { z } from "zod";
+import { routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
+import { ENDPOINTS } from "#lib/api/v3/registry.ts";
+import { loginEnabled } from "#lib/server/auth.ts";
+import { authTimeFresh, STEP_UP_WINDOW_MS } from "#lib/server/code/stepUp.ts";
+import { logger } from "#lib/server/logger.ts";
+import { ApiProblem, problemResponse, toProblem } from "./problem.ts";
+
+type Output<T> = T extends z.ZodType ? z.output<T> : Record<string, never>;
+
+/** A response value may hold a `Date` where the contract says string: it is sent as ISO 8601. */
+type WithDates<T> = T extends string
+	? T | Date
+	: T extends object
+		? { [K in keyof T]: WithDates<T[K]> }
+		: T;
+
+export interface ApiContext<E extends Endpoint> {
+	event: RequestEvent;
+	locals: App.Locals;
+	params: Output<E["params"]>;
+	query: Output<E["query"]>;
+	body: Output<E["body"]>;
+	/** Headers to add to the answer, `Cache-Control` included. */
+	headers: Headers;
+}
+
+type Result<E extends Endpoint> = E extends { events: object }
+	? Response
+	: WithDates<z.input<E["response"]>>;
+
+const invalid = (where: string, error: z.ZodError) =>
+	new ApiProblem("invalid_request", "The request does not match the contract.", {
+		fields: [...new Set(error.issues.map((issue) => [where, ...issue.path].join(".")))],
+	});
+
+/** A web session counts as a user where the instance has no sign-in; an app's token never does. */
+function hasIdentity(locals: App.Locals): boolean {
+	if (locals.user) return true;
+	return !loginEnabled && !locals.appSignIn && Boolean(locals.sessionId);
+}
+
+function checkCaller(entry: Endpoint, locals: App.Locals): void {
+	if (entry.access === "public") return;
+	if (!hasIdentity(locals)) throw new ApiProblem("unauthenticated", "Sign in to continue.");
+	if (entry.recentSignIn && !authTimeFresh(locals.authTime)) {
+		const maxAge = STEP_UP_WINDOW_MS / 1000;
+		throw new ApiProblem("reauth_required", "Your sign-in is too old for this. Sign in again.", {
+			headers: {
+				"www-authenticate": `Bearer error="insufficient_user_authentication", error_description="A more recent sign-in is required", max_age="${maxAge}"`,
+			},
+		});
+	}
+}
+
+async function readInput(entry: Endpoint, event: RequestEvent) {
+	const { request, url } = event;
+	let bodyInput: unknown;
+	if (entry.body) {
+		const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+		if (type !== "application/json") {
+			throw new ApiProblem("unsupported_media_type", "Send the body as application/json.");
+		}
+	}
+
+	const params = entry.params?.safeParse(event.params);
+	if (params && !params.success) throw invalid("params", params.error);
+
+	const query = entry.query?.safeParse(
+		Object.fromEntries(
+			Object.keys(entry.query.shape).flatMap((name) => {
+				const value = url.searchParams.get(name);
+				return value === null ? [] : [[name, value]];
+			})
+		)
+	);
+	if (query && !query.success) throw invalid("query", query.error);
+
+	if (entry.body) {
+		try {
+			bodyInput = await request.json();
+		} catch (thrown) {
+			// SvelteKit's own size limit surfaces here, with its status.
+			if (typeof (thrown as { status?: unknown }).status === "number") {
+				throw new ApiProblem("body_too_large", "The request is too large.");
+			}
+			throw new ApiProblem("invalid_request", "The body is not valid JSON.", { fields: ["body"] });
+		}
+	}
+	const body = entry.body?.safeParse(bodyInput);
+	if (body && !body.success) throw invalid("body", body.error);
+
+	return { params: params?.data ?? {}, query: query?.data ?? {}, body: body?.data ?? {} };
+}
+
+/**
+ * The wire form of a result, parsed with the response schema, which drops every field it does not
+ * name. Done in every environment: it costs little beside the work that made the data, and it is
+ * what keeps an internal field from leaving. A mismatch is logged by field path only, never
+ * content, and answered with a 500 instead of unchecked data.
+ */
+function serialize(entry: Endpoint, data: unknown): string {
+	const parsed = entry.response.safeParse(JSON.parse(JSON.stringify(data) ?? "null"));
+	if (!parsed.success) {
+		const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.code}`);
+		logger.error({ endpoint: entry.name, issues }, "api: response off contract");
+		throw new ApiProblem("internal", "Something went wrong.");
+	}
+	return JSON.stringify(parsed.data);
+}
+
+const API_ROUTE = Symbol.for("cerea.apiRoute");
+
+/** The entry an exported handler was made from, or undefined for a raw handler. */
+export function apiRouteEntry(handler: unknown): Endpoint | undefined {
+	return typeof handler === "function"
+		? (handler as { [API_ROUTE]?: Endpoint })[API_ROUTE]
+		: undefined;
+}
+
+export function apiRoute<E extends Endpoint>(
+	entry: E,
+	handler: (ctx: ApiContext<E>) => Result<E> | Promise<Result<E>>
+): RequestHandler {
+	const route: RequestHandler = async (event) => {
+		try {
+			checkCaller(entry, event.locals);
+			const input = await readInput(entry, event);
+			const headers = new Headers();
+			const result: unknown = await handler({
+				event,
+				locals: event.locals,
+				headers,
+				...input,
+			} as ApiContext<E>);
+
+			const status = entry.status ?? 200;
+			let response: Response;
+			if (entry.events) {
+				if (!(result instanceof Response)) throw new Error(`${entry.name} must answer a stream.`);
+				response = result;
+			} else if (status === 204) {
+				response = new Response(null, { status });
+			} else {
+				response = new Response(serialize(entry, result), {
+					status,
+					headers: { "content-type": "application/json" },
+				});
+			}
+			for (const [name, value] of headers) response.headers.set(name, value);
+			if (!response.headers.has("cache-control")) {
+				response.headers.set("cache-control", "no-store");
+			}
+			return response;
+		} catch (thrown) {
+			if (isRedirect(thrown)) throw thrown;
+			return problemResponse(toProblem(thrown));
+		}
+	};
+	return Object.assign(route, { [API_ROUTE]: entry });
+}
+
+/**
+ * The `fallback` of every v3 route file: a method the route does not serve is a 405 naming the
+ * ones it does.
+ */
+export const apiMethodNotAllowed: RequestHandler = ({ route }) => {
+	const allowed: string[] = ENDPOINTS.filter((entry) => routeIdOf(entry) === route.id).map(
+		(entry) => entry.method
+	);
+	if (allowed.includes("GET")) allowed.push("HEAD");
+	return problemResponse(
+		new ApiProblem("method_not_allowed", "This address does not answer that method.", {
+			headers: { allow: allowed.join(", ") },
+		})
+	);
+};
+
+/** The `fallback` of the catch-all route: any other path under `/api/v3`. */
+export const apiNotFound: RequestHandler = () =>
+	problemResponse(new ApiProblem("not_found", "There is nothing at this address."));

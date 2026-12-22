@@ -692,6 +692,13 @@ Full reference: [docs/dev/event-bus.md](docs/dev/event-bus.md).
 Cerea issues its own tokens to apps (`src/lib/server/appSignIn/`): consent at `/app-sign-in`, PKCE, rotating refresh tokens. A bearer request exists only under `/api/v3/`, is never an administrator and never falls back to the cookie. Anything long-lived opened by an app closes on `onAppSignInEnded`.
 
 Full reference: [docs/dev/app-sign-in.md](docs/dev/app-sign-in.md).
+### The public API (ADR 0169)
+
+`/api/v3`: one entry per endpoint in `src/lib/api/v3/`, routes wrapped in `apiRoute`, errors as
+problem documents, and a committed OpenAPI file (`npm run api-schema`). Changes to it must stay
+compatible; CI compares it with the last release's.
+
+Full reference: [docs/dev/public-api.md](docs/dev/public-api.md).
 
 ### Configuration
 
