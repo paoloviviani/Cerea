@@ -2927,7 +2927,7 @@
 	"knowledge.manager.tone.ready": "{count} ready",
 	"knowledge.manager.unreachable": "Could not reach the service. Try again.",
 	"knowledge.manager.update_failed": "Could not update it. Try again.",
-	"knowledge.manager.older_model": "Prepared with an older search model. Reindex to search it.",
+	"knowledge.manager.older_model": "Prepared with an older search model. Reindex to use the current one: if the older one is removed, search finds less until you do.",
 	"knowledge.manager.reindex_confirm": "Prepare all {count} documents for search again with the current model? This uses your allowance.",
 	"knowledge.manager.retry_failed": "Could not retry it. Try again.",
 	"knowledge.embedder.label": "Search model",

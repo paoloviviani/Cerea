@@ -2966,7 +2966,7 @@
 	"knowledge.manager.tone.ready": "{count} pronte",
 	"knowledge.manager.unreachable": "Impossibile raggiungere il servizio. Riprova.",
 	"knowledge.manager.update_failed": "Impossibile aggiornarla. Riprova.",
-	"knowledge.manager.older_model": "Preparata con un modello di ricerca più vecchio. Reindicizza per cercarvi.",
+	"knowledge.manager.older_model": "Preparata con un modello di ricerca più vecchio. Reindicizza per usare quello attuale: se il vecchio viene rimosso, fino ad allora la ricerca trova meno.",
 	"knowledge.manager.reindex_confirm": "Preparare di nuovo per la ricerca tutti i {count} documenti con il modello attuale? Questo consuma il tuo limite di utilizzo.",
 	"knowledge.manager.retry_failed": "Impossibile riprovare. Riprova.",
 	"knowledge.embedder.label": "Modello di ricerca",

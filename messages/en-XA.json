@@ -3136,7 +3136,7 @@
 	"knowledge.manager.tone.ready": "[{count} ŕéáďý]",
 	"knowledge.manager.unreachable": "[Ćóúľď ńóť ŕéáćȟ ťȟé śéŕǚíćé. Ťŕý áǧáíń.]",
 	"knowledge.manager.update_failed": "[Ćóúľď ńóť úþďáťé íť. Ťŕý áǧáíń.]",
-	"knowledge.manager.older_model": "[Þŕéþáŕéď ŵíťȟ áń óľďéŕ śéáŕćȟ ḿóďéľ. Ŕéíńďéẋ ťó śéáŕćȟ íť.]",
+	"knowledge.manager.older_model": "[Þŕéþáŕéď ŵíťȟ áń óľďéŕ śéáŕćȟ ḿóďéľ. Ŕéíńďéẋ ťó úśé ťȟé ćúŕŕéńť óńé: íƒ ťȟé óľďéŕ óńé íś ŕéḿóǚéď, śéáŕćȟ ƒíńďś ľéśś úńťíľ ýóú ďó.]",
 	"knowledge.manager.reindex_confirm": "[Þŕéþáŕé áľľ {count} ďóćúḿéńťś ƒóŕ śéáŕćȟ áǧáíń ŵíťȟ ťȟé ćúŕŕéńť ḿóďéľ? Ťȟíś úśéś ýóúŕ áľľóŵáńćé.]",
 	"knowledge.manager.retry_failed": "[Ćóúľď ńóť ŕéťŕý íť. Ťŕý áǧáíń.]",
 	"knowledge.embedder.label": "[Śéáŕćȟ ḿóďéľ]",
