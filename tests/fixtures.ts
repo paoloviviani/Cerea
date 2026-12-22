@@ -88,8 +88,9 @@ export const SESSION_COOKIE_NAME = process.env.COOKIE_NAME ?? "hf-chat";
 const MUTABLE_COLLECTIONS = [
 	"pushSubscriptions",
 	"conversations",
-	// Parked tool calls outlive their test: an older spec's row is what a bare `findOne` returns (C166).
+	// Parked tool calls and approvals outlive their test: an older spec's row is what a bare `findOne` returns (C166).
 	"parkedCalls",
+	"mcpElicitations",
 	"conversations.stats",
 	"abortedGenerations",
 	"generations",
