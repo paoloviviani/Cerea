@@ -40,6 +40,21 @@ export interface PendingSignIn {
 
 const random = () => randomBytes(32).toString("base64url");
 
+/**
+ * The address a user typed, as the app asks it and compares it with `issuer`: https without a
+ * scheme; host in lower case and punycode and no default port (the URL parser does both); no query,
+ * fragment or trailing slash; the base path kept.
+ */
+export function serverAddress(typed: string): string {
+	const text = typed.trim();
+	// `host:port` would parse as a scheme of its own, so look for the slashes.
+	const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+	if (url.protocol !== "https:" && url.protocol !== "http:") {
+		throw new Error("a server address is http or https");
+	}
+	return url.origin + url.pathname.replace(/\/+$/, "");
+}
+
 async function read(response: Response): Promise<Answer> {
 	const text = await response.text();
 	let body: Record<string, unknown> = {};
@@ -63,13 +78,14 @@ export class NativeClient {
 		readonly deviceName: string
 	) {}
 
-	static async discover(server: string, appName: string, deviceName: string) {
+	static async discover(typed: string, appName: string, deviceName: string) {
+		const server = serverAddress(typed);
 		const answer = await read(await fetch(`${server}/api/v3/discovery`));
 		if (answer.status !== 200) throw new Error(`discovery answered ${answer.status}`);
 		const discovery = answer.body as unknown as Discovery;
 		// RFC 8414, section 3.3: a server naming another one as its issuer could have this app hand it
-		// the other server's code.
-		if (discovery.issuer !== server.replace(/\/+$/, "")) {
+		// the other server's code. A redirect followed on the way does not change what was asked.
+		if (discovery.issuer !== server) {
 			throw new Error("the server's issuer is not the address asked");
 		}
 		if (!discovery.signIn.available) throw new Error("this server takes no app sign-ins");

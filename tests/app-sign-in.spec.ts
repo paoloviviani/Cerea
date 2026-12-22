@@ -17,7 +17,7 @@ import { expect, test, type Browser, type BrowserContextOptions, type Page } fro
 import config from "../playwright.config.ts";
 import { E2E_APP_BASE, E2E_DB_NAME, E2E_MONGO_URL } from "./fixtures.ts";
 import { startMockOidc, type MockOidc } from "./mock-oidc.ts";
-import { NativeClient, type Answer } from "./native-client.ts";
+import { NativeClient, serverAddress, type Answer } from "./native-client.ts";
 
 test.skip(({ browserName }) => browserName !== "chromium", "one browser is enough for this flow");
 
@@ -262,6 +262,56 @@ async function expectStandsAlone(page: Page) {
 	expect(layout.cardRight).toBeLessThanOrEqual(0);
 	expect(layout.covered).toBe(true);
 }
+
+// ── The address a user types ──────────────────────────────────────────────────
+
+test("an app normalises the address before it asks and compares", () => {
+	const cases = [
+		["Cerea.Example.ORG", "https://cerea.example.org"],
+		["https://Cerea.example.org:443/", "https://cerea.example.org"],
+		[" cerea.example.org:8443/Chat// ", "https://cerea.example.org:8443/Chat"],
+		["HTTP://cerea.example.org:80/chat/?from=mail#top", "http://cerea.example.org/chat"],
+		["bücher.example.org", "https://xn--bcher-kva.example.org"],
+		["[::1]:3000", "https://[::1]:3000"],
+	];
+	for (const [typed, asked] of cases) expect(serverAddress(typed), typed).toBe(asked);
+	expect(() => serverAddress("ftp://cerea.example.org")).toThrow("http or https");
+});
+
+/** A server that answers discovery with `issuer`, or sends the app on to another address. */
+async function stub(answer: (own: string) => { issuer?: string; location?: string }) {
+	const listener = createServer((req, res) => {
+		const { issuer, location } = answer(own);
+		if (location && req.url?.startsWith("/chat/")) {
+			res.writeHead(301, { location }).end();
+			return;
+		}
+		res.writeHead(200, { "content-type": "application/json", connection: "close" });
+		res.end(JSON.stringify({ issuer, signIn: { available: true } }));
+	});
+	await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+	const own = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+	return { own, close: () => listener.close() };
+}
+
+test("an address typed another way finds the same server", async () => {
+	const honest = await stub((own) => ({ issuer: `${own}/chat` }));
+	const typed = `${honest.own.replace("http", "HTTP")}/chat/?x=1`;
+	const client = await NativeClient.discover(typed, APP_NAME, DEVICE_NAME);
+	expect(client.server).toBe(`${honest.own}/chat`);
+	honest.close();
+});
+
+test("a redirect to another address does not make its issuer the one asked", async () => {
+	// As a redirect from http to https would: the answer comes from somewhere else than was asked.
+	const elsewhere = await stub((own) => ({ issuer: `${own}/chat` }));
+	const asked = await stub(() => ({ location: `${elsewhere.own}/api/v3/discovery` }));
+	await expect(NativeClient.discover(`${asked.own}/chat`, APP_NAME, DEVICE_NAME)).rejects.toThrow(
+		"issuer is not the address asked"
+	);
+	asked.close();
+	elsewhere.close();
+});
 
 // ── Scenarios ─────────────────────────────────────────────────────────────────
 
