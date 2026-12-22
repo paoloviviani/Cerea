@@ -503,9 +503,10 @@
 			</div>
 
 			<!-- Pinned to the top of the scrolling area, on the page's own
-		     background so the rows pass behind it rather than through it. -->
+			     background so the rows pass behind it. Over a background pattern the bar has no
+			     fill (appearance.css) and only the solid field covers them, so the hint is outside. -->
 			<div
-				class="chats-sticky sticky top-0 z-10 mb-4 bg-page pt-1 pb-2"
+				class="chats-sticky sticky top-0 z-10 bg-page pt-1 pb-1.5"
 				data-testid="chats-search-bar"
 			>
 				<div class="relative">
@@ -549,10 +550,10 @@
 						</button>
 					{/if}
 				</div>
-				<p id="chats-search-hint" class="mt-1.5 text-xs text-ink-faint">
-					{m["chat.list.search_hint"]()}
-				</p>
 			</div>
+			<p id="chats-search-hint" class="mb-6 text-xs text-ink-faint">
+				{m["chat.list.search_hint"]()}
+			</p>
 
 			{#if failure}
 				<p class="{s.ERROR} mb-4">{failure}</p>

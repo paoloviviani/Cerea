@@ -1146,8 +1146,8 @@
 		<div
 			class="relative flex min-w-[60px] flex-col gap-3 wrap-break-word text-ink prose-pre:my-2 {awaitingFirstContent ||
 			errorOnly
-				? 'answer-card answer-card-bare py-2.5'
-				: 'answer-card py-1'}"
+				? 'py-2.5'
+				: 'py-1'}"
 		>
 			{#if message.files?.length}
 				<ImageGroup class="flex h-fit flex-wrap gap-x-5 gap-y-2">

@@ -289,12 +289,13 @@ html.side-pane-open body {
 	--tw-prose-lead: var(--color-gray-600);
 	--tw-prose-links: var(--color-gray-900);
 	--tw-prose-bold: var(--color-gray-900);
-	--tw-prose-counters: var(--color-gray-500);
+	/* List numbers and captions sit straight on the page and its patterns: gray-500 is too faint there. */
+	--tw-prose-counters: var(--colour-text-faint);
 	--tw-prose-bullets: var(--color-gray-300);
 	--tw-prose-hr: var(--color-gray-200);
 	--tw-prose-quotes: var(--color-gray-900);
 	--tw-prose-quote-borders: var(--color-gray-200);
-	--tw-prose-captions: var(--color-gray-500);
+	--tw-prose-captions: var(--colour-text-faint);
 	--tw-prose-kbd: var(--color-gray-900);
 	--tw-prose-kbd-shadows: 10 10 10;
 	--tw-prose-code: var(--color-gray-900);
