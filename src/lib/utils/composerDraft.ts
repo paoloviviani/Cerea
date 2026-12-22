@@ -135,3 +135,66 @@ export function keepUnsentSendAsDraft(
 	writeComposerDraft(key, kept);
 	return kept;
 }
+
+/** A send that was posted and left before its response: the server may or may not hold it. */
+type PostedSend = { id: string; text: string };
+
+/** Under the draft prefix, so signing out drops these too. */
+const postedKey = (chat: string) => `${COMPOSER_DRAFT_PREFIX}posted:${chat}`;
+
+/** Ones the server never saved are never matched: keep only the latest few. */
+const POSTED_SENDS_KEPT = 5;
+
+function readPostedSends(chat: string): PostedSend[] {
+	try {
+		return JSON.parse(localStorage.getItem(postedKey(chat)) ?? "[]") as PostedSend[];
+	} catch {
+		return [];
+	}
+}
+
+function writePostedSends(chat: string, sends: PostedSend[]): void {
+	try {
+		if (!sends.length) localStorage.removeItem(postedKey(chat));
+		else localStorage.setItem(postedKey(chat), JSON.stringify(sends));
+	} catch {
+		// Unavailable storage: the draft keeps the text.
+	}
+}
+
+export function rememberPostedSend(chat: string, id: string, text: string): void {
+	writePostedSends(chat, [...readPostedSends(chat), { id, text }].slice(-POSTED_SENDS_KEPT));
+}
+
+export function forgetPostedSend(chat: string, id: string): void {
+	writePostedSends(
+		chat,
+		readPostedSends(chat).filter((send) => send.id !== id)
+	);
+}
+
+/**
+ * Takes out of the chat's draft the posted sends whose message the loaded thread holds, only
+ * where the draft still starts with exactly that text. `typed` is the box's text when it is
+ * newer than the stored one. Returns the draft.
+ */
+export function dropSavedSends(
+	chat: string,
+	loadedIds: string[],
+	typed = readComposerDraft(chatDraftKey(chat)) ?? ""
+): string {
+	const posted = readPostedSends(chat);
+	const saved = posted.filter((send) => loadedIds.includes(send.id));
+	if (!saved.length) return typed;
+	let draft = typed;
+	for (const { text } of saved) {
+		if (draft === text) draft = "";
+		else if (draft.startsWith(`${text}\n\n`)) draft = draft.slice(text.length + 2);
+	}
+	writePostedSends(
+		chat,
+		posted.filter((send) => !saved.includes(send))
+	);
+	writeComposerDraft(chatDraftKey(chat), draft);
+	return draft;
+}

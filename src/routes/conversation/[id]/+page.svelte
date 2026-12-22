@@ -14,7 +14,10 @@
 	import { beforeNavigate, goto } from "$app/navigation";
 	import {
 		chatDraftKey,
+		dropSavedSends,
+		forgetPostedSend,
 		keepUnsentSendAsDraft,
+		rememberPostedSend,
 		restoresSendText,
 		writeComposerDraft,
 	} from "#lib/utils/composerDraft.ts";
@@ -102,6 +105,8 @@
 		/** Waiting for the last turn's refresh. */
 		waiting: boolean;
 		posted: boolean;
+		/** The id the posted user message is stored under, if the server takes it. */
+		userMessageId?: string;
 		/** The user left the chat: nothing more is posted or shown for it. */
 		left: boolean;
 	};
@@ -252,13 +257,18 @@
 			here && draft ? draft : undefined
 		);
 		if (here) draft = kept;
+		// The server may have saved it: the thread that holds it takes it out again.
+		if (send.posted && send.userMessageId) {
+			rememberPostedSend(send.chat, send.userMessageId, send.text);
+		}
 		send.text = null;
 	}
 
 	/** A send that ends unsent because the user moved on: keep its text, say what was lost. */
 	function holdBack(send: Send) {
 		keepText(send);
-		if (send.hasFiles) $error = m["chat.page.attachments_not_kept"]();
+		// A posted send took its attachments with it, as far as anyone can tell.
+		if (send.hasFiles && !send.posted) $error = m["chat.page.attachments_not_kept"]();
 		send.hasFiles = false;
 	}
 
@@ -325,6 +335,8 @@
 		staleAt?: { index: number; from: string };
 	}): Promise<void> {
 		const sendConvId = convId;
+		// This send's attachments: any added while it waits belong to the next message.
+		const sendFiles = [...(files ?? [])];
 		const send: Send = {
 			chat: sendConvId,
 			generationId: v4(),
@@ -349,14 +361,20 @@
 		};
 		// Wait for the refresh the last turn started, then take the parent from what it
 		// loaded: the send is the click's, only its parent id waits for the server's ids.
-		// A second send while this one waits is the same click twice.
+		// Only one send waits at a time: the same text again is a double Enter, and any
+		// other message goes back in the box.
 		const branch = messagesPath;
 		const at = explicitMessageId
 			? branch.findIndex((message) => message.id === explicitMessageId)
 			: -1;
 		const before = staleAt ?? (at >= 0 ? { index: at, from: branch[at].from } : undefined);
 		const earlierSync = postTurnSyncs.get(sendConvId);
-		if (earlierSync && [...sends].some((s) => s.chat === sendConvId && s.waiting && !s.left)) {
+		const waiting = [...sends].find((s) => s.chat === sendConvId && s.waiting && !s.left);
+		if (earlierSync && waiting) {
+			if (!send.text || send.text === waiting.text) return;
+			// The composer empties its box as soon as this function first yields.
+			await tick();
+			draft = draft ? `${send.text}\n\n${draft}` : send.text;
 			return;
 		}
 		sends.add(send);
@@ -397,7 +415,7 @@
 			// stale controller a previous generation left behind.
 			messageUpdatesAbortController = new AbortController();
 			const base64Files = await Promise.all(
-				(files ?? []).map((file) =>
+				sendFiles.map((file) =>
 					// Every file travels as binary form data: base64 would add a third, and
 					// a 30 MB file would be copied as a 40 MB string on each side. Audio
 					// carries no base64 at all; the rest keep it only for the message on
@@ -537,6 +555,7 @@
 
 			const streamingMode = resolveStreamingMode($settings);
 
+			send.userMessageId = sentUserId;
 			send.posted = true;
 			const messageUpdatesIterator = await fetchMessageUpdates(
 				sendConvId,
@@ -570,6 +589,8 @@
 						!resumeElicitationId
 					) {
 						resyncAndResend = true;
+						// Refused, so still unsent.
+						send.posted = false;
 						return;
 					}
 					error.set(err.message);
@@ -592,7 +613,9 @@
 			// request (artifact "ask to fix") empties `files` around its call and
 			// restores the user's queued attachments right after, and an
 			// unconditional clear here would wipe that restored queue.
-			if (base64Files.length > 0 && !send.left) files = [];
+			if (base64Files.length > 0 && !send.left) {
+				files = files.filter((file) => !sendFiles.includes(file));
+			}
 			send.hasFiles = false;
 
 			await consumeMessageUpdates(messageUpdatesIterator, messageToWriteTo, {
@@ -714,13 +737,15 @@
 					// A no-op when that effect already re-attached.
 					if (stopFailed) void reattachToRun();
 				}
+			} catch (err) {
+				console.error(err);
 			} finally {
+				sends.delete(send);
 				syncDone();
 				if (postTurnSyncs.get(sendConvId) === sync) postTurnSyncs.delete(sendConvId);
 			}
 			// The server asked this tab to sync: one more send, from the synced tree. In the
 			// finally because the early return above skips whatever follows it.
-			sends.delete(send);
 			if (resyncAndResend && gone()) {
 				keepForLater();
 			} else if (resyncAndResend) {
@@ -1070,6 +1095,22 @@
 		}
 	});
 
+	// A send left before its response arrived was kept as a draft. Once the loaded thread
+	// holds that message, its text is taken out again.
+	$effect(() => {
+		const chat = convId;
+		const loaded = data.messages;
+		void tick().then(() => {
+			if (!showing(chat)) return;
+			const kept = dropSavedSends(
+				chat,
+				loaded.map((message) => message.id),
+				draft || undefined
+			);
+			if (draft) draft = kept;
+		});
+	});
+
 	$effect(() => {
 		// No staleness heuristic: the reaper marks a dead run terminal, flipping this false.
 		const streaming = isConversationGenerationActive(messages);
@@ -1153,7 +1194,8 @@
 		// Decided here and not from `page.params`, which still names this chat while the next loads.
 		for (const send of here) {
 			send.left = !stays;
-			keepText(send);
+			// Staying, only posted sends are left here, and their text is not put back.
+			if (!stays) keepText(send);
 		}
 		if (!stays && owner?.chat === chat) release(owner);
 
@@ -1165,9 +1207,14 @@
 		reattachController?.abort();
 		reattachController = undefined;
 
-		// Another guard kept the user here: what was not posted yet carries on.
+		// Another guard kept the user here: what was not posted yet carries on. Not when the
+		// page unloads ("leave"): the browser's own prompt may still let the user go.
 		complete?.catch((err: Error) => {
-			if (err.message !== "navigation cancelled" || !unposted.length) return;
+			if (type === "leave" || err.message !== "navigation cancelled" || !here.length) return;
+			for (const send of here) {
+				send.left = false;
+				if (send.posted && send.userMessageId) forgetPostedSend(chat, send.userMessageId);
+			}
 			unposted.forEach((send, i) => Object.assign(send, { left: false, text: texts[i] }));
 			draft = typed;
 			writeComposerDraft(chatDraftKey(chat), typed);

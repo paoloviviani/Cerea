@@ -152,7 +152,9 @@ const route = $state({ id: "c1" });
 let posts: { chat: string; inputs?: string }[];
 let stops: string[];
 let polls: number;
-let respond: () => Response;
+let respond: (signal?: AbortSignal | null) => Response | Promise<Response>;
+/** What each posted send named and carried. */
+let sent: { userMessageId?: string; files: number; signal?: AbortSignal | null }[];
 let stopAnswer: () => Response;
 /** What a poll of the conversation finds: a turn that never settles keeps the poll going. */
 let settled: boolean;
@@ -161,6 +163,7 @@ beforeEach(() => {
 	localStorage.clear();
 	route.id = "c1";
 	posts = [];
+	sent = [];
 	stops = [];
 	polls = 0;
 	settled = true;
@@ -187,11 +190,18 @@ beforeEach(() => {
 			}
 			const chat = url.match(/\/conversation\/(\w+)$/)?.[1];
 			if (chat && init?.method === "POST") {
-				const post = JSON.parse(String((init.body as FormData).get("data"))) as {
+				const form = init.body as FormData;
+				const post = JSON.parse(String(form.get("data"))) as {
 					inputs?: string;
+					userMessageId?: string;
 				};
 				posts.push({ chat, inputs: post.inputs });
-				return respond();
+				sent.push({
+					userMessageId: post.userMessageId,
+					files: form.getAll("files").length,
+					signal: init.signal,
+				});
+				return respond(init.signal);
 			}
 			return new Response("{}", { status: 200 });
 		})
@@ -228,7 +238,7 @@ async function mount() {
 		box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 	};
 	/** The click: Kit runs the guards and starts loading; the page still shows the old chat. */
-	const leave = (chat: string, complete: Promise<void> = new Promise(() => {})) => {
+	const leave = (chat: string, complete: Promise<void> = new Promise(() => {}), type = "link") => {
 		const to = chat
 			? { params: { id: chat }, route: { id: "/conversation/[id]" } }
 			: { params: {}, route: { id: "/" } };
@@ -236,13 +246,13 @@ async function mount() {
 		for (const [guard] of appNavigation().beforeNavigate.mock.calls as unknown as [
 			(navigation: unknown) => void,
 		][])
-			guard({ type: "link", to, complete });
+			guard({ type, to, complete });
 	};
 	/** The next chat has loaded: the route changes and its data replaces the old one. */
-	const arrive = (chat: string) => {
+	const arrive = (chat: string, data = dataFor(chat)) => {
 		Object.assign(navigating, { to: null });
 		route.id = chat;
-		void screen.rerender({ data: dataFor(chat) } as never);
+		void screen.rerender({ data } as never);
 	};
 	const switchTo = (chat: string) => {
 		leave(chat);
@@ -542,5 +552,153 @@ describe("a Stop that never reaches the server", () => {
 		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
 		// The turn was never settled, so nothing waited for it to be.
 		expect(polls).toBe(0);
+	});
+});
+
+/** A request whose response never arrives: it ends only when the page aborts it. */
+const unanswered = (signal?: AbortSignal | null) =>
+	new Promise<Response>((_, reject) =>
+		signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+	);
+/** The chat as the server holds it once it saved the message. */
+const savedData = (chat: string, id: string) => {
+	const data = dataFor(chat);
+	data.messages[1].children = [id];
+	data.messages.push(msg(id, "user", "two", [`${chat}-u0`, `${chat}-a0`], []));
+	return data;
+};
+const cancelled = () => {
+	const complete = Promise.reject(new Error("navigation cancelled"));
+	complete.catch(() => {});
+	return complete;
+};
+
+describe("a second message while one waits", () => {
+	it("goes back in the box, and a repeat of the waiting one is dropped", async () => {
+		const { type, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		type("three");
+		await settle();
+		expect(box().value).toBe("");
+		type("four");
+		await settle();
+		expect(box().value).toBe("four");
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await settle(300);
+		expect(posts.map((post) => post.inputs)).toEqual(["two", "three"]);
+		expect(box().value).toBe("four");
+	});
+
+	it("keeps the attachments added for it", async () => {
+		const { screen, type, attach, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		await attach("notes.txt");
+		type("four");
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await settle(300);
+		expect(sent[1].files).toBe(0);
+		expect(box().value).toBe("four");
+		expect(screen.container.textContent).toContain("notes.txt");
+	});
+});
+
+describe("a posted send left before its response", () => {
+	async function leftWithNewerTyping() {
+		const page = await mount();
+		await page.attach("notes.txt");
+		respond = unanswered;
+		page.type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		page.write("four");
+		page.switchTo("c2");
+		await settle(300);
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two\n\nfour");
+		// It took its attachments with it: nothing to report.
+		expect(get(error)).toBeUndefined();
+		return page;
+	}
+
+	it("is taken out of the draft once the chat holds it", async () => {
+		const { leave, arrive, box } = await leftWithNewerTyping();
+		leave("c1");
+		arrive("c1", savedData("c1", sent[0].userMessageId ?? ""));
+		await vi.waitFor(() => expect(box().value).toBe("four"));
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("four");
+	});
+
+	it("stays in the draft while the chat does not hold it", async () => {
+		const { switchTo, box } = await leftWithNewerTyping();
+		switchTo("c1");
+		await settle(300);
+		expect(box().value).toBe("two\n\nfour");
+	});
+
+	it("is not put back by a click on the same chat", async () => {
+		const { type, leave, box } = await mount();
+		respond = unanswered;
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		leave("c1");
+		await settle(300);
+		expect(box().value).toBe("");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+	});
+
+	it("is not put back when another guard cancels the navigation", async () => {
+		const { type, leave, box } = await mount();
+		respond = unanswered;
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		leave("c2", cancelled());
+		Object.assign(navigating, { to: null });
+		await settle(300);
+		expect(box().value).toBe("");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+	});
+});
+
+describe("a page unload that another guard cancels", () => {
+	it("keeps the stored draft: the browser may still let the user go", async () => {
+		const { type, leave } = await mount();
+		holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		leave("", cancelled(), "leave");
+		Object.assign(navigating, { to: null });
+		await settle(100);
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three");
+	});
+});
+
+describe("a refresh that fails after a send", () => {
+	it("does not leave the send behind", async () => {
+		const { type, write, attach, leave } = await mount();
+		await attach("notes.txt");
+		reading = Promise.reject(new Error("unreadable"));
+		reading.catch(() => {});
+		appNavigation().invalidate.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await settle();
+		reading = undefined;
+		respond = running;
+		write("");
+		type("again");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		// A send still listed as not posted would keep this click from closing the stream.
+		leave("c1");
+		expect(sent[0].signal?.aborted).toBe(true);
 	});
 });
