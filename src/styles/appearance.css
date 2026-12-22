@@ -122,7 +122,8 @@
 
 /* Answers sit directly on the pattern, with no surface of their own: a filled
    column reads as a box cut out of the page. The patterns are kept faint enough
-   for text instead (palettes.contrast.test.ts, tests/palettes.spec.ts). */
+   for text instead (palettes.contrast.test.ts, tests/background-patterns.spec.ts). */
+
 /* Dialog-like pills over the page (the error toast) are solid too. */
 :root[data-background] .solid-on-pattern {
 	background-color: var(--colour-surface);
@@ -165,7 +166,7 @@
 	mask-repeat: no-repeat;
 }
 /* Top fade, at every width: the scroller starts right under the top bar, so
-   scrolled content (text, answer boxes with rounded corners) was cut off hard
+   scrolled content was cut off hard
    at the bar's edge. Once scrolled (data-top-fade, set by ChatMessageColumn,
    which both the chat and the /code session view use; never at the very top, so
    the first line stays whole) the first 1.75rem dissolves instead. A mask

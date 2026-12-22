@@ -381,6 +381,12 @@ describe("chat shell text goes through the tokens", () => {
 			hl.match(/\.hljs-selector-id,\s*\.hljs-title\s*\{\s*color:\s*(#[0-9a-f]{6})/i)?.[1] ?? "";
 		expect(contrast(title, "#fafafa")).toBeGreaterThanOrEqual(FLOOR);
 	});
+	it("list numbers and captions in answers use the faint text token in light mode", () => {
+		// That token is measured on the page and on every pattern below; a bare grey is not.
+		for (const name of ["counters", "captions"]) {
+			expect(mainCss).toMatch(new RegExp(`--tw-prose-${name}:\\s*var\\(--colour-text-faint\\)`));
+		}
+	});
 	it("the composer's fade is the page, never white", () => {
 		const col = read("../lib/components/chat/ChatMessageColumn.svelte");
 		expect(col).not.toMatch(/from-white|via-white|dark:from-gray-900/);

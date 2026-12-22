@@ -503,7 +503,8 @@
 			</div>
 
 			<!-- Pinned to the top of the scrolling area, on the page's own
-		     background so the rows pass behind it rather than through it. -->
+			     background so the rows pass behind it. Over a background pattern the bar has no
+			     fill (appearance.css) and only the solid field covers them, so the hint is outside. -->
 			<div
 				class="chats-sticky sticky top-0 z-10 bg-page pt-1 pb-1.5"
 				data-testid="chats-search-bar"
@@ -550,8 +551,6 @@
 					{/if}
 				</div>
 			</div>
-			<!-- Outside the pinned bar: over a background pattern the bar has no fill, so only
-			     the solid field may have rows pass behind it. -->
 			<p id="chats-search-hint" class="mb-6 text-xs text-ink-faint">
 				{m["chat.list.search_hint"]()}
 			</p>
