@@ -2729,6 +2729,15 @@ class TestSetUnreadKey(Deploy):
         self.write("compose.override.yaml", textwrap.dedent(netbird))
         self.assertEqual(cfg.unread_keys(self.dir, sorted(keys), self.env()), [])
 
+    def test_every_pass_through_form_counts_as_read(self):
+        for form in ('\n      - "NOPE_KEY"', "\n      NOPE_KEY:  # from .env", "\n      NOPE_KEY: null",
+                     "\n      NOPE_KEY: ~", ' [OTHER, "NOPE_KEY"]'):
+            with self.subTest(form=form):
+                self.write("compose.override.yaml", f"services:\n  chat:\n    environment:{form}\n")
+                self.assertEqual(cfg.unread_keys(self.dir, ["NOPE_KEY"], self.env()), [])
+        self.write("compose.override.yaml", 'services:\n  chat:\n    environment:\n      NOPE_KEY: "fixed"\n')
+        self.assertEqual(cfg.unread_keys(self.dir, ["NOPE_KEY"], self.env()), ["NOPE_KEY"])
+
     def test_a_key_the_override_interpolates_or_passes_through_is_read(self):
         self.write("compose.override.yaml", 'services:\n  chat:\n    environment:\n'
                    '      MCP_TOOL_TIMEOUT_MS: "${MCP_TOOL_TIMEOUT_MS:-1}"\n      OTHER_A:\n'

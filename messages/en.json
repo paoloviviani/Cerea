@@ -4159,7 +4159,7 @@
 	"workspace.agents.row.reviewer": "Reviewer",
 	"workspace.agents.row.you": "You",
 	"workspace.agents.row.loop_fixed": "always: the reviewer cannot see the session's history to judge a repeat",
-	"workspace.agents.escalate_list": "On Ask and Auto, some things always come to you whatever is set: a command that sends a secret or a .env file off the computer, and writes to CI configuration or .git. So does opening a credential store, unless outside access is on Secret rules. On Allow nothing comes to you except calls to your other computers: only the agent's own state and configuration on the computer, and what its owner refused there, are refused.",
+	"workspace.agents.escalate_list": "On Ask and Auto, some things always come to you whatever is set: a command that sends a secret or a .env file off the computer, and writes to CI configuration or .git. So does opening a credential store, unless you chose to always allow it or, on Auto, outside access is on Secret rules. On Allow nothing comes to you except calls to your other computers: only the agent's own state and configuration on the computer, and what its owner refused there, are refused.",
 	"workspace.agents.never_review": "To keep one computer's commands and paths away from the reviewer, open its permissions in Code and turn on Never auto review requests.",
 	"workspace.agents.test.button": "Test on the standard cases",
 	"workspace.agents.test.running": "Testing…",

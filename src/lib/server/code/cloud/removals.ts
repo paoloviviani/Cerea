@@ -33,16 +33,19 @@ async function removeMachine(id: ObjectId, owner: string, timeoutMs?: number): P
 	const config = cloudSettings().config;
 	if (!config) return false;
 	const client = new SandboxClient(config);
+	// A manager that has just started answers 404 for every machine until it has read them back, so a
+	// 404 means "gone" only if it was ready before being asked.
+	const health = await client.health().catch(() => null);
+	if (!health) return false;
 	try {
 		await client.deleteMachine(owner, id.toHexString(), { timeoutMs });
 		return true;
 	} catch (err) {
-		if (!(err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine"))) {
-			return false;
-		}
-		// A manager that has just started answers 404 for every machine until it has read them back.
-		const health = await client.health().catch(() => null);
-		return !!health && health.machines_detail?.ready !== false;
+		return (
+			health.machines_detail?.ready !== false &&
+			err instanceof SandboxError &&
+			(err.status === 404 || err.code === "no_such_machine")
+		);
 	}
 }
 
@@ -81,10 +84,14 @@ export async function removeCloudMachine(id: ObjectId, owner: string): Promise<v
 	);
 }
 
-/** One pass: every due row, one at a time. */
-export async function runCloudRemovals(now = new Date()): Promise<void> {
+/**
+ * One pass: every due row, one at a time. The time is read for each row, not once: a manager that
+ * hangs makes a pass outlast the leases and waits counted from its start.
+ */
+export async function runCloudRemovals(clock = () => new Date()): Promise<void> {
 	if (!machinesDeployed()) return;
 	for (;;) {
+		const now = clock();
 		const row = await claim(collections.cloudRemovals, FIELDS, {
 			filter: { nextTryAt: { $lte: now } },
 			ttlMs: LEASE_MS,
@@ -98,14 +105,26 @@ export async function runCloudRemovals(now = new Date()): Promise<void> {
 		} else {
 			await collections.cloudRemovals.updateOne(
 				{ _id: row._id },
-				{ $set: { nextTryAt: new Date(now.getTime() + retryAfter(row.attempts)) } }
+				{ $set: { nextTryAt: new Date(clock().getTime() + retryAfter(row.attempts)) } }
 			);
 		}
 	}
 }
 
 let stop: (() => void) | undefined;
+let running = false;
+
+/** A pass that is still waiting for the manager is not joined by another. */
+async function pass(): Promise<void> {
+	if (running) return;
+	running = true;
+	try {
+		await runCloudRemovals();
+	} finally {
+		running = false;
+	}
+}
 
 export function startCloudRemovals(): void {
-	stop ??= every(PASS_MS, () => runCloudRemovals(), "[cloud] removal pass failed");
+	stop ??= every(PASS_MS, pass, "[cloud] removal pass failed");
 }

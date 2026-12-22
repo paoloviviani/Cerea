@@ -4264,7 +4264,10 @@ def unread_keys(root: Path, keys: list, values: dict) -> list:
     for text in compose_files(root, values).values():
         read.update(re.findall(interpolated, text))
         # `- KEY` and `KEY:` with no value take it from .env too.
-        read.update(re.findall(r"^\s*(?:- *)?([A-Z_][A-Z0-9_]*):?\s*$", text, re.M))
+        read.update(re.findall(
+            r"""^\s*(?:- *)?["']?([A-Z_][A-Z0-9_]*)["']?(?::(?:\s*(?:null|~))?)?\s*(?:\s#.*)?$""", text, re.M))
+        for listed in re.findall(r"environment:\s*\[([^\]]*)\]", text):
+            read.update(re.findall(r"""(?:^|,)\s*["']?([A-Z_][A-Z0-9_]*)["']?\s*(?=,|$)""", listed))
         takers |= env_file_services(text)
     if takers - {"backup"}:
         return []  # a service takes all of .env: what it reads cannot be told from here

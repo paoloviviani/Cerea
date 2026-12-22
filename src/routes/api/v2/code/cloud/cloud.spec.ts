@@ -34,7 +34,7 @@ const state = vi.hoisted(() => ({
 		/** The manager still holds the machine as being created: it refuses stop and delete itself. */
 		creating: false,
 		/** The delete call fails: with an error, or with the 404 of a manager still reading its machines. */
-		failDelete: undefined as "error" | "not_ready" | undefined,
+		failDelete: undefined as "error" | "not_ready" | "adopting" | undefined,
 		/** Whether the machine view says so (a manager from 0.72); off, only the refusal tells. */
 		reportCreating: false,
 	},
@@ -144,7 +144,7 @@ function stubManager() {
 					enabled: true,
 					runtime: "runsc",
 					runsc_registered: state.manager.runsc,
-					ready: state.manager.failDelete !== "not_ready",
+					ready: !["not_ready", "adopting"].includes(state.manager.failDelete ?? ""),
 				},
 			});
 		}
@@ -174,6 +174,11 @@ function stubManager() {
 			return json(500, { error: { code: "docker_error", message: "no" } });
 		if (method === "DELETE" && state.manager.failDelete === "not_ready")
 			return json(404, { error: { code: "no_such_machine", message: "none" } });
+		if (method === "DELETE" && state.manager.failDelete === "adopting") {
+			// It finishes reading its machines right after this answer.
+			state.manager.failDelete = undefined;
+			return json(404, { error: { code: "no_such_machine", message: "none" } });
+		}
 		const m = state.manager.machines.get(`${owner}/${id}`);
 		if (!m) return json(404, { error: { code: "no_such_machine", message: "none" } });
 		if (!action && method === "GET") return json(200, view(owner, id));
@@ -833,7 +838,7 @@ describe("machines of an erased or merged account", () => {
 			const before = deletes();
 			await runCloudRemovals();
 			expect(deletes()).toBe(before);
-			await runCloudRemovals(later());
+			await runCloudRemovals(later);
 			expect(state.manager.machines.size).toBe(0);
 			expect(await removals()).toEqual([]);
 		});
@@ -842,11 +847,11 @@ describe("machines of an erased or merged account", () => {
 			const p = await withTwo();
 			state.machines = "false";
 			await run(p.user._id);
-			await runCloudRemovals(later());
+			await runCloudRemovals(later);
 			expect(deletes()).toBe(0);
 			expect(await removals()).toHaveLength(2);
 			state.machines = "true";
-			await runCloudRemovals(later());
+			await runCloudRemovals(later);
 			expect(state.manager.machines.size).toBe(0);
 			expect(await removals()).toEqual([]);
 		});
@@ -863,10 +868,12 @@ describe("machines of an erased or merged account", () => {
 		const p = await withTwo();
 		state.manager.creating = true;
 		await deleteCloudEnvironmentFor(p.user._id);
-		await runCloudRemovals(later());
+		await runCloudRemovals(later);
 		const [row] = await removals();
 		expect(row.attempts).toBe(2);
-		expect(row.nextTryAt.getTime() - (row.lastTriedAt as Date).getTime()).toBe(2 * 60_000);
+		const wait = row.nextTryAt.getTime() - (row.lastTriedAt as Date).getTime();
+		expect(wait).toBeGreaterThanOrEqual(2 * 60_000);
+		expect(wait).toBeLessThan(2 * 60_000 + 10_000);
 	});
 
 	it("does not take a 404 from a manager that is still reading its machines as removed", async () => {
@@ -874,6 +881,37 @@ describe("machines of an erased or merged account", () => {
 		state.manager.failDelete = "not_ready";
 		await deleteCloudEnvironmentFor(p.user._id);
 		expect(await removals()).toHaveLength(2);
+	});
+
+	it("nor from one that finishes reading them right after answering", async () => {
+		const p = await person();
+		await mine(p).create();
+		state.manager.failDelete = "adopting";
+		await deleteCloudEnvironmentFor(p.user._id);
+		expect(state.manager.machines.size).toBe(1);
+		expect(await removals()).toHaveLength(1);
+		await runCloudRemovals(later);
+		expect(state.manager.machines.size).toBe(0);
+		expect(await removals()).toEqual([]);
+	});
+
+	it("revokes the environment's computer on a merge, though its row has moved by then", async () => {
+		const p = await person();
+		const id = (await mine(p).create()).data.environment.id;
+		await collections.codeDevices.insertOne({
+			_id: new ObjectId(),
+			userId: p.user._id,
+			cloudEnvironmentId: new ObjectId(id),
+			machineId: "cloud-merged",
+			name: "n",
+			status: "paired",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		await mergeChatUsers(p.user._id, (await person()).user._id);
+		expect(await collections.codeDevices.findOne({ machineId: "cloud-merged" })).toMatchObject({
+			status: "revoked",
+		});
 	});
 });
 
@@ -1293,11 +1331,7 @@ describe.each(process.env.PERSON_KEY_FORCE ? [] : ["running", "done"])(
 			} as never);
 			await pastCreation(env._id.toHexString());
 			await deleteFor(id, env._id.toHexString());
-			// `unpair` looks the device up by the environment's person key: a leftover row under the
-			// account id is not found once the run is done.
-			expect((await collections.codeDevices.findOne({}))?.status).toBe(
-				stage === "done" && key === "account id" ? "paired" : "revoked"
-			);
+			expect((await collections.codeDevices.findOne({}))?.status).toBe("revoked");
 		});
 	}
 );

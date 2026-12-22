@@ -562,10 +562,8 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 		}
 	);
 	await collections.cloudEnvTokens.deleteMany({ environmentId: env._id });
-	const device = await collections.codeDevices.findOne({
-		userId: await ownerFilterValue(env.userId),
-		cloudEnvironmentId: env._id,
-	});
+	// By the environment alone: on a merge the machine's row may already be the other account's.
+	const device = await collections.codeDevices.findOne({ cloudEnvironmentId: env._id });
 	if (!device) return;
 	await collections.codeDevices.updateOne(
 		{ _id: device._id },
@@ -574,14 +572,19 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 			$unset: { browserDefault: "", browserDefaultAt: "" },
 		}
 	);
-	const accountId = await userIdOfOwner(env.userId);
+	// On a merge, both accounts: the row may have moved while its schedules have not yet.
+	const accounts = new Map<string, ObjectId>();
+	for (const key of [env.userId, device.userId]) {
+		const accountId = await userIdOfOwner(key);
+		if (accountId) accounts.set(accountId.toHexString(), accountId);
+	}
 	const id = device._id.toHexString();
 	dropMachineConnection(id, 4403, "the cloud environment was deleted");
-	if (accountId) void onDeviceRemoved(accountId, id);
 	void deleteCodeDeviceAttachments(id).catch((err) =>
 		logger.error({ err, deviceId: id }, "cloud environment: attachments not removed")
 	);
-	if (accountId) {
+	for (const accountId of accounts.values()) {
+		void onDeviceRemoved(accountId, id);
 		void disableSchedulesForDevice(accountId, id).catch((err) =>
 			logger.error({ err, deviceId: id }, "cloud environment: schedules not switched off")
 		);
