@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **In a narrow window, the scroll arrows no longer sit on an approval card's buttons.** They are hidden while a waiting card's buttons are on screen. No action needed on update.
 - **Resources, Agents no longer draws an empty block above your computers' connectors** when you have no connectors of your own. No action needed on update.
 - **The model's name is no longer cut short in a narrow chat on a computer.** Beside an open file, room was held for buttons that were not there. No action needed on update.
 - **The bottom of a file no longer names its type twice.** It said "PDF PDF" and "HTML Html". No action needed on update.

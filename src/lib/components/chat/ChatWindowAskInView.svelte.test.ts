@@ -206,6 +206,34 @@ describe("the composer beside an open side panel", () => {
 	});
 });
 
+describe("the jump arrows and a waiting card, at 360 by 640", () => {
+	it("do not sit on the card's buttons", async () => {
+		const { screen, scroller, show } = await mount();
+		await show(turn("", []));
+		await show(turn(long.slice(0, 200), [asking]));
+		await settle();
+		// Far enough for both arrows: scrolled up, with the card's buttons still on screen.
+		const more = document.createElement("div");
+		more.style.height = "600px";
+		screen.container.querySelector("[data-ask-card]")?.closest("[data-message-id]")?.after(more);
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+		scroller.scrollTop -= 1;
+		await settle();
+		const arrows = () =>
+			[...screen.container.querySelectorAll<HTMLElement>("button")].filter((b) =>
+				/^Scroll/i.test(b.getAttribute("aria-label") ?? "")
+			);
+		await vi.waitFor(() => expect(arrows().length).toBeGreaterThan(0));
+		await vi.waitFor(() => {
+			for (const arrow of arrows()) expect(arrow.getClientRects()).toHaveLength(0);
+		});
+		// Once the card is off screen they are back.
+		scroller.scrollTop = 0;
+		await vi.waitFor(() => expect(arrows().some((a) => a.getClientRects().length > 0)).toBe(true));
+		screen.unmount();
+	});
+});
+
 describe("how far a waiting card may move the view", () => {
 	it("leaves a reader of a long reply in a wide window where they are", async () => {
 		const { screen, scroller, show, hidden } = await mount(1000, 640);
