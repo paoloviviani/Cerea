@@ -176,6 +176,375 @@
 				}
 			}
 		},
+		"/api/v3/conversations/{id}/messages": {
+			"get": {
+				"operationId": "listMessages",
+				"summary": "A chat's messages, the newest first: the whole tree, or with `leaf` only the branch that ends there.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "leaf",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 200
+						}
+					},
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 30,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Message"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/messages/{messageId}/events": {
+			"get": {
+				"operationId": "streamMessageEvents",
+				"summary": "Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. Data may carry a `pad` field: ignore it.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"x-events": {
+					"partReset": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_partReset"
+					},
+					"partStart": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_partStart"
+					},
+					"partDelta": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_partDelta"
+					},
+					"partEnd": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_partEnd"
+					},
+					"status": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_status"
+					},
+					"title": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_title"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_tool"
+					},
+					"file": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_file"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_finalAnswer"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_reasoning"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_routerMetadata"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_turnStats"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_elicitation"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_plan"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_subAgent"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_browse"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_memory"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_turnState"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_backgroundTask"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_codeExecution"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_agentSession"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_artifactDraft"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_toolDraft"
+					},
+					"end": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_end"
+					},
+					"events_expired": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_events_expired"
+					}
+				},
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "messageId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "after",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `partReset`: `#/components/schemas/Event_streamMessageEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamMessageEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamMessageEvents_partDelta`\n- `partEnd`: `#/components/schemas/Event_streamMessageEvents_partEnd`\n- `status`: `#/components/schemas/Event_streamMessageEvents_status`\n- `title`: `#/components/schemas/Event_streamMessageEvents_title`\n- `tool`: `#/components/schemas/Event_streamMessageEvents_tool`\n- `file`: `#/components/schemas/Event_streamMessageEvents_file`\n- `finalAnswer`: `#/components/schemas/Event_streamMessageEvents_finalAnswer`\n- `reasoning`: `#/components/schemas/Event_streamMessageEvents_reasoning`\n- `routerMetadata`: `#/components/schemas/Event_streamMessageEvents_routerMetadata`\n- `turnStats`: `#/components/schemas/Event_streamMessageEvents_turnStats`\n- `elicitation`: `#/components/schemas/Event_streamMessageEvents_elicitation`\n- `plan`: `#/components/schemas/Event_streamMessageEvents_plan`\n- `subAgent`: `#/components/schemas/Event_streamMessageEvents_subAgent`\n- `browse`: `#/components/schemas/Event_streamMessageEvents_browse`\n- `memory`: `#/components/schemas/Event_streamMessageEvents_memory`\n- `turnState`: `#/components/schemas/Event_streamMessageEvents_turnState`\n- `backgroundTask`: `#/components/schemas/Event_streamMessageEvents_backgroundTask`\n- `codeExecution`: `#/components/schemas/Event_streamMessageEvents_codeExecution`\n- `agentSession`: `#/components/schemas/Event_streamMessageEvents_agentSession`\n- `artifactDraft`: `#/components/schemas/Event_streamMessageEvents_artifactDraft`\n- `toolDraft`: `#/components/schemas/Event_streamMessageEvents_toolDraft`\n- `end`: `#/components/schemas/Event_streamMessageEvents_end`\n- `events_expired`: `#/components/schemas/Event_streamMessageEvents_events_expired`",
+						"content": {
+							"text/event-stream": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/discovery": {
 			"get": {
 				"operationId": "getDiscovery",
@@ -610,6 +979,1359 @@
 			}
 		},
 		"schemas": {
+			"AgentSessionUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "agentSession"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"action": {
+						"type": "string",
+						"x-extensible-enum": [
+							"started",
+							"prompted",
+							"ended"
+						],
+						"description": "Known values: started, prompted, ended. More may be added."
+					},
+					"deviceId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"sessionId": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"labels": {
+						"type": "object",
+						"properties": {
+							"device": {
+								"type": "string"
+							},
+							"workspace": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"device",
+							"workspace"
+						]
+					},
+					"wake": {
+						"type": "string",
+						"x-extensible-enum": [
+							"needs-access",
+							"paused"
+						],
+						"description": "Known values: needs-access, paused. More may be added."
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"action",
+					"deviceId",
+					"workspaceId",
+					"sessionId",
+					"title",
+					"labels"
+				]
+			},
+			"ArtifactDraftUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "artifactDraft"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"toolCallId": {
+						"type": "string"
+					},
+					"command": {
+						"type": "string"
+					},
+					"identifier": {
+						"type": "string"
+					},
+					"artifactType": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"content": {
+						"type": "string"
+					},
+					"contentComplete": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"toolCallId",
+					"content"
+				]
+			},
+			"ArtifactPart": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "artifact"
+					},
+					"id": {
+						"type": "string",
+						"description": "Unique within the message."
+					},
+					"text": {
+						"type": "string"
+					},
+					"complete": {
+						"type": "boolean",
+						"description": "False while more may come, and after a reply was stopped or failed in it."
+					},
+					"identifier": {
+						"type": "string",
+						"description": "The artifact this block writes to."
+					},
+					"operation": {
+						"type": "string",
+						"x-extensible-enum": [
+							"create",
+							"update"
+						],
+						"description": "A create of a known identifier rewrites it. Known values: create, update. More may be added."
+					},
+					"artifactType": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"language": {
+						"type": "string"
+					},
+					"edits": {
+						"description": "For an update, the replacements to make, once the block has ended.",
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"old": {
+									"type": "string"
+								},
+								"new": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"old",
+								"new"
+							]
+						}
+					},
+					"deleted": {
+						"description": "The user deleted this version: no content.",
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"text",
+					"complete",
+					"identifier",
+					"operation"
+				]
+			},
+			"ArtifactPartStart": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "artifact"
+					},
+					"id": {
+						"type": "string"
+					},
+					"identifier": {
+						"type": "string",
+						"description": "The artifact this block writes to."
+					},
+					"operation": {
+						"type": "string",
+						"x-extensible-enum": [
+							"create",
+							"update"
+						],
+						"description": "A create of a known identifier rewrites it. Known values: create, update. More may be added."
+					},
+					"artifactType": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"language": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"identifier",
+					"operation"
+				]
+			},
+			"BackgroundTaskUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "backgroundTask"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"taskId": {
+						"type": "string"
+					},
+					"callId": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"completed",
+							"error"
+						],
+						"description": "Known values: running, completed, error. More may be added."
+					},
+					"summary": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					},
+					"followUp": {
+						"type": "boolean"
+					},
+					"automatic": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"taskId",
+					"state"
+				]
+			},
+			"BrowseUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "browse"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"goal": {
+						"type": "string"
+					},
+					"model": {
+						"type": "string"
+					},
+					"vision": {
+						"type": "boolean"
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"waiting",
+							"done",
+							"failed",
+							"stopped"
+						],
+						"description": "Known values: running, waiting, done, failed, stopped. More may be added."
+					},
+					"where": {
+						"type": "object",
+						"properties": {
+							"kind": {
+								"type": "string"
+							},
+							"name": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"kind"
+						]
+					},
+					"activity": {
+						"type": "string"
+					},
+					"waitingOn": {
+						"type": "string"
+					},
+					"driving": {
+						"type": "boolean"
+					},
+					"steps": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "number"
+								},
+								"action": {
+									"type": "string"
+								},
+								"page": {
+									"type": "string"
+								},
+								"state": {
+									"type": "string"
+								},
+								"note": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"id",
+								"action",
+								"state"
+							]
+						}
+					},
+					"finalUrl": {
+						"type": "string"
+					},
+					"stoppedReason": {
+						"type": "string"
+					},
+					"stopDetail": {
+						"type": "string"
+					},
+					"stopNote": {
+						"type": "string"
+					},
+					"leftOpen": {
+						"type": "string"
+					},
+					"pageChanged": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"uuid",
+					"goal",
+					"model",
+					"status",
+					"steps"
+				]
+			},
+			"CodeExecutionOutputsUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "codeExecution"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "outputs"
+					},
+					"runKey": {
+						"type": "string"
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ProducedFile"
+						}
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"runKey",
+					"files"
+				]
+			},
+			"CodeExecutionRequestUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "codeExecution"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "request"
+					},
+					"executionId": {
+						"type": "string"
+					},
+					"code": {
+						"type": "string"
+					},
+					"toolUuid": {
+						"type": "string"
+					},
+					"expiresAt": {
+						"type": "number"
+					},
+					"runner": {
+						"type": "string",
+						"x-extensible-enum": [
+							"server"
+						],
+						"description": "Known values: server. More may be added."
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"executionId",
+					"code"
+				]
+			},
+			"CodeExecutionResolvedUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "codeExecution"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "resolved"
+					},
+					"executionId": {
+						"type": "string"
+					},
+					"outcome": {
+						"type": "object",
+						"properties": {
+							"ok": {
+								"type": "boolean"
+							},
+							"stdout": {
+								"type": "string"
+							},
+							"stderr": {
+								"type": "string"
+							},
+							"result": {
+								"type": "string"
+							},
+							"error": {
+								"type": "string"
+							},
+							"timeout": {
+								"type": "object",
+								"properties": {
+									"seconds": {
+										"type": "number"
+									},
+									"mountedFiles": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									}
+								},
+								"required": [
+									"seconds",
+									"mountedFiles"
+								]
+							}
+						},
+						"required": [
+							"ok",
+							"stdout",
+							"stderr"
+						]
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ProducedFile"
+						}
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"executionId",
+					"outcome"
+				]
+			},
+			"CodeExecutionUpdate": {
+				"oneOf": [
+					{
+						"$ref": "#/components/schemas/CodeExecutionRequestUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/CodeExecutionResolvedUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/CodeExecutionOutputsUpdate"
+					}
+				],
+				"discriminator": {
+					"propertyName": "subtype",
+					"mapping": {
+						"request": "#/components/schemas/CodeExecutionRequestUpdate",
+						"resolved": "#/components/schemas/CodeExecutionResolvedUpdate",
+						"outputs": "#/components/schemas/CodeExecutionOutputsUpdate"
+					}
+				}
+			},
+			"ElicitationRequestUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "elicitation"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "request"
+					},
+					"request": {
+						"type": "object",
+						"properties": {
+							"elicitationId": {
+								"type": "string"
+							},
+							"source": {
+								"type": "string"
+							},
+							"server": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string",
+								"x-extensible-enum": [
+									"form",
+									"url"
+								],
+								"description": "Known values: form, url. More may be added."
+							},
+							"message": {
+								"type": "string"
+							},
+							"fields": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"propertyNames": {
+										"type": "string"
+									},
+									"additionalProperties": {}
+								}
+							},
+							"url": {
+								"type": "string"
+							},
+							"toolApproval": {
+								"type": "object",
+								"properties": {
+									"tool": {
+										"type": "string"
+									},
+									"args": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string"
+										},
+										"additionalProperties": {}
+									}
+								},
+								"required": [
+									"tool",
+									"args"
+								]
+							},
+							"childSessionId": {
+								"type": "string"
+							},
+							"childTitle": {
+								"type": "string"
+							},
+							"helper": {
+								"type": "object",
+								"properties": {
+									"kind": {
+										"type": "string"
+									},
+									"title": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"kind",
+									"title"
+								]
+							},
+							"browse": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {}
+							},
+							"reviewNote": {
+								"type": "string"
+							},
+							"reviewing": {
+								"type": "boolean"
+							},
+							"permissionClass": {
+								"type": "string"
+							},
+							"readOnly": {
+								"type": "boolean"
+							},
+							"secretValue": {
+								"type": "object",
+								"properties": {
+									"key": {
+										"type": "string"
+									},
+									"file": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"key",
+									"file"
+								]
+							}
+						},
+						"required": [
+							"elicitationId",
+							"server",
+							"mode",
+							"message"
+						]
+					},
+					"expiresAt": {
+						"description": "Epoch milliseconds.",
+						"type": "number"
+					},
+					"toolUuid": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"request"
+				]
+			},
+			"ElicitationResolvedUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "elicitation"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "resolved"
+					},
+					"elicitationId": {
+						"type": "string"
+					},
+					"action": {
+						"type": "string",
+						"x-extensible-enum": [
+							"accept",
+							"decline",
+							"cancel"
+						],
+						"description": "Known values: accept, decline, cancel. More may be added."
+					},
+					"resolution": {
+						"type": "string",
+						"x-extensible-enum": [
+							"user",
+							"expired",
+							"aborted",
+							"withdrawn"
+						],
+						"description": "Known values: user, expired, aborted, withdrawn. More may be added."
+					},
+					"note": {
+						"type": "string"
+					},
+					"content": {
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"elicitationId",
+					"action",
+					"resolution"
+				]
+			},
+			"ElicitationUpdate": {
+				"oneOf": [
+					{
+						"$ref": "#/components/schemas/ElicitationRequestUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ElicitationResolvedUpdate"
+					}
+				],
+				"discriminator": {
+					"propertyName": "subtype",
+					"mapping": {
+						"request": "#/components/schemas/ElicitationRequestUpdate",
+						"resolved": "#/components/schemas/ElicitationResolvedUpdate"
+					}
+				}
+			},
+			"Event_streamMessageEvents_agentSession": {
+				"$ref": "#/components/schemas/AgentSessionUpdate"
+			},
+			"Event_streamMessageEvents_artifactDraft": {
+				"$ref": "#/components/schemas/ArtifactDraftUpdate"
+			},
+			"Event_streamMessageEvents_backgroundTask": {
+				"$ref": "#/components/schemas/BackgroundTaskUpdate"
+			},
+			"Event_streamMessageEvents_browse": {
+				"$ref": "#/components/schemas/BrowseUpdate"
+			},
+			"Event_streamMessageEvents_codeExecution": {
+				"$ref": "#/components/schemas/CodeExecutionUpdate"
+			},
+			"Event_streamMessageEvents_elicitation": {
+				"$ref": "#/components/schemas/ElicitationUpdate"
+			},
+			"Event_streamMessageEvents_end": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"done",
+							"stopped",
+							"failed"
+						],
+						"description": "Known values: done, stopped, failed. More may be added."
+					}
+				},
+				"required": [
+					"status"
+				]
+			},
+			"Event_streamMessageEvents_events_expired": {
+				"type": "object",
+				"properties": {}
+			},
+			"Event_streamMessageEvents_file": {
+				"$ref": "#/components/schemas/FileUpdate"
+			},
+			"Event_streamMessageEvents_finalAnswer": {
+				"$ref": "#/components/schemas/FinalAnswerUpdate"
+			},
+			"Event_streamMessageEvents_memory": {
+				"$ref": "#/components/schemas/MemoryUpdate"
+			},
+			"Event_streamMessageEvents_partDelta": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"text"
+				]
+			},
+			"Event_streamMessageEvents_partEnd": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"complete": {
+						"type": "boolean"
+					},
+					"edits": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"old": {
+									"type": "string"
+								},
+								"new": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"old",
+								"new"
+							]
+						}
+					}
+				},
+				"required": [
+					"id",
+					"complete"
+				]
+			},
+			"Event_streamMessageEvents_partReset": {
+				"type": "object",
+				"properties": {
+					"from": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Drop the part at this index and every later one."
+					}
+				},
+				"required": [
+					"from"
+				]
+			},
+			"Event_streamMessageEvents_partStart": {
+				"type": "object",
+				"properties": {
+					"index": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"part": {
+						"$ref": "#/components/schemas/PartStart"
+					}
+				},
+				"required": [
+					"index",
+					"part"
+				]
+			},
+			"Event_streamMessageEvents_plan": {
+				"$ref": "#/components/schemas/PlanUpdate"
+			},
+			"Event_streamMessageEvents_reasoning": {
+				"$ref": "#/components/schemas/ReasoningStatusUpdate"
+			},
+			"Event_streamMessageEvents_routerMetadata": {
+				"$ref": "#/components/schemas/RouterMetadataUpdate"
+			},
+			"Event_streamMessageEvents_status": {
+				"$ref": "#/components/schemas/StatusUpdate"
+			},
+			"Event_streamMessageEvents_subAgent": {
+				"$ref": "#/components/schemas/SubAgentUpdate"
+			},
+			"Event_streamMessageEvents_title": {
+				"$ref": "#/components/schemas/TitleUpdate"
+			},
+			"Event_streamMessageEvents_tool": {
+				"$ref": "#/components/schemas/ToolUpdate"
+			},
+			"Event_streamMessageEvents_toolDraft": {
+				"$ref": "#/components/schemas/ToolDraftUpdate"
+			},
+			"Event_streamMessageEvents_turnState": {
+				"$ref": "#/components/schemas/TurnStateUpdate"
+			},
+			"Event_streamMessageEvents_turnStats": {
+				"$ref": "#/components/schemas/TurnStatsUpdate"
+			},
+			"FileUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "file"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"name": {
+						"type": "string"
+					},
+					"fileId": {
+						"description": "Absent when the file is no longer kept.",
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string"
+					},
+					"mime": {
+						"type": "string"
+					},
+					"withheld": {
+						"description": "A privacy rule withheld the file: it is listed, and no tool may read it.",
+						"type": "object",
+						"properties": {
+							"rule": {
+								"type": "string"
+							},
+							"pipeline": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"rule"
+						]
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"name",
+					"mime"
+				]
+			},
+			"FinalAnswerUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "finalAnswer"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"interrupted": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"interrupted"
+				]
+			},
+			"MemoryUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "memory"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"action": {
+						"type": "string",
+						"x-extensible-enum": [
+							"remembered",
+							"forgot",
+							"file_added",
+							"file_replaced"
+						],
+						"description": "Known values: remembered, forgot, file_added, file_replaced. More may be added."
+					},
+					"text": {
+						"type": "string"
+					},
+					"documentId": {
+						"type": "string"
+					},
+					"memoryId": {
+						"type": "string"
+					},
+					"scope": {
+						"type": "string"
+					},
+					"projectId": {
+						"type": "string"
+					},
+					"knowledgeBaseId": {
+						"type": "string"
+					},
+					"knowledgeBaseName": {
+						"type": "string"
+					},
+					"source": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"uuid",
+					"action",
+					"text"
+				]
+			},
+			"Message": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"parentId": {
+						"description": "Absent on the first message.",
+						"type": "string"
+					},
+					"children": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "More than one where the chat branches."
+					},
+					"role": {
+						"type": "string",
+						"x-extensible-enum": [
+							"user",
+							"assistant",
+							"system"
+						],
+						"description": "Known values: user, assistant, system. More may be added."
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string"
+					},
+					"parts": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Part"
+						}
+					},
+					"updates": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Update"
+						}
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MessageFile"
+						}
+					},
+					"status": {
+						"description": "For a reply.",
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"waiting",
+							"awaiting_input",
+							"done",
+							"stopped",
+							"failed"
+						]
+					},
+					"eventNumber": {
+						"description": "On an unfinished reply: follow its events with `after` set to this.",
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"origin": {
+						"type": "string",
+						"x-extensible-enum": [
+							"typed",
+							"schedule",
+							"wake"
+						],
+						"description": "Known values: typed, schedule, wake. More may be added."
+					},
+					"dictated": {
+						"type": "boolean"
+					},
+					"score": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"route": {
+						"type": "object",
+						"properties": {
+							"route": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"route",
+							"model"
+						]
+					},
+					"stats": {
+						"$ref": "#/components/schemas/TurnStats"
+					},
+					"oneVersionPerTurn": {
+						"description": "All the writes of this reply to one artifact make one version.",
+						"type": "boolean"
+					},
+					"artifactEdits": {
+						"description": "Versions the user made by hand after this reply.",
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"identifier": {
+									"type": "string"
+								},
+								"content": {
+									"type": "string"
+								},
+								"beforeAssistant": {
+									"type": "boolean"
+								},
+								"at": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"id",
+								"identifier",
+								"content",
+								"at"
+							]
+						}
+					}
+				},
+				"required": [
+					"id",
+					"children",
+					"role",
+					"parts",
+					"updates",
+					"files"
+				]
+			},
+			"MessageFile": {
+				"type": "object",
+				"properties": {
+					"fileId": {
+						"description": "Absent when the file is no longer kept.",
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"mime": {
+						"type": "string"
+					},
+					"size": {
+						"type": "number"
+					},
+					"available": {
+						"type": "boolean"
+					},
+					"withheld": {
+						"description": "A privacy rule withheld the file: it is listed, and no tool may read it.",
+						"type": "object",
+						"properties": {
+							"rule": {
+								"type": "string"
+							},
+							"pipeline": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"rule"
+						]
+					},
+					"pages": {
+						"description": "Pages read from a document.",
+						"type": "number"
+					},
+					"durationSeconds": {
+						"type": "number"
+					},
+					"extractionError": {
+						"description": "Why a document's text could not be read.",
+						"type": "string",
+						"x-extensible-enum": [
+							"no-reader",
+							"no-credential",
+							"refused",
+							"unreachable",
+							"no-text",
+							"empty",
+							"unsupported"
+						]
+					}
+				},
+				"required": [
+					"name",
+					"mime",
+					"available"
+				]
+			},
 			"OAuthError": {
 				"type": "object",
 				"properties": {
@@ -630,6 +2352,119 @@
 				"required": [
 					"error",
 					"error_description"
+				]
+			},
+			"Part": {
+				"oneOf": [
+					{
+						"$ref": "#/components/schemas/TextPart"
+					},
+					{
+						"$ref": "#/components/schemas/ReasoningPart"
+					},
+					{
+						"$ref": "#/components/schemas/ArtifactPart"
+					}
+				],
+				"discriminator": {
+					"propertyName": "type",
+					"mapping": {
+						"text": "#/components/schemas/TextPart",
+						"reasoning": "#/components/schemas/ReasoningPart",
+						"artifact": "#/components/schemas/ArtifactPart"
+					}
+				}
+			},
+			"PartStart": {
+				"oneOf": [
+					{
+						"$ref": "#/components/schemas/TextPartStart"
+					},
+					{
+						"$ref": "#/components/schemas/ReasoningPartStart"
+					},
+					{
+						"$ref": "#/components/schemas/ArtifactPartStart"
+					}
+				],
+				"discriminator": {
+					"propertyName": "type",
+					"mapping": {
+						"text": "#/components/schemas/TextPartStart",
+						"reasoning": "#/components/schemas/ReasoningPartStart",
+						"artifact": "#/components/schemas/ArtifactPartStart"
+					}
+				}
+			},
+			"PlanUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "plan"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"goal": {
+						"type": "string"
+					},
+					"steps": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"step": {
+									"type": "string"
+								},
+								"status": {
+									"type": "string",
+									"x-extensible-enum": [
+										"pending",
+										"in_progress",
+										"completed",
+										"skipped"
+									],
+									"description": "Known values: pending, in_progress, completed, skipped. More may be added."
+								},
+								"label": {
+									"type": "string"
+								},
+								"priority": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"step",
+								"status"
+							]
+						}
+					},
+					"explanation": {
+						"type": "string"
+					},
+					"version": {
+						"type": "number"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"uuid",
+					"goal",
+					"steps",
+					"version"
 				]
 			},
 			"Problem": {
@@ -693,6 +2528,111 @@
 					"requestId"
 				]
 			},
+			"ProducedFile": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"fileId": {
+						"description": "Absent when the file is no longer kept.",
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string"
+					},
+					"size": {
+						"type": "number"
+					},
+					"uploaded": {
+						"type": "boolean"
+					},
+					"prompt": {
+						"type": "string"
+					},
+					"revisedPrompt": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"name"
+				]
+			},
+			"ReasoningPart": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "reasoning"
+					},
+					"id": {
+						"type": "string",
+						"description": "Unique within the message."
+					},
+					"text": {
+						"type": "string"
+					},
+					"complete": {
+						"type": "boolean",
+						"description": "False while more may come, and after a reply was stopped or failed in it."
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"text",
+					"complete"
+				]
+			},
+			"ReasoningPartStart": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "reasoning"
+					},
+					"id": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id"
+				]
+			},
+			"ReasoningStatusUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "reasoning"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "status"
+					},
+					"status": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"status"
+				]
+			},
 			"RevokeRequest": {
 				"type": "object",
 				"properties": {
@@ -703,6 +2643,237 @@
 				},
 				"required": [
 					"token"
+				]
+			},
+			"RouterMetadataUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "routerMetadata"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"route": {
+						"type": "string"
+					},
+					"model": {
+						"type": "string"
+					},
+					"provider": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"route",
+					"model"
+				]
+			},
+			"StatusUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "status"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"started",
+							"error",
+							"finished"
+						],
+						"description": "Known values: started, error, finished. More may be added."
+					},
+					"message": {
+						"type": "string"
+					},
+					"statusCode": {
+						"type": "number"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"status"
+				]
+			},
+			"SubAgentUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "subAgent"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"model": {
+						"type": "string"
+					},
+					"preset": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"waiting",
+							"done",
+							"failed",
+							"stopped",
+							"background"
+						],
+						"description": "Known values: running, waiting, done, failed, stopped, background. More may be added."
+					},
+					"activity": {
+						"type": "string"
+					},
+					"steps": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"tool": {
+									"type": "string"
+								},
+								"label": {
+									"type": "string"
+								},
+								"outcome": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"tool",
+								"label",
+								"outcome"
+							]
+						}
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"uuid",
+					"title",
+					"model",
+					"status",
+					"steps"
+				]
+			},
+			"TextPart": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "text"
+					},
+					"id": {
+						"type": "string",
+						"description": "Unique within the message."
+					},
+					"text": {
+						"type": "string"
+					},
+					"complete": {
+						"type": "boolean",
+						"description": "False while more may come, and after a reply was stopped or failed in it."
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"text",
+					"complete"
+				]
+			},
+			"TextPartStart": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "text"
+					},
+					"id": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id"
+				]
+			},
+			"TitleUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "title"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"title": {
+						"type": "string"
+					},
+					"source": {
+						"type": "string",
+						"x-extensible-enum": [
+							"model",
+							"fallback"
+						],
+						"description": "Known values: model, fallback. More may be added."
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"title"
 				]
 			},
 			"TokenRequest": {
@@ -777,6 +2948,635 @@
 					"refresh_token",
 					"sign_in_id"
 				]
+			},
+			"ToolCallUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "tool"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "call"
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"call": {
+						"type": "object",
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"parameters": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {}
+							}
+						},
+						"required": [
+							"name",
+							"parameters"
+						]
+					},
+					"readOnlyNoAsk": {
+						"type": "boolean"
+					},
+					"parentUuid": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"uuid",
+					"call"
+				]
+			},
+			"ToolDraftUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "toolDraft"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"toolCallId": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"bytes": {
+						"type": "number"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"toolCallId",
+					"name",
+					"bytes"
+				]
+			},
+			"ToolErrorUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "tool"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "error"
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"message": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"uuid",
+					"message"
+				]
+			},
+			"ToolEtaUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "tool"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "eta"
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"eta": {
+						"type": "number"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"uuid",
+					"eta"
+				]
+			},
+			"ToolProgressUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "tool"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "progress"
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"progress": {
+						"type": "number"
+					},
+					"total": {
+						"type": "number"
+					},
+					"message": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"uuid",
+					"progress"
+				]
+			},
+			"ToolResultUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "tool"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"subtype": {
+						"type": "string",
+						"const": "result"
+					},
+					"uuid": {
+						"type": "string"
+					},
+					"result": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"x-extensible-enum": [
+									"success",
+									"error"
+								],
+								"description": "Known values: success, error. More may be added."
+							},
+							"call": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string"
+									},
+									"parameters": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string"
+										},
+										"additionalProperties": {}
+									}
+								},
+								"required": [
+									"name",
+									"parameters"
+								]
+							},
+							"outputs": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"propertyNames": {
+										"type": "string"
+									},
+									"additionalProperties": {}
+								}
+							},
+							"display": {
+								"type": "boolean"
+							},
+							"message": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"status",
+							"call"
+						]
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"subtype",
+					"uuid",
+					"result"
+				]
+			},
+			"ToolUpdate": {
+				"oneOf": [
+					{
+						"$ref": "#/components/schemas/ToolCallUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ToolResultUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ToolErrorUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ToolEtaUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ToolProgressUpdate"
+					}
+				],
+				"discriminator": {
+					"propertyName": "subtype",
+					"mapping": {
+						"call": "#/components/schemas/ToolCallUpdate",
+						"result": "#/components/schemas/ToolResultUpdate",
+						"error": "#/components/schemas/ToolErrorUpdate",
+						"eta": "#/components/schemas/ToolEtaUpdate",
+						"progress": "#/components/schemas/ToolProgressUpdate"
+					}
+				}
+			},
+			"TurnStateUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "turnState"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"waiting",
+							"awaiting_input",
+							"done",
+							"failed"
+						],
+						"description": "Known values: running, waiting, awaiting_input, done, failed. More may be added."
+					},
+					"serverNow": {
+						"type": "number"
+					},
+					"until": {
+						"type": "number"
+					},
+					"reason": {
+						"type": "string"
+					},
+					"error": {
+						"type": "string"
+					},
+					"retry": {
+						"type": "object",
+						"properties": {
+							"attempt": {
+								"type": "number"
+							},
+							"message": {
+								"type": "string"
+							},
+							"next": {
+								"type": "number"
+							}
+						},
+						"required": [
+							"attempt",
+							"message"
+						]
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"state",
+					"serverNow"
+				]
+			},
+			"TurnStats": {
+				"type": "object",
+				"properties": {
+					"model": {
+						"type": "string"
+					},
+					"inputTokens": {
+						"type": "number"
+					},
+					"cachedInputTokens": {
+						"type": "number"
+					},
+					"outputTokens": {
+						"type": "number"
+					},
+					"reasoningTokens": {
+						"type": "number"
+					},
+					"subAgentCalls": {
+						"type": "number"
+					},
+					"subAgentInputTokens": {
+						"type": "number"
+					},
+					"subAgentOutputTokens": {
+						"type": "number"
+					},
+					"subAgentReasoningTokens": {
+						"type": "number"
+					},
+					"firstTokenMs": {
+						"type": "number"
+					},
+					"tokensPerSecond": {
+						"type": "number"
+					},
+					"cost": {
+						"type": "string"
+					},
+					"costSource": {
+						"type": "string",
+						"x-extensible-enum": [
+							"gateway"
+						],
+						"description": "Known values: gateway. More may be added."
+					},
+					"costCurrency": {
+						"type": "string"
+					},
+					"at": {
+						"type": "number"
+					},
+					"stoppedAt": {
+						"type": "string",
+						"x-extensible-enum": [
+							"rounds",
+							"time",
+							"tokens",
+							"context"
+						],
+						"description": "Known values: rounds, time, tokens, context. More may be added."
+					},
+					"redaction": {
+						"type": "object",
+						"properties": {
+							"applied": {
+								"type": "boolean"
+							},
+							"blocked": {
+								"type": "boolean"
+							},
+							"entities": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string"
+										},
+										"count": {
+											"type": "number"
+										},
+										"mode": {
+											"type": "string"
+										},
+										"rule": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string"
+												},
+												"name": {
+													"type": "string"
+												},
+												"owner": {
+													"type": "string"
+												}
+											}
+										},
+										"sources": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										}
+									},
+									"required": [
+										"type",
+										"count",
+										"sources"
+									]
+								}
+							}
+						},
+						"required": [
+							"applied",
+							"blocked",
+							"entities"
+						]
+					}
+				}
+			},
+			"TurnStatsUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "turnStats"
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"stats": {
+						"$ref": "#/components/schemas/TurnStats"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart",
+					"stats"
+				]
+			},
+			"Update": {
+				"oneOf": [
+					{
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					{
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					}
+				],
+				"discriminator": {
+					"propertyName": "type",
+					"mapping": {
+						"status": "#/components/schemas/StatusUpdate",
+						"title": "#/components/schemas/TitleUpdate",
+						"tool": "#/components/schemas/ToolUpdate",
+						"file": "#/components/schemas/FileUpdate",
+						"finalAnswer": "#/components/schemas/FinalAnswerUpdate",
+						"reasoning": "#/components/schemas/ReasoningStatusUpdate",
+						"routerMetadata": "#/components/schemas/RouterMetadataUpdate",
+						"turnStats": "#/components/schemas/TurnStatsUpdate",
+						"elicitation": "#/components/schemas/ElicitationUpdate",
+						"plan": "#/components/schemas/PlanUpdate",
+						"subAgent": "#/components/schemas/SubAgentUpdate",
+						"browse": "#/components/schemas/BrowseUpdate",
+						"memory": "#/components/schemas/MemoryUpdate",
+						"turnState": "#/components/schemas/TurnStateUpdate",
+						"backgroundTask": "#/components/schemas/BackgroundTaskUpdate",
+						"codeExecution": "#/components/schemas/CodeExecutionUpdate",
+						"agentSession": "#/components/schemas/AgentSessionUpdate",
+						"artifactDraft": "#/components/schemas/ArtifactDraftUpdate",
+						"toolDraft": "#/components/schemas/ToolDraftUpdate"
+					}
+				}
 			}
 		}
 	}

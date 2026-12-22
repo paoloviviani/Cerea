@@ -23,21 +23,14 @@ import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
 import { moveConversationToProject } from "#lib/server/conversationProject.ts";
 import { setConversationArchived } from "#lib/server/conversationArchive.ts";
 import { withRunFiles } from "#lib/server/execution/runFiles.ts";
+import { markScheduledRead } from "#lib/server/conversation/markRead.ts";
 
 export const GET: RequestHandler = async ({ locals, params }) => {
 	requireAuth(locals);
 
 	const conversation = await resolveConversation(params.id ?? "", locals);
 
-	// Opening a conversation a scheduled run answered in reads it.
-	if (locals.user && "scheduledUnread" in conversation) {
-		await collections.conversations
-			.updateOne(
-				{ _id: new ObjectId(conversation._id), ...ownerCondition(locals) },
-				{ $unset: { scheduledUnread: "" } }
-			)
-			.catch(() => undefined);
-	}
+	await markScheduledRead(locals, conversation);
 
 	// The last assistant message's authoritative liveness, alongside the
 	// snapshot it describes. `serverNow` lets the client correct clock skew so
