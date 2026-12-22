@@ -6,8 +6,9 @@
 # failure; `stable` moves only after the fresh-kit test printed E2E_OK. See
 # AGENTS.md "Releasing".
 #
-# After the release, step 7 attaches the desktop preview builds (scripts/release/desktop-assets.sh);
-# its failure is a warning only.
+# After the release, step 6b attaches the public API's OpenAPI file (scripts/release/api-assets.sh)
+# and step 7 attaches the desktop preview builds (scripts/release/desktop-assets.sh); a failure of
+# either is a warning only.
 #
 # Step 5 also runs the upgrade check (scripts/release/upgrade-check.sh) from the oldest supported
 # version (kit/README.md "Upgrading") to the new tag; pass --skip-upgrade-check, or set
@@ -144,6 +145,12 @@ git show "$SHA:kit/CHANGELOG.md" | awk -v t="## $T " 'index($0,t)==1{f=1;next} /
 gh release create -R "$REPO" "$T" --title "$T" --notes-file "$notes" --verify-tag || stop "GitHub release"
 rm -f "$notes"
 echo "released $T"
+
+# 6b. The public API's OpenAPI file (ADR 0169). Already published, so a failure is a warning.
+if ! scripts/release/api-assets.sh "$T"; then
+	echo "!!!!!! WARNING: the OpenAPI file was NOT attached to $T."
+	echo "!!!!!! Fix the cause above, then run: scripts/release/api-assets.sh $T"
+fi
 
 # 7. The desktop app's preview builds. The release is already published, so a failure here is a
 # warning, never a failed release: rerun the script alone.
