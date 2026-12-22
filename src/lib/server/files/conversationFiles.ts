@@ -381,12 +381,16 @@ async function buildIndex(
 		if (branch) return [under(branchPlan)];
 		const producers = producersOf(row);
 		if (producers.length > 0) return [...new Set(producers.map((id) => under(plans.of(id))))];
-		// No message recorded: it counts on every branch, so for every paste that goes by the name.
-		const named = [...pastes].filter(
-			([sha256, a]) => pasteNamed(plans.of(a.message.id), row.name) === sha256
+		// No message recorded: it counts on every branch, so for every paste that goes by the name
+		// on the branch of any message that sent it.
+		const named = new Set(
+			attached
+				.filter((a) => a.file.mime === PASTE_MIME)
+				.map((a) => pasteNamed(plans.of(a.message.id), row.name))
+				.filter((sha256) => sha256 !== undefined)
 		);
-		return named.length
-			? named.map(([sha256]) => groupOf(sha256, row.name))
+		return named.size
+			? [...named].map((sha256) => groupOf(sha256, row.name))
 			: [groupOf(undefined, row.name)];
 	};
 

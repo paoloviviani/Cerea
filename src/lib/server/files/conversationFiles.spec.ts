@@ -702,6 +702,8 @@ describe("current is what the assistant's tools take", () => {
 		let compared = 0;
 		let sides = 0;
 		let pasted = 0;
+		let resent = 0;
+		let unrecorded = 0;
 		for (let seed = 1; seed <= 25; seed += 1) {
 			// mulberry32: the same chats on every run.
 			let state = seed;
@@ -717,6 +719,7 @@ describe("current is what the assistant's tools take", () => {
 			const path = new Map<string, string[]>();
 			const names = new Set(["a.txt", "b.txt"]);
 			const id = conversation._id;
+			const sent: MessageFile[] = [];
 			for (let step = 0; step < 14; step += 1) {
 				const kind = path.size === 0 ? 0 : Math.floor(random() * 6);
 				if (kind <= 1) {
@@ -727,8 +730,14 @@ describe("current is what the assistant's tools take", () => {
 					if (random() < 0.5) {
 						files.push(await attach(conversation, pick(["a.txt", "b.txt"]), pick(["x", "y"])));
 					}
-					if (random() < 0.5) {
-						files.push(await paste(conversation, pick(["p", "q", "r"])));
+					if (random() < 0.8) {
+						if (sent.length && random() < 0.5) {
+							files.push(pick(sent));
+							resent += 1;
+						} else {
+							sent.push(await paste(conversation, pick(["p", "q", "r", "s", "t", "u"])));
+							files.push(sent[sent.length - 1]);
+						}
 						pasted += 1;
 					}
 					await append(conversation, message(messageId, ancestors, files));
@@ -741,14 +750,38 @@ describe("current is what the assistant's tools take", () => {
 					.find({ conversationId: id, name })
 					.toArray();
 				if (kind <= 3) {
+					const recorded = random() < 0.7;
+					if (!recorded) unrecorded += 1;
 					await write(conversation, name, `${step}-${random()}`, {
-						messageId: pick([...path.keys()]),
+						...(recorded ? { messageId: pick([...path.keys()]) } : {}),
 					});
 				} else if (kind === 4 && rows.length) {
 					await restore(conversation, name, pick(rows).sha256);
 				} else {
 					await writeSide(conversation, name, `side-${step}-${random()}`, pick([...path.keys()]));
 					sides += 1;
+				}
+			}
+			// What a run stores when no answer is recorded, under both names a paste is mounted as.
+			for (const name of ["pasted-1.txt", "pasted-2.txt"]) {
+				await write(conversation, name, `unrecorded-${name}-${seed}`);
+				names.add(name);
+				unrecorded += 1;
+			}
+			const whole = await listConversationFiles(conversation);
+			for (const leafId of path.keys()) {
+				for (const file of await listConversationFiles(conversation, { leafId })) {
+					// A paste's file: the same one without a leaf, with what no message is recorded for.
+					if (!file.name.startsWith("pasted-") || !file.versions.some((v) => v.isAttachment)) {
+						continue;
+					}
+					const there = whole.find((f) => f.id === file.id);
+					const unplaced = file.versions.filter((v) => !v.isAttachment && v.messageId === null);
+					expect([seed, leafId, there?.versions.map((v) => v.id)]).toEqual([
+						seed,
+						leafId,
+						expect.arrayContaining(unplaced.map((v) => v.id)),
+					]);
 				}
 			}
 			for (const leafId of [undefined, ...path.keys()]) {
@@ -780,7 +813,9 @@ describe("current is what the assistant's tools take", () => {
 				}
 			}
 		}
-		expect(Math.min(compared, sides * 5, pasted * 5)).toBeGreaterThan(150);
+		expect(Math.min(compared, sides * 5, pasted * 5, resent * 10, unrecorded * 10)).toBeGreaterThan(
+			150
+		);
 	}, 60_000);
 });
 
@@ -860,6 +895,29 @@ describe("pasted text on branches", () => {
 		const files = await listConversationFiles(conversation);
 		expect(files.map((f) => f.versions.length)).toEqual([3, 3]);
 		expect((await only(conversation, "left")).versions).toHaveLength(3);
+	});
+});
+
+describe("a paste sent more than once", () => {
+	it("gets an unrecorded result under the name any of its messages mounts it as", async () => {
+		const { conversation } = await chat();
+		const shared = await paste(conversation, "shared");
+		await append(
+			conversation,
+			message("u1", []),
+			message("other", ["u1"], [await paste(conversation, "other")]),
+			// Second paste of this branch, the first of the next.
+			message("second", ["u1", "other"], [shared]),
+			message("first", ["u1"], [shared])
+		);
+		await write(conversation, "pasted-1.txt", "from a run");
+		const there = await only(conversation, "first");
+		const whole = (await listConversationFiles(conversation)).find((f) => f.id === there.id);
+		// Without a leaf, the other sending is listed too.
+		expect(whole?.versions.map((v) => v.id)).toEqual(
+			expect.arrayContaining(there.versions.map((v) => v.id))
+		);
+		expect(there.versions).toHaveLength(2);
 	});
 });
 
