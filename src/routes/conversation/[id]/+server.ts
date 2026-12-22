@@ -554,7 +554,13 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// Stored before the reply starts, so it has somewhere to go. Only what this send adds is
 	// written: the rest of the conversation may have changed since it was read.
 	if (resumeElicitationId) {
-		if (!(await startResumedTurn(convId, messageToWriteTo.id, effectiveGenerationId))) {
+		const resumed = await startResumedTurn(
+			convId,
+			messageToWriteTo.id,
+			effectiveGenerationId,
+			messageToWriteTo.scheduledTurn === true
+		);
+		if (!resumed) {
 			error(404, "No parked message to resume");
 		}
 	} else {

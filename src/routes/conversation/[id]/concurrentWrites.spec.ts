@@ -548,6 +548,44 @@ describe("answering a parked prompt from the page", () => {
 	});
 });
 
+describe("the scheduled mark of a resumed answer", () => {
+	async function resume(scheduledRun?: { permissionMode: "allow" }) {
+		const messages = seedMessages();
+		if (!scheduledRun) Object.assign(messages[2], { scheduledTurn: true });
+		const _id = await chat({ messages });
+		const elicitationId = crypto.randomUUID();
+		await collections.mcpElicitations.insertOne({
+			_id: new ObjectId(),
+			elicitationId,
+			conversationId: _id,
+			status: "pending",
+			pending: { kind: "test", messageId: A },
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		const form = new FormData();
+		form.append("data", JSON.stringify({ id: A, resumeElicitationId: elicitationId }));
+		await drain(
+			(await POST({
+				locals: { ...locals(), ...(scheduledRun ? { scheduledRun } : {}) },
+				params: { id: _id.toString() },
+				getClientAddress: () => "127.0.0.1",
+				request: new Request("http://localhost/conversation/x", { method: "POST", body: form }),
+			} as never)) as Response
+		);
+		await collections.mcpElicitations.deleteMany({});
+		return (await load(_id)).messages.find((m) => m.id === A);
+	}
+
+	it("is removed when a browser continues it", async () => {
+		expect(await resume()).not.toHaveProperty("scheduledTurn");
+	});
+
+	it("is set when a scheduled run continues it", async () => {
+		expect((await resume({ permissionMode: "allow" }))?.scheduledTurn).toBe(true);
+	});
+});
+
 describe("a conversation in the older format", () => {
 	const legacy = () => [
 		{ ...base, id: U, from: "user", content: "hi" },

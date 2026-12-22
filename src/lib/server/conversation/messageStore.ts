@@ -93,19 +93,27 @@ export async function appendTurnMessages(
 
 /**
  * Marks a parked answer as running again under `generationId`: the send that answers a prompt
- * creates no message. False when the message or its conversation is gone.
+ * creates no message. `scheduled` says whether a scheduled run resumes it, which a later resume
+ * by the sweeper reads: a browser that continues the answer clears the mark. False when the
+ * message or its conversation is gone.
  */
 export async function startResumedTurn(
 	conversationId: ObjectId,
 	messageId: Message["id"],
-	generationId: string
+	generationId: string,
+	scheduled: boolean
 ): Promise<boolean> {
 	const now = new Date();
 	const result = await collections.conversations.updateOne(
 		{ _id: conversationId, "messages.id": messageId },
 		{
-			$set: { "messages.$.generationId": generationId, updatedAt: now, lastActivityAt: now },
-			$unset: { archivedAt: "" },
+			$set: {
+				"messages.$.generationId": generationId,
+				...(scheduled ? { "messages.$.scheduledTurn": true } : {}),
+				updatedAt: now,
+				lastActivityAt: now,
+			},
+			$unset: { archivedAt: "", ...(scheduled ? {} : { "messages.$.scheduledTurn": "" }) },
 		}
 	);
 	return result.matchedCount > 0;
