@@ -7,6 +7,7 @@
 # Everything lives in one folder (default ~/cerea-local-trial). Written for the
 # bash 3.2 that macOS ships.
 set -euo pipefail
+umask 077
 
 CEREA_TAG=v0.96.0
 CEREA_COMMIT=7619e0e71f7a8e1cf8019c967dfdde28f17f9187
@@ -49,7 +50,11 @@ done
 # --- this computer -----------------------------------------------------------
 
 detect() {
-	case "$(uname -s)-$(uname -m)" in
+	local machine
+	machine="$(uname -s)-$(uname -m)"
+	# A terminal under Rosetta says x86_64 on Apple silicon.
+	[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ] || machine=Darwin-arm64
+	case "$machine" in
 	Darwin-arm64)
 		NODE_FILE=node-v$NODE_VERSION-darwin-arm64.tar.gz
 		NODE_SHA=aa9549349e47dffaa42dcf95d6e06ade8c4bdafc980979883b88767670df385a
@@ -134,7 +139,11 @@ sha_of() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256
 fetch() {
 	[ -f "$2" ] && return 0
 	mkdir -p "$(dirname "$2")"
-	curl -fL --retry 3 --progress-bar -C - -o "$2.part" "$1" || die "could not download $1"
+	# GitHub's source archives (no checksum) cannot be resumed; everything else can.
+	local resume="-C -"
+	[ -n "$3" ] || { resume=""; rm -f "${2:?}.part"; }
+	# shellcheck disable=SC2086
+	curl -fL --retry 3 --progress-bar $resume -o "$2.part" "$1" || die "could not download $1"
 	if [ -n "$3" ] && [ "$(sha_of "$2.part")" != "$3" ]; then
 		mv "$2.part" "$2.bad"
 		die "the download of $1 does not match its checksum. Run start again to download it afresh."
@@ -230,27 +239,56 @@ wait_for() {
 answers() { curl -fsS --noproxy '*' -m 3 -o /dev/null "$@"; }
 port_free() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
+# Settings that hold a secret go through this file, never through a command line.
 make_secrets() {
 	[ -f "$DATA/secrets" ] && return 0
-	(
-		umask 077
-		for name in GATEWAY_SECRET GATEWAY_SESSION MODEL_KEY; do
-			echo "$name=$("$TOOLS/node/bin/node" -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))')"
-		done >"$DATA/secrets.part"
-	)
+	"$TOOLS/node/bin/node" -e '
+		const key = () => require("crypto").randomBytes(32).toString("hex");
+		console.log(`GATEWAY_SECRET_KEY=${key()}\nGATEWAY_SESSION_SECRET=${key()}\nLLAMA_API_KEY=${key()}`);
+	' >"$DATA/secrets.part"
 	mv "$DATA/secrets.part" "$DATA/secrets"
+}
+# shellcheck disable=SC2016
+WITH_SECRETS=(/bin/bash -c 'set -a; . "$1"; shift; exec "$@"' cerea-trial "$DATA/secrets")
+
+# One start at a time.
+lock() {
+	local other
+	if ! mkdir "$DIR/.starting" 2>/dev/null; then
+		other="$(cat "$DIR/.starting/pid" 2>/dev/null || true)"
+		if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then die "another start is still running (process $other)."; fi
+		mkdir -p "$DIR/.starting"
+	fi
+	echo $$ >"$DIR/.starting/pid"
+}
+unlock() { rm -rf "${DIR:?}/.starting"; }
+give_up() {
+	local code=$?
+	trap - EXIT INT TERM HUP
+	unlock
+	stop_all
+	exit "$code"
+}
+
+running() {
+	local name
+	for name in mongo model pystino chat signin; do pid_of "$name" >/dev/null || return 1; done
 }
 
 start() {
 	detect
 	if [ -e "$DIR" ] && [ ! -f "$MARKER" ]; then die "$DIR exists and was not made by this trial. Move it, or set CEREA_TRIAL_DIR."; fi
-	if pid_of signin >/dev/null && pid_of chat >/dev/null; then
+	if running; then
 		[ -z "${1:-}" ] || say "Already running. To change the model, stop first."
 		open_page
 		return
 	fi
 	choose_model "${1:-}"
 	mkdir -p "$DIR" && touch "$MARKER"
+	lock
+	trap give_up EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM HUP
 	stop_all
 	local port
 	for port in $CHAT_PORT $GATEWAY_PORT $MODEL_PORT $SIGNIN_PORT; do
@@ -258,29 +296,29 @@ start() {
 	done
 	install
 	make_secrets
-	# shellcheck disable=SC1091
-	. "$DATA/secrets"
-	trap 'code=$?; if [ $code -ne 0 ]; then stop_all; fi' EXIT
+	# A Mac terminal allows 256 open files; MongoDB needs more.
+	ulimit -n 10240 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
+	rm -f "${RUN:?}/mongo.sock" "${RUN:?}/mongodb-27017.sock"
 
 	say "Starting"
 	launch mongo "$DIR" "$TOOLS/mongo/bin/mongod" --dbpath "$DATA/mongo" --wiredTigerCacheSizeGB 0.25 \
 		--unixSocketPrefix "$RUN" --bind_ip "$RUN/mongo.sock"
 	wait_for mongo 60 test -S "$RUN/mongo.sock"
 
-	launch model "$DIR" "${CLEAN[@]}" LLAMA_API_KEY="$MODEL_KEY" "$TOOLS/llama/llama-server" -m "$MODEL_FILE" \
+	launch model "$DIR" "${CLEAN[@]}" "${WITH_SECRETS[@]}" "$TOOLS/llama/llama-server" -m "$MODEL_FILE" \
 		--alias local-model --host 127.0.0.1 --port $MODEL_PORT -c "$CONTEXT" -np 1 --jinja --offline --no-ui
 	wait_for model 600 answers "http://127.0.0.1:$MODEL_PORT/health"
 
 	local gw
 	gw=("${CLEAN[@]}" GATEWAY_DATABASE_URL="sqlite+aiosqlite:///$DATA/pystino.db" GATEWAY_VALKEY_URL=
-		GATEWAY_SECRET_KEY="$GATEWAY_SECRET" GATEWAY_SESSION_SECRET="$GATEWAY_SESSION"
-		TRIAL_MODEL_KEY="$MODEL_KEY" TRIAL_MODEL_URL="http://127.0.0.1:$MODEL_PORT/v1"
+		TRIAL_MODEL_URL="http://127.0.0.1:$MODEL_PORT/v1"
 		TRIAL_MODEL_NAME="$MODEL_NAME" TRIAL_CONTEXT="$CONTEXT" TRIAL_KEY_FILE="$DATA/pystino-key"
-		"$DIR/pystino/.venv/bin/python")
-	(umask 077 && cd "$DIR/pystino" && "${gw[@]}" -m alembic -c apps/gateway/alembic.ini upgrade head &&
+		"${WITH_SECRETS[@]}" "$DIR/pystino/.venv/bin/python")
+	(cd "$DIR/pystino" && "${gw[@]}" -m alembic -c apps/gateway/alembic.ini upgrade head &&
 		"${gw[@]}" "$SRC/setup-pystino.py") >"$LOGS/setup-pystino.log" 2>&1 ||
 		die "Pystino's database was not set up: see $LOGS/setup-pystino.log"
-	launch pystino "$DIR/pystino" "${gw[@]}" -m uvicorn gateway.main:app --host 127.0.0.1 --port $GATEWAY_PORT
+	launch pystino "$DIR/pystino" "${gw[@]}" -m uvicorn gateway.main:app --host 127.0.0.1 --port $GATEWAY_PORT \
+		--timeout-graceful-shutdown 10
 	wait_for pystino 60 answers "http://127.0.0.1:$GATEWAY_PORT/readyz"
 
 	local mongo_url
@@ -301,7 +339,8 @@ start() {
 		TRIAL_PORT=$SIGNIN_PORT TRIAL_SECRET_FILE="$RUN/signin-secret" \
 		"$TOOLS/node/bin/node" "$SRC/sign-in.mjs" "$DIR/cerea/"
 	wait_for signin 30 answers "http://127.0.0.1:$SIGNIN_PORT/"
-	trap - EXIT
+	trap - EXIT INT TERM HUP
+	unlock
 	say "Ready: $MODEL_NAME, $CONTEXT tokens of context."
 	open_page
 }
@@ -326,9 +365,12 @@ stop_all() {
 			left=60
 			while kill -0 "$pid" 2>/dev/null && [ $left -gt 0 ]; do sleep 0.5; left=$((left - 1)); done
 			if kill -0 "$pid" 2>/dev/null; then
-				[ "$name" != mongo ] || die "the database is still closing (process $pid). Try again in a minute."
+				# Killing these two while they write could damage what they store.
+				case "$name" in mongo | pystino) die "$name is still closing (process $pid). Try again in a minute." ;; esac
 				kill -9 "$pid" 2>/dev/null || true
 			fi
+			# Pystino's SQLite settings do not survive a crash or a power cut, so keep the last good copy.
+			[ "$name" != pystino ] || cp "$DATA/pystino.db" "$DATA/pystino.db.last-stop"
 		fi
 		rm -f "${RUN:?}/${name:?}.pid"
 	done
@@ -358,7 +400,7 @@ remove() {
 	fi
 	stop_all
 	local part
-	for part in home tmp run logs data tools downloads cerea pystino; do
+	for part in home tmp run logs data tools downloads cerea pystino .starting; do
 		rm -rf "${DIR:?}/${part:?}"
 	done
 	rm -f "${MARKER:?}"

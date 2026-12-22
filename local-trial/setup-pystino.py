@@ -40,8 +40,8 @@ async def main() -> None:
             db.add(provider)
         provider.base_url = env["TRIAL_MODEL_URL"]
         provider.plugin = "llamacpp"
-        provider.api_key_encrypted = SecretBox(settings.secret_key_list()).encrypt(env["TRIAL_MODEL_KEY"])
-        provider.api_key_hint = hint_for(env["TRIAL_MODEL_KEY"])
+        provider.api_key_encrypted = SecretBox(settings.secret_key_list()).encrypt(env["LLAMA_API_KEY"])
+        provider.api_key_hint = hint_for(env["LLAMA_API_KEY"])
         await db.flush()
 
         model = await one(select(ModelDef).where(ModelDef.name == "local-model"))

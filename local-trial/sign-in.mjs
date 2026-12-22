@@ -43,12 +43,12 @@ async function newSession() {
 
 const secret = randomBytes(24).toString("hex");
 writeFileSync(env.TRIAL_SECRET_FILE, secret, { mode: 0o600 });
-const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const digest = (text) => createHash("sha256").update(text).digest();
+const same = (a, b) => timingSafeEqual(digest(a), digest(b));
 
 createServer(async (req, res) => {
 	if (req.url === "/") return res.end("Local Cerea trial\n");
-	const path = Buffer.from((req.url ?? "").slice(1)).toString("latin1");
-	if (req.method !== "GET" || req.headers.host !== `127.0.0.1:${env.TRIAL_PORT}` || !same(path, secret)) {
+	if (req.method !== "GET" || req.headers.host !== `127.0.0.1:${env.TRIAL_PORT}` || !same(req.url ?? "", `/${secret}`)) {
 		return res.writeHead(404).end();
 	}
 	try {
