@@ -538,7 +538,7 @@ and tells the containers to reach Cerea and the gateway through this stack's pub
 names `chat` and `gateway` do not resolve on another host, and `./configure --check` refuses them with `remote`.
 The cloud host runs `kit/sandbox/compose.yaml`, set up with `kit/sandbox/configure --cloud-host --cloud-egress-always
 CHAT_HOST:443` (`SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false`, `SANDBOX_EGRESS_ALWAYS` naming the chat's
-public `host:port`; `docs/sandboxes.md`, "Cloud environments on another host").
+public `host:port`; `docs/cloud-environments.md`, "Cloud environments on another host").
 
 `SANDBOX_MACHINES_ENABLED` is only the manager's own switch (derived by `./configure` from `CLOUD_ENVIRONMENTS=local`)
 and the chat no longer reads it: if you turned cloud environments on in 0.69.1, run
@@ -550,7 +550,7 @@ and the chat no longer reads it: if you turned cloud environments on in 0.69.1, 
   deny-by-default proxy. It reaches Cerea and the gateway, and only the hosts in `--cloud-egress-allow` (none by default).
 - **No user secret enters it.** Cerea mints a one-time code for the environment; galopin trades it for an
   environment credential. No identity-provider token, password or session cookie is ever in the container.
-- **Limits** (per environment, set by you), the idle stop and the volume: `.env.example`, `docs/sandboxes.md`.
+- **Limits** (per environment, set by you), the idle stop and the volume: `.env.example`, `docs/cloud-environments.md`.
 - An administrator can turn them off for the deployment in Administration.
 
 ### Server sandboxes (`sandbox` profile)
@@ -1277,7 +1277,7 @@ enabled. Put its Application ID in `OIDC_MACHINE_CLIENT_ID` (GitLab cannot
 have the default `opencode-enrollment`). Its tokens cannot be introspected,
 since the application has no secret, so the gateway checks them at GitLab's
 `/oauth/token/info` with the token itself; see
-[Agent machines](https://paoloviviani.github.io/Cerea/docs/agent-machines/#with-gitlab-as-the-identity-provider).
+[Installing and running galopin](https://paoloviviani.github.io/Cerea/docs/galopin/#signing-in-with-gitlab).
 
 Interactive `./configure` asks for galopin's client id (**galopin client id**)
 whenever coding agents are on, and `--machine-client-id` sets it. If the old
@@ -1603,7 +1603,7 @@ the last 7 days; the machine's own link to the chat is not affected.
 `galopin run` stops with its terminal. On Linux the machine's owner keeps it
 running as a systemd user unit, on macOS as a LaunchAgent (both files ship in
 `agent/packaging/`; the steps are in
-[Keeping it running](https://paoloviviani.github.io/Cerea/docs/agent-machines/#keeping-it-running)).
+[Keeping it running](https://paoloviviani.github.io/Cerea/docs/galopin/#keeping-it-running)).
 After re-running the install line, `systemctl --user restart galopin` starts
 the new binary.
 

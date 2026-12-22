@@ -1,29 +1,27 @@
 # Setting up the Office editor
 
-Cerea can open Word, Excel and PowerPoint files in a [Euro-Office](https://github.com/Euro-Office) Document
-Server, in the side pane, instead of previewing them (what users get:
-[Office editor](office-editor.md)). It talks to the server directly, with a URL and a shared secret: no
-Nextcloud or other file host in between. Any Euro-Office or ONLYOFFICE-compatible server works.
+!!! info "For administrators"
 
-Euro-Office is AGPL-3.0 software. Cerea never bundles or modifies it: it is its own service from its own image
-(or yours), and Cerea's page loads the editor script from that server when a file is opened.
+    Connecting an Office editor, so Word, Excel and PowerPoint files open in the side pane. What users
+    get: [Office editor](office-editor.md).
 
-You have two ways. Nothing configured: nothing changes, files keep their previews.
+Cerea uses a [Euro-Office](https://github.com/Euro-Office) Document Server (or any Euro-Office or
+ONLYOFFICE-compatible one), talking to it directly with a URL and a shared secret. Euro-Office is
+AGPL-3.0 software and runs as its own service: Cerea does not bundle or modify it, and Cerea's page loads
+the editor script from that server. With nothing configured, files keep their previews.
 
-|                  | The kit runs it (reference set-up)          | Your own server                            |
-| ---------------- | ------------------------------------------- | ------------------------------------------ |
-| You run          | `./configure --office-editor bundled`       | `./configure --office-editor existing ...` |
-| The server is    | a container next to Cerea, behind its proxy | one you already have                       |
-| Resources        | image 4.2 GB, about 1.3 GB RAM, 2 CPUs      | yours                                      |
-| Settings written | all four, and a secret                      | the ones you give                          |
+|                  | The kit runs it                            | Your own server                            |
+| ---------------- | ------------------------------------------ | ------------------------------------------ |
+| You run          | `./configure --office-editor bundled`      | `./configure --office-editor existing ...` |
+| The server is    | a container beside Cerea, behind its proxy | one you already have                       |
+| Resources        | image 4.2 GB, up to 3 GB RAM and 2 CPUs    | yours                                      |
+| Settings written | all four, and a secret                     | the ones you give                          |
 
 ## The reference set-up: the kit runs it
 
-The kit has a `euro-office` profile: the server at a pinned version (`ghcr.io/euro-office/documentserver:v9.3.8`),
-served by the kit's own proxy under `/office` on the same address as Cerea, on an internal network that only the
-chat and the proxy share. The proxy passes only the paths the editor needs (its pages, scripts, fonts, the
-document files and the live-editing connection) and answers 404 to the server's other pages, so its start page and
-version are not public.
+The `euro-office` profile runs a pinned server version under `/office` on Cerea's own address, on an
+internal network only the chat and the proxy share. The proxy passes only the paths the editor needs and
+answers 404 to the server's other pages.
 
 ```sh
 cd ~/cerea/kit
@@ -36,48 +34,36 @@ docker compose up -d
 `./configure --office-editor bundled`:
 
 - adds the `euro-office` profile to `COMPOSE_PROFILES`;
-- mints the shared secret (`CHAT_EURO_OFFICE_JWT_SECRET`, 64 characters) into `.env`, which is mode 600, once: a
-  second run keeps it, and the secret is never printed;
-- writes the three addresses: `CHAT_EURO_OFFICE_URL` (`<your origin>/office`), `CHAT_EURO_OFFICE_INTERNAL_URL`
-  (`http://euro-office`, where the chat calls the server) and `CHAT_EURO_OFFICE_CALLBACK_URL`
-  (`http://chat:3000/chat`, where the server calls the chat).
+- creates the shared secret `CHAT_EURO_OFFICE_JWT_SECRET` in `.env` (mode 600), once; it is kept on a re-run
+  and never printed;
+- writes `CHAT_EURO_OFFICE_URL` (`<your origin>/office`), `CHAT_EURO_OFFICE_INTERNAL_URL`
+  (`http://euro-office`) and `CHAT_EURO_OFFICE_CALLBACK_URL` (`http://chat:3000/chat`).
 
-Interactively, `./configure` asks "Office editor" with the same three choices (off, bundled, existing).
+Interactively, `./configure` asks "Office editor" with the choices off, bundled and existing.
 `./configure --office-editor off` removes the profile and all four settings.
 
-The first start takes a minute or two (its health check allows up to 180 s). `docker compose ps` says
-`healthy` when it is ready. Then open a Word file from a chat of your own: the editor opens in the pane.
+The first start takes a minute or two; `docker compose ps` says `healthy` when ready. Give the host at
+least 2 CPUs and 4 GB of free memory. The limits are `EURO_OFFICE_MEM_LIMIT` (3 GB) and `EURO_OFFICE_CPUS`
+(2).
 
-**Resources.** Measured on the reference box with the pinned version (`v9.3.8`): the image is 4.2 GB on disk
-(4,207,334,113 bytes), memory is about 0.65 GiB right after it starts and has reached 1.3 GiB with three documents
-open, CPU is idle most of the time with short peaks while a document loads, and clicking a file to the editor
-being ready takes 0.9 to 2.0 s (1.6 s the first time after a restart). The profile limits it to 3 GB and 2 CPUs
-(`EURO_OFFICE_MEM_LIMIT`, `EURO_OFFICE_CPUS`). Give the host at least 2 CPUs and 4 GB of free memory for it. It is
-healthy about a minute after it starts on this box (the health check waits up to 180 s before it can fail).
+**Upgrading the server:** set `EURO_OFFICE_IMAGE` in `.env` to another tag of
+`ghcr.io/euro-office/documentserver` after reading its release notes, then `docker compose pull &&
+docker compose up -d`. Files live in Cerea: losing the server's volumes only loses an editing session that was
+still open.
 
-**Upgrading the server.** Change `EURO_OFFICE_IMAGE` in `.env` to another `vX.Y.Z` tag of
-`ghcr.io/euro-office/documentserver`, after reading its release notes, then `docker compose pull && docker compose up -d`.
-Files are Cerea's: the server's volumes (`euro-office-data`, `-logs`, `-lib`, `-db`) are working space, and
-losing them only loses an editing session that was still open.
+**Hardening.** The server has no internet access and no published port. It can reach the chat and everything
+the proxy serves, and nothing else. It has memory, CPU and process limits and no privilege escalation. It
+cannot run read-only or as non-root, so the network is the boundary. It may call private addresses
+(`ALLOW_PRIVATE_IP_ADDRESS`) to reach the chat.
 
-**Hardening in the profile.** On its own internal network (no internet, no published port); only the chat and
-the proxy share it, so it can reach the chat and everything the proxy serves, and nothing else. Its own volumes; no capability beyond what its start-up needs, no privilege escalation, a
-process cap, memory and CPU limits. It can run neither with a read-only filesystem nor as a non-root user, which
-is why the network is the boundary. It is allowed private addresses (`ALLOW_PRIVATE_IP_ADDRESS`) because it
-calls the chat by its compose name (`ALLOW_META_IP_ADDRESS` is not needed and is not set).
-
-The server signs the download addresses of its own cached files with a built-in default key that the kit does not
-change, so treat a document key like a secret: only your users' browsers and the server see it, and
-a download address is useful only for the last saved copy of that one document.
+The server signs download addresses of its cached files with a built-in default key that the kit does not
+change. Treat a document key like a secret.
 
 ## Pointing Cerea at your own Euro-Office
 
 You need the server's **address as users' browsers reach it** and its **JWT secret**.
 
-**Trust.** Cerea's page loads the editor script (`api.js`) from this server and runs it inside Cerea's own page,
-with the same access as Cerea's code: whoever controls the server, or can change what it sends, can read your
-users' chats and act as them. Connecting an existing server therefore means trusting it like Cerea itself. Connect
-only a server your organisation runs, over https, and keep it patched.
+**Trust it like Cerea itself:** its editor script runs inside Cerea's page (see [Security](#security-in-short)).
 
 ```sh
 export EO_SECRET='the-server-jwt-secret-at-least-32-characters'
@@ -159,21 +145,21 @@ The log never contains the signed links or the secret: a request is logged by it
 
 ## Security in short
 
-- Every call between Cerea and the server is signed with the shared secret and checked on arrival; a request
-  without a valid signature is refused. The file links Cerea gives the server are scoped to one file version, last
-  15 minutes (the save report link: 24 hours), and are signed with a key only Cerea holds.
-- Cerea fetches a saved file only from the server it is configured for, without following redirects, up to the
-  deliverable size limit, and stores it only if it is a well-formed Office file of the kind opened.
-- No cookie travels in either direction, and the routes the server calls have rate limits.
-- With the secret, a server can read the file versions Cerea gave it a link for and write new versions of those
-  files; through Cerea's own routes it cannot read other chats or make Cerea fetch other hosts. Treat the secret
-  like a password, and give each Cerea its own.
-- **The server's code runs in Cerea's page.** The editor script is loaded from the server and runs with Cerea's
-  own access, so a server that is controlled by someone else, or changed by them, can act as any user who opens
-  an Office file. The kit's own container is part of your installation; a server you connect with
-  `--office-editor existing` must be one you operate or trust as much as Cerea itself, over https.
-- The two routes the server calls accept only its own request tokens: the editor configuration a browser holds
-  is signed with the same secret and is refused there. A link alone, or a link with a browser's configuration,
-  opens nothing.
-- The server's save reports are signed and short-lived (about five minutes). A report seen on the network could
-  be sent again within that time; it makes no second version, because a save with the same content is dropped.
+!!! warning "The server's code runs in Cerea's page"
+
+    The editor script is loaded from the server and runs with Cerea's own access: whoever controls or changes
+    that server can read your users' chats and act as them. Connect only a server you operate, or trust as
+    much as Cerea itself, over https, and keep it patched.
+
+- Every call between Cerea and the server is signed with the shared secret; unsigned requests are refused.
+- File links Cerea gives the server cover one file version and last 15 minutes (the save-report link: 24
+  hours).
+- Cerea fetches a saved file only from the configured server, without following redirects, and stores it only
+  if it is a valid Office file of the kind opened.
+- No cookies travel, and the routes the server calls are rate limited.
+- With the secret, a server can read the file versions Cerea gave it a link for and write new versions of
+  them. It cannot read other chats or make Cerea fetch other hosts. Treat the secret like a password, and give
+  each Cerea its own.
+- The routes the server calls accept only its own request tokens: the editor configuration a browser holds is
+  refused there.
+- A save report seen on the network could be replayed for about five minutes; it makes no second version.

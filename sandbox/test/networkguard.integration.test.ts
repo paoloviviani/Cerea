@@ -81,7 +81,7 @@ describe("the manager checks that the machines network is isolated", { skip: !en
 			(e: HttpError) =>
 				e.code === "network_not_isolated" &&
 				e.message.includes(plain) &&
-				e.message.includes("docs/sandboxes.md")
+				e.message.includes("docs/cloud-environments.md")
 		);
 		const h = await m.health();
 		assert.equal(h.network_isolated, false);

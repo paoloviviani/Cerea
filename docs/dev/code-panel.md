@@ -4,7 +4,7 @@
 
 The chat can start, prompt and read coding sessions on the user's own machines; the decision record
 is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the operator view is
-"Driving agents from the chat" in `docs/code-panel.md`. Where it lives:
+"Starting agents from the chat" in `docs/agent-delegation.md`. Where it lives:
 
 - `src/lib/server/textGeneration/builtinTools/agentSessionTools.ts`: the four builtins
   (`agent_sessions`, `agent_start`, `agent_send`, `agent_read`) and `runAgentSessionTool`, the one body
@@ -30,10 +30,9 @@ agent, `galopin`, which lives in this repository as `agent/`. Coding agents run 
 **the person's own machine**, supervised by one binary that dials **out** to
 this deployment over WSS with its own OIDC credential — no relay in between,
 nothing capability-bearing at rest in Cerea. `docs/code-panel.md`
-is the operator guide and `docs/agent-machines.md` the user's getting-started page and
-`docs/agent-machines-reference.md` the user's reference (it also
-covers building, installing and running `galopin` itself); what matters when
-changing the code:
+is the operator guide, `docs/agent-machines.md` the user's getting-started page, `docs/agents-panel.md`,
+`docs/agent-permissions.md` and `docs/agent-delegation.md` the user's pages, `docs/galopin.md` installing and
+running `galopin`, and `docs/agent-engines.md` the engines; what matters when changing the code:
 
 - **`CODE_AGENTS_ENABLED` must be exactly `"true"`.** Off hides the
   Chats/Agents switch, 404s `/code` in `+page.server.ts`, and refuses the
@@ -315,7 +314,7 @@ host:`). A `.env` or credential file sent by name, a folder holding a non-placeh
   `agent/env_allow_test.go` and `TestSelectorAllowNeverAsksAndAskReadsTheShellWorkdir` (real opencode), `internal/decide/allow_test.go`.
 
 For the user-facing wording of the three layers (galopin's word, the outgoing checks, the gateway's redaction and what it
-does not cover) see `docs/agent-machines-reference.md`, "A `.env` file is not a credential store".
+does not cover) see `docs/agent-permissions.md`, "Secrets and `.env` files".
 
 ## Search and live refresh in the Files pane (ADR 0135)
 
@@ -380,3 +379,76 @@ shallow-routing entries (`page.state.paneStep`, same URL); it pushes as the pane
 and, when the guard refuses, pushes the entry again. A reload leaves its last entry behind; `settleStalePaneEntries` (root
 layout) goes back over it. Navigating away with the pane open leaves the entries (the URL changed; going back would leave the new
 page). A view that draws its own header on wide screens passes `mobileTitle` and hides its title and Close below `md`.
+
+## galopin sign-in and opencode wiring
+
+- **Scopes.** `enroll` asks for `openid profile email groups offline_access`, narrowed to the issuer's
+  `scopes_supported` (`openid` always stays; some providers answer `invalid_scope` otherwise). An issuer
+  that does not list `offline_access` but lists the `refresh_token` grant is asked without it; a token
+  response with no refresh token fails the enrollment.
+- **The shim.** Engines hold a static key, so `serve`/`run` keep the refresh credential and proxy
+  `http://127.0.0.1:41871/v1` (port bumped while occupied, then recorded), adding the bearer and
+  `x-bill-to`. It refreshes at start and every 15 minutes. `invalid_grant` answers 401
+  `enrollment_expired` (opencode does not retry a 401); transient refusals answer 502. State
+  (`ok`/`expired`/`unreachable`) is in `status.json` and at `/galopin/health`. `auth login` rewrites
+  the credential under the shim's lock and the shim adopts it.
+- **Device flow.** `verification_uri_complete` is printed when the IdP gives it, with the bare code too.
+- **`opencode.json`.** No `apiKey` of the gateway's; `enabled_providers: ["pystino"]` (omitted by
+  `--allow-opencode-provider`) so ambient provider keys cannot bypass billing; every model needs
+  `limit.context` and `limit.output` or opencode rejects the file (defaults 131072 and 16384). Only
+  chat models are listed.
+- **`opencode-tmp/`** is opencode's `TMPDIR` under galopin, emptied at each start: opencode extracts
+  native libraries there and never removes them.
+- **GitLab** tokens are opaque: the chat and the gateway check them at `/oauth/token/info`, which must
+  name the computer application.
+
+## Vibe's ACP surface (pinned 3.1.3)
+
+Checked against the source and a live `vibe-acp`; re-check on a bump.
+
+- Config options: `mode`, `model`, `thinking` (off to max), `max_turns`, `max_tokens`; a set persists
+  in `config.toml`, so galopin resets the effort on a new or reopened session.
+- One process serves many sessions, so there is no per-session key; the session id arrives as
+  `x-affinity` on each model call, which attributes cost.
+- Subagents are a tool call of kind `think` with `_meta.effect_kind: "subagent"`; a child session
+  cannot be loaded.
+- Vibe's `ask_user_question` needs `elicitation.form`; galopin offers its own `ask_user` over MCP
+  (shared with goose), which waits 270 s, under Vibe's 300 s tool timeout.
+- `rewind` and `rewind/preview` extension methods exist; `session/fork` takes a `messageId`.
+- Not advertised: `mcpCapabilities` (HTTP MCP works anyway), `sessionCapabilities.resume`/`delete`,
+  `session/set_model`. Per-session instructions have no field: galopin writes a workspace's
+  `AGENTS.md`/`CLAUDE.md` into Vibe's home just before a session opens, then removes it.
+
+## Agent message attachments
+
+`POST /api/v2/code/attachments/<urlencoded key>` (multipart `messageId`, `files`; at most 10 per upload,
+30 MB each, `AGENT_ATTACHMENT_MIME_ALLOWLIST`) answers superjson `{files: MessageFile[]}`. The key's device must be
+the caller's paired device (404 for another's, 409 while pending, 400 for a bad key). Documents are extracted once at
+upload, billed to the caller. `GET` on the same path with `?messageId=` lists them, and `GET .../<key>/<sha256>`
+serves bytes as an attachment with a sandbox CSP (the views pass it as `fileBaseUrl`). The server side reads them back
+with `findAttachments` / `readAttachment`, and `promptAttachments` sends them inline to the machine (documents as
+markdown, a withheld file as a notice). Revoking or removing a device deletes everything under `code:<deviceId>:`
+(`deleteCodeDeviceAttachments`); deletion matches `metadata.conversation`, and a prefix must end at `:`.
+
+## Files an agent shows (ADR 0150)
+
+The tool and the `presented` field of its tool part are in `agent/PROTOCOL.md` ("Presented files"). The copy is
+`server/transfer/agentArtifacts.ts` over `copyFromMachine` (routes under `/api/v2/code/artifacts`; see
+[File storage](file-storage.md)). The card is `AgentPresentedCard` over the chat's `ArtifactCard` /
+`FileArtifactCard`; the panel is the chat's `ArtifactPanel` fed by `presentedArtifacts.ts`; `presentedFile.ts` derives
+the kind from the extension and `pageBundle.ts` inlines a page's files. A record without `view` or with an older
+`kind` still opens by extension.
+
+## Cloud environments API
+
+Every call is keyed by the signed-in user; another user's environment id is a 404.
+
+| Call                                            | Does                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------- |
+| `GET /api/v2/code/cloud/availability`           | enabled or why not, manager and `runsc` health, limit and used |
+| `GET`, `POST /api/v2/code/cloud`                | list; create (409 `limit`)                                     |
+| `GET`, `PATCH`, `DELETE /api/v2/code/cloud/:id` | status; rename; delete with its volume and pairing             |
+| `POST /api/v2/code/cloud/:id/stop`, `.../start` | stop (volume kept), start                                      |
+| `PUT /api/v2/admin/cloud-environments`          | the administrator's off switch                                 |
+
+Stop and delete answer 409 `environment_busy` while the environment is being created.
