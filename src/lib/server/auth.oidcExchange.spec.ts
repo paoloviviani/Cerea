@@ -311,7 +311,7 @@ describe("a provider that does not URL-decode the Basic credentials (GitLab)", (
 
 	it("revokes", async () => {
 		const { revokeOAuthToken } = await load({ OPENID_CLIENT_SECRET: SECRET });
-		expect(await revokeOAuthToken(settings, "rt-1", "refresh_token", url)).toBe(true);
+		expect(await revokeOAuthToken(settings, "rt-1", url, "refresh_token")).toBe(true);
 	});
 
 	it("still reports a wrong secret", async () => {
