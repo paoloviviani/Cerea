@@ -36,11 +36,12 @@ The **size** of the next request (`measure`) is, after the last boundary:
 - otherwise estimated: the messages (artifact operations stubbed, the current artifacts block,
   attached text as it will be inlined, 1000 tokens an image, tool calls and results without nested
   calls, reasoning when the model is sent it back), the summary, the system prompt and 4000 for
-  tools. An older figure, or that of a stopped answer or a parked one being resumed, is only a lower
+  tools. An older figure, or that of a stopped or failed answer or a parked one being resumed, is only a lower
   bound: tool results may have come after it.
 
 Estimates take 3 characters a token, and one token for each character from U+2E80 up (Chinese,
-Japanese, Korean, emoji).
+Japanese, Korean, emoji). Other scripts that take many tokens, such as Thai or Hindi, are
+underestimated until the provider has counted an answer.
 
 ## The cut
 

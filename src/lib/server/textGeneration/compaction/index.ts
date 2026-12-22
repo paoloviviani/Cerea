@@ -19,7 +19,14 @@ import {
 	stubArtifactHistory,
 	tailBudgetChars,
 } from "../artifactHistory";
-import { chooseCut, compactionBoundary, failedRecently, measure, usableTokens } from "./decide";
+import {
+	chooseCut,
+	compactionBoundary,
+	failedRecently,
+	measure,
+	usableTokens,
+	weightedLength,
+} from "./decide";
 import { summarize } from "./summarize";
 
 /** How often the user's Stop is looked for while the summary is being written. */
@@ -108,17 +115,18 @@ export async function* compactHistory(
 		};
 		const result = stubArtifactHistory(messages, options);
 		stubbed = result.messages;
-		extraChars =
+		extraChars = weightedLength(
 			buildCurrentArtifactsBlock(result.registry, messages, {
 				...options,
 				budgetChars: tailBudgetChars(window),
-			})?.length ?? 0;
+			}) ?? ""
+		);
 	}
 
 	// The same choice as runMcpFlow and the endpoint make for the request itself.
 	const echoReasoning = ctx.reasoningOverride ?? ctx.model.preservesReasoning !== false;
 	const size = measure(stubbed, {
-		prepromptChars: preprompt?.length ?? 0,
+		prepromptChars: weightedLength(preprompt ?? ""),
 		extraChars,
 		echoReasoning,
 	});

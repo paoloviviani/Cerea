@@ -11,7 +11,11 @@ import {
 	failedRecently,
 } from "./decide";
 import type { Message } from "#lib/types/Message.ts";
-import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import {
+	MessageToolUpdateType,
+	MessageUpdateStatus,
+	MessageUpdateType,
+} from "#lib/types/MessageUpdate.ts";
 import { ToolResultStatus } from "#lib/types/Tool.ts";
 
 /** About `tokens` tokens of text. */
@@ -141,6 +145,17 @@ describe("an unfinished answer", () => {
 	it("is not measured without a figure of its own, whatever an older one says", () => {
 		const messages = [user(10), answer(10, counted(500)), user(10), answer(10), user(10)];
 		expect(measure(messages).measured).toBe(false);
+	});
+
+	it("is not measured when it ended in an error", () => {
+		const failed = answer(20_000, {
+			...counted(600),
+			updates: [{ type: MessageUpdateType.Status, status: MessageUpdateStatus.Error }],
+		});
+		expect(measure([user(10), failed, user(10)])).toEqual({
+			tokens: 20_020 + TOOL_OVERHEAD_TOKENS,
+			measured: false,
+		});
 	});
 
 	it("is not measured while it is being resumed", () => {

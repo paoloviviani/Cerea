@@ -9,7 +9,11 @@
  */
 import type { Message, MessageFile } from "#lib/types/Message.ts";
 import type { EndpointMessage } from "#lib/server/endpoints/endpoints.ts";
-import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import {
+	MessageToolUpdateType,
+	MessageUpdateStatus,
+	MessageUpdateType,
+} from "#lib/types/MessageUpdate.ts";
 import { ToolResultStatus } from "#lib/types/Tool.ts";
 import { withoutNestedToolUpdates } from "#lib/utils/nestedToolCalls.ts";
 import { stripThink } from "#lib/utils/stripThink.ts";
@@ -123,8 +127,8 @@ const estimateAll = (messages: EndpointMessage[], echo: boolean) =>
  *
  * Measured only when the latest answer is complete and carries what the provider counted at its
  * end: that plus the new message. A figure from before the summary was made counts nothing: it is
- * of the history the summary replaced. In every other case (an answer that was stopped, is being
- * resumed or has no figure) the size is estimated with the prompt and tools added, and is at least
+ * of the history the summary replaced. In every other case (an answer that was stopped or failed, is
+ * being resumed or has no figure) the size is estimated with the prompt and tools added, and is at least
  * what any figure says: tool results may have come after it, so it is only a lower bound.
  */
 export function measure(
@@ -137,9 +141,12 @@ export function measure(
 	let atLeast = 0;
 	let latest = true;
 	for (let i = messages.length - 1; i > boundary; i -= 1) {
-		const { from, stats, interrupted } = messages[i];
+		const { from, stats, interrupted, updates } = messages[i];
 		if (from !== "assistant") continue;
-		const complete = !interrupted && i !== messages.length - 1;
+		const failed = updates?.some(
+			(u) => u.type === MessageUpdateType.Status && u.status === MessageUpdateStatus.Error
+		);
+		const complete = !interrupted && !failed && i !== messages.length - 1;
 		if (stats?.contextTokens !== undefined && (stats.at ?? -1) >= (compaction?.at ?? 0)) {
 			const tokens = stats.contextTokens + estimateAll(messages.slice(i + 1), echo);
 			if (latest && complete) return { tokens, measured: true };
