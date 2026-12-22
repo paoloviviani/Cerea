@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const built = vi.hoisted(() => ({
 	clients: [] as { closed: boolean }[],
 	era: "legacy" as "legacy" | "modern",
+	/** Set to hold the next connects back, or to fail them. */
+	connect: null as Promise<void> | null,
 }));
 
 vi.mock("./client", () => ({
@@ -14,7 +16,9 @@ vi.mock("./client", () => ({
 			async listTools() {
 				return { tools: [] };
 			},
-			async connect() {},
+			async connect() {
+				await built.connect;
+			},
 			async close() {
 				this.closed = true;
 			},
@@ -141,6 +145,44 @@ describe("clients of different kinds", () => {
 		const { client } = await getAttributableClient(SERVER, "conv-1", undefined, "health");
 
 		expect((client as unknown as { kind: string }).kind).toBe("health");
+	});
+});
+
+describe("callers that arrive while a connect is in flight", () => {
+	beforeEach(() => {
+		built.clients.length = 0;
+		built.era = "modern";
+		built.connect = null;
+	});
+
+	it("share it, so a browser's one channel is opened once", async () => {
+		let release = () => {};
+		built.connect = new Promise<void>((resolve) => (release = resolve));
+		const server = { name: "Slow", url: "https://in-flight.example/mcp" };
+
+		const first = getClient(server);
+		const second = getClient(server);
+		release();
+
+		expect(await second).toBe(await first);
+		expect(built.clients).toHaveLength(1);
+	});
+
+	it("all hear that it failed, and the next one tries again", async () => {
+		let refuse = () => {};
+		built.connect = new Promise<void>((_, reject) => {
+			refuse = () => reject(new Error("no"));
+		});
+		const server = { name: "Down", url: "https://in-flight-down.example/mcp" };
+
+		const both = Promise.allSettled([getClient(server), getClient(server)]);
+		refuse();
+
+		expect((await both).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+		expect(built.clients).toHaveLength(1);
+		built.connect = null;
+		await expect(getClient(server)).resolves.toBeDefined();
+		expect(built.clients).toHaveLength(2);
 	});
 });
 

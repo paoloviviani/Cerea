@@ -27,6 +27,9 @@ type PoolEntry = {
 };
 
 const pool = new Map<string, PoolEntry>();
+/** Connects in flight by key, shared by the callers that arrive meanwhile: a browser serves one
+ * channel, so a second connect would close the first in the middle of its handshake. */
+const connecting = new Map<string, Promise<Client>>();
 
 /**
  * Entries by client, so retain/release still find one after it leaves the pool, and
@@ -166,6 +169,22 @@ export async function getClient(
 		}
 	}
 
+	let pending = connecting.get(key);
+	if (!pending) {
+		// Another caller may have reconnected while this one was pinging.
+		const current = pool.get(key);
+		if (current) return current.client;
+		pending = connectPooled(server, key, kind).finally(() => connecting.delete(key));
+		connecting.set(key, pending);
+	}
+	return pending;
+}
+
+async function connectPooled(
+	server: McpServerConfig,
+	key: string,
+	kind: McpClientKind
+): Promise<Client> {
 	if (isLocalServerUrl(server.url)) {
 		const client = await connectLocal(server.url, kind);
 		const entry: PoolEntry = {
