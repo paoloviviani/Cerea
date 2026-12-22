@@ -111,7 +111,7 @@ describe("what a bearer request can be refused with", () => {
 			expect(challenge["description"]).toContain("max_age");
 			expect(responses["503"]["headers"]).toHaveProperty("Retry-After");
 			// No limit is applied to a bearer request: only an endpoint's own.
-			if (!entry.errors.includes("rate_limited")) expect(responses).not.toHaveProperty("429");
+			expect("429" in responses, entry.name).toBe(entry.errors.includes("rate_limited"));
 		}
 	});
 
