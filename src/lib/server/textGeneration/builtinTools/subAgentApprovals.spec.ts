@@ -98,7 +98,7 @@ function process_(upstream: OpenAI, approved: string[] = []) {
 		toolApproval: { policy: "manual", approvedTools: new Set(approved), relay: true },
 	};
 	delegate.bind(deps);
-	return { delegate };
+	return { delegate, deps };
 }
 
 /** The parent turn's side: what the helper's call emits, collected like the stream would be. */
@@ -205,6 +205,123 @@ describe("a helper that needs the person's approval (ADR 0147)", () => {
 			elicitationId: prompt.elicitationId,
 		});
 		expect(run?.paused.round.waiting.map((c) => c.name)).toEqual(["srv_write"]);
+	});
+
+	it("asks nothing once the turn was stopped", async () => {
+		const { delegate } = process_(model().openai);
+		const { ctx } = turn("d1");
+		const stop = new AbortController();
+		// Stopped while the round that needs the approval was on its way.
+		const upstream = model({
+			calls: () => {
+				stop.abort();
+				return [{ name: "srv_write", args: {} }];
+			},
+		});
+		delegate.bind({ ...process_(upstream.openai).deps });
+
+		await delegate.execute({ task: "Update the note" }, { ...ctx, abortSignal: stop.signal });
+
+		expect(await pendingPrompts()).toHaveLength(0);
+		expect(await collections.subAgentRuns.countDocuments({ conversationId })).toBe(0);
+		expect(mocks.callMcpTool).not.toHaveBeenCalled();
+	});
+
+	it("a Stop ends a helper that carries on, while its model is still working", async () => {
+		const first = process_(model().openai);
+		const { ctx } = turn("d1");
+		await first.delegate.execute({ task: "Update the note" }, ctx);
+		const [prompt] = await pendingPrompts();
+		await answer(prompt.elicitationId, "accept");
+
+		const stop = new AbortController();
+		const create = vi.fn(
+			(_req: unknown, opts?: { signal?: AbortSignal }) =>
+				new Promise((_, reject) => {
+					opts?.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+						once: true,
+					});
+					stop.abort();
+				})
+		);
+		const second = process_({ chat: { completions: { create } } } as unknown as OpenAI);
+		const updates = await drain(
+			resumeAnsweredSubAgents({
+				conversationId,
+				messageId,
+				generationId: "gen-2",
+				tools: [second.delegate],
+				abortSignal: stop.signal,
+			})
+		);
+
+		expect(create).toHaveBeenCalledTimes(1);
+		expect(updates.filter(isMessageSubAgentUpdate).at(-1)?.status).toBe("stopped");
+		expect(resultOf(updates, "d1")).toMatchObject({ subtype: MessageToolUpdateType.Error });
+	});
+
+	it("still has the connector tools it loaded after a pause, and only those", async () => {
+		const loader = (deps: NestedAgentDeps, connectors: { version: number }) =>
+			deps.hostBuiltinTools.push({
+				name: "load_tools",
+				definition: writeDef("load_tools"),
+				execute: async () => {
+					deps.mapping.maps_find = { fnName: "maps_find", server: "srv", tool: "find" };
+					deps.mcpTools.push(writeDef("maps_find"));
+					connectors.version += 1;
+					return { resultText: "Loaded." };
+				},
+			});
+		const offered: string[][] = [];
+		const scripted = (rounds: string[]) => {
+			let next = 0;
+			const create = vi.fn(async (req: { tools?: Array<{ function: { name: string } }> }) => {
+				offered.push((req.tools ?? []).map((t) => t.function.name));
+				const name = rounds[next++];
+				return {
+					choices: [
+						{
+							finish_reason: name ? "tool_calls" : "stop",
+							message: {
+								content: name ? null : "done",
+								tool_calls: name
+									? [{ id: `c${next}`, type: "function", function: { name, arguments: "{}" } }]
+									: [],
+							},
+						},
+					],
+					usage: { total_tokens: 10 },
+				};
+			});
+			return { chat: { completions: { create } } } as unknown as OpenAI;
+		};
+		const first = process_(scripted(["load_tools", "maps_find"]));
+		const connectors = { version: 0 };
+		const deps = { ...first.deps, connectors };
+		loader(deps, connectors);
+		first.delegate.bind(deps);
+		const { ctx } = turn("d1");
+		// `srv_write` and `srv_other` are on offer in the turn, and left out for this helper.
+		await first.delegate.execute({ task: "Find the place", tools: ["load_tools"] }, ctx);
+		const [prompt] = await pendingPrompts();
+		await answer(prompt.elicitationId, "accept");
+		offered.length = 0;
+
+		// The turn that resumes has the connector from the start: it is loaded in the conversation.
+		const second = process_(scripted([]));
+		loader(second.deps, { version: 0 });
+		second.deps.mapping.maps_find = { fnName: "maps_find", server: "srv", tool: "find" };
+		second.deps.mcpTools.push(writeDef("maps_find"));
+		await drain(
+			resumeAnsweredSubAgents({
+				conversationId,
+				messageId,
+				generationId: "gen-2",
+				tools: [second.delegate],
+			})
+		);
+
+		expect(offered).toEqual([["load_tools", "maps_find"]]);
 	});
 
 	it("on allow the call runs and the helper carries on and answers, in a process that never saw it pause", async () => {

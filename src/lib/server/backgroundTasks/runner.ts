@@ -283,6 +283,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 					}
 				: ownDeps;
 
+		let toolList = () => task.tools;
 		const spec: NestedAgentSpec = {
 			label: "task",
 			displayName: "Background task",
@@ -290,6 +291,10 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 			task: "",
 			history: task.thread,
 			allowedTools: env.allowed,
+			onToolList: (current) => {
+				// What this turn could not offer stays on the task's list for a later one.
+				toolList = () => [...new Set([...task.tools, ...current()])];
+			},
 			// The current limits for every run, whatever a task stored before an update says.
 			maxIterations: SUBAGENT_MAX_ROUNDS,
 			maxCalls: SUBAGENT_MAX_CALLS,
@@ -301,7 +306,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 			progress: { start: "Background task started", done: "Background task finished" },
 			onThread: async (thread) => {
 				lastThread = thread;
-				await saveThread(task._id, runId, thread);
+				await saveThread(task._id, runId, thread, toolList());
 			},
 			pullMessages: async () => {
 				const sent = await takePending(task._id, runId);

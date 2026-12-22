@@ -34,13 +34,16 @@ type Person = Awaited<ReturnType<typeof createTestUser>>;
 let person: Person;
 
 type Reply = { content?: string | null; calls?: Array<{ name: string; args?: object }> };
-type Req = { messages: Array<{ role: string; content?: unknown }> };
+type Req = {
+	messages: Array<{ role: string; content?: unknown }>;
+	tools?: Array<{ function: { name: string } }>;
+};
 
 function scripted(script: Array<Reply | ((req: Req) => Promise<Reply>)>) {
 	let next = 0;
 	const requests: Req[] = [];
 	const create = vi.fn(async (req: Req, opts?: { signal?: AbortSignal }) => {
-		requests.push({ messages: [...req.messages] });
+		requests.push({ messages: [...req.messages], tools: req.tools && [...req.tools] });
 		const step = script[Math.min(next, script.length - 1)];
 		next += 1;
 		// A real client gives up when its signal aborts, whatever the upstream is doing.
@@ -212,6 +215,60 @@ describe("Continue in background", () => {
 		await until(async () => (await collections.chatWakes.findOne({ conversationId })) !== null);
 		const wake = await collections.chatWakes.findOne({ conversationId });
 		expect(wake?.tasks?.[0]).toMatchObject({ outcome: "done", originMessageId: "a1" });
+	});
+
+	it("keeps the connector tools it had loaded, and not one it was refused", async () => {
+		const conversationId = await seedConversation();
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		const { openai, requests } = scripted([
+			{ calls: [{ name: "load_tools", args: { connectors: ["maps"] } }] },
+			async () => (await gate, { content: "unused" }),
+			async () => (await gate, { content: "Found it." }),
+		]);
+		const connect = (server: string, tool: string) => {
+			const name = `${server}_${tool}`;
+			deps.mapping[name] = { fnName: name, server, tool } as never;
+			deps.mcpTools.push({
+				type: "function",
+				function: { name, description: name, parameters: { type: "object" } },
+			});
+		};
+		const connectors = { version: 0 };
+		const deps: NestedAgentDeps = { ...depsFor(openai), connectors };
+		deps.hostBuiltinTools.push({
+			name: "load_tools",
+			definition: {
+				type: "function",
+				function: { name: "load_tools", description: "load", parameters: { type: "object" } },
+			},
+			execute: async () => {
+				connect("maps", "find");
+				connectors.version += 1;
+				return { resultText: "Loaded." };
+			},
+		});
+		// Offered by the turn from the start, and left out of what this helper may use.
+		connect("mail", "send");
+		const { delegate } = toolsFor(deps);
+		const ctx = ctxFor(conversationId);
+		const call = delegate.execute(
+			{ title: "Find", task: "Find the place on the map", tools: ["load_tools"] },
+			ctx
+		);
+		await until(async () => requests.length >= 2);
+		await requestHandoff(ctx.uuid, {
+			userId: person.user._id.toString(),
+			conversationId: conversationId.toString(),
+		});
+		await call;
+
+		// Kept with the task, for a later continuation too, and offered to the run at once.
+		expect((await onlyTask())?.tools).toEqual(["load_tools", "maps_find"]);
+		await until(async () => requests.length >= 3);
+		expect(requests[2].tools?.map((t) => t.function.name)).toEqual(["load_tools", "maps_find"]);
+		release();
+		await until(async () => (await onlyTask())?.state === "done");
 	});
 
 	it("a Stop of the turn after the move does not stop the task", async () => {

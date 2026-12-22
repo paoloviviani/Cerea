@@ -11,7 +11,8 @@ import { ObjectId } from "mongodb";
 const seen = vi.hoisted(() => ({
 	order: [] as string[],
 	/** What the probe for `resumeSubAgents` does, per test. */
-	onResume: undefined as undefined | ((signal: AbortSignal) => Promise<unknown[]>),
+	onResume: undefined as
+		undefined | ((signal: AbortSignal, generationId: string) => Promise<unknown[]>),
 	/** What the probe for the model does, per test. */
 	onModel: undefined as undefined | ((signal: AbortSignal) => AsyncGenerator<unknown>),
 }));
@@ -21,9 +22,11 @@ vi.mock("#lib/server/textGeneration/index.ts", () => ({
 		seen.order.push("model");
 		if (seen.onModel) yield* seen.onModel(ctx.abortController.signal);
 	},
-	async *resumeSubAgents(ctx: { abortController: AbortController }) {
+	async *resumeSubAgents(ctx: { abortController: AbortController; generationId: string }) {
 		seen.order.push("helpers");
-		for (const update of (await seen.onResume?.(ctx.abortController.signal)) ?? []) yield update;
+		for (const update of (await seen.onResume?.(ctx.abortController.signal, ctx.generationId)) ??
+			[])
+			yield update;
 	},
 }));
 vi.mock("#lib/server/models.ts", () => ({
@@ -38,8 +41,12 @@ import {
 	LEASE_RENEW_MS,
 	sweepParkedCalls,
 } from "./parkedSweeper";
-import { CLAIM_LEASE_MS as HELPER_LEASE_MS } from "#lib/server/textGeneration/builtinTools/subAgentApprovals.ts";
+import {
+	CLAIM_LEASE_MS as HELPER_LEASE_MS,
+	pauseSubAgent,
+} from "#lib/server/textGeneration/builtinTools/subAgentApprovals.ts";
 import { POST as stopGenerating } from "../../../routes/conversation/[id]/stop-generating/+server";
+import { sweepExpiredToolApprovals } from "./toolApprovalSweeper";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
@@ -264,7 +271,8 @@ describe("Stop while a helper carries on after its approval", () => {
 		await seedRunningHelper();
 		seen.onResume = async (signal) => {
 			await pressStop();
-			await aborted(signal);
+			// Told at once in this process, without waiting for the look at the database.
+			expect(signal.aborted).toBe(true);
 			// The marker is forgotten after a while: the stop must still hold.
 			await collections.abortedGenerations.deleteMany({ conversationId });
 			return [];
@@ -304,6 +312,77 @@ describe("Stop while a helper carries on after its approval", () => {
 		await sweepParkedCalls();
 
 		expect(seen.order).toEqual(["helpers"]);
+	});
+
+	it("is not brought back by a helper that asked again before it saw the Stop", async () => {
+		await seedRunningHelper();
+		seen.onResume = async (signal, generationId) => {
+			await endRoundOnStop(conversationId);
+			const updates: unknown[] = [];
+			await pauseSubAgent({
+				ctx: {
+					uuid: "d1",
+					toolCallId: "call-1",
+					conversationId,
+					messageId: "asst-1",
+					generationId,
+					userId,
+					elicitationSink: { conversationId, generationId, emit: (u: unknown) => updates.push(u) },
+				} as never,
+				tool: "delegate",
+				params: { title: "A job", allowed: ["srv_write"] },
+				paused: {} as never,
+				ask: { tool: "srv:write", args: {}, mcp: { server: "srv", toolName: "write" } },
+				card: {
+					waiting: () => updates.push(card("waiting")),
+					running: () => undefined,
+					snapshot: () => ({
+						title: "A job",
+						model: "m",
+						steps: [],
+						stepIndex: [],
+						fetched: [],
+						blocked: [],
+					}),
+				},
+			});
+			// It did ask: the turn is parked again, after the stop's own pass.
+			expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe(
+				"awaiting_input"
+			);
+			await aborted(signal);
+			return updates;
+		};
+
+		await sweepParkedCalls();
+
+		expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe("done");
+		expect(await collections.subAgentRuns.countDocuments({ status: "waiting" })).toBe(0);
+		expect(
+			await collections.mcpElicitations.countDocuments({ conversationId, status: "pending" })
+		).toBe(0);
+		expect(JSON.stringify(await storedUpdates())).not.toContain('"status":"waiting"');
+
+		// Nor by that approval expiring, had it stayed open.
+		await collections.mcpElicitations.updateMany(
+			{ conversationId, status: "pending" },
+			{ $set: { expiresAt: new Date(0), createdAt: new Date(0) } }
+		);
+		await sweepExpiredToolApprovals();
+		await sweepParkedCalls();
+		expect(seen.order).toEqual(["helpers"]);
+	});
+
+	it("leaves no stop marker behind for the next message", async () => {
+		await seedRunningHelper();
+		seen.onResume = async () => {
+			await pressStop();
+			return [];
+		};
+
+		await sweepParkedCalls();
+
+		expect(await collections.abortedGenerations.countDocuments({ conversationId })).toBe(0);
 	});
 
 	it("does not ask the model when the Stop lands as the helper ends", async () => {
@@ -396,14 +475,19 @@ describe("what a resumed turn saves", () => {
 		});
 	});
 
-	it("does not write over a newer run of the same message", async () => {
+	it.each([
+		["has taken the turn", true],
+		["has only registered", false],
+	])("does not write over a newer run that %s", async (_, holdsTurn) => {
 		await seedAnsweredHelper();
 		seen.onModel = async function* () {
 			yield { type: MessageUpdateType.FinalAnswer, text: "the old run", interrupted: false };
-			await collections.turnStates.updateOne(
-				{ conversationId },
-				{ $set: { producerId: "newer", status: "running" } }
-			);
+			if (holdsTurn) {
+				await collections.turnStates.updateOne(
+					{ conversationId },
+					{ $set: { producerId: "newer", status: "running" } }
+				);
+			}
 			await collections.generations.insertOne({
 				_id: new ObjectId(),
 				generationId: "newer",

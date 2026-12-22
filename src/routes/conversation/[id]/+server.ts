@@ -55,6 +55,7 @@ import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdate
 import { applyUpdateToMessage } from "#lib/server/generation/applyUpdate.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
+import { closeOwnParks } from "#lib/server/generation/parkedSweeper.ts";
 import { currentUserToken, settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
 import { createGenerationWriter, type GenerationWriter } from "#lib/server/generation/writer.ts";
 import { turnHeldByAnother, turnEnded, turnRunning } from "#lib/server/generation/turnState.ts";
@@ -1020,6 +1021,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					status: MessageUpdateStatus.Finished,
 				});
 			}
+
+			// A helper or the round may have asked for an approval just before it saw the Stop: closed,
+			// or the answer (or its expiry) would bring the stopped turn back.
+			if (abortedByUser) await closeOwnParks(turnKey);
 
 			// An overtaken run (a newer generation took the turn over while this one
 			// was finishing a slow call) must not write its stale snapshot over the

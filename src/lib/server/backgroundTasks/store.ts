@@ -147,11 +147,13 @@ export async function heartbeat(
 export async function saveThread(
 	taskId: ObjectId,
 	runId: string,
-	thread: ChatCompletionMessageParam[]
+	thread: ChatCompletionMessageParam[],
+	/** The tools it may use by now: it may have loaded some, and keeps them when it is continued. */
+	tools: string[]
 ): Promise<void> {
 	await collections.backgroundTasks.updateOne(
 		{ _id: taskId, runId, state: "running" },
-		{ $set: { thread, updatedAt: new Date() } }
+		{ $set: { thread, tools, updatedAt: new Date() } }
 	);
 }
 

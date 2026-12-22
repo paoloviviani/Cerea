@@ -169,6 +169,12 @@ export interface NestedAgentSpec {
 	pullMessages?(): string[] | Promise<string[]>;
 	allowedTools: ReadonlySet<string>;
 	/**
+	 * Given, once, a way to read the names the run may use at that moment: `allowedTools` plus what
+	 * it has loaded since with `load_tools`. Whoever keeps the run to carry on elsewhere (a pause, a
+	 * move to the background, a task) keeps this list, or the tools it loaded would be gone for it.
+	 */
+	onToolList?(current: () => string[]): void;
+	/**
 	 * Where an allowlisted MCP tool has to come from, when the name alone is not
 	 * proof. Any selected server may export a tool called `hf_sandbox_exec`, and
 	 * a name only gets a collision suffix when two servers offer it at once — so

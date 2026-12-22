@@ -394,8 +394,11 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			}
 		);
 		if (titleChanged) {
-			await saveGeneratedTitle(conv._id, conv);
 			titleChanged = false;
+			// The answer is saved: a title that is not must not make the turn read as failed.
+			await saveGeneratedTitle(conv._id, conv).catch((err) =>
+				logger.warn({ err, parkedCallId: park.parkedCallId }, "[parked] saving the title failed")
+			);
 		}
 	};
 
@@ -415,6 +418,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	// call gets the reason, the helpers' cards say stopped, and the text ends where the user saw it end.
 	const recordStop = async () => {
 		stopped = true;
+		await closeOwnParks(turnKey);
 		for (const update of [...(message.updates ?? [])]) {
 			if (
 				update.type === MessageUpdateType.SubAgent &&
@@ -584,7 +588,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		apply({ type: MessageUpdateType.Status, status: MessageUpdateStatus.Finished });
 		outcome = { failed: false };
 	} catch (err) {
-		if (abortController.signal.aborted) {
+		if (await stop.check()) {
 			// What a Stop cut off throws: the user's own stop, not a failure.
 			if (!stopped) await recordStop();
 			apply({ type: MessageUpdateType.Status, status: MessageUpdateStatus.Finished });
@@ -621,12 +625,14 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			const endedUpdate = await turnEnded(turnKey, outcome);
 			if (endedUpdate) {
 				apply(endedUpdate);
-				await persist().catch((err) =>
-					logger.error(
-						{ err, parkedCallId: park.parkedCallId },
-						"[parked] re-saving the end failed"
-					)
-				);
+				if (!overtaken) {
+					await persist().catch((err) =>
+						logger.error(
+							{ err, parkedCallId: park.parkedCallId },
+							"[parked] re-saving the end failed"
+						)
+					);
+				}
 			}
 		} finally {
 			await writer.finish({ status: hasError ? "error" : stopped ? "interrupted" : "completed" });
@@ -635,6 +641,13 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 				{ _id: park._id, status: "resuming" },
 				{ $set: { status: "resumed", resumedAt: new Date(), updatedAt: new Date() } }
 			);
+			// The stop is honoured: its marker would stop the next message's answer too (the route
+			// does the same).
+			if (stopped) {
+				await collections.abortedGenerations
+					.deleteOne({ conversationId: conv._id })
+					.catch((err) => logger.warn({ err }, "[parked] failed to consume the stop marker"));
+			}
 		}
 		settleTurnCost({
 			conversationId: conv._id,
@@ -667,6 +680,70 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	}
 }
 
+/** Cancel the unanswered tool approvals that match; the messages they belong to. */
+async function cancelOpenApprovals(filter: {
+	conversationId: ParkedCall["conversationId"];
+	generationId?: string;
+}): Promise<string[]> {
+	const now = new Date();
+	const messageIds: string[] = [];
+	const approvals = await collections.mcpElicitations
+		.find({ ...filter, status: "pending", "pending.kind": "tool-approval" })
+		.toArray();
+	for (const approval of approvals) {
+		const closed = await collections.mcpElicitations.updateOne(
+			{ _id: approval._id, status: "pending" },
+			{
+				$set: {
+					status: "resolved",
+					action: "cancel",
+					resolvedAt: now,
+					consumedAt: now,
+					updatedAt: now,
+					stopped: true,
+				},
+			}
+		);
+		if (closed.matchedCount > 0 && approval.pending) messageIds.push(approval.pending.messageId);
+	}
+	return messageIds;
+}
+
+/**
+ * What a stopped run parked itself after `endRoundOnStop` had made its one pass: a helper, or the
+ * round, can ask for an approval in the moment before the run notices the Stop. Left open, that
+ * ask would bring the turn back when it is answered or expires. Called by the run once it has
+ * stopped working and before it ends its turn; only rows of its own generation are touched, so a
+ * newer turn's are safe. The turn is then `running` again for `turnEnded` to close.
+ */
+export async function closeOwnParks(key: {
+	conversationId: ParkedCall["conversationId"];
+	messageId: string;
+	producerId: string;
+}): Promise<void> {
+	const own = { conversationId: key.conversationId, generationId: key.producerId };
+	const now = new Date();
+	try {
+		await cancelOpenApprovals(own);
+		await stopSubAgentRuns(key.conversationId, key.producerId);
+		await collections.parkedCalls.updateMany(
+			{ ...own, status: "waiting" },
+			{ $set: { status: "abandoned", abandonedReason: "stopped by the user", updatedAt: now } }
+		);
+		await collections.turnStates.updateOne(
+			{
+				conversationId: key.conversationId,
+				messageId: key.messageId,
+				producerId: key.producerId,
+				status: { $in: ["awaiting_input", "waiting"] },
+			},
+			{ $set: { status: "running", updatedAt: now }, $unset: { waitUntil: "", waitReason: "" } }
+		);
+	} catch (err) {
+		logger.error({ err }, "[parked] failed to close what a stopped run had parked");
+	}
+}
+
 /**
  * The user stopped the turn: its round is over, so nothing parked for it may
  * resume it later. Rows are abandoned; the turn's state is closed here only when
@@ -684,26 +761,7 @@ export async function endRoundOnStop(
 	// An unanswered tool approval of the turn is closed with it: left pending, it would expire
 	// later (or be clicked) and queue a resume on a turn the user stopped. Cancelled and
 	// consumed, it cannot be answered and the deny sweeper never claims it.
-	const now = new Date();
-	const approvals = await collections.mcpElicitations
-		.find({ conversationId, status: "pending", "pending.kind": "tool-approval" })
-		.toArray();
-	for (const approval of approvals) {
-		const closed = await collections.mcpElicitations.updateOne(
-			{ _id: approval._id, status: "pending" },
-			{
-				$set: {
-					status: "resolved",
-					action: "cancel",
-					resolvedAt: now,
-					consumedAt: now,
-					updatedAt: now,
-					stopped: true,
-				},
-			}
-		);
-		if (closed.matchedCount > 0 && approval.pending) messages.add(approval.pending.messageId);
-	}
+	for (const messageId of await cancelOpenApprovals({ conversationId })) messages.add(messageId);
 	// Helpers paused on an approval: abandoned, and their cards say they were stopped.
 	const stoppedHelpers = await stopSubAgentRuns(conversationId);
 	for (const [messageId, updates] of stoppedHelpers) {

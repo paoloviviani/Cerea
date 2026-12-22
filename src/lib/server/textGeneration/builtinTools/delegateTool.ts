@@ -324,12 +324,17 @@ async function runSubAgent(
 		preset: params.preset,
 		resumed: resume?.run.paused,
 	});
+	// Its allowlist, plus the connector tools it loads: what a pause or a move has to keep.
+	let toolList = () => [...params.allowed];
 	const spec: NestedAgentSpec = {
 		label: params.label,
 		displayName: params.displayName,
 		systemPrompt: params.systemPrompt,
 		task: params.task,
 		allowedTools: params.allowed,
+		onToolList: (current) => {
+			toolList = current;
+		},
 		maxIterations: SUBAGENT_MAX_ROUNDS,
 		maxCalls: SUBAGENT_MAX_CALLS,
 		deadlineMs: SUBAGENT_TIMEOUT_MS,
@@ -350,7 +355,7 @@ async function runSubAgent(
 								tool: params.label === "research" ? "research" : "delegate",
 								params: {
 									title: params.title,
-									allowed: [...params.allowed],
+									allowed: toolList(),
 									...(params.model ? { model: params.model.id } : {}),
 									...(params.droppedTools ? { dropped: params.droppedTools } : {}),
 								},
@@ -432,7 +437,7 @@ async function runSubAgent(
 				models,
 				title: params.title,
 				task: params.task,
-				allowed: params.allowed,
+				allowed: new Set(toolList()),
 				model: modelId,
 				...(params.preset ? { preset: params.preset } : {}),
 				thread,

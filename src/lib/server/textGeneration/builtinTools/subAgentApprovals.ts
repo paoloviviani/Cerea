@@ -68,6 +68,8 @@ export async function pauseSubAgent({
 }: PauseInput): Promise<boolean> {
 	const sink = ctx.elicitationSink;
 	if (!sink || !ctx.conversationId || !ctx.messageId) return false;
+	// Stopped: there is nobody to ask any more.
+	if (ctx.abortSignal?.aborted) return false;
 	try {
 		if (JSON.stringify(paused).length > MAX_PAUSED_BYTES) return false;
 	} catch {
@@ -365,14 +367,20 @@ export async function closeUnresumedSubAgents(
 
 /**
  * The user stopped the turn: runs still waiting or decided are abandoned, and their cards say
- * stopped. Returns the card updates per message, for the caller to store with the turn.
+ * stopped. Returns the card updates per message, for the caller to store with the turn. With a
+ * `generationId`, only what that run paused.
  */
 export async function stopSubAgentRuns(
-	conversationId: ObjectId
+	conversationId: ObjectId,
+	generationId?: string
 ): Promise<Map<string, MessageUpdate[]>> {
 	const stopped = new Map<string, MessageUpdate[]>();
 	const rows = await collections.subAgentRuns
-		.find({ conversationId, status: { $in: ["waiting", "answered", "running"] } })
+		.find({
+			conversationId,
+			...(generationId ? { generationId } : {}),
+			status: { $in: ["waiting", "answered", "running"] },
+		})
 		.toArray();
 	for (const run of rows) {
 		const closed = await collections.subAgentRuns.updateOne(

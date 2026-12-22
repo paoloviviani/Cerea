@@ -254,7 +254,8 @@ export function buildSubAgentPolicy(input: {
 	// What the model may call.
 	const offer = subAgentGrant(owner, availableNames, spec.label);
 	// What may run. A call kept from before a pause was admitted then and still runs, though this
-	// run's own list may no longer name it (a tool it had loaded). The model is not offered it again.
+	// run's own list may not name it (a run paused before its list kept the tools it had loaded).
+	// The model is not offered it again.
 	const kept = spec.resume?.paused.round.waiting.map((call) => call.name) ?? [];
 	const runnable = kept.length > 0 ? new Set([...availableNames, ...kept]) : availableNames;
 	const tools = createLoopTools({
@@ -283,6 +284,11 @@ export function buildSubAgentPolicy(input: {
 			runnable.add(name);
 		}
 	};
+	spec.onToolList?.(() => {
+		// What a call of the round in flight loaded counts too.
+		refreshLoadedTools();
+		return [...new Set([...spec.allowedTools, ...availableNames])];
+	});
 	// Preflight first: it books nothing, which is the ordering composeGuards requires.
 	// The approval gate follows it, and is always there: a sub-agent never runs
 	// an MCP tool the person would have been asked about in the main chat.
