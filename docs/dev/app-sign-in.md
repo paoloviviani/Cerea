@@ -29,7 +29,7 @@ reuse, and it takes only printable ASCII as `client_id`.
   address or without S256 shows an error page and is never redirected; so is any other bad
   parameter.
 - **Names** are what the app says: at most 64 characters, at least one letter or digit, no
-  control, bidirectional, invisible or blank-drawn ones, at most two stacked combining marks in a
+  control, bidirectional, invisible or blank-drawn ones, at most three stacked combining marks in a
   row. The page marks both names as given by the app and not verified.
 - **The page**: never framed (also with `ALLOW_IFRAME=true`), `no-store`, no script; the decision
   needs a matching `Origin` and a one-time value bound to the web session. It is

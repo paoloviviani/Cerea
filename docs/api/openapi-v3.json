@@ -71,16 +71,20 @@
 										"apiBasePath": {
 											"type": "string"
 										},
+										"issuer": {
+											"type": "string",
+											"description": "The server's public address, without a trailing slash. An app compares it with the `iss` that sign-in returns (RFC 9207)."
+										},
 										"signIn": {
 											"type": "object",
 											"properties": {
 												"available": {
 													"type": "boolean",
-													"description": "False where the instance has no sign-in."
+													"description": "False where apps cannot sign in; the addresses are then left out."
 												},
 												"authorize": {
-													"type": "string",
-													"description": "The page to open in the system browser."
+													"description": "The page to open in the system browser.",
+													"type": "string"
 												},
 												"token": {
 													"type": "string"
@@ -90,10 +94,7 @@
 												}
 											},
 											"required": [
-												"available",
-												"authorize",
-												"token",
-												"revoke"
+												"available"
 											]
 										}
 									},
@@ -101,6 +102,7 @@
 										"name",
 										"versions",
 										"apiBasePath",
+										"issuer",
 										"signIn"
 									]
 								}
@@ -159,44 +161,40 @@
 									"type": "object",
 									"properties": {
 										"user": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"username": {
-															"type": [
-																"string",
-																"null"
-															]
-														},
-														"name": {
-															"type": "string"
-														},
-														"email": {
-															"type": [
-																"string",
-																"null"
-															]
-														},
-														"avatarUrl": {
-															"type": [
-																"string",
-																"null"
-															]
-														}
-													},
-													"required": [
-														"username",
-														"name",
-														"email",
-														"avatarUrl"
+											"description": "Null for a web session on an instance without sign-in.",
+											"type": [
+												"object",
+												"null"
+											],
+											"properties": {
+												"username": {
+													"type": [
+														"string",
+														"null"
 													]
 												},
-												{
-													"type": "null"
+												"name": {
+													"type": "string"
+												},
+												"email": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"avatarUrl": {
+													"type": [
+														"string",
+														"null"
+													]
 												}
-											],
-											"description": "Null for a web session on an instance without sign-in."
+											},
+											"required": [
+												"username",
+												"name",
+												"email",
+												"avatarUrl"
+											]
 										},
 										"version": {
 											"type": "string",
@@ -257,17 +255,13 @@
 													"description": "A file added to a project or knowledge base."
 												},
 												"messagesPerMinute": {
-													"anyOf": [
-														{
-															"type": "integer",
-															"minimum": -9007199254740991,
-															"maximum": 9007199254740991
-														},
-														{
-															"type": "null"
-														}
+													"description": "Null when there is no limit.",
+													"type": [
+														"integer",
+														"null"
 													],
-													"description": "Null when there is no limit."
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
 												}
 											},
 											"required": [
@@ -440,8 +434,10 @@
 							"unsupported_media_type",
 							"rate_limited",
 							"internal",
+							"upstream_error",
 							"unavailable",
-							"gateway_unavailable"
+							"gateway_unavailable",
+							"upstream_timeout"
 						]
 					},
 					"requestId": {

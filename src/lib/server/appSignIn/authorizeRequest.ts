@@ -22,8 +22,8 @@ export interface AuthorizeRequest {
 
 // A letter or a digit: a name of punctuation or symbols says nothing.
 const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
-// Marks that stack on the letter before them. Written languages use up to two in a row.
-const STACKED_MARKS = /[\p{Mn}\p{Me}]{3}/u;
+// Marks that stack on the letter before them. Written languages use up to three in a row (Hindi).
+const STACKED_MARKS = /[\p{Mn}\p{Me}]{4}/u;
 // Drawn as blank without being ignorable: other spaces, the empty braille and hieroglyph patterns,
 // the null notehead, the Khitan filler, the object placeholder.
 const BLANK = /(?! )[\p{Zs}\u2800\u{13441}\u{13442}\u{1D159}\uFFFC]|\u{16FE4}/u;

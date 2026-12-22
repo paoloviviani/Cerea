@@ -31,12 +31,34 @@ from the same entries.
    goes into `ERROR_CODES` (`problem.ts`), and into the entry's `errors`.
 5. Run `npm run api-schema` and commit `docs/api/openapi-v3.json`.
 
+`ownResponse: true` lets a handler answer its own `Response`, unparsed: only for a body built once
+from code, as `openapi.json` is, never for anything of a user's.
+
 A handler that needs a web session refuses when `locals.appSignIn` is set (see `src/app.d.ts`).
+
+`locals.token` is the user's full gateway token, for an app's request as for the web's. A v3 route
+never forwards it to a gateway administration endpoint and never derives administrator rights from
+it: an app has none, even when its user is an administrator.
+
+## Writing schemas
+
+The builder (`document.ts`) fails on the first two and the last two of these, naming the entry.
+
+- **Nullable** is for inline values only (`z.string().nullable()`, an inline object), published as
+  `type: [T, "null"]`. A named schema or a union cannot be nullable: make the field optional.
+  Apple's generator drops a property written as `anyOf` with `{type: "null"}`.
+- **Recursive** schemas need `.meta({ id })`.
+- **Names:** a named schema used in a request whose input form differs from its output form is
+  published as `<id>Input` too.
+- **Unions of objects** are `z.discriminatedUnion`, and every member has `.meta({ id })`. A plain
+  union of objects would lose fields when the response is parsed.
 
 - Lists use `pageQuery` and `pageOf` (`pagination.ts`), with `encodeCursor` and `decodeCursor` on
   the server.
 - A field that may gain values is `openEnum([...])`, not `z.enum`.
 - A schema a zod transform or `z.custom` cannot describe in JSON Schema cannot be used.
+- Discovery's `issuer` and sign-in's `iss` come from one function, `issuerFor` (`signIn.ts`).
+  `signInInfo` there leaves the sign-in addresses out until `APP_SIGN_IN_BUILT` is true.
 - Only `GET` of a public entry, and public writes, pass the login wall signed out. No answer under
   `/api/v3` carries cross-origin permission.
 - The OAuth endpoints (`/api/v3/auth/*`) keep OAuth's own formats and are listed in
@@ -51,7 +73,7 @@ error codes, new values of an open enum. Clients ignore what they do not know. A
 `v3` is `preview` (`API_STATUS` in `version.ts`): breaking changes are possible and are listed in
 the release notes. Once it says `stable`, a replaced endpoint keeps working for at least 6 months.
 
-CI runs `scripts/api-compat.sh`, which compares the committed file with the latest release tag's:
+CI runs `scripts/api-compat.sh` (job `api-compat`), which compares the committed file with the latest release tag's:
 
 - `oasdiff breaking` for requests and responses;
 - `eventCompat.ts` for the events of streams, which oasdiff does not see;
@@ -59,4 +81,6 @@ CI runs `scripts/api-compat.sh`, which compares the committed file with the late
   per release is enough.
 
 Breaking changes are warnings while the status is `preview` and fail the build once it is `stable`.
-A tag without the file is skipped.
+A tag without the file is skipped. The script leaves the clone it runs in as it was.
+
+`scripts/release/api-assets.sh` attaches the file to each release (`release.sh` runs it).

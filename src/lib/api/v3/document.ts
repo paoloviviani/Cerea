@@ -13,48 +13,217 @@ import { API_REVISION, API_STATUS } from "./version.ts";
 
 type Json = { [key: string]: unknown };
 
+const REF_PREFIX = "#/components/schemas/";
+
+/** Calls `visit` on every object in a JSON value, the deepest first. */
+function walk(value: unknown, visit: (node: Json) => void): void {
+	if (!value || typeof value !== "object") return;
+	for (const child of Object.values(value)) walk(child, visit);
+	if (!Array.isArray(value)) visit(value as Json);
+}
+
+/**
+ * Apple's swift-openapi-generator drops a property written `anyOf: [X, {type: "null"}]`, which is
+ * how zod writes a nullable object or constrained scalar. An inline `X` becomes
+ * `type: [T, "null"]`. A `$ref` has no type to widen, so it is refused.
+ */
+function collapseNullable(node: Json): void {
+	const members = node.anyOf as Json[] | undefined;
+	if (!Array.isArray(members) || !members.some((member) => member.type === "null")) return;
+	const rest = members.filter((member) => member.type !== "null");
+	const [only] = rest;
+	if (rest.length === 1 && only.$ref) {
+		throw new Error(
+			`A named schema cannot be nullable (${String(only.$ref)}): make the field optional instead.`
+		);
+	}
+	// `z.unknown().nullable()`: the empty schema already allows null.
+	const anything = rest.length === 1 && Object.keys(only).length === 0;
+	if (rest.length !== 1 || (!anything && !only.type)) {
+		throw new Error("A union cannot be nullable: make the field optional instead.");
+	}
+	delete node.anyOf;
+	if (anything) return;
+	Object.assign(node, { ...only, ...node });
+	node.type = [...new Set([only.type, "null"].flat())];
+	if ("const" in node) {
+		node.enum = [node.const];
+		delete node.const;
+	}
+	if (Array.isArray(node.enum)) node.enum = [...node.enum, null];
+}
+
+/** Whether a value of this schema has fields that parsing can strip. */
+function holdsFields(schema: z.core.$ZodType, seen = new Set<z.core.$ZodType>()): boolean {
+	if (seen.has(schema)) return false;
+	seen.add(schema);
+	const def = (schema as z.core.$ZodTypes)._zod.def;
+	switch (def.type) {
+		case "object":
+		case "record":
+		case "intersection":
+		case "tuple":
+		case "map":
+			return true;
+		case "array":
+			return holdsFields(def.element, seen);
+		case "optional":
+		case "nonoptional":
+		case "nullable":
+		case "default":
+		case "prefault":
+		case "readonly":
+		case "catch":
+			return holdsFields(def.innerType, seen);
+		case "lazy":
+			return holdsFields(def.getter(), seen);
+		case "pipe":
+			return holdsFields(def.in, seen) || holdsFields(def.out, seen);
+		case "union":
+			return def.options.some((option) => holdsFields(option, seen));
+		default:
+			return false;
+	}
+}
+
+/**
+ * A discriminated union is published as `oneOf` of named members with a `discriminator`, which
+ * generated clients decode by. A plain union of objects is refused: parsing a response takes the
+ * first member that matches and drops the fields only a later one names.
+ */
+function describeUnion(zodSchema: z.core.$ZodType, node: Json): void {
+	const def = (zodSchema as z.core.$ZodTypes)._zod.def;
+	if (def.type !== "union") return;
+	const { discriminator } = def as { discriminator?: string };
+	if (!discriminator) {
+		if (def.options.filter((option) => holdsFields(option)).length > 1) {
+			throw new Error("A union of objects must be a z.discriminatedUnion.");
+		}
+		return;
+	}
+	const members = node.oneOf as Json[] | undefined;
+	if (!members) return;
+	const mapping: Record<string, string> = {};
+	def.options.forEach((option, index) => {
+		const ref = members[index].$ref;
+		if (typeof ref !== "string") {
+			throw new Error(
+				`Every member of the union on "${discriminator}" needs a name: add .meta({ id }).`
+			);
+		}
+		for (const value of option._zod.propValues?.[discriminator] ?? []) {
+			if (typeof value !== "string") {
+				throw new Error(`The values of "${discriminator}" must be strings.`);
+			}
+			mapping[value] = ref;
+		}
+	});
+	node.discriminator = { propertyName: discriminator, mapping };
+}
+
+interface Schemas {
+	/** `components.schemas`: the output forms. */
+	components: Json;
+	/** Named schemas in their input form, merged into the components at the end. */
+	inputs: Json;
+	/** The inline input schemas in the paths, whose references may have to follow a rename. */
+	inputNodes: Json[];
+}
+
+function addDefinition(target: Json, name: string, definition: unknown): void {
+	if (name in target && JSON.stringify(target[name]) !== JSON.stringify(definition)) {
+		throw new Error(`Two different schemas are named ${name}.`);
+	}
+	target[name] = definition;
+}
+
 /** JSON Schema of a zod schema. Named sub-schemas (`$defs`) are moved into `components`. */
-function jsonSchema(schema: z.ZodType, io: "input" | "output", components: Json): Json {
+function jsonSchema(schema: z.ZodType, io: "input" | "output", schemas: Schemas): Json {
 	const out = z.toJSONSchema(schema, {
 		target: "draft-2020-12",
 		io,
-		override:
-			io === "output"
-				? ({ jsonSchema: node }) => {
-						if (node.additionalProperties === false) delete node.additionalProperties;
-					}
-				: undefined,
+		override: ({ zodSchema, jsonSchema: node }) => {
+			if (io === "output" && node.additionalProperties === false) delete node.additionalProperties;
+			describeUnion(zodSchema, node as Json);
+		},
 	}) as Json;
-	const { $defs, ...body } = out;
-	delete body.$schema;
-	const rewrite = (value: unknown): Json =>
-		JSON.parse(JSON.stringify(value).replaceAll('"#/$defs/', '"#/components/schemas/'));
-	for (const [name, definition] of Object.entries(($defs ?? {}) as Json)) {
-		const next = rewrite(definition);
-		if (name in components && JSON.stringify(components[name]) !== JSON.stringify(next)) {
-			throw new Error(`Two different schemas are named ${name}.`);
-		}
-		components[name] = next;
+	delete out.$schema;
+	const text = JSON.stringify(out);
+	// zod names an unnamed recursive schema `#` or `__schema0`, which changes with its neighbours.
+	if (/"\$ref":"#(\/\$defs\/__schema\d+)?"/.test(text)) {
+		throw new Error("A recursive schema needs a name: add .meta({ id }).");
 	}
-	return rewrite(body);
+	const { $defs, ...body } = JSON.parse(text.replaceAll('"#/$defs/', `"${REF_PREFIX}`)) as Json;
+	walk([body, $defs], collapseNullable);
+	const target = io === "output" ? schemas.components : schemas.inputs;
+	for (const [name, definition] of Object.entries(($defs ?? {}) as Json)) {
+		addDefinition(target, name, definition);
+	}
+	if (io === "input") schemas.inputNodes.push(body);
+	return body;
 }
 
-function parameters(entry: Endpoint, components: Json): Json[] {
+/**
+ * Adds the input forms to the components. One that differs from the output form of the same name
+ * (defaults are required on output only, for instance) becomes `<name>Input`.
+ */
+function mergeInputs({ components, inputs, inputNodes }: Schemas): void {
+	const renamed = new Map<string, string>();
+	const rename = (value: unknown) =>
+		walk(value, (node) => {
+			for (const [key, child] of Object.entries(node)) {
+				const next = typeof child === "string" ? renamed.get(child) : undefined;
+				if (next) node[key] = next;
+			}
+		});
+	const renamedCopy = (value: unknown) => {
+		const copy = structuredClone(value);
+		rename(copy);
+		return JSON.stringify(copy);
+	};
+
+	// A rename changes the schemas that refer to it, so go on until nothing changes.
+	let again = true;
+	while (again) {
+		again = false;
+		for (const [name, definition] of Object.entries(inputs)) {
+			if (renamed.has(REF_PREFIX + name) || !(name in components)) continue;
+			if (renamedCopy(definition) === JSON.stringify(components[name])) continue;
+			if (`${name}Input` in components || `${name}Input` in inputs) {
+				throw new Error(`Two different schemas are named ${name}Input.`);
+			}
+			renamed.set(REF_PREFIX + name, `${REF_PREFIX}${name}Input`);
+			again = true;
+		}
+	}
+	for (const [name, definition] of Object.entries(inputs)) {
+		rename(definition);
+		components[renamed.has(REF_PREFIX + name) ? `${name}Input` : name] = definition;
+	}
+	for (const node of inputNodes) rename(node);
+}
+
+function parameters(entry: Endpoint, schemas: Schemas): Json[] {
 	const list: Json[] = [];
 	for (const [location, schema] of [
 		["path", entry.params],
 		["query", entry.query],
 	] as const) {
 		if (!schema) continue;
-		const object = jsonSchema(schema, "input", components);
+		let object = jsonSchema(schema, "input", schemas);
+		if (typeof object.$ref === "string") {
+			object = schemas.inputs[object.$ref.slice(REF_PREFIX.length)] as Json;
+		}
 		const required = new Set((object.required as string[] | undefined) ?? []);
 		for (const [name, property] of Object.entries((object.properties ?? {}) as Json)) {
-			list.push({
+			const parameter = {
 				name,
 				in: location,
 				required: location === "path" || required.has(name),
 				schema: property,
-			});
+			};
+			schemas.inputNodes.push(parameter);
+			list.push(parameter);
 		}
 	}
 	return list;
@@ -66,7 +235,10 @@ function errorCodes(entry: Endpoint): ErrorCode[] {
 	if (entry.access === "user") codes.add("unauthenticated");
 	if (entry.recentSignIn) codes.add("reauth_required");
 	if (entry.params || entry.query || entry.body) codes.add("invalid_request");
-	if (entry.body) codes.add("unsupported_media_type").add("body_too_large");
+	if (entry.body) {
+		// The request hook refuses a form-typed POST from another origin before the route sees it.
+		codes.add("unsupported_media_type").add("body_too_large").add("forbidden_origin");
+	}
 	codes.add("internal").add("gateway_unavailable");
 	return [...codes];
 }
@@ -95,7 +267,7 @@ function errorResponses(entry: Endpoint): Json {
 	);
 }
 
-function operation(entry: Endpoint, components: Json): Json {
+function operation(entry: Endpoint, schemas: Schemas): Json {
 	const status = entry.status ?? 200;
 	const success: Json = { description: "Success." };
 	let events: Json | undefined;
@@ -104,7 +276,7 @@ function operation(entry: Endpoint, components: Json): Json {
 		const lines: string[] = [];
 		for (const [kind, schema] of Object.entries(entry.events)) {
 			const name = `Event_${entry.name}_${kind}`.replace(/[^A-Za-z0-9_.-]/g, "_");
-			components[name] = jsonSchema(schema, "output", components);
+			addDefinition(schemas.components, name, jsonSchema(schema, "output", schemas));
 			events[kind] = { $ref: `#/components/schemas/${name}` };
 			lines.push(`- \`${kind}\`: \`#/components/schemas/${name}\``);
 		}
@@ -112,11 +284,11 @@ function operation(entry: Endpoint, components: Json): Json {
 		success.content = { "text/event-stream": { schema: { type: "string" } } };
 	} else if (status !== 204) {
 		success.content = {
-			"application/json": { schema: jsonSchema(entry.response, "output", components) },
+			"application/json": { schema: jsonSchema(entry.response, "output", schemas) },
 		};
 	}
 
-	const params = parameters(entry, components);
+	const params = parameters(entry, schemas);
 	return {
 		operationId: entry.name,
 		summary: entry.summary,
@@ -130,7 +302,7 @@ function operation(entry: Endpoint, components: Json): Json {
 					requestBody: {
 						required: true,
 						content: {
-							"application/json": { schema: jsonSchema(entry.body, "input", components) },
+							"application/json": { schema: jsonSchema(entry.body, "input", schemas) },
 						},
 					},
 				}
@@ -143,12 +315,18 @@ const sorted = (object: Json): Json =>
 	Object.fromEntries(Object.entries(object).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 export function buildOpenApi(endpoints: readonly Endpoint[]): Json {
-	const components: Json = {};
-	components.Problem = jsonSchema(problemSchema, "output", components);
+	const schemas: Schemas = { components: {}, inputs: {}, inputNodes: [] };
+	const { components } = schemas;
+	components.Problem = jsonSchema(problemSchema, "output", schemas);
 	const paths: Record<string, Json> = {};
 	for (const entry of endpoints) {
-		(paths[entry.path] ??= {})[entry.method.toLowerCase()] = operation(entry, components);
+		try {
+			(paths[entry.path] ??= {})[entry.method.toLowerCase()] = operation(entry, schemas);
+		} catch (thrown) {
+			throw new Error(`${entry.name}: ${(thrown as Error).message}`, { cause: thrown });
+		}
 	}
+	mergeInputs(schemas);
 	return {
 		openapi: "3.1.0",
 		info: {

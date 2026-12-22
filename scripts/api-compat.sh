@@ -13,22 +13,27 @@ export GOTOOLCHAIN=auto
 
 cd "$(dirname "$0")/.."
 
-tags="$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' |
-	grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
-tag="${tags##*$'\n'}"
+# On its own line, so that a failed listing ends the script.
+refs="$(git ls-remote --tags --refs origin 'v*')"
+tag="$(sed 's#.*refs/tags/##' <<<"$refs" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } |
+	sort -V | tail -n 1)"
 if [ -z "$tag" ]; then
 	echo "No release tag: nothing to compare."
-	exit 0
-fi
-git fetch --quiet --depth=1 origin "refs/tags/$tag"
-if ! git cat-file -e "FETCH_HEAD:$FILE" 2>/dev/null; then
-	echo "$tag has no $FILE: nothing to compare."
 	exit 0
 fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-git show "FETCH_HEAD:$FILE" >"$work/released.json"
+# Into a repository of its own: a depth-1 fetch would leave this clone shallow.
+released=(git --git-dir="$work/released.git")
+git init --quiet --bare "$work/released.git"
+"${released[@]}" fetch --quiet --depth=1 "$(git remote get-url origin)" "refs/tags/$tag"
+if ! "${released[@]}" cat-file -e "FETCH_HEAD:$FILE" 2>/dev/null; then
+	echo "$tag has no $FILE: nothing to compare."
+	exit 0
+fi
+
+"${released[@]}" show "FETCH_HEAD:$FILE" >"$work/released.json"
 echo "Comparing $FILE with $tag."
 
 sum="$(cd "$work" && go mod download -json "github.com/oasdiff/oasdiff@$OASDIFF_VERSION" | jq -r .Sum)"

@@ -13,13 +13,16 @@ export interface ApiDocument {
 interface Docs {
 	released: ApiDocument;
 	current: ApiDocument;
-	seen: Set<string>;
 }
 
 function resolve(doc: ApiDocument, schema: Schema): Schema {
-	const ref = schema.$ref;
-	if (typeof ref !== "string") return schema;
-	return (doc.components?.schemas?.[ref.replace("#/components/schemas/", "")] ?? {}) as Schema;
+	let found = schema;
+	// A component may only name another; the bound stops two that name each other.
+	for (let hops = 0; typeof found.$ref === "string" && hops < 32; hops++) {
+		const name = found.$ref.replace("#/components/schemas/", "");
+		found = (doc.components?.schemas?.[name] ?? {}) as Schema;
+	}
+	return found;
 }
 
 const typesOf = (schema: Schema) => [schema.type ?? []].flat().map(String).sort().join("|");
@@ -29,16 +32,32 @@ const valuesOf = (schema: Schema): unknown[] | undefined =>
 		schema["x-extensible-enum"] ??
 		("const" in schema ? [schema.const] : undefined)) as unknown[] | undefined;
 
-function compare(docs: Docs, before: Schema, after: Schema, at: string): string[] {
-	if (before.$ref || after.$ref) {
-		const key = `${String(before.$ref)} ${String(after.$ref)}`;
-		if (docs.seen.has(key)) return [];
-		docs.seen = new Set([...docs.seen, key]);
-		return compare(docs, resolve(docs.released, before), resolve(docs.current, after), at);
-	}
+/**
+ * `path` holds the pairs being compared above this one: meeting a pair again is a recursive
+ * schema. It is never shared between siblings or between the trials of a union, where an earlier
+ * visit says nothing about this place.
+ */
+function compare(
+	docs: Docs,
+	beforeRef: Schema,
+	afterRef: Schema,
+	at: string,
+	path: ReadonlyArray<readonly [Schema, Schema]> = []
+): string[] {
+	const before = resolve(docs.released, beforeRef);
+	const after = resolve(docs.current, afterRef);
+	if (path.some(([a, b]) => a === before && b === after)) return [];
+	const below = [...path, [before, after] as const];
+	const sub = (a: Schema, b: Schema, where: string) => compare(docs, a, b, where, below);
+
 	const found: string[] = [];
 	if (typesOf(before) !== typesOf(after)) {
 		return [`${at}: changed type (${typesOf(before) || "any"} to ${typesOf(after) || "any"})`];
+	}
+
+	// A client decodes by the format, a date or an id for instance.
+	if (before.format !== undefined && before.format !== after.format) {
+		found.push(`${at}: changed format`);
 	}
 
 	const was = valuesOf(before);
@@ -57,7 +76,7 @@ function compare(docs: Docs, before: Schema, after: Schema, at: string): string[
 		const a = (before[keyword] ?? []) as Schema[];
 		const b = (after[keyword] ?? []) as Schema[];
 		// Each old alternative must still be there in a compatible form, and there are no new ones.
-		const lost = a.some((x) => !b.some((y) => compare(docs, x, y, at).length === 0));
+		const lost = a.some((x) => !b.some((y) => sub(x, y, at).length === 0));
 		if (lost || b.length > a.length) found.push(`${at}: changed type (${keyword})`);
 	}
 
@@ -68,7 +87,7 @@ function compare(docs: Docs, before: Schema, after: Schema, at: string): string[
 	for (const [name, property] of Object.entries(oldProps)) {
 		if (!(name in newProps)) found.push(`${at}.${name}: removed field`);
 		else {
-			found.push(...compare(docs, property, newProps[name], `${at}.${name}`));
+			found.push(...sub(property, newProps[name], `${at}.${name}`));
 			if (oldRequired.includes(name) && !newRequired.includes(name)) {
 				found.push(`${at}.${name}: no longer always sent`);
 			}
@@ -83,7 +102,7 @@ function compare(docs: Docs, before: Schema, after: Schema, at: string): string[
 		const a = before[keyword];
 		const b = after[keyword];
 		if (a && typeof a === "object" && b && typeof b === "object") {
-			found.push(...compare(docs, a as Schema, b as Schema, `${at}[]`));
+			found.push(...sub(a as Schema, b as Schema, `${at}[]`));
 		} else if (a && typeof a === "object") {
 			found.push(`${at}[]: changed type`);
 		}
@@ -103,8 +122,7 @@ export function breakingEventChanges(released: ApiDocument, current: ApiDocument
 			for (const [kind, schema] of Object.entries(before)) {
 				const at = `${method.toUpperCase()} ${path} event ${kind}`;
 				if (!(kind in after)) found.push(`${at}: removed kind`);
-				else
-					found.push(...compare({ released, current, seen: new Set() }, schema, after[kind], at));
+				else found.push(...compare({ released, current }, schema, after[kind], at));
 			}
 		}
 	}

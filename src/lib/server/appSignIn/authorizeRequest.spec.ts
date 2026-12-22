@@ -136,6 +136,7 @@ describe("names", () => {
 		["Thai", "โทรศัพท์ของฉันที่บ้าน"],
 		["Vietnamese", "Điện thoại của Nguyễn"],
 		["Vietnamese, decomposed", "Điện thoại của Nguyễn".normalize("NFD")],
+		["Hindi with three marks in a row", "ज़ूं"],
 		["Arabic with vowel marks", "هَاتِفُ مُحَمَّدٍ"],
 		["digits only", "42"],
 		["a typographic apostrophe", "Ada’s laptop"],
@@ -146,8 +147,8 @@ describe("names", () => {
 	it.each([
 		["punctuation only", "..."],
 		["a symbol only", "★"],
-		["stacked combining marks", "a\u0301\u0301\u0301"],
-		["stacked enclosing marks", "a\u20DD\u0301\u0301"],
+		["stacked combining marks", "a\u0301\u0301\u0301\u0301"],
+		["stacked enclosing marks", "a\u20DD\u0301\u0301\u0301"],
 		["an empty braille pattern", "a\u2800b"],
 		["a Hangul filler", "a\u3164b"],
 		["a no-break space", "a\u00A0b"],

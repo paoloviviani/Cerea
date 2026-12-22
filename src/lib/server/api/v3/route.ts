@@ -5,7 +5,7 @@
  * In order: the caller (access, then a recent sign-in where the entry asks for one), the content
  * type, then the path, query and body against the entry's schemas. The handler returns a value,
  * which is sent as plain JSON with only the fields of the entry's response schema, or, for a
- * stream, its own `Response`. Every failure is a problem document.
+ * stream or an `ownResponse` entry, its own `Response`. Every failure is a problem document.
  */
 import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import type { z } from "zod";
@@ -35,7 +35,7 @@ export interface ApiContext<E extends Endpoint> {
 	headers: Headers;
 }
 
-type Result<E extends Endpoint> = E extends { events: object }
+type Result<E extends Endpoint> = E extends { events: object } | { ownResponse: true }
 	? Response
 	: WithDates<z.input<E["response"]>>;
 
@@ -146,8 +146,10 @@ export function apiRoute<E extends Endpoint>(
 
 			const status = entry.status ?? 200;
 			let response: Response;
-			if (entry.events) {
-				if (!(result instanceof Response)) throw new Error(`${entry.name} must answer a stream.`);
+			if (entry.events || entry.ownResponse) {
+				if (!(result instanceof Response)) {
+					throw new Error(`${entry.name} must answer a Response.`);
+				}
 				response = result;
 			} else if (status === 204) {
 				response = new Response(null, { status });

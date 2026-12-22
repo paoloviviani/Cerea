@@ -246,9 +246,9 @@ describe("deciding", () => {
 	it("names the public origin as issuer, else the request's, with no trailing slash", () => {
 		const url = new URL("http://internal:3000/app-sign-in?x=1");
 		settings.values.PUBLIC_ORIGIN = "https://chat.example.org/";
-		expect(issuer(url)).toBe("https://chat.example.org");
+		expect(issuerFor(url.origin)).toBe("https://chat.example.org");
 		settings.values.PUBLIC_ORIGIN = "";
-		expect(issuer(url)).toBe("http://internal:3000");
+		expect(issuerFor(url.origin)).toBe("http://internal:3000");
 	});
 
 	it("sends access_denied on cancel, and no code", async () => {

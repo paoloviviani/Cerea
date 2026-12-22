@@ -88,3 +88,67 @@ describe("breaking changes to stream events", () => {
 		expect(revisionProblem(doc(base), doc(other, "preview", 2))).toBeNull();
 	});
 });
+
+/** A document with one event whose schema is `Tick`, beside the named schemas given. */
+function withSchemas(tick: Schema, others: Record<string, Schema> = {}): ApiDocument {
+	const made = doc(tick);
+	return { ...made, components: { schemas: { Tick: tick, ...others } } };
+}
+
+const object = (properties: Record<string, Schema>): Schema => ({ type: "object", properties });
+const ref = (name: string): Schema => ({ $ref: `#/components/schemas/${name}` });
+const text = { type: "string" };
+
+describe("comparing referenced schemas", () => {
+	it("compares each place on its own when inline objects become one reference", () => {
+		const released = withSchemas(
+			object({ p: object({ x: text }), q: object({ x: text, y: text }) })
+		);
+		const current = withSchemas(object({ p: ref("Pair"), q: ref("Pair") }), {
+			Pair: object({ x: text }),
+		});
+		expect(breakingEventChanges(released, current)).toEqual([
+			expect.stringContaining(".q.y: removed field"),
+		]);
+	});
+
+	it("does not let a failed union trial hide a later change", () => {
+		const others = { A: object({ a: text }), B: object({ b: text }) };
+		const released = withSchemas(
+			object({ u: { anyOf: [ref("A"), ref("B")] }, v: ref("A") }),
+			others
+		);
+		const current = withSchemas(
+			object({ u: { anyOf: [ref("B"), ref("A")] }, v: ref("B") }),
+			others
+		);
+		expect(breakingEventChanges(released, current)).toEqual([
+			expect.stringContaining(".v.a: removed field"),
+		]);
+	});
+
+	it("ends on recursive schemas, also when references fall at different depths", () => {
+		const released = withSchemas(object({ next: ref("Node") }), {
+			Node: object({ next: object({ next: ref("Node") }) }),
+		});
+		const current = withSchemas(object({ next: object({ next: ref("Other") }) }), {
+			Other: object({ next: object({ next: ref("Other") }) }),
+		});
+		expect(breakingEventChanges(released, current)).toEqual([]);
+	});
+
+	it("follows a component that only names another", () => {
+		const released = withSchemas(ref("Alias"), { Alias: ref("A"), A: object({ a: text }) });
+		const current = withSchemas(ref("Alias"), { Alias: ref("A"), A: object({}) });
+		expect(breakingEventChanges(released, current)).toEqual([
+			expect.stringContaining("removed field"),
+		]);
+	});
+
+	it("reports a changed format", () => {
+		const at = (format: string) => withSchemas(object({ at: { type: "string", format } }));
+		expect(breakingEventChanges(at("date-time"), at("uuid"))).toEqual([
+			expect.stringContaining(".at: changed format"),
+		]);
+	});
+});

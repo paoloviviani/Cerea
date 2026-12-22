@@ -41,6 +41,11 @@ interface EndpointBase {
 	errors: readonly ErrorCode[];
 	/** For a stream: the event kinds and their data. The handler answers the `Response` itself. */
 	events?: Readonly<Record<string, z.ZodType>>;
+	/**
+	 * The handler answers its own `Response`, sent without being parsed: only for a body built
+	 * once from code, never for anything of a user's. `response` still describes it.
+	 */
+	ownResponse?: true;
 }
 
 /**

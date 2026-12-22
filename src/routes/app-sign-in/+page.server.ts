@@ -10,7 +10,7 @@ import { collections } from "#lib/server/database.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { base } from "#lib/utils/base.ts";
 import { grantGenerationOf } from "#lib/server/schedules/grants.ts";
-import { issuer } from "#lib/server/appSignIn/issuer.ts";
+import { issuerFor } from "#lib/server/api/v3/signIn.ts";
 import {
 	authRecentEnough,
 	parseAuthorizeRequest,
@@ -124,7 +124,7 @@ export const load = async (event) => {
 /** The app's address with the answer on it, and who answers (RFC 9207). */
 function answer(url: URL, redirectUri: string, values: Record<string, string>): string {
 	const target = new URL(redirectUri);
-	for (const [name, value] of Object.entries({ ...values, iss: issuer(url) })) {
+	for (const [name, value] of Object.entries({ ...values, iss: issuerFor(url.origin) })) {
 		target.searchParams.set(name, value);
 	}
 	return target.toString();

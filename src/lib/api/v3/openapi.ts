@@ -10,5 +10,6 @@ export const openApiEndpoint = defineEndpoint({
 	recentSignIn: false,
 	summary: "This document.",
 	errors: [],
+	ownResponse: true,
 	response: z.record(z.string(), z.unknown()).describe("An OpenAPI 3.1 document."),
 });

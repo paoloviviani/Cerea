@@ -19,8 +19,10 @@ export const ERROR_CODES = {
 	unsupported_media_type: { status: 415, title: "Unsupported media type" },
 	rate_limited: { status: 429, title: "Too many requests" },
 	internal: { status: 500, title: "Internal error" },
+	upstream_error: { status: 502, title: "Upstream error" },
 	unavailable: { status: 503, title: "Temporarily unavailable" },
 	gateway_unavailable: { status: 503, title: "Gateway unreachable" },
+	upstream_timeout: { status: 504, title: "Upstream timed out" },
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
