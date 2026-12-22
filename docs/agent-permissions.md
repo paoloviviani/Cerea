@@ -2,4 +2,212 @@
 
 !!! info "For users using the Agents panel"
 
-    (skeleton)
+    What a coding session may do on its own, what asks you first, and what these checks cannot do.
+    The panel itself is on [The Agents panel](agents-panel.md).
+
+Every session has one permission step, chosen in the message box: **Plan**, **Ask**, **Auto** or
+**Allow**. It covers the whole session, its subagents included, until you change it, and the next
+tool call follows it, even in the middle of a turn. The selector shows what the computer reports.
+
+| Step      | In short                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| **Plan**  | The agent reads and plans. Anything that would change something is refused                                   |
+| **Ask**   | Actions ask you first; reading inside the project does not                                                   |
+| **Auto**  | Each kind of action runs, is judged by your reviewer model or comes to you, as you set                       |
+| **Allow** | Never asks. Everything runs, except what is listed under [Limits that always hold](#limits-that-always-hold) |
+
+New sessions start on **Ask**. To start on another step, set **Begin in** under
+**Resources → Agents → New coding sessions**.
+
+!!! danger "These checks are guardrails, not a sandbox"
+
+    galopin checks the calls the agent shows it, by reading their text. A command that is allowed to
+    run can do **anything you can do** on that computer. Read
+    [What these checks cannot see](#what-these-checks-cannot-see) before you rely on them, and always
+    before using Allow.
+
+## Step by kind of action
+
+"Asks" means an approval card comes to you. "Row" means your setting for that kind of action
+([Auto](#auto)).
+
+| Action                                                      | Plan        | Ask      | Auto                      | Allow |
+| ----------------------------------------------------------- | ----------- | -------- | ------------------------- | ----- |
+| Read or search inside the project                           | Runs        | Runs     | Runs                      | Runs  |
+| Edit a file in the project                                  | Refused[^1] | Asks     | Row                       | Runs  |
+| Run a command                                               | Refused     | Asks     | Row                       | Runs  |
+| Fetch or search the web                                     | Refused     | Asks     | Row                       | Runs  |
+| Read or write outside the project                           | Refused[^2] | Asks     | Row                       | Runs  |
+| Read or edit a `.env` file                                  | Refused     | Asks     | As any other file[^3]     | Runs  |
+| Read a credential store (`~/.ssh`, `~/.aws` and the like)   | Refused     | Asks     | Asks, unless Secret rules | Runs  |
+| A command or call that would send a secret off the computer | Refused     | Asks     | Asks                      | Runs  |
+| Edit `.git` or CI configuration with the editing tools      | Refused     | Asks     | Asks                      | Runs  |
+| Start, message or read other sessions                       | Refused[^4] | Asks[^4] | Row                       | Runs  |
+| Connector and other tools                                   | Refused     | Asks     | Row                       | Runs  |
+| The agent repeating the same action                         | Refused     | Asks     | Asks                      | Runs  |
+
+[^1]: Plan files under `.opencode/plans/` can be written.
+
+[^2]: The [safe directories](#limits-that-always-hold) are allowed.
+
+[^3]: On Auto a `.env` file is an ordinary file. Reading one inside the project runs; editing it, naming it in a command or reaching one outside the project follows that row. Where the row is **Reviewer** or **You**, it comes to you: the reviewer is not given `.env` files.
+
+[^4]: Listing sessions never asks, and reading a session this one started is allowed even on Plan. A session and the one it started can also message each other without a card on Ask. A call to **another computer** always asks, except listing.
+
+Questions the agent asks you always wait for you. Listing connectors, keeping its task list, showing
+you a file and starting a subagent need no approval: the subagent's own actions follow the same step.
+
+## Limits that always hold
+
+- **galopin's own state and configuration** (its settings, credentials, connector file and the engine
+  configuration it owns, including your own goose and Vibe folders) are refused in every step.
+- **A local deny.** The computer's owner can refuse a kind of action on that computer whatever the step:
+  `galopin policy set --deny command` (or `edit`, `web`, `outside`, `secrets`, `agents`, `tools`),
+  lifted with `--no-deny`. It can also be set with `enroll --deny`. It is never settable from Cerea.
+  `loop` cannot be denied.
+- **A call to another of your computers** always shows a card, on every step.
+- **Safe directories** never ask: by default `/tmp`, the temp directory and the toolchain caches that
+  exist (`~/.cache/go-build`, `pip`, `uv`, `pnpm`, `node-gyp`, `~/go/pkg/mod`, `~/.npm`,
+  `~/.local/share/pnpm`). The agent can write there, so a build cache could be poisoned. Change them
+  with `enroll --safe-dir PATH` or `--no-safe-dirs`; `galopin policy set --no-safe-dir PATH` removes one.
+
+## Auto
+
+On Auto, each kind of action has a row, under **Resources → Agents → On Auto, per kind of action**.
+
+| Kind of action            | Starts as        | Choices                           |
+| ------------------------- | ---------------- | --------------------------------- |
+| edits, web, agents, tools | **Runs**         | Runs, Reviewer, You               |
+| commands                  | **Reviewer**     | Runs, Reviewer, You               |
+| outside access            | **Secret rules** | Runs, Secret rules, Reviewer, You |
+| secrets                   | **You**          | Reviewer, You                     |
+| repeated actions          | **You**          | fixed                             |
+
+**Runs** runs with no card. **Reviewer** asks your reviewer model, and you when it is not sure or not
+available. **You** asks you. Auto never silently becomes Allow: without a reviewer, everything set to
+Reviewer comes to you.
+
+### Secret rules
+
+This choice is for the outside-access row, and it is meant for a careless agent, not a hostile one:
+reading a file is not the harm, a secret leaving the computer is. With it, reading or editing **any
+file** runs, `.env` files and credential stores included, and you are asked only when a secret would
+leave the computer:
+
+- a command that sends out (`curl`, `wget`, `scp`, `rsync`, `ssh`, `git push`, `gh`, the cloud
+  tools, mail and deploy tools and the like) and names a `.env` or credential file;
+- such a command sending a whole folder that holds a real `.env` (`.env.example` does not count);
+- a command with a secret's value written in it.
+
+A variable or `$(…)` in a command counts only where it could be a file being sent, so
+`git push origin $BRANCH` runs. A key used to log in (`ssh -i`, `--kubeconfig`, `KUBECONFIG=` and
+similar) is not sent and runs. With **Reviewer**, **You** or **Runs** on this row, none of these
+rules apply and credential stores ask you. An older galopin does not know Secret rules and asks you
+for every outside action instead.
+
+### The reviewer
+
+The reviewer is a decision model that you choose under **Resources → Agents → Reviewer**. It needs
+your administrator to switch reviewers on, and it works only where the chat is connected to a
+gateway. To use it:
+
+1. Turn on **Use a reviewer for Auto** and choose a **Decision model**.
+2. Set **Allow at or above** (0.50 to 0.99, 0.85 to start). The reviewer says how sure it is that an
+   action is safe; at or above this it runs, otherwise it comes to you.
+3. Edit the **Reviewer policy** if you want: what counts as routine on your computer, up to 2,000
+   characters. **Reset to default** returns to the default, which follows later updates.
+4. **Test on the standard cases** runs your reviewer on sample actions. Key cases should pass under any
+   sensible policy; the examples show what yours decides. It never stops you saving.
+
+It reviews one action at a time and allows it once. It sees the kind of action, the command or path,
+the session's title and folder, what you asked for in your own words, the session's earlier calls in
+short, and whether an outgoing address came from you. It does not see tool output. **This is sent to
+the model's provider** and counts against your quota. To keep one computer's commands and paths away
+from it, choose **Never auto review requests** in the computer's **⋯** menu.
+
+It never gets: the agent's own configuration, credential files and `.env` files, a secret's value,
+writes to CI configuration or `.git`, or a repeating agent. Those always come to you. So does any
+action when the reviewer cannot be reached, answers something unusable, has used its hourly allowance
+for that computer, or when you have turned off background access (sign in again to turn it on).
+
+**Plain reads skip it.** With a reviewer on and the commands row on Reviewer, a command galopin can
+prove is a harmless read inside the workspace (such as `git status` or `docker compose ps`) runs at
+once, marked _Auto-allowed: read-only_.
+
+An allowed card says _Auto-allowed by reviewer model_; a card sent to you says why. Under the message
+box, **Auto: reviewer unavailable** or a notice that no reviewer model is set tells you that asks are
+coming to you.
+
+![An Auto session: the reviewer's reason sits under each approval card that comes to you.](assets/screenshots/agents-auto-reviewer.webp)
+
+## Secrets and `.env` files
+
+On **Ask** and **Auto**, galopin checks outgoing commands and tool calls in two ways:
+
+- **A secret's value.** Values of at least 12 characters from the workspace's `.env` files and from
+  credential files such as `~/.aws/credentials`, `~/.npmrc` or `~/.netrc` are searched for in the
+  text, also base64, URL or hex encoded. A match asks you, names the key and file (never the value),
+  and cannot be remembered or answered by the reviewer.
+- **The file itself.** A command that sends out and names a `.env` or credential file, or sends a
+  folder holding one, asks. So does an outgoing command with a part galopin cannot read, unless
+  Secret rules apply.
+
+**Allow runs none of these checks.** On Allow, an agent may read any secret and send it anywhere.
+
+A third layer is your gateway's redaction, which screens what goes to the model only if an
+administrator has set a policy for it, only for the shapes the policy lists, and only for traffic
+through the gateway.
+
+The Files view hides private keys and credential files but shows `.env`. That is a display setting,
+not a permission: it does not stop the agent reading them.
+
+## Approval cards
+
+A card offers **Deny**, **Allow once** and, where it can be remembered, **Always allow (this
+session)**. A refusal never ends the turn: the agent is told and carries on. Use **Stop** to end it.
+
+**Always allow** adds an exception for this session only, limited to what the card shows: an edit to
+that file, that exact command (never a broad form such as `git *`), or an outside folder. A card that
+deletes, uses the network or touches secrets asks you to confirm. It is not offered when there is
+nothing exact to remember, for calls to connectors, other sessions or other computers, or for a repeating agent; and a
+command with a redirect, substitution or background job is not covered by an exception. On Plan,
+exceptions are held back and return on Ask.
+
+## The shield
+
+The shield button beside the selector, or **Permissions…** in a session's **⋯** menu, shows what
+reaches you on this computer. On Auto it lists each kind of action with what happens and why. It
+lists the session's **Exceptions** (**Remove** makes that call ask again) and its **Connectors**
+([Connectors for an agent](agents-panel.md#connectors-for-an-agent)). A subagent follows its main
+session, so it has no selector of its own.
+
+A session made by an older galopin may show a banner that it still carries an earlier Deny or policy.
+Start a new session.
+
+## What these checks cannot see
+
+- **A shell can do anything.** Once a command is allowed (on Allow, by an exception, by a Runs row or
+  by you), it can edit galopin's own policy files, install things or send data by means no check reads.
+  galopin refuses the commands it can see naming those files; that is a safety rail, not a boundary.
+- **Programs that do the reading themselves.** A script, `python -c`, `node -e`, `npm publish` or
+  `docker build` of a folder holding a `.env`, a `git push` of a repository that committed one, or a
+  tool that uploads its own configuration.
+- **Built or split values.** A value in a variable such as `$API_KEY`, assembled from pieces, or written
+  to a file and then sent. A computed file read into an argument. A `.env` two or more folders below the
+  one sent.
+- **Commands that write `.git` or CI files.** The card above is for the editing tools. On Auto with
+  commands set to Runs, a command can write them.
+- **Timing.** The check happens before the command runs; a link swapped in between is not seen.
+- **Tools that ask nothing.** An ACP agent asks only as far as its own settings go, and a custom tool
+  you installed in the engine's own configuration may run without asking.
+- **`--deny web` while commands may run** does little: a command can fetch.
+- **The terminal** has no checks at all ([Terminal](agents-panel.md#terminal)).
+
+If it matters for a project, use Ask or Plan, keep its secrets outside the workspace, or give the
+agent a computer (or container) that holds nothing you would not lose.
+
+## The review log
+
+**Settings → Review log** (also linked from the shield) lists every reviewer decision: computer,
+session, kind, a shortened command or path, probability and outcome. Filter by computer, outcome or
+kind. Rows are kept 90 days and erased with your account. Administrators see everyone's.

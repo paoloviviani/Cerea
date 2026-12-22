@@ -623,7 +623,7 @@ An administrator can turn sub-agents off for the whole deployment, under
 **Administration → Assistant → Sub-agents** ([Sub-agents](chat-admin.md#sub-agents)); the
 assistant is then not offered `delegate` or `research`. Coding agents on your own
 computers have their own, separate kind of delegation: see
-[Delegating work](agent-machines-reference.md#delegating-work).
+[Delegating work](agent-delegation.md).
 
 ## Tools
 
