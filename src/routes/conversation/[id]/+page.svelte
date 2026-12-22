@@ -4,6 +4,7 @@
 	import { consumePendingFiles } from "#lib/utils/pendingFiles.ts";
 	import { isAborted } from "#lib/stores/isAborted.ts";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
+	import { SvelteSet } from "svelte/reactivity";
 	import { navigating, page } from "$app/state";
 	import {
 		clearDeviceLocation,
@@ -14,10 +15,7 @@
 	import { beforeNavigate, goto } from "$app/navigation";
 	import {
 		chatDraftKey,
-		dropSavedSends,
-		forgetPostedSend,
 		keepUnsentSendAsDraft,
-		rememberPostedSend,
 		restoresSendText,
 		writeComposerDraft,
 	} from "#lib/utils/composerDraft.ts";
@@ -105,12 +103,12 @@
 		/** Waiting for the last turn's refresh. */
 		waiting: boolean;
 		posted: boolean;
-		/** The id the posted user message is stored under, if the server takes it. */
-		userMessageId?: string;
 		/** The user left the chat: nothing more is posted or shown for it. */
 		left: boolean;
 	};
 	const sends = new Set<Send>();
+	/** Sends that waited for a refresh, until their turn ends. Reactive: a resume waits for them. */
+	const queuedSends = new SvelteSet<Send>();
 	/** The send that owns the shared stream state (`$loading`, `pending`, the abort controller). */
 	let owner: Send | undefined;
 	/** The composer's text, bound up from ChatWindow. */
@@ -222,8 +220,10 @@
 		const pending = $elicitationToResume;
 		// Left alone when it belongs elsewhere: the conversation it came from picks it up
 		// when it is next open, rather than this one resuming a stranger's tool call.
-		// Not while another chat is loading: this one could no longer post it.
+		// Not while another chat is loading: this one could no longer post it. Nor while a send
+		// that had to wait is unfinished: the answer stays in the store until it is done.
 		if (!pending || pending.conversationId !== convId || $loading || !showing(convId)) return;
+		if ([...queuedSends].some((s) => s.chat === convId && !s.left)) return;
 		// A turn that parked on its first message is still held under the id this tab made up for
 		// it: the server's id arrives with the post-stream refresh of the load data, and an answer
 		// clicked before that lands names an id the thread does not hold yet. Wait for the refresh
@@ -257,18 +257,13 @@
 			here && draft ? draft : undefined
 		);
 		if (here) draft = kept;
-		// The server may have saved it: the thread that holds it takes it out again.
-		if (send.posted && send.userMessageId) {
-			rememberPostedSend(send.chat, send.userMessageId, send.text);
-		}
 		send.text = null;
 	}
 
 	/** A send that ends unsent because the user moved on: keep its text, say what was lost. */
 	function holdBack(send: Send) {
 		keepText(send);
-		// A posted send took its attachments with it, as far as anyone can tell.
-		if (send.hasFiles && !send.posted) $error = m["chat.page.attachments_not_kept"]();
+		if (send.hasFiles) $error = m["chat.page.attachments_not_kept"]();
 		send.hasFiles = false;
 	}
 
@@ -322,6 +317,8 @@
 		resumeElicitationId,
 		resentAfterSync = false,
 		staleAt,
+		automatic = false,
+		resendFiles,
 	}: {
 		prompt?: string;
 		/** Some of the prompt was spoken (see `Message.dictated`). */
@@ -333,15 +330,22 @@
 		resentAfterSync?: boolean;
 		/** Where the named message sat in the branch when it was clicked (see serverIdFor). */
 		staleAt?: { index: number; from: string };
+		/** The app wrote the prompt: it never goes in the composer. */
+		automatic?: boolean;
+		/** The re-send's attachments: the ones the first send took. */
+		resendFiles?: File[];
 	}): Promise<void> {
 		const sendConvId = convId;
 		// This send's attachments: any added while it waits belong to the next message.
-		const sendFiles = [...(files ?? [])];
+		const sendFiles = resendFiles ?? [...(files ?? [])];
 		const send: Send = {
 			chat: sendConvId,
 			generationId: v4(),
-			text: prompt && restoresSendText({ prompt, isRetry, resumeElicitationId }) ? prompt : null,
-			hasFiles: !isRetry && !resumeElicitationId && files.length > 0,
+			text:
+				prompt && !automatic && restoresSendText({ prompt, isRetry, resumeElicitationId })
+					? prompt
+					: null,
+			hasFiles: !isRetry && !resumeElicitationId && sendFiles.length > 0,
 			waiting: false,
 			posted: false,
 			left: false,
@@ -380,10 +384,12 @@
 		sends.add(send);
 		if (earlierSync) {
 			send.waiting = true;
+			queuedSends.add(send);
 			await waitForPostTurnSync(earlierSync);
 			send.waiting = false;
 			if (gone()) {
 				sends.delete(send);
+				queuedSends.delete(send);
 				return keepForLater();
 			}
 		}
@@ -555,7 +561,6 @@
 
 			const streamingMode = resolveStreamingMode($settings);
 
-			send.userMessageId = sentUserId;
 			send.posted = true;
 			const messageUpdatesIterator = await fetchMessageUpdates(
 				sendConvId,
@@ -589,8 +594,6 @@
 						!resumeElicitationId
 					) {
 						resyncAndResend = true;
-						// Refused, so still unsent.
-						send.posted = false;
 						return;
 					}
 					error.set(err.message);
@@ -691,6 +694,7 @@
 				syncDone = resolve;
 			});
 			postTurnSyncs.set(sendConvId, sync);
+			queuedSends.delete(send);
 			// Aborted by leaving: what it had not handed over yet stays with its chat.
 			if (send.left) holdBack(send);
 			// The 409 re-send below still has the text to keep if the user leaves meanwhile.
@@ -755,6 +759,8 @@
 					isRetry,
 					resentAfterSync: true,
 					staleAt: before,
+					automatic,
+					resendFiles: sendFiles,
 				});
 			}
 		}
@@ -1013,6 +1019,7 @@
 			await writeMessage({
 				prompt: m["chat.turn_failed.continue_prompt"](),
 				messageId: payload.id,
+				automatic: true,
 			});
 			return;
 		}
@@ -1093,22 +1100,6 @@
 				reattachToRun();
 			});
 		}
-	});
-
-	// A send left before its response arrived was kept as a draft. Once the loaded thread
-	// holds that message, its text is taken out again.
-	$effect(() => {
-		const chat = convId;
-		const loaded = data.messages;
-		void tick().then(() => {
-			if (!showing(chat)) return;
-			const kept = dropSavedSends(
-				chat,
-				loaded.map((message) => message.id),
-				draft || undefined
-			);
-			if (draft) draft = kept;
-		});
 	});
 
 	$effect(() => {
@@ -1194,8 +1185,7 @@
 		// Decided here and not from `page.params`, which still names this chat while the next loads.
 		for (const send of here) {
 			send.left = !stays;
-			// Staying, only posted sends are left here, and their text is not put back.
-			if (!stays) keepText(send);
+			keepText(send);
 		}
 		if (!stays && owner?.chat === chat) release(owner);
 
@@ -1210,11 +1200,7 @@
 		// Another guard kept the user here: what was not posted yet carries on. Not when the
 		// page unloads ("leave"): the browser's own prompt may still let the user go.
 		complete?.catch((err: Error) => {
-			if (type === "leave" || err.message !== "navigation cancelled" || !here.length) return;
-			for (const send of here) {
-				send.left = false;
-				if (send.posted && send.userMessageId) forgetPostedSend(chat, send.userMessageId);
-			}
+			if (type === "leave" || err.message !== "navigation cancelled" || !unposted.length) return;
 			unposted.forEach((send, i) => Object.assign(send, { left: false, text: texts[i] }));
 			draft = typed;
 			writeComposerDraft(chatDraftKey(chat), typed);

@@ -154,7 +154,7 @@ let stops: string[];
 let polls: number;
 let respond: (signal?: AbortSignal | null) => Response | Promise<Response>;
 /** What each posted send named and carried. */
-let sent: { userMessageId?: string; files: number; signal?: AbortSignal | null }[];
+let sent: { resumeElicitationId?: string; files: number; signal?: AbortSignal | null }[];
 let stopAnswer: () => Response;
 /** What a poll of the conversation finds: a turn that never settles keeps the poll going. */
 let settled: boolean;
@@ -193,11 +193,11 @@ beforeEach(() => {
 				const form = init.body as FormData;
 				const post = JSON.parse(String(form.get("data"))) as {
 					inputs?: string;
-					userMessageId?: string;
+					resumeElicitationId?: string;
 				};
 				posts.push({ chat, inputs: post.inputs });
 				sent.push({
-					userMessageId: post.userMessageId,
+					resumeElicitationId: post.resumeElicitationId,
 					files: form.getAll("files").length,
 					signal: init.signal,
 				});
@@ -560,13 +560,6 @@ const unanswered = (signal?: AbortSignal | null) =>
 	new Promise<Response>((_, reject) =>
 		signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
 	);
-/** The chat as the server holds it once it saved the message. */
-const savedData = (chat: string, id: string) => {
-	const data = dataFor(chat);
-	data.messages[1].children = [id];
-	data.messages.push(msg(id, "user", "two", [`${chat}-u0`, `${chat}-a0`], []));
-	return data;
-};
 const cancelled = () => {
 	const complete = Promise.reject(new Error("navigation cancelled"));
 	complete.catch(() => {});
@@ -613,57 +606,113 @@ describe("a second message while one waits", () => {
 });
 
 describe("a posted send left before its response", () => {
-	async function leftWithNewerTyping() {
-		const page = await mount();
-		await page.attach("notes.txt");
-		respond = unanswered;
-		page.type("two");
-		await vi.waitFor(() => expect(posts).toHaveLength(1));
-		page.write("four");
-		page.switchTo("c2");
-		await settle(300);
-		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two\n\nfour");
-		// It took its attachments with it: nothing to report.
-		expect(get(error)).toBeUndefined();
-		return page;
-	}
-
-	it("is taken out of the draft once the chat holds it", async () => {
-		const { leave, arrive, box } = await leftWithNewerTyping();
-		leave("c1");
-		arrive("c1", savedData("c1", sent[0].userMessageId ?? ""));
-		await vi.waitFor(() => expect(box().value).toBe("four"));
-		expect(readComposerDraft(chatDraftKey("c1"))).toBe("four");
-	});
-
-	it("stays in the draft while the chat does not hold it", async () => {
-		const { switchTo, box } = await leftWithNewerTyping();
-		switchTo("c1");
-		await settle(300);
-		expect(box().value).toBe("two\n\nfour");
-	});
-
-	it("is not put back by a click on the same chat", async () => {
+	it("keeps its text: the server may never have received it", async () => {
 		const { type, leave, box } = await mount();
 		respond = unanswered;
 		type("two");
 		await vi.waitFor(() => expect(posts).toHaveLength(1));
 		leave("c1");
-		await settle(300);
+		await vi.waitFor(() => expect(box().value).toBe("two"));
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+});
+
+describe("the re-send after the server asked for a sync", () => {
+	it("carries the first send's attachments, not one added meanwhile", async () => {
+		const { screen, type, attach } = await mount();
+		await attach("first.txt");
+		respond = () => {
+			respond = () => finished("ok");
+			return Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+		};
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await attach("later.txt");
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(2));
+		release();
+		await settle();
+		type("three");
+		await vi.waitFor(() => expect(posts).toHaveLength(3));
+		// The first file went twice and not again; the later one went with the next message.
+		expect(sent.map((post) => post.files)).toEqual([1, 1, 1]);
+		expect(screen.container.textContent?.match(/later\.txt/g)).toHaveLength(1);
+		release();
+	});
+});
+
+/** A turn that fails, with its refresh held: the failed reply offers Continue. */
+async function failedTurn() {
+	const page = await mount();
+	respond = () => {
+		respond = () => finished("ok");
+		return jsonl(
+			new ReadableStream({
+				start(controller) {
+					controller.enqueue(line({ type: "stream", token: "half" }));
+					controller.enqueue(line({ type: "status", status: "error", message: "it broke" }));
+					controller.close();
+				},
+			})
+		);
+	};
+	const release = holdRefresh();
+	page.type("two");
+	const button = await vi.waitFor(() => {
+		const found = page.screen.container.querySelector('[data-testid="turn-failed-continue"]');
+		if (!found) throw new Error("no continue button");
+		return found as HTMLButtonElement;
+	});
+	await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+	return { ...page, release, resume: () => button.click() };
+}
+
+describe("the automatic Continue prompt", () => {
+	it("is not put in the box when a send is already waiting", async () => {
+		const { type, resume, release, box } = await failedTurn();
+		type("three");
+		resume();
+		await settle();
 		expect(box().value).toBe("");
-		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await settle(300);
+		expect(posts.map((post) => post.inputs)).toEqual(["two", "three"]);
+		expect(box().value).toBe("");
 	});
 
-	it("is not put back when another guard cancels the navigation", async () => {
-		const { type, leave, box } = await mount();
-		respond = unanswered;
-		type("two");
-		await vi.waitFor(() => expect(posts).toHaveLength(1));
-		leave("c2", cancelled());
-		Object.assign(navigating, { to: null });
+	it("is not kept as the draft when the user leaves", async () => {
+		const { resume, switchTo, release, box } = await failedTurn();
+		resume();
+		await settle();
+		switchTo("c2");
+		release();
 		await settle(300);
-		expect(box().value).toBe("");
+		expect(posts).toHaveLength(1);
 		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+		expect(box().value).toBe("");
+	});
+});
+
+describe("a tool prompt answered while a send waits", () => {
+	it("is resumed after that send, not dropped", async () => {
+		const { type } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(1));
+		type("three");
+		await settle();
+		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
+		await settle();
+		release();
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(2));
+		await settle();
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(3));
+		expect(sent.map((post) => post.resumeElicitationId)).toEqual([undefined, undefined, "e1"]);
+		release();
 	});
 });
 
