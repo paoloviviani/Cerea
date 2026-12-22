@@ -35,7 +35,13 @@ marked on its row (`serverResume`), which is also how a restart finds one that w
 
 An approval is judged by whoever answered it: the call and the rest of the reply run as that
 session, an app's sign-in or a web one (`answeredBy` on the ask's row for the web). One denied by
-timeout stays the asker's. Agent tools and schedules take that session's time of sign-in.
+timeout stays the asker's. Agent tools and schedules take that session's time of sign-in: for a web
+session, the time stored with the answer, so it holds after signing out. With the session gone and
+no stored time they are refused. The newest session speaks only for a resume nobody had to answer.
+`withTurnSignIn` (`code/stepUp.ts`) holds the whole resumed turn to this, and the rows it parks or
+asks carry it (`heldToSignIn`, `authTime`).
+
+Stop closes every ask of the turn that was not applied yet, answered or not.
 
 The server carries a reply on (`rebuildIdentity` in `generation/parkedSweeper.ts`) with:
 

@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import { m } from "#lib/paraglide/messages.js";
 import type { Client } from "@modelcontextprotocol/client";
 import { collections } from "#lib/server/database.ts";
-import { queueApprovalResume } from "#lib/server/generation/roundJoin.ts";
+import { answeredPending, queueApprovalResume } from "#lib/server/generation/roundJoin.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { McpElicitation, PendingCall, PendingMcpCall } from "#lib/types/McpElicitation.ts";
 import type {
@@ -326,7 +326,12 @@ export async function submitElicitationAnswer({
 			elicitationId,
 			conversationId,
 			...(row.generationId ? { generationId: row.generationId } : {}),
-			pending: { ...pending, ...(by?.sessionId ? { sessionId: by.sessionId } : {}) },
+			pending: answeredPending(
+				pending,
+				by?.sessionId
+					? { sessionId: by.sessionId, ...(by.authTime ? { authTime: by.authTime } : {}) }
+					: undefined
+			),
 		});
 		void import("#lib/server/generation/parkedSweeper.ts").then((sweeper) =>
 			sweeper.sweepParkedCalls().catch((err) => logger.error({ err }, "[approval] sweep failed"))

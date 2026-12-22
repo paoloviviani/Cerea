@@ -11,6 +11,8 @@ const seen = vi.hoisted(() => ({
 	approvals: [] as { token?: string; sessionId?: string }[],
 	/** What `agent_sessions`, run as the approved call, answered. */
 	tools: [] as object[],
+	/** What the resumed turn does while the model has it. */
+	during: undefined as ((locals: App.Locals) => Promise<void>) | undefined,
 }));
 
 vi.mock("#lib/server/appConfig.ts", async (original) => {
@@ -26,6 +28,7 @@ vi.mock("#lib/server/textGeneration/index.ts", () => ({
 	async *resumeSubAgents() {},
 	async *textGeneration({ locals }: { locals: App.Locals }) {
 		seen.turns.push({ token: locals.token, sessionId: locals.sessionId });
+		await seen.during?.(locals);
 		yield { type: "finalAnswer", text: "done", interrupted: false };
 	},
 }));
@@ -63,7 +66,10 @@ const { newGrantGeneration } = await import("#lib/server/schedules/grants.ts");
 const { createScheduleFromApproval } =
 	await import("#lib/server/textGeneration/builtinTools/scheduleTool.ts");
 const { sweepExpiredToolApprovals } = await import("./toolApprovalSweeper.ts");
-const { backfillApprovalResumes } = await import("./roundJoin.ts");
+const { backfillApprovalResumes, answeredPending } = await import("./roundJoin.ts");
+const { parkCodeCall } = await import("#lib/server/codeExecution/browserBackend.ts");
+const { openToolApprovalPrompt } =
+	await import("#lib/server/textGeneration/builtinTools/toolApproval.ts");
 const { POST } = await import("../../../routes/conversation/[id]/elicitation/+server.ts");
 const { runAgentSessionTool } =
 	await import("#lib/server/textGeneration/builtinTools/agentSessionTools.ts");
@@ -83,6 +89,7 @@ afterEach(async () => {
 	seen.turns.length = 0;
 	seen.approvals.length = 0;
 	seen.tools.length = 0;
+	seen.during = undefined;
 	await Promise.all(
 		[
 			collections.users,
@@ -442,5 +449,254 @@ describe("an approval an app's turn raised", () => {
 		await raised(new Date(Date.now() - 1_000));
 		await sweepExpiredToolApprovals();
 		expect(seen.approvals.map((a) => a.sessionId)).toEqual([app]);
+	});
+});
+
+describe("whose sign-in an answered turn is held to", () => {
+	const elicitationId = "00000000-0000-4000-8000-000000000002";
+	const stale = new Date(Date.now() - 30 * 24 * HOUR);
+
+	async function raised(expiresAt = new Date(Date.now() + HOUR), sessionId = "web") {
+		await park();
+		await collections.parkedCalls.deleteMany({});
+		await collections.mcpElicitations.insertOne({
+			_id: new ObjectId(),
+			elicitationId,
+			conversationId,
+			status: "pending",
+			request: { elicitationId, server: "s", mode: "form", message: "?" },
+			pending: {
+				kind: "tool-approval",
+				messageId: "a",
+				toolCallId: "c",
+				toolUuid: "u",
+				tool: "agent_start",
+				args: {},
+				queue: [],
+				userId,
+				sessionId,
+			},
+			expiresAt,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		// Keeps the queued answer from being resumed until the test has signed the session out.
+		await collections.generations.insertOne({
+			_id: new ObjectId(),
+			generationId: "g",
+			conversationId,
+			messageId: "a",
+			status: "running",
+			lastHeartbeatAt: new Date(),
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+	}
+
+	const answer = (authTime?: Date) =>
+		POST({
+			params: { id: conversationId.toString() },
+			locals: { user: { _id: userId }, sessionId: "web", authTime },
+			request: new Request("http://localhost", {
+				method: "POST",
+				body: JSON.stringify({ elicitationId, action: "accept" }),
+			}),
+		} as never);
+
+	/** Signs "web" out, leaves the user a newer sign-in that is fresh, and lets the turn go on. */
+	async function signOutThenResume() {
+		await collections.sessions.deleteMany({ sessionId: "web" });
+		await webSession(HOUR, new Date(), "newer");
+		await collections.generations.deleteMany({});
+		await vi.waitFor(async () => {
+			await collections.parkedCalls.updateMany(
+				{ status: "waiting", kind: "approval" },
+				{ $set: { resumeAt: new Date() } }
+			);
+			await sweepParkedCalls();
+			expect((await state())?.status).toMatch(/done|failed/);
+		});
+	}
+
+	const schedule = () =>
+		createScheduleFromApproval({
+			args: {},
+			conversationId,
+			userId,
+			token: "t",
+			sessionId: "newer",
+		});
+	const tooOld = { error: expect.stringContaining("older than 7 days") };
+
+	it("is the answerer's, by the time stored with the answer, after they signed out", async () => {
+		await webSession(HOUR, stale);
+		await raised();
+		await answer(stale);
+		let later: object | undefined;
+		seen.during = async () => void (later = await schedule());
+		await signOutThenResume();
+		expect(seen.tools[0]).toHaveProperty("error");
+		expect(later).toMatchObject(tooOld);
+	});
+
+	it("takes a stored time that is recent", async () => {
+		await webSession(HOUR);
+		await raised();
+		await answer(new Date());
+		await signOutThenResume();
+		expect(seen.tools[0]).not.toHaveProperty("error");
+	});
+
+	it("refuses when the answering session is gone and no time was stored", async () => {
+		await webSession(HOUR);
+		await raised();
+		await answer();
+		await signOutThenResume();
+		expect(seen.tools[0]).toHaveProperty("error");
+	});
+
+	it("refuses an ask nobody answered whose asking session is gone", async () => {
+		await webSession(HOUR);
+		await raised(new Date(Date.now() - 1_000));
+		await collections.generations.deleteMany({});
+		await collections.sessions.deleteMany({});
+		await webSession(HOUR, new Date(), "newer");
+		await sweepExpiredToolApprovals();
+		expect(seen.tools[0]).toHaveProperty("error");
+	});
+
+	it("still takes the newest session for a park nobody had to answer", async () => {
+		await webSession(HOUR, new Date(), "newer");
+		await park({ kind: "timer", sessionId: "gone" });
+		let later: object | undefined;
+		seen.during = async () => {
+			later = await runAgentSessionTool("agent_sessions", {}, { userId, sessionId: "gone" });
+		};
+		await sweepParkedCalls();
+		expect(later).not.toHaveProperty("error");
+	});
+
+	it("stays with a code run the answered turn parks, and with that run's own resume", async () => {
+		await webSession(HOUR, stale);
+		await raised();
+		await answer(stale);
+		let ran = false;
+		seen.during = async (locals) => {
+			if (ran) return;
+			ran = true;
+			await parkCodeCall(
+				{
+					call: {
+						conversationId,
+						messageId: "a",
+						toolCallId: "c2",
+						toolUuid: "u2",
+						userId,
+						sessionId: locals.sessionId,
+					},
+					code: "1",
+					limits: { deadlineMs: HOUR },
+				} as never,
+				"code"
+			);
+		};
+		await signOutThenResume();
+		const code = await collections.parkedCalls.findOne({ kind: "code" });
+		expect(code).toMatchObject({ heldToSignIn: true, sessionId: "web", authTime: stale });
+
+		let later: object | undefined;
+		seen.during = async () => void (later = await schedule());
+		await collections.turnStates.updateOne({}, { $set: { status: "waiting" } });
+		await collections.parkedCalls.updateOne({ kind: "code" }, { $set: { resumeAt: new Date() } });
+		await sweepParkedCalls();
+		expect(later).toMatchObject(tooOld);
+	});
+
+	it("stays with a sibling of the round that carries the turn on", async () => {
+		await webSession(HOUR, stale);
+		await raised();
+		await collections.parkedCalls.insertOne({
+			_id: new ObjectId(),
+			parkedCallId: "run-1",
+			conversationId,
+			messageId: "a",
+			toolCallId: "c2",
+			toolUuid: "u2",
+			kind: "code",
+			status: "waiting",
+			resumeAt: new Date(Date.now() + HOUR),
+			reason: "code",
+			userId,
+			sessionId: "web",
+			attempts: 0,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		await answer(stale);
+		let later: object | undefined;
+		seen.during = async () => void (later = await schedule());
+		await collections.sessions.deleteMany({ sessionId: "web" });
+		await webSession(HOUR, new Date(), "newer");
+		await collections.generations.deleteMany({});
+		await vi.waitFor(async () => {
+			await collections.parkedCalls.updateMany(
+				{ status: "waiting", kind: "approval" },
+				{ $set: { resumeAt: new Date() } }
+			);
+			await sweepParkedCalls();
+			const approval = await collections.mcpElicitations.findOne({ elicitationId });
+			expect(approval?.consumedAt).toBeInstanceOf(Date);
+		});
+		await collections.parkedCalls.updateOne({ kind: "code" }, { $set: { resumeAt: new Date() } });
+		await vi.waitFor(async () => {
+			await sweepParkedCalls();
+			expect((await state())?.status).toBe("done");
+		});
+		expect(later).toMatchObject(tooOld);
+	});
+
+	it("stays with a further ask the answered turn raises, until somebody answers it", async () => {
+		await webSession(HOUR, stale);
+		await raised();
+		await answer(stale);
+		seen.during = async () =>
+			void (await openToolApprovalPrompt({
+				sink: { conversationId, emit: () => {} },
+				toolUuid: "u3",
+				toolCallId: "c3",
+				messageId: "a",
+				tool: "web_fetch",
+				args: {},
+				queue: [],
+				userId,
+				sessionId: "newer",
+			}));
+		await signOutThenResume();
+		const next = await collections.mcpElicitations.findOne({ "pending.toolUuid": "u3" });
+		expect(next?.pending).toMatchObject({ sessionId: "web", authTime: stale });
+	});
+
+	it("is the new answerer's alone: no stored time of the ask goes with their session", () => {
+		expect(
+			answeredPending({ sessionId: "web", authTime: new Date() }, { sessionId: "other" })
+		).toEqual({ sessionId: "other", authTime: undefined });
+	});
+
+	it("keeps the stored time when the answer is queued later", async () => {
+		await webSession(HOUR);
+		await raised();
+		await collections.mcpElicitations.updateOne(
+			{ elicitationId },
+			{
+				$set: {
+					status: "resolved",
+					action: "accept",
+					resolvedAt: new Date(),
+					answeredBy: { sessionId: "web", authTime: stale },
+				},
+			}
+		);
+		await backfillApprovalResumes();
+		expect((await row())?.authTime).toEqual(stale);
 	});
 });

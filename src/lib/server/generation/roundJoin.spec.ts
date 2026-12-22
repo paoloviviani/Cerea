@@ -31,7 +31,8 @@ vi.mock("#lib/server/models.ts", () => ({
 	models: [{ id: "test/model", name: "test/model", parameters: {}, getEndpoint: async () => ({}) }],
 }));
 
-import { collections, ready } from "#lib/server/database.ts";
+import { collections, Database, ready } from "#lib/server/database.ts";
+import { markGenerationInterrupted } from "./finalize";
 import { endRoundOnStop, sweepParkedCalls } from "./parkedSweeper";
 import {
 	backfillApprovalResumes,
@@ -337,6 +338,93 @@ describe("a round's join (C155)", () => {
 		const uuids = seen.resumes[0].updates.map((u) => `${u.subtype}:${u.uuid}`);
 		expect(uuids).toContain(`error:${MCP_UUID}`);
 		expect(uuids).toContain(`result:${CODE_UUID}`);
+	});
+
+	/** The turn parked on the card alone, answered, with the queue write lost. */
+	async function answeredAndNeverQueued(elicitationId: string, serverResume = false) {
+		await seedRound();
+		await openApproval(elicitationId);
+		await collections.mcpElicitations.updateOne(
+			{ elicitationId },
+			{
+				$set: {
+					status: "resolved",
+					action: "accept",
+					resolvedAt: new Date(),
+					...(serverResume
+						? { serverResume: {}, "pending.kind": "ask" as const }
+						: { answeredBy: {} }),
+				},
+			}
+		);
+		await turnAwaitingInput({ conversationId, messageId: "asst-1", producerId: "gen-p" });
+	}
+
+	it.each([
+		["a tool approval", false],
+		["a question an app answered", true],
+	])("Stop closes %s that was answered and never queued", async (_, serverResume) => {
+		await answeredAndNeverQueued("elic-unqueued", serverResume);
+
+		await endRoundOnStop(conversationId);
+
+		const closed = await collections.mcpElicitations.findOne({ elicitationId: "elic-unqueued" });
+		expect(closed).toMatchObject({ stopped: true });
+		expect(closed?.consumedAt).toBeInstanceOf(Date);
+		expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe("failed");
+		await backfillApprovalResumes();
+		await sweepParkedCalls();
+		expect(await collections.parkedCalls.countDocuments({ conversationId })).toBe(0);
+		expect(seen.resumes).toHaveLength(0);
+	});
+
+	it("does not backfill a stopped row, consumed or not", async () => {
+		await answeredAndNeverQueued("elic-stopped-row");
+		await collections.mcpElicitations.updateOne(
+			{ elicitationId: "elic-stopped-row" },
+			{ $set: { stopped: true } }
+		);
+
+		await backfillApprovalResumes();
+
+		expect(await collections.parkedCalls.countDocuments({ conversationId })).toBe(0);
+	});
+
+	it("does not backfill as a refusal an approval cancelled with its interrupted run", async () => {
+		await seedRound();
+		await producerRunning();
+		await openApproval("elic-cut");
+		await collections.mcpElicitations.updateOne(
+			{ elicitationId: "elic-cut" },
+			{ $set: { generationId: "gen-p" } }
+		);
+
+		await markGenerationInterrupted("gen-p", { conversationId, messageId: "asst-1" } as never);
+		await backfillApprovalResumes();
+
+		const closed = await collections.mcpElicitations.findOne({ elicitationId: "elic-cut" });
+		expect(closed).toMatchObject({ status: "resolved", action: "cancel" });
+		expect(closed?.consumedAt).toBeInstanceOf(Date);
+		expect(await collections.parkedCalls.countDocuments({ conversationId })).toBe(0);
+	});
+
+	it("looks for unqueued answers through an index", async () => {
+		const { mcpElicitations } = collections;
+		const db = (await Database.getInstance()).getClient().db(mcpElicitations.dbName);
+		await vi.waitFor(async () => {
+			const indexes = await mcpElicitations.indexes();
+			expect(indexes.map((i) => i.name)).toContain("conversationId_1_status_1");
+		});
+		await db.command({ profile: 2 });
+		try {
+			await backfillApprovalResumes();
+		} finally {
+			await db.command({ profile: 0 });
+		}
+		const looked = await db
+			.collection("system.profile")
+			.findOne({ ns: mcpElicitations.namespace, op: "query" }, { sort: { ts: -1 } });
+		expect(looked?.planSummary).toContain("IXSCAN { status: 1, resolvedAt: -1 }");
 	});
 
 	it("applies an approved call on the server, with no browser request, and resumes the model once", async () => {
