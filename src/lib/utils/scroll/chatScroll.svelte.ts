@@ -82,6 +82,11 @@ export class ChatScroll {
 	showJumpToBottom = $derived(this.buttonsVisible);
 	showJumpToPrevious = $derived(this.buttonsVisible && this.state.scrolledUp);
 
+	/** A waiting card's buttons are on screen: in a phone-wide window the jump buttons would sit
+	 * on them. */
+	askOnScreen = $state(false);
+	private visibleAsks = new Set<HTMLElement>();
+
 	/** Half of the measured scrollbar gutter, for the composer's alignment
 	 * padding (see measureContainer). Bound into a CSS variable by ChatWindow. */
 	gutterHalfPx = $state(0);
@@ -226,8 +231,21 @@ export class ChatScroll {
 			this.revealNextAsk();
 		});
 		observer.observe(card);
+		// What the composer covers does not count as on screen.
+		const onScreen = new IntersectionObserver(
+			([entry]) => {
+				if (entry.isIntersecting) this.visibleAsks.add(actions);
+				else this.visibleAsks.delete(actions);
+				this.askOnScreen = this.visibleAsks.size > 0;
+			},
+			{ root: this.container, rootMargin: `0px 0px -${this.composerHeight ?? 0}px 0px` }
+		);
+		onScreen.observe(actions);
 		return () => {
 			observer.disconnect();
+			onScreen.disconnect();
+			this.visibleAsks.delete(actions);
+			this.askOnScreen = this.visibleAsks.size > 0;
 			card.removeEventListener("focusin", this.noteAct);
 			card.removeEventListener("load", loaded, true);
 			this.asks.delete(actions);
