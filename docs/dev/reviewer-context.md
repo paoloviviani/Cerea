@@ -48,10 +48,10 @@ have none and are left out of part 1.
   `chatToolReviewer` and adds the context to every ask that has none, from the branch's stored messages
   (`userMessagesOf` on `reviewMessages`, the messages before `preprocessMessages`, which puts clipboard pastes
   ahead of the typed text; a long message keeps its head and its tail) and the rounds finished so far
-  (`recordRound`, called only when a reviewer is active; each stored result keeps its first and last 64 KB,
+  (`recordRound`, called from the turn's policy, `agentLoop/turnPolicy.ts`, only when a reviewer is active; each stored result keeps its first and last 64 KB,
   also in `callsOfThread`). After a parked call is answered, the run's earlier rounds are not
   rebuilt: the history of the resumed run starts empty.
-- **Sub-agents and background tasks** (`builtinTools/nestedAgent.ts`): `reviewContextForCall`. The user's words
+- **Sub-agents and background tasks** (`agentLoop/subAgentPolicy.ts`): `reviewContextForCall`. The user's words
   come from `deps.reviewUserMessages` (the parent turn's branch); the delegating prompt is part 2, labelled as a
   model's.
 - **Agent sessions on users' computers** (`push/watch.ts` → `reviewPermissionAsk`, `review/machineContext.ts`):
