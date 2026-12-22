@@ -18,6 +18,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **The hint for Allow when starting a session no longer says dangerous actions are blocked.** On Allow everything runs, credential files included, except what galopin and the computer's owner refuse; calls to your other computers still ask. No action needed on update.
 - **Tapping the notice for a skipped or failed scheduled chat now opens the chat schedules.** It opened the list of agent schedules. No action needed on update.
 - **Upgrading galopin now names the right npm package for an opencode you installed yourself.** The note suggested `opencode-ai`, which is opencode 1 and which galopin does not start; it is `@opencode/cli`. No action needed on update, unless you followed that note: then install `@opencode/cli` at the version the upgrade names.
+- **`./configure --set` now warns when nothing reads the variable.** It wrote it and said nothing, and the setting had no effect. The value is still written and the command still succeeds; the warning shows how to pass it to the chat in `compose.override.yaml`. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 

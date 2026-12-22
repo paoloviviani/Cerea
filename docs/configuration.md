@@ -13,8 +13,9 @@ With the deploy kit, the variables in its `.env.example` are changed with
 
 !!! warning "The kit passes only the variables its `compose.yaml` names"
 
-    Any other variable on this page does nothing in the kit's `.env`, and nothing tells you. Give it
-    to the chat in `compose.override.yaml` beside `compose.yaml`, then run `docker compose up -d`:
+    Any other variable on this page does nothing in the kit's `.env`. `./configure --set` still
+    writes it and warns you; editing `.env` by hand says nothing. Give it to the chat in
+    `compose.override.yaml` beside `compose.yaml`, then run `docker compose up -d`:
 
     ```yaml
     services:
@@ -22,6 +23,8 @@ With the deploy kit, the variables in its `.env.example` are changed with
         environment:
           MCP_TOOL_TIMEOUT_MS: "300000"
     ```
+
+    To take the value from the kit's `.env`, write `"${MCP_TOOL_TIMEOUT_MS}"` instead.
 
     The kit's `.env` also has its own names for the endpoint and sign-in settings:
     `CHAT_OPENAI_BASE_URL`, `CHAT_OPENAI_API_KEY`, `CHAT_USE_USER_TOKEN` and `OIDC_*`.
