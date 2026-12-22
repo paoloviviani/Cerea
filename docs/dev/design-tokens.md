@@ -79,5 +79,4 @@ All in `overlay/styles.ts`, next to `MENU_*`:
 | `NOTICE`, `NOTICE_WARN`                                                                                                     | A neutral notice, and the one that needs the user (warn tones, no rail, no amber fill).                                                                                  |
 | `DANGER_SOLID`                                                                                                              | The one solid destructive button (the only raw red).                                                                                                                     |
 
-`PRIMARY`, `SECONDARY`, `CARD_ACTION`, `INPUT` and `SEARCH` are 36px tall and 44px on a phone, with the focus ring from
-`--focus-ring`; `EMPTY` is a sunken block, never dashed; `card(true)` is a stronger neutral line, not an accent wash.
+`PRIMARY`, `SECONDARY`, `CARD_ACTION`, `INPUT` and `SEARCH` are 36px tall and 44px on a phone, the buttons with the focus ring from `--focus-ring`, the fields with their own border in the accent colour (a ring is cut off at the edges of a scrolling column); `EMPTY` is a sunken block, never dashed; `card(true)` is a stronger neutral line, not an accent wash.
