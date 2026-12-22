@@ -7,6 +7,15 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+## v0.95.1 — 2026-12-22
+
+Pins: Cerea `0.95.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.46.0`, other images unchanged.
+**To update from v0.95.0:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.95.1` (or `git pull`), then `docker compose pull && docker compose up -d`. No configuration changes needed, and the database is not rewritten again.
+**From v0.94.1 or older,** follow the kit README, [Upgrading to the release that moves to the gateway's user ids](https://github.com/paoloviviani/Cerea/blob/v0.95.1/kit/README.md#upgrading-to-the-release-that-moves-to-the-gateways-user-ids), and read the notes of v0.95.0: the chat's database is rewritten at the first start, and only a backup can undo it.
+**If you run v0.95.0, update:** sign-in answered HTTP 500 with an identity provider that does not decode the client id and secret, such as GitLab.
+
+- **Sign-in works again with GitLab and other providers that take the client id and secret as they are.** v0.95.0 escaped the characters `- _ . ! ~ * ' ( )` in the `Authorization: Basic` header, and GitLab then refused the client ("invalid client"). They are sent as in v0.94.1 again, for sign-in, token refresh and token revocation. This undoes the change that the v0.95.0 notes describe under "Sign-in library upgraded".
+
 ## v0.95.0 — 2026-12-22
 
 Pins: Cerea `0.95.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.46.0`; Postgres, Valkey and MongoDB keep their versions and are now pinned by digest.
