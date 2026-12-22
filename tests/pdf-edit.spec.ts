@@ -15,6 +15,7 @@ import {
 	plainPdf,
 	signedPdf as serverSignedPdf,
 } from "../src/lib/server/pdfEditor/testPdfs.ts";
+import { hasNonFinitePosition } from "../src/lib/server/pdfEditor/positions.ts";
 import {
 	codeRunUpdates,
 	finalAnswer,
@@ -124,6 +125,44 @@ async function readPdf(bytes: Uint8Array) {
 	return annotations;
 }
 
+/**
+ * The text note of a saved one-page `minimalPdf` (300 x 200 points) beside a point clicked on the
+ * page as it is on screen: how far to the right of the click its left edge is, and how far above
+ * the click its top is, in points.
+ */
+async function noteAt(
+	bytes: Uint8Array,
+	page: { x: number; y: number; width: number; height: number },
+	click: { x: number; y: number }
+) {
+	const note = (await readPdf(bytes)).find((a) => a.subtype === "FreeText");
+	const rect: number[] = [...(note?.rect ?? [])];
+	const [left, , , top] = rect;
+	return {
+		text: note?.contentsObj.str as string | undefined,
+		// From the bytes too: pdf.js reads a rectangle of `NaN` back as zeros.
+		finite:
+			rect.length === 4 && rect.every(Number.isFinite) && !hasNonFinitePosition(Buffer.from(bytes)),
+		right: left - ((click.x - page.x) / page.width) * 300,
+		above: top - (200 - ((click.y - page.y) / page.height) * 200),
+	};
+}
+
+/** pdf.js puts the first line of a note, in its 12 point text, at the click. */
+function expectAtClick(note: Awaited<ReturnType<typeof noteAt>>) {
+	expect(note.finite).toBe(true);
+	expect(Math.abs(note.right)).toBeLessThan(5);
+	expect(note.above).toBeGreaterThan(0);
+	expect(note.above).toBeLessThan(18);
+}
+
+/** The first page's drawing, without the border around it. */
+async function pageBox(viewer: Locator) {
+	const box = await viewer.locator(".page .canvasWrapper").first().boundingBox();
+	if (!box) throw new Error("no page");
+	return box;
+}
+
 /** The tool's row of colours moves the page down when it appears: wait for it before aiming. */
 async function highlightTool(viewer: Locator, how: "click" | "tap" = "click") {
 	await viewer.getByRole("button", { name: "Highlight", exact: true })[how]();
@@ -193,9 +232,9 @@ test("text typed on the page and a comment are in the saved file", async ({
 	const saves = await interceptSave(page, db, cid);
 	const viewer = await startEditing(page, cid);
 	await viewer.getByRole("button", { name: "Text", exact: true }).click();
-	const box = await viewer.locator(".page").first().boundingBox();
-	if (!box) throw new Error("no page");
-	await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.8);
+	const box = await pageBox(viewer);
+	const click = { x: box.x + box.width / 2, y: box.y + box.height * 0.8 };
+	await page.mouse.click(click.x, click.y);
 	await page.keyboard.type("My remark");
 	// Straight from a text box still being typed in to another tool.
 	await highlightTool(viewer);
@@ -211,6 +250,25 @@ test("text typed on the page and a comment are in the saved file", async ({
 	expect(annotations.find((a) => a.subtype === "Highlight")?.contentsObj.str).toBe(
 		"Check this claim"
 	);
+	const note = await noteAt(saves[0].bytes, box, click);
+	expectAtClick(note);
+});
+
+test("a text note is saved where the page was clicked", async ({ page, db, seedConversation }) => {
+	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
+	const saves = await interceptSave(page, db, cid);
+	const viewer = await startEditing(page, cid);
+	await viewer.getByRole("button", { name: "Text", exact: true }).click();
+	await expect(viewer.getByRole("button", { name: "Black" })).toBeVisible();
+	const box = await pageBox(viewer);
+	const click = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.55 };
+	await page.mouse.click(click.x, click.y);
+	await page.keyboard.type("Right here");
+	await viewer.getByTestId("pdf-save").click();
+	await expect.poll(() => saves.length).toBe(1);
+	const note = await noteAt(saves[0].bytes, box, click);
+	expect(note.text).toBe("Right here");
+	expectAtClick(note);
 });
 
 test("a form is filled in on the page and saved", async ({ page, db, seedConversation }) => {
@@ -495,6 +553,23 @@ test.describe("on a phone", () => {
 		for (let i = 1; i <= 10; i++) await send("touchMove", box.x + 40 + i * 15, y + (i % 2) * 20);
 		await send("touchEnd", 0, 0);
 		await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	});
+
+	test("a tap with the Text tool is ready for typing", async ({ page, db, seedConversation }) => {
+		const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
+		const saves = await interceptSave(page, db, cid);
+		const viewer = await startEditing(page, cid);
+		await viewer.getByRole("button", { name: "Text", exact: true }).tap();
+		await expect(viewer.getByRole("button", { name: "Black" })).toBeVisible();
+		const box = await pageBox(viewer);
+		const tap = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 };
+		await page.touchscreen.tap(tap.x, tap.y);
+		await page.keyboard.type("Typed on a phone");
+		await viewer.getByTestId("pdf-save").tap();
+		await expect.poll(() => saves.length).toBe(1);
+		const note = await noteAt(saves[0].bytes, box, tap);
+		expect(note.text).toBe("Typed on a phone");
+		expectAtClick(note);
 	});
 
 	test("every editing control is on screen and a highlight can be made", async ({
