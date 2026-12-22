@@ -310,6 +310,8 @@ export async function createGenerationWriter(
 			) {
 				return;
 			}
+			// An ask opened or closed: the owner's feeds look now, not at their next poll.
+			if (event.type === MessageUpdateType.Elicitation) ringLive({ userId, sessionId });
 
 			// Buffer every event and flush on a timer. Consecutive same-kind stream
 			// tokens coalesce; everything else keeps its own event. Pacing writes by the

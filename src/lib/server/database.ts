@@ -648,6 +648,14 @@ export class Database {
 				{ partialFilterExpression: { archivedAt: { $type: "date" } } }
 			)
 			.catch((e) => logger.error(e, "Error creating index for conversations by archivedAt"));
+		// The event stream of `/api/v3` reads the ids, titles and archived dates of all of a user's
+		// conversations: this covers it, so no document, messages and all, is fetched.
+		conversations
+			.createIndex(
+				{ userId: 1, sessionId: 1, archivedAt: 1, title: 1, _id: 1 },
+				{ partialFilterExpression: { userId: { $exists: true } } }
+			)
+			.catch((e) => logger.error(e, "Error creating the covering index for conversation lists"));
 		// Message-content search on /chats (`$text`). Built once at startup, in
 		// the background (MongoDB 4.2+ builds without blocking reads and writes):
 		// minutes on a large install, and until it finishes the search answers
@@ -1067,6 +1075,11 @@ export class Database {
 		mcpElicitations
 			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for mcpElicitations by expiresAt"));
+
+		// What is waiting in one user's conversations (`GET /api/v3/approvals` and its feed).
+		mcpElicitations
+			.createIndex({ conversationId: 1, status: 1 })
+			.catch((e) => logger.error(e, "Error creating index for mcpElicitations by conversationId"));
 
 		// The Needs-you inbox's browse asks (ADR 0116): one user's pending rows, sparse because
 		// only the browse approver stores a `userId`.

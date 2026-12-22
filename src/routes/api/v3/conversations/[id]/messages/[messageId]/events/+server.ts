@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { messageEventsEndpoint } from "#lib/api/v3/events.ts";
+import { messageEventsEndpoint } from "#lib/api/v3/replyEvents.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { streamReply } from "#lib/server/api/v3/serialize/stream.ts";

@@ -617,8 +617,37 @@ export async function openVersionBytes(
 	options: { range?: ByteRange } = {}
 ): Promise<OpenedVersion | null> {
 	const found = await locateVersion(conversation, versionId);
-	if (!found) return null;
-	const { version, source } = found;
+	return found ? openSource(conversation, found.version, found.source, options) : null;
+}
+
+/**
+ * A version of one file and a way to open its bytes, from one reading of the chat; null when this
+ * chat (or the branch of `leafId`) has no such version of that file.
+ */
+export async function findVersionContent(
+	conversation: OwnedConversation,
+	fileId: string,
+	versionId: string,
+	options: { leafId?: string } = {}
+) {
+	if (!isFileId(fileId) || !isVersionId(versionId)) return null;
+	const { files, sources } = await buildIndex(conversation, options);
+	const version = files.find((f) => f.id === fileId)?.versions.find((v) => v.id === versionId);
+	const source = sources.get(versionId);
+	if (!version || !source) return null;
+	return {
+		version,
+		open: (opening: { range?: ByteRange } = {}) =>
+			openSource(conversation, version, source, opening),
+	};
+}
+
+async function openSource(
+	conversation: OwnedConversation,
+	version: ConversationFileVersion,
+	source: Source,
+	options: { range?: ByteRange }
+): Promise<OpenedVersion> {
 	const refused = (withheld: WithheldByPrivacy): OpenedVersion => ({
 		status: "withheld",
 		message: withheldMessage(withheld),

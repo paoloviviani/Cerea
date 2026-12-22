@@ -15,7 +15,7 @@ import {
 	turnRecords,
 } from "#lib/server/api/v3/serialize/status.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
-import { markScheduledRead } from "#lib/server/conversation/markRead.ts";
+import { markConversationRead } from "#lib/server/conversation/manage.ts";
 import { collections } from "#lib/server/database.ts";
 import { withRunFiles } from "#lib/server/execution/runFiles.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
@@ -45,7 +45,8 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 		...ownerCondition(locals),
 	});
 	if (!conversation) throw notFound();
-	if (!query.cursor) await markScheduledRead(locals, conversation);
+	if (!query.cursor && "scheduledUnread" in conversation)
+		await markConversationRead(locals, conversation._id);
 
 	let nodes = tree(conversation.messages, Boolean(conversation.rootMessageId));
 	if (query.leaf) {

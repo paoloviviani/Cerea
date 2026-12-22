@@ -33,7 +33,7 @@ import {
 } from "#lib/server/approval/decide.ts";
 import { recordNestedAgentCalls, type LoggedCall } from "../builtinTools/nestedAgentCallLog";
 import { LOAD_TOOLS_TOOL_NAME } from "../builtinTools/loadToolsTool";
-import type { BuiltinToolContext, BuiltinToolResult } from "../builtinTools/types";
+import type { BuiltinToolContext, BuiltinToolResult, PageReads } from "../builtinTools/types";
 import type { NestedAgentDeps, NestedAgentSpec } from "../builtinTools/nestedAgent";
 import type { NormalizedToolCall } from "../mcp/toolInvocation";
 import { composeGuards, type ToolCallGuard } from "../mcp/toolGuard";
@@ -43,7 +43,13 @@ import { isRateLimitError } from "../utils/upstreamRetry";
 import { contextFull, contextThresholds, timeLimit } from "./budgets";
 import { CALL_LIMIT_PREFIX } from "#lib/server/subAgentTranscripts/notes.ts";
 import { sendNonStreaming } from "./modelCall";
-import { lengthCutRepair } from "./repairs";
+import {
+	leakedCallIn,
+	leakedMarkupRepair,
+	lengthCutRepair,
+	truncatedCallRepair,
+	visibleOf,
+} from "./repairs";
 import type { AgentLoopPolicy, Ending, ExecuteCalls, RunState, Settled } from "./types";
 
 const NESTED_CALL_TIMEOUT_MS = 120_000;
@@ -222,10 +228,19 @@ export function buildSubAgentPolicy(input: {
 }): SubAgentPolicy | { error: string } {
 	const { spec, ctx, deps, browserLeases, systemContent } = input;
 	// A tool that counts or remembers gets an instance of its own for this run: a sub-agent's
-	// page reads are not the turn's, nor another sub-agent's.
+	// page reads are not the turn's, nor another sub-agent's. The run's page-reading tools share
+	// one count. On resume it includes the reads of a tool that is not on offer now (the browser
+	// may be down).
+	const storedToolState = spec.resume?.paused.toolState ?? {};
+	const pageReads: PageReads = {
+		used: Object.values(storedToolState).reduce<number>(
+			(sum, state) => sum + ((state as { uses?: number } | null)?.uses ?? 0),
+			0
+		),
+	};
 	const allowedBuiltins = deps.hostBuiltinTools
 		.filter((tool) => spec.allowedTools.has(tool.name))
-		.map((tool) => tool.forSubAgent?.(spec.resume?.paused.toolState?.[tool.name]) ?? tool);
+		.map((tool) => tool.forSubAgent?.(storedToolState[tool.name], pageReads) ?? tool);
 	const builtinNames = new Set(allowedBuiltins.map((tool) => tool.name));
 	// Builtins run in this process, so provenance is not a question for them.
 	const serversByName = new Map(deps.servers.map((server) => [server.name, server]));
@@ -314,6 +329,20 @@ export function buildSubAgentPolicy(input: {
 			? subAgentCallAsk(deps.mapping, deps.toolApproval, deps.servers, call)
 			: null;
 	const resumed = spec.resume?.paused;
+	// The tools the last request offered: what a call written as text could have been meant for.
+	let offeredNames: string[] = [];
+	// A final reply that was asked for again (it may only have quoted a call). Until a later round
+	// runs calls, a run that comes to nothing, or to something worse, returns it.
+	let keptAnswer = resumed?.keptAnswer;
+	// The cut retries already spent when it was kept: any later one means what follows was cut.
+	let cutsWhenKept = resumed?.keptAnswerCuts ?? resumed?.lengthCutRetries ?? 0;
+	const cutSinceKept = (state: RunState) => (state.repairs.get("lengthCut") ?? 0) > cutsWhenKept;
+	/** What a run with a kept answer returns when it has no other: a Stop still counts. */
+	const fallBack = (answer: string): BuiltinToolResult => {
+		if (ctx.abortSignal?.aborted) return { error: "Aborted by user" };
+		logger.warn({}, `[${spec.label}] the retry came to nothing; returning the first answer`);
+		return { resultText: answer };
+	};
 	const callCounts = new Map<string, number>(resumed?.callCounts ?? []);
 	// Every call the run has made, refused ones included; kept across a pause with the counts.
 	const callsMade = () => [...callCounts.values()].reduce((sum, n) => sum + n, 0);
@@ -366,17 +395,30 @@ export function buildSubAgentPolicy(input: {
 		instruction: string,
 		failureText: string,
 		announce: (state: RunState) => void
-	): Ending<never, BuiltinToolResult> => ({
-		announce,
-		instruction,
-		answered: (content) => ({ resultText: content }),
-		unanswered: (failure) => {
-			if (failure) {
-				logger.warn({ err: String(failure.error) }, `[${spec.label}] forced summary call failed`);
-			}
-			return { error: failureText };
-		},
-	});
+	): Ending<never, BuiltinToolResult> => {
+		let cutBefore = false;
+		return {
+			announce: (state) => {
+				cutBefore = cutSinceKept(state);
+				announce(state);
+			},
+			instruction,
+			// With an answer kept, it is not replaced by a summary that is cut, or is nothing but
+			// reasoning, or writes a call as text again.
+			usable: (text, finishReason) => {
+				if (keptAnswer === undefined) return text.length > 0;
+				if (cutBefore || finishReason === "length") return false;
+				return visibleOf(text).length > 0 && !leakedCallIn(text, offeredNames, true);
+			},
+			answered: (content) => ({ resultText: content }),
+			unanswered: (failure) => {
+				if (failure) {
+					logger.warn({ err: String(failure.error) }, `[${spec.label}] forced summary call failed`);
+				}
+				return keptAnswer === undefined ? { error: failureText } : fallBack(keptAnswer);
+			},
+		};
+	};
 	const timeSummary = (announce: (state: RunState) => void) =>
 		summary(
 			spec.stop.timeLimit ?? spec.stop.iterationLimit,
@@ -400,6 +442,7 @@ export function buildSubAgentPolicy(input: {
 	): AsyncGenerator<never, void> {
 		let toolMessages: ChatCompletionMessageParam[] = [];
 		if (calls.length > 0) {
+			keptAnswer = undefined;
 			observer?.calling?.(
 				calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }))
 			);
@@ -529,7 +572,8 @@ export function buildSubAgentPolicy(input: {
 		const kept = allowedBuiltins.flatMap((tool) =>
 			tool.runState ? [[tool.name, tool.runState()] as const] : []
 		);
-		return kept.length > 0 ? { toolState: Object.fromEntries(kept) } : {};
+		const state = { ...storedToolState, ...Object.fromEntries(kept) };
+		return Object.keys(state).length > 0 ? { toolState: state } : {};
 	};
 
 	/**
@@ -582,6 +626,14 @@ export function buildSubAgentPolicy(input: {
 					warned: state.nudged.has("contextWarn"),
 					repetitionNudged: state.nudged.has("repetition"),
 					lengthCutRetries: state.repairs.get("lengthCut") ?? 0,
+					// Only once used, so a run that needed no repair keeps the same state as before.
+					...(state.repairs.get("truncatedCall")
+						? { truncatedCallRetries: state.repairs.get("truncatedCall") }
+						: {}),
+					...(state.repairs.get("leakedMarkup")
+						? { leakedMarkupRetries: state.repairs.get("leakedMarkup") }
+						: {}),
+					...(keptAnswer === undefined ? {} : { keptAnswer, keptAnswerCuts: cutsWhenKept }),
 					callCounts: [...callCounts],
 					activeMs: activeMs(),
 					...toolState(),
@@ -641,7 +693,11 @@ export function buildSubAgentPolicy(input: {
 							...(resumed.warned ? ["contextWarn"] : []),
 							...(resumed.repetitionNudged ? ["repetition"] : []),
 						],
-						repairs: [["lengthCut", resumed.lengthCutRetries]],
+						repairs: [
+							["lengthCut", resumed.lengthCutRetries],
+							["truncatedCall", resumed.truncatedCallRetries ?? 0],
+							["leakedMarkup", resumed.leakedMarkupRetries ?? 0],
+						],
 					},
 				}
 			: {}),
@@ -724,6 +780,7 @@ export function buildSubAgentPolicy(input: {
 					allowedBuiltins.filter((tool) => tool.usedUp?.()).map((tool) => tool.name)
 				);
 				const offered = nestedTools.filter((tool) => !usedUp.has(tool.function.name));
+				offeredNames = offered.map((tool) => tool.function.name);
 				const request: ChatCompletionCreateParamsNonStreaming = {
 					...base,
 					stream: false,
@@ -766,6 +823,7 @@ export function buildSubAgentPolicy(input: {
 					{ err: message, iteration: round },
 					`[${spec.label}] sub-agent LLM call failed`
 				);
+				if (keptAnswer !== undefined) return { result: fallBack(keptAnswer) };
 				const failure = classifyGatewayError(err);
 				if (failure.kind === "quota") {
 					const notice = quotaNoticeForModel(failure);
@@ -799,12 +857,41 @@ export function buildSubAgentPolicy(input: {
 				// budget stop functional instead of never firing.
 				Math.ceil(JSON.stringify(messages).length / 4),
 		},
+		// In this order, as the chat's: a reply that was cut is asked to finish before what it wrote
+		// is judged, and markup is looked at once the cut retries are spent.
 		repairs: [
+			truncatedCallRepair({
+				label: spec.label,
+				// A sub-agent's calls run without the conversation, so `$file` is refused there.
+				fileRefs: false,
+				tooLarge: "say in your answer that it is too large to send",
+				discardsCalls: false,
+			}),
 			lengthCutRepair({ name: "lengthCut", max: MAX_LENGTH_CUT_RETRIES, label: spec.label }),
+			leakedMarkupRepair({
+				toolNames: () => offeredNames,
+				label: spec.label,
+				effect: "no tool ran, and your answer would have been that broken markup",
+				discardsCalls: false,
+				needsTool: true,
+				finalAnswer: {
+					keep: (answer, state) => {
+						keptAnswer = answer;
+						cutsWhenKept = state.repairs.get("lengthCut") ?? 0;
+					},
+				},
+			}),
 		],
-		finish: (reply, { round }) => {
+		finish: (reply, state, exhausted) => {
 			const content = reply.content ?? "";
-			emitProgress(round + 1, spec.progress.done);
+			emitProgress(state.round + 1, spec.progress.done);
+			// Asked again and worse off: nothing to read, a call as text once more, or cut.
+			const worse =
+				!visibleOf(content) ||
+				exhausted.has("leakedMarkup") ||
+				reply.finishReason === "length" ||
+				cutSinceKept(state);
+			if (keptAnswer !== undefined && worse) return fallBack(keptAnswer);
 			return content ? { resultText: content } : { error: spec.failure.noSummary };
 		},
 		calls: {

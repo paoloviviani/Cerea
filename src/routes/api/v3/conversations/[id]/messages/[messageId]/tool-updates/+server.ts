@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { messageToolUpdatesEndpoint } from "#lib/api/v3/events.ts";
+import { messageToolUpdatesEndpoint } from "#lib/api/v3/replyEvents.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { conversationFileRefs } from "#lib/server/api/v3/serialize/files.ts";

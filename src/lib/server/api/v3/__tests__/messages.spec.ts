@@ -8,7 +8,7 @@ import type { RequestEvent, RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 
 import { listMessagesEndpoint } from "#lib/api/v3/messages.ts";
-import { streamEvents } from "#lib/api/v3/events.ts";
+import { streamEvents } from "#lib/api/v3/replyEvents.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import {
 	MessageElicitationUpdateType,

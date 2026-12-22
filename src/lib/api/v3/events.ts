@@ -1,459 +1,53 @@
-/**
- * What happens in a reply (ADR 0169, section 7): one schema per kind of update, under the names
- * the stored messages use, and the parts its text comes in. The same shapes are listed on a message
- * and sent on its stream. Only the fields named here are published.
- */
+/** One stream per user for everything that happens: ids and states, never text. */
 import { z } from "zod";
 import { defineEndpoint } from "./define.ts";
 import { openEnum } from "./schema.ts";
 
-// Nothing here that may gain a kind is a union: a generated client fails to decode a whole answer
-// when it meets a member it does not know. One object each, with an open `type` and optional fields.
-
-// ---- parts ----
-
-const edit = z.object({ old: z.string(), new: z.string() });
-
-const partKind = openEnum(
-	["text", "reasoning", "artifact"],
-	"Show a kind you do not know by its text, or leave it out."
-);
-
-const artifactFields = {
-	identifier: z.string().optional().describe("Of an artifact: what this block writes to."),
-	operation: openEnum(
-		["create", "update"],
-		"Of an artifact. A create of a known identifier rewrites it."
-	).optional(),
-	artifactType: z.string().optional(),
-	title: z.string().optional(),
-	language: z.string().optional(),
-};
-
-export const partSchema = z
-	.object({
-		type: partKind,
-		id: z.string().describe("Unique within the message."),
-		text: z.string(),
-		complete: z
-			.boolean()
-			.describe("False while more may come, and after a reply was stopped or failed in it."),
-		...artifactFields,
-		edits: z
-			.array(edit)
-			.optional()
-			.describe("For an artifact update, the replacements to make, once the block has ended."),
-		deleted: z.boolean().optional().describe("The user deleted this version: no content."),
-	})
-	.meta({ id: "Part" });
-
-const partHeader = z
-	.object({ type: partKind, id: z.string(), ...artifactFields })
-	.meta({ id: "PartStart" });
-
-export type Part = z.output<typeof partSchema>;
-
-// ---- updates ----
-
-const toolCall = z.object({
-	name: z.string(),
-	parameters: z.record(z.string(), z.unknown()),
+const reply = z.object({
+	conversationId: z.string(),
+	messageId: z.string(),
+	state: openEnum(["running", "waiting", "awaiting_input", "done", "failed"]),
+});
+const approval = z.object({ id: z.string(), conversationId: z.string() });
+const task = z.object({
+	id: z.string(),
+	conversationId: z.string(),
+	state: openEnum(["running", "needs_user", "done", "failed", "cancelled", "interrupted"]),
 });
 
-const fileRef = {
-	name: z.string(),
-	fileId: z.string().optional().describe("Absent when the file is no longer kept."),
-	versionId: z.string().optional(),
-};
-
-const withheld = z
-	.object({ rule: z.string(), pipeline: z.string().optional() })
-	.optional()
-	.describe("A privacy rule withheld the file: it is listed, and no tool may read it.");
-
-const deliverable = z
-	.object({
-		...fileRef,
-		size: z.number().optional(),
-		uploaded: z.boolean().optional(),
-		prompt: z.string().optional(),
-		revisedPrompt: z.string().optional(),
-	})
-	.meta({ id: "ProducedFile" });
-
-const elicitationRequest = z.object({
-	elicitationId: z.string(),
-	source: z.string().optional(),
-	server: z.string(),
-	mode: openEnum(["form", "url"]),
-	message: z.string(),
-	fields: z.array(z.record(z.string(), z.unknown())).optional(),
-	url: z.string().optional(),
-	toolApproval: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }).optional(),
-	childSessionId: z.string().optional(),
-	childTitle: z.string().optional(),
-	helper: z.object({ kind: z.string(), title: z.string() }).optional(),
-	browse: z.record(z.string(), z.unknown()).optional(),
-	reviewNote: z.string().optional(),
-	reviewing: z.boolean().optional(),
-	permissionClass: z.string().optional(),
-	readOnly: z.boolean().optional(),
-	secretValue: z.object({ key: z.string(), file: z.string() }).optional(),
-});
-
-const step = z.object({ tool: z.string(), label: z.string(), outcome: z.string() });
-
-const truncated = z
-	.boolean()
-	.optional()
-	.describe("Long values here are cut. The message's `tool-updates` has them whole.");
-
-/** What an update of each kind carries, under the field named as its `type`. */
-export const payloadSchemas = {
-	status: z
-		.object({
-			status: openEnum(["started", "error", "finished"]),
-			message: z.string().optional(),
-			statusCode: z.number().optional(),
-		})
-		.meta({ id: "StatusUpdate" }),
-	title: z
-		.object({ title: z.string(), source: openEnum(["model", "fallback"]).optional() })
-		.meta({ id: "TitleUpdate" }),
-	tool: z
-		.object({
-			uuid: z.string(),
-			call: toolCall.optional().describe("`call`."),
-			readOnlyNoAsk: z.boolean().optional(),
-			parentUuid: z.string().optional(),
-			result: z
-				.object({
-					status: openEnum(["success", "error"]),
-					call: toolCall,
-					outputs: z
-						.array(z.record(z.string(), z.unknown()))
-						.optional()
-						.describe(
-							"Bytes are left out: where an entry had them it says `omitted`, with their `size` and, for a file of the chat, `fileId` and `versionId`."
-						),
-					display: z.boolean().optional(),
-					message: z.string().optional(),
-				})
-				.optional()
-				.describe("`result`."),
-			message: z.string().optional().describe("`error` and `progress`."),
-			eta: z.number().optional(),
-			progress: z.number().optional(),
-			total: z.number().optional(),
-			truncated,
-		})
-		.meta({ id: "ToolUpdate" }),
-	file: z.object({ ...fileRef, mime: z.string(), withheld }).meta({ id: "FileUpdate" }),
-	finalAnswer: z.object({ interrupted: z.boolean() }).meta({ id: "FinalAnswerUpdate" }),
-	reasoning: z.object({ status: z.string() }).meta({ id: "ReasoningStatusUpdate" }),
-	routerMetadata: z
-		.object({ route: z.string(), model: z.string(), provider: z.string().optional() })
-		.meta({ id: "RouterMetadataUpdate" }),
-	turnStats: z.object({ stats: z.lazy(() => turnStatsSchema) }).meta({ id: "TurnStatsUpdate" }),
-	elicitation: z
-		.object({
-			request: elicitationRequest.optional().describe("`request`."),
-			expiresAt: z.number().optional().describe("Epoch milliseconds."),
-			toolUuid: z.string().optional(),
-			elicitationId: z.string().optional().describe("`resolved`, as the next two."),
-			action: openEnum(["accept", "decline", "cancel"]).optional(),
-			resolution: openEnum(["user", "expired", "aborted", "withdrawn"]).optional(),
-			note: z.string().optional(),
-			content: z.record(z.string(), z.unknown()).optional(),
-		})
-		.meta({ id: "ElicitationUpdate" }),
-	plan: z
-		.object({
-			uuid: z.string(),
-			goal: z.string(),
-			steps: z.array(
-				z.object({
-					step: z.string(),
-					status: openEnum(["pending", "in_progress", "completed", "skipped"]),
-					label: z.string().optional(),
-					priority: z.string().optional(),
-				})
-			),
-			explanation: z.string().optional(),
-			version: z.number(),
-		})
-		.meta({ id: "PlanUpdate" }),
-	subAgent: z
-		.object({
-			uuid: z.string(),
-			title: z.string(),
-			model: z.string(),
-			preset: z.string().optional(),
-			status: openEnum(["running", "waiting", "done", "failed", "stopped", "background"]),
-			activity: z.string().optional(),
-			steps: z.array(step),
-		})
-		.meta({ id: "SubAgentUpdate" }),
-	browse: z
-		.object({
-			uuid: z.string(),
-			goal: z.string(),
-			model: z.string(),
-			vision: z.boolean().optional(),
-			status: openEnum(["running", "waiting", "done", "failed", "stopped"]),
-			where: z.object({ kind: z.string(), name: z.string().optional() }).optional(),
-			activity: z.string().optional(),
-			waitingOn: z.string().optional(),
-			driving: z.boolean().optional(),
-			steps: z.array(
-				z.object({
-					id: z.number(),
-					action: z.string(),
-					page: z.string().optional(),
-					state: z.string(),
-					note: z.string().optional(),
-				})
-			),
-			finalUrl: z.string().optional(),
-			stoppedReason: z.string().optional(),
-			stopDetail: z.string().optional(),
-			stopNote: z.string().optional(),
-			leftOpen: z.string().optional(),
-			pageChanged: z.boolean().optional(),
-		})
-		.meta({ id: "BrowseUpdate" }),
-	memory: z
-		.object({
-			uuid: z.string(),
-			action: openEnum(["remembered", "forgot", "file_added", "file_replaced"]),
-			text: z.string(),
-			documentId: z.string().optional(),
-			memoryId: z.string().optional(),
-			scope: z.string().optional(),
-			projectId: z.string().optional(),
-			knowledgeBaseId: z.string().optional(),
-			knowledgeBaseName: z.string().optional(),
-			source: z.string().optional(),
-		})
-		.meta({ id: "MemoryUpdate" }),
-	turnState: z
-		.object({
-			state: openEnum(["running", "waiting", "awaiting_input", "done", "failed"]),
-			serverNow: z.number(),
-			until: z.number().optional(),
-			reason: z.string().optional(),
-			error: z.string().optional(),
-			retry: z
-				.object({ attempt: z.number(), message: z.string(), next: z.number().optional() })
-				.optional(),
-		})
-		.meta({ id: "TurnStateUpdate" }),
-	backgroundTask: z
-		.object({
-			taskId: z.string(),
-			callId: z.string().optional(),
-			state: openEnum(["running", "completed", "error"]),
-			summary: z.string().optional(),
-			text: z.string().optional(),
-			followUp: z.boolean().optional(),
-			automatic: z.boolean().optional(),
-		})
-		.meta({ id: "BackgroundTaskUpdate" }),
-	codeExecution: z
-		.object({
-			executionId: z.string().optional().describe("`request` and `resolved`."),
-			code: z.string().optional().describe("`request`, as the next three."),
-			toolUuid: z.string().optional(),
-			expiresAt: z.number().optional(),
-			runner: openEnum(["server"]).optional(),
-			outcome: z
-				.object({
-					ok: z.boolean(),
-					stdout: z.string(),
-					stderr: z.string(),
-					result: z.string().optional(),
-					error: z.string().optional(),
-					timeout: z.object({ seconds: z.number(), mountedFiles: z.array(z.string()) }).optional(),
-				})
-				.optional()
-				.describe("`resolved`."),
-			files: z.array(deliverable).optional().describe("`resolved` and `outputs`."),
-			runKey: z.string().optional().describe("`outputs`."),
-			truncated,
-		})
-		.meta({ id: "CodeExecutionUpdate" }),
-	agentSession: z
-		.object({
-			action: openEnum(["started", "prompted", "ended"]),
-			deviceId: z.string(),
-			workspaceId: z.string(),
-			sessionId: z.string(),
-			title: z.string(),
-			labels: z.object({ device: z.string(), workspace: z.string() }),
-			wake: openEnum(["needs-access", "paused"]).optional(),
-		})
-		.meta({ id: "AgentSessionUpdate" }),
-	// Previews of a call still being written. Named here; not sent yet.
-	artifactDraft: z
-		.object({
-			toolCallId: z.string(),
-			command: z.string().optional(),
-			identifier: z.string().optional(),
-			artifactType: z.string().optional(),
-			title: z.string().optional(),
-			content: z.string(),
-			contentComplete: z.boolean().optional(),
-		})
-		.meta({ id: "ArtifactDraftUpdate" }),
-	toolDraft: z
-		.object({ toolCallId: z.string(), name: z.string(), bytes: z.number() })
-		.meta({ id: "ToolDraftUpdate" }),
-} as const;
-
-export type UpdateKind = keyof typeof payloadSchemas;
-
-export const UPDATE_KINDS = Object.keys(payloadSchemas) as [UpdateKind, ...UpdateKind[]];
-
-/** The subtypes of the kinds that have them, and the fields each one always carries. */
-export const UPDATE_SUBTYPES: Partial<Record<UpdateKind, Record<string, readonly string[]>>> = {
-	tool: {
-		call: ["call"],
-		result: ["result"],
-		error: ["message"],
-		eta: ["eta"],
-		progress: ["progress"],
-	},
-	elicitation: { request: ["request"], resolved: ["elicitationId", "action", "resolution"] },
-	codeExecution: {
-		request: ["executionId", "code"],
-		resolved: ["executionId", "outcome"],
-		outputs: ["runKey", "files"],
-	},
-	reasoning: { status: ["status"] },
-};
-
-const payloadFields = Object.fromEntries(
-	UPDATE_KINDS.map((kind) => [kind, payloadSchemas[kind].optional()])
-) as { [K in UpdateKind]: z.ZodOptional<(typeof payloadSchemas)[K]> };
-
-export const updateSchema = z
-	.object({
-		type: openEnum(
-			UPDATE_KINDS,
-			"What happened. The field of this name holds the rest: skip a kind you do not know."
-		),
-		subtype: openEnum(
-			[...new Set(Object.values(UPDATE_SUBTYPES).flatMap((kinds) => Object.keys(kinds)))] as [
-				string,
-				...string[],
-			],
-			"For `tool`, `elicitation`, `codeExecution` and `reasoning`."
-		).optional(),
-		id: z
-			.string()
-			.describe(
-				"What the update is about: one with the same type and id continues or replaces it."
-			),
-		afterPart: z
-			.number()
-			.int()
-			.describe("How many parts come before it: where it belongs among them."),
-		...payloadFields,
-	})
-	.meta({ id: "Update" });
-
-export type Update = z.output<typeof updateSchema>;
-
-/** The turn's numbers. The hidden values themselves are never published. */
-export const turnStatsSchema = z
-	.object({
-		model: z.string().optional(),
-		inputTokens: z.number().optional(),
-		cachedInputTokens: z.number().optional(),
-		outputTokens: z.number().optional(),
-		reasoningTokens: z.number().optional(),
-		subAgentCalls: z.number().optional(),
-		subAgentInputTokens: z.number().optional(),
-		subAgentOutputTokens: z.number().optional(),
-		subAgentReasoningTokens: z.number().optional(),
-		firstTokenMs: z.number().optional(),
-		tokensPerSecond: z.number().optional(),
-		cost: z.string().optional(),
-		costSource: openEnum(["gateway"]).optional(),
-		costCurrency: z.string().optional(),
-		at: z.number().optional(),
-		stoppedAt: openEnum(["rounds", "time", "tokens", "context"]).optional(),
-		redaction: z
-			.object({
-				applied: z.boolean(),
-				blocked: z.boolean(),
-				entities: z.array(
-					z.object({
-						type: z.string(),
-						count: z.number(),
-						mode: z.string().optional(),
-						rule: z
-							.object({
-								id: z.string().optional(),
-								name: z.string().optional(),
-								owner: z.string().optional(),
-							})
-							.optional(),
-						sources: z.array(z.string()),
-					})
-				),
-			})
-			.optional(),
-	})
-	.meta({ id: "TurnStats" });
-
-// ---- the stream ----
-
-export const streamEvents = {
-	partReset: z.object({
-		from: z.number().int().describe("Drop the part at this index and every later one."),
+export const eventSchemas = {
+	/** The first event of every connection. It replaces whatever the client held. */
+	snapshot: z.object({
+		replies: z.array(reply).describe("The replies running or waiting."),
+		approvals: z.array(approval).describe("Those waiting for an answer."),
+		tasks: z.array(task).describe("The background tasks running or needing the user."),
 	}),
-	partStart: z.object({ index: z.number().int(), part: partHeader }),
-	partDelta: z.object({ id: z.string(), text: z.string() }),
-	partEnd: z.object({
-		id: z.string(),
-		complete: z.boolean(),
-		edits: z.array(edit).optional(),
+	reply,
+	approval: approval.extend({ state: openEnum(["open", "closed"]) }),
+	task,
+	schedule_run: z
+		.object({
+			scheduleId: z.string(),
+			status: z.string().describe("How the run went, such as `sent` or `failed`."),
+			at: z.string(),
+		})
+		.describe("Only for a sign-in from the last 7 days, as schedules are."),
+	conversation: z.object({
+		conversationId: z.string(),
+		change: openEnum(["created", "renamed", "archived", "unarchived", "deleted"]),
 	}),
-	...(Object.fromEntries(UPDATE_KINDS.map((kind) => [kind, updateSchema])) as Record<
-		UpdateKind,
-		typeof updateSchema
-	>),
-	end: z.object({ status: openEnum(["done", "stopped", "failed"]) }),
-	events_expired: z.object({}),
 };
 
-export const messageToolUpdatesEndpoint = defineEndpoint({
-	name: "getMessageToolUpdates",
+export const getEventsEndpoint = defineEndpoint({
+	name: "streamEvents",
 	method: "GET",
-	path: "/api/v3/conversations/{id}/messages/{messageId}/tool-updates",
+	path: "/api/v3/events",
 	area: "conversations",
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"One reply's tool calls, results and code runs with nothing cut, for those a message marks `truncated`.",
-	params: z.object({ id: z.string(), messageId: z.string() }),
-	response: z.object({ updates: z.array(updateSchema) }),
-	errors: ["not_found"],
-});
-
-export const messageEventsEndpoint = defineEndpoint({
-	name: "streamMessageEvents",
-	method: "GET",
-	path: "/api/v3/conversations/{id}/messages/{messageId}/events",
-	area: "conversations",
-	access: "user",
-	recentSignIn: false,
-	summary:
-		"Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. Data may carry a `pad` field: ignore it.",
-	params: z.object({ id: z.string(), messageId: z.string() }),
-	query: z.object({ after: z.coerce.number().int().min(0).optional() }),
-	response: z.undefined(),
-	errors: ["not_found", "rate_limited"],
-	events: streamEvents,
+		"Server-sent events: a `snapshot`, then changes. No history: after a reconnect, read the new snapshot. The server closes the stream from time to time; reconnect. Ignore kinds you do not know.",
+	errors: ["rate_limited"],
+	events: eventSchemas,
+	response: z.string().describe("A `text/event-stream`."),
 });

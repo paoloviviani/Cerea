@@ -115,6 +115,8 @@ const CLOUD_ENV_ROUTES = new Set([
  */
 const OAUTH_FORM_ROUTES = new Set(["/api/v2/code/cloud/token", "/api/v2/code/cloud/revoke"]);
 
+const UPLOAD_ROUTES = new Set(["/api/v3/uploads", "/api/v3/uploads/[id]"]);
+
 const INTERNAL_SERVICE_ROUTES = new Set([
 	"/internal/erasure",
 	"/internal/erasure/preview",
@@ -164,6 +166,8 @@ export function bodyTooLarge(options: {
 	const uploadRoute =
 		(options.method === "POST" && parts.length === 2 && parts[0] === "conversation") ||
 		rest === "/api/transcribe" ||
+		(options.method === "PATCH" && /^\/api\/v3\/uploads\/[^/]+$/.test(rest)) ||
+		rest === "/api/v3/transcriptions" ||
 		(options.method === "POST" &&
 			parts.length === 3 &&
 			parts[0] === "conversation" &&
@@ -325,7 +329,11 @@ function unsupportedBody(event: RequestEvent): string | null {
 					type === "application/x-www-form-urlencoded") ||
 				(isUploadChunkPath &&
 					event.request.method === "POST" &&
-					type === "application/octet-stream");
+					type === "application/octet-stream") ||
+				// tus's bytes (`/api/v3/uploads`): not CORS-safelisted either, so as safe as above.
+				(event.route.id === "/api/v3/uploads/[id]" &&
+					event.request.method === "PATCH" &&
+					type === "application/offset+octet-stream");
 			if (!allowed) {
 				return "Unsupported Media Type: /api requests with a body need Content-Type: application/json (or multipart/form-data for uploads)";
 			}
@@ -613,20 +621,32 @@ async function handleInContext(
 				"text/plain",
 			];
 
+			const isOwnOrigin = (origin: string) =>
+				URL.canParse(origin) &&
+				[
+					new URL(event.request.url).host,
+					...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
+				].includes(new URL(origin).host);
+
+			// tus's methods and headers need a preflight, which is never granted. An upload from
+			// another origin is refused here as well, so that the cookie alone never carries one.
+			const origin = event.request.headers.get("origin");
+			if (
+				UPLOAD_ROUTES.has(event.route.id ?? "") &&
+				!["GET", "OPTIONS"].includes(event.request.method) &&
+				origin !== null &&
+				!isOwnOrigin(origin)
+			) {
+				return errorResponse(403, "Requests from another origin are refused");
+			}
+
 			if (event.request.method === "POST" && !OAUTH_FORM_ROUTES.has(event.route.id ?? "")) {
 				if (nativeFormContentTypes.includes(requestContentType)) {
-					const origin = event.request.headers.get("origin");
-
 					if (!origin) {
 						return errorResponse(403, "Non-JSON form requests need to have an origin");
 					}
 
-					const validOrigins = [
-						new URL(event.request.url).host,
-						...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
-					];
-
-					if (!validOrigins.includes(new URL(origin).host)) {
+					if (!isOwnOrigin(origin)) {
 						return errorResponse(403, "Invalid referer for POST request");
 					}
 				}

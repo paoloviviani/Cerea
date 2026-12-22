@@ -6,7 +6,7 @@
  * hand edit, and the values a redaction hid.
  */
 import { messageSchema, type ApiMessage } from "#lib/api/v3/messages.ts";
-import type { Part, Update } from "#lib/api/v3/events.ts";
+import type { Part, Update } from "#lib/api/v3/replyEvents.ts";
 import { logger } from "#lib/server/logger.ts";
 import { artifactOpKey } from "#lib/utils/artifacts.ts";
 import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";

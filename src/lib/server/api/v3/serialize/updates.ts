@@ -9,7 +9,7 @@ import {
 	UPDATE_SUBTYPES,
 	type Update,
 	type UpdateKind,
-} from "#lib/api/v3/events.ts";
+} from "#lib/api/v3/replyEvents.ts";
 import { logger } from "#lib/server/logger.ts";
 import {
 	MessageCodeExecutionUpdateType,

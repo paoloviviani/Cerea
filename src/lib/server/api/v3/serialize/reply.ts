@@ -8,7 +8,7 @@
  * are only what changed. A parser only appends, so what was sent is checked against it only after
  * it was replaced: a long reply must not be compared at every event.
  */
-import type { Part } from "#lib/api/v3/events.ts";
+import type { Part } from "#lib/api/v3/replyEvents.ts";
 import { finalAnswerContent } from "#lib/server/generation/applyUpdate.ts";
 import {
 	MessageCodeExecutionUpdateType,

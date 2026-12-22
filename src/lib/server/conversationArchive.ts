@@ -18,6 +18,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { detachConversation } from "#lib/server/conversationProject.ts";
+import { ringChats } from "#lib/server/bus/channels.ts";
 
 export interface ArchiveResult {
 	archivedAt: Date | null;
@@ -42,6 +43,7 @@ export async function setConversationArchived(options: {
 
 	if (!archived) {
 		await collections.conversations.updateOne({ _id }, { $unset: { archivedAt: "" } });
+		ringChats(locals);
 		return { archivedAt: null, leftProject: false };
 	}
 
@@ -49,5 +51,6 @@ export async function setConversationArchived(options: {
 	await collections.conversations.updateOne({ _id }, { $set: { archivedAt } });
 	const leftProject = !!conversation.projectId;
 	if (leftProject) await detachConversation(_id);
+	ringChats(locals);
 	return { archivedAt, leftProject };
 }

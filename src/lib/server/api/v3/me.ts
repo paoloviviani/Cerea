@@ -7,7 +7,9 @@ import {
 	MAX_AUDIO_ATTACHMENT_BYTES,
 	MAX_MESSAGE_ATTACHMENTS_BYTES,
 } from "#lib/constants/mime.ts";
+import { backgroundTasksEnabled } from "#lib/server/backgroundTasks/limits.ts";
 import { browserEnabled } from "#lib/server/browser/settings.ts";
+import { codeRunTimeoutMs } from "#lib/server/codeRunLimit.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import {
 	codeFilesEnabled,
@@ -23,6 +25,7 @@ import { featureFlagsFor } from "#lib/server/featureFlags.ts";
 import { MAX_UPLOAD_BYTES } from "#lib/server/knowledge/service.ts";
 import { isGotenbergEnabled } from "#lib/server/office/gotenberg.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
+import { TRANSCRIPTION_MAX_BYTES } from "#lib/server/transcription.ts";
 import { usageLimits } from "#lib/server/usageLimits.ts";
 import { resolveWebSearchFor } from "#lib/server/webSearch/config.ts";
 
@@ -33,6 +36,8 @@ export function apiLimits() {
 		maxMessageAttachmentsBytes: MAX_MESSAGE_ATTACHMENTS_BYTES,
 		maxDocumentBytes: MAX_UPLOAD_BYTES,
 		messagesPerMinute: usageLimits?.messagesPerMinute || null,
+		maxTranscriptionBytes: TRANSCRIPTION_MAX_BYTES,
+		codeRunTimeoutSeconds: Math.round(codeRunTimeoutMs() / 1000),
 	};
 }
 
@@ -51,6 +56,8 @@ export async function apiFeatures(locals: App.Locals): Promise<Record<string, bo
 	return {
 		transcription: flags.transcriptionEnabled,
 		liveTranscription: flags.transcriptionLive,
+		// The administrator allows the device's own dictation.
+		deviceDictation: flags.dictationBrowser,
 		audioAttachments: flags.audioAttachments,
 		imageGeneration: flags.imageGeneration,
 		webSearch,
@@ -59,6 +66,13 @@ export async function apiFeatures(locals: App.Locals): Promise<Record<string, bo
 		delegation: flags.delegationEnabled,
 		artifactSharing: flags.artifactSharingEnabled,
 		usage: flags.usageEnabled,
+		backgroundTasks: backgroundTasksEnabled(),
+		// `always-allow` lets a reviewer decide instead of allowing every call.
+		toolApprovalAuto: flags.chatSecondOption === "auto",
+		// The model can run code at all; `serverPython` says where.
+		codeExecution: executionBackend().kind !== "off",
+		// The model is told that Python blocks in its reply are run by the client.
+		runnableCodeBlocks: flags.codeFencesRun,
 		schedules: Boolean(locals.user) && schedulesEnabled(),
 		localConnectors,
 		browser: browserEnabled(),

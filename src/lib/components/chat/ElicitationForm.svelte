@@ -19,6 +19,7 @@
 	import { isCatchAllLabel } from "#lib/utils/questionOptions.ts";
 	import { registerQuestion, unregisterQuestion } from "#lib/stores/pendingQuestion.ts";
 	import { forDateInput } from "#lib/utils/elicitationDate.ts";
+	import { urlWarningsFor } from "#lib/utils/elicitationUrl.ts";
 
 	interface Props {
 		conversationId: string;
@@ -96,37 +97,7 @@
 		return m["chat.elicitation.seconds_left"]({ count: seconds });
 	});
 
-	/** Hosts that only exist inside a network the user did not choose to expose. */
-	const isPrivateHost = (host: string) =>
-		host === "localhost" ||
-		host.endsWith(".localhost") ||
-		host.endsWith(".local") ||
-		host.endsWith(".internal") ||
-		host === "::1" ||
-		host === "[::1]" ||
-		/^127\./.test(host) ||
-		/^10\./.test(host) ||
-		/^192\.168\./.test(host) ||
-		/^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-		/^169\.254\./.test(host);
-
-	/** The spec asks clients to flag ambiguous or suspicious link targets, punycode included. */
-	let urlWarnings = $derived.by(() => {
-		if (!request.url) return [];
-		let parsed: URL;
-		try {
-			parsed = new URL(request.url);
-		} catch {
-			return [m["chat.elicitation.url_unreadable"]()];
-		}
-		const out: string[] = [];
-		if (/(^|\.)xn--/i.test(parsed.hostname)) {
-			out.push(m["chat.elicitation.url_lookalike"]());
-		}
-		if (parsed.protocol !== "https:") out.push(m["chat.elicitation.url_insecure"]());
-		if (isPrivateHost(parsed.hostname)) out.push(m["chat.elicitation.url_private"]());
-		return out;
-	});
+	let urlWarnings = $derived(request.url ? urlWarningsFor(request.url) : []);
 
 	let linkHost = $derived.by(() => {
 		if (!request.url) return "";

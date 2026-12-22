@@ -16,7 +16,7 @@ import {
 import { canonicalUrl, isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { toggleTrailingSlash } from "#lib/server/fetching/status.ts";
 import { isPermanentFetchFailure } from "#lib/server/fetching/failure.ts";
-import type { BuiltinTool } from "./types";
+import type { BuiltinTool, PageReads } from "./types";
 import { tokenNow, type FreshToken } from "../utils/freshAuth";
 
 // A page is useful only after its markup, navigation, and boilerplate have
@@ -414,9 +414,12 @@ export function createWebFetchBuiltin(
 		renderAvailable?: boolean;
 	} & WebFetchApprovalParams,
 	/** Present for a sub-agent run's own instance. */
-	subRun?: { state?: WebFetchRunState }
+	subRun?: { state?: WebFetchRunState; pageReads: PageReads }
 ): BuiltinTool {
+	// This tool's own reads, and those that count towards the limit: a sub-agent's other
+	// page-reading tool draws on the same ones.
 	let uses = subRun?.state?.uses ?? 0;
+	const pageReads = subRun?.pageReads ?? { used: 0 };
 	// Per turn, or per sub-agent run (each has its own instance): paging through one long page or
 	// document costs one fetch and one extraction, not one per chunk.
 	const cache = new Map<string, ReadablePage>();
@@ -441,7 +444,7 @@ export function createWebFetchBuiltin(
 		if (failed && (failed.permanent || failed.attempts >= TEMPORARY_ATTEMPTS)) {
 			return { error: `${failed.error}\n${NOT_FETCHED_AGAIN_NOTE}` };
 		}
-		if (!known && uses >= MAX_FETCHES_PER_TURN) {
+		if (!known && pageReads.used >= MAX_FETCHES_PER_TURN) {
 			return {
 				error: subRun
 					? subAgentPageLimitMessage(MAX_FETCHES_PER_TURN)
@@ -449,7 +452,10 @@ export function createWebFetchBuiltin(
 			};
 		}
 		// Increment before I/O so parallel calls cannot race past the cap.
-		if (!known) uses += 1;
+		if (!known) {
+			uses += 1;
+			pageReads.used += 1;
+		}
 
 		const { result, finalUrl, failure } = await performFetch(requested, {
 			offset,
@@ -476,9 +482,12 @@ export function createWebFetchBuiltin(
 		name: WEB_FETCH_TOOL_NAME,
 		definition,
 		preprompt,
-		forSubAgent: (state) =>
-			createWebFetchBuiltin(params, { state: state as WebFetchRunState | undefined }),
-		usedUp: () => uses >= MAX_FETCHES_PER_TURN,
+		forSubAgent: (state, shared) =>
+			createWebFetchBuiltin(params, {
+				state: state as WebFetchRunState | undefined,
+				pageReads: shared,
+			}),
+		usedUp: () => pageReads.used >= MAX_FETCHES_PER_TURN,
 		runState: (): WebFetchRunState => ({
 			uses,
 			read: [...new Set([...readBefore, ...cache.keys()])],

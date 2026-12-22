@@ -8,7 +8,7 @@ import { authCondition, loginEnabled } from "#lib/server/auth.ts";
 import { GLOBAL_SYSTEM_PROMPT_MAX } from "#lib/types/CustomModel.ts";
 import { DEFAULT_SETTINGS, type SettingsEditable } from "#lib/types/Settings.ts";
 import { resolveStreamingMode } from "#lib/utils/messageUpdates.ts";
-import { onRelaySwitchChanged, relayedCoordinationOn } from "#lib/server/code/relay/switch.ts";
+import { withRelaySwitch } from "#lib/server/code/relay/switch.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { updateSettings } from "#lib/server/settingsStore.ts";
 
@@ -102,35 +102,26 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		streamingMode,
 	} satisfies SettingsEditable;
 
-	// The relayed-coordination switch: a change is audited, and turning it off deletes the user's
-	// open approval tickets (ADR 0121).
-	const userId = locals.user?._id;
-	const switchBefore =
-		userId && parsedSettings.relayedCoordinationEnabled !== undefined
-			? await relayedCoordinationOn(userId)
-			: undefined;
-	await updateSettings(
-		authCondition(locals),
-		{
-			$set: {
-				...settings,
-				...palettePatch({ accent, sidebar, background }),
-				...localePatch({ locale }),
-				updatedAt: new Date(),
+	await withRelaySwitch(locals.user?._id, parsedSettings.relayedCoordinationEnabled, () =>
+		updateSettings(
+			authCondition(locals),
+			{
+				$set: {
+					...settings,
+					...palettePatch({ accent, sidebar, background }),
+					...localePatch({ locale }),
+					updatedAt: new Date(),
+				},
+				$setOnInsert: {
+					createdAt: new Date(),
+				},
+				...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
 			},
-			$setOnInsert: {
-				createdAt: new Date(),
-			},
-			...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
-		},
-		{
-			upsert: true,
-		}
+			{
+				upsert: true,
+			}
+		)
 	);
-	if (userId && switchBefore !== undefined) {
-		const switchAfter = parsedSettings.relayedCoordinationEnabled !== false;
-		if (switchAfter !== switchBefore) await onRelaySwitchChanged(userId, switchAfter);
-	}
 	// return ok response
 	return new Response();
 };

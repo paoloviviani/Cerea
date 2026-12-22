@@ -439,6 +439,7 @@ describe("submitElicitationAnswer", () => {
 			ok: false,
 			status: 409,
 			error: "This request is no longer waiting for an answer.",
+			reason: "closed",
 		};
 		const answer = { conversationId, action: "accept" as const, content: { name: "Ada" } };
 

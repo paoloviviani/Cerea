@@ -10,7 +10,7 @@
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { streamEvents } from "#lib/api/v3/events.ts";
+import { streamEvents } from "#lib/api/v3/replyEvents.ts";
 import { isTurnAlive, turnEventsAfter } from "#lib/server/generation/turnLog.ts";
 import { tailTurn } from "#lib/server/generation/turnTail.ts";
 import type { SseWriter } from "#lib/server/sse.ts";

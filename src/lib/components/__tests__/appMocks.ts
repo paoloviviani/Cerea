@@ -37,6 +37,40 @@ export const page: AppPage = defaults();
 export const paths = { base: "", assets: "" };
 export const environment = { browser: true, dev: true, building: false };
 
+type Navigating = Record<string, unknown> | null;
+let navigatingTo: Navigating = null;
+let navigationComplete: Promise<void> | null = null;
+let endNavigation: (() => void) | undefined;
+
+/**
+ * A test starts a navigation by setting `to` and ends it by setting it to null. `complete` is
+ * pending in between, as Kit's is: code that waits for a navigation must not spin.
+ */
+export const navigating = {
+	from: null,
+	type: null,
+	willUnload: false,
+	delta: undefined,
+	get to() {
+		return navigatingTo;
+	},
+	set to(value: Navigating) {
+		navigatingTo = value;
+		if (value) {
+			if (!endNavigation) {
+				navigationComplete = new Promise<void>((resolve) => (endNavigation = resolve));
+			}
+		} else {
+			endNavigation?.();
+			endNavigation = undefined;
+			navigationComplete = null;
+		}
+	},
+	get complete() {
+		return navigationComplete;
+	},
+};
+
 export const navigation = {
 	goto: vi.fn(async () => undefined),
 	invalidate: vi.fn(async () => undefined),
@@ -62,6 +96,7 @@ export function setPage(patch: AppPageOverrides): void {
 
 export function resetAppMocks(): void {
 	Object.assign(page, defaults());
+	navigating.to = null;
 	Object.assign(paths, { base: "", assets: "" });
 	Object.assign(environment, { browser: true, dev: true, building: false });
 	// `mockReset`, not `mockClear`: a test that stubs a spy — `goto.mockImplementation(...)` to
@@ -72,7 +107,7 @@ export function resetAppMocks(): void {
 
 vi.mock("$app/state", () => ({
 	page,
-	navigating: { from: null, to: null, type: null, willUnload: false, delta: undefined },
+	navigating,
 	updated: { current: false, check: async () => false },
 }));
 

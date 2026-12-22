@@ -45,6 +45,10 @@ export function tusServer(): Server {
 				throw new TransferError(403, "Not this ticket's upload");
 			if (ticket.consumedAt && ticket.upload?.status !== "complete")
 				throw new TransferError(410, "The ticket was already used");
+			// All bytes are in but storing them failed: a client told so by HEAD sends nothing more.
+			const { upload } = ticket;
+			if (req.method === "HEAD" && upload?.status === "open" && upload.offset === upload.size)
+				await finalizeUpload(uploadId);
 		},
 		onUploadFinish: async (_req, upload) => {
 			await finalizeUpload(upload.id);

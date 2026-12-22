@@ -1,7 +1,7 @@
 /** A chat's messages (ADR 0169, section 7). */
 import { z } from "zod";
 import { defineEndpoint } from "./define.ts";
-import { partSchema, turnStatsSchema, updateSchema } from "./events.ts";
+import { partSchema, turnStatsSchema, updateSchema } from "./replyEvents.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
 
