@@ -46,7 +46,7 @@ job.
 | Id                          | Made from                                                                                       |
 | --------------------------- | ----------------------------------------------------------------------------------------------- |
 | `file_…`                    | chat id, file name                                                                              |
-| `file_…` of a paste         | chat id, the first message that carries it, stored hash                                         |
+| `file_…` of a paste         | chat id, stored hash                                                                            |
 | `fver_…` of a stored result | the row's `_id`                                                                                 |
 | `fver_…` of an attachment   | chat id, message id, attached name, stored hash, which one among identical ones of that message |
 
@@ -63,8 +63,6 @@ hold:
 - A version whose row expired or was pruned, or whose message was deleted, is not found. A file
   with none left is not found either. Making it again under the same name brings the same file id
   back.
-- A paste's file id changes when the first message that carries it is deleted while another one
-  still does.
 - A turn that returns to the bytes of an earlier version deletes its own row: that id is then not
   found.
 

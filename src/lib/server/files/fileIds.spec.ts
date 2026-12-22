@@ -63,18 +63,17 @@ describe("file and version ids", () => {
 });
 
 describe("pastedFileId", () => {
-	it("is a file id that no name has, fixed by the chat, the message and the content", () => {
-		const id = pastedFileId("c", "m", "k");
+	it("is a file id that no name has, fixed by the chat and the content", () => {
+		const id = pastedFileId("c", "k");
 		expect(isFileId(id)).toBe(true);
-		expect(pastedFileId("c", "m", "k")).toBe(id);
+		expect(pastedFileId("c", "k")).toBe(id);
 		expect(
 			new Set([
 				id,
-				pastedFileId("d", "m", "k"),
-				pastedFileId("c", "n", "k"),
-				pastedFileId("c", "m", "l"),
+				pastedFileId("d", "k"),
+				pastedFileId("c", "l"),
 				conversationFileId("c", "pasted-1.txt"),
 			]).size
-		).toBe(5);
+		).toBe(4);
 	});
 });

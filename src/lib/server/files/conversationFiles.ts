@@ -480,9 +480,7 @@ async function buildIndex(
 		if (visible.length === 0) continue;
 		const { name, paste } = group;
 		const first = paste === undefined ? undefined : pastes.get(paste);
-		const fileId = first
-			? pastedFileId(cid, first.message.id, first.sha256)
-			: conversationFileId(cid, name);
+		const fileId = first ? pastedFileId(cid, first.sha256) : conversationFileId(cid, name);
 
 		const produced = visible.filter((e) => !e.version.isAttachment);
 		const attachments = visible.filter((e) => e.version.isAttachment);

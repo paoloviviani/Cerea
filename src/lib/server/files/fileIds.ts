@@ -21,13 +21,9 @@ export function conversationFileId(conversationId: string, lineageName: string):
 	return FILE_PREFIX + digest(["cerea-file-v1", conversationId, lineageName]);
 }
 
-/** A paste: its content and the first message that carries it, so no other paste renames it. */
-export function pastedFileId(
-	conversationId: string,
-	messageId: string,
-	contentKey: string
-): string {
-	return FILE_PREFIX + digest(["cerea-paste-v1", conversationId, messageId, contentKey]);
+/** A paste: the chat and its content, so nothing done to other messages changes it. */
+export function pastedFileId(conversationId: string, contentKey: string): string {
+	return FILE_PREFIX + digest(["cerea-paste-v1", conversationId, contentKey]);
 }
 
 /** A stored version: its row's own id. */
