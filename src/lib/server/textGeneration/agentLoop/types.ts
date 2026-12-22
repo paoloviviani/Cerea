@@ -58,7 +58,8 @@ export interface Ending<U, R> {
 }
 
 export interface Limit<U, R> {
-	reached(state: RunState): boolean;
+	/** `messages` is the thread as the next round would take it. */
+	reached(state: RunState, messages: ChatCompletionMessageParam[]): boolean;
 	end: Ending<U, R>;
 }
 

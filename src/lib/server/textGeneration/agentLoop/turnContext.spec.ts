@@ -13,13 +13,26 @@ vi.mock("#lib/server/logger.ts", () => ({
 }));
 
 const { buildTurnPolicy } = await import("./turnPolicy");
+const { estimateTokens } = await import("./budgets");
+const { trimPlaywrightPageText } = await import("#lib/server/browser/playwrightTrim.ts");
+const { TRUNCATED_MARK } = await import("#lib/server/subAgentTranscripts/notes.ts");
 const { runAgentLoop } = await import("./engine");
 
 interface Turn {
 	contextLength?: number;
 	maxTokens?: number;
-	/** The prompt and completion tokens the provider reports, round by round; none: no usage. */
+	/** The input tokens the provider reports, request by request; none: no usage. */
 	usage?: number[];
+	outputTokens?: number;
+	/** The first reply's call arguments, and whether that reply is cut by the output limit. */
+	args?: string;
+	truncated?: boolean;
+	reasoning?: string;
+	/** Tool definitions the turn offers. */
+	tools?: unknown[];
+	forModel?(messages: ChatCompletionMessageParam[]): ChatCompletionMessageParam[];
+	/** The request without tools is refused. */
+	lastRefused?: boolean;
 	/** What the tool round adds to the thread. */
 	added?: ChatCompletionMessageParam[];
 	history?: string;
@@ -42,33 +55,49 @@ async function run(turn: Turn) {
 	const create = vi.fn(async (request: (typeof requests)[number]) => {
 		const round = requests.push(request) - 1;
 		const used = turn.usage?.[round];
+		if (turn.lastRefused && request.tools === undefined) {
+			throw Object.assign(new Error("context length exceeded"), { status: 400 });
+		}
 		const calling = round < toolRounds && request.tools !== undefined;
 		return (async function* () {
+			if (calling && turn.reasoning) {
+				yield { choices: [{ delta: { reasoning: turn.reasoning } }] };
+			}
 			yield {
 				choices: [
 					{
 						delta: calling
 							? {
-									tool_calls: [{ index: 0, id: "c1", function: { name: "read", arguments: "{}" } }],
+									tool_calls: [
+										{
+											index: 0,
+											id: "c1",
+											function: { name: "read", arguments: turn.args ?? "{}" },
+										},
+									],
 								}
 							: { content: "The answer." },
-						finish_reason: calling ? "tool_calls" : "stop",
+						finish_reason: calling ? (turn.truncated ? "length" : "tool_calls") : "stop",
 					},
 				],
 			};
 			if (used !== undefined) {
-				yield { choices: [], usage: { prompt_tokens: used - 10, completion_tokens: 10 } };
+				yield {
+					choices: [],
+					usage: { prompt_tokens: used, completion_tokens: turn.outputTokens ?? 10 },
+				};
 			}
 		})();
 	});
 	const policy = buildTurnPolicy({
 		openai: { chat: { completions: { create } } },
-		completionBase: { model: "m", tools: [] },
+		completionBase: { model: "m", tools: turn.tools ?? [] },
+		mayEchoReasoning: true,
 		messages: [{ role: "user", content: turn.history ?? "Hi" }],
 		contextLength: turn.contextLength,
 		maxTokens: turn.maxTokens,
 		turnStats,
-		forModel: (messages: ChatCompletionMessageParam[]) => messages,
+		forModel: turn.forModel ?? ((messages: ChatCompletionMessageParam[]) => messages),
 		conversationId: new ObjectId(),
 		checkAborted: () => false,
 		providerHeader: () => undefined,
@@ -95,10 +124,12 @@ async function run(turn: Turn) {
 		},
 	};
 	const loop = runAgentLoop(policy);
-	while (!(await loop.next()).done);
+	let step = await loop.next();
+	while (!step.done) step = await loop.next();
 	const last = requests[requests.length - 1];
 	return {
 		requests: requests.length,
+		result: step.value,
 		/** Whether the last request was the answer without tools the limit asks for. */
 		stopped:
 			last.tools === undefined &&
@@ -108,7 +139,7 @@ async function run(turn: Turn) {
 	};
 }
 
-// A window of 10,000 tokens stops at 9,500. The tool result "ok" adds one.
+// A window of 10,000 tokens stops at 9,500. A round's call and its result "ok" add two.
 const WINDOW = 10_000;
 const picture: ChatCompletionMessageParam = {
 	role: "user",
@@ -122,7 +153,7 @@ const picture: ChatCompletionMessageParam = {
 
 describe("the turn's context limit", () => {
 	it("stops at the threshold and answers", async () => {
-		await expect(run({ contextLength: WINDOW, usage: [9499] })).resolves.toMatchObject({
+		await expect(run({ contextLength: WINDOW, usage: [9498] })).resolves.toMatchObject({
 			requests: 2,
 			stopped: true,
 			stoppedAt: "context",
@@ -130,7 +161,7 @@ describe("the turn's context limit", () => {
 	});
 
 	it("goes on just below it", async () => {
-		const result = await run({ contextLength: WINDOW, usage: [9498] });
+		const result = await run({ contextLength: WINDOW, usage: [9497] });
 		expect(result).toMatchObject({ requests: 2, stopped: false, stoppedAt: undefined });
 	});
 
@@ -172,11 +203,126 @@ describe("the turn's context limit", () => {
 		expect(result).toMatchObject({ stopped: false });
 	});
 
+	it("takes off the last request's estimate, so the history counts once", async () => {
+		const history = "x".repeat(32_000);
+		const result = await run({ contextLength: WINDOW, usage: [8100], history });
+		expect(result).toMatchObject({ requests: 2, stopped: false });
+	});
+
+	it("counts the tool definitions when the provider reports no usage", async () => {
+		const tools = [{ type: "function", function: { name: "r", description: "x".repeat(40_000) } }];
+		expect(await run({ contextLength: WINDOW, tools })).toMatchObject({ stopped: true });
+	});
+
+	it("counts the call's arguments and the reasoning sent back", async () => {
+		const turn = { contextLength: WINDOW, usage: [100] };
+		const long = "x".repeat(40_000);
+		expect(await run({ ...turn, args: JSON.stringify({ long }) })).toMatchObject({
+			stopped: true,
+		});
+		expect(await run({ ...turn, reasoning: long })).toMatchObject({ stopped: true });
+	});
+
+	it("estimates names, arguments and reasoning", () => {
+		const message = {
+			role: "assistant" as const,
+			content: null,
+			reasoning_content: "r".repeat(400),
+			tool_calls: [
+				{
+					id: "c1",
+					type: "function" as const,
+					function: { name: "n".repeat(40), arguments: "a".repeat(80) },
+				},
+			],
+		};
+		expect(estimateTokens([message])).toBe(130);
+	});
+
+	it("counts what is sent of a big page, not what the thread keeps", async () => {
+		const page = `### Snapshot\n\`\`\`yaml\n${"- button\n".repeat(56_000)}\`\`\`\n`;
+		expect(page.length).toBeGreaterThan(500_000);
+		const result = await run({
+			contextLength: 128_000,
+			usage: [10_000],
+			added: [toolResult(page)],
+			history: "Hi",
+			forModel: (messages) => trimPlaywrightPageText(messages, () => "browser_snapshot"),
+		});
+		expect(result).toMatchObject({ requests: 2, stopped: false });
+	});
+
+	it("does not count output that was thrown away, so a truncated call is retried", async () => {
+		const result = await run({
+			contextLength: 200_000,
+			maxTokens: 98_000,
+			usage: [12_000, 12_100],
+			outputTokens: 98_000,
+			args: '{"content":"' + "x".repeat(392_000),
+			truncated: true,
+		});
+		expect(result).toMatchObject({ requests: 2, stopped: false, result: "completed" });
+	});
+
+	it("keeps no allowance free once the provider accepted more than the window", async () => {
+		// 3,000 + 8,000 > 10,000: accepted, so the threshold is 9,500 and not 2,375.
+		const turn = { contextLength: WINDOW, maxTokens: 8000 };
+		expect(await run({ ...turn, usage: [3000] })).toMatchObject({ stopped: false });
+		expect(await run({ ...turn, usage: [2400] })).toMatchObject({ requests: 2, stopped: false });
+		// 2,000 + 8,000 fits: the reservation stands.
+		const added = [toolResult("x".repeat(4_000))];
+		expect(await run({ ...turn, usage: [2000], added })).toMatchObject({ stopped: true });
+	});
+
 	it("keeps the reply allowance free", async () => {
 		// 95 % of 10,000 - 4,000.
 		const turn = { contextLength: WINDOW, usage: [5700] };
 		expect(await run({ ...turn, maxTokens: 4000 })).toMatchObject({ stopped: true });
 		expect(await run(turn)).toMatchObject({ stopped: false });
+	});
+});
+
+describe("a tool result too large for the window", () => {
+	const big = `HEAD${"x".repeat(100_000)}TAIL`;
+	const turn = { contextLength: WINDOW, usage: [1000] };
+
+	it("is shortened for the answer, keeping head, tail and id", async () => {
+		const added = [toolResult(big)];
+		const { sent, result } = await run({ ...turn, added });
+		expect(result).toBe("completed");
+		const tool = sent.find((message) => message.role === "tool");
+		expect(tool).toMatchObject({ role: "tool", tool_call_id: "c1" });
+		const content = String(tool?.content);
+		expect(content).toContain(TRUNCATED_MARK);
+		expect(content.startsWith("HEAD")).toBe(true);
+		expect(content.endsWith("TAIL")).toBe(true);
+		// What is left fills the window up to the threshold, not far below it.
+		expect(content.length).toBeGreaterThan(30_000);
+		expect(1000 + estimateTokens(sent.slice(1))).toBeLessThanOrEqual(9_600);
+	});
+
+	it("cuts the largest first and leaves a small one whole", async () => {
+		const added: ChatCompletionMessageParam[] = [
+			{ role: "tool", tool_call_id: "c2", content: "small" },
+			{ role: "tool", tool_call_id: "c1", content: [{ type: "text", text: big }] },
+		];
+		const { sent } = await run({ ...turn, added });
+		const tools = sent.filter((message) => message.role === "tool");
+		expect(tools).toHaveLength(2);
+		expect(tools[0]).toMatchObject({ tool_call_id: "c2", content: "small" });
+		expect(tools[1]).toMatchObject({ tool_call_id: "c1" });
+		expect(JSON.stringify(tools[1].content)).toContain("truncated");
+	});
+
+	it("fails with the provider's error when the answer is refused all the same", async () => {
+		await expect(run({ ...turn, added: [toolResult(big)], lastRefused: true })).rejects.toThrow(
+			"context length exceeded"
+		);
+	});
+
+	it("asks the model to write down what it needs to carry on", async () => {
+		const { sent } = await run({ ...turn, added: [toolResult(big)] });
+		expect(String(sent.at(-1)?.content)).toContain("Write down in this reply every finding");
 	});
 });
 
@@ -194,12 +340,16 @@ describe("a tool result cut inside a character", () => {
 			},
 		];
 		const { sent } = await run({ added });
-		expect(sent.filter((message) => message.role === "tool").map((m) => m.content)).toEqual([
-			"cut ",
-			[
-				{ type: "text", text: " cut" },
-				{ type: "text", text: "whole \ud83d\ude00" },
-			],
+		expect(sent.filter((message) => message.role === "tool")).toEqual([
+			{ role: "tool", tool_call_id: "c1", content: "cut " },
+			{
+				role: "tool",
+				tool_call_id: "c2",
+				content: [
+					{ type: "text", text: " cut" },
+					{ type: "text", text: "whole \ud83d\ude00" },
+				],
+			},
 		]);
 	});
 });

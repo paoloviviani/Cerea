@@ -34,7 +34,12 @@ export function turnLimitInstruction(limit: TurnLimit): string {
 				: limit === "tokens"
 					? "its limit on work"
 					: "its limit on working memory: your context window is full";
-	return `[SYSTEM: This turn has reached ${what}, so no more tools can be used in it, and nothing will run after this reply until the person writes again. Answer the person now. Say that you stopped at the turn's limit, say exactly how far you got and what is still left to do, and tell them they can write "continue" to carry on from there. Do not say you will carry on or keep working on it in this reply; you will not.]`;
+	// What was read in this turn may not be replayed in full on "continue".
+	const keep =
+		limit === "context"
+			? " Write down in this reply every finding, name, id and number needed to carry on, since the tool results may not be available later."
+			: "";
+	return `[SYSTEM: This turn has reached ${what}, so no more tools can be used in it, and nothing will run after this reply until the person writes again. Answer the person now. Say that you stopped at the turn's limit, say exactly how far you got and what is still left to do, and tell them they can write "continue" to carry on from there. Do not say you will carry on or keep working on it in this reply; you will not.${keep}]`;
 }
 
 const CONTEXT_WARN_FRACTION = 0.85;

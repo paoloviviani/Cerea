@@ -127,7 +127,7 @@ export async function* runAgentLoop<U, R, K>(
 				await save();
 			}
 
-			const limit = budgets.limits.find((candidate) => candidate.reached(state));
+			const limit = budgets.limits.find((candidate) => candidate.reached(state, messages));
 			if (limit) return yield* endWithoutTools(limit.end);
 			for (const nudge of budgets.nudges) {
 				if (nudged.has(nudge.name) || !nudge.due(state)) continue;

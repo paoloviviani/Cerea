@@ -38,6 +38,7 @@ import type { ArtifactsMode } from "../artifacts";
 import type { BuiltinTool } from "../builtinTools/types";
 import { notOfferedNotes } from "../builtinTools/notOffered";
 import { AGENT_SESSION_TOOL_NAMES } from "../builtinTools/agentSessionTools";
+import { makeTruncator } from "../builtinTools/nestedAgent";
 import { EXECUTE_CODE_TOOL_NAME } from "../builtinTools/executeCodeTool";
 import type { TurnConnectorRuntime } from "../mcp/connectorRuntime";
 import type {
@@ -62,7 +63,6 @@ import {
 	recoverLeakedExecuteCodeCall,
 } from "../mcp/leakedExecuteCode";
 import {
-	contextFull,
 	contextThresholds,
 	estimateTokens,
 	MAX_TOOL_ROUNDS,
@@ -216,6 +216,49 @@ function withWholeCharacters(message: ChatCompletionMessageParam): ChatCompletio
 		: { ...message, content: parts };
 }
 
+/** The least a shortened tool result keeps, head and tail together. */
+const SHORTENED_MIN_CHARS = 200;
+
+/**
+ * The request with the newest round's tool results cut down, largest first, until about
+ * `excessTokens` are gone (or each is at its minimum). Head and tail stay.
+ */
+function shortenNewestResults(
+	messages: ChatCompletionMessageParam[],
+	excessTokens: number
+): ChatCompletionMessageParam[] {
+	const round = messages.findLastIndex(
+		(message) => message.role === "assistant" && Boolean(message.tool_calls?.length)
+	);
+	const texts = messages.flatMap((message, index) => {
+		if (index <= round || message.role !== "tool") return [];
+		return typeof message.content === "string"
+			? [{ index, part: -1, text: message.content }]
+			: message.content.map(({ text }, part) => ({ index, part, text }));
+	});
+	const out = messages.slice();
+	// Four characters a token, as `estimateTokens` counts them.
+	let excess = excessTokens * 4;
+	for (const { index, part, text } of texts.sort((a, b) => b.text.length - a.text.length)) {
+		if (excess <= 0) break;
+		// The cut mark takes a little of what the cut frees.
+		const keep = Math.max(SHORTENED_MIN_CHARS, text.length - excess - 40);
+		if (keep >= text.length) continue;
+		const head = Math.ceil(keep * 0.7);
+		const cut = makeTruncator(keep, head, keep - head)(text);
+		excess -= text.length - cut.length;
+		const message = out[index] as Extract<ChatCompletionMessageParam, { role: "tool" }>;
+		out[index] = {
+			...message,
+			content:
+				typeof message.content === "string"
+					? cut
+					: message.content.map((p, i) => (i === part ? { ...p, text: cut } : p)),
+		};
+	}
+	return out;
+}
+
 export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	const {
 		openai,
@@ -250,8 +293,12 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	let stoppedWhileReading = false;
 	let turnStartedAt = 0;
 	let excludedAtStart = 0;
-	// What this round's tools added to the thread since the last request was counted.
-	let addedTokens = 0;
+	// The last round's request as it was sent, with the input tokens the provider counted for it.
+	let last: { sent: ChatCompletionMessageParam[]; inputTokens: number | undefined } | undefined;
+	// The provider accepted a request whose input and reply allowance exceed the window: it cuts the
+	// allowance to fit, so none is kept free.
+	let clampsAllowance = false;
+	let contextStop = false;
 	// The request under way: its timer and its own signal, kept across its retries.
 	let pending: { call: CallTimer; req: ReturnType<typeof linkedRequestSignal> } | undefined;
 	// The messages as sent, built once per thread.
@@ -300,8 +347,28 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			signal: req.signal,
 			headers: await requestHeaders(),
 		});
-		return { stream, call, abortRequest: req.abort };
+		return { stream, call, abortRequest: req.abort, messages: built.sent };
 	};
+
+	const toolDefinitionTokens = () =>
+		Math.ceil(JSON.stringify(completionBase.tools ?? []).length / 4);
+
+	/**
+	 * The size of a request about to be sent: what the provider counted for the last one, plus how
+	 * much the estimate grew since. Without usage, the estimate of the request and `definitions`.
+	 */
+	const requestSize = (next: ChatCompletionMessageParam[], definitions: number) =>
+		last?.inputTokens === undefined
+			? estimateTokens(next) + definitions
+			: last.inputTokens + estimateTokens(next) - estimateTokens(last.sent);
+
+	const contextMaxAt = () =>
+		contextThresholds(input.contextLength, clampsAllowance ? undefined : input.maxTokens).maxAt;
+
+	// Every round, whatever built its messages: a request ending on an assistant
+	// message is a prefill, which recent Anthropic models reject with a 400.
+	const roundRequest = (messages: ChatCompletionMessageParam[]) => () =>
+		forModel(endOnUserTurn(messages, "tool-loop"));
 
 	const openRound = async (
 		messages: ChatCompletionMessageParam[],
@@ -310,9 +377,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	): Promise<ModelReader<MessageUpdate>> => {
 		const sent = await send(
 			messages,
-			// Every round, whatever built its messages: a request ending on an assistant
-			// message is a prefill, which recent Anthropic models reject with a 400.
-			() => forModel(endOnUserTurn(messages, "tool-loop")),
+			roundRequest(messages),
 			(outgoing) => ({
 				...completionBase,
 				messages: outgoing,
@@ -346,11 +411,15 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			}
 			lastAssistantContent = read.content;
 			streamedContent = read.streamedContent;
-			const { inputTokens, outputTokens } = sent.call.report;
+			// This request's own usage, not the turn's sum.
+			const { inputTokens } = sent.call.report;
+			last = { sent: sent.messages, inputTokens };
+			const { contextLength, maxTokens } = input;
+			if (inputTokens !== undefined && contextLength && maxTokens) {
+				clampsAllowance ||= inputTokens + maxTokens > contextLength;
+			}
 			return {
 				content: read.content,
-				// This request's own usage, not the turn's sum.
-				...(inputTokens === undefined ? {} : { totalTokens: inputTokens + (outputTokens ?? 0) }),
 				finishReason: read.finishReason,
 				fragments: read.fragments,
 				toolCalls: read.fragments.map((fragment) => ({
@@ -372,10 +441,14 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			() => {
 				const thread = messages.slice(0, -1);
 				// Pictures from look_doc ride along unless the endpoint already refused them this turn.
-				return [
+				const request = [
 					...forModel(pictureState.unavailable ? withoutPictures(thread) : thread),
 					...messages.slice(-1),
 				];
+				if (!contextStop) return request;
+				// One result too large for the window would have this call refused too.
+				const excess = requestSize(request, 0) - contextMaxAt();
+				return excess > 0 ? shortenNewestResults(request, excess) : request;
 			},
 			(outgoing) => ({
 				...completionBase,
@@ -429,6 +502,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				}
 				logger.warn({ reason, rounds: roundCount, limit }, "[mcp] answering without tools");
 				if (limit) turnStats.markLimit(limit);
+				if (limit === "context") contextStop = true;
 			},
 			usable: (text) => visibleOf(text).length > 0,
 			async *answered(text) {
@@ -447,6 +521,8 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 					logger.warn({ err: String(failure.error) }, "[mcp] the no-tools answer request failed");
 				}
 				if (checkAborted()) return "aborted";
+				// A full window that even this call does not fit is an error, not an answer.
+				if (failure && limit === "context") throw failure.error;
 				const lastRoundReadable = visibleOf(lastAssistantContent).length > 0;
 				const fallback = lastRoundReadable ? lastAssistantContent : m["chat.no_answer"]();
 				if (!lastRoundReadable || !streamedContent) {
@@ -595,7 +671,6 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			return { ended: "aborted" };
 		}
 		const messages = (summary?.toolMessages ?? []).map(withWholeCharacters);
-		addedTokens = estimateTokens(messages);
 		return {
 			messages,
 			// Only the latest look_doc pictures stay in the request: older ones cost tokens
@@ -604,17 +679,20 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		};
 	};
 
-	// A nearly full window, counted as the last request and its reply plus what was added since.
-	// No warning before it: a long chat's history often sits near there.
-	const contextLimits = () => {
+	// A nearly full window. No warning before it: a long chat's history often sits near there.
+	const contextLimits = (): TurnPolicy["budgets"]["limits"] => {
 		if (!input.contextLength) return [];
-		const { maxAt } = contextThresholds(input.contextLength, input.maxTokens);
-		const full = contextFull(maxAt, limitEnding("context"));
 		return [
 			{
-				...full,
-				reached: (state: RunState) =>
-					full.reached({ ...state, lastTokens: state.lastTokens + addedTokens }),
+				// Before the first reply there is nothing to go by.
+				reached: (_state, messages) => {
+					if (!last) return false;
+					if (built?.from !== messages) {
+						built = { from: messages, sent: roundRequest(messages)() };
+					}
+					return requestSize(built.sent, toolDefinitionTokens()) >= contextMaxAt();
+				},
+				end: limitEnding("context"),
 			},
 		];
 	};
@@ -764,20 +842,8 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				return message;
 			},
 		},
-		// How full the window is after this reply, for the context limit; the turn's token limit reads
-		// the stats instead. Without usage, the whole request is estimated, tool definitions included.
-		accounting: {
-			tokens: (reply, messages) => {
-				addedTokens = 0;
-				if (reply.totalTokens !== undefined) return reply.totalTokens;
-				return (
-					estimateTokens([
-						...forModel(messages),
-						{ role: "assistant", content: reply.content ?? "", tool_calls: reply.toolCalls },
-					]) + Math.ceil(JSON.stringify(completionBase.tools ?? []).length / 4)
-				);
-			},
-		},
+		// The turn's limits read the stats, which count the main model's tokens.
+		accounting: { tokens: () => 0 },
 		repairs: [
 			truncatedCallRepair(),
 			leakedExecuteCodeRepair({

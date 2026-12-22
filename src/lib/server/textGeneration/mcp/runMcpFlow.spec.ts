@@ -3076,3 +3076,24 @@ describe("runMcpFlow and the note about a PDF the user edited (ADR 0168)", () =>
 		expect(pdfEditsNote).toHaveBeenCalledWith("look_doc");
 	});
 });
+
+describe("runMcpFlow context limit", () => {
+	it("stops on the model's window, keeping its reply allowance free", async () => {
+		scriptRounds([
+			{
+				toolCalls: [{ id: "call_1", name: "do_thing", arguments: "{}" }],
+				// 95 % of 10,000 - 4,000 is 5,700.
+				report: { usage: { prompt_tokens: 5700, completion_tokens: 10 } },
+			},
+			{ content: "so far" },
+		]);
+		const { model } = context();
+
+		await runFlow({
+			model: { ...model, contextLength: 10_000, parameters: { max_tokens: 4000 } } as typeof model,
+		});
+
+		expect(mocks.sentTools[1]).toEqual([]);
+		expect(String(requestMessages(1).at(-1)?.content)).toContain("context window is full");
+	});
+});
