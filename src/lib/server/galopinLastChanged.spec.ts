@@ -17,7 +17,8 @@ function repo() {
 	const git = (...a: string[]) =>
 		execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=t", ...a], { cwd: dir });
 	git("init", "-q");
-	mkdirSync(join(dir, "agent"));
+	mkdirSync(join(dir, "agent/protocol-fixtures"), { recursive: true });
+	mkdirSync(join(dir, "agent/protocol-schema"));
 	writeFileSync(join(dir, "agent/main.go"), "package main\n");
 	writeFileSync(join(dir, "agent/LAST_CHANGED"), "0.1.0\n");
 	git("add", ".");
@@ -39,6 +40,8 @@ describe("galopin-last-changed.sh", () => {
 		const r = repo();
 		r.commit("agent/README.md", "docs");
 		r.commit("agent/x_test.go", "package main\n");
+		r.commit("agent/protocol-fixtures/hello.json", "{}\n");
+		r.commit("agent/protocol-schema/protocol.schema.json", "{}\n");
 		r.commit("src.txt", "cerea");
 		expect(r.run("0.2.0").status).toBe(0);
 		expect(r.last()).toBe("0.1.0");
