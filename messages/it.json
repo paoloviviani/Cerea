@@ -885,7 +885,7 @@
 	"code.schedules.runs": "Esecuzioni",
 	"code.schedules.subtitle": "Prompt inviati alle tue sessioni secondo un calendario.",
 	"code.schedules.subtitle_chat": "Prompt inviati alle tue chat secondo un calendario.",
-	"code.schedules.tips.chat": "Le pianificazioni delle chat usano l'accesso in background che dà il tuo accesso. Se smette di funzionare si disattivano da sole: accedi di nuovo e riattivale. Puoi fermarlo in Impostazioni senza uscire.",
+	"code.schedules.tips.chat": "Le pianificazioni delle chat usano l'accesso in background che dà il tuo accesso. Se smette di funzionare restano attive, ma ogni esecuzione viene saltata finché non accedi di nuovo. Se lo fermi in Impostazioni si disattivano; tu resti connesso.",
 	"code.schedules.tips.failures": "Tre esecuzioni fallite di fila disattivano una pianificazione.",
 	"code.schedules.tips.offline": "Un'esecuzione su un computer offline viene registrata come saltata e non viene recuperata. Le esecuzioni di ogni computer sono fatturate tramite la sua credenziale.",
 	"code.schedules.tips.skipped": "Se l'esecuzione precedente è ancora in corso, la successiva viene saltata. Dopo un fermo, si recupera al massimo un'esecuzione in ritardo.",

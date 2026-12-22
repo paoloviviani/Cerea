@@ -878,7 +878,7 @@
 	"code.schedules.runs": "Runs",
 	"code.schedules.subtitle": "Prompts sent to your sessions on a timetable.",
 	"code.schedules.subtitle_chat": "Prompts sent to your chats on a timetable.",
-	"code.schedules.tips.chat": "Chat schedules run on the background access your sign-in gives. If it stops working they switch themselves off: sign in again and turn them back on. You can stop it under Settings without signing out.",
+	"code.schedules.tips.chat": "Chat schedules run on the background access your sign-in gives. If it stops working they stay on, but each run is skipped until you sign in again. Stopping it under Settings switches them off; you stay signed in.",
 	"code.schedules.tips.failures": "Three failed runs in a row switch a schedule off.",
 	"code.schedules.tips.offline": "A run on an offline computer is recorded as missed and not made up. Each computer's runs are billed through its own credential.",
 	"code.schedules.tips.skipped": "If the previous run is still working, the next is skipped. After downtime, at most one late run is made up.",
