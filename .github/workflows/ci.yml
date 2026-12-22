@@ -269,6 +269,7 @@ jobs:
       browser: ${{ steps.diff.outputs.browser }}
       sandbox: ${{ steps.diff.outputs.sandbox }}
       e2e: ${{ steps.diff.outputs.e2e }}
+      extension: ${{ steps.diff.outputs.extension }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -283,6 +284,7 @@ jobs:
             echo "browser=true" >> "$GITHUB_OUTPUT"
             echo "sandbox=true" >> "$GITHUB_OUTPUT"
             echo "e2e=false" >> "$GITHUB_OUTPUT"
+            echo "extension=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
@@ -317,6 +319,14 @@ jobs:
             echo "browser=true" >> "$GITHUB_OUTPUT"
           else
             echo "browser=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # the browser extension (ADR 0149): its sources, the constants and the Playwright MCP
+          # pin it is tested against, the protocol's fixtures, or this workflow
+          if grep -qE '^(extension/|src/lib/types/browserExtension\.ts$|agent/internal/pwmcp/|agent/protocol-fixtures/|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+            echo "extension=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "extension=false" >> "$GITHUB_OUTPUT"
           fi
 
   # The sandbox manager and its Docker socket proxy (ADR 0115), sandbox/: format, strict types, the
@@ -458,6 +468,31 @@ jobs:
           path: src/**/__screenshots__/**
           if-no-files-found: ignore
           retention-days: 7
+
+  # The browser extension (ADR 0149), extension/: types, unit tests, then the unpacked extension
+  # in Chromium, driven by the pinned Playwright MCP through a stand-in Cerea and identity
+  # provider. A Playwright MCP bump that needs a debugger method the extension does not allow
+  # fails here.
+  extension:
+    needs: changes
+    if: needs.changes.outputs.extension == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+      options: --user root
+    env:
+      HOME: /root
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - run: npm ci
+      - run: npm ci --prefix extension/test
+      - run: extension/test/node_modules/.bin/tsc -p extension/tsconfig.json
+      - run: node --test extension/test/unit/*.test.js
+      - run: node --experimental-strip-types --test --test-concurrency=1 extension/test/e2e/extension.test.mjs
 
   # The end-to-end smoke subset: the specs tagged @smoke (sign-in-free landing,
   # a chat turn against the mock upstream, sidebar and projects, workspace
