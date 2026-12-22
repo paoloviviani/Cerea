@@ -24,7 +24,7 @@ change to it is **additive** and followed by a copy over there. Cerea's own `mai
   Inside a card: 16px (`p-4`) left and right, 12px between rows.
 - **Greys:** use the tokens (`bg-surface`, `bg-raised`, `bg-sunken`, `border-line`, `text-ink`, `text-ink-muted`, `text-ink-faint`,
   `bg-hover`, `bg-selected`), not `gray-*` plus a `dark:` twin. A token re-themes itself.
-- **Focus:** `focus-visible:shadow-focus focus-visible:outline-hidden` on every interactive element.
+- **Focus:** `focus-visible:shadow-focus focus-visible:outline-hidden` on every interactive element except the shared fields and selects, whose own border turns `border-accent`.
 
 ## Menus
 
