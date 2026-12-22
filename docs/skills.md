@@ -108,4 +108,5 @@ page. Fonts are named, not embedded, so the viewer's system may substitute them.
   not installed for it; **A newer version came with this release** may appear. **Restore the shipped
   version** replaces it for everyone and keeps its on/off switch.
 - `CHAT_SKILLS_DISABLED` (comma-separated names) turns skills off in the environment.
-- A skill is instructions, never code the server runs: code runs in your browser, like any other.
+- A skill is instructions. Code it has the assistant run goes where any other code goes: your browser,
+  or the [server sandbox](sandboxes.md) where an administrator turned that on.

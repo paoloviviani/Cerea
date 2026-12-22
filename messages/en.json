@@ -3832,7 +3832,7 @@
 	"skills.manager.tips.builtin": "• Everyone can use the built-in skills. Only an administrator can change them.",
 	"skills.manager.tips.import": "• Import a zip of a skill folder to bring along its scripts, notes and other files",
 	"skills.manager.tips.mention": "• Type @name in a chat to make the assistant use that skill",
-	"skills.manager.tips.python": "• Skills can run simple Python in your browser. They can't run shell commands or install packages.",
+	"skills.manager.tips.python": "• Skills that use Python run it in your browser, or on a server if your administrator set one up. Some extra packages can be installed, but only in the browser.",
 	"skills.manager.tips.title": "Quick tips",
 	"skills.manager.title": "Skills",
 	"skills.manager.title_admin": "Skills for everyone",

@@ -3888,7 +3888,7 @@
 	"skills.manager.tips.builtin": "• Tutti possono usare le skill integrate. Solo un amministratore può modificarle.",
 	"skills.manager.tips.import": "• Importa uno zip di una cartella di skill per portare con te i suoi script, le note e gli altri file",
 	"skills.manager.tips.mention": "• Scrivi @nome in una chat per far usare all'assistente quella skill",
-	"skills.manager.tips.python": "• Le skill possono eseguire semplice Python nel tuo browser. Non possono eseguire comandi di shell né installare pacchetti.",
+	"skills.manager.tips.python": "• Le skill che usano Python lo eseguono nel tuo browser, oppure su un server se l'amministratore ne ha configurato uno. Si possono installare alcuni pacchetti aggiuntivi, ma solo nel browser.",
 	"skills.manager.tips.title": "Consigli rapidi",
 	"skills.manager.title": "Skill",
 	"skills.manager.title_admin": "Skill per tutti",

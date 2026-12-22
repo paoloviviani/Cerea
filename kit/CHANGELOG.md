@@ -14,6 +14,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **The warning for a scheduled agent run on Ask now names the Auto button.** It said to choose Allow, which that screen does not have, and it no longer suggests that such a run always finishes on its own. No action needed on update.
 - **A scheduled chat no longer says it has no Python where a server sandbox runs it.** The assistant was told there was none, when setting up the schedule and at each run; the editor now says the run cannot use Python in your browser. No action needed on update.
 - **A knowledge base on an older search model no longer says it must be reindexed to be searched.** It is still searched; reindexing moves it to the current model. No action needed on update.
+- **The skills tips now say what Python can do.** Skills may run it in the browser or in a server sandbox, and the browser can install some extra packages; the tip denied both. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 
