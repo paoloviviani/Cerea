@@ -3045,3 +3045,34 @@ describe("the chat's reviewer reads the user's words and the run (ADR 0156)", ()
 		expect(second.context.targets).toContain("first seen in the output of call 1");
 	});
 });
+
+describe("runMcpFlow and the note about a PDF the user edited (ADR 0168)", () => {
+	const run = async () => {
+		const pdfEditsNote = vi.fn(async (readWith: string | null) => `PDF-NOTE ${readWith}`);
+		// The real preparation: it is what puts the turn's context on the latest user message.
+		mocks.realPrepare = true;
+		scriptRounds([{ content: "a" }]);
+		await runFlow({ pdfEditsNote, turnContext: "FOUND" });
+		const sent = JSON.stringify(requestMessages(0).at(-1));
+		expect(sent).toContain("FOUND");
+		return { sent, pdfEditsNote };
+	};
+
+	it("says there is no tool when the turn offers none that reads PDFs", async () => {
+		const { sent, pdfEditsNote } = await run();
+		expect(pdfEditsNote).toHaveBeenCalledWith(null);
+		expect(sent).toContain("PDF-NOTE null");
+	});
+
+	it("names the tool of the turn that reads them", async () => {
+		mocks.documentCaps = {
+			formats: {},
+			render: { formats: ["pdf"], image_types: ["png"] },
+			limits: { max_render_pages: 6 },
+		};
+		const pdfEditsNote = vi.fn(async (readWith: string | null) => `PDF-NOTE ${readWith}`);
+		scriptRounds([{ content: "a" }]);
+		await runFlow({ pdfEditsNote, model: { ...context().model, multimodal: true } } as never);
+		expect(pdfEditsNote).toHaveBeenCalledWith("look_doc");
+	});
+});

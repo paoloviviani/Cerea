@@ -128,6 +128,28 @@
 		{/snippet}
 		{#snippet children(resizing)}
 			<div class="flex h-full flex-col">
+				{#if payload.attachment?.newer}
+					<div
+						class="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
+						role="status"
+						data-testid="pdf-newer-version"
+					>
+						<span>
+							{payload.attachment.newer === "attached"
+								? m["chat.pdf.edit.newer_attached"]()
+								: m["chat.pdf.edit.newer_saved"]()}
+						</span>
+						{#if payload.attachment.openNewest}
+							<button
+								type="button"
+								class="font-semibold text-accent hover:underline"
+								onclick={() => sidePane.openArtifact(payload.attachment?.name ?? "")}
+							>
+								{m["chat.pdf.edit.open_newest"]()}
+							</button>
+						{/if}
+					</div>
+				{/if}
 				<div class="relative min-h-0 flex-1">
 					{#if payload.kind === "slides"}
 						<!-- A PowerPoint deck drawn in the browser: one <img> per slide,
@@ -140,11 +162,16 @@
 						/>
 					{:else if payload.kind === "pdf"}
 						<!-- A PDF is drawn in the page by pdf.js on every device. -->
-						<PdfViewer
-							title={payload.title}
-							dataUrl={payload.content}
-							showDownload={!payload.download}
-						/>
+						<!-- A new open is a new viewer: whether it may be edited can differ
+						     for the same bytes. -->
+						{#key payload}
+							<PdfViewer
+								title={payload.title}
+								dataUrl={payload.content}
+								showDownload={!payload.download}
+								edit={payload.attachment?.edit}
+							/>
+						{/key}
 					{:else}
 						<iframe
 							bind:this={iframeEl}

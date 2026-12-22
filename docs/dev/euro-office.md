@@ -183,6 +183,9 @@ so two windows on the same version are one session (the editor's own co-editing)
 new key, as the server requires. Rows the session saves carry `tool: "office_editor"`, `editorSession`,
 `contentDigest`, `basedOnVersion`.
 
+A user's save is stored by `server/execution/userVersion.ts`, which the PDF viewer's saves share
+([document-tools.md](document-tools.md), "PDF viewer saves").
+
 1. **One version per session.** The editor keeps what is typed in its own session. Cerea stores a version
    when the server reports (a) the editor was closed after changes (status 2), (b) the user pressed Save
    (status 6, `forcesavetype` 1), or (c) the assistant asked the editor to save so it could read

@@ -1,0 +1,405 @@
+/**
+ * What the viewer counts as a change, what a save that is out allows, and what becomes of one that
+ * fails or comes back late (ADR 0168).
+ */
+import PdfViewer from "./PdfViewer.svelte";
+import { renderWithApp, unmountRendered } from "../__tests__/renderWithApp";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { page as browserPage, userEvent } from "vitest/browser";
+import { minimalPdf } from "#lib/utils/minimalPdf.ts";
+import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+import { runFiles } from "#lib/stores/runFiles.svelte.ts";
+import { triggerBrowserDownload } from "#lib/utils/fileBytes.ts";
+
+vi.mock("#lib/utils/fileBytes.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/utils/fileBytes.ts")>()),
+	triggerBrowserDownload: vi.fn(),
+}));
+
+const q = <T extends Element = HTMLElement>(selector: string) =>
+	document.querySelector(selector) as T | null;
+const all = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector));
+const slow = { timeout: 30_000 };
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const unsaved = () => q('[data-testid="pdf-unsaved"]') !== null;
+/** Long enough for the viewer to have looked at the document again. */
+const settled = () => wait(800);
+
+/**
+ * Pages with a radio group each on the first and the last, "A" chosen in the file. With
+ * `sameExport` the two buttons give the same export value, and the file has the first.
+ */
+function radioPdf(pages: number, sameExport = false): Uint8Array {
+	const states = sameExport ? ["0", "1"] : ["A", "B"];
+	const objects: string[] = [
+		"",
+		"",
+		"<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 0 >>\nstream\n\nendstream",
+	];
+	const add = (body: string) => objects.push(body);
+	const kids: number[] = [];
+	const fields: number[] = [];
+	for (let n = 1; n <= pages; n += 1) {
+		const annots: number[] = [];
+		if (n === 1 || n === pages) {
+			const field = add("");
+			fields.push(field);
+			const widgets = states.map((name, i) =>
+				add(
+					`<< /Type /Annot /Subtype /Widget /Parent ${field} 0 R /Rect [${50 + i * 50} 100 ${70 + i * 50} 120] /AS /${i === 0 ? name : "Off"} /AP << /N << /${name} 3 0 R /Off 3 0 R >> >> >>`
+				)
+			);
+			const opt = sameExport ? " /Opt [(x) (x)]" : "";
+			objects[field - 1] =
+				`<< /FT /Btn /Ff 49152 /T (choice${n}) /V /${states[0]}${opt} /Kids [${widgets.map((w) => `${w} 0 R`).join(" ")}] >>`;
+			annots.push(...widgets);
+		}
+		kids.push(
+			add(
+				`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [${annots.map((a) => `${a} 0 R`).join(" ")}] >>`
+			)
+		);
+	}
+	objects[0] = `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fields.map((f) => `${f} 0 R`).join(" ")}] >> >>`;
+	objects[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${pages} >>`;
+	let out = "%PDF-1.7\n";
+	const offsets: number[] = [];
+	objects.forEach((body, i) => {
+		offsets.push(out.length);
+		out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+	});
+	const xref = out.length;
+	out +=
+		`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` +
+		offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("") +
+		`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+	return new TextEncoder().encode(out);
+}
+
+async function edit(bytes: Uint8Array, name = "r.pdf") {
+	await browserPage.viewport(1280, 800);
+	const screen = await renderWithApp(
+		PdfViewer,
+		{
+			title: "r.pdf",
+			bytes,
+			edit: {
+				conversationId: "c1",
+				version: { name, size: 1, sha256: "1".repeat(64), version: 1, messageId: "m1" },
+			},
+		},
+		{ page: { route: { id: "/conversation/[id]" }, params: { id: "c1" }, data: {} } } as never
+	);
+	screen.container.style.height = "600px";
+	screen.container.style.width = "800px";
+	screen.container.style.position = "relative";
+	await expect.poll(() => q('[data-testid="pdf-edit"]'), slow).not.toBeNull();
+	await userEvent.click(q('[data-testid="pdf-edit"]') as Element);
+	await expect.poll(() => q('[data-testid="pdf-edit-bar"]'), slow).not.toBeNull();
+	return screen;
+}
+
+const radios = (page: number) =>
+	all(`.page[data-page-number="${page}"] .annotationLayer input[type=radio]`) as HTMLInputElement[];
+const textField = () => q<HTMLInputElement>(".annotationLayer input[type=text]");
+const button = (label: string) => q(`button[aria-label="${label}"]`) as HTMLButtonElement;
+const save = () => q('[data-testid="pdf-save"]') as HTMLButtonElement;
+
+async function draw(from = 100) {
+	await userEvent.click(button("Draw"));
+	await expect.poll(() => q(".annotationEditorLayer.inkEditing"), slow).not.toBeNull();
+	const layer = q(".annotationEditorLayer") as HTMLElement;
+	const box = layer.getBoundingClientRect();
+	const at = (type: string, x: number, y: number) =>
+		layer.dispatchEvent(
+			new PointerEvent(type, {
+				bubbles: true,
+				cancelable: true,
+				clientX: box.x + x,
+				clientY: box.y + y,
+				pointerId: 1,
+				pointerType: "mouse",
+				button: type === "pointermove" ? -1 : 0,
+				buttons: 1,
+				isPrimary: true,
+			})
+		);
+	at("pointerdown", from, 60);
+	for (let i = 0; i < 10; i += 1) at("pointermove", from + i * 8, 60 + i * 5);
+	at("pointerup", from + 80, 110);
+	await wait(300);
+}
+
+/** Answer saves one by one: each request waits until the test says what the server said. */
+function server() {
+	const posts: { form: FormData; reply: (r: Response | Error) => void }[] = [];
+	vi.spyOn(window, "fetch").mockImplementation((url, init) => {
+		if (!String(url).includes("pdf-edit")) {
+			return Promise.resolve(new Response("{}", { status: 404 }));
+		}
+		return new Promise((resolve, reject) =>
+			posts.push({
+				form: init?.body as FormData,
+				reply: (r) => (r instanceof Error ? reject(r) : resolve(r)),
+			})
+		);
+	});
+	return posts;
+}
+
+const stored = (name = "r.pdf") =>
+	new Response(
+		JSON.stringify({
+			name,
+			version: 2,
+			sha256: "2".repeat(64),
+			update: {
+				messageId: "m1",
+				runKey: "pdf_editor:k",
+				files: [{ name, size: 1, sha256: "2".repeat(64) }],
+			},
+		}),
+		{ headers: { "content-type": "application/json" } }
+	);
+
+const bytesOf = async (form: FormData) =>
+	new Uint8Array(await (form.get("file") as Blob).arrayBuffer());
+
+async function fillAndSave(posts: unknown[], value = "Grace") {
+	await expect.poll(textField, slow).not.toBeNull();
+	await userEvent.fill(textField() as Element, value);
+	await expect.poll(() => save().disabled, slow).toBe(false);
+	await userEvent.click(save());
+	await expect.poll(() => posts.length, slow).toBe(1);
+}
+
+afterEach(async () => {
+	vi.restoreAllMocks();
+	vi.mocked(triggerBrowserDownload).mockClear();
+	await unmountRendered();
+	sidePane.reset();
+});
+
+describe("what counts as an unsaved change", { timeout: 90_000 }, () => {
+	it("is not a preselected radio button, also on a page drawn later", async () => {
+		await edit(radioPdf(12));
+		await expect.poll(() => radios(1).length, slow).toBe(2);
+		await settled();
+		expect(unsaved()).toBe(false);
+		expect(save().disabled).toBe(true);
+
+		const scroll = q('[data-testid="pdf-scroll"]') as HTMLElement;
+		scroll.scrollTop = scroll.scrollHeight;
+		await expect.poll(() => radios(12).length, slow).toBe(2);
+		await settled();
+		expect(unsaved()).toBe(false);
+
+		// A choice is a change, and choosing what the file had is not.
+		await userEvent.click(radios(12)[1]);
+		await expect.poll(unsaved, slow).toBe(true);
+		await userEvent.click(radios(12)[0]);
+		await expect.poll(unsaved, slow).toBe(false);
+	});
+
+	it("is not a radio group whose export values repeat", async () => {
+		await edit(radioPdf(3, true));
+		await expect.poll(() => radios(1).length, slow).toBe(2);
+		await settled();
+		expect(unsaved()).toBe(false);
+		expect(save().disabled).toBe(true);
+
+		await userEvent.click(radios(1)[1]);
+		await expect.poll(unsaved, slow).toBe(true);
+		await userEvent.click(radios(1)[0]);
+		await expect.poll(unsaved, slow).toBe(false);
+
+		const scroll = q('[data-testid="pdf-scroll"]') as HTMLElement;
+		scroll.scrollTop = scroll.scrollHeight;
+		await expect.poll(() => radios(3).length, slow).toBe(2);
+		await settled();
+		expect(unsaved()).toBe(false);
+	});
+
+	it("is not a field typed back to what it was", async () => {
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await expect.poll(textField, slow).not.toBeNull();
+		await userEvent.fill(textField() as Element, "Grace");
+		await expect.poll(unsaved, slow).toBe(true);
+		await userEvent.fill(textField() as Element, "Ada");
+		await expect.poll(unsaved, slow).toBe(false);
+	});
+
+	it("is not a drawing that was undone", async () => {
+		await edit(minimalPdf(1));
+		await draw();
+		await expect.poll(unsaved, slow).toBe(true);
+		await expect.poll(() => button("Undo").disabled, slow).toBe(false);
+		await userEvent.click(button("Undo"));
+		await expect.poll(unsaved, slow).toBe(false);
+		// Redone, still on the pen: the stroke is back on the page.
+		await expect.poll(() => button("Redo").disabled, slow).toBe(false);
+		await userEvent.click(button("Redo"));
+		await settled();
+		expect(unsaved()).toBe(true);
+		expect(save().disabled).toBe(false);
+	});
+
+	it("frees the copies of an added picture it takes to look", async () => {
+		const clones: ImageBitmap[] = [];
+		const clone = window.structuredClone;
+		vi.spyOn(window, "structuredClone").mockImplementation((value, options) => {
+			const made = clone(value, options);
+			if (made instanceof ImageBitmap) clones.push(made);
+			return made;
+		});
+		await edit(minimalPdf(1));
+		// pdf.js listens for a paste while one of its tools is on.
+		await userEvent.click(button("Text"));
+		await expect.poll(() => q(".annotationEditorLayer.freetextEditing"), slow).not.toBeNull();
+		const canvas = new OffscreenCanvas(20, 20);
+		canvas.getContext("2d")?.fillRect(0, 0, 20, 20);
+		const data = new DataTransfer();
+		data.items.add(
+			new File([await canvas.convertToBlob({ type: "image/png" })], "a.png", { type: "image/png" })
+		);
+		const scroll = q('[data-testid="pdf-scroll"]') as HTMLElement;
+		scroll.focus();
+		scroll.dispatchEvent(
+			new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data })
+		);
+		await expect.poll(() => clones.length, slow).toBeGreaterThan(0);
+		await expect.poll(unsaved, slow).toBe(true);
+		await settled();
+		// A closed bitmap has no size.
+		expect(clones.filter((bitmap) => bitmap.width > 0)).toHaveLength(0);
+	});
+});
+
+describe("while a save is out", { timeout: 90_000 }, () => {
+	it("nothing changes the document", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await draw();
+		await expect.poll(() => save().disabled, slow).toBe(false);
+		await userEvent.click(save());
+		await expect.poll(() => posts.length, slow).toBe(1);
+
+		for (const label of ["Undo", "Redo", "Delete selected", "Draw", "Signature", "Comment"]) {
+			expect(button(label).disabled, label).toBe(true);
+		}
+		const scroll = q('[data-testid="pdf-scroll"]') as HTMLElement;
+		scroll.focus();
+		for (const init of [
+			{ key: "z", ctrlKey: true },
+			{ key: "a", ctrlKey: true },
+			{ key: "Delete" },
+		]) {
+			scroll.dispatchEvent(
+				new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })
+			);
+		}
+		await settled();
+		expect(all(".inkEditor").length).toBe(1);
+		posts[0].reply(stored());
+		await expect.poll(() => q('[data-testid="pdf-notice"]')?.textContent, slow).toContain("2");
+	});
+
+	it("what still gets into the document is not called saved", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await fillAndSave(posts);
+		// Past the inert pages: only a script gets here.
+		const field = textField() as HTMLInputElement;
+		field.value = "Hopper";
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		posts[0].reply(stored());
+		await expect.poll(() => save().textContent?.trim(), slow).toBe("Save");
+		await expect.poll(unsaved, slow).toBe(true);
+	});
+
+	it.each([
+		[
+			"editing stops",
+			async () => {
+				vi.spyOn(window, "confirm").mockReturnValue(true);
+				await userEvent.click(
+					all("button").find((b) => b.textContent?.trim() === "Stop editing") as Element
+				);
+			},
+		],
+		["the viewer is closed", () => unmountRendered()],
+	])("the version is listed although %s", async (_label, leave) => {
+		const posts = server();
+		const add = vi.spyOn(runFiles, "add");
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await fillAndSave(posts);
+		await leave();
+		posts[0].reply(stored());
+		await expect.poll(() => add.mock.calls.length, slow).toBe(1);
+		expect(add.mock.calls[0][0]).toBe("m1");
+	});
+
+	it("a file of a folder opens under the name the server stored", async () => {
+		const posts = server();
+		const open = vi.spyOn(sidePane, "openArtifact");
+		await edit(minimalPdf(1, { field: "Ada" }), "out/r.pdf");
+		await fillAndSave(posts);
+		expect(posts[0].form.get("name")).toBe("r.pdf");
+		posts[0].reply(stored("r.pdf"));
+		await expect.poll(() => open.mock.calls, slow).toEqual([["r.pdf"]]);
+	});
+});
+
+describe("a save that fails", { timeout: 90_000 }, () => {
+	it("offers the file with the changes, and sends the same save again", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }), "out/r.pdf");
+		await fillAndSave(posts);
+		posts[0].reply(new TypeError("offline"));
+		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).not.toBeNull();
+
+		await userEvent.click(q('[data-testid="pdf-download-mine"]') as Element);
+		await expect.poll(() => vi.mocked(triggerBrowserDownload).mock.calls.length, slow).toBe(1);
+		const [name, data] = vi.mocked(triggerBrowserDownload).mock.calls[0];
+		expect(name).toBe("r.pdf");
+		expect(data).toEqual(await bytesOf(posts[0].form));
+
+		await userEvent.click(save());
+		await expect.poll(() => posts.length, slow).toBe(2);
+		expect(posts[1].form.get("saveKey")).toBe(posts[0].form.get("saveKey"));
+		expect(await bytesOf(posts[1].form)).toEqual(await bytesOf(posts[0].form));
+		posts[1].reply(new TypeError("offline"));
+
+		// Changed since: another save, with a name of its own.
+		await userEvent.fill(textField() as Element, "Hopper");
+		await userEvent.click(save());
+		await expect.poll(() => posts.length, slow).toBe(3);
+		expect(posts[2].form.get("saveKey")).not.toBe(posts[0].form.get("saveKey"));
+		posts[2].reply(stored());
+		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).toBeNull();
+	});
+
+	it("is called saved after the same save succeeds, whatever was downloaded between", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await fillAndSave(posts);
+		posts[0].reply(new TypeError("offline"));
+		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).not.toBeNull();
+
+		await userEvent.fill(textField() as Element, "Eve");
+		await settled();
+		await userEvent.click(q('[data-testid="pdf-download-mine"]') as Element);
+		await expect.poll(() => vi.mocked(triggerBrowserDownload).mock.calls.length, slow).toBe(1);
+		await userEvent.fill(textField() as Element, "Grace");
+		await settled();
+
+		await userEvent.click(save());
+		await expect.poll(() => posts.length, slow).toBe(2);
+		expect(posts[1].form.get("saveKey")).toBe(posts[0].form.get("saveKey"));
+		posts[1].reply(stored());
+		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).toBeNull();
+		await expect.poll(() => save().textContent?.trim(), slow).toBe("Save");
+		await settled();
+		expect(unsaved()).toBe(false);
+	});
+});

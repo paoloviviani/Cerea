@@ -1,10 +1,11 @@
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { downloadDeliverable } from "#lib/server/execution/deliverables.ts";
 import {
-	markCurrentVersion,
-	storeDeliverable,
-	downloadDeliverable,
-} from "#lib/server/execution/deliverables.ts";
+	startedFrom,
+	storeUserVersion,
+	versionNumberOf,
+} from "#lib/server/execution/userVersion.ts";
 import { downloadFile } from "#lib/server/files/downloadFile.ts";
 import { attachmentNamed } from "#lib/server/execution/fileVersions.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -88,28 +89,7 @@ export async function attachmentShaOf(
 	return file && file.type === "hash" ? file.value : null;
 }
 
-/**
- * The file's number for a version: a stored row's, else the attachment's (1 when never numbered).
- * A hash a turn's version had earlier in the turn (`earlierShas`) names that same version.
- */
-export async function versionNumberOf(
-	conversationId: ObjectId,
-	name: string,
-	sha256: string
-): Promise<number> {
-	const row =
-		(await collections.codeExecutionOutputs.findOne(
-			{ conversationId, name, sha256 },
-			{ projection: { version: 1 } }
-		)) ??
-		(await collections.codeExecutionOutputs.findOne(
-			{ conversationId, name, earlierShas: sha256 },
-			{ projection: { version: 1 } }
-		));
-	if (row?.version) return row.version;
-	const attached = await attachmentNamed(conversationId, name, undefined, true).catch(() => null);
-	return attached?.planned.file.version ?? 1;
-}
+export { versionNumberOf };
 
 /** Why a snapshot was taken; the summary says it in the file's version list (ADR 0135 §1). */
 export type SaveReason =
@@ -214,89 +194,43 @@ export async function commitEditorSave(options: {
 		const newestAt = newestRow ? (newestRow.latestAt ?? newestRow.createdAt) : undefined;
 		const stale =
 			!side && latest && latest.sha256 !== baseSha && latest.editorSession !== sessionKey;
-		const supersededVersion = stale
-			? await versionNumberOf(conversationId, name, latest.sha256)
-			: undefined;
-		const basedOnVersion = await versionNumberOf(conversationId, name, baseSha);
-		// The session was opened on bytes the assistant's turn has since replaced in the same version
-		// (#511 updates a turn's version in place): the newest version is that very version, as the
-		// turn left it. The save does not contain the turn's changes, and says so.
-		const rebasedByTurn = Boolean(
-			stale &&
-			supersededVersion &&
-			supersededVersion === basedOnVersion &&
-			(await collections.codeExecutionOutputs.findOne(
-				{ conversationId, name, sha256: latest.sha256, earlierShas: baseSha },
-				{ projection: { _id: 1 } }
-			))
+		const { basedOnVersion, supersededVersion, note } = await startedFrom(
+			conversationId,
+			name,
+			baseSha,
+			stale ? latest.sha256 : undefined
 		);
 		// A save that is newest after the assistant's belongs with the assistant's message (where the
 		// panel lists it after that version), not with the message the editor was opened from.
 		const placeOn = ((stale || side) && latest?.messageIds?.at(-1)) || messageId;
-		const summary =
-			(label ? label.slice(0, 120) : REASON_TEXT[reason]) +
-			(rebasedByTurn
-				? `, started from version ${basedOnVersion} before the assistant's turn changed it (version ${supersededVersion}, as the assistant left it, is kept)`
-				: supersededVersion
-					? `, started from version ${basedOnVersion} (version ${supersededVersion} was made meanwhile and is kept)`
-					: "");
+		const summary = (label ? label.slice(0, 120) : REASON_TEXT[reason]) + note;
 
-		const result = await storeDeliverable({
+		const result = await storeUserVersion({
 			conversationId,
 			userId,
 			name,
 			mime: officeMime(name),
 			bytes,
-			derivedFrom: { sha256: baseSha, name },
+			baseSha,
 			tool: EDITOR_TOOL,
 			summary,
 			messageId: placeOn,
-			// The user's save: never part of an assistant turn's version (ADR 0135).
-			author: "user",
+			side,
+			rowFields: {
+				editorSession: sessionKey,
+				...(side ? { sideVersion: true } : {}),
+				// Just before the newest: listed with its number, never the current version.
+				...(side && newestAt ? { latestAt: new Date(newestAt.getTime() - 1) } : {}),
+				...(label ? { snapshotLabel: label.slice(0, 120) } : {}),
+				contentDigest: inspected.digest,
+				basedOnVersion,
+				...(stale && latest && supersededVersion
+					? { supersededSha256: latest.sha256, supersededVersion }
+					: {}),
+			},
 		});
 		if (!result.ok) return { kind: "refused", error: result.error } as const;
-		const ref: PersistedDeliverableRef = { ...result.ref, uploaded: true };
-		// The same bytes as an earlier version of the name: that version is the newest now.
-		if (result.existing) {
-			if (!side) await markCurrentVersion(conversationId, name, ref.sha256);
-		} else {
-			await collections.codeExecutionOutputs.updateOne(
-				{ conversationId, name, sha256: ref.sha256 },
-				{
-					$set: {
-						editorSession: sessionKey,
-						...(side ? { sideVersion: true } : {}),
-						// Just before the newest: listed with its number, never the current version.
-						...(side && newestAt ? { latestAt: new Date(newestAt.getTime() - 1) } : {}),
-						...(label ? { snapshotLabel: label.slice(0, 120) } : {}),
-						contentDigest: inspected.digest,
-						basedOnVersion,
-						...(stale && latest && supersededVersion
-							? { supersededSha256: latest.sha256, supersededVersion }
-							: {}),
-					},
-				}
-			);
-		}
-		const runKey = `office_editor:${baseSha.slice(0, 16)}:${ref.sha256.slice(0, 16)}`;
-		await collections.codeRunFiles
-			.updateOne(
-				{ conversationId, messageId: placeOn, runKey, fingerprint: ref.sha256 },
-				{
-					$set: { files: [ref] },
-					$setOnInsert: {
-						conversationId,
-						messageId: placeOn,
-						runKey,
-						fingerprint: ref.sha256,
-						createdAt: new Date(),
-					},
-				},
-				{ upsert: true }
-			)
-			.catch((err: { code?: number }) => {
-				if (err?.code !== 11000) throw err;
-			});
+		const { ref } = result;
 		const version = await versionNumberOf(conversationId, name, ref.sha256);
 		logger.info(
 			{

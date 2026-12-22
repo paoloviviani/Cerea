@@ -58,9 +58,18 @@
 		 * are keyed by a conversation, so such a file is drawn in the browser, from these bytes.
 		 */
 		fileUrl?: string;
+		/** A newer version arrived while the one shown has unsaved changes. */
+		newer?: boolean;
 	}
 
-	let { version, conversationId, editable = false, ownFile = false, fileUrl }: Props = $props();
+	let {
+		version,
+		conversationId,
+		editable = false,
+		ownFile = false,
+		fileUrl,
+		newer = false,
+	}: Props = $props();
 
 	// Set (to the version's hash) when the Office editor could not load or open that version:
 	// the preview takes over, with a line saying so.
@@ -130,14 +139,35 @@
 
 	const TOO_BIG = m["chat.file_view.too_big_document"]();
 
+	// The values the fetch depends on, not the objects: the registry is rebuilt as messages
+	// change, and a PDF being edited must not be read again because of it.
+	const fileName = $derived(version.name);
+	const fileSize = $derived(version.size);
+	const fileSha = $derived(version.sha256);
+	const planned = $derived(plan.kind);
+	const planFallback = $derived(plan.fallback);
+	// A PDF of the conversation itself, newest version, in the owner's own chat (ADR 0168).
+	const pdfEdit = $derived(
+		editable &&
+			ownFile &&
+			conversationId &&
+			!fileUrl &&
+			stored &&
+			kind === "pdf" &&
+			fileExtensionOf(version.name) === "pdf"
+			? { conversationId, version }
+			: undefined
+	);
+
 	// Refetch whenever the version (or its conversation) changes; a slow
 	// earlier fetch that resolves after a version switch is dropped.
 	$effect(() => {
 		const url = downloadUrl;
-		const name = version.name;
-		const size = version.size;
-		const sha = version.sha256;
-		const { kind: selected, fallback } = plan;
+		const name = fileName;
+		const size = fileSize;
+		const sha = fileSha;
+		const selected = planned;
+		const fallback = planFallback;
 		const ext = fileExtensionOf(name);
 		const here = available;
 		if (useEditor) {
@@ -366,6 +396,8 @@
 				title={baseName}
 				bytes={payload.bytes}
 				showDownload={!(conversationId && version.name.toLowerCase().endsWith(".pdf"))}
+				edit={pdfEdit}
+				{newer}
 			/>
 		</div>
 	{:else if payload?.kind === "slides"}

@@ -2,7 +2,6 @@ import type { ObjectId } from "mongodb";
 import { userIdOfOwner, withUsableFormerIds } from "#lib/server/identity/personKey.ts";
 import {
 	Configuration,
-	ClientSecretBasic,
 	ClientSecretPost,
 	allowInsecureRequests,
 	authorizationCodeGrant,
@@ -76,11 +75,22 @@ export interface OIDCUserInfo {
 	userData: UserinfoResponse;
 }
 
-/** application/x-www-form-urlencoded, as RFC 6749 section 2.3.1 asks of the Basic credentials. */
-function formUrlEncode(value: string): string {
-	return encodeURIComponent(value)
-		.replace(/%20/g, "+")
-		.replace(/[-_.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+/**
+ * How the Basic credentials are encoded: as openid-client 5 did, so `- _ . ! ~ * ' ( )` stay as they
+ * are. openid-client 6's own `ClientSecretBasic` escapes those too. A provider that decodes the
+ * credentials (RFC 6749 section 2.3.1) reads both forms alike; one that does not (GitLab) knows only
+ * the unescaped form, and refuses the client otherwise.
+ */
+function encodeCredential(value: string): string {
+	return encodeURIComponent(value).replace(/%20/g, "+");
+}
+
+/** HTTP Basic client authentication; an empty secret is sent as such (`ClientSecretBasic("")` throws). */
+function basicAuth(secret: string): ClientAuth {
+	return (_as, client, _body, headers) => {
+		const credentials = `${encodeCredential(client.client_id)}:${encodeCredential(secret)}`;
+		headers.set("authorization", `Basic ${btoa(credentials)}`);
+	};
 }
 
 function toTokenSet(response: TokenEndpointResponse & TokenEndpointResponseHelpers): TokenSet {
@@ -638,7 +648,7 @@ async function getOIDCClient(_settings: OIDCSettings, url: URL): Promise<Configu
 	const useSecretPost =
 		methods && !methods.includes("client_secret_basic") && methods.includes("client_secret_post");
 	// No secret configured: 5 still sent the credentials, with an empty secret; 6 refuses to
-	// (both `ClientSecretPost("")` and `ClientSecretBasic("")` throw).
+	// (`ClientSecretPost("")` throws).
 	const auth: ClientAuth = useSecretPost
 		? secret
 			? ClientSecretPost(secret)
@@ -646,11 +656,7 @@ async function getOIDCClient(_settings: OIDCSettings, url: URL): Promise<Configu
 					body.set("client_id", client.client_id);
 					body.set("client_secret", "");
 				}
-		: secret
-			? ClientSecretBasic(secret)
-			: (_as, client, _body, headers) => {
-					headers.set("authorization", `Basic ${btoa(`${formUrlEncode(client.client_id)}:`)}`);
-				};
+		: basicAuth(secret);
 
 	const config = new Configuration(metadata, clientId, client_config, auth);
 	config.timeout = OIDC_REQUEST_TIMEOUT_MS / 1000;

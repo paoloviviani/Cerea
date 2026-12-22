@@ -1,14 +1,47 @@
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDateTime } from "#lib/i18n/format.ts";
-	import { tick, untrack } from "svelte";
+	import { onDestroy, tick, untrack } from "svelte";
+	import { beforeNavigate } from "$app/navigation";
 	import { dataUrlBytes, openPdf } from "#lib/utils/pdfRender.ts";
+	import commentIcon from "pdfjs-dist/legacy/web/images/comment-editButton.svg?url";
 	import {
 		createPdfViewer,
 		type PdfMatches,
 		type PdfOutlineItem,
 		type PdfViewerHandle,
+		type PdfViewState,
 	} from "#lib/utils/pdfViewer.ts";
+	import type { PdfDocument } from "#lib/utils/pdfRender.ts";
+	import {
+		DEFAULT_TOOL_SETTINGS,
+		type AltTextValue,
+		type CommentView,
+		type PdfEditing,
+		type PdfEditState,
+		type PdfTool,
+		type PdfToolSettings,
+		type SignatureInput,
+	} from "#lib/utils/pdfEditor.ts";
+	import { getPdfAttachmentHost } from "#lib/utils/pdfAttachment.ts";
+	import {
+		newSaveKey,
+		pdfReadOnlyReason,
+		readOnlyText,
+		savePdf,
+		type PdfReadOnlyReason,
+	} from "#lib/utils/pdfSave.ts";
+	import type { FileArtifactVersion } from "#lib/utils/fileArtifacts.ts";
+	import { cacheFileBytes, sha256HexSync } from "#lib/utils/execution/fileIdentity.ts";
+	import { runFiles } from "#lib/stores/runFiles.svelte.ts";
+	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+	import { pdfDraft } from "#lib/stores/pdfDraft.svelte.ts";
+	import { MessageCodeExecutionUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+	import PdfEditBar from "./pdf/PdfEditBar.svelte";
+	import PdfCommentDialog from "./pdf/PdfCommentDialog.svelte";
+	import PdfSignatureDialog from "./pdf/PdfSignatureDialog.svelte";
+	import PdfAltTextDialog from "./pdf/PdfAltTextDialog.svelte";
+	import { editorLabel } from "./pdf/editLabels.ts";
 	import { triggerBrowserDownload } from "#lib/utils/fileBytes.ts";
 	import ExternalLinkModal from "../ExternalLinkModal.svelte";
 	import LucideChevronDown from "~icons/lucide/chevron-down";
@@ -26,8 +59,10 @@
 	 * A PDF read in the page with pdf.js's viewer, the same on a desktop and a
 	 * phone (the browser's own viewer draws nothing in a phone's frame): pages
 	 * drawn as they are reached, selectable text, search, zoom, page number,
-	 * contents and links. It never changes the file. pdf.js is loaded the first
-	 * time a PDF is opened; the setup is in `#lib/utils/pdfViewer.ts`.
+	 * contents and links. With `edit`, an Edit button turns on pdf.js's editors
+	 * and form fields, and Save stores the result as a new version of the file.
+	 * pdf.js is loaded the first time a PDF is opened; the setup is in
+	 * `#lib/utils/pdfViewer.ts` and `#lib/utils/pdfEditor.ts`.
 	 */
 	interface Props {
 		title: string;
@@ -39,9 +74,21 @@
 		 * itself the file the panel header already downloads, so there is only one button.
 		 */
 		showDownload?: boolean;
+		/**
+		 * The newest stored version of a PDF of the user's own conversation (or the newest
+		 * attachment): it may be edited, unless it is signed or encrypted. Absent everywhere else.
+		 */
+		edit?: {
+			conversationId: string;
+			version: FileArtifactVersion;
+			/** Asked on Edit, when the props do not follow newer versions (an attachment). */
+			stillLatest?: () => Promise<boolean>;
+		};
+		/** A newer version arrived while this one has unsaved changes. */
+		newer?: boolean;
 	}
 
-	let { title, bytes, dataUrl, showDownload = true }: Props = $props();
+	let { title, bytes, dataUrl, showDownload = true, edit, newer = false }: Props = $props();
 
 	let container: HTMLDivElement | undefined = $state();
 	let pages: HTMLDivElement | undefined = $state();
@@ -68,6 +115,287 @@
 	let outlineNav: HTMLElement | undefined = $state();
 	let outlineButton: HTMLButtonElement | undefined = $state();
 
+	// ----- editing -----
+	/** What Save writes to, taken when the file is opened: it does not follow the props. */
+	let target: { conversationId: string; version: FileArtifactVersion } | undefined;
+	let canEdit = $state(false);
+	let readOnly = $state<PdfReadOnlyReason | null>(null);
+	let editing = $state(false);
+	let editState = $state<PdfEditState>({
+		tool: "select",
+		dirty: false,
+		canUndo: false,
+		canRedo: false,
+		hasSelected: false,
+	});
+	let toolSettings = $state<PdfToolSettings>({ ...DEFAULT_TOOL_SETTINGS });
+	let saving = $state(false);
+	let saveError = $state("");
+	/** The save that failed, with the bytes it made: for Download and for sending it again. */
+	let failed = $state.raw<{ state: string; bytes: Uint8Array; key: string } | null>(null);
+	/** The component is gone: a save that comes back then still lists its version. */
+	let destroyed = false;
+	// The chat, for the branch it shows; absent where there is none.
+	const chat = getPdfAttachmentHost();
+	let notice = $state("");
+	let commentView = $state.raw<CommentView | null>(null);
+	let commentDialog = $state.raw<{ initial: string; done: (v: string | null) => void } | null>(
+		null
+	);
+	let signatureDialog = $state.raw<{ done: (v: SignatureInput | null) => void } | null>(null);
+	let altDialog = $state.raw<{
+		initial: AltTextValue;
+		done: (v: AltTextValue | null) => void;
+	} | null>(null);
+	let alertElement: HTMLDivElement | undefined = $state();
+	let commentAnchor: HTMLDivElement | undefined = $state();
+	/** The open document and what builds viewers on it, for switching to editing. */
+	let attach: ((editable: boolean, view?: PdfViewState) => Promise<void>) | undefined;
+	let reopen: ((view?: PdfViewState) => void) | undefined;
+	const unsaved = $derived(editState.dirty);
+
+	/** One dialog at a time: whatever pdf.js asked for before is cancelled. */
+	function ask<T>(open: (done: (value: T | null) => void) => void): Promise<T | null> {
+		closeDialogs();
+		return new Promise((resolve) => open((value) => resolve(value)));
+	}
+	function closeDialogs(): void {
+		commentDialog?.done(null);
+		signatureDialog?.done(null);
+		altDialog?.done(null);
+		commentDialog = signatureDialog = altDialog = null;
+	}
+
+	function editingSetup(): PdfEditing {
+		return {
+			alert: alertElement as HTMLDivElement,
+			commentAnchor: commentAnchor as HTMLDivElement,
+			signatureDescription: m["chat.pdf.edit.signature_description"](),
+			label: editorLabel,
+			onState: (state) => (editState = state),
+			dialogs: {
+				comment: (initial) =>
+					ask<string>((resolve) => {
+						commentDialog = {
+							initial,
+							done: (value) => {
+								commentDialog = null;
+								resolve(value);
+							},
+						};
+					}),
+				signature: () =>
+					ask<SignatureInput>((resolve) => {
+						signatureDialog = {
+							done: (value) => {
+								signatureDialog = null;
+								resolve(value);
+							},
+						};
+					}),
+				altText: (initial) =>
+					ask<AltTextValue>((resolve) => {
+						altDialog = {
+							initial,
+							done: (value) => {
+								altDialog = null;
+								resolve(value);
+							},
+						};
+					}),
+				showComment: (view) => (commentView = view),
+			},
+		};
+	}
+
+	/** Forget the unsaved changes: the user said so, or they are saved. */
+	function release(): void {
+		editState = { ...editState, dirty: false };
+		if (pdfDraft.held?.version.sha256 === target?.version.sha256) pdfDraft.held = null;
+	}
+
+	function confirmDiscard(): boolean {
+		if (!confirm(m["chat.pdf.edit.leave_confirm"]())) return false;
+		release();
+		return true;
+	}
+
+	// Leaving with unsaved changes asks first: another file or version and closing the pane ask
+	// the side pane's guard, navigating in the app and closing the tab are caught below.
+	$effect(() => {
+		if (!unsaved || !target) return;
+		const version = target.version;
+		const guard = { dirty: () => unsaved, confirm: confirmDiscard };
+		untrack(() => (pdfDraft.held = { identifier: sidePane.identifier, version }));
+		sidePane.artifactEditGuard = guard;
+		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+		window.addEventListener("beforeunload", warn);
+		return () => {
+			window.removeEventListener("beforeunload", warn);
+			if (sidePane.artifactEditGuard === guard) sidePane.artifactEditGuard = null;
+		};
+	});
+	beforeNavigate((navigation) => {
+		if (navigation.shallow && navigation.type === "goto") return;
+		if (!unsaved) return;
+		// A full page load: the browser asks its own question (`beforeunload`).
+		if (navigation.willUnload) return;
+		if (!confirmDiscard()) navigation.cancel();
+	});
+	onDestroy(() => {
+		destroyed = true;
+		if (pdfDraft.held?.version.sha256 === target?.version.sha256) pdfDraft.held = null;
+	});
+
+	async function startEditing(): Promise<void> {
+		if (!canEdit || editing || !handle) return;
+		notice = "";
+		const current = handle;
+		if (edit?.stillLatest && !(await edit.stillLatest())) {
+			canEdit = false;
+			return;
+		}
+		if (handle !== current || editing) return;
+		await attach?.(true, handle.viewState());
+		container?.focus({ preventScroll: true });
+	}
+
+	function stopEditing(): void {
+		if (unsaved && !confirmDiscard()) return;
+		notice = "";
+		saveError = "";
+		failed = null;
+		// The document is read again from the file, so nothing of the discarded changes stays.
+		reopen?.(handle?.viewState());
+	}
+
+	function runTool(tool: PdfTool): void {
+		notice = "";
+		commentView = null;
+		void handle?.editor?.setTool(tool);
+	}
+
+	function comment(): void {
+		notice = handle?.editor?.comment() ? "" : m["chat.pdf.edit.comment_hint"]();
+	}
+
+	function useSettings(next: PdfToolSettings): void {
+		toolSettings = next;
+		handle?.editor?.setSettings(next);
+	}
+
+	async function save(): Promise<void> {
+		const current = handle;
+		const editor = current?.editor;
+		if (!current || !editor || !target || saving) return;
+		saving = true;
+		saveError = "";
+		notice = "";
+		const { conversationId, version } = target;
+		// Another file, or no viewer at all, by the time the answer comes.
+		const movedOn = () => destroyed || handle !== current;
+		let attempt: typeof failed = null;
+		try {
+			commentView = null;
+			closeDialogs();
+			if (!editor.commit()) {
+				failed = null;
+				notice = m["chat.pdf.edit.unchanged"]();
+				return;
+			}
+			// Nothing changes the document until the answer is here.
+			editor.lock(true);
+			const state = editor.state();
+			// Sent again unchanged: the same bytes under the same name, which the server knows.
+			attempt =
+				failed?.state === state
+					? failed
+					: { state, bytes: await editor.bytes(), key: newSaveKey() };
+			const data = attempt.bytes;
+			const result = await savePdf({
+				conversationId,
+				name: version.name,
+				baseSha: version.sha256,
+				messageId: version.messageId,
+				leafId: chat?.answerMessageId(),
+				saveKey: attempt.key,
+				bytes: data,
+			});
+			if (!result.ok) {
+				if (movedOn()) return;
+				failed = attempt;
+				saveError = result.message;
+				return;
+			}
+			if (!movedOn()) {
+				failed = null;
+				release();
+				editor.markSaved(attempt.state);
+			}
+			if (result.unchanged) {
+				if (!movedOn()) notice = m["chat.pdf.edit.unchanged"]();
+				return;
+			}
+			if (sha256HexSync(data) === result.sha256) cacheFileBytes(result.sha256, data);
+			// Listed as a file of the answer it came from, whether or not the pane is still here:
+			// the server has the version either way.
+			const list = () =>
+				runFiles.add(result.update.messageId, {
+					type: MessageUpdateType.CodeExecution,
+					subtype: MessageCodeExecutionUpdateType.Outputs,
+					runKey: result.update.runKey,
+					files: result.update.files,
+				});
+			if (movedOn()) {
+				list();
+				return;
+			}
+			const saved = m["chat.pdf.edit.saved"]({ version: result.version });
+			const kept = result.supersededVersion
+				? ` ${m["chat.pdf.edit.superseded"]({ version: result.supersededVersion })}`
+				: "";
+			notice = saved + kept;
+			pdfDraft.restore = {
+				sha256: result.sha256,
+				view: current.viewState(),
+				notice,
+			};
+			list();
+			// An attachment is edited in the plain preview: its new version is in the file panel.
+			// A file in a folder is stored, and so listed, under its base name.
+			if (sidePane.view === "preview" || sidePane.identifier !== result.name) {
+				sidePane.openArtifact(result.name);
+			} else sidePane.version = null;
+		} catch {
+			if (!movedOn()) {
+				failed = attempt;
+				saveError = m["chat.pdf.edit.error_failed"]();
+			}
+		} finally {
+			editor.lock(false);
+			// A new document has its own flag (`reset`), maybe for a save of its own.
+			if (!movedOn()) saving = false;
+		}
+	}
+
+	/** The file with the unsaved changes, after a save that failed. */
+	async function downloadMine(): Promise<void> {
+		const editor = handle?.editor;
+		if (!editor || !failed || !target) return;
+		try {
+			editor.commit();
+			// Changed since: the bytes are made again.
+			const data = editor.state() === failed.state ? failed.bytes : await editor.bytes();
+			const name = target.version.name;
+			triggerBrowserDownload(
+				name.slice(name.lastIndexOf("/") + 1),
+				data.slice() as Uint8Array<ArrayBuffer>
+			);
+		} catch {
+			// Nothing to download.
+		}
+	}
+
 	function source(): Uint8Array {
 		if (bytes) return bytes;
 		if (dataUrl) return dataUrlBytes(dataUrl);
@@ -90,15 +418,69 @@
 		outline = [];
 		outlineOpen = false;
 		linkUrl = null;
+		canEdit = false;
+		readOnly = null;
+		editing = false;
+		editState = {
+			tool: "select",
+			dirty: false,
+			canUndo: false,
+			canRedo: false,
+			hasSelected: false,
+		};
+		toolSettings = { ...DEFAULT_TOOL_SETTINGS };
+		saveError = "";
+		failed = null;
+		saving = false;
+		notice = "";
+		commentView = null;
+		closeDialogs();
 	}
 
 	/** Open the document and attach a viewer; the returned function undoes both. */
-	function open(box: HTMLDivElement, holder: HTMLDivElement): () => void {
+	function open(box: HTMLDivElement, holder: HTMLDivElement, view?: PdfViewState): () => void {
 		const abort = new AbortController();
 		const { signal } = abort;
 		let viewer: PdfViewerHandle | undefined;
 		let destroy: (() => Promise<void>) | undefined;
 		reset();
+		target = edit;
+		// After a save the pane opens the new version where the old one was, still editing.
+		const saved = pdfDraft.restore?.sha256 === edit?.version.sha256 ? pdfDraft.restore : null;
+		if (saved) {
+			pdfDraft.restore = null;
+			notice = saved.notice;
+			view = saved.view;
+		}
+
+		async function build(doc: PdfDocument, editable: boolean, state?: PdfViewState) {
+			viewer?.destroy();
+			viewer = handle = undefined;
+			editing = editable;
+			const built = await createPdfViewer(
+				{
+					container: box,
+					pages: holder,
+					doc,
+					labels: {
+						page: (n, total) => m["chat.pdf.page_label"]({ title, page: n, total }),
+						note: () => m["chat.pdf.note"](),
+						date: (date) => formatDateTime(date),
+					},
+					onExternalLink: (url) => (linkUrl = url),
+					onPage: (n) => {
+						page = n;
+						pageInput = String(n);
+					},
+					onMatches: (found) => (matches = found),
+					editing: editable ? editingSetup() : undefined,
+				},
+				signal
+			);
+			if (state) built.restore(state);
+			viewer = handle = built;
+		}
+
 		void (async () => {
 			try {
 				if (!bytes && !dataUrl) {
@@ -106,7 +488,8 @@
 					failure = m["chat.pdf.nothing"]();
 					return;
 				}
-				const opened = await openPdf(source(), {
+				const data = source();
+				const opened = await openPdf(data, {
 					signal,
 					onPassword: (submit, wrong) => {
 						// A late question from a document that has since been replaced.
@@ -122,26 +505,15 @@
 				destroy = opened.destroy;
 				signal.throwIfAborted();
 				pageCount = opened.doc.numPages;
-				viewer = await createPdfViewer(
-					{
-						container: box,
-						pages: holder,
-						doc: opened.doc,
-						labels: {
-							page: (n, total) => m["chat.pdf.page_label"]({ title, page: n, total }),
-							note: () => m["chat.pdf.note"](),
-							date: (date) => formatDateTime(date),
-						},
-						onExternalLink: (url) => (linkUrl = url),
-						onPage: (n) => {
-							page = n;
-							pageInput = String(n);
-						},
-						onMatches: (found) => (matches = found),
-					},
-					signal
-				);
-				handle = viewer;
+				// A file that cannot be checked stays read only.
+				if (target && !opened.doc.isPureXfa) {
+					const reason = await pdfReadOnlyReason(opened.doc, data).catch(() => undefined);
+					signal.throwIfAborted();
+					readOnly = reason ?? null;
+					canEdit = reason === null;
+				}
+				await build(opened.doc, !!saved && canEdit, view);
+				attach = (editable, state) => build(opened.doc, editable, state);
 				status = "ready";
 				// The viewer is usable without the contents: a damaged outline is left out.
 				const items = await opened.doc.getOutline().catch(() => null);
@@ -154,8 +526,9 @@
 			}
 		})();
 		return () => {
+			attach = undefined;
 			viewer?.destroy();
-			viewer = undefined;
+			viewer = handle = undefined;
 			abort.abort();
 			void destroy?.();
 		};
@@ -168,7 +541,17 @@
 		const box = container;
 		const holder = pages;
 		if (!box || !holder) return;
-		return untrack(() => open(box, holder));
+		return untrack(() => {
+			let close = open(box, holder);
+			reopen = (view) => {
+				close();
+				close = open(box, holder, view);
+			};
+			return () => {
+				reopen = undefined;
+				close();
+			};
+		});
 	});
 
 	function sendPassword(event: SubmitEvent): void {
@@ -291,6 +674,7 @@
 <div
 	class="cerea-pdf @container flex h-full min-h-0 flex-col bg-sunken"
 	data-testid="pdf-viewer"
+	style:--comment-edit-button-icon={`url("${commentIcon}")`}
 	onkeydown={onKeydown}
 >
 	<div
@@ -367,13 +751,24 @@
 		{:else if status === "loading"}
 			<span class="px-1.5" role="status">{m["chat.pdf.loading"]()}</span>
 		{/if}
-		<span class="ml-auto flex flex-none items-center">
+		<span class="ml-auto flex flex-none items-center gap-1">
+			{#if status === "ready" && canEdit && !editing}
+				<button
+					type="button"
+					class="btn rounded-lg border border-accent bg-accent-solid px-3 py-1 font-semibold text-white hover:bg-accent-solid-hover"
+					aria-label={m["chat.pdf.edit.edit_label"]({ title })}
+					onclick={() => void startEditing()}
+					data-testid="pdf-edit"
+				>
+					{m["chat.pdf.edit.edit"]()}
+				</button>
+			{/if}
 			<button
 				type="button"
 				class={button}
 				onclick={openInNewTab}
 				aria-label={m["chat.pdf.open_label"]({ title })}
-				title={m["chat.pdf.open_title"]()}
+				title={unsaved ? m["chat.pdf.edit.open_saved"]() : m["chat.pdf.open_title"]()}
 			>
 				<LucideExternalLink class="size-4" />
 				<span class="hidden @xl:inline">{m["chat.pdf.new_tab"]()}</span>
@@ -384,7 +779,7 @@
 					class={button}
 					onclick={download}
 					aria-label={m["chat.pdf.download_label"]({ title })}
-					title={m["chat.pdf.download_as"]()}
+					title={unsaved ? m["chat.pdf.edit.download_saved"]() : m["chat.pdf.download_as"]()}
 					data-testid="pdf-download"
 				>
 					<LucideDownload class="size-4" />
@@ -393,6 +788,76 @@
 			{/if}
 		</span>
 	</div>
+
+	{#if editing && status === "ready"}
+		<PdfEditBar
+			{editState}
+			settings={toolSettings}
+			{saving}
+			ontool={runTool}
+			onimage={() => void handle?.editor?.addImage()}
+			onsignature={() => void handle?.editor?.addSignature()}
+			oncomment={comment}
+			onsettings={useSettings}
+			onundo={() => handle?.editor?.undo()}
+			onredo={() => handle?.editor?.redo()}
+			ondelete={() => handle?.editor?.removeSelected()}
+			onsave={() => void save()}
+			onstop={stopEditing}
+		/>
+	{/if}
+	{#if readOnly && status === "ready"}
+		<p
+			class="flex-none border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
+			role="status"
+			data-testid="pdf-read-only"
+		>
+			{readOnlyText(readOnly)}
+		</p>
+	{/if}
+	{#if newer && unsaved}
+		<p
+			class="flex-none border-b border-warn/30 bg-warn-subtle px-3 py-1.5 text-xs text-warn"
+			role="status"
+			data-testid="pdf-newer"
+		>
+			{m["chat.pdf.edit.newer"]()}
+		</p>
+	{/if}
+	{#if saveError}
+		<p
+			class="flex-none border-b border-warn/30 bg-warn-subtle px-3 py-1.5 text-xs text-warn"
+			role="alert"
+			data-testid="pdf-save-error"
+		>
+			{saveError}
+			{#if failed}
+				<button
+					type="button"
+					class="ml-1 font-semibold underline"
+					onclick={() => void downloadMine()}
+					data-testid="pdf-download-mine"
+				>
+					{m["chat.pdf.edit.download_mine"]()}
+				</button>
+			{/if}
+		</p>
+	{:else if unsaved}
+		<p
+			class="flex-none border-b border-line bg-sunken px-3 py-1 text-xs text-ink-muted"
+			data-testid="pdf-unsaved"
+		>
+			{m["chat.pdf.edit.unsaved"]()}
+		</p>
+	{:else if notice}
+		<p
+			class="flex-none border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
+			role="status"
+			data-testid="pdf-notice"
+		>
+			{notice}
+		</p>
+	{/if}
 
 	{#if findOpen}
 		<div
@@ -467,8 +932,35 @@
 			data-testid="pdf-scroll"
 			onkeydowncapture={onKeydownCapture}
 		>
-			<div bind:this={pages} class="pdfViewer"></div>
+			<!-- Nothing is typed or drawn while a save is being made: it would be lost. -->
+			<div bind:this={pages} class="pdfViewer" inert={saving}></div>
 		</div>
+		<div bind:this={alertElement} class="sr-only" aria-live="polite"></div>
+		<div bind:this={commentAnchor} id="commentPopup" class="sr-only"></div>
+
+		{#if commentView}
+			<div
+				class="absolute inset-x-2 bottom-2 z-20 mx-auto flex max-h-[60%] max-w-sm flex-col gap-2 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg"
+				role="dialog"
+				aria-label={m["chat.pdf.edit.comment_title"]()}
+				data-testid="pdf-comment-view"
+			>
+				<p class="min-h-0 overflow-auto break-words whitespace-pre-wrap text-ink">
+					{commentView.text}
+				</p>
+				<div class="flex flex-wrap justify-end gap-1 text-xs">
+					<button type="button" class={button} onclick={() => commentView?.edit()}>
+						{m["chat.pdf.edit.comment_edit"]()}
+					</button>
+					<button type="button" class={button} onclick={() => commentView?.remove()}>
+						{m["chat.pdf.edit.comment_delete"]()}
+					</button>
+					<button type="button" class={button} onclick={() => (commentView = null)}>
+						{m["chat.pdf.edit.comment_close"]()}
+					</button>
+				</div>
+			</div>
+		{/if}
 
 		{#if outlineOpen}
 			<nav
@@ -514,6 +1006,19 @@
 	</div>
 </div>
 
+{#if commentDialog}
+	<PdfCommentDialog
+		initial={commentDialog.initial}
+		onclose={(value) => commentDialog?.done(value)}
+	/>
+{/if}
+{#if signatureDialog}
+	<PdfSignatureDialog onclose={(value) => signatureDialog?.done(value)} />
+{/if}
+{#if altDialog}
+	<PdfAltTextDialog initial={altDialog.initial} onclose={(value) => altDialog?.done(value)} />
+{/if}
+
 {#if linkUrl}
 	<ExternalLinkModal url={linkUrl} onclose={() => (linkUrl = null)} />
 {/if}
@@ -530,6 +1035,27 @@
 	/* pdf.js's play button for embedded media, which `pdfViewer.ts` gives nothing to play. */
 	:global(.cerea-pdf .mediaAnnotation) {
 		display: none;
+	}
+	/*
+	 * pdf.js's own buttons on a note (its toolbar, the comment mark). The app's reset has buttons
+	 * inherit the font, and inside a page that is the note's: a line far taller than the button,
+	 * which put its icon outside it.
+	 */
+	:global(.cerea-pdf .pdfViewer button),
+	:global(.cerea-pdf .editToolbar) {
+		font:
+			13px/normal system-ui,
+			sans-serif;
+	}
+	:global(.cerea-pdf .pdfViewer button::before) {
+		vertical-align: top;
+	}
+	/*
+	 * The comment mark sits on a white page and takes the note's colour: the dark theme's pale
+	 * icon would not show on it.
+	 */
+	:global(.cerea-pdf.cerea-pdf .pdfViewer .annotationCommentButton) {
+		color-scheme: light;
 	}
 	/* The viewer's stylesheet sets `color-scheme` on its root; follow the app's theme. */
 	:global(.cerea-pdf.cerea-pdf) {

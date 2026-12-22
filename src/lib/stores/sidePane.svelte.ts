@@ -1,4 +1,5 @@
 import { browser } from "$app/env";
+import type { PdfAttachmentPreview } from "#lib/utils/pdfAttachment.ts";
 
 // Loose absolute bounds for a resized width; the real visual bounds are
 // proportional (each pane keeps at least 20% of the chat/panel split, see
@@ -59,6 +60,8 @@ export interface FencePreview {
 	/** For "slides": the "approximate rendering" note, and what it is about. */
 	note?: string | null;
 	details?: string[];
+	/** For "pdf": the attachment shown, when it may be edited or has a newer version. */
+	attachment?: PdfAttachmentPreview;
 }
 
 /**
@@ -153,9 +156,16 @@ class SidePaneStore {
 	 */
 	artifactEditGuard: { dirty: () => boolean; confirm: () => boolean } | null = null;
 
+	/** Before another version of the open artifact is shown: asks about unsaved changes. */
+	mayLeaveVersion(): boolean {
+		return this.mayLeaveArtifact();
+	}
+
 	/** Whether the pane may leave the artifact open now (see `artifactEditGuard`). */
 	private mayLeaveArtifact(): boolean {
-		if (!this.open || this.view !== "artifact" || !this.artifactEditGuard) return true;
+		// The plain preview too: an attached PDF is edited there.
+		const editable = this.view === "artifact" || this.view === "preview";
+		if (!this.open || !editable || !this.artifactEditGuard) return true;
 		return !this.artifactEditGuard.dirty() || this.artifactEditGuard.confirm();
 	}
 
@@ -224,8 +234,9 @@ class SidePaneStore {
 	}
 
 	openArtifact(identifier: string, version: number | null = null) {
-		if ((this.identifier !== identifier || this.version !== version) && !this.mayLeaveArtifact())
-			return;
+		const same =
+			this.view === "artifact" && this.identifier === identifier && this.version === version;
+		if (!same && !this.mayLeaveArtifact()) return;
 		if (this.identifier !== identifier) {
 			this.tab = "preview";
 			this.userPinnedTab = false;

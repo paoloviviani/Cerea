@@ -43,6 +43,7 @@ import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types
 import { syncOpenEditor } from "#lib/server/euroOffice/commandService.ts";
 import { lockForAssistantTurn } from "#lib/server/documents/live/turnLock.ts";
 import { EDITOR_TOOL, editorNewsFor } from "#lib/server/euroOffice/store.ts";
+import { pdfNewsFor } from "#lib/server/pdfEditor/save.ts";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
 import { DOC_READ_TOOL_NAME } from "./toolNames";
@@ -539,7 +540,7 @@ type Loaded =
 	| {
 			ok: true;
 			file: Extract<ConversationFile, { ok: true }>;
-			/** News for the assistant: the user edited this file in the Office editor since it last read it. */
+			/** News for the assistant: the user edited this file (Office editor, PDF viewer) since it last read it. */
 			editorNews?: string;
 			/** Called when a result carrying the news is on its way: only then is the news used up. */
 			newsSeen?: () => Promise<void>;
@@ -591,9 +592,13 @@ async function loadDocument(
 	// What the user did in the editor since the assistant last read this file, said plainly once.
 	const news = ahead
 		? ahead.news
-		: file.origin === "output" && file.tool === EDITOR_TOOL
-			? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
-			: null;
+		: /\.pdf$/i.test(file.name)
+			? await pdfNewsFor(ctx.conversationId, file.name, file.sha256, await branchOfCall(ctx)).catch(
+					() => null
+				)
+			: file.origin === "output" && file.tool === EDITOR_TOOL
+				? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
+				: null;
 	return {
 		ok: true,
 		file,
@@ -779,7 +784,8 @@ export function createDocumentBuiltins(
 						"The structure of a Word, Excel, PowerPoint or PDF file with stable ids and short text previews: " +
 						"Word paragraphs (p1...), tables (t1...) and images; Excel sheets, used ranges, tables and charts; " +
 						"PowerPoint slides, shapes, placeholders, images and notes; a PDF's pages (size and text lines with " +
-						"positions) and, when it has a form, its fields (name, type, page, current value, allowed values, " +
+						"positions), its notes (highlights with the words under them, comments, text and drawings added " +
+						"on the page: page, kind, text, author) and, when it has a form, its fields (name, type, page, current value, allowed values, " +
 						"flags, rect, label, table). PDF positions are points, origin at the page's bottom left. " +
 						"Call it first; the ids it " +
 						"gives are what doc_read and doc_edit take.",

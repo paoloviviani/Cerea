@@ -24,6 +24,11 @@
 		previewUrlFor,
 		slidesPayloadFor,
 	} from "#lib/utils/officePreview.ts";
+	import {
+		fetchPdfAttachmentStatus,
+		getPdfAttachmentHost,
+		type PdfAttachmentPreview,
+	} from "#lib/utils/pdfAttachment.ts";
 
 	interface Props {
 		file: MessageFile;
@@ -155,8 +160,56 @@
 		return { url, name: file.name };
 	}
 
+	const attachmentHost = getPdfAttachmentHost();
+
+	/**
+	 * An attached PDF of the user's own chat can be edited, on its newest version only. Not a
+	 * file still in the composer, another surface's store, a read-only view or a withheld file.
+	 */
+	async function pdfAttachment(): Promise<PdfAttachmentPreview | undefined> {
+		if (file.type !== "hash" || canClose || file.binary || fileBaseUrl !== undefined) return;
+		const conversationId = attachmentHost?.conversationId();
+		const messageId = attachmentHost?.answerMessageId();
+		const { value: sha256, name, version = 1 } = file;
+		if (!conversationId || !messageId || file.withheld || !/\.pdf$/i.test(name)) return;
+		const ask = () => fetchPdfAttachmentStatus({ conversationId, name, sha256, messageId });
+		const status = await ask();
+		if (!status) return;
+		const newer = (found: typeof status) => ({
+			newer: found.origin === "attachment" ? ("attached" as const) : ("saved" as const),
+			openNewest: found.origin === "output" && attachmentHost?.hasFile(name) === true,
+		});
+		if (!status.latest) return { sha256, name, ...newer(status) };
+		return {
+			sha256,
+			name,
+			edit: {
+				conversationId,
+				version: { name, sha256, version, messageId, size: 0 },
+				stillLatest: async () => {
+					const now = await ask();
+					// Unknown: the server checks again on Save.
+					if (!now || now.latest) return true;
+					const shown = sidePane.preview?.attachment;
+					if (shown?.sha256 === sha256) Object.assign(shown, newer(now));
+					return false;
+				},
+			},
+		};
+	}
+
 	async function openPdfPreview(): Promise<void> {
 		if (officeBusy) return;
+		// The same attachment, open with unsaved changes: leave it as it is.
+		if (
+			file.type === "hash" &&
+			sidePane.open &&
+			sidePane.view === "preview" &&
+			sidePane.preview?.attachment?.sha256 === file.value &&
+			sidePane.artifactEditGuard?.dirty()
+		) {
+			return;
+		}
 		officeBusy = true;
 		officeError = null;
 		pdfFailed = false;
@@ -170,9 +223,11 @@
 				for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
 				source = new Blob([bytes], { type: "application/pdf" });
 			}
+			const attachment = await pdfAttachment();
 			sidePane.openPreview({
 				...(await pdfPayloadFromSource(file.name, source)),
 				download: sideDownload(),
+				...(attachment ? { attachment } : {}),
 			});
 		} catch (err) {
 			officeError = err instanceof Error ? err.message : m["chat.uploaded.preview_unavailable"]();
