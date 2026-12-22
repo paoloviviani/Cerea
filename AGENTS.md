@@ -305,6 +305,7 @@ src/
 - `conversations` - Chat sessions with nested messages
 - `projects` - Groups of conversations sharing standing context
 - `users` - User accounts (OIDC-backed)
+- `appSignIns`, `appSignInRequests` - Native apps signed in as a user, and their one-time consent forms and codes; hashes only, TTL (ADR 0169)
 - `sessions` - Session data
 - `sharedArtifacts`, `shareSettings` - Public share links to an artifact or file (`src/lib/server/sharing/`, served at `/s/<token>`; user docs in [docs/artifacts.md](docs/artifacts.md))
 - Retired, never dropped: `assistants`, `reports`, `sharedConversations` (the old conversation share links). No type or index; read by raw name only so erasure, merge and conversation delete still reach old rows (`RETIRED_COLLECTIONS`, `legacyShares.ts`)
@@ -685,6 +686,12 @@ Full reference: [docs/dev/person-key.md](docs/dev/person-key.md).
 Cross-process signals are doorbells over Valkey (`src/lib/server/bus/`, ADR 0160): "look now", never a payload of record. Mongo stays the record and replay source, every reader keeps a safety poll, and with `CHAT_VALKEY_URL` unset or Valkey down everything polls as before. Ring after the write (`ringTurn`, `ringLive`, the stop route), never before it.
 
 Full reference: [docs/dev/event-bus.md](docs/dev/event-bus.md).
+
+### Sign-in for native apps (ADR 0169)
+
+Cerea issues its own tokens to apps (`src/lib/server/appSignIn/`): consent at `/app-sign-in`, PKCE, rotating refresh tokens. A bearer request exists only under `/api/v3/`, is never an administrator and never falls back to the cookie. Anything long-lived opened by an app closes on `onAppSignInEnded`.
+
+Full reference: [docs/dev/app-sign-in.md](docs/dev/app-sign-in.md).
 
 ### Configuration
 
