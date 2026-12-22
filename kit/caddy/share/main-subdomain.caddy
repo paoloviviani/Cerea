@@ -2,8 +2,9 @@
 # on the share host (site-subdomain.caddy). Signed-in links always use this path on
 # the app's own host, where the visitor's session is. The chat refuses an anyone
 # link here and a signed-in link on the share host.
-handle {$SHARE_PATH:/s}/* {
-	uri strip_prefix {$SHARE_PATH:/s}
+# handle_path, not handle with `uri strip_prefix`: Caddy orders `rewrite` before
+# `uri`, so the prefix would be stripped too late (/s/<token> -> /chat/s/s/<token>).
+handle_path {$SHARE_PATH:/s}/* {
 	rewrite * /chat/s{uri}
 	reverse_proxy chat:3000 {
 		import to_app

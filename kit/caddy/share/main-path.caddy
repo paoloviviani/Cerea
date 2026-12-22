@@ -3,8 +3,9 @@
 # Anyone's links then run shared HTML on this origin, isolated only by the CSP
 # sandbox the chat sets: a subdomain (SHARE_MODE=subdomain) is the safer shape for
 # public links, see ./configure. Signed-in links always use this path.
-handle {$SHARE_PATH:/s}/* {
-	uri strip_prefix {$SHARE_PATH:/s}
+# handle_path, not handle with `uri strip_prefix`: Caddy orders `rewrite` before
+# `uri`, so the prefix would be stripped too late (/s/<token> -> /chat/s/s/<token>).
+handle_path {$SHARE_PATH:/s}/* {
 	rewrite * /chat/s{uri}
 	reverse_proxy chat:3000 {
 		import to_app

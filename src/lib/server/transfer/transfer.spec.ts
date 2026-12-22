@@ -22,6 +22,7 @@ import {
 import * as upload from "../../../routes/api/v2/transfer/files/[[id]]/+server";
 import * as download from "../../../routes/api/v2/transfer/blob/+server";
 import { OpError } from "#lib/types/machineProtocol.ts";
+import { setPersonKeyMigrationEnabledForTests } from "#lib/server/identity/personKey.ts";
 import {
 	authenticateTicket,
 	mintDownloadTicket,
@@ -52,6 +53,7 @@ import { deriveMime } from "./mime";
 import { onDeviceRemoved } from "./deviceRemoval";
 import { deleteContentBlobIfIdle, touchContentBlob } from "#lib/server/blobs/contentAddressed.ts";
 import type { FileVersion } from "#lib/types/FileRegistry.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 const okGate: TransferGate = {
 	fileWriteEnabled: () => true,
@@ -66,7 +68,29 @@ const copyToMachine = (link: Parameters<typeof copyTo>[0], input: Parameters<typ
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 const store = () => collections.blobStore;
-const scope = (sessionId = "s1") => ({ kind: "agentSession" as const, deviceId: "d1", sessionId });
+// A paired machine has two ids, as in production: its row's `_id` (what a ticket names) and the
+// machine's own id from its `machine-id` file (what it sends in the header).
+const D1 = new ObjectId().toHexString();
+const D2 = new ObjectId().toHexString();
+const M1 = "machine-one";
+const M2 = "machine-two";
+const scope = (sessionId = "s1") => ({ kind: "agentSession" as const, deviceId: D1, sessionId });
+
+/** The pairing row of `D1` or `D2`, owned by `userId`. */
+async function pair(userId: OwnerKey, deviceId = D1) {
+	await collections.codeDevices.updateOne(
+		{ _id: new ObjectId(deviceId) },
+		{ $set: { userId: userId as ObjectId, machineId: deviceId === D1 ? M1 : M2 } },
+		{ upsert: true }
+	);
+}
+
+/** Pairs the machine a minted ticket names to the ticket's owner, and returns the ticket row. */
+async function pairFor(secret: string) {
+	const row = (await collections.transferTickets.findOne({ tokenHash: sha(secret) }))!;
+	await pair(row.userId, row.deviceId);
+	return row;
+}
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 
 beforeAll(async () => {
@@ -79,6 +103,7 @@ afterEach(async () => {
 		collections.fileRegistry.deleteMany({}),
 		collections.transferTickets.deleteMany({}),
 		collections.transferChunks.deleteMany({}),
+		collections.codeDevices.deleteMany({}),
 	]);
 	await cleanupTestData();
 });
@@ -155,38 +180,39 @@ describe("tickets", () => {
 
 	it("authenticates by secret, direction, machine, expiry and use", async () => {
 		const userId = new ObjectId();
-		const t = await mintUploadTicket({ userId, deviceId: "d1", maxSize: 100 });
+		await pair(userId);
+		const t = await mintUploadTicket({ userId, deviceId: D1, maxSize: 100 });
 		expect(t.ticket.startsWith("ctk_")).toBe(true);
 		// Only a hash is stored.
 		const row = await collections.transferTickets.findOne({ _id: new ObjectId(t.id) });
 		expect(JSON.stringify(row)).not.toContain(t.ticket);
 
-		expect((await authenticateTicket(headers(t.ticket, "d1"), "upload"))._id.toHexString()).toBe(
+		expect((await authenticateTicket(headers(t.ticket, M1), "upload"))._id.toHexString()).toBe(
 			t.id
 		);
 		await expect(authenticateTicket(new Headers(), "upload")).rejects.toMatchObject({
 			status: 401,
 		});
-		await expect(authenticateTicket(headers("ctk_nope", "d1"), "upload")).rejects.toMatchObject({
+		await expect(authenticateTicket(headers("ctk_nope", M1), "upload")).rejects.toMatchObject({
 			status: 401,
 		});
-		await expect(authenticateTicket(headers(t.ticket, "d1"), "download")).rejects.toMatchObject({
+		await expect(authenticateTicket(headers(t.ticket, M1), "download")).rejects.toMatchObject({
 			status: 401,
 		});
-		await expect(authenticateTicket(headers(t.ticket, "other"), "upload")).rejects.toMatchObject({
+		await expect(authenticateTicket(headers(t.ticket, M2), "upload")).rejects.toMatchObject({
 			status: 403,
 		});
 		await expect(authenticateTicket(headers(t.ticket), "upload")).rejects.toMatchObject({
 			status: 403,
 		});
 		await expect(
-			authenticateTicket(headers(t.ticket, "d1"), "upload", new Date(t.expiresAt.getTime() + 1))
+			authenticateTicket(headers(t.ticket, M1), "upload", new Date(t.expiresAt.getTime() + 1))
 		).rejects.toMatchObject({ status: 410 });
 		await collections.transferTickets.updateOne(
 			{ _id: new ObjectId(t.id) },
 			{ $set: { consumedAt: new Date() } }
 		);
-		await expect(authenticateTicket(headers(t.ticket, "d1"), "upload")).rejects.toMatchObject({
+		await expect(authenticateTicket(headers(t.ticket, M1), "upload")).rejects.toMatchObject({
 			status: 410,
 		});
 	});
@@ -199,6 +225,81 @@ describe("tickets", () => {
 		expect(t?.size).toBe(4);
 		const row = await collections.transferTickets.findOne({ _id: new ObjectId(t!.id) });
 		expect(row).toMatchObject({ direction: "download", sha256: stored.sha256, maxSize: 4 });
+	});
+});
+
+describe("the machine a ticket is bound to", () => {
+	const headers = (secret: string, machine: string) =>
+		new Headers({ [TICKET_HEADER]: secret, [MACHINE_HEADER]: machine });
+	const refused = { status: 403, message: "The ticket belongs to another machine" };
+
+	it("is recognised by the id it sends, never by its pairing row's id", async () => {
+		const userId = new ObjectId();
+		await pair(userId);
+		const t = await mintUploadTicket({ userId, deviceId: D1, maxSize: 100 });
+		await expect(authenticateTicket(headers(t.ticket, M1), "upload")).resolves.toMatchObject({
+			deviceId: D1,
+		});
+		await expect(authenticateTicket(headers(t.ticket, D1), "upload")).rejects.toMatchObject(
+			refused
+		);
+	});
+
+	it("is refused when there is no such machine, or it is another user's", async () => {
+		const userId = new ObjectId();
+		const unknown = await mintUploadTicket({ userId, deviceId: D1, maxSize: 100 });
+		await expect(authenticateTicket(headers(unknown.ticket, M1), "upload")).rejects.toMatchObject(
+			refused
+		);
+		await expect(authenticateTicket(headers(unknown.ticket, D1), "upload")).rejects.toMatchObject(
+			refused
+		);
+		await pair(new ObjectId());
+		await expect(authenticateTicket(headers(unknown.ticket, M1), "upload")).rejects.toMatchObject(
+			refused
+		);
+	});
+
+	it("is refused once its pairing is revoked, and accepted while it is pending", async () => {
+		const userId = new ObjectId();
+		await pair(userId);
+		const t = await mintUploadTicket({ userId, deviceId: D1, maxSize: 100 });
+		const setStatus = (status: "pending" | "revoked") =>
+			collections.codeDevices.updateOne({ _id: new ObjectId(D1) }, { $set: { status } });
+		await setStatus("revoked");
+		await expect(authenticateTicket(headers(t.ticket, M1), "upload")).rejects.toMatchObject(
+			refused
+		);
+		await setStatus("pending");
+		await expect(authenticateTicket(headers(t.ticket, M1), "upload")).resolves.toMatchObject({
+			deviceId: D1,
+		});
+	});
+
+	it("is found by its users._id row when the ticket holds the person key", async () => {
+		const userId = new ObjectId();
+		const gatewayUserId = "gw-ticket-0000-4000-8000-00000000000a";
+		setPersonKeyMigrationEnabledForTests(true);
+		try {
+			await collections.users.insertOne({
+				_id: userId,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+				name: "n",
+				hfUserId: new ObjectId().toString(),
+				gatewayUserId,
+			} as never);
+			await pair(userId);
+			const t = await mintUploadTicket({ userId, deviceId: D1, maxSize: 100 });
+			const row = await collections.transferTickets.findOne({ _id: new ObjectId(t.id) });
+			expect(row?.userId).toBe(gatewayUserId);
+			await expect(authenticateTicket(headers(t.ticket, M1), "upload")).resolves.toMatchObject({
+				deviceId: D1,
+			});
+		} finally {
+			setPersonKeyMigrationEnabledForTests(undefined);
+			await collections.users.deleteOne({ _id: userId });
+		}
 	});
 });
 
@@ -219,7 +320,7 @@ describe("resumable upload (tus)", () => {
 			headers: {
 				"tus-resumable": "1.0.0",
 				[TICKET_HEADER]: ticket,
-				[MACHINE_HEADER]: "d1",
+				[MACHINE_HEADER]: M1,
 				...(body
 					? {
 							"content-type": "application/offset+octet-stream",
@@ -232,7 +333,8 @@ describe("resumable upload (tus)", () => {
 		});
 
 	async function create(size: number, userId = new ObjectId(), meta = "", maxSize = 1_000_000) {
-		const t = await mintUploadTicket({ userId, deviceId: "d1", sessionId: "s1", maxSize });
+		await pair(userId);
+		const t = await mintUploadTicket({ userId, deviceId: D1, sessionId: "s1", maxSize });
 		const res = await tus("POST", URL_BASE, t.ticket, {
 			"upload-length": String(size),
 			...(meta ? { "upload-metadata": meta } : {}),
@@ -339,9 +441,11 @@ describe("resumable upload (tus)", () => {
 			headers: { "tus-resumable": "1.0.0" },
 		});
 		expect(noTicket.status).toBe(401);
-		const other = await mintUploadTicket({ userId: new ObjectId(), deviceId: "d1", maxSize: 100 });
-		expect((await tus("HEAD", location, other.ticket)).status).toBe(403);
-		const wrongMachine = await tus("HEAD", location, t.ticket, { [MACHINE_HEADER]: "d2" });
+		// Another user's ticket, presented by its own machine: authenticated, but not for this upload.
+		const other = await mintUploadTicket({ userId: new ObjectId(), deviceId: D2, maxSize: 100 });
+		await pairFor(other.ticket);
+		expect((await tus("HEAD", location, other.ticket, { [MACHINE_HEADER]: M2 })).status).toBe(403);
+		const wrongMachine = await tus("HEAD", location, t.ticket, { [MACHINE_HEADER]: M2 });
 		expect(wrongMachine.status).toBe(403);
 		await collections.transferTickets.updateOne(
 			{ _id: new ObjectId(t.id) },
@@ -370,16 +474,17 @@ describe("Range download", () => {
 			method,
 			path: "/api/v2/transfer/blob",
 			routeId: ROUTE,
-			headers: { [TICKET_HEADER]: ticket, [MACHINE_HEADER]: "d1", ...(range ? { range } : {}) },
+			headers: { [TICKET_HEADER]: ticket, [MACHINE_HEADER]: M1, ...(range ? { range } : {}) },
 		});
 	const bytes = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256));
 
 	async function ticketFor() {
 		const userId = new ObjectId();
 		const stored = await putContentBlob(store(), userId, bytes);
+		await pair(userId);
 		return {
 			userId,
-			t: (await mintDownloadTicket({ userId, deviceId: "d1", sha256: stored.sha256 }))!,
+			t: (await mintDownloadTicket({ userId, deviceId: D1, sha256: stored.sha256 }))!,
 		};
 	}
 
@@ -414,7 +519,7 @@ describe("Range download", () => {
 			headers: { [TICKET_HEADER]: t.ticket, [MACHINE_HEADER]: "x" },
 		});
 		expect(wrong.status).toBe(403);
-		const up = await mintUploadTicket({ userId: new ObjectId(), deviceId: "d1", maxSize: 10 });
+		const up = await mintUploadTicket({ userId: new ObjectId(), deviceId: D1, maxSize: 10 });
 		expect((await get(up.ticket)).status).toBe(401);
 		expect(
 			(await testRequest(download.GET, { path: "/api/v2/transfer/blob", routeId: ROUTE })).status
@@ -429,7 +534,7 @@ describe("file registry", () => {
 		const b = Buffer.from("two");
 		const prov = {
 			kind: "machine" as const,
-			deviceId: "d1",
+			deviceId: D1,
 			sessionId: "s1",
 			workspaceId: "w",
 			path: "a.txt",
@@ -622,10 +727,8 @@ describe("copies between a machine and Cerea", () => {
 	// A fake machine that uploads over the real endpoint, as galopin does.
 	function fakePush(bytes: Buffer, claim = sha(bytes)) {
 		return async (args: { ticket: string }) => {
-			const id = (await collections.transferTickets.findOne({
-				tokenHash: sha(args.ticket),
-			}))!._id.toHexString();
-			const h = { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: "d1", "tus-resumable": "1.0.0" };
+			const id = (await pairFor(args.ticket))._id.toHexString();
+			const h = { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: M1, "tus-resumable": "1.0.0" };
 			const created = await testRequest(upload.POST, {
 				method: "POST",
 				path: "/api/v2/transfer/files",
@@ -651,7 +754,7 @@ describe("copies between a machine and Cerea", () => {
 	}
 	const input = (userId: ObjectId) => ({
 		userId,
-		deviceId: "d1",
+		deviceId: D1,
 		sessionId: "s1",
 		workspaceId: "w",
 		path: "out/report.md",
@@ -673,7 +776,7 @@ describe("copies between a machine and Cerea", () => {
 		});
 		expect(r.file.provenance).toMatchObject({
 			kind: "machine",
-			deviceId: "d1",
+			deviceId: D1,
 			sessionId: "s1",
 			path: "out/report.md",
 			shownRevision: "9:9:9:9",
@@ -709,7 +812,7 @@ describe("copies between a machine and Cerea", () => {
 					const res = await testRequest(download.GET, {
 						path: "/api/v2/transfer/blob",
 						routeId: "/api/v2/transfer/blob",
-						headers: { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: "d1" },
+						headers: { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: M1 },
 					});
 					expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
 					return { entry: {} as never, sha256: sha(bytes), size: bytes.length };
@@ -718,7 +821,7 @@ describe("copies between a machine and Cerea", () => {
 			{
 				userId,
 				fileId: file._id,
-				deviceId: "d1",
+				deviceId: D1,
 				workspaceId: "w",
 				path: "x.txt",
 				ifRevision: null,
@@ -729,7 +832,7 @@ describe("copies between a machine and Cerea", () => {
 		await expect(
 			copyToMachine(
 				{ filesPull: async () => ({ entry: {} as never, sha256: "0".repeat(64), size: 1 }) },
-				{ userId, fileId: file._id, deviceId: "d1", workspaceId: "w", path: "x", ifRevision: null }
+				{ userId, fileId: file._id, deviceId: D1, workspaceId: "w", path: "x", ifRevision: null }
 			)
 		).rejects.toMatchObject({ code: "backend" });
 		await expect(
@@ -738,7 +841,7 @@ describe("copies between a machine and Cerea", () => {
 				{
 					userId: new ObjectId(),
 					fileId: file._id,
-					deviceId: "d1",
+					deviceId: D1,
 					workspaceId: "w",
 					path: "x",
 					ifRevision: null,
@@ -943,10 +1046,8 @@ describe("provenance and usage (G2, G3)", () => {
 		const userId = new ObjectId();
 		const bytes = Buffer.from("x");
 		const push = async (args: { ticket: string }) => {
-			const id = (await collections.transferTickets.findOne({
-				tokenHash: sha(args.ticket),
-			}))!._id.toHexString();
-			const h = { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: "d1", "tus-resumable": "1.0.0" };
+			const id = (await pairFor(args.ticket))._id.toHexString();
+			const h = { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: M1, "tus-resumable": "1.0.0" };
 			await testRequest(upload.POST, {
 				method: "POST",
 				path: "/api/v2/transfer/files",
@@ -971,7 +1072,7 @@ describe("provenance and usage (G2, G3)", () => {
 			{ filesPush: push },
 			{
 				userId,
-				deviceId: "d1",
+				deviceId: D1,
 				sessionId: "s1",
 				workspaceId: "w",
 				path: "a.txt",
@@ -1037,20 +1138,20 @@ describe("deleting scopes and devices (G5)", () => {
 
 	it("deleteDeviceScopes removes every scope of the device; onDeviceRemoved also revokes its tickets", async () => {
 		const userId = new ObjectId();
-		const other = { kind: "agentSession" as const, deviceId: "d2", sessionId: "s1" };
+		const other = { kind: "agentSession" as const, deviceId: D2, sessionId: "s1" };
 		const a = await keep(userId, scope("s1"), "one");
 		const b = await keep(userId, scope("s2"), "two");
 		const c = await keep(userId, other, "three");
-		const t = await mintUploadTicket({ userId, deviceId: "d1", sessionId: "s1", maxSize: 10 });
-		const keepTicket = await mintUploadTicket({ userId, deviceId: "d2", maxSize: 10 });
-		await onDeviceRemoved(userId, "d1");
+		const t = await mintUploadTicket({ userId, deviceId: D1, sessionId: "s1", maxSize: 10 });
+		const keepTicket = await mintUploadTicket({ userId, deviceId: D2, maxSize: 10 });
+		await onDeviceRemoved(userId, D1);
 		expect(await collections.transferTickets.countDocuments({ _id: new ObjectId(t.id) })).toBe(0);
 		expect(
 			await collections.transferTickets.countDocuments({ _id: new ObjectId(keepTicket.id) })
 		).toBe(1);
 		for (const d of [a, b]) expect(await findContentBlob(store(), userId, d)).toBeNull();
 		expect(await findContentBlob(store(), userId, c)).not.toBeNull();
-		expect(await deleteDeviceScopes(userId, "d2")).toBe(1);
+		expect(await deleteDeviceScopes(userId, D2)).toBe(1);
 		expect(await collections.fileScopeUsage.countDocuments({ userId })).toBe(0);
 	});
 });
@@ -1101,10 +1202,8 @@ describe("mime is derived by Cerea (review 7)", () => {
 		const userId = new ObjectId();
 		const bytes = Buffer.from("<script>alert(1)</script>");
 		const push = async (args: { ticket: string }) => {
-			const id = (await collections.transferTickets.findOne({
-				tokenHash: sha(args.ticket),
-			}))!._id.toHexString();
-			const h = { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: "d1", "tus-resumable": "1.0.0" };
+			const id = (await pairFor(args.ticket))._id.toHexString();
+			const h = { [TICKET_HEADER]: args.ticket, [MACHINE_HEADER]: M1, "tus-resumable": "1.0.0" };
 			const created = await testRequest(upload.POST, {
 				method: "POST",
 				path: "/api/v2/transfer/files",
@@ -1134,7 +1233,7 @@ describe("mime is derived by Cerea (review 7)", () => {
 		};
 		const r = await copyFromMachine(
 			{ filesPush: push },
-			{ userId, deviceId: "d1", sessionId: "s1", workspaceId: "w", path: "fake.png" }
+			{ userId, deviceId: D1, sessionId: "s1", workspaceId: "w", path: "fake.png" }
 		);
 		expect(r.version.mime).toBe("application/octet-stream");
 	});
@@ -1145,7 +1244,7 @@ describe("copies are gated (review 6)", () => {
 	const input = (userId: ObjectId, fileId: ObjectId) => ({
 		userId,
 		fileId,
-		deviceId: "d1",
+		deviceId: D1,
 		workspaceId: "w",
 		path: "x",
 		ifRevision: null,
@@ -1182,7 +1281,7 @@ describe("copies are gated (review 6)", () => {
 		await expect(
 			copyFrom(
 				{ filesPush: async () => ({ sha256: "", size: 0, revision: "" }) },
-				{ userId, deviceId: "d1", sessionId: "s1", workspaceId: "w", path: "a" },
+				{ userId, deviceId: D1, sessionId: "s1", workspaceId: "w", path: "a" },
 				old
 			)
 		).rejects.toMatchObject({ code: "unsupported" });
@@ -1207,7 +1306,7 @@ describe("transfer endpoint hardening (review 4, 5, 8)", () => {
 	const DL = "/api/v2/transfer/blob";
 	const h = (ticket: string, extra: Record<string, string> = {}) => ({
 		[TICKET_HEADER]: ticket,
-		[MACHINE_HEADER]: "d1",
+		[MACHINE_HEADER]: M1,
 		"tus-resumable": "1.0.0",
 		...extra,
 	});
@@ -1215,7 +1314,8 @@ describe("transfer endpoint hardening (review 4, 5, 8)", () => {
 
 	async function finishedUpload() {
 		const userId = new ObjectId();
-		const t = await mintUploadTicket({ userId, deviceId: "d1", sessionId: "s1", maxSize: 5000 });
+		await pair(userId);
+		const t = await mintUploadTicket({ userId, deviceId: D1, sessionId: "s1", maxSize: 5000 });
 		const create = () =>
 			testRequest(upload.POST, {
 				method: "POST",
@@ -1279,7 +1379,8 @@ describe("transfer endpoint hardening (review 4, 5, 8)", () => {
 		expect(again.status).toBe(409);
 		expect(again.headers.get("location")).toBe(`/api/v2/transfer/files/${t.id}`);
 		// Also for an upload still open.
-		const open = await mintUploadTicket({ userId: new ObjectId(), deviceId: "d1", maxSize: 5000 });
+		const open = await mintUploadTicket({ userId: new ObjectId(), deviceId: D1, maxSize: 5000 });
+		await pairFor(open.ticket);
 		const mk = () =>
 			testRequest(upload.POST, {
 				method: "POST",
@@ -1296,8 +1397,9 @@ describe("transfer endpoint hardening (review 4, 5, 8)", () => {
 	it("serves a Range of a used-up download ticket until it expires, and nothing else", async () => {
 		const userId = new ObjectId();
 		const stored = await putContentBlob(store(), userId, bytes);
-		const t = (await mintDownloadTicket({ userId, deviceId: "d1", sha256: stored.sha256 }))!;
-		const get = (range?: string, machine = "d1") =>
+		await pair(userId);
+		const t = (await mintDownloadTicket({ userId, deviceId: D1, sha256: stored.sha256 }))!;
+		const get = (range?: string, machine = M1) =>
 			testRequest(download.GET, {
 				path: "/api/v2/transfer/blob",
 				routeId: DL,
@@ -1329,11 +1431,12 @@ describe("transfer endpoint hardening (review 4, 5, 8)", () => {
 	it("marks downloads as attachments in a sandbox", async () => {
 		const userId = new ObjectId();
 		const stored = await putContentBlob(store(), userId, bytes);
-		const t = (await mintDownloadTicket({ userId, deviceId: "d1", sha256: stored.sha256 }))!;
+		await pair(userId);
+		const t = (await mintDownloadTicket({ userId, deviceId: D1, sha256: stored.sha256 }))!;
 		const res = await testRequest(download.GET, {
 			path: "/api/v2/transfer/blob",
 			routeId: DL,
-			headers: { [TICKET_HEADER]: t.ticket, [MACHINE_HEADER]: "d1" },
+			headers: { [TICKET_HEADER]: t.ticket, [MACHINE_HEADER]: M1 },
 		});
 		expect(res.headers.get("content-disposition")).toBe("attachment");
 		expect(res.headers.get("content-security-policy")).toBe("sandbox");
@@ -1341,7 +1444,8 @@ describe("transfer endpoint hardening (review 4, 5, 8)", () => {
 	});
 
 	it("never allows every origin", async () => {
-		const t = await mintUploadTicket({ userId: new ObjectId(), deviceId: "d1", maxSize: 100 });
+		const t = await mintUploadTicket({ userId: new ObjectId(), deviceId: D1, maxSize: 100 });
+		await pairFor(t.ticket);
 		const res = await testRequest(upload.POST, {
 			method: "POST",
 			path: "/api/v2/transfer/files",
