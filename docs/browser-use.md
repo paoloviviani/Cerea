@@ -62,8 +62,9 @@ address. Browser use _acts_.
   There is no "allow for this site" for an upload, and a scheduled run cannot upload.
 - **One task at a time per computer.** A second chat, or a background task, that needs the same
   browser is told it is busy and tries again later.
-- **Stop works.** Stopping the turn stops the calls; a long task runs up to the turn's time and token
-  budget (80 rounds, 20 minutes, 2.5 million tokens) and then says where it got to.
+- **Stop works.** Stopping the turn stops the calls; a long task runs up to the turn's limits (80
+  rounds, 20 minutes, 2.5 million tokens, or a full context window where its size is known) and then
+  says where it got to, or shows an error if a full context window leaves no room even for that.
 
 ### What asks
 

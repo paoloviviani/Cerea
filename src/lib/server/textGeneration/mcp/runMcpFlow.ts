@@ -964,6 +964,8 @@ async function* runMcpFlowInner({
 				messages: messagesOpenAI,
 				modelId: model.id ?? model.name,
 				mayEchoReasoning,
+				contextLength: targetContextLength,
+				maxTokens: typeof maxTokens === "number" ? maxTokens : undefined,
 				artifactsMode,
 				forModel,
 				conversationId: conv._id,

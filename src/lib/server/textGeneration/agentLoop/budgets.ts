@@ -1,4 +1,5 @@
 /** Limit checks: rounds, wall time, context fractions; a turn also counts its tokens. */
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { Ending, Limit, RunState } from "./types";
 
 // A turn's limits. Rounds with parallel tool calls are cheap, and a long tool phase that is
@@ -6,17 +7,18 @@ import type { Ending, Limit, RunState } from "./types";
 // turn still answers — the no-tools call after the loop asks for the answer
 // itself instead of leaving the person with the last round's preamble.
 //
-// A turn stops at whichever of three limits comes first: the round ceiling, a
-// wall-clock budget for the whole turn, or a token budget (input plus output
+// A turn stops at whichever limit comes first: the round ceiling, a
+// wall-clock budget for the whole turn, a token budget (input plus output
 // over the main model's rounds; each round re-sends the context, so this is
-// what the turn costs). Constants, not settings.
+// what the turn costs) or, when the model's window is known, a nearly full
+// context window. Constants, not settings.
 export const MAX_TOOL_ROUNDS = 80;
 /** The tool phase of one turn, from its start; matches the 20-minute per-round idle limit. */
 export const MAX_TURN_MS = 20 * 60 * 1000;
 export const MAX_TURN_TOKENS = 2_500_000;
 
 /** Which limit ended a tool phase. */
-export type TurnLimit = "rounds" | "time" | "tokens";
+export type TurnLimit = "rounds" | "time" | "tokens" | "context";
 
 /**
  * What the model is told when the turn hit its limit. It goes to the model, not
@@ -29,8 +31,15 @@ export function turnLimitInstruction(limit: TurnLimit): string {
 			? "its limit on tool rounds"
 			: limit === "time"
 				? "its time limit"
-				: "its limit on work";
-	return `[SYSTEM: This turn has reached ${what}, so no more tools can be used in it, and nothing will run after this reply until the person writes again. Answer the person now. Say that you stopped at the turn's limit, say exactly how far you got and what is still left to do, and tell them they can write "continue" to carry on from there. Do not say you will carry on or keep working on it in this reply; you will not.]`;
+				: limit === "tokens"
+					? "its limit on work"
+					: "its limit on working memory: your context window is full";
+	// What was read in this turn may not be replayed in full on "continue".
+	const keep =
+		limit === "context"
+			? " Write down in this reply every finding, name, id and number needed to carry on, since the tool results may not be available later."
+			: "";
+	return `[SYSTEM: This turn has reached ${what}, so no more tools can be used in it, and nothing will run after this reply until the person writes again. Answer the person now. Say that you stopped at the turn's limit, say exactly how far you got and what is still left to do, and tell them they can write "continue" to carry on from there. Do not say you will carry on or keep working on it in this reply; you will not.${keep}]`;
 }
 
 const CONTEXT_WARN_FRACTION = 0.85;
@@ -70,3 +79,90 @@ export const contextFull = <U, R>(maxAt: number, end: Ending<U, R>): Limit<U, R>
 	reached: (state: RunState) => state.lastTokens >= maxAt,
 	end,
 });
+
+/** What a picture costs in the estimate, whatever its bytes: its base64 length says nothing. */
+const PICTURE_TOKENS = 1_000;
+
+/**
+ * A rough size of messages in tokens, for what no provider has counted yet: four characters a
+ * token, and a flat figure for each part that is not text.
+ */
+export function estimateTokens(messages: ReadonlyArray<ChatCompletionMessageParam>): number {
+	let characters = 0;
+	let pictures = 0;
+	for (const message of messages) {
+		const { content } = message;
+		if (typeof content === "string") characters += content.length;
+		else {
+			for (const part of content ?? []) {
+				if (part.type === "text") characters += part.text.length;
+				else pictures += 1;
+			}
+		}
+		if (message.role !== "assistant") continue;
+		characters += (message as { reasoning_content?: string }).reasoning_content?.length ?? 0;
+		for (const call of message.tool_calls ?? []) {
+			if (call.type === "custom") continue;
+			characters += call.function.name.length + call.function.arguments.length;
+		}
+	}
+	return Math.ceil(characters / 4) + pictures * PICTURE_TOKENS;
+}
+
+/** What the tool definitions of a request add to the estimate. */
+export function toolDefinitionTokens(tools: ReadonlyArray<unknown> | undefined): number {
+	return tools?.length ? Math.ceil(JSON.stringify(tools).length / 4) : 0;
+}
+
+/** What `estimateTokens` misses of `characters` of dense text, at 2.5 characters a token. */
+export const denseExtraTokens = (characters: number) =>
+	Math.ceil(characters / DENSE_CHARS_PER_TOKEN - characters / 4);
+
+export const DENSE_CHARS_PER_TOKEN = 2.5;
+
+/** The part of the window kept for the answer that ends a turn whose context is full. */
+export const answerAllowance = (windowTokens: number) =>
+	Math.min(4096, Math.floor(windowTokens / 8));
+
+/** Whether a request the provider refused may have been refused for its size. */
+export const mayBeTooLarge = (size: number, maxTokens: number | undefined, windowTokens: number) =>
+	size + (maxTokens ?? 0) > windowTokens || size >= windowTokens * 0.6;
+
+/**
+ * The largest length, at least `floor`, to which all texts over it can be cut so that together they
+ * hold in `budget` characters. A cut text takes `overhead` more, for the mark that says so.
+ */
+export function commonCap(
+	lengths: readonly number[],
+	budget: number,
+	floor: number,
+	overhead: number
+): number {
+	let low = floor;
+	let high = Math.max(floor, ...lengths);
+	while (low < high) {
+		const cap = Math.ceil((low + high) / 2);
+		const total = lengths.reduce((sum, length) => sum + Math.min(length, cap + overhead), 0);
+		if (total <= budget) low = cap;
+		else high = cap - 1;
+	}
+	return low;
+}
+
+/**
+ * The token limits a request carries, lowered to what a request of `size` leaves of the window
+ * (1,024 at least). Never raised, and none is added.
+ */
+export function loweredTokenLimits(
+	base: object,
+	size: number,
+	windowTokens: number
+): Record<string, number> {
+	const left = Math.max(1024, Math.floor(windowTokens - size) - 256);
+	return Object.fromEntries(
+		["max_tokens", "max_completion_tokens", "max_new_tokens"].flatMap((key) => {
+			const configured = (base as Record<string, unknown>)[key];
+			return typeof configured === "number" ? [[key, Math.min(configured, left)]] : [];
+		})
+	);
+}
