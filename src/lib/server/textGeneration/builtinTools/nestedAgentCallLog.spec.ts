@@ -251,16 +251,22 @@ describe("a count of tokens beside a secret", () => {
 		"Cookie: sid=S3cretValue99; tokens=12",
 		'{"Cookie": ["sid=S3cretValue99", "a=b"]}',
 		"'set-cookie': ['sid=1', 'b=[x]; c=S3cretValue99']",
+		'{"Set-Cookie": ["sid=S3cretValue99; Path=/',
+		"'set-cookie': ['a=1', 'sid=S3cretValue99; Pa",
+		'"set-cookie": [{"name": "sid", "value": "S3cretValue99"}]',
 	])("does not keep the secret: %s", (text) => {
 		expect(redactSecrets(text)).not.toContain("S3cretValue99");
 	});
 
-	it.each(["API_TOKENS=99887766", "access_tokens=1234567", '"secret_tokens": "1234567"'])(
-		"redacts a number that is itself the secret: %s",
-		(text) => {
-			expect(redactSecrets(text)).not.toMatch(/\d{6}/);
-		}
-	);
+	it.each([
+		"db_test_pass=482913",
+		"authorization_tokens=1234567",
+		"API_TOKENS=99887766",
+		"access_tokens=1234567",
+		'"secret_tokens": "1234567"',
+	])("redacts a number that is itself the secret: %s", (text) => {
+		expect(redactSecrets(text)).not.toMatch(/\d{6}/);
+	});
 
 	it.each([
 		"max_tokens=100 temperature=0",
@@ -276,12 +282,24 @@ describe("a count of tokens beside a secret", () => {
 
 describe("a PEM header with no END", () => {
 	const BEGIN = "-----BEGIN PRIVATE KEY-----";
-	it("takes the key's body and keeps what follows it", () => {
-		expect(redactSecrets(`a\n${BEGIN}\nMIIEvQ/ab+cd==\n`)).toBe("a\n<redacted>\n");
-		const out = redactSecrets(
-			`${BEGIN}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\nMIIEvQabcd`
-		);
-		expect(out).toBe("<redacted>");
+	const piece = "MIIEvQIBADANBgkqhkiG9w0BAQEFAAS";
+	const narrow = Array<string>(20).fill(piece);
+	const headers = "Proc-Type: 4,ENCRYPTED\\nDEK-Info: AES-128-CBC,0A1B\\n\\n";
+	it.each([
+		["one piece", `${BEGIN}\n${piece}`],
+		["narrow lines", [BEGIN, ...narrow].join("\n")],
+		["narrow lines in a JSON string", [BEGIN, ...narrow].join("\\n")],
+		["escaped headers", `${BEGIN}\\n${headers}${piece}`],
+		["double escapes", `${BEGIN}\\\\n${piece}`],
+		["a space", `${BEGIN} ${piece}`],
+		["nothing between", `${BEGIN}${piece}`],
+		["a long comment", `${BEGIN}\nComment: ${"x ".repeat(600)}\n\n${piece}\n${piece}`],
+		["a numbered piece", `1:${BEGIN}\n2:${piece}`],
+		["entities", `${BEGIN}&#10;${piece}`],
+		["array items", [BEGIN, ...narrow].map((l) => `"${l}"`).join(", ")],
+		["joined strings", [BEGIN, ...narrow].map((l) => `"${l}"`).join(" +\n")],
+	])("takes the rest of a cut key: %s", (_, text) => {
+		expect(redactSecrets(`a ${text}`)).not.toContain("MIIEvQ");
 	});
 	const line = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7Vq0hB1k3xYzR";
 	it.each([
@@ -305,9 +323,14 @@ describe("a PEM header with no END", () => {
 		const code = `if s.startswith("${BEGIN}"):\n    return parse(s)`;
 		expect(redactSecrets(code)).toBe('if s.startswith("<redacted>"):\n    return parse(s)');
 	});
+	it("keeps prose about the header, paths and hashes included", () => {
+		const rest = `.\nIt lives in src/lib/server/textGeneration/builtinTools/nested.ts since ${"0a1b2c3d".repeat(5)}.`;
+		expect(redactSecrets(`Looks for "${BEGIN}"${rest}`)).toBe(`Looks for "<redacted>"${rest}`);
+	});
 	it("stays linear on many headers", () => {
 		const start = performance.now();
 		redactSecrets(BEGIN.repeat(36_000));
+		redactSecrets(`${BEGIN}")${"aB".repeat(10)} `.repeat(18_000));
 		redactSecrets('"cookie":['.repeat(100_000));
 		expect(performance.now() - start).toBeLessThan(3_000);
 	});

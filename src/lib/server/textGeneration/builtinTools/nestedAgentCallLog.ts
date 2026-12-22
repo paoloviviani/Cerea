@@ -21,25 +21,23 @@ const SECRET_WORD = `(?:token|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|
 const PEM_LABEL = `[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
 const PEM_EDGE = new RegExp(`-----(BEGIN|END) ${PEM_LABEL}`, "g");
 const PEM_END = new RegExp(`-----END ${PEM_LABEL}`);
-/** Further apart than this, a BEGIN and an END may be two mentions rather than one key. */
-const PEM_MAX = 20_000;
-/** How far after a BEGIN its first full line is looked for, and what one looks like whatever its prefix. */
+/** The header quoted by itself, as in code or prose about it: its closing quote, then a word or `)`. */
+const PEM_MENTION = /^\\*["'`]\s*[).;:a-z]/;
+/** A line of a key, whatever its prefix: mixed characters, so neither a path nor a hash. */
+const PEM_LINE =
+	/(?=[A-Za-z+/]{0,39}[0-9])(?=[a-z0-9+/]{0,39}[A-Z])(?=[A-Z0-9+/]{0,39}[a-z])[A-Za-z0-9+/]{40}/;
 const PEM_LOOK = 1_000;
-const PEM_LINE = /[A-Za-z0-9+/]{40}/;
-/** After a BEGIN with no full line near it: headers, and the piece of a first line that was cut. */
-const PEM_PIECE =
-	/(?:\s*(?:Proc-Type|DEK-Info|Version|Comment)\b[^\r\n\\]*)*(?:[ \t\r]*\n\s*[A-Za-z0-9+/=]*|(?:\\r)?\\n[A-Za-z0-9+/=]*)?/y;
 
 /**
- * Private keys in PEM form. A BEGIN with key lines after it takes everything to the next END or, in
- * a text that was cut, to its end: the lines can carry any prefix (`grep -n`, a diff, a log). One
- * that is only mentioned, as in code that checks for it, takes no more than itself. Linear.
+ * Private keys in PEM form: from BEGIN to the next END or, in a text that was cut, to its end, since
+ * a key's lines can have any width and prefix (`grep -n`, a diff, a log). Only a quoted mention with
+ * no key after it takes no more than itself. One pass over the edges, so linear.
  */
 function redactPemKeys(text: string): string {
 	const edges = [...text.matchAll(PEM_EDGE)];
 	// Where the next END after each edge closes, from the last edge back.
 	const closes: number[] = new Array(edges.length);
-	let close = -1;
+	let close = text.length;
 	for (let i = edges.length - 1; i >= 0; i -= 1) {
 		closes[i] = close;
 		if (edges[i][1] === "END") close = edges[i].index + edges[i][0].length;
@@ -49,17 +47,10 @@ function redactPemKeys(text: string): string {
 	edges.forEach((edge, i) => {
 		if (edge[1] !== "BEGIN" || edge.index < kept) return;
 		const after = edge.index + edge[0].length;
-		const near = closes[i] >= 0 && closes[i] - edge.index <= PEM_MAX;
-		let end: number;
-		if (near || PEM_LINE.test(text.slice(after, after + PEM_LOOK))) {
-			end = closes[i] >= 0 ? closes[i] : text.length;
-		} else {
-			PEM_PIECE.lastIndex = after;
-			PEM_PIECE.exec(text);
-			end = PEM_PIECE.lastIndex;
-		}
+		const near = text.slice(after, after + PEM_LOOK);
+		const mention = PEM_MENTION.test(near) && !PEM_LINE.test(near);
 		out += `${text.slice(kept, edge.index)}<redacted>`;
-		kept = end;
+		kept = mention ? after : closes[i];
 	});
 	return out + text.slice(kept);
 }
@@ -77,7 +68,7 @@ export function redactKeyTail(text: string): string {
  */
 const TOKEN_COUNT =
 	/^\s*-{0,2}["']?([\w-]*)tokens\\?["']?(?:\s*[:=]\s*|\s+)["']?\d{1,12}["')\]\\.]*$/i;
-const SECRET_TOKENS = /access|api|auth(?!or)|secret|refresh|session|bearer/i;
+const SECRET_TOKENS = /access|api|auth(?!ors?_)|secret|refresh|session|bearer/i;
 const isTokenCount = (found: string): boolean => {
 	const name = TOKEN_COUNT.exec(found)?.[1];
 	return name !== undefined && !SECRET_TOKENS.test(name);
@@ -92,11 +83,11 @@ const SECRET_PATTERNS: RegExp[] = [
 	new RegExp(`("|')?${SECRET_WORD}\\1?\\s*[:=]\\s*${QUOTED_OR_BARE}`, "gi"),
 	// DB_PASS=… ; only after an underscore and with no space, so "pass: 3 tests" and "bypass" stay.
 	// A test's outcome (`tests_pass=true`) stays.
-	/\b(?!\w*(?:test|check)s?_pass=(?:true|false|ok|yes|no|\d{1,6})(?:[\s,;}]|$))[A-Za-z0-9_]*_(?:PASS|pass)=(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}]+)/g,
+	/\b(?!(?:\w*_)?(?:test|check)s?_pass=(?:true|false|ok|yes|no|\d{1,3})(?:[\s,;}]|$))[A-Za-z0-9_]*_(?:PASS|pass)=(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}]+)/g,
 	// A Cookie or Set-Cookie header, to the end of its line. It must hold a name=value.
 	/\b(?:set-)?cookie[ \t]*:[ \t]*(?=[^\s="';,:]{1,200}=)(?:="[^"\r\n]*"|[^\r\n"'\\])+/gi,
 	// The same as a list, the way HTTP libraries print headers.
-	/\b(?:set-)?cookie\\?["']?\s*:\s*\[(?=[^\]=]{0,200}=)(?:"[^"]{0,4000}"|'[^']{0,4000}'|[^\]"']){0,2000}\]?/gi,
+	/\b(?:set-)?cookie\\?["']?\s*:\s*\[(?=[^\]]{0,200}["'=])(?:"[^"]{0,4000}"|'[^']{0,4000}'|[^\]]){0,4000}\]?/gi,
 	/\bBearer\s+[A-Za-z0-9._~+/-]{8,}=*/gi,
 	// Basic only as an Authorization header's value: "Basic understanding" is prose.
 	/\bauthorization\b[\\"']{0,8}\s*[:=]\s*[\\"']{0,8}Basic\s+[A-Za-z0-9+/_-]{4,}={0,2}/gi,
