@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { renderWithApp, unmountRendered } from "#lib/components/__tests__/renderWithApp.ts";
 import DeviceRunMode from "./DeviceRunMode.svelte";
 import DeviceRunModeDialog from "./DeviceRunModeDialog.svelte";
-import { knownRunMode } from "#lib/galopinRunMode.ts";
+import { displayRunMode, knownRunMode } from "#lib/galopinRunMode.ts";
 import type { CodeDeviceView } from "#lib/server/codeDevices.ts";
 
 afterEach(async () => await unmountRendered());
@@ -55,6 +55,30 @@ describe("DeviceRunMode", () => {
 		});
 		const help = page.getByTestId("device-run-mode-help");
 		expect(help.element().textContent).toContain(hint);
+	});
+
+	const upgrade = { inPlace: false, reason: "desktop_app" };
+
+	it("calls a galopin the desktop app runs Desktop app, not terminal", async () => {
+		const app = device({ agentRunMode: "terminal", agentUpgrade: upgrade });
+		await renderWithApp(DeviceRunMode, { device: app });
+		const el = page.getByTestId("device-run-mode").element();
+		expect(el.getAttribute("data-mode")).toBe("desktop_app");
+		expect(el.querySelector("[aria-hidden]")?.textContent).toBe("Desktop app");
+		expect(el.getAttribute("title")).toBe("Runs in the Cerea desktop app");
+		expect(el.className).not.toContain("warn");
+		await unmountRendered();
+		await renderWithApp(DeviceRunModeDialog, { device: app, onclose: () => {} });
+		const help = page.getByTestId("device-run-mode-help").element().textContent;
+		expect(help).toContain("quit the app or press Stop");
+		expect(help).not.toContain("terminal");
+	});
+
+	it("derives desktop_app only from a terminal run of the app's galopin", () => {
+		expect(displayRunMode({ agentRunMode: "service", agentUpgrade: upgrade })).toBe("service");
+		expect(displayRunMode({ agentRunMode: "terminal" })).toBe("terminal");
+		expect(displayRunMode({ agentUpgrade: upgrade })).toBeNull();
+		expect(displayRunMode({ agentRunMode: "desktop_app", agentUpgrade: upgrade })).toBeNull();
 	});
 
 	it("shows nothing for an older galopin or a word it does not know", async () => {

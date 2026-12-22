@@ -69,9 +69,14 @@ export function decide(ctx: DecideContext): Decision {
 	// A commit's governing site is where it leads, when it leaves the page. A tab of the user's own,
 	// and a file leaving the conversation for a site, are always asked about: no allow list covers them.
 	const governing = target ?? currentHost;
+	// A named, submitting or downloading control whose link leaves may still act on the page it is
+	// on, so both sites have to be on the list.
+	const alsoHere =
+		["verb", "submit", "download"].includes(classification.reason ?? "") && target !== undefined;
 	const allowedSite =
 		classification.reason !== "user-tab" &&
 		classification.reason !== "upload" &&
+		(!alsoHere || matchesAny(currentHost, rules.allow)) &&
 		matchesAny(governing, rules.allow)
 			? governing
 			: undefined;

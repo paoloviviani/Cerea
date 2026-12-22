@@ -129,6 +129,8 @@ export interface BrowseApprovalPayload {
 	challenge?: boolean;
 	/** The card also offers "Allow on this site for this chat" (not for a hard commit). */
 	siteScope?: boolean;
+	/** The card also offers "Allow again in this task" (the same thing, until the run ends). */
+	taskScope?: boolean;
 	/** A small picture of the element, when the runtime returned one. */
 	screenshot?: { mime: string; base64: string };
 }

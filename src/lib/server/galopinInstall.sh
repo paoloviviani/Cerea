@@ -117,7 +117,7 @@ if [ "$engine" = vibe ] && [ -n "$dovibe" ]; then
 	}
 	uv --no-config pip install --quiet --python "$tmp/vibe-venv/bin/python" --require-hashes --no-deps --only-binary :all: -r "$tmp/vibe-requirements.txt" || fail "could not install Mistral Vibe @VIBE_VERSION@ (hashes are checked; wheels only); not installed"
 	# never report success for an install that cannot run here
-	[ "$("$tmp/vibe-venv/bin/python" -c 'import vibe; print(vibe.__version__)' 2>/dev/null)" = "@VIBE_VERSION@" ] || fail "the Mistral Vibe install does not run on this computer; not installed"
+	[ "$("$tmp/vibe-venv/bin/python" -I -c 'import vibe; print(vibe.__version__)' 2>/dev/null)" = "@VIBE_VERSION@" ] || fail "the Mistral Vibe install does not run on this computer; not installed"
 	vibe_ready=1
 fi
 

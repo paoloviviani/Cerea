@@ -96,7 +96,9 @@
 		toolApproval?.tool === "edit" ? m["chat.approval.always_edits"]() : m["chat.approval.always"]()
 	);
 
-	let submitting = $state<"once" | "conversation" | "always" | "site" | "deny" | null>(null);
+	let submitting = $state<"once" | "conversation" | "always" | "site" | "task" | "deny" | null>(
+		null
+	);
 	let error = $state<string | null>(null);
 	/** Settles the card without waiting for the run to echo the outcome back. */
 	let submitted = $state<ElicitationAction | null>(null);
@@ -169,7 +171,7 @@
 
 	async function send(
 		action: ElicitationAction,
-		scope?: "once" | "conversation" | "always" | "site"
+		scope?: "once" | "conversation" | "always" | "site" | "task"
 	) {
 		if (submitting || !open) return;
 		submitting = scope ?? "deny";
@@ -801,6 +803,11 @@
 					</div>
 				</div>
 			{:else}
+				{#if browse?.taskScope && !browse.challenge}
+					<p class="mt-3 text-xs text-ink-faint" data-testid="browse-approval-task-help">
+						{m["chat.approval.browse.allow_task_help"]()}
+					</p>
+				{/if}
 				<!-- Deny on the left, the allow actions on the right, the primary last. On a phone the
 				     buttons stack full width: Allow once, Always allow, then Deny. -->
 				<div class="mt-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
@@ -827,6 +834,16 @@
 							>{browse.reason === "script"
 								? m["chat.approval.browse.allow_scripts"]()
 								: m["chat.approval.browse.allow_site"]()}</button
+						>
+					{/if}
+					{#if browse?.taskScope && !browse.challenge}
+						<button
+							type="button"
+							onclick={() => send("accept", "task")}
+							disabled={submitting !== null}
+							data-testid="browse-approval-task"
+							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-2 sm:min-h-9"
+							>{m["chat.approval.browse.allow_task"]()}</button
 						>
 					{/if}
 					{#if !galopin && !onceOnly && !proposesSchedule && !browse && !relay}

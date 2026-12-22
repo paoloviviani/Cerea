@@ -73,6 +73,18 @@ prints the local commands to run (install that release, the full suite, the
 TS spec). Review the opencode release notes too: the suite cannot see a new
 behaviour it does not test. Commit; the `pinned` job re-runs on the merge.
 
+## Installing an engine on a computer that has galopin
+
+`galopin engine install goose|vibe` (`engine_cmd.go`) puts the pinned engine beside
+the galopin binary, where `run` looks for it, with the guarantees of the served
+`install.sh`: the same release, checksums and lock (compiled into the binary), built in a
+private directory beside it, run once to check it, then swapped in. It does nothing when
+that release is there and runs, and a failure leaves the previous copy. Vibe needs `uv`
+(on `PATH`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` or `/usr/local/bin`);
+galopin does not install it. The desktop app runs it before it enrols a goose or Vibe
+pairing and before it starts one. A change to the install steps in
+`src/lib/server/galopinInstall.sh` belongs here too.
+
 ## goose releases
 
 `galopin enroll --engine goose` runs goose (`goose acp`) instead of opencode
@@ -216,6 +228,10 @@ pairing, no machine link, nothing in the Agents panel. It uses
 - the machine's project-config setting (`--allow-project-config`; off by
   default, in which case opencode starts with `--pure`), and a private
   `TMPDIR` of its own, so it never disturbs a running `galopin run`.
+
+`launch` also looks for the tool in `~/.opencode/bin`, `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin` and `~/.claude/local`, after your `PATH` (the
+desktop app starts it with a short one).
 
 Everything after `--` goes to opencode untouched, and galopin exits with
 opencode's exit code; SIGINT, SIGTERM and SIGHUP are forwarded. A machine that

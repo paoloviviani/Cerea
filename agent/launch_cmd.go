@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -177,11 +178,32 @@ func runLaunch(args []string) error {
 	if os.Getenv(launchDepthEnv) != "" {
 		return fmt.Errorf("launch %s: already inside a 'galopin launch' (a 'galopin setup %s --default' shim found again from inside the tool?): refusing to start galopin within galopin", tool, tool)
 	}
+	addToolDirsToPath()
 	_ = os.Setenv(launchDepthEnv, "1")
 	defer os.Unsetenv(launchDepthEnv)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	return run(ctx, opts)
+}
+
+// addToolDirsToPath appends the usual places tools are installed in to PATH: the
+// desktop app starts 'launch' with the short PATH an app gets from the Dock, and
+// what it lists as installed (desktop/src/main/galopinInfo.ts, the same
+// directories) must be found, as must the node a script tool starts with.
+// Appended, so the user's own PATH still decides.
+func addToolDirsToPath() {
+	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append([]string{filepath.Join(home, ".opencode", "bin"), filepath.Join(home, ".local", "bin")}, dirs...)
+		dirs = append(dirs, filepath.Join(home, ".claude", "local"))
+	}
+	have := filepath.SplitList(os.Getenv("PATH"))
+	for _, d := range dirs {
+		if !slices.Contains(have, d) {
+			have = append(have, d)
+		}
+	}
+	_ = os.Setenv("PATH", strings.Join(have, string(os.PathListSeparator)))
 }
 
 // parseLaunchArgs reads galopin's own options of 'launch TOOL'; everything after

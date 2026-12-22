@@ -303,6 +303,9 @@ func TestEnrollEngineVibeIsRecordedKeptAndWritesGalopinsOwnHome(t *testing.T) {
 	if rec, _ = loadCredentials(creds); rec.Engine != "" || rec.OpencodeConfig == "" {
 		t.Errorf("switch back: engine=%q opencode_config=%q", rec.Engine, rec.OpencodeConfig)
 	}
+	if _, err := os.Stat(rec.OpencodeConfig); err != nil {
+		t.Errorf("switching to opencode wrote no config: %v", err)
+	}
 }
 
 // Which models offer thinking efforts is galopin's record beside the config; the config

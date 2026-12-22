@@ -739,23 +739,19 @@ const rows: Row[] = [
 	// M5: the name of every target, whatever its role; wider verbs
 	...[
 		"Save",
-		"Apply",
-		"Accept all",
 		"Approve",
-		"Share",
-		"Reply",
 		"Upload",
 		"Cancel subscription",
+		"Cancel my account",
+		"Cancel booking",
+		"Cancella",
 		"Unsubscribe",
 		"Deactivate account",
 		"Salva",
-		"Applica",
-		"Accetta",
 		"Approva",
-		"Condividi",
-		"Rispondi",
 		"Carica",
-		"Annulla",
+		"Annulla l'abbonamento",
+		"Annullare prenotazione",
 		"Disiscriviti",
 		"Disattiva",
 	].map((name): Row => ({
@@ -1478,5 +1474,73 @@ describe("upload (a file leaving the conversation for a website)", () => {
 				attach: { name: "a", size: 1, sha256: "nothex" },
 			}).success
 		).toBe(false);
+	});
+});
+
+describe("fewer cards: Cancel, Apply, Accept, Share, Reply and Post (ADR 0131, amended)", () => {
+	const at = "https://example.com/page";
+	const quiet = [
+		"Cancel",
+		"Apply",
+		"Apply filters",
+		"Accept all",
+		"Share",
+		"Reply",
+		"Post",
+		"Annulla",
+		"Annullare",
+		"Applica",
+		"Applicare",
+		"Accetta",
+		"Accettare",
+		"Condividi",
+		"Condividere",
+		"Rispondi",
+		"Rispondere",
+	];
+
+	it.each(quiet)("a plain button named %s does not ask", (name) => {
+		const element = el({ name });
+		expect(classifyAction({ type: "click", ref: "e1" }, { element, currentUrl: at })).toEqual({
+			class: "read",
+		});
+	});
+
+	it.each(quiet)("a POST form submit named %s still asks, as a submit", (name) => {
+		const element = el({ name, submits: true, form: "f1", formMethod: "post" });
+		expect(classifyAction({ type: "click", ref: "e1" }, { element, currentUrl: at })).toEqual({
+			class: "commit",
+			reason: "submit",
+		});
+	});
+
+	it.each(quiet)("a GET form submit named %s asks: a GET form can act too", (name) => {
+		const element = el({
+			name,
+			submits: true,
+			form: "f1",
+			formMethod: "get",
+			formExplicitGet: true,
+		});
+		expect(classifyAction({ type: "click", ref: "e1" }, { element, currentUrl: at })).toEqual({
+			class: "commit",
+			reason: "submit",
+		});
+	});
+
+	it.each([
+		"Cancel subscription",
+		"Cancel membership",
+		"Cancel your plan",
+		"Cancel reservation",
+		"Cancel appointment",
+		"Annulla ordine",
+		"Annulla l'iscrizione",
+		"Annulla appuntamento",
+		"Delete",
+		"Send",
+		"Publish",
+	])("%s still asks", (name) => {
+		expect(nameMeansCommit(name)).toBe(true);
 	});
 });

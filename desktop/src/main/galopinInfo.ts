@@ -1,7 +1,7 @@
 /** What the galopin tab shows, worked out from files and PATH (no galopin command needed). */
 import { existsSync, readFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
-import type { Tool } from "../shared/ipc.ts";
+import type { OwnEngine, Tool } from "../shared/ipc.ts";
 
 export const TOOL_LABELS: Record<Tool, string> = {
 	opencode: "opencode",
@@ -21,6 +21,44 @@ const COMMAND: Record<Tool, string> = {
 /** Where `galopin setup TOOL --default` puts its shim, under the install directory. */
 export const shimFile = (installDir: string, tool: Tool) => join(installDir, "galopin-shims", tool);
 
+/** Where `galopin engine install` (and the install script) puts galopin's own engine, under its directory. */
+const OWN_COPY: Record<OwnEngine, string[]> = {
+	goose: ["galopin-goose", "goose"],
+	vibe: ["galopin-vibe", "venv", "bin", "python"],
+};
+
+export const isOwnEngine = (engine: string): engine is OwnEngine =>
+	engine === "goose" || engine === "vibe";
+
+/**
+ * Whether the paired engine is there. Only goose and Vibe can be told reliably: `galopin run` runs
+ * galopin's own copy (or the developer's override variable) and nothing else. opencode is found in
+ * more places than the app can see, so it is never reported missing.
+ */
+export function engineInstalled(opts: {
+	engine: string;
+	installDir: string;
+	env?: NodeJS.ProcessEnv;
+	exists?: (p: string) => boolean;
+}): boolean {
+	const { engine } = opts;
+	if (!isOwnEngine(engine)) return true;
+	if (opts.env?.[`GALOPIN_${engine.toUpperCase()}_BIN`]) return true;
+	return (opts.exists ?? existsSync)(join(opts.installDir, ...OWN_COPY[engine]));
+}
+
+/**
+ * Where tools are installed that an app opened from the Finder or a desktop menu does not have on
+ * its PATH. `galopin launch` adds the same ones (addToolDirsToPath, agent/launch_cmd.go).
+ */
+const toolDirs = (home: string) => [
+	join(home, ".opencode", "bin"),
+	join(home, ".local", "bin"),
+	"/opt/homebrew/bin",
+	"/usr/local/bin",
+	join(home, ".claude", "local"),
+];
+
 export function toolsInfo(opts: {
 	path: string;
 	home: string;
@@ -30,14 +68,16 @@ export function toolsInfo(opts: {
 }): { tool: Tool; label: string; installed: boolean; byDefault: boolean }[] {
 	const exists = opts.exists ?? existsSync;
 	const shims = resolve(join(opts.installDir, "galopin-shims"));
-	const dirs = [
-		...opts.path.split(delimiter).filter(Boolean),
-		join(opts.home, ".opencode", "bin"),
-	].filter((d) => resolve(d) !== shims);
+	const dirs = [...opts.path.split(delimiter).filter(Boolean), ...toolDirs(opts.home)].filter(
+		(d) => resolve(d) !== shims
+	);
 	return (Object.keys(COMMAND) as Tool[]).map((tool) => ({
 		tool,
 		label: TOOL_LABELS[tool],
-		installed: dirs.some((d) => exists(join(d, COMMAND[tool]))),
+		installed:
+			dirs.some((d) => exists(join(d, COMMAND[tool]))) ||
+			// `galopin launch goose|vibe` runs galopin's own copy when there is one
+			(isOwnEngine(tool) && exists(join(opts.installDir, ...OWN_COPY[tool]))),
 		byDefault: exists(shimFile(opts.installDir, tool)),
 	}));
 }

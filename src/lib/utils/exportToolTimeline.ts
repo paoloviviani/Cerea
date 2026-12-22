@@ -41,6 +41,7 @@ export interface ExportApproval {
 		| "approved"
 		| "approved for this chat"
 		| "approved for this site"
+		| "approved for this task"
 		| "always allowed"
 		| "declined"
 		| "cancelled"
@@ -440,5 +441,6 @@ function approvalOutcome(
 	if (scope === "always") return "always allowed";
 	if (scope === "conversation") return "approved for this chat";
 	if (scope === "site") return "approved for this site";
+	if (scope === "task") return "approved for this task";
 	return "approved";
 }

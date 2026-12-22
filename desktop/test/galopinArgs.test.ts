@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	engineInstallArgs,
 	enrollArgs,
 	filesAddArgs,
 	filesListArgs,
@@ -14,6 +15,13 @@ import {
 
 describe("galopin command lines", () => {
 	const addr = "https://cerea.example.org/chat";
+	it("installs an engine without a profile's --creds", () => {
+		expect(withCreds(engineInstallArgs("vibe"), "/c/credentials.json")).toEqual([
+			"engine",
+			"install",
+			"vibe",
+		]);
+	});
 	it("passes no sign-in flag on Automatic, so galopin's own auto rule (device on GitLab) applies", () => {
 		for (const o of [
 			{ agent: true },
@@ -71,6 +79,14 @@ describe("galopin command lines", () => {
 		const a = enrollArgs(addr, { agent: true, engine: "goose" }, true);
 		expect(a).toEqual(["enroll", "--cerea", addr, "--yes", "--engine", "goose"]);
 		expect(a).not.toContain("--connectors-only");
+	});
+
+	it("names the chosen engine, opencode included, so a goose or Vibe pairing switches", () => {
+		for (const engine of ["opencode", "goose", "vibe"] as const) {
+			const a = enrollArgs(addr, { agent: true, engine }, true);
+			expect(a.slice(a.indexOf("--engine"))).toEqual(["--engine", engine]);
+		}
+		expect(enrollArgs(addr, { agent: false, engine: "opencode" })).not.toContain("--engine");
 	});
 
 	it("builds the files commands and gives them --creds after the subcommand", () => {
