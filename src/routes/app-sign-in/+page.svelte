@@ -18,6 +18,12 @@
 
 	const problem = $derived(form?.problem ?? (data.view === "problem" ? data.problem : null));
 
+	// The answer to a form counts, not the page loaded under it.
+	const back: string | undefined = $derived.by(() => {
+		if (form) return "back" in form && typeof form.back === "string" ? form.back : undefined;
+		return data.view === "problem" && "back" in data ? data.back : undefined;
+	});
+
 	const PROBLEMS: Record<string, () => string> = {
 		parameters: m["app_sign_in.problem.request"],
 		redirect_uri: m["app_sign_in.problem.request"],
@@ -45,6 +51,9 @@
 				<a class="{SECONDARY} self-start" href={data.signInAgain} data-sveltekit-reload>
 					{m["app_sign_in.sign_in_again"]()}
 				</a>
+			{/if}
+			{#if back}
+				<a class="{SECONDARY} self-start" href={back}>{m["app_sign_in.back_to_app"]()}</a>
 			{/if}
 			<a class="text-sm text-ink-muted underline" href="{base}/" data-sveltekit-reload>
 				{m["app_sign_in.home"]()}

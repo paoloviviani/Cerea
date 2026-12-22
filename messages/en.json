@@ -4912,6 +4912,7 @@
 	"app_sign_in.cancel": "Cancel",
 	"app_sign_in.sign_in_again": "Sign in again",
 	"app_sign_in.home": "Go to Cerea",
+	"app_sign_in.back_to_app": "Back to the app",
 	"app_sign_in.problem.title": "The app cannot be connected",
 	"app_sign_in.problem.request": "The app sent a sign-in request that is not valid. Update the app, then try again from it.",
 	"app_sign_in.problem.name": "The app's name or the device name cannot be shown: use up to 64 visible characters, with at least one letter or number.",

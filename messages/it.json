@@ -4984,6 +4984,7 @@
 	"app_sign_in.cancel": "Annulla",
 	"app_sign_in.sign_in_again": "Accedi di nuovo",
 	"app_sign_in.home": "Vai a Cerea",
+	"app_sign_in.back_to_app": "Torna all'app",
 	"app_sign_in.problem.title": "Impossibile collegare l'app",
 	"app_sign_in.problem.request": "L'app ha inviato una richiesta di accesso non valida. Aggiorna l'app, poi riprova dall'app.",
 	"app_sign_in.problem.name": "Il nome dell'app o del dispositivo non può essere mostrato: usa al massimo 64 caratteri visibili, con almeno una lettera o un numero.",

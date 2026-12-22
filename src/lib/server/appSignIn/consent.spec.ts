@@ -339,7 +339,7 @@ describe("max_age", () => {
 		// Back without a fresher auth_time: the redirect proves nothing, and there is no loop.
 		const second = await show(back.searchParams, stale);
 		expect(second.location).toBeUndefined();
-		expect(second.data).toEqual({ view: "problem", problem: "reauth" });
+		expect(second.data).toMatchObject({ view: "problem", problem: "reauth" });
 	});
 
 	it("goes on when auth_time is recent enough, and checks it again on the click", async () => {
@@ -349,7 +349,7 @@ describe("max_age", () => {
 			{ _id: me.session._id },
 			{ $set: { authTime: hourAgo() } }
 		);
-		expect((await decide(data?.nonce)).data).toEqual({ problem: "reauth" });
+		expect((await decide(data?.nonce)).data).toMatchObject({ problem: "reauth" });
 		expect(await codes()).toBe(0);
 	});
 
@@ -388,9 +388,73 @@ describe("renewing a sign-in", () => {
 		for (const change of changes) {
 			const outcome = await show(query(change));
 			expect(outcome.location).toBeUndefined();
-			expect(outcome.data).toEqual({ view: "problem", problem: "renew" });
+			expect(outcome.data).toMatchObject({ view: "problem", problem: "renew" });
 		}
 		expect(await collections.appSignInRequests.countDocuments({ kind: "consent" })).toBe(0);
+	});
+});
+
+describe("the way back to the app", () => {
+	/** The parameters of the button's link, which must lead to the app's own address. */
+	function sent(back: unknown) {
+		const target = new URL(String(back));
+		expect(`${target.origin}${target.pathname}`).toBe(APP_URI);
+		return Object.fromEntries(target.searchParams);
+	}
+	const unknown = {
+		error: "invalid_request",
+		error_description: "unknown_sign_in_id",
+		state: "st4te",
+		iss: ORIGIN,
+	};
+	const denied = { error: "access_denied", state: "st4te", iss: ORIGIN };
+
+	it("says the sign-in id is unknown, the same for another user's", async () => {
+		const theirs = await signIn((await person()).user._id);
+		for (const id of [theirs.signInId, new ObjectId().toString()]) {
+			const { data } = await show(query({ sign_in_id: id }));
+			expect(sent(data?.back)).toEqual(unknown);
+		}
+	});
+
+	it("says so too when the sign-in ended while the page was open", async () => {
+		const old = await signIn(me.user._id);
+		const { data } = await show(query({ sign_in_id: old.signInId }));
+		await collections.appSignIns.deleteMany({});
+		const outcome = await decide(data?.nonce);
+		expect(outcome.data).toMatchObject({ problem: "renew" });
+		expect(sent(outcome.data?.back)).toEqual(unknown);
+	});
+
+	it("answers access_denied when the sign-in cannot be made recent", async () => {
+		const stale = await person(new Date(Date.now() - 3600_000));
+		const { data } = await show(query({ max_age: "600", _asked: "1" }), stale);
+		expect(sent(data?.back)).toEqual(denied);
+
+		const shown = await show(query({ max_age: "600" }));
+		await collections.sessions.updateOne(
+			{ _id: me.session._id },
+			{ $set: { authTime: new Date(Date.now() - 3600_000) } }
+		);
+		expect(sent((await decide(shown.data?.nonce)).data?.back)).toEqual(denied);
+	});
+
+	it("answers access_denied when there is no access to give", async () => {
+		const shown = await show();
+		await collections.scheduleGrants.deleteMany({});
+		expect(sent((await decide(shown.data?.nonce)).data?.back)).toEqual(denied);
+		expect(sent((await show()).data?.back)).toEqual(denied);
+	});
+
+	it("offers none for a bad return address, a stale form or too many tries", async () => {
+		const bad = await show(
+			query({ redirect_uri: "https://example.org/", sign_in_id: "0".repeat(24) })
+		);
+		expect(bad.data).toEqual({ view: "problem", problem: "redirect_uri" });
+		expect((await decide("made-up")).data).toEqual({ problem: "expired" });
+		let last = await show();
+		for (let i = 0; i < 40; i++) last = await show();
+		expect(last.data).toEqual({ view: "problem", problem: "limited" });
 	});
 });
 

@@ -34,3 +34,29 @@ describe("the consent page", () => {
 		expect(body).toMatch(/<button class="[^"]* pr-3 pl-2 [^"]* pl-3"[^>]*value="allow"/);
 	});
 });
+
+describe("a request that cannot go on", () => {
+	const show = (data: object, form: object | null = null) =>
+		render(Page, { props: { data, form } as never }).body;
+	const back = "http://127.0.0.1:1/?error=access_denied&state=s";
+
+	it.each(["renew", "reauth", "access"])("offers the way back to the app (%s)", (problem) => {
+		const body = show({ view: "problem", problem, back });
+		expect(body).toContain('href="http://127.0.0.1:1/?error=access_denied&amp;state=s"');
+		expect(body).toContain("Back to the app");
+	});
+
+	it("offers it after the click too", () => {
+		expect(show({ view: "consent", nonce: "n" }, { problem: "access", back })).toContain(
+			"Back to the app"
+		);
+	});
+
+	it("offers none where there is no address to go back to", () => {
+		expect(show({ view: "problem", problem: "limited" })).not.toContain("Back to the app");
+		// The answer to a form counts, not the page loaded under it.
+		expect(show({ view: "problem", problem: "renew", back }, { problem: "expired" })).not.toContain(
+			"Back to the app"
+		);
+	});
+});

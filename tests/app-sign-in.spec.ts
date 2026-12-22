@@ -429,6 +429,33 @@ test("max_age on an old sign-in makes the provider ask again, and renews the tok
 	await context.close();
 });
 
+test("a renewal of a sign-in the user does not have offers the way back to the app", async ({
+	browser,
+}) => {
+	const theirs = await open(browser);
+	const { client: other } = await signedIn(theirs.page);
+	const { context, page } = await open(browser);
+	const { client } = await signedIn(page);
+
+	// Another user's id and one that names nothing get the same answer.
+	for (const signInId of [other.held().sign_in_id, "0".repeat(24)]) {
+		const pending = await client.startSignIn({ signInId });
+		await page.goto(pending.url);
+		await expect(page.getByRole("alert")).toContainText("cannot be renewed");
+		// The user presses it: nothing leaves the page by itself.
+		expect(page.url()).toBe(pending.url);
+		await page.getByRole("link", { name: "Back to the app" }).click();
+		await expect(page.getByText("You can close this window.")).toBeVisible();
+		const answer = await pending.callback;
+		expect(answer.get("error")).toBe("invalid_request");
+		expect(answer.get("error_description")).toBe("unknown_sign_in_id");
+		expect(answer.has("code")).toBe(false);
+		await expect(pending.finish()).rejects.toThrow("invalid_request");
+	}
+	await theirs.context.close();
+	await context.close();
+});
+
 test("an app token is refused outside the public API", async ({ browser }) => {
 	const { context, page } = await open(browser);
 	const { client } = await signedIn(page);

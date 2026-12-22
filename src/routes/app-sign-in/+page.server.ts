@@ -83,11 +83,13 @@ export const load = async (event) => {
 
 	// Same words for an unknown id and another user's: it must not tell them apart.
 	if (request.renewId && !(await findOwnAppSignIn(user._id, request.renewId, request.appName))) {
-		return problemView("renew");
+		return { ...problemView("renew"), back: backToApp(url, "renew", request) };
 	}
 
 	if (request.maxAge !== undefined && !authRecentEnough(session.authTime, request.maxAge)) {
-		if (url.searchParams.has(ASKED)) return problemView("reauth");
+		if (url.searchParams.has(ASKED)) {
+			return { ...problemView("reauth"), back: backToApp(url, "reauth", request) };
+		}
 		const back = new URLSearchParams(url.searchParams);
 		back.set(ASKED, "1");
 		redirect(302, loginUrl(url, { reauth: "1" }, back));
@@ -97,6 +99,7 @@ export const load = async (event) => {
 	if (!bound) {
 		return {
 			...problemView("access"),
+			back: backToApp(url, "access", request),
 			signInAgain: loginUrl(url, { reauth: "1", offline: "1" }, url.searchParams),
 		};
 	}
@@ -128,6 +131,22 @@ function answer(url: URL, redirectUri: string, values: Record<string, string>): 
 		target.searchParams.set(name, value);
 	}
 	return target.toString();
+}
+
+/**
+ * For a request that was good but cannot go on: the address that tells the app so, or it waits for
+ * ever. The user presses it. An unknown sign-in id and another user's get the same answer.
+ */
+function backToApp(
+	url: URL,
+	problem: "renew" | "reauth" | "access",
+	{ redirectUri, state }: { redirectUri: string; state: string }
+): string {
+	const values: Record<string, string> =
+		problem === "renew"
+			? { error: "invalid_request", error_description: "unknown_sign_in_id" }
+			: { error: "access_denied" };
+	return answer(url, redirectUri, { ...values, state });
 }
 
 /** The hook has compared hosts; a consent also needs the header to be there. */
@@ -163,6 +182,9 @@ export const actions = {
 		}
 		if (decision !== "allow") return fail(400, { problem: "expired" });
 
+		const stuck = (problem: "renew" | "reauth" | "access") =>
+			fail(400, { problem, back: backToApp(event.url, problem, consent) });
+
 		// Everything the page relied on is checked again at the moment of the click.
 		const session = await webSession(locals);
 		if (!session) error(401, "Sign in first.");
@@ -170,16 +192,16 @@ export const actions = {
 			consent.maxAge !== undefined &&
 			!authRecentEnough(session.authTime, consent.maxAge, consent.createdAt)
 		) {
-			return fail(400, { problem: "reauth" });
+			return stuck("reauth");
 		}
 		if (
 			consent.renewId &&
 			!(await findOwnAppSignIn(user._id, consent.renewId.toString(), consent.appName))
 		) {
-			return fail(400, { problem: "renew" });
+			return stuck("renew");
 		}
 		const bound = await lifetime(user._id, session);
-		if (!bound) return fail(400, { problem: "access" });
+		if (!bound) return stuck("access");
 
 		const code = await createCode(user._id, {
 			appName: consent.appName,
