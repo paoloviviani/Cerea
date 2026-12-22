@@ -264,9 +264,9 @@ export interface MockOpenAIControl {
 	setScenario(conversationId: string, scenario: ScenarioSelector): Promise<void>;
 	/** Script the upstream for every conversation without its own override. */
 	setDefaultScenario(scenario: ScenarioSelector): Promise<void>;
-	/** Clear all overrides and the request log. */
 	/** Let the answers held by a `hold` scenario go on. */
 	release(): Promise<void>;
+	/** Clear all overrides and the request log. */
 	reset(): Promise<void>;
 	/** Every upstream request seen so far, newest last. */
 	requests(): Promise<

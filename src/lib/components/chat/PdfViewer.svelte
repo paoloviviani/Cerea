@@ -356,6 +356,12 @@
 			// Listed first: the notice says the numbers the file panel then shows.
 			list();
 			const shown = savedVersionNumbers(chat?.fileVersions(result.name) ?? [], result);
+			const counted = `${conversationId}/${result.name}`;
+			if (shown.version === null) pdfDraft.miscounted.add(counted);
+			else if (pdfDraft.miscounted.has(counted)) {
+				shown.version = null;
+				if (shown.superseded !== undefined) shown.superseded = null;
+			}
 			const saved =
 				shown.version === null
 					? m["chat.pdf.edit.saved_unnumbered"]()

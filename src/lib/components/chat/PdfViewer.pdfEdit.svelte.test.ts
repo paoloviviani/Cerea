@@ -8,6 +8,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { page as browserPage, userEvent } from "vitest/browser";
 import { minimalPdf } from "#lib/utils/minimalPdf.ts";
 import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+import { pdfDraft } from "#lib/stores/pdfDraft.svelte.ts";
 import { runFiles } from "#lib/stores/runFiles.svelte.ts";
 import { triggerBrowserDownload } from "#lib/utils/fileBytes.ts";
 
@@ -178,6 +179,7 @@ afterEach(async () => {
 	vi.mocked(triggerBrowserDownload).mockClear();
 	await unmountRendered();
 	sidePane.reset();
+	pdfDraft.miscounted.clear();
 });
 
 describe("what counts as an unsaved change", { timeout: 90_000 }, () => {
@@ -330,6 +332,16 @@ describe("while a save is out", { timeout: 90_000 }, () => {
 		await expect
 			.poll(() => q('[data-testid="pdf-notice"]')?.textContent?.trim(), slow)
 			.toBe("Saved as a new version. The newer version is also kept.");
+
+		// The pane still counts one short: the next save, over nothing newer, has no number either.
+		await unmountRendered();
+		const later = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await fillAndSave(later);
+		later[0].reply(stored());
+		await expect
+			.poll(() => q('[data-testid="pdf-notice"]')?.textContent?.trim(), slow)
+			.toBe("Saved as a new version.");
 	});
 
 	it("what still gets into the document is not called saved", async () => {
