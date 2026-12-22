@@ -11,6 +11,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { collections } from "#lib/server/database.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
+import { ringLive } from "#lib/server/bus/channels.ts";
 import { claim, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { maxRunningTasksPerUser } from "./limits";
 import type {
@@ -107,6 +108,7 @@ export async function createTask(input: {
 		await collections.backgroundTasks.deleteOne({ _id: task._id });
 		throw new TaskLimitError(limit);
 	}
+	ringLive({ userId: task.userId });
 	return { task, runId };
 }
 
@@ -193,6 +195,7 @@ export async function finishRun(
 		}),
 		{ returnDocument: "after" }
 	);
+	if (row) ringLive({ userId: row.userId });
 	return row ?? null;
 }
 
@@ -208,6 +211,7 @@ export async function cancelTask(userId: OwnerKey, id: ObjectId): Promise<Backgr
 		lease.clear(RUN, { state: "cancelled", updatedAt: now, finishedAt: now }),
 		{ returnDocument: "after" }
 	);
+	if (row) ringLive({ userId: row.userId });
 	return row ?? null;
 }
 
@@ -234,6 +238,7 @@ export async function markInterrupted(staleMs?: number): Promise<BackgroundTask[
 			{ owner: row.runId, set: { state: "interrupted", updatedAt: now, finishedAt: now } }
 		);
 		if (released) marked.push({ ...row, state: "interrupted" });
+		if (released) ringLive({ userId: row.userId });
 	}
 	return marked;
 }
@@ -316,5 +321,6 @@ export async function claimResume(
 		_id: id,
 		userId: await ownerFilterValue(userId),
 	});
+	if (task) ringLive({ userId: task.userId });
 	return task ? { task, runId } : null;
 }
