@@ -412,3 +412,79 @@ describe("a save that fails", { timeout: 90_000 }, () => {
 		expect(unsaved()).toBe(false);
 	});
 });
+
+describe("a new picture or signature", { timeout: 90_000 }, () => {
+	const signature = () => browserPage.getByTestId("pdf-signature-dialog");
+
+	async function sign(count: number) {
+		await userEvent.click(button("Signature"));
+		await expect.element(signature()).toBeVisible();
+		await userEvent.fill(signature().getByRole("textbox").element(), "Ada");
+		await userEvent.click(signature().getByRole("button", { name: "Add signature" }).element());
+		await expect.poll(() => placed(".signatureEditor").length, slow).toBe(count);
+		await wait(300);
+	}
+
+	/** Pasting an image while a tool is on adds it, as the Image button does with a chosen file. */
+	async function addImage(count: number) {
+		const canvas = new OffscreenCanvas(60, 30);
+		canvas.getContext("2d")?.fillRect(0, 0, 60, 30);
+		const data = new DataTransfer();
+		data.items.add(
+			new File([await canvas.convertToBlob({ type: "image/png" })], "a.png", { type: "image/png" })
+		);
+		const scroll = q('[data-testid="pdf-scroll"]') as HTMLElement;
+		scroll.focus();
+		scroll.dispatchEvent(
+			new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data })
+		);
+		await expect.poll(() => placed(".stampEditor").length, slow).toBe(count);
+		await wait(300);
+	}
+
+	/** The items drawn on the page: their boxes on screen. */
+	const placed = (selector: string) =>
+		all(`.annotationEditorLayer ${selector}`)
+			.map((item) => item.getBoundingClientRect())
+			.filter((box) => box.width > 0);
+
+	/** Every two centres apart, every item inside the page. */
+	function expectApart(count: number) {
+		const page = (q(".page .canvasWrapper") as HTMLElement).getBoundingClientRect();
+		const items = [...placed(".signatureEditor"), ...placed(".stampEditor")];
+		expect(items).toHaveLength(count);
+		const centres = items.map((b) => [b.x + b.width / 2, b.y + b.height / 2]);
+		for (const [i, a] of centres.entries()) {
+			for (const b of centres.slice(i + 1)) {
+				expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(20);
+			}
+		}
+		for (const box of items) {
+			expect(box.left).toBeGreaterThanOrEqual(page.left - 2);
+			expect(box.right).toBeLessThanOrEqual(page.right + 2);
+			expect(box.top).toBeGreaterThanOrEqual(page.top - 2);
+			expect(box.bottom).toBeLessThanOrEqual(page.bottom + 2);
+		}
+	}
+
+	/** A one-page file whose page is turned, with the offsets of its table kept right. */
+	function turned(rotate: number): Uint8Array {
+		const text = new TextDecoder("latin1").decode(minimalPdf(1));
+		const changed = text.replace("/Type /Page ", `/Type /Page /Rotate ${rotate} `);
+		return new TextEncoder().encode(changed);
+	}
+
+	for (const rotate of [0, 90, 180, 270]) {
+		it(`does not cover one already there, on a page turned ${rotate} degrees`, async () => {
+			await edit(turned(rotate));
+			await sign(1);
+			await addImage(1);
+			await sign(2);
+			expectApart(3);
+			// One Undo takes the whole of the last one.
+			await userEvent.click(button("Undo"));
+			await expect.poll(() => placed(".signatureEditor").length, slow).toBe(1);
+			expect(placed(".stampEditor")).toHaveLength(1);
+		});
+	}
+});

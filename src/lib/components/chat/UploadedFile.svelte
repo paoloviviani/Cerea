@@ -2,6 +2,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { page } from "$app/state";
+	import { untrack } from "svelte";
 	import type { MessageFile } from "#lib/types/Message.ts";
 	import LucideX from "~icons/lucide/x";
 	import LucideFile from "~icons/lucide/file";
@@ -15,7 +16,9 @@
 	import { getImageGroup } from "#lib/utils/imageGroup.svelte.ts";
 	import { isThumbnailable } from "#lib/utils/thumbnailable.ts";
 	import { TEXT_MIME_ALLOWLIST } from "#lib/constants/mime.ts";
-	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+	import { sidePane, type FencePreview } from "#lib/stores/sidePane.svelte.ts";
+	import { sha256HexSync } from "#lib/utils/execution/fileIdentity.ts";
+	import { dataUrlBytes } from "#lib/utils/pdfRender.ts";
 	import { isOfficeDocument } from "#lib/utils/officeFormats.ts";
 	import {
 		officePreviewEnabledIn,
@@ -198,6 +201,32 @@
 		};
 	}
 
+	/**
+	 * A preview opened while the file was still being sent: it has no attachment yet. The reload at
+	 * the end of the turn makes this chip's file a stored one, and the open preview gets it then.
+	 */
+	let openedUnsent = $state.raw<FencePreview | null>(null);
+	const stillShown = (preview: FencePreview) =>
+		sidePane.open && sidePane.view === "preview" && sidePane.preview === preview;
+
+	/** Added to the open preview itself, not opened again: the viewer keeps its place and focus. */
+	async function addAttachment(preview: FencePreview): Promise<void> {
+		if (file.type !== "hash" || !stillShown(preview)) return;
+		// Saving names the stored file as the base of what is on screen: they must be the same bytes.
+		if (sha256HexSync(dataUrlBytes(preview.content)) !== file.value) return;
+		const attachment = await pdfAttachment();
+		if (attachment && stillShown(preview)) preview.attachment = attachment;
+	}
+
+	$effect(() => {
+		const preview = openedUnsent;
+		if (!preview || file.type !== "hash") return;
+		untrack(() => {
+			openedUnsent = null;
+			void addAttachment(preview);
+		});
+	});
+
 	async function openPdfPreview(): Promise<void> {
 		if (officeBusy) return;
 		// The same attachment, open with unsaved changes: leave it as it is.
@@ -223,12 +252,16 @@
 				for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
 				source = new Blob([bytes], { type: "application/pdf" });
 			}
+			const unsent = file.type !== "hash";
 			const attachment = await pdfAttachment();
+			const before = sidePane.preview;
 			sidePane.openPreview({
 				...(await pdfPayloadFromSource(file.name, source)),
 				download: sideDownload(),
 				...(attachment ? { attachment } : {}),
 			});
+			// Not when the pane stayed with what it had (unsaved changes).
+			if (unsent && !canClose && sidePane.preview !== before) openedUnsent = sidePane.preview;
 		} catch (err) {
 			officeError = err instanceof Error ? err.message : m["chat.uploaded.preview_unavailable"]();
 			pdfFailed = true;

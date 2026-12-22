@@ -13,6 +13,8 @@ export interface PdfAttachmentHost {
 	answerMessageId: () => string | undefined;
 	/** Whether the file panel has a file of this name to open. */
 	hasFile: (name: string) => boolean;
+	/** The versions the file panel lists for a name, oldest first. */
+	fileVersions: (name: string) => readonly FileArtifactVersion[];
 }
 
 /** What the plain preview of an attached PDF carries when it may be edited, or may not be. */

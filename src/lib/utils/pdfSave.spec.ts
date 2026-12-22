@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { PdfDocument } from "#lib/utils/pdfRender.ts";
-import { pdfReadOnlyReason, savePdf } from "#lib/utils/pdfSave.ts";
+import { pdfReadOnlyReason, savedVersionNumbers, savePdf } from "#lib/utils/pdfSave.ts";
 import { unsafeEditorClipboard } from "#lib/utils/pdfEditor.ts";
 
 const doc = (encrypted: string | null, signatures: unknown[] | null) =>
@@ -27,6 +27,45 @@ describe("pdfReadOnlyReason", () => {
 	});
 });
 
+describe("savedVersionNumbers", () => {
+	const v = (sha256: string, version: number) => ({
+		name: "r.pdf",
+		size: 1,
+		sha256,
+		version,
+		messageId: "m1",
+	});
+
+	it("says the panel's number, which does not count the attachment", () => {
+		expect(savedVersionNumbers([v("b", 1), v("c", 2)], { sha256: "c", version: 3 }, "b")).toEqual({
+			version: 2,
+		});
+	});
+
+	it("numbers the kept version as the panel does", () => {
+		const saved = { sha256: "c", version: 3, supersededVersion: 2 };
+		expect(savedVersionNumbers([v("b", 1), v("c", 2)], saved, "a")).toEqual({
+			version: 2,
+			superseded: 1,
+		});
+	});
+
+	it("gives no number for a kept version the panel does not list", () => {
+		const saved = { sha256: "c", version: 4, supersededVersion: 3 };
+		// The kept one is a later attachment: what precedes the save in the panel is the base.
+		expect(savedVersionNumbers([v("b", 1), v("c", 2)], saved, "b")).toEqual({
+			version: 2,
+			superseded: null,
+		});
+		expect(savedVersionNumbers([v("c", 1)], saved, "a")).toEqual({ version: 1, superseded: null });
+	});
+
+	it("keeps the server's numbers when the panel does not list the save", () => {
+		const saved = { sha256: "c", version: 3, supersededVersion: 2 };
+		expect(savedVersionNumbers([], saved, "a")).toEqual({ version: 3, superseded: 2 });
+	});
+});
+
 describe("savePdf", () => {
 	afterEach(() => vi.unstubAllGlobals());
 	const input = {
@@ -48,6 +87,18 @@ describe("savePdf", () => {
 					})
 			)
 		);
+
+	it("tells a second save apart from too many saves", async () => {
+		answer({ reason: "save_running", message: "x" }, 429);
+		expect(await savePdf(input)).toMatchObject({
+			ok: false,
+			message: expect.stringContaining("Another save of yours is still running"),
+		});
+		answer({ message: "x" }, 429);
+		expect(await savePdf(input)).toMatchObject({
+			message: expect.stringContaining("Too many PDFs"),
+		});
+	});
 
 	it("posts the file with its name, base and message", async () => {
 		answer({ unchanged: true });

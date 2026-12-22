@@ -30,6 +30,7 @@
 		readOnlyText,
 		savePdf,
 		type PdfReadOnlyReason,
+		savedVersionNumbers,
 	} from "#lib/utils/pdfSave.ts";
 	import type { FileArtifactVersion } from "#lib/utils/fileArtifacts.ts";
 	import { cacheFileBytes, sha256HexSync } from "#lib/utils/execution/fileIdentity.ts";
@@ -151,6 +152,8 @@
 	let commentAnchor: HTMLDivElement | undefined = $state();
 	/** The open document and what builds viewers on it, for switching to editing. */
 	let attach: ((editable: boolean, view?: PdfViewState) => Promise<void>) | undefined;
+	/** Offers Edit on the open document when `edit` arrives after it was opened. */
+	let offerEdit: (() => Promise<void>) | undefined;
 	let reopen: ((view?: PdfViewState) => void) | undefined;
 	const unsaved = $derived(editState.dirty);
 
@@ -350,17 +353,26 @@
 				list();
 				return;
 			}
-			const saved = m["chat.pdf.edit.saved"]({ version: result.version });
-			const kept = result.supersededVersion
-				? ` ${m["chat.pdf.edit.superseded"]({ version: result.supersededVersion })}`
-				: "";
+			// Listed first: the notice says the numbers the file panel then shows.
+			list();
+			const shown = savedVersionNumbers(
+				chat?.fileVersions(result.name) ?? [],
+				result,
+				version.sha256
+			);
+			const saved = m["chat.pdf.edit.saved"]({ version: shown.version });
+			const kept =
+				shown.superseded === undefined
+					? ""
+					: shown.superseded === null
+						? ` ${m["chat.pdf.edit.superseded_unnumbered"]()}`
+						: ` ${m["chat.pdf.edit.superseded"]({ version: shown.superseded })}`;
 			notice = saved + kept;
 			pdfDraft.restore = {
 				sha256: result.sha256,
 				view: current.viewState(),
 				notice,
 			};
-			list();
 			// An attachment is edited in the plain preview: its new version is in the file panel.
 			// A file in a folder is stored, and so listed, under its base name.
 			if (sidePane.view === "preview" || sidePane.identifier !== result.name) {
@@ -506,12 +518,15 @@
 				signal.throwIfAborted();
 				pageCount = opened.doc.numPages;
 				// A file that cannot be checked stays read only.
-				if (target && !opened.doc.isPureXfa) {
+				const check = async () => {
+					if (!target || opened.doc.isPureXfa) return;
 					const reason = await pdfReadOnlyReason(opened.doc, data).catch(() => undefined);
 					signal.throwIfAborted();
 					readOnly = reason ?? null;
 					canEdit = reason === null;
-				}
+				};
+				offerEdit = check;
+				await check();
 				await build(opened.doc, !!saved && canEdit, view);
 				attach = (editable, state) => build(opened.doc, editable, state);
 				status = "ready";
@@ -526,7 +541,7 @@
 			}
 		})();
 		return () => {
-			attach = undefined;
+			attach = offerEdit = undefined;
 			viewer?.destroy();
 			viewer = handle = undefined;
 			abort.abort();
@@ -551,6 +566,19 @@
 				reopen = undefined;
 				close();
 			};
+		});
+	});
+
+	// An attachment's `edit` can arrive after the document is open: the file was still being sent
+	// when the user opened it. The document is not read again, so its place and zoom stay.
+	$effect(() => {
+		const late = edit;
+		if (!late) return;
+		untrack(() => {
+			if (target) return;
+			target = late;
+			// Closed meanwhile rejects, which is not an error.
+			void offerEdit?.().catch(() => undefined);
 		});
 	});
 

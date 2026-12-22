@@ -3,6 +3,7 @@ import { m } from "#lib/paraglide/messages.js";
 import { base } from "#lib/utils/base.ts";
 import type { MessageCodeExecutionOutputsUpdate } from "#lib/types/MessageUpdate.ts";
 import type { PdfDocument } from "#lib/utils/pdfRender.ts";
+import type { FileArtifactVersion } from "#lib/utils/fileArtifacts.ts";
 import { hasSignatureByteRange } from "#lib/utils/pdfSignature.ts";
 
 export type PdfReadOnlyReason = "signed" | "encrypted";
@@ -39,6 +40,34 @@ export type PdfSaveResult =
 			};
 	  }
 	| { ok: false; message: string };
+
+/**
+ * The numbers to tell the user after a save: the ones the file panel shows. The server counts an
+ * attachment as a version and the panel lists saved files only, so the two differ for an attached
+ * PDF. `listed` is the panel's versions once the saved one is among them. `superseded` is null
+ * when the other version is kept but the panel's number for it cannot be told.
+ */
+export function savedVersionNumbers(
+	listed: readonly FileArtifactVersion[],
+	saved: { sha256: string; version: number; supersededVersion?: number },
+	baseSha: string
+): { version: number; superseded?: number | null } {
+	const at = listed.findLastIndex(
+		(v) => v.sha256 === saved.sha256 || v.earlierShas?.includes(saved.sha256)
+	);
+	// Not listed here: the server's numbers are all there is.
+	if (at < 0) {
+		return { version: saved.version, superseded: saved.supersededVersion };
+	}
+	const version = listed[at].version;
+	if (!saved.supersededVersion) return { version };
+	// The other version is the one right before this save, and listed here only if it is a saved
+	// file (not an attachment) that is not the one that was open.
+	const before = listed[at - 1];
+	const known =
+		saved.supersededVersion === saved.version - 1 && !!before && before.sha256 !== baseSha;
+	return { version, superseded: known ? before.version : null };
+}
 
 /** A save that gets no answer for this long is given up, so the editor is not left locked. */
 export const SAVE_TIMEOUT_MS = 2 * 60 * 1000;
@@ -94,6 +123,9 @@ export async function savePdf(input: {
 		return { ok: false, message: m["chat.pdf.edit.error_storage_full"]() };
 	if (reason === "too_large" || res.status === 413) {
 		return { ok: false, message: m["chat.pdf.edit.error_too_large"]() };
+	}
+	if (reason === "save_running") {
+		return { ok: false, message: m["chat.pdf.edit.error_save_running"]() };
 	}
 	if (res.status === 429) return { ok: false, message: m["chat.pdf.edit.error_busy"]() };
 	if (res.status === 503) return { ok: false, message: m["chat.pdf.edit.error_failed"]() };

@@ -89,7 +89,17 @@ editor and `ENABLE_FORMS` (see Editing below).
 only for the newest stored version of a `.pdf` of the user's own chat. An attached PDF is
 edited in the plain preview (`PreviewPane`): `UploadedFile` asks `GET …/pdf-edit`
 whether it is still the newest version of its name (`ChatWindow` sets the context,
-`pdfAttachment.ts`), and the save moves the pane to the file panel. Signed (listed by
+`pdfAttachment.ts`), and the save moves the pane to the file panel. An attachment opened while
+its turn is still running is not stored yet (`base64` with `binary`): `UploadedFile` keeps hold of
+that preview and, when the chip's file turns into a `hash` one, adds the attachment to it, only if
+it is still the preview shown and the bytes on screen hash to the file's `sha256`. `PdfViewer`
+takes an `edit` that arrives late without reading the document again. On a phone the pane is held
+through the reload that ends the turn (`HELD_THROUGH_RELOAD` in `paneHistory.svelte.ts`).
+
+The server counts the attachment as version 1 and the file panel lists saved files only, so the
+save notice takes its numbers from the panel (`savedVersionNumbers` in `pdfSave.ts`). A kept
+version the panel does not list (a later attachment) is mentioned without a number. One save per
+user runs at a time: a second one is refused with 429 `save_running`. Signed (listed by
 `getSignatures()`, or a filled `/ByteRange [0 b c d]`, the one rule of
 `pdfSignature.ts` for page and server; an empty signature field is neither) and
 encrypted files (also with only an owner password) stay read only. Save is `doc.saveDocument()`, posted to
@@ -133,5 +143,11 @@ Traps of the editor:
 - **The held version.** A newer version arriving, or the registry rebuilding, must not
   reload a document with unsaved changes: the panel keeps the edited version, and
   `FileArtifactView`'s fetch depends only on primitive values of the version.
+- **New pictures overlap.** pdf.js puts each new image and signature at the middle of the page's
+  visible part. `separate` (`pdfEditor.ts`) moves one that shares its centre with another editor:
+  images through a patch of `AnnotationEditorLayer.prototype.addUndoableEditor`, signatures after
+  `addSignature`. After an upgrade, check that both still run once the item has its size (the
+  client spec "a new picture or signature" does). Items only in the file's annotation layer, not
+  opened as editors, are not looked at.
 - **Signatures** are never stored: `signatureManager` reports nothing saved.
 - `getDocument` gets a copy of the caller's bytes; keep it that way.
