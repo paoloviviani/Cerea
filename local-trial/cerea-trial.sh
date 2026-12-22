@@ -251,14 +251,17 @@ make_secrets() {
 # shellcheck disable=SC2016
 WITH_SECRETS=(/bin/bash -c 'set -a; . "$1"; shift; exec "$@"' cerea-trial "$DATA/secrets")
 
-# One start at a time.
-lock() {
+# One start at a time, and no stop or remove under it.
+no_other_start() {
 	local other
-	if ! mkdir "$DIR/.starting" 2>/dev/null; then
-		other="$(cat "$DIR/.starting/pid" 2>/dev/null || true)"
-		if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then die "another start is still running (process $other)."; fi
-		mkdir -p "$DIR/.starting"
+	other="$(cat "$DIR/.starting/pid" 2>/dev/null || true)"
+	if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
+		die "a start is still running (process $other). Wait for it, or press Ctrl-C in its window."
 	fi
+}
+lock() {
+	no_other_start
+	mkdir -p "$DIR/.starting"
 	echo $$ >"$DIR/.starting/pid"
 }
 unlock() { rm -rf "${DIR:?}/.starting"; }
@@ -331,7 +334,7 @@ start() {
 		OPENID_CLIENT_ID=local-trial OPENID_PROVIDER_URL=http://127.0.0.1:9 \
 		COOKIE_NAME=cerea-local-trial COOKIE_SECURE=false COOKIE_SAMESITE=lax \
 		CHAT_MEMORY_ENABLED=true PUBLIC_ORIGIN="http://127.0.0.1:$CHAT_PORT" NODE_ENV=production PUBLIC_VERSION="${CEREA_TAG#v}" \
-		HOST=127.0.0.1 PORT=$CHAT_PORT "$TOOLS/node/bin/node" --env-file=.env "$DIR/cerea/server.js"
+		SHUTDOWN_TIMEOUT=5 HOST=127.0.0.1 PORT=$CHAT_PORT "$TOOLS/node/bin/node" --env-file=.env "$DIR/cerea/server.js"
 	wait_for chat 90 answers "http://127.0.0.1:$CHAT_PORT/healthcheck"
 
 	launch signin "$DIR/cerea" "${CLEAN[@]}" TRIAL_MONGO_URL="$mongo_url" TRIAL_KEY_FILE="$DATA/pystino-key" \
@@ -391,6 +394,7 @@ status() {
 # Deletes only what this script creates; the folder itself goes only if nothing else is in it.
 remove() {
 	[ -f "$MARKER" ] || die "there is no trial in $DIR."
+	no_other_start
 	say "This deletes the trial in $DIR: its programs, the model it downloaded and every chat made in it."
 	if [ "${1:-}" != --yes ]; then
 		printf 'Type yes to delete it: '
@@ -413,7 +417,7 @@ start) start "${2:-}" ;;
 open) open_page ;;
 status) status ;;
 logs) tail -n 40 "$LOGS"/*.log ;;
-stop) stop_all; say "Stopped. Your chats are kept." ;;
+stop) no_other_start; stop_all; say "Stopped. Your chats are kept." ;;
 remove) remove "${2:-}" ;;
 *) say "Use: bash cerea-trial.sh start [small|medium|large|file.gguf] | open | status | logs | stop | remove"; exit 2 ;;
 esac
