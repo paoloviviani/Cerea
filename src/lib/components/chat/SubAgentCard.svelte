@@ -21,6 +21,7 @@
 		subAgentFailure,
 		subAgentPhase,
 	} from "#lib/utils/subAgents.ts";
+	import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 	import LucideScrollText from "~icons/lucide/scroll-text";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideCheck from "~icons/lucide/check";
@@ -192,7 +193,14 @@
 					{m["chat.subagent.to_background"]()}
 				</button>
 			{/if}
-			{#if canOpenTranscript}
+			{#if canOpenTranscript && subAgentMarks.isDeleted(update.uuid)}
+				<span
+					class="px-1.5 py-0.5 text-xs text-ink-faint"
+					data-testid="subagent-transcript-deleted"
+				>
+					{m["chat.transcript.deleted_label"]()}
+				</span>
+			{:else if canOpenTranscript}
 				<button
 					type="button"
 					class="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-accent hover:bg-accent-subtle"

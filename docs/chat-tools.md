@@ -77,7 +77,8 @@ answer and steps. **Stop** ends the message and every helper with it.
 **Open transcript** on the card, or the **Helpers** list in the **In this chat** panel, shows in the
 side pane what it was asked, what it wrote and each tool call, with arguments and result. A failed or
 refused call shows why. It updates while the helper works. Recognised passwords and keys are hidden
-(not all may be), long results are shortened, and the transcript is kept as long as the chat.
+(not all may be), long results are shortened, and the transcript is kept as long as the chat, unless
+you [delete it](artifacts.md#archive-or-delete).
 
 ![A helper's transcript open beside the chat.](assets/screenshots/helper-transcript.webp){ loading=lazy }
 
@@ -122,7 +123,8 @@ answer is written, even if you close the tab. You can also press **Continue in b
 running helper's card. When the task finishes or fails, the chat is woken and the assistant reports.
 
 - Tasks are listed under **Background work** in the **In this chat** panel, with their state (Working,
-  Needs you, Done, Failed, Interrupted, Cancelled), and can be cancelled or resumed there.
+  Needs you, Done, Failed, Interrupted, Cancelled), and can be cancelled or resumed there, and
+  [archived or deleted](artifacts.md#archive-or-delete) once they are not working.
 - A task cannot ask you a question. If it needs a tool you have not allowed, it ends **Needs you** and
   the chat asks on its own card.
 - **Stop** on the message does not stop a task.
