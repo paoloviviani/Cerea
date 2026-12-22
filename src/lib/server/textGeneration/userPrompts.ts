@@ -1,7 +1,7 @@
-import { collections } from "#lib/server/database.ts";
 import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /**
  * The two prompts a person writes themselves, for one chat turn: their global
@@ -21,7 +21,7 @@ export async function userPromptsFor(
 	if (!owner) return {};
 	try {
 		const [settings, resolved] = await Promise.all([
-			collections.settings.findOne(owner as never, {
+			findSettings(conv.userId ? { userId: conv.userId } : { sessionId: conv.sessionId }, {
 				projection: { globalSystemPrompt: 1, locationMode: 1, locationPlace: 1 },
 			}),
 			resolveConversationModel(conv.model, owner),

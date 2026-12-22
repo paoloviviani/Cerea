@@ -35,6 +35,7 @@ import {
 	REPLACE_KNOWLEDGE_FILE_TOOL_NAME,
 	createKnowledgeFileBuiltins,
 } from "./knowledgeFilesTool";
+import { ownerKeysFor } from "#lib/server/identity/personKey.ts";
 
 beforeAll(async () => {
 	await ready;
@@ -89,7 +90,13 @@ async function world(ownBase: boolean) {
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	} as never);
-	const caller = { userId: owner.user._id, email: "owner@example.org", groups: [], isAdmin: false };
+	const caller = {
+		userId: owner.user._id,
+		ownerKeys: await ownerKeysFor(owner.user._id),
+		email: "owner@example.org",
+		groups: [],
+		isAdmin: false,
+	};
 	const resolve = () => knowledgeWriteTargets({ conversationBaseIds: [baseId.toString()], caller });
 	const tools = createKnowledgeFileBuiltins({
 		knowledge: { targets: await resolve(), resolve },

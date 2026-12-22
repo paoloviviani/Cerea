@@ -1144,6 +1144,11 @@ export class Database {
 		users
 			.createIndex({ emailNormalized: 1 }, { sparse: true })
 			.catch((e) => logger.error(e, "Error creating index for users by emailNormalized"));
+		// The ids a user carried before (ADR 0161): looked up when an owner key matches no current one,
+		// and to see that no other account claims it.
+		users
+			.createIndex({ personKeyFormer: 1 }, { sparse: true })
+			.catch((e) => logger.error(e, "Error creating index for users by personKeyFormer"));
 		messageEvents
 			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 1 })
 			.catch((e) => logger.error(e, "Error creating index for messageEvents by expiresAt"));

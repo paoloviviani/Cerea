@@ -92,7 +92,9 @@ afterEach(async () => {
 	await removeBlobs({});
 });
 
-describe("with the re-key off (the shipped state)", () => {
+describe("with the re-key off", () => {
+	beforeEach(() => personKey.setPersonKeyMigrationEnabledForTests(false));
+
 	it("keeps the ObjectId as the key and the queries as they were", async () => {
 		expect(personKey.personKeyMigrationEnabled()).toBe(false);
 		expect(await personKey.ownerKeysFor(userId)).toEqual([userId]);
@@ -405,6 +407,7 @@ describe("agent session chats", () => {
 	};
 
 	it("off: one row under the ObjectId, remembered again in place", async () => {
+		personKey.setPersonKeyMigrationEnabledForTests(false);
 		await rememberChat(userId, { ...chat, conversationId: new ObjectId() });
 		const again = new ObjectId();
 		await rememberChat(userId, { ...chat, conversationId: again });
@@ -438,6 +441,7 @@ describe("agent session chats", () => {
 
 describe("ownerKeysFor", () => {
 	it("is the owner alone off; both keys in the window; the person key alone after it", async () => {
+		personKey.setPersonKeyMigrationEnabledForTests(false);
 		expect(await personKey.ownerKeysFor(GID)).toEqual([GID]);
 		personKey.setPersonKeyMigrationEnabledForTests(true);
 		await setRecord("running");

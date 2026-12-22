@@ -12,6 +12,7 @@ import { stepOf, type Session, type Workspace } from "#lib/types/machineProtocol
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { RelayCardFacts, RelayOp } from "#lib/types/CodeRelay.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /**
  * Cerea reads, itself and live, every name a relay card shows and every fact the call is checked
@@ -63,7 +64,7 @@ export async function ownedDevice(userId: ObjectId, computerId: string): Promise
 	if (!/^[0-9a-f]{24}$/.test(computerId)) throw new CallError("forbidden", NO_SUCH_COMPUTER);
 	const device = await collections.codeDevices.findOne({
 		_id: new ObjectId(computerId),
-		userId,
+		userId: await ownerFilterValue(userId),
 		status: "paired",
 		...AGENT_DEVICE_FILTER,
 	});
@@ -122,7 +123,7 @@ export async function callerFacts(
 	sessionId: string
 ): Promise<CallerFacts> {
 	const device = await collections.codeDevices.findOne(
-		{ _id: new ObjectId(deviceId), userId },
+		{ _id: new ObjectId(deviceId), userId: await ownerFilterValue(userId) },
 		{ projection: { name: 1 } }
 	);
 	if (!device) throw new CallError("forbidden", "This machine is not known to Cerea.");

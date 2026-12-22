@@ -25,6 +25,7 @@
  */
 
 import type { ObjectId } from "mongodb";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { logger } from "#lib/server/logger.ts";
 import { parseBackgroundTaskXml } from "#lib/server/code/machineTimeline.ts";
 import { holdAsk, releaseAsk } from "#lib/server/review/wording.ts";
@@ -33,7 +34,7 @@ import type { ScheduleRun } from "#lib/types/Schedule.ts";
 import { LONG_TURN_MS, type PushEvent } from "#lib/utils/pushEvents.ts";
 import { notifyUser, type PushMessage } from "./notify";
 
-type Notify = (userId: ObjectId, event: PushEvent, message: PushMessage) => unknown;
+type Notify = (userId: OwnerKey, event: PushEvent, message: PushMessage) => unknown;
 
 interface Deps {
 	notify: Notify;
@@ -99,7 +100,7 @@ interface TurnState {
 const turns = new Map<string, TurnState>();
 const scheduledSessions = new Map<
 	string,
-	{ userId: ObjectId; name: string; scheduleId: string; at: number }
+	{ userId: OwnerKey; name: string; scheduleId: string; at: number }
 >();
 /**
  * Subagents at work, by their root session. opencode 2 runs every subagent in the background, so

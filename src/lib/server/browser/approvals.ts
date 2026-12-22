@@ -13,6 +13,7 @@
  * closed (`cancel`) and the card settles as expired.
  */
 
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -137,7 +138,7 @@ export function createElicitationApprover(options: {
 				elicitationId,
 				conversationId: sink.conversationId,
 				...(sink.generationId ? { generationId: sink.generationId } : {}),
-				...(options.userId ? { userId: options.userId } : {}),
+				...(options.userId ? { userId: await writeOwnerKey(options.userId) } : {}),
 				status: "pending",
 				request,
 				expiresAt,

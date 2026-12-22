@@ -1,5 +1,12 @@
-import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import {
+	ownerFilterValue,
+	ownerIdentity,
+	ownerKeysFor,
+	ownerMatch,
+	writeOwnerKey,
+} from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * The per-user schedule count behind the cap: one `{ _id: userId, count }` row, moved with atomic
@@ -13,12 +20,16 @@ function isDuplicateKey(err: unknown): boolean {
 }
 
 /** Creates the counter from the rows if it does not exist yet. */
-async function ensureCounter(userId: ObjectId): Promise<void> {
-	if (await collections.scheduleCounts.findOne({ _id: userId }, { projection: { _id: 1 } })) return;
-	const count = await collections.schedules.countDocuments({ userId });
+async function ensureCounter(userId: OwnerKey): Promise<void> {
+	const _id = await counterId(userId);
+	if (await collections.scheduleCounts.findOne({ _id }, { projection: { _id: 1 } })) return;
+	// Counted from the rows under every key of the owner (ADR 0161).
+	const count = await collections.schedules.countDocuments({
+		userId: await ownerFilterValue(userId),
+	});
 	try {
 		await collections.scheduleCounts.updateOne(
-			{ _id: userId },
+			{ _id },
 			{ $setOnInsert: { count } },
 			{ upsert: true }
 		);
@@ -26,7 +37,13 @@ async function ensureCounter(userId: ObjectId): Promise<void> {
 		// A racing create seeded it first: its value stands.
 		if (!isDuplicateKey(err)) throw err;
 	}
+	// A counter left under another key is stale: the new one was seeded from the rows.
+	const stale = (await ownerKeysFor(userId)).filter((k) => ownerIdentity(k) !== ownerIdentity(_id));
+	if (stale.length > 0) await collections.scheduleCounts.deleteMany({ _id: { $in: stale } });
 }
+
+/** The counter is the row whose `_id` is the owner's write key. */
+const counterId = (userId: OwnerKey) => writeOwnerKey(userId);
 
 /**
  * A counter higher than the rows is only a leak once it has sat still this long. Straight after a
@@ -34,9 +51,9 @@ async function ensureCounter(userId: ObjectId): Promise<void> {
  */
 export const HEAL_AFTER_MS = 60_000;
 
-async function tryClaim(userId: ObjectId, cap: number): Promise<boolean> {
+async function tryClaim(userId: OwnerKey, cap: number): Promise<boolean> {
 	const claimed = await collections.scheduleCounts.findOneAndUpdate(
-		{ _id: userId, count: { $lt: cap } },
+		{ _id: await counterId(userId), count: { $lt: cap } },
 		{ $inc: { count: 1 }, $set: { movedAt: new Date() } }
 	);
 	return claimed !== null;
@@ -49,16 +66,19 @@ async function tryClaim(userId: ObjectId, cap: number): Promise<boolean> {
  * insert is still in flight make the rows lag the counter, and lowering it then would hand their
  * slots to other creates. Returns whether it fixed.
  */
-export async function healScheduleCount(userId: ObjectId): Promise<boolean> {
-	const row = await collections.scheduleCounts.findOne({ _id: userId });
+export async function healScheduleCount(userId: OwnerKey): Promise<boolean> {
+	const _id = await counterId(userId);
+	const row = await collections.scheduleCounts.findOne({ _id });
 	if (!row) return false;
 	const cutoff = new Date(Date.now() - HEAL_AFTER_MS);
 	if (row.movedAt && row.movedAt > cutoff) return false;
-	const real = await collections.schedules.countDocuments({ userId });
+	const real = await collections.schedules.countDocuments({
+		userId: await ownerFilterValue(userId),
+	});
 	if (row.count <= real) return false;
 	const { modifiedCount } = await collections.scheduleCounts.updateOne(
 		{
-			_id: userId,
+			_id,
 			count: row.count,
 			$or: [{ movedAt: { $exists: false } }, { movedAt: { $lte: cutoff } }],
 		},
@@ -68,7 +88,7 @@ export async function healScheduleCount(userId: ObjectId): Promise<boolean> {
 }
 
 /** Takes one slot if the user is under `cap`. False means the cap is reached; nothing changed. */
-export async function claimScheduleSlot(userId: ObjectId, cap: number): Promise<boolean> {
+export async function claimScheduleSlot(userId: OwnerKey, cap: number): Promise<boolean> {
 	await ensureCounter(userId);
 	if (await tryClaim(userId, cap)) return true;
 	// At the cap by the counter: make sure the counter is not just stale, then retry once.
@@ -76,14 +96,15 @@ export async function claimScheduleSlot(userId: ObjectId, cap: number): Promise<
 }
 
 /** Gives a slot back: a schedule was deleted, or its insert failed. Never goes below zero. */
-export async function releaseScheduleSlot(userId: ObjectId, by = 1): Promise<void> {
+export async function releaseScheduleSlot(userId: OwnerKey, by = 1): Promise<void> {
 	await collections.scheduleCounts.updateOne(
-		{ _id: userId, count: { $gte: by } },
+		{ _id: await counterId(userId), count: { $gte: by } },
 		{ $inc: { count: -by }, $set: { movedAt: new Date() } }
 	);
 }
 
 /** Drops the counter with the account. */
-export async function dropScheduleCount(userId: ObjectId): Promise<void> {
-	await collections.scheduleCounts.deleteOne({ _id: userId });
+export async function dropScheduleCount(userId: OwnerKey): Promise<void> {
+	const keys = await ownerKeysFor(userId);
+	await collections.scheduleCounts.deleteMany({ _id: ownerMatch(keys) });
 }

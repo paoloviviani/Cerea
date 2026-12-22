@@ -1,6 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * One short standing fact about a person, carried into every conversation.
@@ -50,7 +50,7 @@ export interface Memory extends Timestamps {
 	 * a person is the most personal thing this application stores, and every
 	 * sharing design for it we could think of was worse than none.
 	 */
-	userId: User["_id"];
+	userId: OwnerKey;
 
 	/** The fact itself, one short sentence. */
 	text: string;

@@ -18,6 +18,7 @@ import {
 	ownerKeysFor,
 	usersByOwnerKey,
 	writeOwnerKey,
+	ownerFilterValue,
 } from "#lib/server/identity/personKey.ts";
 import { ObjectId, type Collection, type Filter } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -101,10 +102,11 @@ interface Scope {
 	plural: string;
 }
 
-function personalScope(userId: User["_id"]): Scope {
+async function personalScope(userId: OwnerKey): Promise<Scope> {
+	// Read under either key, stamp the write key (ADR 0161).
 	return {
-		filter: { userId },
-		stamp: { userId },
+		filter: { userId: await ownerFilterValue(userId) },
+		stamp: { userId: await writeOwnerKey(userId) },
 		// Collection<T> is invariant; Row is the subset of columns both stores share.
 		collection: collections.memories as unknown as Collection<Row>,
 		textMaxChars: MEMORY_TEXT_MAX_CHARS,
@@ -321,35 +323,35 @@ function fit(scope: Scope, stored: Row[]): { lines: string[]; omitted: number } 
 // Personal memory
 // ---------------------------------------------------------------------------
 
-export async function listMemories(userId: User["_id"]): Promise<Memory[]> {
-	return (await listRows(personalScope(userId))) as Memory[];
+export async function listMemories(userId: OwnerKey): Promise<Memory[]> {
+	return (await listRows(await personalScope(userId))) as Memory[];
 }
 
 export async function rememberFact(options: {
-	userId: User["_id"];
+	userId: OwnerKey;
 	text: string;
 	source: Memory["source"];
 	conversationId?: ObjectId;
 }): Promise<{ memory: Memory; created: boolean }> {
-	const { row, created } = await rememberIn(personalScope(options.userId), options);
+	const { row, created } = await rememberIn(await personalScope(options.userId), options);
 	return { memory: row as Memory, created };
 }
 
 /** Rewrite one fact in place. Owner-only; a miss is indistinguishable from not existing. */
 export async function updateMemory(
-	userId: User["_id"],
+	userId: OwnerKey,
 	id: ObjectId,
 	rawText: string
 ): Promise<Memory> {
-	return (await updateIn(personalScope(userId), id, rawText)) as Memory;
+	return (await updateIn(await personalScope(userId), id, rawText)) as Memory;
 }
 
-export async function deleteMemory(userId: User["_id"], id: ObjectId): Promise<boolean> {
-	return deleteIn(personalScope(userId), id);
+export async function deleteMemory(userId: OwnerKey, id: ObjectId): Promise<boolean> {
+	return deleteIn(await personalScope(userId), id);
 }
 
-export async function forgetFact(options: { userId: User["_id"]; text: string }): Promise<Memory> {
-	return (await forgetIn(personalScope(options.userId), options.text)) as Memory;
+export async function forgetFact(options: { userId: OwnerKey; text: string }): Promise<Memory> {
+	return (await forgetIn(await personalScope(options.userId), options.text)) as Memory;
 }
 
 /**
@@ -359,8 +361,8 @@ export async function forgetFact(options: { userId: User["_id"]; text: string })
  * gives: telling a model there is a memory section and leaving it blank
  * invites it to comment on the emptiness, which is worse than silence.
  */
-export async function buildMemoryBlock(userId: User["_id"]): Promise<string | undefined> {
-	const scope = personalScope(userId);
+export async function buildMemoryBlock(userId: OwnerKey): Promise<string | undefined> {
+	const scope = await personalScope(userId);
 	const stored = await listRows(scope);
 	if (stored.length === 0) return undefined;
 
@@ -388,7 +390,7 @@ export async function buildMemoryBlock(userId: User["_id"]): Promise<string | un
  * try/catch lives here rather than at each call site so that rule cannot be
  * forgotten by the next caller.
  */
-export async function memoryContext(userId: User["_id"] | undefined): Promise<string | undefined> {
+export async function memoryContext(userId: OwnerKey | undefined): Promise<string | undefined> {
 	if (!userId) return undefined;
 	try {
 		return await buildMemoryBlock(userId);

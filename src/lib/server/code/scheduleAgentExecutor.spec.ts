@@ -158,9 +158,9 @@ describe("validateTarget", () => {
 			workspaceId: "ws1",
 			labels: { machine: "build box", workspace: "repo" },
 		});
-		expect(await getExecutor("agent")?.describeTarget(row.target, { userId: row.userId })).toBe(
-			"build box › repo › new session"
-		);
+		expect(
+			await getExecutor("agent")?.describeTarget(row.target, { userId: row.userId as ObjectId })
+		).toBe("build box › repo › new session");
 	});
 
 	it("names an existing session by its title", async () => {
@@ -169,9 +169,9 @@ describe("validateTarget", () => {
 			{ session: null });
 		void session;
 		const row = await make({}, { sessionMode: "existing", sessionId: "s1" });
-		expect(await getExecutor("agent")?.describeTarget(row.target, { userId: row.userId })).toBe(
-			"build box › repo › Fix flaky test"
-		);
+		expect(
+			await getExecutor("agent")?.describeTarget(row.target, { userId: row.userId as ObjectId })
+		).toBe("build box › repo › Fix flaky test");
 	});
 
 	it("refuses a machine that is not the caller's, as though it did not exist", async () => {

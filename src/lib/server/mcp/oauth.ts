@@ -43,6 +43,7 @@
  * incomplete.
  */
 
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { randomBytes } from "node:crypto";
 import { ObjectId } from "mongodb";
 import {
@@ -64,6 +65,9 @@ import { open, seal } from "./secretBox";
 import type { McpConnector, McpRegistration } from "#lib/types/McpConnector.ts";
 import { authorizationParams, requestedScopes, sendsResource } from "./providerQuirks";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { findOwnedRow, withOwnerSet, writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
+import { hasOwnerKey, ownerFilterValue, ownerKeysFor } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /** How long a person has to finish a consent screen before the state expires. */
 const PENDING_TTL_MINUTES = 15;
@@ -213,7 +217,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
 	constructor(
 		private readonly connector: McpConnector,
-		private readonly userId: ObjectId,
+		private readonly userId: OwnerKey,
 		private readonly mode: ProviderMode
 	) {
 		// Defined only where `resource` must be left out (Google). Otherwise the
@@ -284,9 +288,8 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	saveDiscoveryState(): void {}
 
 	async tokens(): Promise<StoredOAuthTokens | undefined> {
-		const row = await collections.mcpTokens.findOne({
+		const row = await findOwnedRow(collections.mcpTokens, this.userId, {
 			connectorId: this.connector._id,
-			userId: this.userId,
 		});
 		if (!row) return undefined;
 		return {
@@ -316,7 +319,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 			_id: new ObjectId(),
 			state: this.issuedState,
 			connectorId: this.connector._id,
-			userId: this.userId,
+			userId: await writeOwnerKey(this.userId),
 			// The session that started it, kept for the log only. The callback binds to
 			// `userId`: the desktop app finishes a flow in the system browser, which is
 			// a different session of the same person.
@@ -364,9 +367,9 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 		// already holds because that one exchange was refused.
 		if (this.mode.kind === "complete") return;
 		if (scope === "all" || scope === "tokens") {
-			await collections.mcpTokens.deleteOne({
+			await collections.mcpTokens.deleteMany({
 				connectorId: this.connector._id,
-				userId: this.userId,
+				userId: await ownerFilterValue(this.userId),
 			});
 		}
 	}
@@ -531,7 +534,7 @@ export async function completeAuthorization(options: {
 	// is the protection, not a tidiness.
 	const pending = await collections.mcpOauthPending.findOneAndDelete({ state });
 	if (!pending) throw new Error("this sign-in has expired or was already completed");
-	if (!pending.userId.equals(userId)) {
+	if (!hasOwnerKey(await ownerKeysFor(userId), pending.userId)) {
 		logger.warn(
 			{ state: state.slice(0, 8), connectorId: pending.connectorId.toString() },
 			"mcp_oauth_state_user_mismatch"
@@ -554,7 +557,7 @@ export async function completeAuthorization(options: {
 		throw new Error("that connector is gone, or is no longer configured for OAuth");
 	}
 
-	const provider = new ConnectorOAuthProvider(connector, pending.userId, {
+	const provider = new ConnectorOAuthProvider(connector, userId, {
 		kind: "complete",
 		verifier: pending.verifier,
 	});
@@ -579,31 +582,30 @@ export async function completeAuthorization(options: {
 
 async function storeTokens(options: {
 	connectorId: ObjectId;
-	userId: ObjectId;
+	userId: OwnerKey;
 	body: Record<string, unknown>;
 }): Promise<void> {
 	const { connectorId, userId, body } = options;
 	const expiresIn = typeof body.expires_in === "number" ? body.expires_in : undefined;
 	const now = new Date();
 
-	await collections.mcpTokens.updateOne(
-		{ connectorId, userId },
-		{
-			$set: {
-				accessTokenSealed: seal(String(body.access_token)),
-				// Kept only when given: a server that issues none means the
-				// person signs in again when it expires, which is correct
-				// rather than something to paper over.
-				...(typeof body.refresh_token === "string"
-					? { refreshTokenSealed: seal(body.refresh_token) }
-					: {}),
-				...(expiresIn ? { expiresAt: new Date(Date.now() + expiresIn * 1000) } : {}),
-				...(typeof body.scope === "string" ? { scope: body.scope } : {}),
-				updatedAt: now,
-			},
-			$setOnInsert: { _id: new ObjectId(), connectorId, userId, createdAt: now },
+	const update = {
+		$set: {
+			accessTokenSealed: seal(String(body.access_token)),
+			// Kept only when given: a server that issues none means the
+			// person signs in again when it expires, which is correct
+			// rather than something to paper over.
+			...(typeof body.refresh_token === "string"
+				? { refreshTokenSealed: seal(body.refresh_token) }
+				: {}),
+			...(expiresIn ? { expiresAt: new Date(Date.now() + expiresIn * 1000) } : {}),
+			...(typeof body.scope === "string" ? { scope: body.scope } : {}),
+			updatedAt: now,
 		},
-		{ upsert: true }
+		$setOnInsert: { _id: new ObjectId(), connectorId, userId, createdAt: now },
+	};
+	await writeOwnedRow(collections.mcpTokens, userId, { connectorId }, (filter, set) =>
+		collections.mcpTokens.updateOne(filter, withOwnerSet(update, set), { upsert: true })
 	);
 }
 
@@ -626,7 +628,7 @@ export async function bearerFor(options: {
 		return connector.tokenSealed ? open(connector.tokenSealed) : null;
 	}
 
-	const row = await collections.mcpTokens.findOne({ connectorId: connector._id, userId });
+	const row = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
 	if (!row) return null;
 	// A user's own key does not expire here; one the server refused is not sent again.
 	if (connector.auth === "user-key") return row.refusedAt ? null : open(row.accessTokenSealed);
@@ -646,7 +648,9 @@ export async function bearerFor(options: {
 			fetchFn: oauthFetch,
 		});
 		if (result !== "AUTHORIZED") throw new SignInRequired();
-		const fresh = await collections.mcpTokens.findOne({ connectorId: connector._id, userId });
+		const fresh = await findOwnedRow(collections.mcpTokens, userId, {
+			connectorId: connector._id,
+		});
 		if (!fresh) throw new SignInRequired();
 		return open(fresh.accessTokenSealed);
 	} catch (err) {

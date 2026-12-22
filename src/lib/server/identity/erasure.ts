@@ -84,8 +84,9 @@ async function conversationIdsFor(userIds: ObjectId[]): Promise<ObjectId[]> {
 
 async function deviceIdsFor(userIds: ObjectId[]): Promise<ObjectId[]> {
 	if (userIds.length === 0) return [];
+	const keys = (await Promise.all(userIds.map(ownerKeysFor))).flat();
 	return collections.codeDevices
-		.find({ userId: { $in: userIds } })
+		.find({ userId: { $in: keys } })
 		.project<{ _id: ObjectId }>({ _id: 1 })
 		.toArray()
 		.then((rows) => rows.map((r) => r._id));

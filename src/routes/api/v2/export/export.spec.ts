@@ -61,6 +61,7 @@ const CONVERSATION = {
 
 vi.mock("#lib/server/database.ts", () => ({
 	collections: {
+		users: { findOne: async () => null },
 		messageEvents: { countDocuments: async () => 0, insertOne: async () => ({}) },
 		conversations: {
 			find: () => ({

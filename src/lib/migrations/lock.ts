@@ -12,7 +12,8 @@ import type { Semaphores } from "#lib/types/Semaphore.ts";
  */
 
 /**
- * Returns the lock id if the lock was acquired, false otherwise
+ * Returns the lock id if the lock was acquired, false if another holds it. Any other database error
+ * is thrown: it says nothing about who holds the lock.
  */
 export async function acquireLock(key: Semaphores | string): Promise<ObjectId | false> {
 	try {
@@ -29,7 +30,8 @@ export async function acquireLock(key: Semaphores | string): Promise<ObjectId | 
 		return insert.acknowledged ? id : false; // true if the document was inserted
 	} catch (e) {
 		// unique index violation, so there must already be a lock
-		return false;
+		if ((e as { code?: number }).code === 11000) return false;
+		throw e;
 	}
 }
 

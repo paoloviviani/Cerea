@@ -18,6 +18,8 @@ import {
 	policyIn,
 	type ConnectorPolicy,
 } from "./deploymentModes";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -38,7 +40,7 @@ function spellingsOf(name: string): RegExp {
 export async function findNameClash(options: {
 	name: string;
 	scope: "user" | "deployment";
-	userId: ObjectId;
+	userId: OwnerKey;
 	excludeId?: ObjectId;
 }): Promise<string | undefined> {
 	const { name, scope, userId, excludeId } = options;
@@ -49,7 +51,11 @@ export async function findNameClash(options: {
 			? { scope: "deployment" as const, name: pattern }
 			: {
 					$or: [
-						{ userId, scope: { $ne: "deployment" as const }, name: pattern },
+						{
+							userId: await ownerFilterValue(userId),
+							scope: { $ne: "deployment" as const },
+							name: pattern,
+						},
 						{ scope: "deployment" as const, name: pattern },
 					],
 				};

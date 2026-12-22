@@ -35,6 +35,7 @@ import { DELETE as deleteRun, GET as getRun } from "./runs/[id]/+server";
 import { collections } from "#lib/server/database.ts";
 import { countBlobs } from "#lib/server/blobs/testing.ts";
 import { toolRunOwnerKey } from "#lib/server/tools/runs.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 beforeAll(async () => {
 	await ready;
@@ -123,7 +124,7 @@ describe("POST /api/v2/tools/transcribe", () => {
 		expect(call.cacheOwnerId).toBeUndefined();
 		expect(call.cacheConversationId).toBeUndefined();
 		const row = await collections.toolRuns.findOne({ _id: new ObjectId(body.run.id) });
-		expect(row?.userId.toString()).toBe(user.user._id.toString());
+		expect(String(row?.userId)).toBe(String(await writeOwnerKey(user.user._id)));
 		expect(await countBlobs({ "metadata.conversation": toolRunOwnerKey(body.run.id) })).toBe(2);
 	});
 

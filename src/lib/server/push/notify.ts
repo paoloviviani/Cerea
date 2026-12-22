@@ -15,6 +15,8 @@
  * the sign-in.
  */
 
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import type { ObjectId } from "mongodb";
 import { base } from "#lib/utils/base.ts";
 import { collections } from "#lib/server/database.ts";
@@ -25,6 +27,7 @@ import { removeByEndpoint, listSubscriptions } from "./store";
 import { vapidKeys } from "./vapid";
 import { sendWebPush, type PushFetch, type PushUrgency, type SendOutcome } from "./webpush";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 export interface PushMessage {
 	title: string;
@@ -199,17 +202,16 @@ function hostOf(endpoint: string): string {
  * throws: a notification is never worth failing the thing it reports on.
  */
 export async function notifyUser(
-	userId: ObjectId,
+	owner: OwnerKey,
 	event: PushEvent,
 	message: PushMessage,
 	deps: NotifyDeps = {}
 ): Promise<NotifyResult> {
 	try {
 		if (!vapidKeys()) return { ...NOTHING, skipped: "off" };
-		const settings = await collections.settings.findOne(
-			{ userId },
-			{ projection: { pushEvents: 1 } }
-		);
+		const userId = await userIdOfOwner(owner);
+		if (!userId) return NOTHING;
+		const settings = await findSettings({ userId }, { projection: { pushEvents: 1 } });
 		if (!pushEventEnabled(settings?.pushEvents, event)) {
 			return { ...NOTHING, skipped: "event-disabled" };
 		}

@@ -10,6 +10,7 @@ import {
 	stopScheduleUse,
 } from "#lib/server/schedules/grants.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 const REVOKED_REASON =
 	"Background access was stopped. Turn the schedule back on to let it run while you are away again.";
@@ -26,7 +27,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		// ... and whether scheduled chats are using it now.
 		active: await scheduleGrantUsable(locals.user._id),
 		chatSchedules: await collections.schedules.countDocuments({
-			userId: locals.user._id,
+			userId: await ownerFilterValue(locals.user._id),
 			kind: "chat",
 		}),
 	});

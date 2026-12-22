@@ -7,6 +7,7 @@ import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const observed = vi.hoisted(() => vi.fn());
 vi.mock("#lib/server/push/watch.ts", async (importOriginal) => ({
@@ -205,7 +206,7 @@ describe("a connectors machine that gains coding agents (same machine id)", () =
 		expect(h3.deviceId).not.toBe(h1.deviceId);
 		expect(h3.status).toBe("pending");
 		const original = await collections.codeDevices.findOne({ _id: new ObjectId(h1.deviceId) });
-		expect(original?.userId.toString()).toBe(user.user._id.toString());
+		expect(String(original?.userId)).toBe(String(await writeOwnerKey(user.user._id)));
 		expect(original?.status).toBe("paired");
 	});
 });

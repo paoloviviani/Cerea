@@ -1,8 +1,8 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { resolveModel } from "#lib/server/api/utils/resolveModel.ts";
-import { collections } from "#lib/server/database.ts";
 import { guardAnonymousSettingsRow } from "#lib/server/anonymousSettings.ts";
 import { authCondition } from "#lib/server/auth.ts";
+import { updateSettings } from "#lib/server/settingsStore.ts";
 
 export const POST: RequestHandler = async ({ params, locals, getClientAddress }) => {
 	if (!locals.sessionId) {
@@ -13,7 +13,7 @@ export const POST: RequestHandler = async ({ params, locals, getClientAddress })
 
 	const model = await resolveModel(params.namespace ?? "");
 
-	await collections.settings.updateOne(
+	await updateSettings(
 		authCondition(locals),
 		{
 			$set: {

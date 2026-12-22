@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("#lib/server/database.ts", () => ({
 	collections: {
+		users: { findOne: async () => null },
 		codeDevices: {
 			find: () => ({ sort: () => ({ toArray: async () => state.devices }) }),
 		},

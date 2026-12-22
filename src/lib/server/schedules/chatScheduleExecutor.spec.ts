@@ -67,6 +67,7 @@ import { getExecutor } from "./executors";
 import { runNow } from "./scheduler";
 import { createSchedule, deleteSchedule, getSchedule, scheduleView, updateSchedule } from "./store";
 import type { Schedule } from "#lib/types/Schedule.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 await ready;
 
@@ -409,7 +410,7 @@ describe("a run in the same chat", () => {
 			(await collections.conversations.findOne({ _id: conversationId }))?.scheduledUnread
 		).toBe(true);
 		expect(flags.notify).toHaveBeenCalledWith(
-			person.user._id,
+			await writeOwnerKey(person.user._id),
 			"scheduleRun",
 			expect.objectContaining({
 				title: "Scheduled chat answered",
@@ -1100,7 +1101,7 @@ describe("when an account goes", () => {
 
 		expect(await hasGrant(person.user._id)).toBe(false);
 		const row = await collections.schedules.findOne({ _id: schedule._id });
-		expect(row?.userId.equals(target.user._id)).toBe(true);
+		expect(String(row?.userId)).toBe(String(await writeOwnerKey(target.user._id)));
 		expect(row?.enabled).toBe(true);
 		expect(row?.disabledReason).toBeUndefined();
 	});

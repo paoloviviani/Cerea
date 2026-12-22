@@ -300,6 +300,19 @@ let hasLock = false;
 let lockId: ObjectId | null = null;
 
 async function maintainLock() {
+	try {
+		await keepLock();
+	} catch (err) {
+		// A database error says nothing about the lock: try again at the next round.
+		logger.warn({ err }, "Could not take or refresh the conversation stats lock");
+		hasLock = false;
+		lockId = null;
+	}
+
+	setTimeout(maintainLock, 10_000);
+}
+
+async function keepLock() {
 	if (hasLock && lockId) {
 		hasLock = await refreshLock(Semaphores.CONVERSATION_STATS, lockId);
 
@@ -310,8 +323,6 @@ async function maintainLock() {
 		lockId = (await acquireLock(Semaphores.CONVERSATION_STATS)) || null;
 		hasLock = !!lockId;
 	}
-
-	setTimeout(maintainLock, 10_000);
 }
 
 export function refreshConversationStats() {

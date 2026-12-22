@@ -7,6 +7,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { deviceOwnerKeys, ownerMatch, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 export const RUN_TOKEN_TTL_MS = 10 * 60 * 1000;
 
@@ -15,7 +17,7 @@ export interface CodeRunToken {
 	/** The endpoint's `[id]`: one per (device, session), and no secret. */
 	runId: string;
 	tokenHash: string;
-	userId: ObjectId;
+	userId: OwnerKey;
 	deviceId: string;
 	sessionId: string;
 	rootSessionId: string;
@@ -29,14 +31,19 @@ export const runIdOf = (deviceId: string, sessionId: string): string =>
 	sha256(`${deviceId}\0${sessionId}`).slice(0, 32);
 
 export async function mintRunToken(
-	who: { userId: ObjectId; deviceId: string; sessionId: string; rootSessionId: string },
+	who: { userId: OwnerKey; deviceId: string; sessionId: string; rootSessionId: string },
 	now = Date.now()
 ): Promise<{ token: string; runId: string; expiresInSeconds: number }> {
 	const token = randomBytes(32).toString("base64url");
 	const runId = runIdOf(who.deviceId, who.sessionId);
 	// The session keeps one older token at most, for calls still on their way with it.
 	const older = await collections.codeRunTokens
-		.find({ userId: who.userId, deviceId: who.deviceId, sessionId: who.sessionId })
+		.find({
+			// The keys a token is accepted under (`runCallerFor`), so no accepted token is missed.
+			userId: ownerMatch(await deviceOwnerKeys(who.userId)),
+			deviceId: who.deviceId,
+			sessionId: who.sessionId,
+		})
 		.sort({ createdAt: -1, _id: -1 })
 		.skip(1)
 		.project<{ _id: ObjectId }>({ _id: 1 })
@@ -47,6 +54,7 @@ export async function mintRunToken(
 	await collections.codeRunTokens.insertOne({
 		_id: new ObjectId(),
 		...who,
+		userId: await writeOwnerKey(who.userId),
 		runId,
 		tokenHash: sha256(token),
 		createdAt: new Date(now),
@@ -69,16 +77,17 @@ export async function findRunToken(
 
 /** Withdraw a user's run tokens: all of them, or those of one session (and of its subagents). */
 export async function revokeRunTokens(
-	userId: ObjectId,
+	userId: OwnerKey,
 	session?: { deviceId: string; sessionId: string }
 ): Promise<void> {
+	const owner = ownerMatch(await deviceOwnerKeys(userId));
 	await collections.codeRunTokens.deleteMany(
 		session
 			? {
-					userId,
+					userId: owner,
 					deviceId: session.deviceId,
 					$or: [{ sessionId: session.sessionId }, { rootSessionId: session.sessionId }],
 				}
-			: { userId }
+			: { userId: owner }
 	);
 }

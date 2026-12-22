@@ -80,6 +80,8 @@ afterEach(async () => {
 });
 
 describe("with the re-key off", () => {
+	beforeEach(() => personKey.setPersonKeyMigrationEnabledForTests(false));
+
 	it("stores the ObjectId and names the author as before", async () => {
 		const projectId = new ObjectId();
 		await rememberForProject({ projectId, authorUserId: ada, text: "n", source: "user" });

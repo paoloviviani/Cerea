@@ -105,7 +105,7 @@ async function migrateOne(
 		indexedAt: null,
 		...(failed ? {} : { indexDeferred: true }),
 		projectFile: {
-			addedByUserId: row.addedByUserId,
+			addedByUserId: await writeOwnerKey(row.addedByUserId),
 			origin: "migrated",
 			pinned: readable,
 			bytes: row.bytes,

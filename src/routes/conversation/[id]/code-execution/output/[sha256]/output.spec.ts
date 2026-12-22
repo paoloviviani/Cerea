@@ -26,7 +26,7 @@ import { GET } from "./+server";
 const call = () =>
 	GET({
 		params: { id: new ObjectId().toHexString(), sha256: "a".repeat(64) },
-		locals: { user: { _id: 1 }, sessionId: "s" },
+		locals: { user: { _id: new ObjectId() }, sessionId: "s" },
 	} as never) as Promise<Response>;
 
 /**

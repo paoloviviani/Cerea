@@ -94,7 +94,8 @@ Two things about running the suites in a container:
   works on such a machine. To use a real MongoDB instead, and run the files
   serially because they then share that database and their clean-up helpers
   would wipe each other's collections, set `TEST_MONGODB_URL` (not
-  `MONGODB_URL`, which the setup ignores):
+  `MONGODB_URL`, which the setup ignores). Each file starts by emptying every
+  database named `*-test` on that server:
 
   ```bash
   TEST_MONGODB_URL=mongodb://127.0.0.1:27017/ npx vitest run --project=server --project=ssr --no-file-parallelism
@@ -669,11 +670,13 @@ Full reference: [docs/dev/energy.md](docs/dev/energy.md).
 
 ### The person key (ADR 0161)
 
-Per-user rows will be keyed on the gateway person id (a string), by one resumable migration with its
-own progress record, not on Cerea's `users._id`; until the retype, owner fields stay `ObjectId`. **The migration is built and switched off**
-(`PERSON_KEY_MIGRATION_ENABLED` is false in `identity/personKey.ts`) until the application's own
-queries move to the person key. A new per-user collection needs an entry in `identity/personKeyPlan.ts`
-as well as in `userKeyedCollections.ts`; a spec fails without it.
+Per-user rows are keyed on the gateway person id (a string), not on Cerea's `users._id`. One
+resumable migration with its own progress record rewrites what is stored at the first boot
+(`PERSON_KEY_MIGRATION_ENABLED` in `identity/personKey.ts`); it is forward only, and until its record
+says `done` reads match both keys. Read an owner with `ownerFilterValue` and write it with
+`writeOwnerKey` or `ownedRow.ts`, never by building an `ObjectId` from it. A new per-user collection
+needs an entry in `identity/personKeyPlan.ts` as well as in `userKeyedCollections.ts`; a spec fails
+without it. Without a gateway nothing is re-keyed.
 
 Full reference: [docs/dev/person-key.md](docs/dev/person-key.md).
 

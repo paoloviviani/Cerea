@@ -345,8 +345,6 @@ describe("the runner around runNestedAgent", () => {
 
 	pin("a sub-agent moved to the background", async () => {
 		loop(() => ({ resultText: "ok" }));
-		// The run is detached: the call's answer is logged once the run has ended, so that the
-		// pin does not depend on which of the two paths gets further first.
 		const moved = await moveToBackground({
 			ctx: {
 				uuid: "card",
@@ -361,7 +359,9 @@ describe("the runner around runNestedAgent", () => {
 			allowed: new Set(["web_search"]),
 			thread: thread.slice(0, 2),
 		});
-		await vi.waitFor(() => expect(h.entries.map(([kind]) => kind)).toContain("wake"));
+		// The run goes on beside this call, in no promised order with its return. Log the
+		// answer once the run is done, so that it is always the last entry.
+		await settle();
 		h.log("moved", moved);
 	});
 });

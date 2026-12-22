@@ -20,13 +20,18 @@ vi.mock("#lib/server/auth.ts", async (original) => ({
 	getOIDCUserData: mocks.userData,
 	offlineAccessAvailable: mocks.available,
 }));
+vi.mock("#lib/server/schedules/grants.ts", async (original) => {
+	const actual = await original<typeof import("#lib/server/schedules/grants.ts")>();
+	return { ...actual, hasGrant: vi.fn(actual.hasGrant) };
+});
 vi.mock("./updateUser.js", async (original) => ({
 	...(await original<typeof import("./updateUser.js")>()),
 	updateUser: vi.fn(),
 }));
 
 import { BACKGROUND_COOKIE } from "#lib/server/auth.ts";
-import { saveGrant } from "#lib/server/schedules/grants.ts";
+import { hasGrant, saveGrant } from "#lib/server/schedules/grants.ts";
+import { setPersonKeyMigrationEnabledForTests } from "#lib/server/identity/personKey.ts";
 import { GET } from "./+server";
 
 await ready;
@@ -91,6 +96,38 @@ async function signedIn(withGrant: boolean) {
 	if (withGrant) await saveGrant(userId, { refresh_token: "rt", access_token: "at" } as never);
 	return userId;
 }
+
+describe("a session stored under the person key (ADR 0161)", () => {
+	it("is looked up as the account it names", async () => {
+		setPersonKeyMigrationEnabledForTests(true);
+		const userId = new ObjectId();
+		const gatewayUserId = `gw-${userId}`;
+		await collections.users.insertOne({
+			_id: userId,
+			hfUserId: `${userId}`,
+			gatewayUserId,
+		} as never);
+		try {
+			await collections.sessions.insertOne({
+				_id: new ObjectId(),
+				sessionId: "s1",
+				userId: gatewayUserId,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+				expiresAt: new Date(Date.now() + 3600_000),
+			} as never);
+			await saveGrant(userId, { refresh_token: "rt", access_token: "at" } as never);
+
+			const { jar } = await call(`code=c&state=${state}`);
+
+			expect(hasGrant).toHaveBeenCalledWith(userId);
+			expect(jar.get(BACKGROUND_COOKIE)).toBe("1");
+		} finally {
+			setPersonKeyMigrationEnabledForTests(undefined);
+			await collections.users.deleteOne({ _id: userId });
+		}
+	});
+});
 
 describe("an error on a sign-in that asked for offline_access", () => {
 	const offlineState = () =>

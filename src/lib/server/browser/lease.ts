@@ -10,6 +10,7 @@
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export const LEASE_TTL_MS = 60_000;
 const RENEW_EVERY_MS = 20_000;
@@ -38,8 +39,10 @@ export const mongoLeaseStore: LeaseStore = {
 	async acquire(deviceId, userId, holder) {
 		const _id = new ObjectId(deviceId);
 		const now = new Date();
+		// Under either key (ADR 0161); the `ObjectId` itself while the re-key is off.
+		const owner = await ownerFilterValue(userId);
 		const taken = await collections.codeDevices.updateOne(
-			{ _id, userId, ...lease.free(LEASE, now) },
+			{ _id, userId: owner, ...lease.free(LEASE, now) },
 			lease.take(LEASE, holder, now, LEASE_TTL_MS)
 		);
 		if (taken.modifiedCount !== 1) return null;
@@ -48,7 +51,7 @@ export const mongoLeaseStore: LeaseStore = {
 			const held = await lease.renew(
 				collections.codeDevices,
 				LEASE,
-				{ _id, userId },
+				{ _id, userId: owner },
 				{ owner: holder, ttlMs: LEASE_TTL_MS }
 			);
 			if (held) renewedAt = Date.now();
@@ -58,13 +61,13 @@ export const mongoLeaseStore: LeaseStore = {
 			async check() {
 				if (Date.now() - renewedAt >= LEASE_TTL_MS) return false;
 				return lease
-					.stillMine(collections.codeDevices, LEASE, { _id, userId }, holder)
+					.stillMine(collections.codeDevices, LEASE, { _id, userId: owner }, holder)
 					.catch(() => false);
 			},
 			async release() {
 				stopRenewing();
 				await lease
-					.release(collections.codeDevices, LEASE, { _id, userId }, { owner: holder })
+					.release(collections.codeDevices, LEASE, { _id, userId: owner }, { owner: holder })
 					.catch(() => undefined);
 			},
 		};

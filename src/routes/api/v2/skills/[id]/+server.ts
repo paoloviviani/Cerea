@@ -24,6 +24,7 @@ import {
 	updateSkill,
 	SkillValidationError,
 } from "#lib/server/skills/service.ts";
+import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 
 const patch = z.object({
 	/** Replacement SKILL.md text; re-validated, and may rename the skill. */
@@ -48,7 +49,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	if (!skill) error(404, "No such skill.");
 	if (skill.scope === "deployment")
 		return json({ data: { ...skillView(skill), content: skill.content } });
-	if (!skill.userId.equals(user._id)) error(404, "No such skill.");
+	if (!isKeyOfUser(skill.userId, user)) error(404, "No such skill.");
 	return json({ data: { ...skillView(skill), content: skill.content } });
 };
 

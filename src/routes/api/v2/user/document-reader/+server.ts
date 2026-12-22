@@ -10,9 +10,9 @@
  */
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { authCondition } from "#lib/server/auth.ts";
-import { collections } from "#lib/server/database.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { userDocumentReader } from "#lib/server/files/userReader.ts";
+import { updateSettings } from "#lib/server/settingsStore.ts";
 
 export const GET: RequestHandler = async ({ locals }) => {
 	requireAuth(locals);
@@ -42,7 +42,7 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 		if (err instanceof KnowledgeError) error(err.status, err.message);
 		throw err;
 	}
-	await collections.settings.updateOne(
+	await updateSettings(
 		authCondition(locals),
 		reader
 			? {

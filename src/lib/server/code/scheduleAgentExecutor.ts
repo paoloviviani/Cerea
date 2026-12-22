@@ -57,6 +57,7 @@ import { runStamp, scheduledRunHeader } from "#lib/server/schedules/runHeader.ts
 import { registerExecutor, type ExecutorOutcome } from "#lib/server/schedules/executors.ts";
 import { OpError, type Session } from "#lib/types/machineProtocol.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
+import { ownerFilterValue, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 
 const label = z.string().trim().max(160);
 
@@ -196,7 +197,15 @@ registerExecutor({
 		const target = parseTarget(schedule.target);
 		if (!target) return { status: "failed", detail: "The schedule's target is not valid." };
 
-		const device = await ownedDevice(schedule.userId, target.deviceId);
+		const userId = await userIdOfOwner(schedule.userId);
+		if (!userId) {
+			return {
+				status: "failed",
+				detail: "The account no longer exists.",
+				disable: "The account no longer exists, so the schedule was switched off.",
+			};
+		}
+		const device = await ownedDevice(userId, target.deviceId);
 		if (!device || device.status !== "paired" || isConnectorsDevice(device)) {
 			return {
 				status: "failed",
@@ -288,7 +297,7 @@ registerExecutor({
 				link,
 				session,
 				target.permissionMode === "allow" ? "auto" : target.permissionMode,
-				target.permissionMode === "allow" ? await autoClassesFor(schedule.userId) : undefined
+				target.permissionMode === "allow" ? await autoClassesFor(userId) : undefined
 			);
 		} catch (err) {
 			return { ...failedFrom(err, "setting the permission mode"), result };
@@ -306,7 +315,7 @@ registerExecutor({
 					now,
 				})}\n\n${schedule.prompt}`,
 				{
-					userId: schedule.userId,
+					userId,
 					deviceId: target.deviceId,
 					// The user's own words only when a person wrote the schedule's current prompt (ADR 0156).
 					source: promptIsPersons(schedule)
@@ -342,7 +351,12 @@ export async function disableSchedulesForDevice(
 ): Promise<number> {
 	if (!userId) return 0;
 	const { modifiedCount } = await collections.schedules.updateMany(
-		{ userId, kind: "agent", enabled: true, "target.deviceId": deviceId },
+		{
+			userId: await ownerFilterValue(userId),
+			kind: "agent",
+			enabled: true,
+			"target.deviceId": deviceId,
+		},
 		{
 			$set: {
 				enabled: false,

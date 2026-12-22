@@ -8,13 +8,15 @@
  * browser. The key is opened only by `bearerFor`, for the owner's own calls.
  */
 
-import { ObjectId } from "mongodb";
+import { ObjectId, type UpdateFilter } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 import { listTools } from "./health";
 import { keyHeader } from "./selection";
 import { seal } from "./secretBox";
+import { ownedRow, withOwnerSet, writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
+import type { McpToken } from "#lib/types/McpConnector.ts";
 
 /** How long saving a key waits for the tool listing that proves it works. */
 const SAVE_CHECK_MS = 10_000;
@@ -28,14 +30,17 @@ export async function storeUserKey(
 	key: string
 ): Promise<void> {
 	const now = new Date();
-	await collections.mcpTokens.updateOne(
-		{ connectorId: connector._id, userId },
-		{
-			$set: { accessTokenSealed: seal(key), updatedAt: now },
-			$unset: { refusedAt: "", refreshTokenSealed: "", expiresAt: "", scope: "" },
-			$setOnInsert: { _id: new ObjectId(), connectorId: connector._id, userId, createdAt: now },
-		},
-		{ upsert: true }
+	const update: UpdateFilter<McpToken> = {
+		$set: { accessTokenSealed: seal(key), updatedAt: now },
+		$unset: { refusedAt: "", refreshTokenSealed: "", expiresAt: "", scope: "" },
+		$setOnInsert: { _id: new ObjectId(), connectorId: connector._id, userId, createdAt: now },
+	};
+	await writeOwnedRow(
+		collections.mcpTokens,
+		userId,
+		{ connectorId: connector._id },
+		(filter, set) =>
+			collections.mcpTokens.updateOne(filter, withOwnerSet(update, set), { upsert: true })
 	);
 }
 
@@ -59,10 +64,8 @@ export async function checkUserKey(
 		return "unchecked";
 	}
 	if (result.ok) {
-		await collections.mcpTokens.updateOne(
-			{ connectorId: connector._id, userId },
-			{ $unset: { refusedAt: "" } }
-		);
+		const own = await ownedRow(collections.mcpTokens, userId, { connectorId: connector._id });
+		await collections.mcpTokens.updateOne(own.filter, { $unset: { refusedAt: "" } });
 		if (!connector.tools?.length) {
 			await collections.mcpConnectors.updateOne(
 				{ _id: connector._id, "tools.0": { $exists: false } },
@@ -77,10 +80,8 @@ export async function checkUserKey(
 		return "ok";
 	}
 	if (result.authRequired) {
-		await collections.mcpTokens.updateOne(
-			{ connectorId: connector._id, userId },
-			{ $set: { refusedAt: new Date() } }
-		);
+		const own = await ownedRow(collections.mcpTokens, userId, { connectorId: connector._id });
+		await collections.mcpTokens.updateOne(own.filter, { $set: { refusedAt: new Date() } });
 		return "refused";
 	}
 	return "unchecked";

@@ -1,4 +1,8 @@
-import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import {
+	ownerFilterValue,
+	userIdOfOwner,
+	withUsableFormerIds,
+} from "#lib/server/identity/personKey.ts";
 import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { randomUUID } from "crypto";
@@ -43,6 +47,7 @@ import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
 import { compressUpdatesForStorage } from "./compressUpdates";
 import { deferDelayMs, liveProducerCount, otherParkedRows, roundBlocker } from "./roundJoin";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 const SWEEP_BATCH = 5;
 /** A row this many attempts deep is not going to resume; stop burning turns on it. */
@@ -184,10 +189,11 @@ export async function abandon(park: ParkedCall, reason: string): Promise<void> {
  * An expired token is not a reason to drop the turn: the model is told, in the
  * tool result, so it can say so rather than failing opaquely on the first call.
  */
-async function rebuildIdentity(park: ParkedCall) {
-	const user = park.userId
-		? ((await collections.users.findOne({ _id: park.userId })) ?? undefined)
-		: undefined;
+export async function rebuildIdentity(park: ParkedCall) {
+	// The row holds the owner's key; everything below acts as the account behind it.
+	const accountId = park.userId ? await userIdOfOwner(park.userId) : null;
+	const account = accountId ? await collections.users.findOne({ _id: accountId }) : null;
+	const user = account ? await withUsableFormerIds(account) : undefined;
 
 	const session = park.userId
 		? await collections.sessions
@@ -200,7 +206,7 @@ async function rebuildIdentity(park: ParkedCall) {
 
 	const token = session?.oauth?.token;
 	const tokenExpired = Boolean(token?.expiresAt && token.expiresAt.getTime() <= Date.now());
-	const settings = await collections.settings.findOne(
+	const settings = await findSettings(
 		park.userId ? { userId: park.userId } : { sessionId: park.sessionId ?? "" }
 	);
 
@@ -212,6 +218,7 @@ async function rebuildIdentity(park: ParkedCall) {
 		...(settings?.billingOrganization ? { billingOrganization: settings.billingOrganization } : {}),
 	};
 	return {
+		accountId: accountId ?? undefined,
 		locals,
 		settings,
 		tokenExpired: tokenExpired || !token?.value,
@@ -263,7 +270,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	);
 	if (ended) return abandon(park, "the turn already ended");
 
-	const { locals, settings, tokenExpired } = await rebuildIdentity(park);
+	const { accountId, locals, settings, tokenExpired } = await rebuildIdentity(park);
 	if (message.scheduledTurn) locals.forSchedule = true;
 	// One per resumed turn: its helpers, the model call after them and the cost read share it.
 	const subAgentTime = createSubAgentTime();
@@ -274,7 +281,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	// deployment's policies, the person's switches and what the conversation has loaded
 	// (ADR 0104). Best effort: a failure leaves the built-in tools, as a fresh turn's does.
 	try {
-		locals.mcp = await mcpLocalsFor(conv, park.userId);
+		locals.mcp = await mcpLocalsFor(conv, accountId);
 	} catch (err) {
 		logger.warn({ err }, "[parked] could not restore the turn's MCP selection");
 	}
@@ -298,7 +305,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		conversationId: conv._id,
 		messageId: message.id,
 		continueFromSeq: message.materializedSeq,
-		...(park.userId ? { userId: park.userId } : {}),
+		...(accountId ? { userId: accountId } : {}),
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 		snapshot: () => ({
 			content: message.content,
@@ -343,7 +350,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		conversationId: conv._id,
 		messageId: message.id,
 		producerId: generationId,
-		...(park.userId ? { userId: park.userId } : {}),
+		...(accountId ? { userId: accountId } : {}),
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 	};
 

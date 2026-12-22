@@ -1,6 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * Scheduled actions: something Cerea does for a person on a timetable.
@@ -72,7 +72,7 @@ export type PromptAuthor = "person" | "chat" | "agent";
 
 export interface Schedule extends Timestamps {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	kind: ScheduleKind;
 	name: string;
 	/** Kind-specific and opaque to the core; shaped and checked by the executor. */
@@ -121,7 +121,7 @@ export interface ScheduleRunResult {
 export interface ScheduleRun {
 	_id: ObjectId;
 	scheduleId: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	kind: ScheduleKind;
 	/** The occurrence this run stands for (the instant it was due). */
 	scheduledFor: Date;
@@ -179,7 +179,7 @@ export interface ScheduleRunView {
  */
 export interface ScheduleGrant {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	/** The refresh token, sealed (`secretBox.ts`). */
 	refreshSealed: string;
 	/** The last access token it produced, sealed, kept until shortly before it ends. */
@@ -205,7 +205,7 @@ export interface ScheduleGrant {
 
 /** The count behind the per-user schedule cap (`server/schedules/slots.ts`). */
 export interface ScheduleCount {
-	_id: ObjectId; // the user
+	_id: OwnerKey; // the user
 	count: number;
 	movedAt?: Date; // last claim or release; the self-heal waits for it to be old
 }

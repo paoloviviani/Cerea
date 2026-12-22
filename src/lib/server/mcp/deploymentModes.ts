@@ -33,6 +33,8 @@ import type { ConnectorMode } from "#lib/types/McpConnector.ts";
 import { CONNECTOR_MODES } from "#lib/types/McpConnector.ts";
 import type { McpServerConfig } from "./httpClient";
 import { getMcpServers } from "./registry";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { findOwnedRow, writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
 
 export interface ConnectorPolicy {
 	mode: ConnectorMode;
@@ -159,7 +161,10 @@ export interface Switches {
 /** The ids of this person's computers that paired themselves at their first hello. */
 async function helloPairedDeviceIds(userId: ObjectId): Promise<Set<string>> {
 	const rows = await collections.codeDevices
-		.find({ userId, pairedVia: "hello" }, { projection: { _id: 1 } })
+		.find(
+			{ userId: await ownerFilterValue(userId), pairedVia: "hello" },
+			{ projection: { _id: 1 } }
+		)
 		.toArray();
 	return new Set(rows.map((r) => r._id.toString()));
 }
@@ -167,7 +172,7 @@ async function helloPairedDeviceIds(userId: ObjectId): Promise<Set<string>> {
 export async function loadSwitches(userId: ObjectId | undefined): Promise<Switches> {
 	if (!userId) return { off: new Set(), on: new Set() };
 	try {
-		const row = await collections.connectorSwitches.findOne({ userId });
+		const row = await findOwnedRow(collections.connectorSwitches, userId);
 		return {
 			off: new Set(row?.off ?? []),
 			on: new Set(row?.on ?? []),
@@ -214,30 +219,32 @@ export async function setSwitch(userId: ObjectId, key: string, enabled: boolean)
 	const add = enabled === defaultOn ? undefined : defaultOn ? "off" : "on";
 	const remove = add === "off" ? "on" : add === "on" ? "off" : defaultOn ? "off" : "on";
 	const list = (field: string) => ({ $ifNull: [`$${field}`, []] });
-	await collections.connectorSwitches.updateOne(
-		{ userId },
-		[
-			{
-				$set: {
-					userId,
-					createdAt: { $ifNull: ["$createdAt", now] },
-					updatedAt: now,
-					[remove]: { $setDifference: [list(remove), [key]] },
-					...(add
-						? {
-								[add]: {
-									$slice: [
-										{
-											$concatArrays: [{ $setDifference: [list(add), [key]] }, [key]],
-										},
-										-MAX_SWITCHES,
-									],
-								},
-							}
-						: {}),
+	await writeOwnedRow(collections.connectorSwitches, userId, {}, (filter, set) =>
+		collections.connectorSwitches.updateOne(
+			filter,
+			[
+				{
+					$set: {
+						userId: set.userId ?? userId,
+						createdAt: { $ifNull: ["$createdAt", now] },
+						updatedAt: now,
+						[remove]: { $setDifference: [list(remove), [key]] },
+						...(add
+							? {
+									[add]: {
+										$slice: [
+											{
+												$concatArrays: [{ $setDifference: [list(add), [key]] }, [key]],
+											},
+											-MAX_SWITCHES,
+										],
+									},
+								}
+							: {}),
+					},
 				},
-			},
-		] as never,
-		{ upsert: true }
+			] as never,
+			{ upsert: true }
+		)
 	);
 }

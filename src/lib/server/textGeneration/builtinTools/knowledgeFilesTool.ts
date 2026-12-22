@@ -294,7 +294,13 @@ export function createKnowledgeFileBuiltins(params: KnowledgeFilesParams): Built
 		// The caller's keys (ADR 0161) are a database read and `origin` runs per listed row: read once.
 		let keys: Promise<OwnerKey[]> | undefined;
 		const keysOf = (ctx: BuiltinToolContext): Promise<OwnerKey[]> =>
-			ctx.userId ? (keys ??= ownerKeysFor(ctx.userId)) : Promise.resolve([]);
+			ctx.userId
+				? (keys ??= ownerKeysFor(ctx.userId).catch((err) => {
+						// Not kept: the next call reads again.
+						keys = undefined;
+						throw err;
+					}))
+				: Promise.resolve([]);
 		const ownedBy = async (ctx: BuiltinToolContext) =>
 			hasOwnerKey(await keysOf(ctx), current.userId);
 		return {

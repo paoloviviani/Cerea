@@ -1,6 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * One bundled file under a skill's `scripts/`, `references/` or `assets/`
@@ -46,7 +46,7 @@ export interface SkillFile {
 export interface Skill extends Timestamps {
 	_id: ObjectId;
 	/** Whose skill this is. Owner-only: no sharing, no publish flow (Phase 1). */
-	userId: User["_id"];
+	userId: OwnerKey;
 	/**
 	 * Whose skill this is.
 	 *

@@ -3,7 +3,7 @@
  * the re-key off nothing changes; with it on, reads find an entry under both keys, a new entry takes
  * the person key, and the orphan sweep does not take a person key for a user that is gone.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 
 vi.mock("#lib/server/identity/gatewayLogin.ts", async (original) => ({
@@ -57,6 +57,8 @@ const make = (userId: ObjectId | string) =>
 const OLD = () => new Date(Date.now() + 48 * 60 * 60 * 1000);
 
 describe("with the re-key off", () => {
+	beforeEach(() => personKey.setPersonKeyMigrationEnabledForTests(false));
+
 	it("stores and reads the ObjectId, as before", async () => {
 		const user = await insertUser({ gatewayUserId: GID });
 		const run = await make(user);

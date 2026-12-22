@@ -21,6 +21,7 @@ import { OpError } from "#lib/types/machineProtocol.ts";
 import { localConnectorId, parseLocalConnectorId } from "./localUrl";
 import { resetLocalListCache } from "./local";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 /** How long a person has to finish the provider's consent screen. */
 export const LOCAL_OAUTH_TTL_MS = 10 * 60_000;
@@ -56,7 +57,7 @@ export function safeNext(next: string | null | undefined): string {
 async function ownedPairedDevice(userId: ObjectId, deviceId: string) {
 	const device = await collections.codeDevices.findOne({
 		_id: new ObjectId(deviceId),
-		userId,
+		userId: await ownerFilterValue(userId),
 		status: "paired",
 	});
 	// Not the caller's and not there read the same: ids stay unguessable.
@@ -129,7 +130,7 @@ export async function startLocalSignIn(options: {
 	await collections.localConnectorOauth.insertOne({
 		_id: new ObjectId(),
 		state,
-		userId: options.userId,
+		userId: await writeOwnerKey(options.userId),
 		sessionId: options.sessionId,
 		deviceId: ref.deviceId,
 		server: ref.server,
@@ -159,7 +160,7 @@ export async function completeLocalSignIn(options: {
 	// system browser, which finishes the flow in another session of the same person.
 	const result = await collections.localConnectorOauth.findOneAndDelete({
 		state: options.state,
-		userId: options.userId,
+		userId: await ownerFilterValue(options.userId),
 	});
 	const pending = result ?? null;
 	if (!pending) {

@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { dev } from "$app/env";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { logger } from "#lib/server/logger.ts";
 import { parseLocale } from "#lib/i18n/resolve.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /**
  * The `locale` field of the settings schema, shared by both settings
@@ -53,7 +53,7 @@ export function localeUnset({ locale }: { locale?: string | null }) {
  */
 export async function savedLocaleFor(locals: App.Locals): Promise<string | undefined> {
 	try {
-		const settings = await collections.settings.findOne(authCondition(locals), {
+		const settings = await findSettings(authCondition(locals), {
 			projection: { locale: 1 },
 		});
 		return typeof settings?.locale === "string" ? settings.locale : undefined;

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { ACCENTS, BACKGROUNDS, SIDEBARS, paletteAttributes } from "#lib/utils/palettes.ts";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { logger } from "#lib/server/logger.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /**
  * The palette fields of the settings schema, shared by both settings
@@ -45,7 +45,7 @@ export function palettePatch({
  */
 export async function paletteAttributesFor(locals: App.Locals): Promise<string> {
 	try {
-		const settings = await collections.settings.findOne(authCondition(locals), {
+		const settings = await findSettings(authCondition(locals), {
 			projection: { accent: 1, sidebar: 1, background: 1 },
 		});
 		return paletteAttributes(settings ?? {});

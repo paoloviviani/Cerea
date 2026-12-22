@@ -67,6 +67,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const MUTATING_ACTIONS = ["schedule.create", "schedule.update", "schedule.delete"];
 
 import { CallError } from "#lib/server/code/machineCallError.ts";
+import { userIdOfOwner, ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /** The opencode agent mode a run starts in: the executor's `modeId`. Not
  * bounded by the caller — the permission word bounds what a run may do. */
@@ -156,7 +157,7 @@ async function deviceSchedule(ctx: CallContext, id: string): Promise<Schedule> {
 	}
 	const schedule = await collections.schedules.findOne({
 		_id,
-		userId: ctx.userId,
+		userId: await ownerFilterValue(ctx.userId),
 		kind: "agent",
 		"target.deviceId": ctx.deviceId,
 	});
@@ -171,7 +172,7 @@ async function schedulesRunIn(ctx: CallContext): Promise<ObjectId[]> {
 	const sessions = [...new Set([ctx.frame.sessionId, ctx.frame.rootSessionId])];
 	const runs = await collections.scheduleRuns
 		.find({
-			userId: ctx.userId,
+			userId: await ownerFilterValue(ctx.userId),
 			kind: "agent",
 			"result.ids.deviceId": ctx.deviceId,
 			"result.ids.sessionId": { $in: sessions },
@@ -235,7 +236,7 @@ function fromScheduleError(err: ScheduleError): CallError {
 
 async function activeAgentSchedules(ctx: CallContext, except?: ObjectId): Promise<number> {
 	return collections.schedules.countDocuments({
-		userId: ctx.userId,
+		userId: await ownerFilterValue(ctx.userId),
 		enabled: true,
 		"createdBy.kind": "agent",
 		"createdBy.deviceId": ctx.deviceId,
@@ -271,7 +272,10 @@ async function checkRate(ctx: CallContext): Promise<void> {
  * person's own most recent schedule (picked from their browser), else UTC. */
 async function ownerTimezone(userId: ObjectId): Promise<string> {
 	const latest = await collections.schedules.findOne(
-		{ userId, $or: [{ createdBy: { $exists: false } }, { "createdBy.kind": "person" }] },
+		{
+			userId: await ownerFilterValue(userId),
+			$or: [{ createdBy: { $exists: false } }, { "createdBy.kind": "person" }],
+		},
 		{ sort: { createdAt: -1 }, projection: { timezone: 1 } }
 	);
 	return latest?.timezone ?? "UTC";
@@ -314,7 +318,11 @@ async function opContext(ctx: CallContext) {
 async function opList(ctx: CallContext) {
 	const [rows, own] = await Promise.all([
 		collections.schedules
-			.find({ userId: ctx.userId, kind: "agent", "target.deviceId": ctx.deviceId })
+			.find({
+				userId: await ownerFilterValue(ctx.userId),
+				kind: "agent",
+				"target.deviceId": ctx.deviceId,
+			})
 			.sort({ createdAt: 1 })
 			.toArray(),
 		schedulesRunIn(ctx),
@@ -527,7 +535,9 @@ export async function handleMachineCall(deviceId: string, frame: CallFrame): Pro
 		if (isConnectorsDevice(device)) {
 			return fail("forbidden", "A connectors-only machine cannot make this call.");
 		}
-		ctx = { frame, deviceId, userId: device.userId };
+		const userId = await userIdOfOwner(device.userId);
+		if (!userId) return fail("forbidden", "This machine is not known to Cerea.");
+		ctx = { frame, deviceId, userId };
 	} catch (err) {
 		logger.warn({ err: String(err), deviceId }, "machine call: device lookup failed");
 		return fail("unavailable", "Cerea could not look this machine up; try again.");

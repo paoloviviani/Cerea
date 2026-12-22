@@ -1,9 +1,9 @@
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
 import type { Message } from "./Message";
 import type { MessageUpdate } from "./MessageUpdate";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 
 export type GenerationStatus = "running" | "completed" | "interrupted" | "error";
 
@@ -21,7 +21,7 @@ export interface Generation extends Timestamps {
 	messageId: Message["id"];
 
 	// Denormalised from the conversation so user-scoped queries need no join.
-	userId?: User["_id"];
+	userId?: OwnerKey;
 	sessionId?: string;
 
 	status: GenerationStatus;

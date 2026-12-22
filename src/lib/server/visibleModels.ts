@@ -7,11 +7,11 @@ import {
 	models as sharedModels,
 	type ProcessedModel,
 } from "#lib/server/models.ts";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { billToHeader } from "#lib/server/billTo.ts";
 import { isUnlistedForUsers } from "#lib/server/hiddenModels.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /**
  * The catalogue models this caller may see: what `GET /api/v2/models` lists
@@ -79,7 +79,7 @@ function idsOf(json: { data?: { id?: unknown }[] }): Set<string> {
 
 /** The billing group the person chose (ADR 0061), read from their settings. */
 async function billingOrganizationOf(locals: Pick<App.Locals, "isAdmin" | "sessionId" | "user">) {
-	const stored = await collections.settings.findOne(authCondition(locals), {
+	const stored = await findSettings(authCondition(locals), {
 		projection: { billingOrganization: 1 },
 	});
 	return stored?.billingOrganization;

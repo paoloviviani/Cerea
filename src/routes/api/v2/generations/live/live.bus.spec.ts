@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ObjectId } from "mongodb";
 
 const cursor = (rows: unknown[]) => ({ toArray: async () => rows });
 const running = vi.hoisted(() => ({ rows: [] as unknown[] }));
@@ -23,8 +24,8 @@ import { FakeHub, FakeTransport } from "#lib/server/bus/fakeTransport.ts";
 
 let ac = new AbortController();
 
-const ME = { toString: () => "me" };
-const THEM = { toString: () => "them" };
+const ME = new ObjectId();
+const THEM = new ObjectId();
 
 async function open(): Promise<void> {
 	const request = new Request("http://x/api/v2/generations/live", { signal: ac.signal });
