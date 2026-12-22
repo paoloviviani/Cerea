@@ -64,6 +64,8 @@ const READY_TIMEOUT_MS = 15_000;
 /** The most queued, unsent bytes toward either side before the session is given up. */
 const MAX_BACKLOG_BYTES = 2 * MAX_BROWSER_MESSAGE_BYTES;
 const DIR_PREFIX = "cerea-browser-";
+/** The calls that are a page load of their own, which cancelling alone does not stop. */
+const LOADING_TOOLS: ReadonlySet<unknown> = new Set(["browser_navigate", "browser_navigate_back"]);
 /** In each process's folder: the pid of the Cerea it belongs to, and where that pid counts. */
 const OWNER_FILE = "owner.pid";
 /** Playwright listens on "localhost", which is ::1 on a host that prefers IPv6. */
@@ -208,6 +210,8 @@ interface Pending {
 	channelId: string;
 	clientId: string | number;
 	method: string;
+	/** The tool of a `tools/call`. */
+	tool?: unknown;
 }
 
 type Rpc = {
@@ -518,6 +522,7 @@ class BrowserProcess {
 			return;
 		}
 		if (id === undefined) {
+			let stopLoading = false;
 			if (method === "notifications/cancelled") {
 				const cancelled = [...this.pending].find(
 					([, p]) => p.channelId === channel.id && p.clientId === message.params?.requestId
@@ -525,9 +530,11 @@ class BrowserProcess {
 				if (!cancelled) return;
 				// No answer follows a cancellation: left pending, the call would count as running.
 				this.pending.delete(cancelled[0]);
+				stopLoading = LOADING_TOOLS.has(cancelled[1].tool);
 				message = { ...message, params: { ...message.params, requestId: cancelled[0] } };
 			}
 			this.writeChild(JSON.stringify(message));
+			if (stopLoading) this.stopLoading();
 			return;
 		}
 		if (method === "tools/call") {
@@ -543,9 +550,31 @@ class BrowserProcess {
 		// Ids are Cerea's own toward the process, so an answer to a replaced channel's request can
 		// never be read as an answer to the new channel's.
 		const own = this.nextId++;
-		this.pending.set(own, { channelId: channel.id, clientId: id, method });
+		this.pending.set(own, {
+			channelId: channel.id,
+			clientId: id,
+			method,
+			...(method === "tools/call" ? { tool: message.params?.name } : {}),
+		});
 		const params = method === "tools/call" ? { params: withoutMeta(message.params) } : {};
 		this.writeChild(JSON.stringify({ ...message, ...params, id: own }));
+	}
+
+	/**
+	 * Playwright hears a cancellation and loads the page anyway: its navigation takes no abort
+	 * signal. A second navigation, to a blank page, is what ends the load with the tools there are;
+	 * the extension has no command for the browser's own Stop. The page that was open is one Back
+	 * away. No answer is awaited: it is not pending, so it is dropped when it comes.
+	 */
+	private stopLoading(): void {
+		this.writeChild(
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id: this.nextId++,
+				method: "tools/call",
+				params: { name: "browser_navigate", arguments: { url: "about:blank" } },
+			})
+		);
 	}
 
 	private reply(channel: Channel, body: Rpc): void {

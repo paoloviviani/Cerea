@@ -597,6 +597,27 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		expect(host.browserProcessCount()).toBe(0);
 	}, 60_000);
 
+	it("ends the page load of a cancelled navigation, and only of one", async () => {
+		const { fake, deviceId } = await paired();
+		const client = await getClient(serverFor(deviceId));
+		await client.callTool({ name: "browser_tabs", arguments: { action: "list" } });
+		const cancelled = async (name: string, args: Record<string, unknown>, started: () => void) => {
+			const cancel = new AbortController();
+			const call = client.callTool({ name, arguments: args }, { signal: cancel.signal });
+			const rejected = expect(call).rejects.toThrow();
+			await vi.waitFor(started);
+			cancel.abort();
+			await rejected;
+		};
+		await cancelled("browser_wait_for", { time: 30 }, () => {});
+		await cancelled("browser_navigate", { url: "http://slow.example/" }, () =>
+			expect(fake.navigations).toContain("http://slow.example/")
+		);
+		await vi.waitFor(() =>
+			expect(fake.navigations).toEqual(["http://slow.example/", "about:blank"])
+		);
+	}, 60_000);
+
 	it("stops when the link drops, closing the channel", async () => {
 		const { fake, deviceId } = await paired();
 		const client = await getClient(serverFor(deviceId));

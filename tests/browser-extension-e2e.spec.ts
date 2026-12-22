@@ -54,12 +54,15 @@ interface Site {
 	origin: string;
 	/** Every POST the pages sent, as "path body". */
 	posts: string[];
+	/** `/slow`, which never answers: how often it was asked for, and given up on. */
+	slow: { asked: number; dropped: number };
 	stop(): Promise<void>;
 }
 
 /** A contact form (Save commits), a plain button, and a private page of the user's own. */
 async function startSite(): Promise<Site> {
 	const posts: string[] = [];
+	const slow = { asked: 0, dropped: 0 };
 	const server: Server = createServer((req, res) => {
 		const path = new URL(req.url ?? "/", "http://x").pathname;
 		if (req.method === "POST") {
@@ -73,6 +76,11 @@ async function startSite(): Promise<Site> {
 			return;
 		}
 		res.setHeader("content-type", "text/html");
+		if (path === "/slow") {
+			slow.asked++;
+			res.on("close", () => slow.dropped++);
+			return;
+		}
 		if (path === "/private") {
 			res.end("<!doctype html><title>Private notes</title><h1>Private notes</h1>");
 			return;
@@ -86,7 +94,12 @@ async function startSite(): Promise<Site> {
 	return {
 		origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 		posts,
-		stop: () => new Promise((ok) => server.close(() => ok())),
+		slow,
+		stop: () =>
+			new Promise((ok) => {
+				server.closeAllConnections();
+				server.close(() => ok());
+			}),
 	};
 }
 
@@ -500,6 +513,16 @@ test.describe("the browser extension with the built app", () => {
 		await expect(chat.getByTestId("browse-approval")).toHaveCount(0);
 		expect(target.posts).toEqual(["/save note=hello", "/save note="]);
 		await elsewhere.goto(`${cerea}/resources?tab=mcp`);
+
+		// Stop while a page is loading ends the load, well before Playwright's own limit.
+		await turn(
+			[{ name: "browser_navigate", args: { url: `${target.origin}/slow` } }],
+			"Never sent."
+		);
+		await expect.poll(() => target.slow.asked, { timeout: 90_000 }).toBe(1);
+		expect(target.slow.dropped).toBe(0);
+		await chat.locator(".stop-generating-btn").click();
+		await expect.poll(() => target.slow.dropped, { timeout: 15_000 }).toBe(1);
 
 		// 6. Signing out and in again is the same browser in Cerea, its switch still on.
 		const signOut = async () => {

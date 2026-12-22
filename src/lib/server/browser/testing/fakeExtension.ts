@@ -27,6 +27,8 @@ export class FakeExtension {
 	readonly frames: Frame[] = [];
 	/** The debugger methods asked for, in order. */
 	readonly methods: string[] = [];
+	/** The addresses asked for with `Page.navigate`. The load never ends: no lifecycle follows. */
+	readonly navigations: string[] = [];
 	closeCode: number | null = null;
 	closeReason = "";
 	readonly ws: WebSocket;
@@ -164,9 +166,15 @@ export class FakeExtension {
 			method,
 			params,
 			sessionId: tab,
-		}: { id: number; method: string; params?: { worldName?: string }; sessionId?: string }
+		}: {
+			id: number;
+			method: string;
+			params?: { worldName?: string; url?: string };
+			sessionId?: string;
+		}
 	): void {
 		this.methods.push(method);
+		if (method === "Page.navigate") this.navigations.push(params?.url ?? "");
 		const emit = (message: unknown) =>
 			this.send({ type: "browser", sessionId, message: JSON.stringify(message) });
 		const target = {
