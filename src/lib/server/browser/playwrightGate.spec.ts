@@ -2999,3 +2999,20 @@ describe("Post, Share, Reply and Accept ask by name", () => {
 		}
 	);
 });
+
+describe("a browser the Cerea extension serves (ADR 0149)", () => {
+	it.each([
+		["browser_file_upload", { paths: ["/Users/me/Documents/a.pdf"] }],
+		["browser_drop", { paths: [{ $file: "report.pdf" }] }],
+	])("%s: no file goes into a page, and nothing is asked", async (tool, args) => {
+		const sharedFolders = vi.fn(async () => ["/Users/me/Documents"]);
+		const h = harness({ noFiles: true, sharedFolders });
+		const verdict = await h.judge(tool, args);
+		expect(verdict).toEqual({
+			allow: false,
+			message: expect.stringContaining("through the Cerea browser extension"),
+		});
+		expect(sharedFolders).not.toHaveBeenCalled();
+		expect(h.asks).toEqual([]);
+	});
+});

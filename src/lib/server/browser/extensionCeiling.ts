@@ -53,11 +53,15 @@ export function toolAllowed(name: unknown): boolean {
 	return typeof name === "string" && TOOLS.has(name);
 }
 
+/** Said wherever a file would go into a page of a browser the extension serves. */
+export const FILES_NOT_THROUGH_EXTENSION =
+	"Files cannot be sent to a page through the Cerea browser extension.";
+
 /** Why a `tools/call` may not run, in words the model can act on; null when it may. */
 export function refuseToolCall(params: unknown): string | null {
 	const { name, arguments: args } = (params ?? {}) as { name?: unknown; arguments?: unknown };
 	if (name === "browser_file_upload" || name === "browser_drop") {
-		return "Files cannot be sent to a page through the Cerea browser extension.";
+		return FILES_NOT_THROUGH_EXTENSION;
 	}
 	if (!toolAllowed(name)) return `${String(name).slice(0, 60)} is not available in this browser.`;
 	const filename = (args as { filename?: unknown } | null | undefined)?.filename;

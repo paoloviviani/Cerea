@@ -130,9 +130,13 @@ export async function openBrowserPage(options: {
 				ok: false,
 				code: "runtime",
 				status: 502,
-				message: /not found|unknown tool|not allowed/i.test(message)
-					? `The browser on ${machine.name} is too old to open pages: update galopin there and run "galopin browser setup" again.`
-					: message,
+				// The extension's browser comes with the server: there is nothing to update there.
+				message:
+					/not found|unknown tool|not allowed/i.test(message) &&
+					(await import("#lib/server/code/machines.ts")).deviceMachineCapabilities(machine.id)
+						?.browserPipe !== true
+						? `The browser on ${machine.name} is too old to open pages: update galopin there and run "galopin browser setup" again.`
+						: message,
 			};
 		}
 		if (conversationId) {
