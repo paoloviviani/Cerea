@@ -41,6 +41,31 @@ export function restingStatus(
 	return generation === "interrupted" ? "stopped" : "done";
 }
 
+/**
+ * What `restingStatus` needs besides each message, for a page of them: the newest run and the turn
+ * state of each, so that a list says what the stream says.
+ */
+export async function turnRecords(conversationId: ObjectId, messageIds: string[]) {
+	const [runs, states] = await Promise.all([
+		collections.generations
+			.find(
+				{ conversationId, messageId: { $in: messageIds } },
+				{ projection: { messageId: 1, status: 1 }, sort: { startedAt: 1 } }
+			)
+			.toArray(),
+		collections.turnStates
+			.find(
+				{ conversationId, messageId: { $in: messageIds } },
+				{ projection: { messageId: 1, status: 1 } }
+			)
+			.toArray(),
+	]);
+	return {
+		runs: new Map(runs.map((run) => [run.messageId, run.status])),
+		states: new Map(states.map((state) => [state.messageId, state.status])),
+	};
+}
+
 /** The replies of a chat that may still be running: the others need no liveness check. */
 export async function maybeLiveReplies(conversationId: ObjectId): Promise<Set<string>> {
 	const [running, parked, waiting] = await Promise.all([

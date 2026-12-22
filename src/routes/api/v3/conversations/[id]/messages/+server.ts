@@ -6,11 +6,13 @@ import { decodeCursor, encodeCursor } from "#lib/server/api/v3/cursor.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { conversationFileRefs } from "#lib/server/api/v3/serialize/files.ts";
 import { publishMessage } from "#lib/server/api/v3/serialize/message.ts";
+import { usableMessage } from "#lib/server/api/v3/serialize/tolerant.ts";
 import {
 	isUnfinished,
 	maybeLiveReplies,
 	replyStatus,
 	restingStatus,
+	turnRecords,
 } from "#lib/server/api/v3/serialize/status.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { markScheduledRead } from "#lib/server/conversation/markRead.ts";
@@ -22,13 +24,14 @@ import type { Message } from "#lib/types/Message.ts";
 const position = z.object({ after: z.string() });
 
 /** Where each message hangs. A chat from before branches is one line, in the stored order. */
-function tree(messages: Message[], branching: boolean) {
+function tree(stored: Message[], branching: boolean) {
+	const messages = stored.filter((message) => message?.id);
 	const ids = new Set(messages.map((message) => message.id));
 	return messages.map((message, i) => ({
 		message,
 		parentId: branching ? message.ancestors?.at(-1) : messages[i - 1]?.id,
 		children: branching
-			? (message.children ?? []).filter((id) => ids.has(id))
+			? [message.children ?? []].flat().filter((id) => ids.has(id))
 			: messages.slice(i + 1, i + 2).map((next) => next.id),
 	}));
 }
@@ -72,11 +75,15 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 		conversationId,
 		await withRunFiles(
 			conversationId,
-			page.map((node) => node.message)
+			page.map((node) => usableMessage(node.message))
 		)
 	);
 	const files = conversationFileRefs(conversation);
 	const live = await maybeLiveReplies(conversationId);
+	const { runs, states } = await turnRecords(
+		conversationId,
+		page.map((node) => node.message.id)
+	);
 	const pruned = new Set(conversation.prunedArtifactVersions ?? []);
 	const items = [];
 	for (const [i, node] of page.entries()) {
@@ -85,19 +92,18 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 		if (message.from === "assistant") {
 			status = live.has(message.id)
 				? await replyStatus(conversationId, message)
-				: restingStatus(message);
+				: restingStatus(message, states.get(message.id), runs.get(message.id));
 		}
-		items.push(
-			await publishMessage({
-				message,
-				parentId: node.parentId,
-				children: node.children,
-				status,
-				eventNumber: isUnfinished(status) ? (message.materializedSeq ?? 0) : undefined,
-				files,
-				pruned,
-			})
-		);
+		const published = await publishMessage({
+			message,
+			parentId: node.parentId,
+			children: node.children,
+			status,
+			eventNumber: isUnfinished(status) ? (message.materializedSeq ?? 0) : undefined,
+			files,
+			pruned,
+		});
+		if (published) items.push(published);
 	}
 
 	const lastId = page.at(-1)?.message.id;

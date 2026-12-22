@@ -5,7 +5,8 @@
  *
  * It keeps what is needed to parse again from the start, because a final answer may replace the
  * text already sent, and it remembers what a stream has been told, so that the next part events
- * are only what changed.
+ * are only what changed. A parser only appends, so what was sent is checked against it only after
+ * it was replaced: a long reply must not be compared at every event.
  */
 import type { Part } from "#lib/api/v3/events.ts";
 import { finalAnswerContent } from "#lib/server/generation/applyUpdate.ts";
@@ -74,6 +75,12 @@ export class ReplyBuilder {
 	private script: Array<{ at: number; reasoning?: string }> = [];
 	private seen = new Set<string>();
 	private sent: Sent[] = [];
+	/** How many of the first parts sent have ended: nothing more can be said about them. */
+	private settled = 0;
+	/** What was sent may no longer be the start of what the parser holds. */
+	private replaced = false;
+	/** A producer's starting content is not known, so its final answer cannot be merged. */
+	private unknownStart = false;
 	/** What the content held before the producer now writing. */
 	private initial = "";
 	private producer: string | undefined;
@@ -115,11 +122,22 @@ export class ReplyBuilder {
 		return reply;
 	}
 
+	/**
+	 * For a reply rebuilt from what is stored: a producer's text may already be in it, so where it
+	 * started cannot be read from here. `length` is the content's length then, when it is known.
+	 */
+	startedAt(producer: string, length: number | undefined): void {
+		this.producer = producer;
+		this.unknownStart = length === undefined;
+		this.initial = this.content.slice(0, length);
+	}
+
 	/** One event of the turn's log, written by the producer `producer`. */
 	apply(event: MessageUpdate, producer: string): void {
 		if (producer !== this.producer) {
 			this.producer = producer;
 			this.initial = this.content;
+			this.unknownStart = false;
 		}
 		if (event.type === MessageUpdateType.Stream) {
 			this.text(event.token);
@@ -136,26 +154,19 @@ export class ReplyBuilder {
 	/** Forget what a stream was told: the next frames give every part from the start. */
 	restart(): PartFrame[] {
 		this.sent = [];
+		this.settled = 0;
+		this.replaced = false;
 		return [{ event: "partReset", data: { from: 0 } }, ...this.frames()];
 	}
 
 	/** What changed since the last call, as part events. */
 	frames(parts: ReplyPart[] = this.parser.parts): PartFrame[] {
 		const out: PartFrame[] = [];
-		const stale = this.sent.findIndex((sent, i) => {
+		if (this.replaced || parts !== this.parser.parts) this.reset(parts, out);
+		// Toward another build, what was sent is no longer what this parser holds.
+		this.replaced = parts !== this.parser.parts;
+		for (let i = this.settled; i < parts.length; i++) {
 			const part = parts[i];
-			return (
-				!part ||
-				sent.header !== JSON.stringify(header(part, i)) ||
-				!part.text.startsWith(sent.text) ||
-				(sent.ended && (!part.ended || part.text !== sent.text || part.complete !== sent.complete))
-			);
-		});
-		if (stale !== -1) {
-			this.sent.length = stale;
-			out.push({ event: "partReset", data: { from: stale } });
-		}
-		parts.forEach((part, i) => {
 			const id = `p${i}`;
 			let sent = this.sent[i];
 			if (!sent) {
@@ -176,8 +187,26 @@ export class ReplyBuilder {
 				sent.ended = true;
 				sent.complete = part.complete;
 			}
-		});
+		}
+		while (this.sent[this.settled]?.ended) this.settled++;
 		return out;
+	}
+
+	/** Takes back the parts sent that are not the start of `parts`. */
+	private reset(parts: ReplyPart[], out: PartFrame[]): void {
+		this.settled = 0;
+		const stale = this.sent.findIndex((sent, i) => {
+			const part = parts[i];
+			return (
+				!part ||
+				sent.header !== JSON.stringify(header(part, i)) ||
+				!part.text.startsWith(sent.text) ||
+				(sent.ended && (!part.ended || part.text !== sent.text || part.complete !== sent.complete))
+			);
+		});
+		if (stale === -1) return;
+		this.sent.length = stale;
+		out.push({ event: "partReset", data: { from: stale } });
 	}
 
 	/** Frames that turn what was sent into the parts of another build of the same reply. */
@@ -213,6 +242,9 @@ export class ReplyBuilder {
 	}
 
 	private answer(finalText: string, interrupted: boolean): void {
+		// Merged from the wrong start, the answer would follow its own streamed text. What is
+		// stored has it merged, and is given when the turn ends.
+		if (this.unknownStart) return;
 		const written = this.content.slice(this.initial.length);
 		// A stopped turn's text is cut back to what the user had seen.
 		const next =
@@ -231,6 +263,7 @@ export class ReplyBuilder {
 	/** Parse again from the start, the breaks where they were. */
 	private replace(content: string): void {
 		this.content = content;
+		this.replaced = true;
 		this.parser = new ReplyParser();
 		let at = 0;
 		for (const step of this.script) {

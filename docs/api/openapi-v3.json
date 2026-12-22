@@ -545,6 +545,128 @@
 				}
 			}
 		},
+		"/api/v3/conversations/{id}/messages/{messageId}/tool-updates": {
+			"get": {
+				"operationId": "getMessageToolUpdates",
+				"summary": "One reply's tool calls, results and code runs with nothing cut, for those a message marks `truncated`.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "messageId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"updates": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Update"
+											}
+										}
+									},
+									"required": [
+										"updates"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/discovery": {
 			"get": {
 				"operationId": "getDiscovery",
@@ -982,20 +1104,6 @@
 			"AgentSessionUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "agentSession"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"action": {
 						"type": "string",
 						"x-extensible-enum": [
@@ -1042,9 +1150,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"action",
 					"deviceId",
 					"workspaceId",
@@ -1056,20 +1161,6 @@
 			"ArtifactDraftUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "artifactDraft"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"toolCallId": {
 						"type": "string"
 					},
@@ -1093,141 +1184,13 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"toolCallId",
 					"content"
-				]
-			},
-			"ArtifactPart": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "artifact"
-					},
-					"id": {
-						"type": "string",
-						"description": "Unique within the message."
-					},
-					"text": {
-						"type": "string"
-					},
-					"complete": {
-						"type": "boolean",
-						"description": "False while more may come, and after a reply was stopped or failed in it."
-					},
-					"identifier": {
-						"type": "string",
-						"description": "The artifact this block writes to."
-					},
-					"operation": {
-						"type": "string",
-						"x-extensible-enum": [
-							"create",
-							"update"
-						],
-						"description": "A create of a known identifier rewrites it. Known values: create, update. More may be added."
-					},
-					"artifactType": {
-						"type": "string"
-					},
-					"title": {
-						"type": "string"
-					},
-					"language": {
-						"type": "string"
-					},
-					"edits": {
-						"description": "For an update, the replacements to make, once the block has ended.",
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"old": {
-									"type": "string"
-								},
-								"new": {
-									"type": "string"
-								}
-							},
-							"required": [
-								"old",
-								"new"
-							]
-						}
-					},
-					"deleted": {
-						"description": "The user deleted this version: no content.",
-						"type": "boolean"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"text",
-					"complete",
-					"identifier",
-					"operation"
-				]
-			},
-			"ArtifactPartStart": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "artifact"
-					},
-					"id": {
-						"type": "string"
-					},
-					"identifier": {
-						"type": "string",
-						"description": "The artifact this block writes to."
-					},
-					"operation": {
-						"type": "string",
-						"x-extensible-enum": [
-							"create",
-							"update"
-						],
-						"description": "A create of a known identifier rewrites it. Known values: create, update. More may be added."
-					},
-					"artifactType": {
-						"type": "string"
-					},
-					"title": {
-						"type": "string"
-					},
-					"language": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"identifier",
-					"operation"
 				]
 			},
 			"BackgroundTaskUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "backgroundTask"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"taskId": {
 						"type": "string"
 					},
@@ -1257,9 +1220,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"taskId",
 					"state"
 				]
@@ -1267,20 +1227,6 @@
 			"BrowseUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "browse"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"uuid": {
 						"type": "string"
 					},
@@ -1375,9 +1321,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"uuid",
 					"goal",
 					"model",
@@ -1385,71 +1328,15 @@
 					"steps"
 				]
 			},
-			"CodeExecutionOutputsUpdate": {
+			"CodeExecutionUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "codeExecution"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "outputs"
-					},
-					"runKey": {
-						"type": "string"
-					},
-					"files": {
-						"type": "array",
-						"items": {
-							"$ref": "#/components/schemas/ProducedFile"
-						}
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"runKey",
-					"files"
-				]
-			},
-			"CodeExecutionRequestUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "codeExecution"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "request"
-					},
 					"executionId": {
+						"description": "`request` and `resolved`.",
 						"type": "string"
 					},
 					"code": {
+						"description": "`request`, as the next three.",
 						"type": "string"
 					},
 					"toolUuid": {
@@ -1464,42 +1351,9 @@
 							"server"
 						],
 						"description": "Known values: server. More may be added."
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"executionId",
-					"code"
-				]
-			},
-			"CodeExecutionResolvedUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "codeExecution"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "resolved"
-					},
-					"executionId": {
-						"type": "string"
 					},
 					"outcome": {
+						"description": "`resolved`.",
 						"type": "object",
 						"properties": {
 							"ok": {
@@ -1543,64 +1397,27 @@
 						]
 					},
 					"files": {
+						"description": "`resolved` and `outputs`.",
 						"type": "array",
 						"items": {
 							"$ref": "#/components/schemas/ProducedFile"
 						}
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"executionId",
-					"outcome"
-				]
-			},
-			"CodeExecutionUpdate": {
-				"oneOf": [
-					{
-						"$ref": "#/components/schemas/CodeExecutionRequestUpdate"
 					},
-					{
-						"$ref": "#/components/schemas/CodeExecutionResolvedUpdate"
+					"runKey": {
+						"description": "`outputs`.",
+						"type": "string"
 					},
-					{
-						"$ref": "#/components/schemas/CodeExecutionOutputsUpdate"
-					}
-				],
-				"discriminator": {
-					"propertyName": "subtype",
-					"mapping": {
-						"request": "#/components/schemas/CodeExecutionRequestUpdate",
-						"resolved": "#/components/schemas/CodeExecutionResolvedUpdate",
-						"outputs": "#/components/schemas/CodeExecutionOutputsUpdate"
+					"truncated": {
+						"description": "Long values here are cut. The message's `tool-updates` has them whole.",
+						"type": "boolean"
 					}
 				}
 			},
-			"ElicitationRequestUpdate": {
+			"ElicitationUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "elicitation"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "request"
-					},
 					"request": {
+						"description": "`request`.",
 						"type": "object",
 						"properties": {
 							"elicitationId": {
@@ -1724,38 +1541,9 @@
 					},
 					"toolUuid": {
 						"type": "string"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"request"
-				]
-			},
-			"ElicitationResolvedUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "elicitation"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "resolved"
 					},
 					"elicitationId": {
+						"description": "`resolved`, as the next two.",
 						"type": "string"
 					},
 					"action": {
@@ -1787,51 +1575,25 @@
 						},
 						"additionalProperties": {}
 					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"elicitationId",
-					"action",
-					"resolution"
-				]
-			},
-			"ElicitationUpdate": {
-				"oneOf": [
-					{
-						"$ref": "#/components/schemas/ElicitationRequestUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ElicitationResolvedUpdate"
-					}
-				],
-				"discriminator": {
-					"propertyName": "subtype",
-					"mapping": {
-						"request": "#/components/schemas/ElicitationRequestUpdate",
-						"resolved": "#/components/schemas/ElicitationResolvedUpdate"
-					}
 				}
 			},
 			"Event_streamMessageEvents_agentSession": {
-				"$ref": "#/components/schemas/AgentSessionUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_artifactDraft": {
-				"$ref": "#/components/schemas/ArtifactDraftUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_backgroundTask": {
-				"$ref": "#/components/schemas/BackgroundTaskUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_browse": {
-				"$ref": "#/components/schemas/BrowseUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_codeExecution": {
-				"$ref": "#/components/schemas/CodeExecutionUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_elicitation": {
-				"$ref": "#/components/schemas/ElicitationUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_end": {
 				"type": "object",
@@ -1855,13 +1617,13 @@
 				"properties": {}
 			},
 			"Event_streamMessageEvents_file": {
-				"$ref": "#/components/schemas/FileUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_finalAnswer": {
-				"$ref": "#/components/schemas/FinalAnswerUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_memory": {
-				"$ref": "#/components/schemas/MemoryUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_partDelta": {
 				"type": "object",
@@ -1943,52 +1705,38 @@
 				]
 			},
 			"Event_streamMessageEvents_plan": {
-				"$ref": "#/components/schemas/PlanUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_reasoning": {
-				"$ref": "#/components/schemas/ReasoningStatusUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_routerMetadata": {
-				"$ref": "#/components/schemas/RouterMetadataUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_status": {
-				"$ref": "#/components/schemas/StatusUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_subAgent": {
-				"$ref": "#/components/schemas/SubAgentUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_title": {
-				"$ref": "#/components/schemas/TitleUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_tool": {
-				"$ref": "#/components/schemas/ToolUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_toolDraft": {
-				"$ref": "#/components/schemas/ToolDraftUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_turnState": {
-				"$ref": "#/components/schemas/TurnStateUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"Event_streamMessageEvents_turnStats": {
-				"$ref": "#/components/schemas/TurnStatsUpdate"
+				"$ref": "#/components/schemas/Update"
 			},
 			"FileUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "file"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"name": {
 						"type": "string"
 					},
@@ -2019,9 +1767,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"name",
 					"mime"
 				]
@@ -2029,48 +1774,17 @@
 			"FinalAnswerUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "finalAnswer"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"interrupted": {
 						"type": "boolean"
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"interrupted"
 				]
 			},
 			"MemoryUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "memory"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"uuid": {
 						"type": "string"
 					},
@@ -2110,9 +1824,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"uuid",
 					"action",
 					"text"
@@ -2355,64 +2066,125 @@
 				]
 			},
 			"Part": {
-				"oneOf": [
-					{
-						"$ref": "#/components/schemas/TextPart"
-					},
-					{
-						"$ref": "#/components/schemas/ReasoningPart"
-					},
-					{
-						"$ref": "#/components/schemas/ArtifactPart"
-					}
-				],
-				"discriminator": {
-					"propertyName": "type",
-					"mapping": {
-						"text": "#/components/schemas/TextPart",
-						"reasoning": "#/components/schemas/ReasoningPart",
-						"artifact": "#/components/schemas/ArtifactPart"
-					}
-				}
-			},
-			"PartStart": {
-				"oneOf": [
-					{
-						"$ref": "#/components/schemas/TextPartStart"
-					},
-					{
-						"$ref": "#/components/schemas/ReasoningPartStart"
-					},
-					{
-						"$ref": "#/components/schemas/ArtifactPartStart"
-					}
-				],
-				"discriminator": {
-					"propertyName": "type",
-					"mapping": {
-						"text": "#/components/schemas/TextPartStart",
-						"reasoning": "#/components/schemas/ReasoningPartStart",
-						"artifact": "#/components/schemas/ArtifactPartStart"
-					}
-				}
-			},
-			"PlanUpdate": {
 				"type": "object",
 				"properties": {
 					"type": {
 						"type": "string",
-						"const": "plan"
+						"x-extensible-enum": [
+							"text",
+							"reasoning",
+							"artifact"
+						],
+						"description": "Show a kind you do not know by its text, or leave it out. Known values: text, reasoning, artifact. More may be added."
 					},
 					"id": {
 						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
+						"description": "Unique within the message."
 					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
+					"text": {
+						"type": "string"
 					},
+					"complete": {
+						"type": "boolean",
+						"description": "False while more may come, and after a reply was stopped or failed in it."
+					},
+					"identifier": {
+						"description": "Of an artifact: what this block writes to.",
+						"type": "string"
+					},
+					"operation": {
+						"type": "string",
+						"x-extensible-enum": [
+							"create",
+							"update"
+						],
+						"description": "Of an artifact. A create of a known identifier rewrites it. Known values: create, update. More may be added."
+					},
+					"artifactType": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"language": {
+						"type": "string"
+					},
+					"edits": {
+						"description": "For an artifact update, the replacements to make, once the block has ended.",
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"old": {
+									"type": "string"
+								},
+								"new": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"old",
+								"new"
+							]
+						}
+					},
+					"deleted": {
+						"description": "The user deleted this version: no content.",
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"text",
+					"complete"
+				]
+			},
+			"PartStart": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"text",
+							"reasoning",
+							"artifact"
+						],
+						"description": "Show a kind you do not know by its text, or leave it out. Known values: text, reasoning, artifact. More may be added."
+					},
+					"id": {
+						"type": "string"
+					},
+					"identifier": {
+						"description": "Of an artifact: what this block writes to.",
+						"type": "string"
+					},
+					"operation": {
+						"type": "string",
+						"x-extensible-enum": [
+							"create",
+							"update"
+						],
+						"description": "Of an artifact. A create of a known identifier rewrites it. Known values: create, update. More may be added."
+					},
+					"artifactType": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"language": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id"
+				]
+			},
+			"PlanUpdate": {
+				"type": "object",
+				"properties": {
 					"uuid": {
 						"type": "string"
 					},
@@ -2458,9 +2230,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"uuid",
 					"goal",
 					"steps",
@@ -2558,78 +2327,14 @@
 					"name"
 				]
 			},
-			"ReasoningPart": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "reasoning"
-					},
-					"id": {
-						"type": "string",
-						"description": "Unique within the message."
-					},
-					"text": {
-						"type": "string"
-					},
-					"complete": {
-						"type": "boolean",
-						"description": "False while more may come, and after a reply was stopped or failed in it."
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"text",
-					"complete"
-				]
-			},
-			"ReasoningPartStart": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "reasoning"
-					},
-					"id": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"type",
-					"id"
-				]
-			},
 			"ReasoningStatusUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "reasoning"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "status"
-					},
 					"status": {
 						"type": "string"
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
 					"status"
 				]
 			},
@@ -2648,20 +2353,6 @@
 			"RouterMetadataUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "routerMetadata"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"route": {
 						"type": "string"
 					},
@@ -2673,9 +2364,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"route",
 					"model"
 				]
@@ -2683,20 +2371,6 @@
 			"StatusUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "status"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"status": {
 						"type": "string",
 						"x-extensible-enum": [
@@ -2714,29 +2388,12 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"status"
 				]
 			},
 			"SubAgentUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "subAgent"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"uuid": {
 						"type": "string"
 					},
@@ -2788,9 +2445,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"uuid",
 					"title",
 					"model",
@@ -2798,65 +2452,9 @@
 					"steps"
 				]
 			},
-			"TextPart": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "text"
-					},
-					"id": {
-						"type": "string",
-						"description": "Unique within the message."
-					},
-					"text": {
-						"type": "string"
-					},
-					"complete": {
-						"type": "boolean",
-						"description": "False while more may come, and after a reply was stopped or failed in it."
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"text",
-					"complete"
-				]
-			},
-			"TextPartStart": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "text"
-					},
-					"id": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"type",
-					"id"
-				]
-			},
 			"TitleUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "title"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"title": {
 						"type": "string"
 					},
@@ -2870,9 +2468,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"title"
 				]
 			},
@@ -2949,31 +2544,33 @@
 					"sign_in_id"
 				]
 			},
-			"ToolCallUpdate": {
+			"ToolDraftUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "tool"
+					"toolCallId": {
+						"type": "string"
 					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
+					"name": {
+						"type": "string"
 					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "call"
-					},
+					"bytes": {
+						"type": "number"
+					}
+				},
+				"required": [
+					"toolCallId",
+					"name",
+					"bytes"
+				]
+			},
+			"ToolUpdate": {
+				"type": "object",
+				"properties": {
 					"uuid": {
 						"type": "string"
 					},
 					"call": {
+						"description": "`call`.",
 						"type": "object",
 						"properties": {
 							"name": {
@@ -2997,195 +2594,9 @@
 					},
 					"parentUuid": {
 						"type": "string"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"uuid",
-					"call"
-				]
-			},
-			"ToolDraftUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "toolDraft"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"toolCallId": {
-						"type": "string"
-					},
-					"name": {
-						"type": "string"
-					},
-					"bytes": {
-						"type": "number"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"toolCallId",
-					"name",
-					"bytes"
-				]
-			},
-			"ToolErrorUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "tool"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "error"
-					},
-					"uuid": {
-						"type": "string"
-					},
-					"message": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"uuid",
-					"message"
-				]
-			},
-			"ToolEtaUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "tool"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "eta"
-					},
-					"uuid": {
-						"type": "string"
-					},
-					"eta": {
-						"type": "number"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"uuid",
-					"eta"
-				]
-			},
-			"ToolProgressUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "tool"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "progress"
-					},
-					"uuid": {
-						"type": "string"
-					},
-					"progress": {
-						"type": "number"
-					},
-					"total": {
-						"type": "number"
-					},
-					"message": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"uuid",
-					"progress"
-				]
-			},
-			"ToolResultUpdate": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"const": "tool"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
-					"subtype": {
-						"type": "string",
-						"const": "result"
-					},
-					"uuid": {
-						"type": "string"
 					},
 					"result": {
+						"description": "`result`.",
 						"type": "object",
 						"properties": {
 							"status": {
@@ -3216,6 +2627,7 @@
 								]
 							},
 							"outputs": {
+								"description": "Bytes are left out: where an entry had them it says `omitted`, with their `size` and, for a file of the chat, `fileId` and `versionId`.",
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -3236,63 +2648,32 @@
 							"status",
 							"call"
 						]
+					},
+					"message": {
+						"description": "`error` and `progress`.",
+						"type": "string"
+					},
+					"eta": {
+						"type": "number"
+					},
+					"progress": {
+						"type": "number"
+					},
+					"total": {
+						"type": "number"
+					},
+					"truncated": {
+						"description": "Long values here are cut. The message's `tool-updates` has them whole.",
+						"type": "boolean"
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
-					"subtype",
-					"uuid",
-					"result"
+					"uuid"
 				]
-			},
-			"ToolUpdate": {
-				"oneOf": [
-					{
-						"$ref": "#/components/schemas/ToolCallUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ToolResultUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ToolErrorUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ToolEtaUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ToolProgressUpdate"
-					}
-				],
-				"discriminator": {
-					"propertyName": "subtype",
-					"mapping": {
-						"call": "#/components/schemas/ToolCallUpdate",
-						"result": "#/components/schemas/ToolResultUpdate",
-						"error": "#/components/schemas/ToolErrorUpdate",
-						"eta": "#/components/schemas/ToolEtaUpdate",
-						"progress": "#/components/schemas/ToolProgressUpdate"
-					}
-				}
 			},
 			"TurnStateUpdate": {
 				"type": "object",
 				"properties": {
-					"type": {
-						"type": "string",
-						"const": "turnState"
-					},
-					"id": {
-						"type": "string",
-						"description": "What the update is about: one with the same type and id continues or replaces it."
-					},
-					"afterPart": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "How many parts come before it: where it belongs among them."
-					},
 					"state": {
 						"type": "string",
 						"x-extensible-enum": [
@@ -3336,9 +2717,6 @@
 					}
 				},
 				"required": [
-					"type",
-					"id",
-					"afterPart",
 					"state",
 					"serverNow"
 				]
@@ -3468,9 +2846,56 @@
 			"TurnStatsUpdate": {
 				"type": "object",
 				"properties": {
+					"stats": {
+						"$ref": "#/components/schemas/TurnStats"
+					}
+				},
+				"required": [
+					"stats"
+				]
+			},
+			"Update": {
+				"type": "object",
+				"properties": {
 					"type": {
 						"type": "string",
-						"const": "turnStats"
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"artifactDraft",
+							"toolDraft"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, artifactDraft, toolDraft. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
 					},
 					"id": {
 						"type": "string",
@@ -3482,101 +2907,69 @@
 						"maximum": 9007199254740991,
 						"description": "How many parts come before it: where it belongs among them."
 					},
-					"stats": {
-						"$ref": "#/components/schemas/TurnStats"
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
 					}
 				},
 				"required": [
 					"type",
 					"id",
-					"afterPart",
-					"stats"
+					"afterPart"
 				]
-			},
-			"Update": {
-				"oneOf": [
-					{
-						"$ref": "#/components/schemas/StatusUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/TitleUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ToolUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/FileUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/FinalAnswerUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ReasoningStatusUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/RouterMetadataUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/TurnStatsUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ElicitationUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/PlanUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/SubAgentUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/BrowseUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/MemoryUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/TurnStateUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/BackgroundTaskUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/CodeExecutionUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/AgentSessionUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ArtifactDraftUpdate"
-					},
-					{
-						"$ref": "#/components/schemas/ToolDraftUpdate"
-					}
-				],
-				"discriminator": {
-					"propertyName": "type",
-					"mapping": {
-						"status": "#/components/schemas/StatusUpdate",
-						"title": "#/components/schemas/TitleUpdate",
-						"tool": "#/components/schemas/ToolUpdate",
-						"file": "#/components/schemas/FileUpdate",
-						"finalAnswer": "#/components/schemas/FinalAnswerUpdate",
-						"reasoning": "#/components/schemas/ReasoningStatusUpdate",
-						"routerMetadata": "#/components/schemas/RouterMetadataUpdate",
-						"turnStats": "#/components/schemas/TurnStatsUpdate",
-						"elicitation": "#/components/schemas/ElicitationUpdate",
-						"plan": "#/components/schemas/PlanUpdate",
-						"subAgent": "#/components/schemas/SubAgentUpdate",
-						"browse": "#/components/schemas/BrowseUpdate",
-						"memory": "#/components/schemas/MemoryUpdate",
-						"turnState": "#/components/schemas/TurnStateUpdate",
-						"backgroundTask": "#/components/schemas/BackgroundTaskUpdate",
-						"codeExecution": "#/components/schemas/CodeExecutionUpdate",
-						"agentSession": "#/components/schemas/AgentSessionUpdate",
-						"artifactDraft": "#/components/schemas/ArtifactDraftUpdate",
-						"toolDraft": "#/components/schemas/ToolDraftUpdate"
-					}
-				}
 			}
 		}
 	}

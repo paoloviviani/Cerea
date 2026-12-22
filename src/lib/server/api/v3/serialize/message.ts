@@ -6,13 +6,15 @@
  * hand edit, and the values a redaction hid.
  */
 import { messageSchema, type ApiMessage } from "#lib/api/v3/messages.ts";
-import { turnStatsSchema, type Part, type Update } from "#lib/api/v3/events.ts";
+import type { Part, Update } from "#lib/api/v3/events.ts";
+import { logger } from "#lib/server/logger.ts";
 import { artifactOpKey } from "#lib/utils/artifacts.ts";
-import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import type { Message } from "#lib/types/Message.ts";
 import type { FileRefs } from "./files.ts";
 import { ReplyBuilder } from "./reply.ts";
 import type { ReplyStatus } from "./status.ts";
+import { tolerant } from "./tolerant.ts";
 import { publishUpdate } from "./updates.ts";
 
 /** A version the user deleted keeps its place and loses its content, as the web shows it. */
@@ -24,13 +26,35 @@ function withoutDeleted(parts: Part[], message: Message, pruned: ReadonlySet<str
 		if (part.type !== "artifact") return part;
 		const deleted =
 			pruned.has(artifactOpKey(message.id, index++)) ||
-			(message.oneVersionPerTurn === true && gone.has(part.identifier));
+			(message.oneVersionPerTurn === true && gone.has(part.identifier ?? ""));
 		if (!deleted) return part;
-		gone.add(part.identifier);
+		gone.add(part.identifier ?? "");
 		const emptied = { ...part, text: "", deleted: true };
 		delete emptied.edits;
 		return emptied;
 	});
+}
+
+/**
+ * A reply's updates, each with its place among the parts, and the builder that holds the parts.
+ * Previews of calls still being written are not stored state.
+ */
+export async function replyUpdates(message: Message, files: FileRefs, full = false) {
+	const marks: Array<{ update: MessageUpdate; afterPart: number }> = [];
+	const reply = ReplyBuilder.fromStored(message, (update, afterPart) => {
+		if (
+			update.type !== MessageUpdateType.ArtifactDraft &&
+			update.type !== MessageUpdateType.ToolDraft
+		) {
+			marks.push({ update, afterPart });
+		}
+	});
+	const updates: Update[] = [];
+	for (const { update, afterPart } of marks) {
+		const published = await publishUpdate(update, afterPart, files, { full });
+		if (published) updates.push(published);
+	}
+	return { reply, updates };
 }
 
 export async function publishMessage({
@@ -51,34 +75,35 @@ export async function publishMessage({
 	eventNumber: number | undefined;
 	files: FileRefs;
 	pruned: ReadonlySet<string>;
-}): Promise<ApiMessage> {
+}): Promise<ApiMessage | undefined> {
 	let parts: Part[] = [];
-	const updates: Update[] = [];
+	let updates: Update[] = [];
 	if (message.from === "assistant") {
-		const marks: Array<Parameters<typeof publishUpdate>> = [];
-		const reply = ReplyBuilder.fromStored(message, (update, afterPart) => {
-			// Previews of calls still being written are not stored state.
-			if (
-				update.type !== MessageUpdateType.ArtifactDraft &&
-				update.type !== MessageUpdateType.ToolDraft
-			) {
-				marks.push([update, afterPart, files]);
+		try {
+			const built = await replyUpdates(message, files);
+			if (eventNumber === undefined)
+				built.reply.finish(status === "stopped" || status === "failed");
+			parts = withoutDeleted(built.reply.parts, message, pruned);
+			updates = built.updates;
+		} catch (err) {
+			logger.warn({ err }, "api: a stored reply cannot be read");
+			if (message.content.trim()) {
+				parts = [{ type: "text", id: "p0", text: message.content, complete: true }];
 			}
-		});
-		if (eventNumber === undefined) reply.finish(status === "stopped" || status === "failed");
-		parts = withoutDeleted(reply.parts, message, pruned);
-		for (const mark of marks) {
-			const published = await publishUpdate(...mark);
-			if (published) updates.push(published);
 		}
 	} else if (message.content?.trim()) {
 		parts = [{ type: "text", id: "p0", text: message.content, complete: true }];
 	}
 
-	const stats = message.stats ? turnStatsSchema.safeParse(message.stats) : undefined;
-	const date = (value: Date | string | undefined) =>
-		value ? new Date(value).toISOString() : undefined;
-	return messageSchema.parse({
+	const date = (value: Date | string | undefined) => {
+		const read = value ? new Date(value) : undefined;
+		return read && !Number.isNaN(read.getTime()) ? read.toISOString() : undefined;
+	};
+	const attached = await files.ofMessage(message).catch((err) => {
+		logger.warn({ err }, "api: a message's files cannot be read");
+		return [];
+	});
+	const published = {
 		id: message.id,
 		parentId,
 		children,
@@ -87,7 +112,7 @@ export async function publishMessage({
 		updatedAt: date(message.updatedAt),
 		parts,
 		updates,
-		files: await files.ofMessage(message),
+		files: attached,
 		status,
 		eventNumber,
 		origin: message.origin ?? undefined,
@@ -100,14 +125,15 @@ export async function publishMessage({
 					provider: message.routerMetadata.provider ?? undefined,
 				}
 			: undefined,
-		stats: stats?.success ? stats.data : undefined,
+		stats: message.stats ?? undefined,
 		oneVersionPerTurn: message.oneVersionPerTurn,
 		artifactEdits: message.artifactEdits?.map((edit) => ({
 			id: edit.id,
 			identifier: edit.identifier,
 			content: edit.content,
 			beforeAssistant: edit.beforeAssistant,
-			at: new Date(edit.at).toISOString(),
+			at: date(edit.at),
 		})),
-	});
+	};
+	return tolerant(messageSchema, published, "message");
 }

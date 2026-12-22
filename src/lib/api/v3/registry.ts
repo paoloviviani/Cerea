@@ -2,7 +2,7 @@
 import { revokeEndpoint, tokenEndpoint } from "./auth.ts";
 import type { Endpoint } from "./define.ts";
 import { discoveryEndpoint } from "./discovery.ts";
-import { messageEventsEndpoint } from "./events.ts";
+import { messageEventsEndpoint, messageToolUpdatesEndpoint } from "./events.ts";
 import { meEndpoint } from "./me.ts";
 import { listMessagesEndpoint } from "./messages.ts";
 import { openApiEndpoint } from "./openapi.ts";
@@ -16,4 +16,5 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	// A chat's messages and replies.
 	listMessagesEndpoint,
 	messageEventsEndpoint,
+	messageToolUpdatesEndpoint,
 ];

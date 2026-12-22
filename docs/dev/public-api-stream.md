@@ -22,9 +22,37 @@ event up to that number.
 **Parts** are `text`, `reasoning` or `artifact`. No mark in the text needs parsing. An artifact
 part with `operation: "update"` has no text; its `edits` come once the block has ended.
 
-**Updates** keep the stored kinds and names (`src/lib/types/MessageUpdate.ts`). Each has an `id`
-(what it is about) and `afterPart` (how many parts come before it). Files are named by their stable
-ids ([conversation-files.md](conversation-files.md)), never by hash, and no bytes are sent.
+**Updates** keep the stored kinds and names (`src/lib/types/MessageUpdate.ts`). Each is one object:
+`type`, `subtype` for `tool`, `elicitation`, `codeExecution` and `reasoning`, `id` (what it is
+about), `afterPart` (how many parts come before it), and the rest under the field named as its
+`type`:
+
+```json
+{
+	"type": "tool",
+	"subtype": "call",
+	"id": "t1",
+	"afterPart": 2,
+	"tool": { "uuid": "t1", "call": { "name": "search", "parameters": { "q": "x" } } }
+}
+```
+
+Files are named by their stable ids ([conversation-files.md](conversation-files.md)), never by hash.
+
+**For an app's author:** `type`, `subtype`, a part's `type` and every value listed as "known values"
+may gain values. Decode them as strings. An update of a kind you do not know has `type`, `id` and
+`afterPart`: skip it. A part of a kind you do not know has `text` (maybe empty): show it or skip it.
+Ignore fields you do not know.
+
+**Bytes and long values.** No file bytes are sent. Where a tool's output or a screenshot held them,
+the entry says `omitted: true` with their `size` and, for a file the chat keeps, `fileId` and
+`versionId`; base64 inside a text reads `[binary data left out]`. A browsing screenshot is not a
+file of the chat, so it has no id. What a tool was given or answered is cut at about 16,000
+characters and the update's payload says `truncated: true`:
+`GET /api/v3/conversations/{id}/messages/{messageId}/tool-updates` gives the reply's tool calls,
+results and code runs whole (still without bytes).
+
+A stored value that does not fit is left out, with a log line; it never fails the page.
 
 Not published: replay data kept for the model (raw arguments, the text before a tool round), the
 text a final answer repeats, stored hashes, and the values a redaction hid. The list for a message
@@ -41,7 +69,7 @@ is at the top of `serialize/message.ts`.
 | `partStart`      | `index`, `part` (type, id, artifact fields)      |
 | `partDelta`      | `id`, `text` to append                           |
 | `partEnd`        | `id`, `complete`, `edits` for an update          |
-| an update kind   | the update, named as its `type`                  |
+| an update kind   | the update object, the event named as its `type` |
 | `end`            | `status`: `done`, `stopped` or `failed`          |
 | `events_expired` | read the messages again, then follow from there  |
 
@@ -57,8 +85,13 @@ only seen once all its events arrived, and a connection cut anywhere resumes exa
 reads the log again up to that number, gives the parts from the start, and goes on with the next
 number. Updates are sent once each.
 
+While replaying, the server sends the part events of many log events together, so a number can
+cover many of them.
+
 The log is kept for 24 hours. A reply whose first events are gone (it waited longer, then went on)
-is read from the stored message, if the client's number is not older than what is stored.
+is read from the stored message, if the client's number is not older than what is stored. Where the
+run now writing does not record the length of the content it started from, its final answer is not
+applied to the text as it arrives: the stored reply is given when the turn ends.
 
 ### Padding
 
@@ -66,6 +99,8 @@ Each event's data is brought to a multiple of 128 bytes with a `pad` field, so t
 show what is in it. Ignore `pad`.
 
 ### Limits and closing
+
+The limits and the closing are those of every `/api/v3` stream (`server/api/v3/streams.ts`).
 
 A connection lasts at most 5 minutes and sends `: heartbeat` comments while nothing happens. An
 app's stream closes when its sign-in ends or its access to the user's account is lost. One user may

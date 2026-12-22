@@ -3,7 +3,13 @@
  * of that kind names: stored hashes, replay data for the model and the text a final answer repeats
  * are dropped, and marks inside text never go out here (the text is in the message's parts).
  */
-import { updateSchemas, type Update, type UpdateKind } from "#lib/api/v3/events.ts";
+import {
+	payloadSchemas,
+	updateSchema,
+	UPDATE_SUBTYPES,
+	type Update,
+	type UpdateKind,
+} from "#lib/api/v3/events.ts";
 import { logger } from "#lib/server/logger.ts";
 import {
 	MessageCodeExecutionUpdateType,
@@ -15,7 +21,9 @@ import {
 } from "#lib/types/MessageUpdate.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
+import { cut, withoutBytes } from "./bounded.ts";
 import type { FileRefs } from "./files.ts";
+import { tolerant } from "./tolerant.ts";
 
 /** Holds what a tool was given or answered: passed as it is, nulls included. */
 const FREE_FORM = new Set(["parameters", "args", "outputs", "content", "browse", "fields"]);
@@ -63,20 +71,106 @@ export function updateId(update: MessageUpdate): string {
 }
 
 async function producedFiles(files: FileRefs, refs: PersistedDeliverableRef[] | undefined) {
-	if (!refs) return undefined;
+	if (!Array.isArray(refs)) return undefined;
 	return Promise.all(
-		refs.map(async (ref) => ({
+		refs.filter(Boolean).map(async (ref) => ({
 			...ref,
 			...(await files.produced(ref.name, ref.sha256)),
 		}))
 	);
 }
 
-/** Null for what is not published: keep-alives, text (it is parts) and unknown kinds. */
+type Payload = Record<string, unknown>;
+
+/** Cuts what a tool was given and what it answered, and says so. */
+function bounded(kind: UpdateKind, payload: Payload): Payload {
+	if (kind !== "tool" && kind !== "codeExecution") return payload;
+	let truncated = false;
+	const short = <T>(value: T): T => {
+		if (value === undefined) return value;
+		const result = cut(value);
+		truncated ||= result.truncated;
+		return result.value;
+	};
+	const out = { ...payload } as Payload & {
+		call?: { parameters?: unknown };
+		result?: { call?: { parameters?: unknown }; outputs?: unknown; message?: unknown };
+		outcome?: Payload;
+	};
+	const call = <C extends { parameters?: unknown }>(value: C): C => ({
+		...value,
+		parameters: short(value.parameters),
+	});
+	if (out.call) out.call = call(out.call);
+	if (out.result) {
+		out.result = {
+			...out.result,
+			...(out.result.call ? { call: call(out.result.call) } : {}),
+			outputs: short(out.result.outputs),
+			message: short(out.result.message),
+		};
+	}
+	out.message = short(out.message);
+	if (out.outcome) {
+		const outcome = { ...out.outcome };
+		for (const key of ["stdout", "stderr", "result", "error"]) outcome[key] = short(outcome[key]);
+		out.outcome = outcome;
+	}
+	return truncated ? { ...out, truncated: true } : out;
+}
+
+async function publish(
+	update: MessageUpdate,
+	afterPart: number,
+	files: FileRefs,
+	full: boolean
+): Promise<Update | null> {
+	let source: object = update;
+	if (update.type === MessageUpdateType.Title) {
+		// The stored title has the think marks a reasoning model leaves in it removed too.
+		source = { ...update, title: update.title?.replace(thinkTagPattern("gi"), "").trim() };
+	} else if (update.type === MessageUpdateType.File) {
+		source = { ...update, ...(await files.produced(update.name, update.sha)) };
+	} else if (
+		update.type === MessageUpdateType.CodeExecution &&
+		update.subtype !== MessageCodeExecutionUpdateType.Request
+	) {
+		source = { ...update, files: await producedFiles(files, update.files) };
+	}
+
+	const kind = update.type as UpdateKind;
+	const { subtype, ...rest } = source as Payload & { subtype?: string };
+	delete rest.type;
+	const schema = payloadSchemas[kind];
+	const subtypes = UPDATE_SUBTYPES[kind];
+	const required = subtypes ? subtypes[subtype ?? ""] : [];
+	const payload =
+		schema && required
+			? (tolerant(schema, await withoutBytes(withoutNulls(rest), files), `update.${kind}`) as
+					Payload | undefined)
+			: undefined;
+	if (!payload || required?.some((field) => payload[field] === undefined)) {
+		logger.warn({ type: update.type }, "api: a stored update is off contract");
+		return null;
+	}
+	return updateSchema.parse({
+		type: kind,
+		subtype: subtypes ? subtype : undefined,
+		id: updateId(update),
+		afterPart,
+		[kind]: full ? payload : bounded(kind, payload),
+	});
+}
+
+/**
+ * Null for what is not published: keep-alives, text (it is parts), unknown kinds and what cannot
+ * be read. `full` leaves long tool values whole.
+ */
 export async function publishUpdate(
 	update: MessageUpdate,
 	afterPart: number,
-	files: FileRefs
+	files: FileRefs,
+	{ full = false }: { full?: boolean } = {}
 ): Promise<Update | null> {
 	if (update.type === MessageUpdateType.Stream) return null;
 	if (
@@ -88,34 +182,10 @@ export async function publishUpdate(
 	if (update.type === MessageUpdateType.Status && update.status === MessageUpdateStatus.KeepAlive) {
 		return null;
 	}
-
-	let source: object = update;
-	if (update.type === MessageUpdateType.Title) {
-		// The stored title has the think marks a reasoning model leaves in it removed too.
-		source = { ...update, title: update.title.replace(thinkTagPattern("gi"), "").trim() };
-	} else if (update.type === MessageUpdateType.File) {
-		source = { ...update, ...(await files.produced(update.name, update.sha)) };
-	} else if (
-		update.type === MessageUpdateType.CodeExecution &&
-		update.subtype !== MessageCodeExecutionUpdateType.Request
-	) {
-		source = { ...update, files: await producedFiles(files, update.files) };
-	}
-
-	const schema = updateSchemas[update.type as UpdateKind];
-	const parsed = schema?.safeParse(
-		withoutNulls({ ...source, id: updateId(update), afterPart }) as object
-	);
-	if (!parsed?.success) {
-		// Field paths only, never content.
-		logger.warn(
-			{
-				type: update.type,
-				issues: parsed?.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.code}`),
-			},
-			"api: a stored update is off contract"
-		);
+	try {
+		return await publish(update, afterPart, files, full);
+	} catch (err) {
+		logger.warn({ type: update.type, err }, "api: a stored update cannot be published");
 		return null;
 	}
-	return parsed.data as Update;
 }

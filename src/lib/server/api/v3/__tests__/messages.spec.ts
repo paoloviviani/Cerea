@@ -2,6 +2,7 @@
  * A chat's messages and a reply's stream (ADR 0169, section 7), through the real request hook. The
  * turns are written as a running turn writes them: the same fold into the message, the same log.
  */
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RequestEvent, RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
@@ -39,9 +40,10 @@ const { compressUpdatesForStorage } = await import("#lib/server/generation/compr
 const { saveGrant, newGrantGeneration } = await import("#lib/server/schedules/grants.ts");
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
-const { onAppGrantLost } = await import("#lib/server/appSignIn/ended.ts");
-const { takeStream } = await import("../streamLimit.ts");
+const { onAccessEnded, takeStreamSlot } = await import("../streams.ts");
 const list = await import("../../../../../routes/api/v3/conversations/[id]/messages/+server.ts");
+const whole =
+	await import("../../../../../routes/api/v3/conversations/[id]/messages/[messageId]/tool-updates/+server.ts");
 const events =
 	await import("../../../../../routes/api/v3/conversations/[id]/messages/[messageId]/events/+server.ts");
 
@@ -128,6 +130,7 @@ async function producer(c: Awaited<ReturnType<typeof chat>>, generationId = cryp
 	const initialContent = message.content;
 	const writer = await createGenerationWriter({
 		generationId,
+		initialContentLength: initialContent.length,
 		conversationId: c.conv._id,
 		messageId: message.id,
 		userId: c.user._id,
@@ -150,9 +153,13 @@ async function producer(c: Awaited<ReturnType<typeof chat>>, generationId = cryp
 				writer.currentSeq();
 			}
 			await vi.waitFor(async () =>
-				expect(await collections.generationEvents.countDocuments({ messageId: message.id })).toBe(
-					writer.currentSeq()
-				)
+				expect(
+					await collections.generationEvents.countDocuments({
+						conversationId: c.conv._id,
+						messageId: message.id,
+						seq: writer.currentSeq(),
+					})
+				).toBe(1)
 			);
 		},
 		end: (status: "completed" | "error" | "interrupted" = "completed") => writer.finish({ status }),
@@ -571,27 +578,28 @@ describe("GET a reply's events", () => {
 	it("limits the streams one user holds open", async () => {
 		const c = await finished();
 		const held = [];
-		for (let i = 0; i < 24; i++) held.push(takeStream(c.user._id.toString(), undefined));
+		for (let i = 0; i < 24; i++) held.push(takeStreamSlot(c.locals));
 		const res = await getEvents(c.id, "a", c.headers);
 		expect(res.status).toBe(429);
 		expect((await res.json()).code).toBe("rate_limited");
-		held.forEach((release) => release?.());
+		held.forEach((release) => release());
 		expect((await getEvents(c.id, "a", c.headers)).status).toBe(200);
-		const apps = Array.from({ length: 9 }, () => takeStream("other", "one-app"));
-		expect(apps.at(-1)).toBeNull();
-		apps.forEach((release) => release?.());
+		const app = { ...c.locals, appSignIn: { id: "one-app" } } as App.Locals;
+		const apps = Array.from({ length: 8 }, () => takeStreamSlot(app));
+		expect(() => takeStreamSlot(app)).toThrow(/Too many streams/);
+		apps.forEach((release) => release());
 	});
 });
 
-describe("who may read", () => {
-	const grant = (id: ObjectId) =>
-		saveGrant(id, {
-			access_token: `gateway-${id}`,
-			refresh_token: "idp-refresh",
-			expires_at: Math.floor(Date.now() / 1000) + 3600,
-			claims: () => ({ sub: "sub", aud: "a", exp: 0, iat: 0, iss: "i" }),
-		});
+const grant = (id: ObjectId) =>
+	saveGrant(id, {
+		access_token: `gateway-${id}`,
+		refresh_token: "idp-refresh",
+		expires_at: Math.floor(Date.now() / 1000) + 3600,
+		claims: () => ({ sub: "sub", aud: "a", exp: 0, iat: 0, iss: "i" }),
+	});
 
+describe("who may read", () => {
 	it("is the owner, on the web or through an app; 404 for another user, 401 signed out", async () => {
 		const c = await finished();
 		const other = await createTestUser();
@@ -636,11 +644,288 @@ describe("who may read", () => {
 		await grant(c.user._id);
 		const tokens = await signIn(c.user._id);
 		const lost = vi.fn();
-		const off = onAppGrantLost(tokens.signInId, lost, 20);
+		const app = { ...c.locals, appSignIn: { id: tokens.signInId } } as App.Locals;
+		const off = onAccessEnded(app, lost, 20);
 		await new Promise((resolve) => setTimeout(resolve, 80));
 		expect(lost).not.toHaveBeenCalled();
 		await newGrantGeneration(c.user._id);
-		await vi.waitFor(() => expect(lost).toHaveBeenCalledOnce());
+		await vi.waitFor(() => expect(lost).toHaveBeenCalled());
 		off();
+	});
+});
+
+/** Writes a turn's log as it is after many flushes of small pieces, without a producer. */
+async function logged(c: Awaited<ReturnType<typeof chat>>, count: number, size: number) {
+	const generationId = crypto.randomUUID();
+	const pieces = Array.from({ length: count }, (_, i) =>
+		i === 0 ? '<artifact identifier="big" type="code">'.padEnd(size, "x") : "word ".repeat(size / 5)
+	);
+	for (let at = 0; at < pieces.length; at += 2_000) {
+		await collections.generationEvents.insertMany(
+			pieces.slice(at, at + 2_000).map((text, i) => ({
+				_id: new ObjectId(),
+				generationId,
+				conversationId: c.conv._id,
+				messageId: "a",
+				seq: at + i + 1,
+				event: token(text),
+				createdAt: new Date(),
+			}))
+		);
+	}
+	await collections.conversations.updateOne(
+		{ _id: c.conv._id, "messages.id": "a" },
+		{ $set: { "messages.$.content": pieces.join(""), "messages.$.materializedSeq": count } }
+	);
+	return pieces.join("").length;
+}
+
+describe("a long reply", () => {
+	const PIECE = 40;
+
+	async function replayTime(bytes: number) {
+		const c = await chat();
+		const length = await logged(c, bytes / PIECE, PIECE);
+		expect(length).toBe(bytes);
+		const started = performance.now();
+		const res = await getEvents(c.id, "a", c.headers, `?after=${bytes / PIECE / 2}`);
+		const frames = parseSse(await res.text());
+		const took = performance.now() - started;
+		expect(replay(frames).parts).toMatchObject([{ type: "artifact" }]);
+		expect((replay(frames).parts[0].text as string).length).toBeGreaterThan(bytes - 100);
+		return took;
+	}
+
+	it("is replayed from its log in time that grows with its length, not with its square", async () => {
+		const small = await replayTime(200_000);
+		const large = await replayTime(800_000);
+		expect(large).toBeLessThan(10_000);
+		// Four times the text: linear is about 4, comparing every part at every event about 16.
+		expect(large / small).toBeLessThan(9);
+	}, 120_000);
+
+	it("lets other requests in while it replays", async () => {
+		const c = await chat();
+		await logged(c, 10_000, PIECE);
+		let worst = 0;
+		let last = performance.now();
+		const beat = setInterval(() => {
+			worst = Math.max(worst, performance.now() - last);
+			last = performance.now();
+		}, 5);
+		await (await getEvents(c.id, "a", c.headers)).text();
+		clearInterval(beat);
+		expect(worst).toBeLessThan(500);
+	}, 60_000);
+});
+
+describe("a reply rebuilt from what is stored while it is written", () => {
+	async function resumed(length: "recorded" | "not recorded") {
+		const c = await chat();
+		const generationId = crypto.randomUUID();
+		const p = await producer(c, generationId);
+		await p.write(token("The answer"));
+		await collections.conversations.updateOne(
+			{ _id: c.conv._id, "messages.id": "a" },
+			{ $set: { "messages.$.content": "The answer", "messages.$.materializedSeq": 1 } }
+		);
+		if (length === "not recorded") {
+			await collections.generations.updateOne(
+				{ generationId },
+				{ $unset: { initialContentLength: "" } }
+			);
+		}
+		// The start of the log is gone, as after a day.
+		await collections.generationEvents.deleteMany({ seq: 1 });
+		const following = follow(c, "?after=1");
+		await p.write(
+			{ type: MessageUpdateType.FinalAnswer, text: "The answer", interrupted: false },
+			{ type: MessageUpdateType.Title, title: "T" }
+		);
+		await p.end();
+		return following;
+	}
+
+	it.each(["recorded", "not recorded"] as const)(
+		"does not show the final answer twice, with the run's start %s",
+		async (length) => {
+			const frames = await resumed(length);
+			const state = client();
+			const texts: string[] = [];
+			for (const frame of frames) {
+				state.apply(frame);
+				texts.push(state.state.parts.map((part) => part.text).join(""));
+			}
+			expect(texts.filter((text) => text.length > "The answer".length)).toEqual([]);
+			expect(texts.at(-1)).toBe("The answer");
+		}
+	);
+
+	it("records the length of the content each run starts from", async () => {
+		const c = await chat({ content: "before" });
+		const writer = await createGenerationWriter({
+			generationId: "run",
+			conversationId: c.conv._id,
+			messageId: "a",
+			initialContentLength: 6,
+			snapshot: () => ({ content: "before" }),
+		});
+		const run = await collections.generations.findOne({ generationId: "run" });
+		expect(run?.initialContentLength).toBe(6);
+		await writer.finish({ status: "completed" });
+	});
+});
+
+describe("stored data that is not what its type says", () => {
+	it("costs its own field, not the page", async () => {
+		const c = await finished();
+		await collections.conversations.updateOne(
+			{ _id: c.conv._id, "messages.id": "a" },
+			{
+				$set: {
+					"messages.$.createdAt": "not a date",
+					"messages.$.stats": { model: null, inputTokens: 3 },
+					"messages.$.routerMetadata": { model: "m", route: null },
+					"messages.$.artifactEdits": [{ id: null, identifier: "p", content: "x", at: null }, null],
+					"messages.$.files": [null, { type: "hash", name: null, value: "v", mime: null }],
+					"messages.$.updates": [
+						null,
+						{ type: "title", title: null },
+						{ type: "title", title: "Kept", source: 7 },
+						{ type: "codeExecution", subtype: "outputs", runKey: "k", files: [null] },
+					],
+				},
+			}
+		);
+		await collections.conversations.updateOne(
+			{ _id: c.conv._id },
+			{ $set: { "messages.0.children": ["u", null] } as never }
+		);
+		const body = await listed(c);
+		expect(body.items.map((m: Json) => m.id)).toEqual(["a", "u", "s"]);
+		const [reply, , root] = body.items;
+		expect(reply.parts.length).toBeGreaterThan(0);
+		expect(reply.stats).toEqual({ inputTokens: 3 });
+		expect(reply.updates).toContainEqual(
+			expect.objectContaining({ type: "title", title: { title: "Kept" } })
+		);
+		expect(root.children).toEqual(["u"]);
+		expect((await follow(c)).at(-1)?.event).toBe("end");
+	});
+
+	it("says in the list what the stream says of a run that failed without a word", async () => {
+		const c = await finished([token("half")]);
+		await collections.generations.updateMany({}, { $set: { status: "error" } });
+		const [reply] = (await listed(c)).items;
+		expect(reply.status).toBe("failed");
+		expect(replay(await follow(c)).status).toBe("failed");
+	});
+});
+
+describe("large and binary tool values", () => {
+	const bytes = Buffer.from(Array.from({ length: 6_000 }, (_, i) => (i * 7) % 256));
+	const data = bytes.toString("base64");
+
+	const result = (outputs: Record<string, unknown>[]): MessageUpdate => ({
+		type: MessageUpdateType.Tool,
+		subtype: MessageToolUpdateType.Result,
+		uuid: "t1",
+		result: {
+			status: ToolResultStatus.Success,
+			call: { name: "shot", parameters: {} },
+			outputs,
+		},
+	});
+
+	const toolUpdates = (c: Awaited<ReturnType<typeof chat>>, headers: Headers) =>
+		request(
+			whole.GET,
+			`${LIST_ROUTE}/[messageId]/tool-updates`,
+			{ id: c.id, messageId: "a" },
+			headers
+		);
+
+	it("sends no bytes, in the list, on the stream or whole", async () => {
+		const c = await finished([
+			result([
+				{
+					content: [
+						{ type: "image", mimeType: "image/png", data },
+						{ type: "resource", resource: { uri: "u", blob: data } },
+						{ type: "text", text: `see data:image/png;base64,${data}` },
+					],
+					structured: { download: data },
+				},
+			]),
+			{
+				type: MessageUpdateType.Elicitation,
+				subtype: MessageElicitationUpdateType.Request,
+				request: {
+					elicitationId: "e",
+					server: "s",
+					mode: "form",
+					message: "Click?",
+					browse: { sentence: "Click", site: "x", screenshot: { mime: "image/png", base64: data } },
+				},
+			},
+		]);
+		const body = await listed(c);
+		const stream = JSON.stringify(await follow(c));
+		const full = await (await toolUpdates(c, c.headers)).text();
+		for (const wire of [JSON.stringify(body), stream, full]) {
+			expect(wire).not.toContain(data.slice(0, 80));
+		}
+		const [image, resource] = body.items[0].updates[0].tool.result.outputs[0].content;
+		expect(image).toEqual({ type: "image", mimeType: "image/png", omitted: true, size: 6000 });
+		expect(resource.resource).toEqual({ uri: "u", omitted: true, size: 6000 });
+	});
+
+	it("names the chat's file that holds the bytes", async () => {
+		const c = await finished([result([{ content: [{ type: "image", mimeType: "x/y", data }] }])]);
+		const sha256 = createHash("sha256").update(bytes).digest("hex");
+		await collections.codeExecutionOutputs.insertOne({
+			_id: new ObjectId(),
+			conversationId: c.conv._id,
+			name: "shot.png",
+			sha256,
+			mime: "image/png",
+			size: bytes.length,
+			tool: "shot",
+			version: 1,
+			createdAt: new Date(),
+		} as never);
+		const [reply] = (await listed(c)).items;
+		expect(reply.updates[0].tool.result.outputs[0].content[0]).toMatchObject({
+			fileId: expect.stringMatching(/^file_/),
+			versionId: expect.stringMatching(/^fver_/),
+		});
+		await collections.codeExecutionOutputs.deleteMany({});
+	});
+
+	it("cuts what is too long for a page, says so, and gives it whole on request", async () => {
+		const long = "a line of output\n".repeat(20_000);
+		const c = await finished([result([{ text: long }])]);
+		const body = await listed(c);
+		const [update] = body.items[0].updates;
+		expect(update.tool.truncated).toBe(true);
+		expect(update.tool.result.outputs[0].text.length).toBeLessThan(17_000);
+		expect(JSON.stringify(body).length).toBeLessThan(40_000);
+
+		const res = await toolUpdates(c, c.headers);
+		expect(res.status).toBe(200);
+		const [full] = (await res.json()).updates;
+		expect(full.tool.truncated).toBeUndefined();
+		expect(full.tool.result.outputs[0].text).toBe(long);
+
+		const other = await createTestUser();
+		expect((await toolUpdates(c, { cookie: other.cookie })).status).toBe(404);
+		expect((await toolUpdates(c, {})).status).toBe(401);
+		await grant(c.user._id);
+		await grant(other.user._id);
+		const mine = await signIn(c.user._id);
+		const theirs = await signIn(other.user._id);
+		const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+		expect((await toolUpdates(c, bearer(mine.accessToken))).status).toBe(200);
+		expect((await toolUpdates(c, bearer(theirs.accessToken))).status).toBe(404);
 	});
 });

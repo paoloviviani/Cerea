@@ -20,6 +20,7 @@ import { conversationFileRefs } from "./files.ts";
 import { padded } from "./pad.ts";
 import { ReplyBuilder, type PartFrame } from "./reply.ts";
 import { replyStatus } from "./status.ts";
+import { usableMessage } from "./tolerant.ts";
 import { publishUpdate } from "./updates.ts";
 
 export async function storedReply(
@@ -30,7 +31,16 @@ export async function storedReply(
 		{ _id: conversationId },
 		{ projection: { messages: { $elemMatch: { id: messageId } } } }
 	);
-	return found?.messages?.[0];
+	const message = found?.messages?.[0];
+	return message && usableMessage(message);
+}
+
+async function startLength(generationId: string): Promise<number | undefined> {
+	const run = await collections.generations.findOne(
+		{ generationId },
+		{ projection: { initialContentLength: 1 } }
+	);
+	return run?.initialContentLength;
 }
 
 type Name = keyof typeof streamEvents;
@@ -64,12 +74,21 @@ export async function streamReply(
 		// The client needs every update up to `stored` already, and the log must go on from it.
 		const joins = head ? head.seq <= stored + 1 : alive;
 		if (stored === 0 || after < stored || !joins) return expired();
-		reply = ReplyBuilder.fromStored(message);
+		reply = ReplyBuilder.fromStored(usableMessage(message));
 		from = stored;
 	}
 
 	const files = conversationFileRefs({ _id: conversationId });
 	let last = from;
+	/** The last event applied whose parts are not sent yet. */
+	let gathered: number | undefined;
+	const flush = () => {
+		if (gathered === undefined) return;
+		sendParts(reply.frames(), gathered);
+		gathered = undefined;
+	};
+	/** The producers met after a reply was rebuilt from what is stored. */
+	const met = new Set<string>();
 	let started = false;
 	const start = () => {
 		if (started) return;
@@ -80,6 +99,10 @@ export async function streamReply(
 	await tailTurn(sse, conversationId, message.id, from, {
 		async event({ seq, event, generationId }) {
 			if (seq > after) start();
+			if (!whole && !met.has(generationId)) {
+				met.add(generationId);
+				reply.startedAt(generationId, await startLength(generationId));
+			}
 			reply.apply(event, generationId);
 			last = seq;
 			if (!started) return;
@@ -87,10 +110,16 @@ export async function streamReply(
 				event.type === MessageUpdateType.ArtifactDraft || event.type === MessageUpdateType.ToolDraft
 					? null
 					: await publishUpdate(event, reply.partCount, files);
-			sendParts(reply.frames(), update ? undefined : seq);
-			// The one event that is not a part goes last and carries the number.
-			if (update) send(update.type as Name, update, seq);
+			if (!update) {
+				gathered = seq;
+				return;
+			}
+			// What is not a part goes after the parts before it, and carries the number.
+			gathered = undefined;
+			sendParts(reply.frames());
+			send(update.type as Name, update, seq);
 		},
+		batch: flush,
 		caughtUp(seq) {
 			if (seq >= after) start();
 		},

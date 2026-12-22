@@ -3,8 +3,7 @@ import { messageEventsEndpoint } from "#lib/api/v3/events.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { streamReply } from "#lib/server/api/v3/serialize/stream.ts";
-import { takeStream } from "#lib/server/api/v3/streamLimit.ts";
-import { onAppGrantLost, onAppSignInEnded } from "#lib/server/appSignIn/ended.ts";
+import { onAccessEnded, takeStreamSlot } from "#lib/server/api/v3/streams.ts";
 import { collections } from "#lib/server/database.ts";
 import { MAX_LIFETIME_MS } from "#lib/server/generation/turnTail.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
@@ -27,22 +26,13 @@ export const GET = apiRoute(messageEventsEndpoint, async ({ event, locals, param
 	const fromHeader = lastId && /^\d{1,15}$/.test(lastId) ? Number(lastId) : undefined;
 	const after = fromHeader ?? query.after ?? 0;
 
-	const app = locals.appSignIn;
-	const release = takeStream(locals.user?._id.toString() ?? locals.sessionId, app?.id);
-	if (!release) {
-		throw new ApiProblem("rate_limited", "Too many replies are being followed at once.", {
-			headers: { "retry-after": "10" },
-		});
-	}
+	const release = takeStreamSlot(locals);
 
 	return sseResponse(
 		event.request.signal,
 		async (sse) => {
 			sse.onClose(release);
-			if (app) {
-				sse.onClose(onAppSignInEnded(app.id, sse.close));
-				sse.onClose(onAppGrantLost(app.id, sse.close));
-			}
+			sse.onClose(onAccessEnded(locals, sse.close));
 			// The stream just closes, and the client reconnects.
 			await streamReply(sse, conversationId, message, after).catch((err) =>
 				logger.warn({ err }, "api_reply_stream_failed")

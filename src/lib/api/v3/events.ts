@@ -7,68 +7,53 @@ import { z } from "zod";
 import { defineEndpoint } from "./define.ts";
 import { openEnum } from "./schema.ts";
 
+// Nothing here that may gain a kind is a union: a generated client fails to decode a whole answer
+// when it meets a member it does not know. One object each, with an open `type` and optional fields.
+
 // ---- parts ----
 
 const edit = z.object({ old: z.string(), new: z.string() });
 
-const textFields = {
-	id: z.string().describe("Unique within the message."),
-	text: z.string(),
-	complete: z
-		.boolean()
-		.describe("False while more may come, and after a reply was stopped or failed in it."),
-};
+const partKind = openEnum(
+	["text", "reasoning", "artifact"],
+	"Show a kind you do not know by its text, or leave it out."
+);
 
 const artifactFields = {
-	identifier: z.string().describe("The artifact this block writes to."),
-	operation: openEnum(["create", "update"], "A create of a known identifier rewrites it."),
+	identifier: z.string().optional().describe("Of an artifact: what this block writes to."),
+	operation: openEnum(
+		["create", "update"],
+		"Of an artifact. A create of a known identifier rewrites it."
+	).optional(),
 	artifactType: z.string().optional(),
 	title: z.string().optional(),
 	language: z.string().optional(),
 };
 
 export const partSchema = z
-	.discriminatedUnion("type", [
-		z.object({ type: z.literal("text"), ...textFields }).meta({ id: "TextPart" }),
-		z.object({ type: z.literal("reasoning"), ...textFields }).meta({ id: "ReasoningPart" }),
-		z
-			.object({
-				type: z.literal("artifact"),
-				...textFields,
-				...artifactFields,
-				edits: z
-					.array(edit)
-					.optional()
-					.describe("For an update, the replacements to make, once the block has ended."),
-				deleted: z.boolean().optional().describe("The user deleted this version: no content."),
-			})
-			.meta({ id: "ArtifactPart" }),
-	])
+	.object({
+		type: partKind,
+		id: z.string().describe("Unique within the message."),
+		text: z.string(),
+		complete: z
+			.boolean()
+			.describe("False while more may come, and after a reply was stopped or failed in it."),
+		...artifactFields,
+		edits: z
+			.array(edit)
+			.optional()
+			.describe("For an artifact update, the replacements to make, once the block has ended."),
+		deleted: z.boolean().optional().describe("The user deleted this version: no content."),
+	})
 	.meta({ id: "Part" });
 
 const partHeader = z
-	.discriminatedUnion("type", [
-		z.object({ type: z.literal("text"), id: z.string() }).meta({ id: "TextPartStart" }),
-		z.object({ type: z.literal("reasoning"), id: z.string() }).meta({ id: "ReasoningPartStart" }),
-		z
-			.object({ type: z.literal("artifact"), id: z.string(), ...artifactFields })
-			.meta({ id: "ArtifactPartStart" }),
-	])
+	.object({ type: partKind, id: z.string(), ...artifactFields })
 	.meta({ id: "PartStart" });
 
 export type Part = z.output<typeof partSchema>;
 
 // ---- updates ----
-
-const base = {
-	id: z
-		.string()
-		.describe("What the update is about: one with the same type and id continues or replaces it."),
-	afterPart: z
-		.number()
-		.int()
-		.describe("How many parts come before it: where it belongs among them."),
-};
 
 const toolCall = z.object({
 	name: z.string(),
@@ -116,199 +101,74 @@ const elicitationRequest = z.object({
 	secretValue: z.object({ key: z.string(), file: z.string() }).optional(),
 });
 
-const toolUpdate = z
-	.discriminatedUnion("subtype", [
-		z
-			.object({
-				type: z.literal("tool"),
-				...base,
-				subtype: z.literal("call"),
-				uuid: z.string(),
-				call: toolCall,
-				readOnlyNoAsk: z.boolean().optional(),
-				parentUuid: z.string().optional(),
-			})
-			.meta({ id: "ToolCallUpdate" }),
-		z
-			.object({
-				type: z.literal("tool"),
-				...base,
-				subtype: z.literal("result"),
-				uuid: z.string(),
-				result: z.object({
-					status: openEnum(["success", "error"]),
-					call: toolCall,
-					outputs: z.array(z.record(z.string(), z.unknown())).optional(),
-					display: z.boolean().optional(),
-					message: z.string().optional(),
-				}),
-			})
-			.meta({ id: "ToolResultUpdate" }),
-		z
-			.object({
-				type: z.literal("tool"),
-				...base,
-				subtype: z.literal("error"),
-				uuid: z.string(),
-				message: z.string(),
-			})
-			.meta({ id: "ToolErrorUpdate" }),
-		z
-			.object({
-				type: z.literal("tool"),
-				...base,
-				subtype: z.literal("eta"),
-				uuid: z.string(),
-				eta: z.number(),
-			})
-			.meta({ id: "ToolEtaUpdate" }),
-		z
-			.object({
-				type: z.literal("tool"),
-				...base,
-				subtype: z.literal("progress"),
-				uuid: z.string(),
-				progress: z.number(),
-				total: z.number().optional(),
-				message: z.string().optional(),
-			})
-			.meta({ id: "ToolProgressUpdate" }),
-	])
-	.meta({ id: "ToolUpdate" });
-
-const elicitationUpdate = z
-	.discriminatedUnion("subtype", [
-		z
-			.object({
-				type: z.literal("elicitation"),
-				...base,
-				subtype: z.literal("request"),
-				request: elicitationRequest,
-				expiresAt: z.number().optional().describe("Epoch milliseconds."),
-				toolUuid: z.string().optional(),
-			})
-			.meta({ id: "ElicitationRequestUpdate" }),
-		z
-			.object({
-				type: z.literal("elicitation"),
-				...base,
-				subtype: z.literal("resolved"),
-				elicitationId: z.string(),
-				action: openEnum(["accept", "decline", "cancel"]),
-				resolution: openEnum(["user", "expired", "aborted", "withdrawn"]),
-				note: z.string().optional(),
-				content: z.record(z.string(), z.unknown()).optional(),
-			})
-			.meta({ id: "ElicitationResolvedUpdate" }),
-	])
-	.meta({ id: "ElicitationUpdate" });
-
-const codeExecutionUpdate = z
-	.discriminatedUnion("subtype", [
-		z
-			.object({
-				type: z.literal("codeExecution"),
-				...base,
-				subtype: z.literal("request"),
-				executionId: z.string(),
-				code: z.string(),
-				toolUuid: z.string().optional(),
-				expiresAt: z.number().optional(),
-				runner: openEnum(["server"]).optional(),
-			})
-			.meta({ id: "CodeExecutionRequestUpdate" }),
-		z
-			.object({
-				type: z.literal("codeExecution"),
-				...base,
-				subtype: z.literal("resolved"),
-				executionId: z.string(),
-				outcome: z.object({
-					ok: z.boolean(),
-					stdout: z.string(),
-					stderr: z.string(),
-					result: z.string().optional(),
-					error: z.string().optional(),
-					timeout: z.object({ seconds: z.number(), mountedFiles: z.array(z.string()) }).optional(),
-				}),
-				files: z.array(deliverable).optional(),
-			})
-			.meta({ id: "CodeExecutionResolvedUpdate" }),
-		z
-			.object({
-				type: z.literal("codeExecution"),
-				...base,
-				subtype: z.literal("outputs"),
-				runKey: z.string(),
-				files: z.array(deliverable),
-			})
-			.meta({ id: "CodeExecutionOutputsUpdate" }),
-	])
-	.meta({ id: "CodeExecutionUpdate" });
-
 const step = z.object({ tool: z.string(), label: z.string(), outcome: z.string() });
 
-/** One schema per kind, by the name it is stored and sent under. */
-export const updateSchemas = {
+const truncated = z
+	.boolean()
+	.optional()
+	.describe("Long values here are cut. The message's `tool-updates` has them whole.");
+
+/** What an update of each kind carries, under the field named as its `type`. */
+export const payloadSchemas = {
 	status: z
 		.object({
-			type: z.literal("status"),
-			...base,
 			status: openEnum(["started", "error", "finished"]),
 			message: z.string().optional(),
 			statusCode: z.number().optional(),
 		})
 		.meta({ id: "StatusUpdate" }),
 	title: z
-		.object({
-			type: z.literal("title"),
-			...base,
-			title: z.string(),
-			source: openEnum(["model", "fallback"]).optional(),
-		})
+		.object({ title: z.string(), source: openEnum(["model", "fallback"]).optional() })
 		.meta({ id: "TitleUpdate" }),
-	tool: toolUpdate,
-	file: z
+	tool: z
 		.object({
-			type: z.literal("file"),
-			...base,
-			...fileRef,
-			mime: z.string(),
-			withheld,
+			uuid: z.string(),
+			call: toolCall.optional().describe("`call`."),
+			readOnlyNoAsk: z.boolean().optional(),
+			parentUuid: z.string().optional(),
+			result: z
+				.object({
+					status: openEnum(["success", "error"]),
+					call: toolCall,
+					outputs: z
+						.array(z.record(z.string(), z.unknown()))
+						.optional()
+						.describe(
+							"Bytes are left out: where an entry had them it says `omitted`, with their `size` and, for a file of the chat, `fileId` and `versionId`."
+						),
+					display: z.boolean().optional(),
+					message: z.string().optional(),
+				})
+				.optional()
+				.describe("`result`."),
+			message: z.string().optional().describe("`error` and `progress`."),
+			eta: z.number().optional(),
+			progress: z.number().optional(),
+			total: z.number().optional(),
+			truncated,
 		})
-		.meta({ id: "FileUpdate" }),
-	finalAnswer: z
-		.object({ type: z.literal("finalAnswer"), ...base, interrupted: z.boolean() })
-		.meta({ id: "FinalAnswerUpdate" }),
-	reasoning: z
-		.object({
-			type: z.literal("reasoning"),
-			...base,
-			subtype: z.literal("status"),
-			status: z.string(),
-		})
-		.meta({ id: "ReasoningStatusUpdate" }),
+		.meta({ id: "ToolUpdate" }),
+	file: z.object({ ...fileRef, mime: z.string(), withheld }).meta({ id: "FileUpdate" }),
+	finalAnswer: z.object({ interrupted: z.boolean() }).meta({ id: "FinalAnswerUpdate" }),
+	reasoning: z.object({ status: z.string() }).meta({ id: "ReasoningStatusUpdate" }),
 	routerMetadata: z
-		.object({
-			type: z.literal("routerMetadata"),
-			...base,
-			route: z.string(),
-			model: z.string(),
-			provider: z.string().optional(),
-		})
+		.object({ route: z.string(), model: z.string(), provider: z.string().optional() })
 		.meta({ id: "RouterMetadataUpdate" }),
-	turnStats: z
+	turnStats: z.object({ stats: z.lazy(() => turnStatsSchema) }).meta({ id: "TurnStatsUpdate" }),
+	elicitation: z
 		.object({
-			type: z.literal("turnStats"),
-			...base,
-			stats: z.lazy(() => turnStatsSchema),
+			request: elicitationRequest.optional().describe("`request`."),
+			expiresAt: z.number().optional().describe("Epoch milliseconds."),
+			toolUuid: z.string().optional(),
+			elicitationId: z.string().optional().describe("`resolved`, as the next two."),
+			action: openEnum(["accept", "decline", "cancel"]).optional(),
+			resolution: openEnum(["user", "expired", "aborted", "withdrawn"]).optional(),
+			note: z.string().optional(),
+			content: z.record(z.string(), z.unknown()).optional(),
 		})
-		.meta({ id: "TurnStatsUpdate" }),
-	elicitation: elicitationUpdate,
+		.meta({ id: "ElicitationUpdate" }),
 	plan: z
 		.object({
-			type: z.literal("plan"),
-			...base,
 			uuid: z.string(),
 			goal: z.string(),
 			steps: z.array(
@@ -325,8 +185,6 @@ export const updateSchemas = {
 		.meta({ id: "PlanUpdate" }),
 	subAgent: z
 		.object({
-			type: z.literal("subAgent"),
-			...base,
 			uuid: z.string(),
 			title: z.string(),
 			model: z.string(),
@@ -338,8 +196,6 @@ export const updateSchemas = {
 		.meta({ id: "SubAgentUpdate" }),
 	browse: z
 		.object({
-			type: z.literal("browse"),
-			...base,
 			uuid: z.string(),
 			goal: z.string(),
 			model: z.string(),
@@ -368,8 +224,6 @@ export const updateSchemas = {
 		.meta({ id: "BrowseUpdate" }),
 	memory: z
 		.object({
-			type: z.literal("memory"),
-			...base,
 			uuid: z.string(),
 			action: openEnum(["remembered", "forgot", "file_added", "file_replaced"]),
 			text: z.string(),
@@ -384,8 +238,6 @@ export const updateSchemas = {
 		.meta({ id: "MemoryUpdate" }),
 	turnState: z
 		.object({
-			type: z.literal("turnState"),
-			...base,
 			state: openEnum(["running", "waiting", "awaiting_input", "done", "failed"]),
 			serverNow: z.number(),
 			until: z.number().optional(),
@@ -398,8 +250,6 @@ export const updateSchemas = {
 		.meta({ id: "TurnStateUpdate" }),
 	backgroundTask: z
 		.object({
-			type: z.literal("backgroundTask"),
-			...base,
 			taskId: z.string(),
 			callId: z.string().optional(),
 			state: openEnum(["running", "completed", "error"]),
@@ -409,11 +259,31 @@ export const updateSchemas = {
 			automatic: z.boolean().optional(),
 		})
 		.meta({ id: "BackgroundTaskUpdate" }),
-	codeExecution: codeExecutionUpdate,
+	codeExecution: z
+		.object({
+			executionId: z.string().optional().describe("`request` and `resolved`."),
+			code: z.string().optional().describe("`request`, as the next three."),
+			toolUuid: z.string().optional(),
+			expiresAt: z.number().optional(),
+			runner: openEnum(["server"]).optional(),
+			outcome: z
+				.object({
+					ok: z.boolean(),
+					stdout: z.string(),
+					stderr: z.string(),
+					result: z.string().optional(),
+					error: z.string().optional(),
+					timeout: z.object({ seconds: z.number(), mountedFiles: z.array(z.string()) }).optional(),
+				})
+				.optional()
+				.describe("`resolved`."),
+			files: z.array(deliverable).optional().describe("`resolved` and `outputs`."),
+			runKey: z.string().optional().describe("`outputs`."),
+			truncated,
+		})
+		.meta({ id: "CodeExecutionUpdate" }),
 	agentSession: z
 		.object({
-			type: z.literal("agentSession"),
-			...base,
 			action: openEnum(["started", "prompted", "ended"]),
 			deviceId: z.string(),
 			workspaceId: z.string(),
@@ -426,8 +296,6 @@ export const updateSchemas = {
 	// Previews of a call still being written. Named here; not sent yet.
 	artifactDraft: z
 		.object({
-			type: z.literal("artifactDraft"),
-			...base,
 			toolCallId: z.string(),
 			command: z.string().optional(),
 			identifier: z.string().optional(),
@@ -438,40 +306,60 @@ export const updateSchemas = {
 		})
 		.meta({ id: "ArtifactDraftUpdate" }),
 	toolDraft: z
-		.object({
-			type: z.literal("toolDraft"),
-			...base,
-			toolCallId: z.string(),
-			name: z.string(),
-			bytes: z.number(),
-		})
+		.object({ toolCallId: z.string(), name: z.string(), bytes: z.number() })
 		.meta({ id: "ToolDraftUpdate" }),
 } as const;
 
-export type UpdateKind = keyof typeof updateSchemas;
+export type UpdateKind = keyof typeof payloadSchemas;
+
+export const UPDATE_KINDS = Object.keys(payloadSchemas) as [UpdateKind, ...UpdateKind[]];
+
+/** The subtypes of the kinds that have them, and the fields each one always carries. */
+export const UPDATE_SUBTYPES: Partial<Record<UpdateKind, Record<string, readonly string[]>>> = {
+	tool: {
+		call: ["call"],
+		result: ["result"],
+		error: ["message"],
+		eta: ["eta"],
+		progress: ["progress"],
+	},
+	elicitation: { request: ["request"], resolved: ["elicitationId", "action", "resolution"] },
+	codeExecution: {
+		request: ["executionId", "code"],
+		resolved: ["executionId", "outcome"],
+		outputs: ["runKey", "files"],
+	},
+	reasoning: { status: ["status"] },
+};
+
+const payloadFields = Object.fromEntries(
+	UPDATE_KINDS.map((kind) => [kind, payloadSchemas[kind].optional()])
+) as { [K in UpdateKind]: z.ZodOptional<(typeof payloadSchemas)[K]> };
 
 export const updateSchema = z
-	.discriminatedUnion("type", [
-		updateSchemas.status,
-		updateSchemas.title,
-		updateSchemas.tool,
-		updateSchemas.file,
-		updateSchemas.finalAnswer,
-		updateSchemas.reasoning,
-		updateSchemas.routerMetadata,
-		updateSchemas.turnStats,
-		updateSchemas.elicitation,
-		updateSchemas.plan,
-		updateSchemas.subAgent,
-		updateSchemas.browse,
-		updateSchemas.memory,
-		updateSchemas.turnState,
-		updateSchemas.backgroundTask,
-		updateSchemas.codeExecution,
-		updateSchemas.agentSession,
-		updateSchemas.artifactDraft,
-		updateSchemas.toolDraft,
-	])
+	.object({
+		type: openEnum(
+			UPDATE_KINDS,
+			"What happened. The field of this name holds the rest: skip a kind you do not know."
+		),
+		subtype: openEnum(
+			[...new Set(Object.values(UPDATE_SUBTYPES).flatMap((kinds) => Object.keys(kinds)))] as [
+				string,
+				...string[],
+			],
+			"For `tool`, `elicitation`, `codeExecution` and `reasoning`."
+		).optional(),
+		id: z
+			.string()
+			.describe(
+				"What the update is about: one with the same type and id continues or replaces it."
+			),
+		afterPart: z
+			.number()
+			.int()
+			.describe("How many parts come before it: where it belongs among them."),
+		...payloadFields,
+	})
 	.meta({ id: "Update" });
 
 export type Update = z.output<typeof updateSchema>;
@@ -532,10 +420,27 @@ export const streamEvents = {
 		complete: z.boolean(),
 		edits: z.array(edit).optional(),
 	}),
-	...updateSchemas,
+	...(Object.fromEntries(UPDATE_KINDS.map((kind) => [kind, updateSchema])) as Record<
+		UpdateKind,
+		typeof updateSchema
+	>),
 	end: z.object({ status: openEnum(["done", "stopped", "failed"]) }),
 	events_expired: z.object({}),
 };
+
+export const messageToolUpdatesEndpoint = defineEndpoint({
+	name: "getMessageToolUpdates",
+	method: "GET",
+	path: "/api/v3/conversations/{id}/messages/{messageId}/tool-updates",
+	area: "conversations",
+	access: "user",
+	recentSignIn: false,
+	summary:
+		"One reply's tool calls, results and code runs with nothing cut, for those a message marks `truncated`.",
+	params: z.object({ id: z.string(), messageId: z.string() }),
+	response: z.object({ updates: z.array(updateSchema) }),
+	errors: ["not_found"],
+});
 
 export const messageEventsEndpoint = defineEndpoint({
 	name: "streamMessageEvents",

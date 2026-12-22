@@ -55,6 +55,11 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
   published as `<id>Input` too.
 - **Unions of objects** are `z.discriminatedUnion`, and every member has `.meta({ id })`. A plain
   union of objects would lose fields when the response is parsed.
+- **No union of kinds that may grow in a response.** A generated client fails to decode the whole
+  answer at a member it does not know, and there is no fallback form that both
+  swift-openapi-generator (an `anyOf` around the `oneOf`) and openapi-generator (no `anyOf` in its
+  Swift and Kotlin generators) accept. Publish one object with an open `type` and one optional field
+  per kind, as `updateSchema` does (`events.ts`), and check the required ones on the server.
 
 - Lists use `pageQuery` and `pageOf` (`pagination.ts`), with `encodeCursor` and `decodeCursor` on
   the server.

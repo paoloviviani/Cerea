@@ -20,6 +20,8 @@ const GAP_TOLERANCE_MS = 10_000;
 
 export interface TurnTailHandlers {
 	event(event: GenerationEvent): void | Promise<void>;
+	/** After the events of one read of the log, for a reader that gathers them. */
+	batch?(): void | Promise<void>;
 	/** After each read of the log that found no gap, `seq` being the last number passed on. */
 	caughtUp?(seq: number): void | Promise<void>;
 	/** The turn is over and everything has been passed on. */
@@ -76,12 +78,16 @@ export async function tailTurn(
 				emitted++;
 				gap.advanced();
 			}
+			const gathered = handlers.batch?.();
+			if (gathered) await gathered;
 			if (sawGap) break;
 			if (batch.length < REPLAY_BATCH) {
 				const done = handlers.caughtUp?.(cursor);
 				if (done) await done;
 				break;
 			}
+			// A long replay must not keep other requests waiting.
+			await new Promise((resolve) => setImmediate(resolve));
 		}
 		return emitted;
 	};

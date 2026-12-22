@@ -35,6 +35,17 @@ export function conversationFileRefs(conversation: Pick<Conversation, "_id">) {
 	const missed = new Set<string>();
 
 	return {
+		/** The file of this chat with exactly these bytes, if it is kept. */
+		async holding(sha256: string) {
+			const { byId } = await (index ??= read());
+			for (const version of byId.values()) {
+				if (version.contentKey === sha256) {
+					return { fileId: version.fileId, versionId: version.id };
+				}
+			}
+			return {};
+		},
+
 		/** A file a run or a tool produced, or undefined when it is no longer kept. */
 		async produced(name: string, sha256: string) {
 			const key = contentKey(name, sha256);
