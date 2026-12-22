@@ -80,6 +80,16 @@ describe("the token of a long run", () => {
 		expect(await refresh(turn)).toEqual(turn);
 	});
 
+	it("is asked for again at once when another refresh was under way", async () => {
+		accessTokenFor.mockRejectedValueOnce(
+			Object.assign(new Error("busy"), { name: "GrantBusyError" })
+		);
+		accessTokenFor.mockResolvedValueOnce(grant("one", 60 * MIN));
+		const refresh = createRefreshAuth(userId);
+		expect(await refresh(turn)).toEqual(turn);
+		expect((await refresh(turn)).Authorization).toBe("Bearer one");
+	});
+
 	it("leaves headers without a token alone", async () => {
 		const refresh = createRefreshAuth(userId);
 		const bare = { "ChatUI-Conversation-ID": "c" };

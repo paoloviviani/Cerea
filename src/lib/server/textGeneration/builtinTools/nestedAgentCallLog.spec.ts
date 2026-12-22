@@ -239,3 +239,55 @@ describe("more kinds of secret", () => {
 		}
 	}, 30_000);
 });
+
+describe("a count of tokens beside a secret", () => {
+	it.each([
+		"GET https://api.x/v1?api_key=S3cretValue99&max_tokens=100",
+		'curl "https://api.x/v1?access_token=S3cretValue99&max_tokens=100"',
+		JSON.stringify({ cmd: 'curl "https://api.x/v1?access_token=S3cretValue99&max_tokens=100"' }),
+		'curl -d "client_secret=S3cretValue99&max_tokens=100" u',
+		"PASSWORD=S3cretValue99|max_tokens=5",
+		'LOGIN_PASSWORD="S3cretValue99 horse tokens 42"',
+		"Cookie: sid=S3cretValue99; tokens=12",
+		'{"Cookie": ["sid=S3cretValue99", "a=b"]}',
+	])("does not keep the secret: %s", (text) => {
+		expect(redactSecrets(text)).not.toContain("S3cretValue99");
+	});
+
+	it.each(["API_TOKENS=99887766", "access_tokens=1234567", '"secret_tokens": "1234567"'])(
+		"redacts a number that is itself the secret: %s",
+		(text) => {
+			expect(redactSecrets(text)).not.toMatch(/\d{6}/);
+		}
+	);
+
+	it.each([
+		"max_tokens=100 temperature=0",
+		"--max-tokens 4096",
+		'{"prompt_tokens": 512, "max_tokens": "4096"}',
+		"tests_pass=true all_tests_pass=3",
+	])("leaves a plain count alone: %s", (text) => {
+		expect(redactSecrets(text)).toBe(text);
+	});
+});
+
+describe("a PEM header with no END", () => {
+	const BEGIN = "-----BEGIN PRIVATE KEY-----";
+	it("takes the key's body and keeps what follows it", () => {
+		expect(redactSecrets(`a\n${BEGIN}\nMIIEvQ/ab+cd==\n`)).toBe("a\n<redacted>");
+		const out = redactSecrets(
+			`${BEGIN}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\nMIIEvQabcd`
+		);
+		expect(out).toBe("<redacted>");
+	});
+	it("keeps the code around a mention of the header", () => {
+		const code = `if s.startswith("${BEGIN}"):\n    return parse(s)`;
+		expect(redactSecrets(code)).toBe('if s.startswith("<redacted>"):\n    return parse(s)');
+	});
+	it("stays linear on many headers", () => {
+		const start = performance.now();
+		redactSecrets(BEGIN.repeat(36_000));
+		redactSecrets('"cookie":['.repeat(100_000));
+		expect(performance.now() - start).toBeLessThan(3_000);
+	});
+});

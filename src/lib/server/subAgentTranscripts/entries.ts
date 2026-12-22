@@ -43,16 +43,19 @@ const CUT_EDGE = 2_000;
  * what is kept loses the line at each side of the cut, and each side is redacted by itself.
  */
 function cleanResult(text: string, max: number): string {
-	const upTo = (head: string) =>
-		head.slice(0, Math.max(head.lastIndexOf("\n"), head.length - CUT_EDGE, 0));
+	const compacted = COMPACTED_RESULT_END.exec(text);
+	if (!compacted) return cleanTruncated(text, max);
+	return `${cleanTruncated(upTo(text.slice(0, compacted.index)), max)}${compacted[0]}`;
+}
+
+const upTo = (head: string) =>
+	head.slice(0, Math.max(head.lastIndexOf("\n"), head.length - CUT_EDGE, 0));
+
+function cleanTruncated(text: string, max: number): string {
 	const from = (tail: string) => {
 		const line = tail.indexOf("\n");
 		return tail.slice(line >= 0 && line < CUT_EDGE ? line + 1 : CUT_EDGE);
 	};
-	const compacted = COMPACTED_RESULT_END.exec(text);
-	if (compacted) {
-		return `${cleanResult(upTo(text.slice(0, compacted.index)), max)}${compacted[0]}`;
-	}
 	const middle = text.indexOf(TRUNCATED_MARK);
 	if (middle < 0) return cleanText(text, max);
 	const head = cleanText(upTo(text.slice(0, middle)), max);

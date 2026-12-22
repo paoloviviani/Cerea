@@ -37,7 +37,8 @@ export function createRefreshAuth(
 				...(options.forSchedule ? { forSchedule: true } : {}),
 			});
 		} catch (err) {
-			failedAt = Date.now();
+			// Another refresh under way is over in a moment; anything else is left alone for a while.
+			if ((err as Error).name !== "GrantBusyError") failedAt = Date.now();
 			// The error's name only: nothing of a token or of the identity provider's answer.
 			logger.debug({ reason: (err as Error).name }, "run_token_refresh_skipped");
 		}
