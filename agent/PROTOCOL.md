@@ -698,10 +698,14 @@ by the manifest's `key`). The galopin endpoint (§3) and its header checks are u
 
 **Handshake.**
 
-1. M→C, the first frame, within 10 s: `{"type":"connect","token":"…","machineId":"<uuid>","machineName":"…"}`.
+1. M→C, the first frame, within 5 s: `{"type":"connect","token":"…","machineId":"<uuid>","machineName":"…"}`.
    The token gets §3's signature and issuer checks, never the cloud-environment branch. A refusal
-   closes with §3's codes (`4401`, `4403`, `4404`; `1013` when the check itself is unavailable).
-   Anything else as the first frame closes with `4000`.
+   closes with §3's codes (`4401`, `4403`, `4404`; `1013` when the check itself is unavailable or
+   is not done within those 5 s). A first frame that is not this `connect` closes with `4000` and the
+   reason `unsupported connect frame`: the two are of different versions, and the extension stops and
+   asks for an update. No frame in time, or a second one before `connected`, closes with `4000` and
+   another reason; the extension retries those. At most 256 connections may be waiting to
+   authenticate, 32 from one client address (read as for HTTP requests); more get `503`.
 2. C→M: `{"type":"connected"}`.
 3. M→C: `hello` as in §5, with `backends: []` and
    `machine: {"mode":"connectors","capabilities":{"browserPipe":true}}`. `browserPipe` is accepted

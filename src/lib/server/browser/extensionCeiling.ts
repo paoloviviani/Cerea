@@ -71,6 +71,18 @@ export function refuseToolCall(params: unknown): string | null {
 	return null;
 }
 
+/**
+ * A `tools/call`'s params without `_meta` among the arguments: Playwright reads its own settings
+ * from there (the folder for output files, say), which are not the caller's to set.
+ */
+export function withoutMeta<T>(params: T): T {
+	const args = (params as { arguments?: unknown } | undefined)?.arguments;
+	if (!args || typeof args !== "object" || !("_meta" in args)) return params;
+	const rest: Record<string, unknown> = { ...args };
+	delete rest._meta;
+	return { ...params, arguments: rest };
+}
+
 /** One name, no path: what a `filename` argument may be, so nothing is written outside the
  * process's own output folder. */
 function plainFileName(value: unknown): boolean {

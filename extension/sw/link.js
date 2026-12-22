@@ -6,6 +6,8 @@ import { AuthError } from "./auth.js";
 
 export const BROWSER_PIPE_VERSION = 1;
 const SUBPROTOCOL = "pystino-machine.v1";
+/** The reason of a 4000 that is a real refusal of our `connect` (§10.9). */
+export const UNSUPPORTED_CONNECT = "unsupported connect frame";
 export const PING_MS = 20_000;
 export const SILENCE_MS = 60_000;
 const HANDSHAKE_MS = 15_000;
@@ -59,6 +61,8 @@ export class Link {
 		/** @type {string | undefined} */
 		this.sentToken = undefined;
 		this.upSince = 0;
+		/** Cerea accepted this connection's `connect`. */
+		this.connected = false;
 	}
 
 	/** Connects, and keeps the link up until `stop()`. */
@@ -133,6 +137,7 @@ export class Link {
 		}
 		this.socket = socket;
 		this.upSince = 0;
+		this.connected = false;
 		this.timers.handshake = this.later(() => this.#fail(socket), HANDSHAKE_MS);
 		this.#alive(socket);
 		socket.onopen = () => {
@@ -182,6 +187,7 @@ export class Link {
 		}
 		switch (frame?.type) {
 			case "connected":
+				this.connected = true;
 				socket.send(JSON.stringify(hello));
 				return;
 			case "welcome": {
@@ -289,6 +295,12 @@ export class Link {
 				this.#giveUp("replaced", "This browser was connected from somewhere else.");
 				return;
 			case 4000:
+				// Before `connected`, only a refusal of the frame itself is about versions; a
+				// frame that came late, on a slow line or a busy server, is tried again.
+				if (!this.connected && reason !== UNSUPPORTED_CONNECT) {
+					this.#retry();
+					return;
+				}
 				this.#giveUp(
 					"update",
 					"Update the Cerea extension, or ask your administrator to update Cerea."

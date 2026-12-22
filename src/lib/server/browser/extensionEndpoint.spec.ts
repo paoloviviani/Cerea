@@ -4,8 +4,11 @@
  * a fake extension, and the real pinned `@playwright/mcp` (`npm run pwmcp:install`). The token
  * check itself is stubbed; its own behaviour is in `machineAuth.spec.ts`.
  */
+import { spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -15,9 +18,12 @@ const auth = vi.hoisted(() => ({
 	sub: "",
 	/** Set to hold the next answer back. */
 	hold: null as Promise<void> | null,
+	/** The answer to a renewal, when a spec sets it. */
+	renewal: null as Promise<never> | null,
 }));
 vi.mock("#lib/server/code/machineAuth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/code/machineAuth.ts")>()),
+	revalidateMachineAuth: vi.fn(async () => auth.renewal),
 	authenticateMachineToken: vi.fn(async (token: string, machineId: string, name: string) => {
 		await auth.hold;
 		if (token === "bad") return { ok: false, status: 401, message: "The token is invalid." };
@@ -47,17 +53,22 @@ vi.mock("#lib/server/browser/settings.ts", async (original) => ({
 const database = await import("#lib/server/database.ts");
 const { createTestUser, cleanupTestData } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
-const { registerMachineUpgrade, setBrowserConnectTimeoutForTests, MAX_UNAUTHENTICATED_BROWSERS } =
-	await import("#lib/server/code/machineServer.ts");
+const {
+	registerMachineUpgrade,
+	setBrowserConnectTimeoutForTests,
+	MAX_UNAUTHENTICATED_BROWSERS,
+	MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS,
+} = await import("#lib/server/code/machineServer.ts");
 const { MachineLink, dropMachineConnection, acceptMachineConnection } =
 	await import("#lib/server/code/machines.ts");
 const host = await import("./extensionHost");
+const { withoutMeta } = await import("./extensionCeiling");
 const { FakeExtension, EXTENSION_ORIGIN } = await import("./testing/fakeExtension");
 const { getClient, disposeAllClientsForTests } = await import("./testing/client");
 const { localServerUrl } = await import("#lib/server/mcp/localUrl.ts");
 const { localConnectorViews, resetLocalListCache } = await import("#lib/server/mcp/local.ts");
 const { base } = await import("#lib/utils/base.ts");
-const { BROWSER_PATH } = await import("#lib/types/machineProtocol.ts");
+const { BROWSER_PATH, BROWSER_UNSUPPORTED_CONNECT } = await import("#lib/types/machineProtocol.ts");
 
 const PINNED = existsSync(path.join(process.cwd(), "pwmcp/node_modules/@playwright/mcp/cli.js"));
 
@@ -88,6 +99,7 @@ beforeEach(async () => {
 	auth.userId = user._id;
 	auth.sub = user.hfUserId ?? "";
 	auth.hold = null;
+	auth.renewal = null;
 	flags.browser = true;
 });
 
@@ -139,14 +151,40 @@ describe("the browser endpoint", () => {
 
 	it("closes a connection whose first frame is late, or is not connect", async () => {
 		setBrowserConnectTimeoutForTests(100);
-		expect(await (await dial()).waitForClose()).toBe(4000);
+		const late = await dial();
+		expect(await late.waitForClose()).toBe(4000);
+		expect(late.closeReason).not.toBe(BROWSER_UNSUPPORTED_CONNECT);
 		setBrowserConnectTimeoutForTests(null);
 		const early = await dial();
 		early.hello();
 		expect(await early.waitForClose()).toBe(4000);
+		expect(early.closeReason).toBe(BROWSER_UNSUPPORTED_CONNECT);
 		const malformed = await dial({ machineId: "not-a-uuid" });
 		malformed.connect();
 		expect(await malformed.waitForClose()).toBe(4000);
+		expect(malformed.closeReason).toBe(BROWSER_UNSUPPORTED_CONNECT);
+		// The extension tells the two apart by this very string.
+		expect(readFileSync("extension/sw/link.js", "utf8")).toContain(
+			JSON.stringify(BROWSER_UNSUPPORTED_CONNECT)
+		);
+	});
+
+	it("waits 5 s for the first frame", async () => {
+		const set = vi.spyOn(globalThis, "setTimeout");
+		const fake = await dial();
+		await vi.waitFor(() => expect(set.mock.calls.some(([, ms]) => ms === 5_000)).toBe(true));
+		set.mockRestore();
+		fake.close();
+	});
+
+	it("closes 1013, not 4000, when the token check outlasts the wait", async () => {
+		let release = () => {};
+		auth.hold = new Promise<void>((resolve) => (release = resolve));
+		setBrowserConnectTimeoutForTests(500);
+		const fake = await dial();
+		fake.connect();
+		expect(await fake.waitForClose()).toBe(1013);
+		release();
 	});
 
 	it("accepts nothing more while the token is being checked", async () => {
@@ -168,13 +206,33 @@ describe("the browser endpoint", () => {
 		expect(await fake.waitForClose()).toBe(1009);
 	});
 
-	it("caps the connections that have not authenticated", async () => {
-		const waiting = [];
-		for (let i = 0; i < MAX_UNAUTHENTICATED_BROWSERS; i++) waiting.push(await dial());
-		expect(await refusedStatus({ origin: EXTENSION_ORIGIN })).toBe(503);
+	it("caps the unauthenticated connections of one address, and of all together", async () => {
+		vi.stubEnv("ADDRESS_HEADER", "X-Forwarded-For");
+		const waiting: Array<InstanceType<typeof FakeExtension>> = [];
+		// The proxy writes the last entry; what the client claims before it does not count.
+		const from = (address: string) => ({ "x-forwarded-for": `203.0.113.250, ${address}` });
+		const fill = async (address: string, count: number) => {
+			for (let i = 0; i < count; i++) waiting.push(await dial({ headers: from(address) }));
+		};
+		const status = (address: string) =>
+			refusedStatus({ origin: EXTENSION_ORIGIN, ...from(address) });
+
+		await fill("198.51.100.1", MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS);
+		expect(await status("198.51.100.1")).toBe(503);
+		// Another address still signs in.
+		const other = await dial({ headers: from("198.51.100.2") });
+		other.connect();
+		await other.waitFor((f) => f.type === "connected");
+
+		const addresses = MAX_UNAUTHENTICATED_BROWSERS / MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS;
+		for (let a = 2; a <= addresses; a++) {
+			await fill(`198.51.100.${a}`, MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS);
+		}
+		expect(await status("198.51.100.200")).toBe(503);
 		for (const fake of waiting) fake.close();
-		await vi.waitFor(async () => (await dial()).close());
-	});
+		await vi.waitFor(async () => (await dial({ headers: from("198.51.100.1") })).close());
+		vi.unstubAllEnvs();
+	}, 60_000);
 
 	it("answers a refused token 4401, and an unavailable check 1013", async () => {
 		const bad = await dial({ token: "bad" });
@@ -257,6 +315,25 @@ describe("the browser endpoint", () => {
 		expect(await fake.waitForClose()).toBe(4404);
 	});
 
+	it("a replaced connection that fails late leaves the new one's process alone", async () => {
+		const { fake: first, deviceId } = await paired();
+		let refuse = () => {};
+		auth.renewal = new Promise<never>((_, reject) => {
+			refuse = () => reject(new Error("the renewal is refused"));
+		});
+		first.send({ type: "auth", token: "renewed" });
+		first.send({ type: "ping" });
+		await first.waitFor((f) => f.type === "pong"); // the renewal is being checked
+		const { fake: second } = await paired();
+		expect(await first.waitForClose()).toBe(4409);
+		await new MachineLink(deviceId).mcpOpen("cerea-playwright");
+		expect(host.browserProcessCount()).toBe(PINNED ? 1 : 0);
+		refuse();
+		second.send({ type: "ping" });
+		await second.waitFor((f) => f.type === "pong");
+		expect(host.browserProcessCount()).toBe(PINNED ? 1 : 0);
+	});
+
 	it("revoking the browser ends its link and it cannot come back", async () => {
 		const { fake, deviceId, device } = await paired();
 		await database.collections.codeDevices.updateOne(
@@ -270,6 +347,40 @@ describe("the browser endpoint", () => {
 		await again.waitFor((f) => f.type === "connected");
 		again.hello();
 		expect(await again.waitForClose()).toBe(4403);
+	});
+});
+
+describe("what reaches the engine, and what a crash left", () => {
+	it("takes _meta out of a call's arguments", () => {
+		const params = { name: "browser_snapshot", arguments: { _meta: { cwd: "/" }, a: 1 } };
+		expect(withoutMeta(params)).toEqual({ name: "browser_snapshot", arguments: { a: 1 } });
+		const meta = { name: "x", arguments: {}, _meta: { progressToken: 1 } };
+		expect(withoutMeta(meta)).toBe(meta);
+	});
+
+	it("removes the folders of processes that are gone, and no others", async () => {
+		const root = await mkdtemp(path.join(tmpdir(), "sweep-"));
+		const gone = spawnSync(process.execPath, ["-e", ""]).pid as number;
+		const folder = async (name: string, owner?: number) => {
+			const dir = path.join(root, name);
+			await mkdir(dir);
+			if (owner !== undefined) await writeFile(path.join(dir, "owner.pid"), String(owner));
+			return dir;
+		};
+		await folder("cerea-browser-dead", gone);
+		await folder("cerea-browser-before-restart", process.pid);
+		await folder("cerea-browser-live", process.ppid);
+		await folder("cerea-browser-unmarked");
+		await folder("another-dead", gone);
+		await symlink(path.join(root, "another-dead"), path.join(root, "cerea-browser-link"));
+		await host.removeLeftoverFolders(root);
+		expect((await readdir(root)).sort()).toEqual([
+			"another-dead",
+			"cerea-browser-link",
+			"cerea-browser-live",
+			"cerea-browser-unmarked",
+		]);
+		await rm(root, { recursive: true, force: true });
 	});
 });
 
@@ -376,14 +487,18 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		expect(host.browserProcessCount()).toBe(1);
 	}, 60_000);
 
-	it("stops after being idle, and tells both sides", async () => {
+	it("stops after being idle, however much the page reports, and tells both sides", async () => {
 		const { fake, deviceId } = await paired();
 		host.setBrowserHostOptionsForTests({ idleMs: 1_500 });
 		const client = await getClient(serverFor(deviceId));
 		let closed = false;
 		client.onclose = () => (closed = true);
 		await client.callTool({ name: "browser_tabs", arguments: { action: "list" } });
-		const frame = await fake.waitFor((f) => f.type === "browser" && f.closed !== undefined);
+		const opened = await fake.waitFor((f) => f.type === "browser" && f.open !== undefined);
+		const hush = fake.chatter(opened.sessionId as string, 100);
+		const frame = await fake
+			.waitFor((f) => f.type === "browser" && f.closed !== undefined, 8_000)
+			.finally(hush);
 		expect(frame.closed).toMatchObject({ reason: "idle" });
 		await vi.waitFor(() => expect(closed).toBe(true));
 		expect(host.browserProcessCount()).toBe(0);

@@ -1659,6 +1659,10 @@ export type AuthFrame = z.infer<typeof authFrameSchema>;
 
 // -- the browser extension's frames (§10.9, ADR 0149) -------------------------
 
+/** The close reason (code 4000) for a first frame this Cerea does not understand: the extension and
+ * Cerea are of different versions. Any other 4000 before `connected` is retried. */
+export const BROWSER_UNSUPPORTED_CONNECT = "unsupported connect frame";
+
 /** M→C, the first frame on the browser endpoint: a browser `WebSocket` cannot set headers. */
 export const connectFrameSchema = def(
 	"ConnectFrame",

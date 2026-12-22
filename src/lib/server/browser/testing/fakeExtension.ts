@@ -15,6 +15,8 @@ export interface FakeExtensionOptions {
 	token?: string;
 	machineId?: string;
 	machineName?: string;
+	/** Request headers added to the upgrade, as a proxy in front would. */
+	headers?: Record<string, string>;
 	/** Answer `open` with `closed`, `unsupported`. */
 	unsupported?: boolean;
 	/** Answer `open` with `closed`, `error` and this detail: the user stopped browser control. */
@@ -32,7 +34,7 @@ export class FakeExtension {
 
 	constructor(private readonly options: FakeExtensionOptions) {
 		this.ws = new WebSocket(options.url, "pystino-machine.v1", {
-			headers: { origin: EXTENSION_ORIGIN },
+			headers: { origin: EXTENSION_ORIGIN, ...options.headers },
 		});
 		this.ws.on("message", (raw: Buffer | string) => this.onFrame(JSON.parse(raw.toString())));
 		this.ws.on("close", (code: number, reason: Buffer) => {
@@ -110,6 +112,21 @@ export class FakeExtension {
 			});
 		}
 		return this.closeCode;
+	}
+
+	/** Keeps reporting what a page with traffic of its own would, until the socket closes. */
+	chatter(sessionId: string, everyMs: number): () => void {
+		const message = JSON.stringify({
+			sessionId: "pw-tab-1",
+			method: "Network.dataReceived",
+			params: { requestId: "r", timestamp: 1, dataLength: 1, encodedDataLength: 1 },
+		});
+		const timer = setInterval(() => {
+			if (this.ws.readyState === WebSocket.OPEN) {
+				this.send({ type: "browser", sessionId, message });
+			}
+		}, everyMs);
+		return () => clearInterval(timer);
 	}
 
 	close(): void {

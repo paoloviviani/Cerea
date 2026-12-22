@@ -187,12 +187,29 @@ test("4403 is a sign-out, 4404 is told and retried, 4409 and 4000 stop", async (
 		[4000, "update"],
 	]) {
 		made = await setup();
-		await close(made.sockets[0], status);
+		await close(made.sockets[0], status, status === 4000 ? "unsupported connect frame" : "");
 		await made.time.advance(120_000);
 		assert.equal(made.link.state, state);
 		assert.equal(made.sockets.length, 1);
 		assert.ok(!made.link.idle);
 	}
+});
+
+test("a 4000 before connected is retried unless it refuses the frame; after, it stops", async () => {
+	for (const reason of ["expected a connect frame", "wait for connected"]) {
+		const { link, sockets, time } = await setup();
+		sockets[0].onopen();
+		await close(sockets[0], 4000, reason);
+		assert.equal(link.state, "waiting", reason);
+		await time.advance(1000);
+		assert.equal(sockets.length, 2, reason);
+	}
+	const { link, sockets, time } = await setup();
+	await sockets[0].open();
+	await close(sockets[0], 4000, "expected a connect frame");
+	await time.advance(120_000);
+	assert.equal(link.state, "update");
+	assert.equal(sockets.length, 1);
 });
 
 test("a welcome without the pipe, or with a newer one, asks for an update", async () => {

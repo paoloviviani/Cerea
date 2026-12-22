@@ -21,6 +21,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { base } from "#lib/utils/base.ts";
 import {
 	BROWSER_PATH,
+	BROWSER_UNSUPPORTED_CONNECT,
 	connectFrameSchema,
 	MACHINE_PATH,
 	MACHINE_PROTOCOL,
@@ -96,21 +97,42 @@ async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer)
 
 /** The only page that may open it. A browser sets `Origin` itself. */
 const EXTENSION_ORIGIN = `chrome-extension://${BROWSER_EXTENSION_ID}`;
-/** Sockets upgraded but not yet authenticated, at most. */
-export const MAX_UNAUTHENTICATED_BROWSERS = 32;
+/** Sockets upgraded but not yet authenticated, at most: in all, and from one client address (an
+ * office behind one address reconnecting at once stays under it). */
+export const MAX_UNAUTHENTICATED_BROWSERS = 256;
+export const MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS = 32;
 /** The most the first frame may weigh: a token and two short fields. */
 const MAX_CONNECT_BYTES = 64 * 1024;
 /** A pipe message in a JSON frame, escaping included. */
 const MAX_BROWSER_FRAME_BYTES = 2 * MAX_BROWSER_MESSAGE_BYTES;
-let connectTimeoutMs = 10_000;
+const CONNECT_TIMEOUT_MS = 5_000;
+let connectTimeoutMs = CONNECT_TIMEOUT_MS;
 
 /** Test seam. */
 export function setBrowserConnectTimeoutForTests(ms: number | null): void {
-	connectTimeoutMs = ms ?? 10_000;
+	connectTimeoutMs = ms ?? CONNECT_TIMEOUT_MS;
 }
 
 const browserWss = new WebSocketServer({ noServer: true, maxPayload: MAX_CONNECT_BYTES });
 let unauthenticated = 0;
+const unauthenticatedByAddress = new Map<string, number>();
+
+/**
+ * The client's address, read as adapter-node reads it for every HTTP request (the upgrade arrives
+ * below it): behind a proxy, `ADDRESS_HEADER` (the deploy kit sets `X-Forwarded-For`, which its
+ * proxy writes) counted `XFF_DEPTH` from the right; else the socket's own.
+ */
+function clientAddress(req: IncomingMessage): string {
+	const header = process.env.ADDRESS_HEADER?.toLowerCase();
+	const value = header ? req.headers[header] : undefined;
+	if (typeof value === "string") {
+		if (header !== "x-forwarded-for") return value;
+		const depth = Number(process.env.XFF_DEPTH ?? 1);
+		const address = value.split(",").at(-depth)?.trim();
+		if (depth >= 1 && address) return address;
+	}
+	return req.socket.remoteAddress ?? "";
+}
 
 /** A socket's payload limit, raised once its owner is known (`ws` sets it per server only). */
 function raisePayloadLimit(client: WebSocket, bytes: number): void {
@@ -128,18 +150,25 @@ function closeQuietly(client: WebSocket, code: number, reason: string): void {
 
 /** The first frame: `connect`, with the token a browser cannot put in a header. */
 function awaitConnect(client: WebSocket, req: IncomingMessage): void {
+	const address = clientAddress(req);
 	unauthenticated++;
+	unauthenticatedByAddress.set(address, (unauthenticatedByAddress.get(address) ?? 0) + 1);
 	let waiting = true;
 	let received = false;
 	const settle = () => {
 		if (!waiting) return;
 		waiting = false;
 		unauthenticated--;
+		const left = (unauthenticatedByAddress.get(address) ?? 1) - 1;
+		if (left) unauthenticatedByAddress.set(address, left);
+		else unauthenticatedByAddress.delete(address);
 		clearTimeout(timer);
 	};
 	const timer = setTimeout(() => {
 		settle();
-		closeQuietly(client, 4000, "expected a connect frame");
+		// With the frame in, it is the token check that is slow: not the extension's fault.
+		if (received) closeQuietly(client, 1013, "could not check the token; reconnect shortly");
+		else closeQuietly(client, 4000, "expected a connect frame");
 	}, connectTimeoutMs);
 	const onClose = () => settle();
 	const onError = (err: Error) => logger.debug({ err: String(err) }, "browser link: socket error");
@@ -160,7 +189,7 @@ function awaitConnect(client: WebSocket, req: IncomingMessage): void {
 		const frame = connectFrameSchema.safeParse(parsed);
 		if (!frame.success) {
 			settle();
-			closeQuietly(client, 4000, "expected a connect frame");
+			closeQuietly(client, 4000, BROWSER_UNSUPPORTED_CONNECT);
 			return;
 		}
 		const { token, machineId, machineName } = frame.data;
@@ -199,7 +228,11 @@ function handleBrowserUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer
 		writeHttpRejection(socket, 403, "Only the Cerea browser extension may connect here.");
 		return;
 	}
-	if (unauthenticated >= MAX_UNAUTHENTICATED_BROWSERS) {
+	if (
+		unauthenticated >= MAX_UNAUTHENTICATED_BROWSERS ||
+		(unauthenticatedByAddress.get(clientAddress(req)) ?? 0) >=
+			MAX_UNAUTHENTICATED_BROWSERS_PER_ADDRESS
+	) {
 		writeHttpRejection(socket, 503, "Too many connections are waiting. Try again shortly.");
 		return;
 	}

@@ -22,7 +22,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -44,6 +44,7 @@ import {
 	clientMethodAllowed,
 	filterToolList,
 	refuseToolCall,
+	withoutMeta,
 } from "./extensionCeiling";
 
 export const MAX_PROCESSES_PER_USER = 3;
@@ -53,10 +54,15 @@ const IDLE_MS = 10 * 60_000;
 const READY_TIMEOUT_MS = 15_000;
 /** The most queued, unsent bytes toward either side before the session is given up. */
 const MAX_BACKLOG_BYTES = 2 * MAX_BROWSER_MESSAGE_BYTES;
+const DIR_PREFIX = "cerea-browser-";
+/** In each process's folder: the pid of the Cerea it belongs to. */
+const OWNER_FILE = "owner.pid";
 const RELAY_URL = /^ws:\/\/127\.0\.0\.1:\d{1,5}\/extension\/[0-9a-f-]{36}$/;
 
 /** The machine link, as this module needs it. */
 export interface PipeLink {
+	/** The machine connection these go over: only its end stops the process. */
+	connection: object;
 	send(frame: BrowserFrame): void;
 	bufferedAmount(): number;
 }
@@ -134,6 +140,40 @@ export function permissionArgs(
 	];
 }
 
+// ----- what a crashed Cerea left ----------------------------------------------------------
+
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return (err as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+}
+
+/**
+ * Removes the temporary folders of Cerea processes that are gone: only this user's, and only
+ * those whose owner file names no live process. One with this process's own pid is from before a
+ * restart (in a container the pid repeats), so this must run before any folder is made here.
+ */
+export async function removeLeftoverFolders(root = tmpdir()): Promise<void> {
+	for (const name of await readdir(root).catch(() => [] as string[])) {
+		if (!name.startsWith(DIR_PREFIX)) continue;
+		const dir = path.join(root, name);
+		try {
+			const info = await lstat(dir);
+			if (!info.isDirectory() || info.uid !== process.getuid?.()) continue;
+			const pid = Number(await readFile(path.join(dir, OWNER_FILE), "utf8"));
+			if (!Number.isInteger(pid) || pid <= 0 || (pid !== process.pid && alive(pid))) continue;
+			await rm(dir, { recursive: true, force: true });
+		} catch {
+			/* no owner file, or gone meanwhile: left alone */
+		}
+	}
+}
+
+let swept: Promise<void> | null = null;
+
 // ----- one process --------------------------------------------------------------------------
 
 interface Channel {
@@ -182,15 +222,17 @@ class BrowserProcess {
 	constructor(
 		readonly deviceId: string,
 		readonly userId: string,
-		private readonly link: PipeLink,
+		readonly link: PipeLink,
 		private readonly cli: string
 	) {}
 
 	// -- start --------------------------------------------------------------------------------
 
 	async start(): Promise<void> {
-		const dir = realpathSync(await mkdtemp(path.join(tmpdir(), "cerea-browser-")));
+		await (swept ??= removeLeftoverFolders());
+		const dir = realpathSync(await mkdtemp(path.join(tmpdir(), DIR_PREFIX)));
 		this.dir = dir;
+		await writeFile(path.join(dir, OWNER_FILE), String(process.pid), { mode: 0o600 });
 		if (this.stopped) return this.removeDir();
 		const out = path.join(dir, "out");
 		await mkdir(out, { mode: 0o700 });
@@ -356,7 +398,7 @@ class BrowserProcess {
 			this.stop("error", "The browser sent a message that is too large.");
 			return;
 		}
-		this.touch();
+		// No touch(): a page sends events for as long as it is open, used or not.
 		const relay = this.relay;
 		if (relay?.readyState === WebSocket.OPEN) {
 			if (relay.bufferedAmount > MAX_BACKLOG_BYTES) {
@@ -455,7 +497,8 @@ class BrowserProcess {
 		// never be read as an answer to the new channel's.
 		const own = this.nextId++;
 		this.pending.set(own, { channelId: channel.id, clientId: id, method });
-		this.writeChild(JSON.stringify({ ...message, id: own }));
+		const params = method === "tools/call" ? { params: withoutMeta(message.params) } : {};
+		this.writeChild(JSON.stringify({ ...message, ...params, id: own }));
 	}
 
 	private reply(channel: Channel, body: Rpc): void {
@@ -507,7 +550,6 @@ class BrowserProcess {
 		} catch {
 			return;
 		}
-		this.touch();
 		if (message.method !== undefined) {
 			if (this.channel) this.channel.sink({ kind: "message", message });
 			return;
@@ -515,6 +557,7 @@ class BrowserProcess {
 		const pending = typeof message.id === "number" ? this.pending.get(message.id) : undefined;
 		if (!pending) return;
 		this.pending.delete(message.id as number);
+		this.touch();
 		if (this.channel?.id !== pending.channelId) return;
 		const result =
 			pending.method === "tools/list" && message.result !== undefined
@@ -637,9 +680,11 @@ export function handleBrowserFrame(deviceId: string, frame: BrowserFrame): void 
 	processes.get(deviceId)?.onFrame(frame);
 }
 
-/** The link dropped, the browser was revoked, or a newer connection replaced it. */
-export function stopBrowserProcess(deviceId: string): void {
-	processes.get(deviceId)?.stop("exited", "The browser disconnected.", { tellExtension: false });
+/** A connection of the browser ended: its process goes, not one a newer connection started. */
+export function stopBrowserProcess(deviceId: string, connection: object): void {
+	const browser = processes.get(deviceId);
+	if (browser?.link.connection !== connection) return;
+	browser.stop("exited", "The browser disconnected.", { tellExtension: false });
 }
 
 export function stopAllBrowserProcesses(): void {

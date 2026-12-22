@@ -312,7 +312,7 @@ function closeConnection(state: ConnectionState, code: number, reason: string): 
 		pending.reject(new OpError("unavailable", "The machine link closed.", { linkLost: true }));
 	}
 	state.pending.clear();
-	if (isBrowserConnection(state)) stopBrowserProcess(state.deviceId);
+	if (isBrowserConnection(state)) stopBrowserProcess(state.deviceId, state);
 	closeMcpChannels(state, "The machine link closed.");
 	try {
 		state.ws.close(code, reason);
@@ -1165,6 +1165,7 @@ export class MachineLink {
 				deviceId: this.deviceId,
 				userId: state.principal.userId.toString(),
 				link: {
+					connection: state,
 					send: (frame) => state.ws.send(JSON.stringify(frame)),
 					bufferedAmount: () => state.ws.bufferedAmount,
 				},
@@ -1669,7 +1670,7 @@ export function acceptMachineConnection(
 				clearTimeout(pending.timer);
 				pending.reject(new OpError("unavailable", "The machine link closed.", { linkLost: true }));
 			}
-			if (isBrowserConnection(state)) stopBrowserProcess(state.deviceId);
+			if (isBrowserConnection(state)) stopBrowserProcess(state.deviceId, state);
 			closeMcpChannels(state, "The machine link closed.");
 			registry.delete(state.deviceId);
 			notifyConnectionChange(state.deviceId, false);
