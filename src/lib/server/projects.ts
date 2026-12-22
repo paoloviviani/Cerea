@@ -67,7 +67,6 @@ import {
 } from "#lib/server/knowledge/service.ts";
 import type { Project, ProjectView } from "#lib/types/Project.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
-import type { Message } from "#lib/types/Message.ts";
 import type { User } from "#lib/types/User.ts";
 import { isAcknowledgement } from "#lib/server/retrievalSkip.ts";
 import { fenceRetrievedPassages } from "#lib/server/textGeneration/untrusted.ts";
