@@ -1,0 +1,33 @@
+{
+	"manifest_version": 3,
+	"name": "Cerea",
+	"version": "0.94.1",
+	"description": "Lets Cerea use a tab group in this browser, and shows Cerea in the side panel.",
+	"minimum_chrome_version": "125",
+	"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoRwr8s7jIiwwDzwEyvqQnyNWyGrodZRtWWTyC7iyL4Ys31EZLFgDi9x5c9MjX2l1oqfQRo5B6CKhtcuO3MCTh2tYQqlZ9gyj4sk7YE3D4bDho2ChsGCVazLYyTwbAcj/CWbMgRcEv+4JSDkJ293lDgCOR7nriVP1L7RO3MQcKyUHhAXfQg/465O1Iyagz0olai8k1e63iDxFUO+cnvR2zj+K54ahrBFCOATZubclmandkklkhLnX9RVWIA2t/lS5Ki2Yyqo7u3axZMRfYJYXD9FYfKwG/w26HB8JKffhPLY6A8I8Qh0dc0kiP+DD31fyEvXLLTHncOVRbEijyYGHeQIDAQAB",
+	"permissions": [
+		"debugger",
+		"tabs",
+		"tabGroups",
+		"storage",
+		"sidePanel",
+		"alarms",
+		"declarativeNetRequestWithHostAccess"
+	],
+	"optional_host_permissions": ["http://*/*", "https://*/*"],
+	"background": { "service_worker": "background.js", "type": "module" },
+	"side_panel": { "default_path": "panel.html" },
+	"action": {
+		"default_title": "Open Cerea",
+		"default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+	},
+	"icons": {
+		"16": "icons/icon-16.png",
+		"32": "icons/icon-32.png",
+		"48": "icons/icon-48.png",
+		"128": "icons/icon-128.png"
+	},
+	"content_security_policy": {
+		"extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src https: http://localhost:* http://127.0.0.1:* http://[::1]:*; connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:* http://[::1]:* ws://[::1]:*"
+	}
+}
