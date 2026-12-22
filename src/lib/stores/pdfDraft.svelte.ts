@@ -3,7 +3,7 @@ import type { PdfViewState } from "#lib/utils/pdfViewer.ts";
 
 /**
  * What the pane keeps about a PDF being edited, outside the component that draws it: the
- * version with unsaved changes (so that a newer one, or a gap in the registry, never takes its
+ * version being edited (so that a newer one, or a gap in the registry, never takes its
  * place) and where the user was when a save moves the pane to the new version. Signatures and
  * the changes themselves are never kept here or anywhere else.
  */

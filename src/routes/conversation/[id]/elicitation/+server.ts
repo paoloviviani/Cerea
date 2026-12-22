@@ -36,6 +36,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		conversationId,
 		action: parsed.data.action,
 		content: parsed.data.content,
+		answeredBy: { sessionId: locals.sessionId },
 	});
 
 	if (!result.ok) error(result.status, result.error);

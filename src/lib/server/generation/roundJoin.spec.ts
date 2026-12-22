@@ -33,7 +33,13 @@ vi.mock("#lib/server/models.ts", () => ({
 
 import { collections, ready } from "#lib/server/database.ts";
 import { endRoundOnStop, sweepParkedCalls } from "./parkedSweeper";
-import { backfillApprovalResumes, deferDelayMs, otherParkedRows, roundBlocker } from "./roundJoin";
+import {
+	backfillApprovalResumes,
+	deferDelayMs,
+	otherParkedRows,
+	queueApprovalResume,
+	roundBlocker,
+} from "./roundJoin";
 import { sweepExpiredToolApprovals } from "./toolApprovalSweeper";
 import { submitElicitationAnswer } from "#lib/server/mcp/elicitation.ts";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
@@ -484,5 +490,38 @@ describe("a round's join (C155)", () => {
 		});
 		expect(seen.resumes).toHaveLength(1);
 		expect(await collections.parkedCalls.countDocuments({ parkedCallId: "elic-old" })).toBe(1);
+	});
+
+	it("queues from the sweeper an answer whose queue write was lost, once it is a minute old", async () => {
+		await seedRound();
+		await openApproval("elic-lost");
+		const answeredAt = (at: Date) =>
+			collections.mcpElicitations.updateOne(
+				{ elicitationId: "elic-lost" },
+				{ $set: { status: "resolved", action: "decline", resolvedAt: at } }
+			);
+
+		await answeredAt(new Date());
+		await sweepExpiredToolApprovals();
+		expect(await collections.parkedCalls.countDocuments({ parkedCallId: "elic-lost" })).toBe(0);
+
+		await answeredAt(new Date(Date.now() - 90_000));
+		await sweepExpiredToolApprovals();
+		expect(await collections.parkedCalls.countDocuments({ parkedCallId: "elic-lost" })).toBe(1);
+	});
+
+	it("takes a duplicate key from a racing queue write as queued, and nothing else", async () => {
+		const queue = () =>
+			queueApprovalResume({
+				elicitationId: "elic-race",
+				conversationId: new ObjectId(),
+				pending: { messageId: "m", toolCallId: "c", toolUuid: "u" },
+			});
+		const write = vi.spyOn(collections.parkedCalls, "updateOne");
+		write.mockRejectedValueOnce(Object.assign(new Error("E11000 duplicate key"), { code: 11000 }));
+		await expect(queue()).resolves.toBeUndefined();
+		write.mockRejectedValueOnce(new Error("connection lost"));
+		await expect(queue()).rejects.toThrow("connection lost");
+		write.mockRestore();
 	});
 });

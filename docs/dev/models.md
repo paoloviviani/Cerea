@@ -152,3 +152,15 @@ share's); and `dropPerModelPrompts` — run once at boot from
 is empty and routines run in a transaction — `$unset`s what is stored.
 Conversations that already stored one keep it: it is that conversation's own
 system message now.
+
+## What a turn sends and measures
+
+- **The time.** The date, in the user's timezone, is one line at the end of the instructions; the
+  time of day, and what project files or knowledge bases returned for the question, are added to the
+  latest message for the model only (never saved or shown). Instructions, tool list and earlier
+  messages stay identical between turns, so a provider's prompt cache keeps working. After more than
+  an hour's silence the message gets a model-only "(sent …, … after the previous message)" prefix.
+- **Large text** (`textGeneration/utils/largeContent.ts`): past 25% of the context window,
+  attachments and pastes become a pointer with a head and tail sample; the file is under `/mnt/data`.
+- **Cost.** Every gateway request of a turn carries `x-pystino-tag: turn:<conversation id>:<message id>`; the settled
+  cost is the gateway's total for that tag, read in the background after the turn ends.

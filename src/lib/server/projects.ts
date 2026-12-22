@@ -130,16 +130,30 @@ function sharedClause(principals: ViewerPrincipals): Record<string, unknown>[] {
 	return clauses;
 }
 
-/** Projects this person owns or has been given, newest activity first. */
+/**
+ * Projects this person owns or has been given, newest activity first: the first 200, or the page
+ * of `limit` that follows `after` in that order.
+ */
 export async function listProjects(
 	userId: User["_id"],
-	principals: ViewerPrincipals
+	principals: ViewerPrincipals,
+	{ after, limit = 200 }: { after?: { updatedAt: Date; id: ObjectId }; limit?: number } = {}
 ): Promise<Project[]> {
 	const clauses: Record<string, unknown>[] = [
 		{ userId: await ownerFilterValue(userId) },
 		...sharedClause(principals),
 	];
-	return collections.projects.find({ $or: clauses }).sort({ updatedAt: -1 }).limit(200).toArray();
+	const older = after && {
+		$or: [
+			{ updatedAt: { $lt: after.updatedAt } },
+			{ updatedAt: after.updatedAt, _id: { $lt: after.id } },
+		],
+	};
+	return collections.projects
+		.find(older ? { $and: [{ $or: clauses }, older] } : { $or: clauses })
+		.sort({ updatedAt: -1, _id: -1 })
+		.limit(limit)
+		.toArray();
 }
 
 export interface ProjectAccess {

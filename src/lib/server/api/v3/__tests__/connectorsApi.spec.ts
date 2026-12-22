@@ -29,6 +29,28 @@ vi.mock("#lib/server/mcp/registry.ts", async (original) => ({
 	],
 }));
 
+/** A server on one of a user's computers, by that user's id. */
+const computers = vi.hoisted(() => new Map<string, string>());
+vi.mock("#lib/server/mcp/local.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/mcp/local.ts")>()),
+	localConnectorViews: async (userId: unknown) => {
+		const key = computers.get(String(userId));
+		return key
+			? [
+					{
+						key,
+						name: "Folders",
+						scope: "user",
+						local: { state: "ready" },
+						enabled: false,
+						connected: true,
+						tools: [],
+					},
+				]
+			: [];
+	},
+}));
+
 const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
@@ -123,6 +145,34 @@ describe("/api/v3/connectors", () => {
 		expect((await list(who.app)).items.find((c) => c.id === "base:Search")?.locked).toBe(true);
 	});
 
+	it("needs a recent sign-in to turn a computer's connector on, not off", async () => {
+		const who = await testCaller();
+		const key = "local:machine:folders";
+		computers.set(String(who.user._id), key);
+		const set = (enabled: boolean, authTime: Date) =>
+			who.app(connectors.PATCH, "/api/v3/connectors", {
+				method: "PATCH",
+				body: { id: key, enabled },
+				locals: { authTime },
+			});
+		const stale = new Date(Date.now() - 8 * 24 * 3_600_000);
+
+		const refused = await set(true, stale);
+		expect([refused.status, (await refused.json()).code]).toEqual([401, "reauth_required"]);
+		expect(refused.headers.get("www-authenticate")).toContain("max_age");
+		expect(await collections.connectorSwitches.countDocuments()).toBe(0);
+		expect((await set(false, stale)).status).toBe(200);
+		expect((await set(true, new Date())).status).toBe(200);
+	});
+
+	it("stores nothing for an id written in another case", async () => {
+		const who = await testCaller();
+		const mine = await connector(who);
+		const upper = `connector:${mine.slice("connector:".length).toUpperCase()}`;
+		expect((await toggle(who.app, upper, false)).status).toBe(404);
+		expect(await collections.connectorSwitches.countDocuments()).toBe(0);
+	});
+
 	it("refuses a signed-out request", async () => {
 		const who = await testCaller();
 		expect((await who.signedOut(connectors.GET, "/api/v3/connectors")).status).toBe(401);
@@ -167,6 +217,26 @@ describe("GET /api/v3/projects", () => {
 		const second = await page(`?limit=1&cursor=${first.nextCursor}`);
 		expect(second.items).toEqual([{ id: old, name: "Old", shared: false, role: "owner" }]);
 		expect(second.nextCursor).toBeNull();
+	});
+
+	it("pages past 200, projects changed at the same moment included", async () => {
+		const who = await testCaller();
+		const made: string[] = [];
+		for (let i = 0; i < 205; i++) {
+			made.push(await project(who, `P${i}`, 1000 + Math.floor(i / 3)));
+		}
+		const seen: string[] = [];
+		let cursor: string | null = null;
+		do {
+			const res = await who.app(
+				projects.GET,
+				`/api/v3/projects?limit=100${cursor ? `&cursor=${cursor}` : ""}`
+			);
+			const body = listProjectsEndpoint.response.parse(await res.json());
+			seen.push(...body.items.map((p) => p.id));
+			cursor = body.nextCursor;
+		} while (cursor);
+		expect(seen).toEqual([...made].reverse());
 	});
 
 	it("refuses a signed-out request", async () => {

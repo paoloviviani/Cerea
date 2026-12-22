@@ -1,4 +1,5 @@
 /** Models and custom models of `/api/v3`, through the real request hook with an app's token. */
+import superjson from "superjson";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCustomModelEndpoint, listCustomModelsEndpoint } from "#lib/api/v3/customModels.ts";
 import { listModelsEndpoint } from "#lib/api/v3/models.ts";
@@ -49,6 +50,7 @@ const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
 const list = await import("../../../../../routes/api/v3/models/+server.ts");
+const webList = await import("../../../../../routes/api/v2/models/+server.ts");
 const customs = await import("../../../../../routes/api/v3/custom-models/+server.ts");
 const custom = await import("../../../../../routes/api/v3/custom-models/[id]/+server.ts");
 
@@ -196,6 +198,24 @@ describe("/api/v3/custom-models", () => {
 		const listed = await (await who.app(list.GET, "/api/v3/models")).json();
 		expect(listed.items).toEqual([]);
 		expect((await create(who)).status).toBe(400);
+	});
+
+	it("keeps the web's catalogue under an account the gateway refuses", async () => {
+		const who = await caller();
+		await collections.settings.insertOne({
+			userId: who.user._id,
+			billingOrganization: "not-mine",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		gateway.refused.add("not-mine");
+		const res = await who.web(webList.GET, "/api/v2/models", {
+			locals: { token: `gw-${who.user._id}` },
+		});
+		const listed = superjson.parse<{ id: string }[]>(await res.text());
+		// The deployment's list, which holds more than the two this user is granted elsewhere.
+		expect(listed.map((m) => m.id)).toEqual(expect.arrayContaining([BASE, OTHER]));
+		expect(listed.length).toBeGreaterThan(2);
 	});
 
 	it("answers 404 for another user's id and leaves it as it was", async () => {

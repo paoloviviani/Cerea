@@ -138,15 +138,39 @@ export async function isSelectableCatalogueId(
 	return ((await callerByokModels(locals)) ?? []).some((model) => model.id === id);
 }
 
+/** The models this caller is granted: none under a billing account the gateway refuses. */
 export async function visibleModels(
 	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
 	/** To ask under another billing account than the stored one; null is no account. */
-	{ billingOrganization }: { billingOrganization?: string | null } = {}
+	options: { billingOrganization?: string | null } = {}
 ): Promise<ProcessedModel[]> {
-	const catalogue = (await ensureModelsFresh()).filter(
+	const listed = await grantedModels(locals, await deploymentModels(), options);
+	return listed === "refused" ? [] : listed;
+}
+
+/**
+ * What the web's pages list. A refused billing account keeps the deployment's list there: the
+ * pages that show a chat need a model to draw, and the gateway still refuses the turn.
+ */
+export async function webModels(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">
+): Promise<ProcessedModel[]> {
+	const catalogue = await deploymentModels();
+	const listed = await grantedModels(locals, catalogue);
+	return listed === "refused" ? catalogue : listed;
+}
+
+async function deploymentModels(): Promise<ProcessedModel[]> {
+	return (await ensureModelsFresh()).filter(
 		(model) => !isUnlistedForUsers(model, defaultModel?.id)
 	);
+}
 
+async function grantedModels(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
+	catalogue: ProcessedModel[],
+	{ billingOrganization }: { billingOrganization?: string | null } = {}
+): Promise<ProcessedModel[] | "refused"> {
 	// No OIDC token means there is nobody to filter *for* — an anonymous or
 	// development session. It sees the deployment's list.
 	const bearer = locals.token;
@@ -164,7 +188,7 @@ export async function visibleModels(
 			? await billingOrganizationOf(locals)
 			: (billingOrganization ?? undefined)
 	);
-	if (json === "refused") return [];
+	if (json === "refused") return "refused";
 	// **Falling back to the unfiltered list is deliberate.** If the gateway
 	// could not be asked, showing everything is a slightly generous answer
 	// that the gateway itself still refuses at send time; showing nothing

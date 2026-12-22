@@ -153,8 +153,16 @@ class SidePaneStore {
 	 * changes (a file an agent showed: nothing is saved behind the user's back). Showing another
 	 * artifact, another view, or closing the pane asks first (`confirm`) and stays put when it
 	 * answers false; the pane's own auto-open does not ask, it just does not switch away.
+	 * The PDF editor sets it for as long as it edits (`editing`: the pane does not switch away
+	 * by itself even with nothing changed) and says when the document it shows is not the one
+	 * the pane was asked for (`newer`: asking for the same again is then a switch too).
 	 */
-	artifactEditGuard: { dirty: () => boolean; confirm: () => boolean } | null = null;
+	artifactEditGuard: {
+		dirty: () => boolean;
+		confirm: () => boolean;
+		editing?: boolean;
+		newer?: () => boolean;
+	} | null = null;
 
 	/** Before another version of the open artifact is shown: asks about unsaved changes. */
 	mayLeaveVersion(): boolean {
@@ -236,7 +244,7 @@ class SidePaneStore {
 	openArtifact(identifier: string, version: number | null = null) {
 		const same =
 			this.view === "artifact" && this.identifier === identifier && this.version === version;
-		if (!same && !this.mayLeaveArtifact()) return;
+		if ((!same || this.artifactEditGuard?.newer?.()) && !this.mayLeaveArtifact()) return;
 		if (this.identifier !== identifier) {
 			this.tab = "preview";
 			this.userPinnedTab = false;
@@ -261,9 +269,17 @@ class SidePaneStore {
 		if (this.autoOpenedKeys.has(key)) return;
 		this.autoOpenedKeys.add(key);
 		if (!allowed) return;
-		// An editor with unsaved changes is never switched away from by the pane itself.
-		if (this.open && this.artifactEditGuard?.dirty()) return;
+		if (this.holdsPane()) return;
 		this.openArtifact(identifier, null);
+	}
+
+	/**
+	 * An editor with unsaved changes, or a PDF being edited, is never switched away from by the
+	 * pane itself.
+	 */
+	private holdsPane(): boolean {
+		const guard = this.artifactEditGuard;
+		return this.open && !!guard && (guard.editing === true || guard.dirty());
 	}
 
 	/**
@@ -444,6 +460,7 @@ class SidePaneStore {
 		const key = `trackio:${url}`;
 		if (this.autoOpenedKeys.has(key)) return;
 		this.autoOpenedKeys.add(key);
+		if (this.holdsPane()) return;
 		this.openTrackio(url, label);
 	}
 

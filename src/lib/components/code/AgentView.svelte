@@ -362,8 +362,7 @@
 	);
 	/** Files the agent showed, in transcript order, and what the computer says of
 	 * them now. The cards, the registry the chat's artifact panel reads, and the
-	 * panel's own refresh all hang off these (docs/code-panel.md "Showing you
-	 * results"). */
+	 * panel's own refresh all hang off these (docs/agents-panel.md "Files an agent shows you"). */
 	let shownFiles = $derived(presentedOffered ? presentedFilesOf(messages) : []);
 	let presentedWorkspaceId = $derived(workspace?.id ?? workspaceId ?? agent?.workspaceId);
 	let presentedStore = $derived(

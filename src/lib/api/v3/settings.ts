@@ -12,10 +12,16 @@ const APPROVAL_POLICIES = ["manual", "always-allow"] as const;
 export const SETTINGS_MAX_MODEL_ENTRIES = 500;
 
 /**
- * The most a settings row grows to, as JSON. The web interface saves the whole row in one request
- * of at most 64 KB, with fields this API does not hold.
+ * The most a settings row grows to, in bytes of JSON: room for instructions of the full length in
+ * any script (up to 6 bytes a character as JSON) and the per-model choices.
  */
-export const SETTINGS_MAX_STORED_LENGTH = 40_000;
+export const SETTINGS_MAX_STORED_BYTES = 128 * 1024;
+
+/**
+ * The most the web interface's save takes. It sends the whole row in one request, with the
+ * administrator's instructions and fields the row does not hold, so this is well above the row's.
+ */
+export const SETTINGS_MAX_SAVE_BYTES = SETTINGS_MAX_STORED_BYTES + 64 * 1024;
 
 /** Room for every record of a patch to name every model it may. */
 const SETTINGS_PATCH_MAX_BYTES = 256 * 1024;

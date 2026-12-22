@@ -256,7 +256,7 @@ This is the list a reader choosing between these projects should read first.
 - **Event, webhook and change-detection triggers.** Open WebUI automations can call a model only when a
   check sees a change, and take webhooks (0.14.0). Langflow added event triggers. Cerea's schedules are
   timetables only: every N hours, daily, weekdays, weekly or a cron expression
-  ([scheduled actions](code-panel.md#scheduled-actions)).
+  ([scheduled actions](schedules.md)).
 - **Approvals delivered where users already work.** n8n sends approval cards to Slack, WhatsApp and Teams;
   Dify routes human approvals by email, Slack, Teams and others; LibreChat has agent channels for Slack
   ([n8n](https://docs.n8n.io/release-notes/), [Dify](https://github.com/langgenius/dify/releases),
@@ -267,10 +267,10 @@ This is the list a reader choosing between these projects should read first.
   and Azure realtime ([LiteLLM realtime](https://docs.litellm.ai/docs/realtime),
   [Bifrost realtime](https://docs.getbifrost.ai/api-reference/realtime/realtime-api-websocket.md)). Pystino
   offers streaming transcription only, and Cerea offers dictation, not a spoken conversation with the model
-  ([chat](chat.md#dictation)).
+  ([chat](attachments.md#dictation)).
 - **A2A.** Agent-to-agent endpoints are in Dify 1.21.0, LiteLLM and agentgateway. Cerea and Pystino have
   none. (Cerea's helpers and sessions that talk to each other work inside Cerea; see
-  [sessions that talk to sessions](agent-machines-reference.md#sessions-that-talk-to-sessions).)
+  [sessions that talk to sessions](agent-delegation.md#sessions-that-talk-to-sessions).)
 - **Visual workflow builders.** Dify, n8n, Langflow, Flowise and AnythingLLM have them. Cerea does not.
 - **Shared canvases with live cursors.** Open WebUI 0.14.1. Cerea has no live co-editing between users.
 - **Gateway features.** In open-source gateways, and not in Pystino as documented: speech-to-speech
@@ -278,7 +278,7 @@ This is the list a reader choosing between these projects should read first.
   lists (Agent Router); reconciliation of recorded spend against the provider's own invoices; direct LDAP
   group sync (Pystino takes groups from the sign-in claim and by SCIM); and multimodal pricing catalogues.
   Pystino does have a **Reconcile** action, but it rebuilds quota counters from its own ledger, not from
-  provider bills ([accounting and quotas](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md)).
+  provider bills ([accounting and quotas](https://paoloviviani.github.io/Pystino/quotas/)).
 - **Larger user bases and more integrations.** Open WebUI is the most widely installed open-source chat
   UI. Most projects above have more connectors, languages and community plugins than Cerea.
 - **Office AI inside the editor.** ONLYOFFICE 10.0 ships context-aware AI across its editors, as a
@@ -297,7 +297,7 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
 
 - **Chat, with sign-in by OIDC.** [Features](features.md).
 - **Agents with tools, plans and helpers.** The assistant can keep a plan and hand work to helpers
-  (sub-agents) ([chat](chat.md#plans-and-sub-agents)).
+  (sub-agents) ([chat](chat-tools.md#helpers)).
 - **Connectors, including your own computer.** Remote MCP servers as connectors ([connectors](connectors.md)),
   and servers that run on the user's own paired computer ([local connectors](local-connectors.md)). Cerea
   also shows interactive pages that a connector ships, known as MCP Apps
@@ -314,7 +314,7 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
   boundary of the claim.
 - **Coding agents on your own computers.** The Agents panel drives coding agents on computers the user pairs,
   with Plan, Ask, Auto and Allow levels and approval cards ([agent computers](agent-machines.md)).
-  Claude Code runs through galopin's ACP backend ([agent computers](agent-machines.md#claude-code-with-your-own-subscription)).
+  Claude Code runs through galopin's ACP backend ([agent computers](agent-engines.md#claude-code-with-your-own-subscription)).
 - **Approvals from a phone.** An approval appears in the Needs-you bar on every page, a phone included, and
   sends a web push notification ([agent computers](agent-machines.md), [notifications](notifications.md)).
 - **Browser use.** The assistant does a task in a real browser on the user's computer and asks before
@@ -322,33 +322,33 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
   [browser use](#browser-use) below.
 - **Scheduled tasks.** Users put a prompt on a timetable, either an answer in a chat or a prompt sent to a
   coding-agent session, with a limit per user (20 by default) and a run history
-  ([scheduled actions](code-panel.md#scheduled-actions), [scheduled chats](chat-admin.md#scheduled-chats)).
+  ([scheduled actions](schedules.md), [scheduled chats](chat-admin.md#scheduled-chats)).
   Coding sessions can create schedules too.
 - **Dictation.** Browser dictation, transcription through the gateway, and live dictation where the
-  model supports it ([dictation](chat.md#dictation)).
+  model supports it ([dictation](attachments.md#dictation)).
 
 ### In Pystino
 
 These come from Pystino's own documentation, linked from each item.
 
 - **Per-user spend, quotas and model access.** Each call carries the user's own token, so the ledger,
-  quota rules and group access follow the user ([accounting and quotas](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md),
-  [identity](https://github.com/paoloviviani/Pystino/blob/main/docs/identity.md)).
+  quota rules and group access follow the user ([accounting and quotas](https://paoloviviani.github.io/Pystino/quotas/),
+  [identity](https://paoloviviani.github.io/Pystino/identity/)).
 - **Cost-cap refusal before the call.** For a cost cap, a request is refused when the headroom left is
   smaller than the least the request can cost, such as its prompt or a search's fixed price. The completion
   of a chat request is a reservation based on recent history, not a guarantee, so a cap can be passed by a
-  bounded amount ([what a request reserves](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md#what-a-request-reserves-and-how-far-a-cap-can-be-passed)).
+  bounded amount ([what a request reserves](https://paoloviviani.github.io/Pystino/quotas/#what-a-request-reserves-and-how-far-a-cap-can-be-passed)).
   The survey found no other open-source gateway that documents this check; that is an inference from
   their documentation, not a tested comparison.
 - **Redaction before the model.** Administrators write policies and pipelines; rules can redact, anonymise
   with the real value restored in the answer, or refuse. Nothing is redacted until an administrator
-  writes a policy ([redaction](https://github.com/paoloviviani/Pystino/blob/main/docs/redaction.md)).
+  writes a policy ([redaction](https://paoloviviani.github.io/Pystino/redaction/)).
 - **One sign-in.** The chat, the gateway console and the agents sign in through one identity provider
-  ([identity](https://github.com/paoloviviani/Pystino/blob/main/docs/identity.md)).
+  ([identity](https://paoloviviani.github.io/Pystino/identity/)).
 - **Chaining.** Another Pystino can be an upstream, and its cost is passed back
-  ([Pystino as an upstream](https://github.com/paoloviviani/Pystino/blob/main/docs/provider-catalogue.md#pystino-as-an-upstream)).
+  ([Pystino as an upstream](https://paoloviviani.github.io/Pystino/routers/#pystino-as-an-upstream)).
 - **Streaming transcription.** Live speech to text over the OpenAI Realtime transcription contract, for
-  models whose provider has a live mode ([gateway](https://github.com/paoloviviani/Pystino/blob/main/docs/gateway.md#streaming-transcription-v1realtime)).
+  models whose provider has a live mode ([gateway](https://paoloviviani.github.io/Pystino/speech/#streaming-transcription-v1realtime)).
 - **Licence.** Apache-2.0, with no paid tier, for Cerea (this repository's [LICENSE](https://github.com/paoloviviani/Cerea/blob/main/LICENSE))
   and Pystino.
 
@@ -375,11 +375,11 @@ Limits of Cerea's side of it:
 ### Browser use
 
 The claim is **approvals for real effects in a browser on the user's computer**, with the user signed
-in to the sites. It is narrower than "your own Chrome":
+in to the sites:
 
-- The browser uses its own profile, kept by galopin. It is never the user's everyday Chrome profile.
-  The user signs in to sites once, by hand, in that browser or in the desktop app's panel
-  ([the browser on your computer](browser-runtime.md#signing-in-to-a-site)).
+- With the [browser extension](browser-extension.md) it is the user's own Chrome or Edge, in one tab
+  group. With galopin or the desktop app it is a separate profile, where the user signs in once by
+  hand ([browser use](browser-use.md#a-separate-browser-with-galopin)).
 - The survey notes that Playwright MCP's extension mode attaches to the user's own signed-in Chrome
   ([Playwright MCP](https://playwright.dev/docs/getting-started-mcp)) and works under any chat that
   has local MCP, such as Open WebUI's Tether or LobeHub's desktop app. That does not ask per
@@ -403,12 +403,12 @@ Things Cerea does not do, or does only partly, as of 0.90.x.
   a preview ([Office editor](office-editor.md)).
 - **No realtime voice conversation.** Dictation into the message box only. Live dictation needs a
   transcription model whose provider has a live mode; otherwise recording is transcribed as a file
-  ([dictation](chat.md#dictation)).
+  ([dictation](attachments.md#dictation)).
 - **No event or webhook triggers.** Schedules fire on a timetable, at least 15 minutes apart.
-- **Browser use needs the desktop app or a paired computer**, and a browser set up there with
-  `galopin browser setup` or by the desktop app. ([browser use](browser-use.md), [the browser on your computer](browser-runtime.md)).
+- **Browser use needs the browser extension, the desktop app or a paired computer**
+  ([browser use](browser-use.md)). The extension cannot upload or download into the chat.
 - **Agents run only on computers the user pairs.** There is no Windows build of galopin; on Windows it
-  runs inside WSL ([agent computers reference](agent-machines-reference.md)).
+  runs inside WSL ([Coding agents: getting started](agent-machines.md)).
 - **The desktop app is a preview, and unsigned on macOS.** It is not notarised and has no automatic
   updates; a new version is a new download, and the first open needs the steps in
   [agent computers](agent-machines.md#on-a-mac). Linux has packages; there is no Windows build.

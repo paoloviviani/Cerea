@@ -6,11 +6,13 @@ import {
 import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { randomUUID } from "crypto";
+import { ObjectId } from "mongodb";
 import { m } from "#lib/paraglide/messages.js";
 import { resolveLocale } from "#lib/i18n/resolve.ts";
 import { pseudoLocaleEnabled, savedLocaleFor } from "#lib/server/localeSettings.ts";
 import { runWithLocale } from "#lib/server/requestLocale.ts";
-import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
+import { APP_SESSION_PREFIX, isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
+import { signInActive } from "#lib/server/appSignIn/active.ts";
 import {
 	accessTokenFor,
 	GrantMissingError,
@@ -247,8 +249,9 @@ export async function abandon(
  * resume can only ever act as the user who parked it.
  *
  * Where each user calls the gateway with their own token, the newest web session's is used while it
- * lasts, and the background grant's after that: a user of an app may have no web session at all.
- * `unavailable` says why there is no token: `sign_in`, the grant is missing or refused, or `later`,
+ * lasts, and the background grant's after that, unless the user has no live web session and stopped
+ * background access. An app's turn uses the grant its sign-in was allowed over, and nothing else:
+ * no web session's token, and no turn once the sign-in is gone. `unavailable` says why there is no token: `sign_in`, the grant is missing or refused, or `later`,
  * the identity provider cannot give one now.
  *
  * Elsewhere an expired token is not a reason to drop the turn: the model is told, in the
@@ -260,36 +263,61 @@ export async function rebuildIdentity(park: ParkedCall, options: { forSchedule?:
 	const account = accountId ? await collections.users.findOne({ _id: accountId }) : null;
 	const user = account ? await withUsableFormerIds(account) : undefined;
 
-	const session = park.userId
-		? await collections.sessions
-				.find({ userId: await ownerFilterValue(park.userId) })
-				.sort({ updatedAt: -1 })
-				.next()
+	const owner = park.userId ? await ownerFilterValue(park.userId) : undefined;
+	const newest = park.userId
+		? await collections.sessions.find({ userId: owner }).sort({ updatedAt: -1 }).next()
 		: park.sessionId
 			? await collections.sessions.findOne({ sessionId: park.sessionId })
 			: null;
 	// A turn an app answered stays that app's: its sign-in, not a web session, says how recent it is.
 	const appSession = park.sessionId && isAppSessionId(park.sessionId) ? park.sessionId : undefined;
+	// Likewise the web session that answered or parked it, while it lasts.
+	const own =
+		park.userId && park.sessionId && !appSession
+			? await collections.sessions.findOne({ sessionId: park.sessionId, userId: owner })
+			: null;
+	const live = Boolean(newest?.expiresAt && newest.expiresAt.getTime() > Date.now());
 
-	const stored = session?.oauth?.token;
-	const left = stored?.expiresAt ? stored.expiresAt.getTime() - Date.now() : Infinity;
-	let token = stored?.value && left > 0 ? stored.value : undefined;
+	let token: string | undefined;
+	let left = 0;
+	if (!appSession) {
+		const stored = newest?.oauth?.token;
+		left = stored?.expiresAt ? stored.expiresAt.getTime() - Date.now() : Infinity;
+		token = stored?.value && left > 0 ? stored.value : undefined;
+	}
 	let unavailable: "sign_in" | "later" | undefined;
-	if (accountId && appConfig.USE_USER_TOKEN && (!token || left <= TOKEN_MARGIN_MS)) {
+	const appId = appSession?.slice(APP_SESSION_PREFIX.length);
+	const signIn =
+		appId && ObjectId.isValid(appId)
+			? await collections.appSignIns.findOne({ _id: new ObjectId(appId), ...signInActive() })
+			: null;
+	if (appSession && !signIn) {
+		unavailable = "sign_in";
+	} else if (
+		accountId &&
+		(signIn
+			? // A bounded sign-in was made without a grant, where no user token is needed.
+				!signIn.boundUntil
+			: appConfig.USE_USER_TOKEN && (!token || left <= TOKEN_MARGIN_MS))
+	) {
 		try {
 			token = (
 				await accessTokenFor(accountId, {
 					unlockedRead: true,
 					lockWaitMs: SESSION_LOCK_WAIT_MS,
-					// A scheduled turn stays under the user's switch for background runs.
-					...(options.forSchedule ? { forSchedule: true } : {}),
+					// A scheduled turn stays under the user's switch for background runs, and so does
+					// one with no web session left to speak for the user.
+					...(options.forSchedule || (!signIn && !live) ? { forSchedule: true } : {}),
+					...(signIn ? { generation: { id: signIn.grantGeneration } } : {}),
 				})
 			).value;
 		} catch (err) {
 			// What is left of the web session's token still serves.
 			if (!token) {
 				const over = err instanceof GrantMissingError || err instanceof GrantRefusedError;
-				unavailable = over ? "sign_in" : "later";
+				if (over) unavailable = "sign_in";
+				// Without user tokens an app's turn needs none: only its grant's standing counted.
+				else if (appConfig.USE_USER_TOKEN) unavailable = "later";
 				if (!over) logger.warn({ err }, "[parked] no token for the user right now");
 			}
 		}
@@ -301,14 +329,13 @@ export async function rebuildIdentity(park: ParkedCall, options: { forSchedule?:
 
 	const locals: App.Locals = {
 		user,
-		sessionId: appSession ?? session?.sessionId ?? park.sessionId ?? "",
+		sessionId: appSession ?? own?.sessionId ?? newest?.sessionId ?? park.sessionId ?? "",
 		isAdmin: false,
 		...(token ? { token } : {}),
 		...(settings?.billingOrganization ? { billingOrganization: settings.billingOrganization } : {}),
 	};
 	return {
 		accountId: accountId ?? undefined,
-		appSession,
 		locals,
 		settings,
 		tokenExpired: !token,
@@ -387,7 +414,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	if (ended) return abandon(park, "the turn already ended");
 
 	const identity = await rebuildIdentity(park, { forSchedule: Boolean(message.scheduledTurn) });
-	const { accountId, appSession, locals, settings, tokenExpired, unavailable } = identity;
+	const { accountId, locals, settings, tokenExpired, unavailable } = identity;
 	// Before anything runs: an approved call must not run for a turn that cannot go on.
 	if (unavailable === "later" && (park.tokenWaits ?? 0) < MAX_TOKEN_WAITS) {
 		return deferClaim(park, "tokenWaits");
@@ -535,7 +562,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 				signal: abortController.signal,
 				token: locals.token,
 				viaServer: true,
-				sessionId: appSession,
+				sessionId: locals.sessionId || undefined,
 			});
 			for (const update of outcome.updates) apply(update);
 			if (outcome.grantedTools?.length) {

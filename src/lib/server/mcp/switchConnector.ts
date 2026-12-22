@@ -42,7 +42,8 @@ export async function switchConnector(
 				)
 			: null;
 		if (!row) error(404, "No such connector.");
-		if (key !== connectorKey(id)) error(404, "No such connector.");
+		// The database reads an id in either case: only the row's own spelling is a key.
+		if (key !== connectorKey(row._id.toString())) error(404, "No such connector.");
 	} else if (isLocalKey(key)) {
 		// Only a server on one of this user's own machines.
 		const { localConnectorViews } = await import("#lib/server/mcp/local.ts");

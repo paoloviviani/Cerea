@@ -195,6 +195,11 @@ async function* stagedBytes(
 	if (expected !== size) throw gap("The staged upload is incomplete");
 }
 
+const refused = {
+	digest: { status_code: 460, body: "Checksum mismatch\n" },
+	size: ERRORS.ERR_MAX_SIZE_EXCEEDED,
+};
+
 /**
  * The last byte arrived: copy the staged bytes into the blob store, hashing as they stream.
  * Idempotent. A digest the client announced that differs from the computed one fails the upload
@@ -209,12 +214,17 @@ export async function finalizeUpload(id: string): Promise<void> {
 		: null;
 	if (!uploadId || !ticket?.upload) throw ERRORS.FILE_NOT_FOUND;
 	if (ticket.upload.status === "complete") return;
+	if (ticket.upload.failure) throw refused[ticket.upload.failure];
 	const { size, claimedSha256 } = ticket.upload;
 	// Only an open upload changes: another request may have finished or failed it meanwhile.
 	const open = { _id: uploadId, "upload.status": "open" as const };
-	const fail = async () => {
+	const fail = async (failure?: keyof typeof refused) => {
 		const { matchedCount } = await collections.transferTickets.updateOne(open, {
-			$set: { "upload.status": "failed", consumedAt: new Date() },
+			$set: {
+				"upload.status": "failed",
+				consumedAt: new Date(),
+				...(failure ? { "upload.failure": failure } : {}),
+			},
 		});
 		if (matchedCount) await collections.transferChunks.deleteMany({ uploadId });
 	};
@@ -242,13 +252,15 @@ export async function finalizeUpload(id: string): Promise<void> {
 		// Finished by another request, which drops the chunks this one was reading.
 		const now = await collections.transferTickets.findOne({ _id: uploadId });
 		if (now?.upload?.status === "complete") return;
+		// Refused by another request, likewise.
+		if (now?.upload?.failure) throw refused[now.upload.failure];
 		if (err instanceof ContentHashMismatchError) {
-			await fail();
-			throw { status_code: 460, body: "Checksum mismatch\n" };
+			await fail("digest");
+			throw refused.digest;
 		}
 		if (err instanceof ContentTooLargeError) {
-			await fail();
-			throw ERRORS.ERR_MAX_SIZE_EXCEEDED;
+			await fail("size");
+			throw refused.size;
 		}
 		if (staged.gap) await fail();
 		logger.error({ err, uploadId: id }, "[transfer] finalizing an upload failed");

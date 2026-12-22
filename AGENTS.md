@@ -378,7 +378,7 @@ add a second path. Connectors load on demand through `load_tools`, appending to
 the request so prompt caching holds. Tool output from outside is data
 (`textGeneration/untrusted.ts`): a new built-in that returns outside content must
 be added to `EXTERNAL_BUILTIN_TOOLS`. Approvals are unchanged. A connector tool's string argument may be `{"$file": "<name>"}` (optionally `"encoding": "base64"`): `textGeneration/mcp/fileReferences.ts` resolves it from the conversation's own files just before the call (also on resume), so the stored call keeps the reference; never resolve earlier. Raw bytes go to the connector unredacted by decision (ADR 0113): withheld files never resolve, nothing else is filtered; a policy check belongs in `resolveFileReferences` only. Resources → Agents holds the one connector list, with an
-"apps on my computers" switch for local MCP clients ([docs/code-panel.md](docs/code-panel.md)).
+"apps on my computers" switch for local MCP clients ([docs/agents-panel.md](docs/agents-panel.md)).
 
 Full reference: [docs/dev/mcp-connectors.md](docs/dev/mcp-connectors.md).
 
@@ -499,7 +499,7 @@ one-time code and then an environment credential, never an IdP token, password o
 handed-out access token is accepted on the machine link only for its own machine id and user.
 `CLOUD_ENVIRONMENTS` = off|local|remote with `CLOUD_MANAGER_URL`/`_TOKEN` (operator, env only; ADR 0134, `src/lib/server/sandbox/cloudConfig.ts`) is the outer switch and the chat's own manager config: cloud code never reads `sandboxSettings()`, and one manager serves either class or both (the manager's `SANDBOX_EXEC_ENABLED` and `SANDBOX_MACHINES_ENABLED`); `SANDBOX_MACHINES_ENABLED` is the manager's own switch and the chat does not read it (set without `CLOUD_ENVIRONMENTS` it only warns). The administrator's saved
 `CLOUD_ENVIRONMENTS_ENABLED=false` can turn it off. The three container calls (`/api/v2/code/cloud/{enrol,token,revoke}`)
-are sessionless and listed in the login wall's exemptions. The image's Chromium and Playwright are for the coding agents only; the entrypoint switches the chat's `cerea-browser` connector off (`browse` waits for the live view, #214). User docs: [docs/sandboxes.md](docs/sandboxes.md).
+are sessionless and listed in the login wall's exemptions. The image's Chromium and Playwright are for the coding agents only; the entrypoint switches the chat's `cerea-browser` connector off (`browse` waits for the live view, #214). User docs: [docs/cloud-environments.md](docs/cloud-environments.md).
 
 Full reference: [docs/dev/code-panel.md](docs/dev/code-panel.md).
 
