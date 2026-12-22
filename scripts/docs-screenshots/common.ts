@@ -17,6 +17,7 @@ import { seedUser } from "../../tests/machineHarness.ts";
 import { ownerKeys } from "../../src/lib/server/identity/ownerKeys.ts";
 import { FakeMachine, emptyModel, type FakeMcpOptions } from "../../tests/fake-machine.ts";
 import type {
+	Backend,
 	PendingPermission,
 	Part,
 	Session,
@@ -210,7 +211,8 @@ export async function connectFake(
 	sub: string,
 	model = emptyModel(),
 	mcp?: FakeMcpOptions,
-	agentVersion = APP_VERSION
+	agentVersion = APP_VERSION,
+	backends?: Backend[]
 ): Promise<FakeMachine> {
 	const res = await fetch(`${MOCK_OIDC_ISSUER}/__control/mint`, {
 		method: "POST",
@@ -230,6 +232,7 @@ export async function connectFake(
 			policy: { workspaceRoots: [], allowFreeModels: false, terminal: "allowed" },
 			hostname: name,
 			agentVersion,
+			...(backends ? { backends } : {}),
 		},
 		model
 	);
