@@ -221,6 +221,13 @@ test.describe("an approval is applied by the server", () => {
 		await expect(lastAssistant(page).getByRole("button", { name: "Allow once" })).toBeVisible();
 		const conversationId = /conversation\/([a-f0-9]{24})/.exec(page.url())?.[1];
 		const convOid = new ObjectId(conversationId);
+		// The run that asked lives on for a moment after its card shows. Stopped then, it ends the turn
+		// itself, as "done"; this test is about a turn that only waits for the answer.
+		await expect
+			.poll(() =>
+				db.collection("generations").countDocuments({ conversationId: convOid, status: "running" })
+			)
+			.toBe(0);
 		const stopped = await page.request.post(
 			`${E2E_APP_URL}/conversation/${conversationId}/stop-generating`,
 			{ headers: { origin: E2E_APP_URL, "content-type": "application/json" }, data: {} }

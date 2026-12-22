@@ -10,7 +10,7 @@ turn has tool calling on (`toolsEnabled`).
 - **`delegate`** and **`research`** (`delegateTool.ts`) run `runNestedAgent`
   (`nestedAgent.ts`: the shared agent loop, `agentLoop/engine.ts`, under
   `agentLoop/subAgentPolicy.ts`, ADR 0164) on a fresh message array and return only the final answer
-  (plus the pages it read, when its answer does not cite them). They are nested
+  (plus the pages it read, when its answer does not cite them). Like the chat turn, a sub-agent asks again (twice) for a tool call cut off by the output limit, then hands it on to fail as a tool error, and asks again once for a call written as text (`agentLoop/repairs.ts`). They are nested
   agent builtins: static definitions, bound to the turn's request plumbing in
   `runMcpFlow` (same `OpenAI` client, same `Authorization`/bill-to headers, so a
   sub-agent is billed to the person like the turn). `CHAT_DELEGATION` (admin
