@@ -493,7 +493,8 @@ test("a phone's editor goes to its reading view while the assistant works, and i
 	const note = page.getByTestId("office-editor-assistant-working");
 	await expect(note).toBeVisible({ timeout: 90_000 });
 	await expect(editor).toHaveAttribute("data-mode", "view", { timeout: 30_000 });
-	// The turn ends: on a phone the pane closes with the reply, and the file is the user's again.
+	// The turn ends: the pane stays open on a phone too, and the editor is the user's again in place,
+	// on the assistant's version, with no note.
 	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
 		"nothing else.",
 		{ timeout: 90_000 }
@@ -509,21 +510,11 @@ test("a phone's editor goes to its reading view while the assistant works, and i
 			{ timeout: 30_000 }
 		)
 		.toBeUndefined();
-	// Opening the file again gives the phone's editor for editing, on the assistant's version, no note.
-	await page.getByRole("button", { name: "Open the In this chat panel" }).click();
-	await page
-		.getByLabel("In this chat", { exact: true })
-		.getByRole("button", { name: `Open ${NAME} in panel` })
-		.click();
-	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-mode", "edit", {
-		timeout: 30_000,
-	});
-	await expect(page.getByTestId("office-editor-assistant-working")).toHaveCount(0);
+	await expect(editor).toHaveAttribute("data-mode", "edit", { timeout: 30_000 });
+	await expect(note).toHaveCount(0);
 	// The stub sets data-mode when the editor is created, before its open reaches the mock server:
 	// wait for the server to have recorded the reopen (and for the editor to be ready) before reading.
-	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-ready", "true", {
-		timeout: 30_000,
-	});
+	await expect(editor).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
 	const opensOf = async () => (await events(request)).filter((e) => e.kind === "open");
 	await expect
 		.poll(async () => (await opensOf()).at(-1), { timeout: 30_000 })

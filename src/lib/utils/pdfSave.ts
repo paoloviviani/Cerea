@@ -95,6 +95,9 @@ export async function savePdf(input: {
 	if (reason === "too_large" || res.status === 413) {
 		return { ok: false, message: m["chat.pdf.edit.error_too_large"]() };
 	}
+	if (reason === "save_running") {
+		return { ok: false, message: m["chat.pdf.edit.error_save_running"]() };
+	}
 	if (res.status === 429) return { ok: false, message: m["chat.pdf.edit.error_busy"]() };
 	if (res.status === 503) return { ok: false, message: m["chat.pdf.edit.error_failed"]() };
 	if (reason === "conflict" || res.status === 409) {
