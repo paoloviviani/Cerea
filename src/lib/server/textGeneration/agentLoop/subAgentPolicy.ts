@@ -43,7 +43,13 @@ import { isRateLimitError } from "../utils/upstreamRetry";
 import { contextFull, contextThresholds, timeLimit } from "./budgets";
 import { CALL_LIMIT_PREFIX } from "#lib/server/subAgentTranscripts/notes.ts";
 import { sendNonStreaming } from "./modelCall";
-import { leakedMarkupRepair, lengthCutRepair, truncatedCallRepair, visibleOf } from "./repairs";
+import {
+	leakedCallIn,
+	leakedMarkupRepair,
+	lengthCutRepair,
+	truncatedCallRepair,
+	visibleOf,
+} from "./repairs";
 import type { AgentLoopPolicy, Ending, ExecuteCalls, RunState, Settled } from "./types";
 
 const NESTED_CALL_TIMEOUT_MS = 120_000;
@@ -317,8 +323,11 @@ export function buildSubAgentPolicy(input: {
 	// The tools the last request offered: what a call written as text could have been meant for.
 	let offeredNames: string[] = [];
 	// A final reply that was asked for again (it may only have quoted a call). Until a later round
-	// runs calls, a run that comes to nothing returns it.
+	// runs calls, a run that comes to nothing, or to something worse, returns it.
 	let keptAnswer = resumed?.keptAnswer;
+	// The cut retries already spent when it was kept: any later one means what follows was cut.
+	let cutsWhenKept = resumed?.keptAnswerCuts ?? resumed?.lengthCutRetries ?? 0;
+	const cutSinceKept = (state: RunState) => (state.repairs.get("lengthCut") ?? 0) > cutsWhenKept;
 	/** What a run with a kept answer returns when it has no other: a Stop still counts. */
 	const fallBack = (answer: string): BuiltinToolResult => {
 		if (ctx.abortSignal?.aborted) return { error: "Aborted by user" };
@@ -377,19 +386,30 @@ export function buildSubAgentPolicy(input: {
 		instruction: string,
 		failureText: string,
 		announce: (state: RunState) => void
-	): Ending<never, BuiltinToolResult> => ({
-		announce,
-		instruction,
-		// With an answer kept, a summary of nothing but reasoning is not worth replacing it with.
-		usable: (text) => (keptAnswer === undefined ? text : visibleOf(text)).length > 0,
-		answered: (content) => ({ resultText: content }),
-		unanswered: (failure) => {
-			if (failure) {
-				logger.warn({ err: String(failure.error) }, `[${spec.label}] forced summary call failed`);
-			}
-			return keptAnswer === undefined ? { error: failureText } : fallBack(keptAnswer);
-		},
-	});
+	): Ending<never, BuiltinToolResult> => {
+		let cutBefore = false;
+		return {
+			announce: (state) => {
+				cutBefore = cutSinceKept(state);
+				announce(state);
+			},
+			instruction,
+			// With an answer kept, it is not replaced by a summary that is cut, or is nothing but
+			// reasoning, or writes a call as text again.
+			usable: (text, finishReason) => {
+				if (keptAnswer === undefined) return text.length > 0;
+				if (cutBefore || finishReason === "length") return false;
+				return visibleOf(text).length > 0 && !leakedCallIn(text, offeredNames, true);
+			},
+			answered: (content) => ({ resultText: content }),
+			unanswered: (failure) => {
+				if (failure) {
+					logger.warn({ err: String(failure.error) }, `[${spec.label}] forced summary call failed`);
+				}
+				return keptAnswer === undefined ? { error: failureText } : fallBack(keptAnswer);
+			},
+		};
+	};
 	const timeSummary = (announce: (state: RunState) => void) =>
 		summary(
 			spec.stop.timeLimit ?? spec.stop.iterationLimit,
@@ -603,7 +623,7 @@ export function buildSubAgentPolicy(input: {
 					...(state.repairs.get("leakedMarkup")
 						? { leakedMarkupRetries: state.repairs.get("leakedMarkup") }
 						: {}),
-					...(keptAnswer === undefined ? {} : { keptAnswer }),
+					...(keptAnswer === undefined ? {} : { keptAnswer, keptAnswerCuts: cutsWhenKept }),
 					callCounts: [...callCounts],
 					activeMs: activeMs(),
 					...toolState(),
@@ -845,16 +865,23 @@ export function buildSubAgentPolicy(input: {
 				discardsCalls: false,
 				needsTool: true,
 				finalAnswer: {
-					keep: (answer) => {
+					keep: (answer, state) => {
 						keptAnswer = answer;
+						cutsWhenKept = state.repairs.get("lengthCut") ?? 0;
 					},
 				},
 			}),
 		],
-		finish: (reply, { round }) => {
+		finish: (reply, state, exhausted) => {
 			const content = reply.content ?? "";
-			emitProgress(round + 1, spec.progress.done);
-			if (keptAnswer !== undefined && !visibleOf(content)) return fallBack(keptAnswer);
+			emitProgress(state.round + 1, spec.progress.done);
+			// Asked again and worse off: nothing to read, a call as text once more, or cut.
+			const worse =
+				!visibleOf(content) ||
+				exhausted.has("leakedMarkup") ||
+				reply.finishReason === "length" ||
+				cutSinceKept(state);
+			if (keptAnswer !== undefined && worse) return fallBack(keptAnswer);
 			return content ? { resultText: content } : { error: spec.failure.noSummary };
 		},
 		calls: {

@@ -383,6 +383,48 @@ describe("the answer that was asked for again", () => {
 		}
 	});
 
+	const FIRST = "FINDINGS: a, b, c <web_search>x</web_search>";
+	const found: Reply = { content: FIRST };
+	const onlyMarkup: Reply = { content: "<web_search>y</web_search>" };
+	const half: Reply = { content: "FINDINGS: a", finish: "length" };
+	const tail: Reply = { content: "and c." };
+
+	it("is returned when the second reply writes a call as text again", async () => {
+		const { result, requests } = await run([found, onlyMarkup]);
+		expect(result).toEqual({ resultText: FIRST });
+		expect(requests).toHaveLength(2);
+	});
+
+	it("is returned when the second reply is cut and no cut retry is left", async () => {
+		const { result, requests } = await run([half, half, found, half]);
+		expect(result).toEqual({ resultText: FIRST });
+		expect(requests).toHaveLength(4);
+	});
+
+	it("is returned when the second reply is cut and then continued", async () => {
+		const { result, requests } = await run([found, half, tail]);
+		expect(result).toEqual({ resultText: FIRST });
+		expect(requests).toHaveLength(3);
+	});
+
+	it("gives way to a full reply after cuts that came before it", async () => {
+		const { result } = await run([half, found, tail]);
+		expect(result).toEqual({ resultText: tail.content });
+	});
+
+	it.each([
+		["writes a call as text", 1, [found, onlyMarkup]],
+		["is cut", 1, [found, half]],
+		["follows a cut reply", 2, [found, half, tail]],
+	] as Array<[string, number, Reply[]]>)(
+		"is returned when the summary at a limit %s",
+		async (_, maxIterations, script) => {
+			const { result, requests } = await run(script, { maxIterations });
+			expect(requests.at(-1)?.tools).toBeUndefined();
+			expect(result).toEqual({ resultText: FIRST });
+		}
+	);
+
 	it("gives way to a second reply with text", async () => {
 		const { result } = await run([first, { content: "see above" }]);
 		expect(result).toEqual({ resultText: "see above" });
@@ -472,6 +514,18 @@ describe("the retries across a pause", () => {
 		expect(declined.result).toEqual({ resultText: LEAK });
 		const allowed = await run([{ fail: { status: 400 } }], { resume: { paused, allow: true } });
 		expect(allowed.result).toHaveProperty("error");
+	});
+
+	it("keeps when the answer was kept, so a cut before the pause still counts", async () => {
+		const first = `FINDINGS: a, b, c ${LEAK}`;
+		const paused = await pauseAfter([
+			{ content: first },
+			{ content: "FINDINGS: a", finish: "length" },
+			{ calls: [gated] },
+		]);
+		expect(paused).toMatchObject({ keptAnswerCuts: 0, lengthCutRetries: 1 });
+		const declined = await run([{ content: "and c." }], { resume: { paused, allow: false } });
+		expect(declined.result).toEqual({ resultText: first });
 	});
 
 	it("resumes a run stored without them", async () => {

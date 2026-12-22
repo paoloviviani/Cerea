@@ -37,6 +37,8 @@ export interface PausedNestedRun {
 	leakedMarkupRetries?: number;
 	/** A final reply asked for again, returned if the run gets no further. */
 	keptAnswer?: string;
+	/** The cut retries spent when `keptAnswer` was kept. */
+	keptAnswerCuts?: number;
 	/** Repeat counts of every call so far, for the repetition check. */
 	callCounts: Array<[string, number]>;
 	/** Milliseconds the run has been working, not waiting: the run's own deadline counts these only. */

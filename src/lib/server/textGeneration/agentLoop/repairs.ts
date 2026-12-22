@@ -9,7 +9,7 @@ import { outsideCode } from "../mcp/outsideCode";
 import { hasTruncatedToolCall } from "../mcp/toolArgs";
 import type { NormalizedToolCall } from "../mcp/toolInvocation";
 import type { ModelReply } from "./modelCall";
-import type { Ending, Repair, RepairInput } from "./types";
+import type { Ending, Repair, RepairInput, RunState } from "./types";
 
 /**
  * A reply with no calls, cut by the output limit, is not a finished summary — with reasoning
@@ -296,6 +296,34 @@ export function cutAnswerRepair<U, R>(): Repair<U, R> {
 }
 
 /**
+ * The tool call a reply writes as text, if it does: an opening tag of one of `names`, or else the
+ * closing markers of a call (then without a name). `ignoreCode` leaves fenced blocks and code
+ * spans out.
+ */
+export function leakedCallIn(
+	content: string,
+	names: string[],
+	ignoreCode: boolean
+): { name?: string } | null {
+	const visible = visibleOf(content);
+	const visibleContent = ignoreCode ? outsideCode(visible) : visible;
+	// A whole opening tag, not a prefix: content like <hf_jobs_output> is
+	// ordinary text, not a leaked call to hf_jobs.
+	const name = names.find((candidate) =>
+		new RegExp(`<${candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s/>]`).test(visibleContent)
+	);
+	if (name) return { name };
+	// The name is not always there to find. GLM-class templates write it as
+	// plain text after `<tool_call>`, so a provider that half-parses the
+	// block strips the name along with the opening tag and leaks the tail —
+	// `args</arg_key><arg_value>{…}</arg_value></tool_call>`, which names
+	// nothing this loop advertises. The closing markers are what survive, so
+	// they are what this matches; an opening tag alone stays ordinary text,
+	// which keeps prose that merely mentions the syntax out of it.
+	return LEAKED_CALL_MARKUP.test(visibleContent) ? {} : null;
+}
+
+/**
  * A tool call written into the reply as markup called nothing: the round ended with no
  * tool_calls, so whatever the text promises never happened, and the user would get broken markup
  * instead of a working control. Retry once with the correction; the retried round's FinalAnswer
@@ -319,7 +347,7 @@ export function leakedMarkupRepair<U, R>(options: {
 	 * is not looked at, the model is told to send a quoting answer again, and `keep` is given the
 	 * reply the retry is to replace.
 	 */
-	finalAnswer?: { keep(answer: string): void };
+	finalAnswer?: { keep(answer: string, state: RunState): void };
 }): Repair<U, R> {
 	return {
 		name: "leakedMarkup",
@@ -331,22 +359,9 @@ export function leakedMarkupRepair<U, R>(options: {
 			const names = options.toolNames();
 			if (options.needsTool && names.length === 0) return { kind: "none" };
 			const content = reply.content ?? "";
-			const visible = visibleOf(content);
-			const visibleContent = options.finalAnswer ? outsideCode(visible) : visible;
-			// A whole opening tag, not a prefix: content like <hf_jobs_output> is
-			// ordinary text, not a leaked call to hf_jobs.
-			const leakedToolName = names.find((name) =>
-				new RegExp(`<${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s/>]`).test(visibleContent)
-			);
-			// The name is not always there to find. GLM-class templates write it as
-			// plain text after `<tool_call>`, so a provider that half-parses the
-			// block strips the name along with the opening tag and leaks the tail —
-			// `args</arg_key><arg_value>{…}</arg_value></tool_call>`, which names
-			// nothing this loop advertises. The closing markers are what survive, so
-			// they are what this matches; an opening tag alone stays ordinary text,
-			// which keeps prose that merely mentions the syntax out of it.
-			const leakedMarkup = !leakedToolName && LEAKED_CALL_MARKUP.test(visibleContent);
-			if (!leakedToolName && !leakedMarkup) return { kind: "none" };
+			const leaked = leakedCallIn(content, names, Boolean(options.finalAnswer));
+			if (!leaked) return { kind: "none" };
+			const leakedToolName = leaked.name;
 			return {
 				kind: "retry",
 				append: [
@@ -357,7 +372,7 @@ export function leakedMarkupRepair<U, R>(options: {
 					},
 				],
 				log: (attempt) => {
-					options.finalAnswer?.keep(content);
+					options.finalAnswer?.keep(content, state);
 					logger.warn(
 						{ loop: state.round, tool: leakedToolName ?? "(unnamed)", attempt },
 						`[${options.label}] final answer contains tool-call markup; retrying`
