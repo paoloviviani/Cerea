@@ -30,7 +30,7 @@
  * accent's solid fill in light mode and its readable step in dark, so all six
  * accents work in both. It paints the body, fixed to the viewport, behind the
  * app; the sidebar, dialogs, cards, the composer and panels keep their own solid
- * surfaces, and assistant messages get one (below) so no text sits on a pattern.
+ * surfaces. Answers have none: their text sits on the pattern.
  */
 :root[data-background] {
 	--bg-tint: var(--colour-accent-solid);
@@ -120,21 +120,9 @@
 		linear-gradient(160deg, color-mix(in srgb, var(--bg-tint) 6%, transparent), transparent 60%);
 }
 
-/* An answer is a card: solid over any pattern, so text never sits on it.
-   Rounded and padded like the bare card, so the output does not sit square
-   on the surface's corners. */
-:root[data-background] .answer-card {
-	background-image: none;
-	background-color: var(--colour-surface);
-	border-radius: var(--radius-2xl, 1rem);
-	padding: 1rem;
-}
-/* The same for the bare states (waiting, error), which are otherwise just text.
-   Its own padding (the waiting card is tighter than a written answer). */
-:root[data-background] .answer-card-bare {
-	border-radius: var(--radius-2xl, 1rem);
-	padding: 0.625rem 0.75rem;
-}
+/* Answers sit directly on the pattern, with no surface of their own: a filled
+   column reads as a box cut out of the page. The patterns are kept faint enough
+   for text instead (palettes.contrast.test.ts, tests/palettes.spec.ts). */
 /* Dialog-like pills over the page (the error toast) are solid too. */
 :root[data-background] .solid-on-pattern {
 	background-color: var(--colour-surface);
@@ -214,9 +202,10 @@
 		left bottom,
 		right bottom;
 }
+/* The pinned search on the Chats page: no fill, which would be a box across the
+   pattern. The rows pass behind the field, which is solid. */
 :root[data-background] .chats-sticky {
-	background-color: color-mix(in srgb, var(--colour-bg) 80%, transparent);
-	backdrop-filter: blur(6px);
+	background: none;
 }
 
 /* On the light contrast sidebar a hovered or selected row reads darker than the ground. */
@@ -231,7 +220,6 @@
 	:root[data-background] .composer-fade,
 	:root[data-background] .chats-sticky {
 		background: var(--colour-bg);
-		backdrop-filter: none;
 	}
 	:root[data-background] .chat-scroller {
 		-webkit-mask-image: none;
