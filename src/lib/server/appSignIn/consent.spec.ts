@@ -44,7 +44,7 @@ const page = await import("../../../routes/app-sign-in/+page.server.ts");
 const { logger } = await import("#lib/server/logger.ts");
 const { resetAppSignInLimits } = await import("./limits.ts");
 const { useAccessToken } = await import("./store.ts");
-const { issuer } = await import("./issuer.ts");
+const { issuerFor } = await import("#lib/server/api/v3/signIn.ts");
 const { APP, exchange, pkce, signIn } = await import("./testSignIn.ts");
 
 const ORIGIN = "http://localhost:5173";
