@@ -8,18 +8,23 @@
 
 	const notifications = useNotificationsStore();
 
-	/** At most two at once, the newest: a column of them covers the chat in a narrow panel. An
-	 * older one keeps its own timer, so it comes back only if a newer one goes first. Both lists
-	 * draw their ids from one counter, so the two cut-offs agree. */
+	/** At most two at once: a column of them covers the chat in a narrow panel. Errors go first,
+	 * then the newest of the rest. A hidden one keeps its own timer, so it comes back only if a
+	 * shown one goes first. Both lists draw their ids from one counter. */
 	const MAX_SHOWN = 2;
-	const oldestShown = $derived(
-		[...notifications.messages, ...notifications.items]
-			.map((notice) => notice.id)
-			.sort((a, b) => a - b)
-			.at(-MAX_SHOWN) ?? 0
+	const shown = $derived(
+		new Set(
+			[
+				...notifications.messages.map((n) => ({ id: n.id, error: n.tone === "error" })),
+				...notifications.items.map((n) => ({ id: n.id, error: n.status === "error" })),
+			]
+				.sort((a, b) => Number(b.error) - Number(a.error) || b.id - a.id)
+				.slice(0, MAX_SHOWN)
+				.map((n) => n.id)
+		)
 	);
-	const messages = $derived(notifications.messages.filter((notice) => notice.id >= oldestShown));
-	const items = $derived(notifications.items.filter((notice) => notice.id >= oldestShown));
+	const messages = $derived(notifications.messages.filter((notice) => shown.has(notice.id)));
+	const items = $derived(notifications.items.filter((notice) => shown.has(notice.id)));
 
 	function label(status: GenerationStatus): string {
 		if (status === "completed") return m["app.notification.completed"]();
