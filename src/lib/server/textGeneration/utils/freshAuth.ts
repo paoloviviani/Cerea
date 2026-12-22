@@ -1,0 +1,44 @@
+/**
+ * A gateway token that lasts as long as a long run does. The `Authorization` a turn sends is built
+ * when it starts, and a session token is only refreshed at the start of a request, so a sub-agent
+ * that works for half an hour (and the turn's own next call after it) could send an expired one.
+ * The user's background grant (`schedules/grants.ts`) holds a current token; it is asked for only
+ * when the one last read is close to expiry.
+ */
+import type { ObjectId } from "mongodb";
+import { logger } from "#lib/server/logger.ts";
+
+/** Refresh when less than this is left, as a session does. */
+export const AUTH_LEEWAY_MS = 5 * 60_000;
+
+/** The headers for the next model request. */
+export type RefreshAuth = (headers: Record<string, string>) => Promise<Record<string, string>>;
+
+/**
+ * Only headers that already carry an `Authorization` are touched. No grant, a refused one or any
+ * failure leaves the token there is: never a reason to end a run.
+ */
+export function createRefreshAuth(
+	userId: ObjectId,
+	options: { forSchedule?: boolean } = {}
+): RefreshAuth {
+	let current: { value: string; expiresAt: Date } | undefined;
+	return async (headers) => {
+		if (!headers.Authorization) return headers;
+		if (!current || current.expiresAt.getTime() - Date.now() <= AUTH_LEEWAY_MS) {
+			try {
+				const grants = await import("#lib/server/schedules/grants.ts");
+				current = await grants.accessTokenFor(userId, {
+					leewayMs: AUTH_LEEWAY_MS,
+					lockWaitMs: grants.SESSION_LOCK_WAIT_MS,
+					...(options.forSchedule ? { forSchedule: true } : {}),
+				});
+			} catch (err) {
+				// The error's name only: nothing of a token or of the identity provider's answer.
+				logger.debug({ reason: (err as Error).name }, "run_token_refresh_skipped");
+				if (current && current.expiresAt.getTime() <= Date.now()) current = undefined;
+			}
+		}
+		return current ? { ...headers, Authorization: `Bearer ${current.value}` } : headers;
+	};
+}

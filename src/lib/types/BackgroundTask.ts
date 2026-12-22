@@ -23,15 +23,6 @@ export type BackgroundTaskState = (typeof BACKGROUND_TASK_STATES)[number];
 /** The states a wake is sent for: the task has something to tell the chat. */
 export type BackgroundTaskOutcome = "done" | "failed" | "needs_user" | "interrupted";
 
-export interface BackgroundTaskBudgets {
-	/** Rounds of tool calls one run may make. */
-	maxSteps: number;
-	/** Cumulative tokens one run may spend. */
-	maxTokens: number;
-	/** Wall-clock limit of one run, in ms. */
-	timeoutMs: number;
-}
-
 export interface BackgroundTask extends Timestamps {
 	_id: ObjectId;
 	/** Owner. Every read and write is scoped by it. */
@@ -48,7 +39,6 @@ export interface BackgroundTask extends Timestamps {
 	preset?: "research";
 	/** The tools it may use: names of the server-side tools and connector tools it was started with. */
 	tools: string[];
-	budgets: BackgroundTaskBudgets;
 	state: BackgroundTaskState;
 	/** The last run's answer (the partial one on `needs_user`). */
 	result?: string;

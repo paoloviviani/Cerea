@@ -39,7 +39,8 @@ import { composeGuards, type ToolCallGuard } from "../mcp/toolGuard";
 import { parseToolArguments, withParseableArguments } from "../mcp/toolArgs";
 import { toPrimitive } from "../mcp/toolParams";
 import { isRateLimitError } from "../utils/upstreamRetry";
-import { contextFull, contextThresholds, timeLimit, tokenBudget } from "./budgets";
+import { contextFull, contextThresholds, timeLimit } from "./budgets";
+import { CALL_LIMIT_PREFIX } from "#lib/server/subAgentTranscripts/notes.ts";
 import { sendNonStreaming } from "./modelCall";
 import { lengthCutRepair } from "./repairs";
 import type { AgentLoopPolicy, Ending, ExecuteCalls, RunState, Settled } from "./types";
@@ -219,7 +220,11 @@ export function buildSubAgentPolicy(input: {
 	systemContent: string;
 }): SubAgentPolicy | { error: string } {
 	const { spec, ctx, deps, browserLeases, systemContent } = input;
-	const allowedBuiltins = deps.hostBuiltinTools.filter((tool) => spec.allowedTools.has(tool.name));
+	// A tool that counts or remembers gets an instance of its own for this run: a sub-agent's
+	// page reads are not the turn's, nor another sub-agent's.
+	const allowedBuiltins = deps.hostBuiltinTools
+		.filter((tool) => spec.allowedTools.has(tool.name))
+		.map((tool) => tool.forSubAgent?.(spec.resume?.paused.toolState?.[tool.name]) ?? tool);
 	const builtinNames = new Set(allowedBuiltins.map((tool) => tool.name));
 	// Builtins run in this process, so provenance is not a question for them.
 	const serversByName = new Map(deps.servers.map((server) => [server.name, server]));
@@ -303,6 +308,8 @@ export function buildSubAgentPolicy(input: {
 			: null;
 	const resumed = spec.resume?.paused;
 	const callCounts = new Map<string, number>(resumed?.callCounts ?? []);
+	// Every call the run has made, refused ones included; kept across a pause with the counts.
+	const callsMade = () => [...callCounts.values()].reduce((sum, n) => sum + n, 0);
 
 	// The parent's tool set and tool_choice never reach the sub-agent; stream
 	// is overridden per request below.
@@ -340,8 +347,9 @@ export function buildSubAgentPolicy(input: {
 			type: MessageUpdateType.Tool,
 			subtype: MessageToolUpdateType.Progress,
 			uuid: ctx.uuid,
-			progress: iteration,
-			total: spec.maxIterations,
+			// With a limit on calls, that is what the count is of; otherwise the rounds.
+			progress: spec.maxCalls === undefined ? iteration : Math.min(callsMade(), spec.maxCalls),
+			total: spec.maxCalls ?? spec.maxIterations,
 			message,
 		});
 	};
@@ -506,6 +514,13 @@ export function buildSubAgentPolicy(input: {
 		);
 	};
 
+	const toolState = (): Pick<PausedNestedRun, "toolState"> => {
+		const kept = allowedBuiltins.flatMap((tool) =>
+			tool.runState ? [[tool.name, tool.runState()] as const] : []
+		);
+		return kept.length > 0 ? { toolState: Object.fromEntries(kept) } : {};
+	};
+
 	/**
 	 * Finish a round: run what needs no approval, then each call that needs it in turn. A call that
 	 * still needs the person's say pauses the run: its state is kept (`spec.relay.pause`) and the
@@ -558,6 +573,7 @@ export function buildSubAgentPolicy(input: {
 					lengthCutRetries: state.repairs.get("lengthCut") ?? 0,
 					callCounts: [...callCounts],
 					activeMs: activeMs(),
+					...toolState(),
 					round: {
 						done: round.done,
 						waiting: queue,
@@ -644,20 +660,20 @@ export function buildSubAgentPolicy(input: {
 						announceTime(state);
 					})
 				),
-				tokenBudget(
-					spec.maxTotalTokens,
-					summary(
-						spec.stop.budget ?? spec.stop.iterationLimit,
-						spec.failure.budget ?? spec.failure.iterationLimit,
-						({ spentTokens, round }) => {
+				{
+					reached: () => spec.maxCalls !== undefined && callsMade() >= spec.maxCalls,
+					end: summary(
+						spec.stop.callLimit ?? spec.stop.iterationLimit,
+						spec.failure.iterationLimit,
+						({ round }) => {
 							logger.warn(
-								{ spentTokens, iteration: round },
-								`[${spec.label}] token budget spent; forcing summary`
+								{ iteration: round },
+								`[${spec.label}] tool call limit reached; forcing summary`
 							);
-							emitProgress(round, "Token budget spent — wrapping up");
+							emitProgress(round, "Tool call limit reached — wrapping up");
 						}
-					)
-				),
+					),
+				},
 				contextFull(
 					context.maxAt,
 					summary(spec.stop.contextMax, spec.failure.contextMax, ({ lastTokens, round }) => {
@@ -692,6 +708,11 @@ export function buildSubAgentPolicy(input: {
 			signal: (call) => (call === "round" ? runSignal : ctx.abortSignal),
 			open: ({ messages, withTools, signal }) => {
 				refreshLoadedTools();
+				// A tool the run has used up is withdrawn. It may still be called, and then says why.
+				const usedUp = new Set(
+					allowedBuiltins.filter((tool) => tool.usedUp?.()).map((tool) => tool.name)
+				);
+				const offered = nestedTools.filter((tool) => !usedUp.has(tool.function.name));
 				const request: ChatCompletionCreateParamsNonStreaming = {
 					...base,
 					stream: false,
@@ -699,14 +720,20 @@ export function buildSubAgentPolicy(input: {
 					// Omitting `tools` entirely is what forces the final summary: the
 					// budget prompt alone is a suggestion the model can ignore; an
 					// absent tool list is a constraint it can't.
-					...(withTools ? { tools: nestedTools, tool_choice: "auto" as const } : {}),
+					...(withTools && offered.length > 0
+						? { tools: offered, tool_choice: "auto" as const }
+						: {}),
 				};
-				return sendNonStreaming(
-					deps.openai,
-					request,
-					{ signal, headers: deps.requestHeaders, timeout: NESTED_CALL_TIMEOUT_MS },
-					deps.reportUsage
-				);
+				const sendWith = (headers: Record<string, string>) =>
+					sendNonStreaming(
+						deps.openai,
+						request,
+						{ signal, headers, timeout: NESTED_CALL_TIMEOUT_MS },
+						deps.reportUsage
+					);
+				return deps.refreshAuth
+					? deps.refreshAuth(deps.requestHeaders).then(sendWith)
+					: sendWith(deps.requestHeaders);
 			},
 			// When the schedule runs out the error surfaces — with instructions to wait, so the
 			// model reaches for the wait tool instead of hammering the sub-agent again.
@@ -777,9 +804,22 @@ export function buildSubAgentPolicy(input: {
 				const refusedCalls: LoggedCall[] = [];
 				const refusals: ChatCompletionMessageParam[] = [];
 				const repeatCounts = new Map<string, number>();
+				let callsLeft =
+					spec.maxCalls === undefined ? Number.POSITIVE_INFINITY : spec.maxCalls - callsMade();
 				for (const call of calls) {
 					const name = call.function?.name ?? "";
 					const rawArguments = call.function?.arguments ?? "";
+					// Past the limit: answered (every call id needs an answer) and not run.
+					if (callsLeft <= 0) {
+						refusals.push({
+							role: "tool",
+							tool_call_id: call.id,
+							content: `${CALL_LIMIT_PREFIX} A run may make ${spec.maxCalls} tool calls.`,
+						});
+						refusedCalls.push({ id: call.id, name, arguments: rawArguments, repeatCount: 1 });
+						continue;
+					}
+					callsLeft -= 1;
 					// Counted before the allowlist splits them: a refused call repeated is
 					// the loop this log exists to make visible, and it never reaches the
 					// executor to be counted later.

@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import dns from "node:dns";
 import { Agent, fetch as undiciFetch } from "undici";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { PermanentFetchError } from "#lib/server/fetching/failure.ts";
 
 const UNSAFE_IPV4_SUBNETS = [
 	"0.0.0.0/8",
@@ -238,11 +239,11 @@ export async function assertSafeBrowserRequest(urlString: string): Promise<void>
 	const url = new URL(urlString);
 	if (["data:", "blob:", "about:"].includes(url.protocol)) return;
 	if (url.protocol !== "https:" && url.protocol !== "http:") {
-		throw new Error(`Blocked request with unsupported scheme: ${url.protocol}`);
+		throw new PermanentFetchError(`Blocked request with unsupported scheme: ${url.protocol}`);
 	}
 	const host = stripBrackets(url.hostname.toLowerCase());
 	if (host === "localhost" || host.endsWith(".localhost")) {
-		throw new Error(`Blocked request to unsafe host: ${host}`);
+		throw new PermanentFetchError(`Blocked request to unsafe host: ${host}`);
 	}
 	if (isIP(host)) {
 		assertSafeIp(host, host, true);
@@ -259,7 +260,7 @@ export async function assertSafeBrowserRequest(urlString: string): Promise<void>
  */
 export function assertSafeIp(address: string, hostname: string, strict = false): void {
 	if (isUnsafeIp(address, strict)) {
-		throw new Error(`Resolved IP for ${hostname} is internal (${address})`);
+		throw new PermanentFetchError(`Resolved IP for ${hostname} is internal (${address})`);
 	}
 }
 
@@ -342,7 +343,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 function assertSafeUrlHost(urlString: string, allowLocal: boolean, strict = false): void {
 	const host = stripBrackets(new URL(urlString).hostname.toLowerCase());
 	if (isIP(host) && isUnsafeIp(host, strict) && !(allowLocal && isLocalMcpIp(host))) {
-		throw new Error(`Blocked request to unsafe IP (SSRF): ${host}`);
+		throw new PermanentFetchError(`Blocked request to unsafe IP (SSRF): ${host}`);
 	}
 }
 
@@ -422,7 +423,7 @@ async function guardedFetch(
 
 			const redirectUrl = new URL(location, currentUrl).toString();
 			if (!isValidUrl(redirectUrl, options)) {
-				throw new Error(`Redirect to unsafe URL blocked (SSRF): ${redirectUrl}`);
+				throw new PermanentFetchError(`Redirect to unsafe URL blocked (SSRF): ${redirectUrl}`);
 			}
 
 			// Per fetch spec: 301/302 rewrite POST→GET; 303 rewrites any non-GET/HEAD→GET

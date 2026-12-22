@@ -13,7 +13,6 @@ import { claim, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { maxRunningTasksPerUser } from "./limits";
 import type {
 	BackgroundTask,
-	BackgroundTaskBudgets,
 	BackgroundTaskState,
 	BackgroundTaskView,
 } from "#lib/types/BackgroundTask.ts";
@@ -72,7 +71,6 @@ export async function createTask(input: {
 	model?: string;
 	tools: string[];
 	preset?: "research";
-	budgets: BackgroundTaskBudgets;
 	/** A thread to start from (a sub-agent moved to the background keeps its own). */
 	thread?: ChatCompletionMessageParam[];
 }): Promise<{ task: BackgroundTask; runId: string }> {
@@ -88,7 +86,6 @@ export async function createTask(input: {
 		...(input.model ? { model: input.model } : {}),
 		tools: input.tools,
 		...(input.preset ? { preset: input.preset } : {}),
-		budgets: input.budgets,
 		state: "running",
 		thread: input.thread ?? [{ role: "user", content: input.task }],
 		runs: 1,

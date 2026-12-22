@@ -60,7 +60,7 @@
 import { clearedToUse } from "#lib/server/approval/decide.ts";
 import { accessibilitySnapshotWithPlaywright } from "#lib/server/fetching/playwright.ts";
 import { canonicalUrl } from "./fetchUrlUtils";
-import { MAX_FETCH_RESULT_CHARS } from "./webFetchTool";
+import { MAX_FETCH_RESULT_CHARS, subAgentPageLimitMessage } from "./webFetchTool";
 import type { BuiltinTool } from "./types";
 
 export const WEB_FETCH_STRUCTURED_TOOL_NAME = "web_fetch_structured";
@@ -117,10 +117,18 @@ function isCleared(name: string, params: GatedToolParams): boolean {
 	return clearedToUse(params.toolApprovalPolicy, params.approvedTools?.has(name) ?? false);
 }
 
-export function createWebFetchStructuredBuiltin(params: GatedToolParams): BuiltinTool {
-	let callsThisTurn = 0;
+export function createWebFetchStructuredBuiltin(
+	params: GatedToolParams,
+	/** Present for a sub-agent run's own instance. */
+	subRun?: { state?: { uses: number } }
+): BuiltinTool {
+	let callsThisTurn = subRun?.state?.uses ?? 0;
 	return {
 		name: WEB_FETCH_STRUCTURED_TOOL_NAME,
+		forSubAgent: (state) =>
+			createWebFetchStructuredBuiltin(params, { state: state as { uses: number } | undefined }),
+		usedUp: () => callsThisTurn >= MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN,
+		runState: () => ({ uses: callsThisTurn }),
 		definition: {
 			type: "function",
 			function: {
@@ -152,7 +160,9 @@ export function createWebFetchStructuredBuiltin(params: GatedToolParams): Builti
 			}
 			if (callsThisTurn >= MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN) {
 				return {
-					error: `web_fetch_structured has reached its limit of ${MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN} calls for this turn.`,
+					error: subRun
+						? subAgentPageLimitMessage(MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN)
+						: `web_fetch_structured has reached its limit of ${MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN} calls for this turn.`,
 				};
 			}
 			callsThisTurn += 1;

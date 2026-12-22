@@ -11,12 +11,7 @@ import type {
 	BuiltinToolResult,
 } from "#lib/server/textGeneration/builtinTools/types.ts";
 import type { NestedAgentDeps } from "#lib/server/textGeneration/builtinTools/nestedAgent.ts";
-import {
-	SUBAGENT_MAX_STEPS,
-	SUBAGENT_TIMEOUT_MS,
-	SUBAGENT_TOKEN_BUDGET,
-	type DelegateModel,
-} from "#lib/server/textGeneration/builtinTools/delegateTool.ts";
+import type { DelegateModel } from "#lib/server/textGeneration/builtinTools/delegateTool.ts";
 import { createTask, TaskLimitError } from "./store";
 import { startRun } from "./runner";
 import { maxRunningTasksPerUser } from "./limits";
@@ -57,11 +52,6 @@ export async function startBackgroundTask(
 		model: input.model ?? input.deps.completionBase.model,
 		tools: [...input.allowed],
 		...(input.preset ? { preset: input.preset } : {}),
-		budgets: {
-			maxSteps: SUBAGENT_MAX_STEPS,
-			maxTokens: SUBAGENT_TOKEN_BUDGET,
-			timeoutMs: SUBAGENT_TIMEOUT_MS,
-		},
 		...(input.thread ? { thread: input.thread } : {}),
 	});
 	startRun(created.task, created.runId, {

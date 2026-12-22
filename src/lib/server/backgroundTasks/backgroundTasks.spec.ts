@@ -509,7 +509,6 @@ describe("the background grant", () => {
 			title: "Later",
 			task: "Find the sky colour",
 			tools: ["web_search"],
-			budgets: { maxSteps: 5, maxTokens: 1000, timeoutMs: 10000 },
 		});
 		flags.token = { ok: false, reason: "missing", message: "x" };
 		startRun(created.task, created.runId, {
@@ -580,7 +579,6 @@ describe("restart", () => {
 			title: "Long read",
 			task: "read it all",
 			tools: ["web_search"],
-			budgets: { maxSteps: 25, maxTokens: 400000, timeoutMs: 480000 },
 			state: "running",
 			thread: [{ role: "user", content: "read it all" }],
 			runs: 1,
@@ -603,7 +601,6 @@ describe("restart", () => {
 			title: "t",
 			task: "t",
 			tools: [],
-			budgets: { maxSteps: 1, maxTokens: 1, timeoutMs: 1 },
 			state: "running" as const,
 			thread: [],
 			runs: 1,
@@ -729,7 +726,6 @@ describe("deleting the chat", () => {
 			title: "t",
 			task: "t",
 			tools: [],
-			budgets: { maxSteps: 1, maxTokens: 1, timeoutMs: 1 },
 			state: "running",
 			thread: [],
 			runs: 1,
@@ -745,6 +741,34 @@ describe("deleting the chat", () => {
 });
 
 describe("task_send", () => {
+	it("resumes a task stored before the limits changed on the current ones", async () => {
+		const conversationId = await seedConversation();
+		const _id = new ObjectId();
+		await collections.backgroundTasks.insertOne({
+			_id,
+			userId: person.user._id,
+			conversationId,
+			originMessageId: "a1",
+			title: "Old task",
+			task: "read it all",
+			tools: ["web_search"],
+			// As stored before the update: one round, ten tokens and one millisecond.
+			budgets: { maxSteps: 1, maxTokens: 10, timeoutMs: 1 },
+			state: "done",
+			thread: [{ role: "user", content: "read it all" }],
+			runs: 1,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		const search = { calls: [{ name: "web_search", args: { query: "a" } }] };
+		const { openai, requests } = scripted([search, search, { content: "all of it" }]);
+		const tools = toolsFor(depsFor(openai));
+		await tools.send.execute({ task_id: _id.toString(), message: "go on" }, ctxFor(conversationId));
+		await until(async () => (await stateOf(_id.toString())) === "done" && requests.length >= 3);
+		const row = await collections.backgroundTasks.findOne({ _id });
+		expect(row?.result).toBe("all of it");
+	});
+
 	it("continues a finished task on its own thread, with a fresh run, and wakes the chat again", async () => {
 		const conversationId = await seedConversation();
 		const { openai, requests } = scripted([
@@ -813,7 +837,6 @@ describe("task_send", () => {
 			title: "Long read",
 			task: "read it all",
 			tools: ["web_search"],
-			budgets: { maxSteps: 25, maxTokens: 400000, timeoutMs: 480000 },
 			state: "interrupted",
 			thread: [
 				{ role: "user", content: "read it all" },

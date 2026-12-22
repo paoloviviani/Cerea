@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { keepAlive } from "#lib/server/jobs/index.ts";
 import { turnAwaitingInput } from "#lib/server/generation/turnState.ts";
 import {
 	MessageToolUpdateType,
@@ -32,6 +33,7 @@ import { openToolApprovalPrompt } from "./toolApproval";
 const MAX_PAUSED_BYTES = 8 * 1024 * 1024;
 /** A run claimed to be resumed whose process died is claimable again after this long. */
 const CLAIM_LEASE_MS = 5 * 60_000;
+const CLAIM_RENEW_MS = 60_000;
 
 export interface PauseInput {
 	ctx: BuiltinToolContext;
@@ -251,6 +253,14 @@ export async function* resumeAnsweredSubAgents(input: {
 	const finished = Promise.all(
 		runs.map(async (run) => {
 			const tool = input.tools.find((t) => t.name === run.tool);
+			// A run may work far longer than the claim lasts: keep it while it does.
+			const stopRenewing = keepAlive(CLAIM_RENEW_MS, async () => {
+				const { matchedCount } = await collections.subAgentRuns.updateOne(
+					{ runId: run.runId, status: "running" },
+					{ $set: { takenAt: new Date() } }
+				);
+				return matchedCount > 0;
+			});
 			try {
 				if (!tool || !isNestedAgentTool(tool) || !tool.resumeRun) {
 					push(
@@ -298,6 +308,7 @@ export async function* resumeAnsweredSubAgents(input: {
 				);
 				push(cardUpdate(run, "failed"));
 			} finally {
+				stopRenewing();
 				// A Stop that came meanwhile abandoned the row: only a running one is finished.
 				await collections.subAgentRuns
 					.updateOne(

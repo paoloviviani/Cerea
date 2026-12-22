@@ -270,7 +270,6 @@ describe("Continue in background", () => {
 			title: "Busy",
 			task: "busy",
 			tools: [],
-			budgets: { maxSteps: 1, maxTokens: 1, timeoutMs: 1 },
 			state: "running",
 			thread: [],
 			runs: 1,

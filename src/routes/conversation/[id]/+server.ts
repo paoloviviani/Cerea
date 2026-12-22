@@ -58,6 +58,7 @@ import { settleTurnCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts"
 import { createGenerationWriter, type GenerationWriter } from "#lib/server/generation/writer.ts";
 import { turnHeldByAnother, turnEnded, turnRunning } from "#lib/server/generation/turnState.ts";
 import { armTurnCap, classifyTurnAbort, untilCapped } from "#lib/server/generation/turnCap.ts";
+import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { clampStoppedContent } from "#lib/server/stopTruncation.ts";
 import { MetricsServer } from "#lib/server/metrics.ts";
 import { randomUUID } from "#lib/utils/randomUuid.ts";
@@ -617,7 +618,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// A parked turn (an approval or a question) ends this stream: runMcpFlow
 			// returns when it parks, and the resume is a new request with its own
 			// controller and its own cap.
-			const turnCapTimer = armTurnCap(ctrl);
+			// Time a sub-agent works is not counted: it has a time limit of its own.
+			const subAgentTime = createSubAgentTime();
+			const disarmTurnCap = armTurnCap(ctrl, undefined, subAgentTime);
 
 			// Cross-pod and pre-first-token abort path. The in-process registry
 			// only works when the stop request lands on this pod, and the cached
@@ -891,6 +894,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					artifactsOverride: userSettings?.artifactsOverrides?.[model.id],
 					locals,
 					abortController: ctrl,
+					subAgentTime,
 					generationId: effectiveGenerationId,
 					messageId: messageToWriteTo.id,
 				};
@@ -1097,7 +1101,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				token: turnGatewayToken(locals),
 			});
 			clearInterval(abortMarkerWatcher);
-			clearTimeout(turnCapTimer);
+			disarmTurnCap();
 			abortRegistry.unregister(conversationKey, ctrl);
 
 			// Consume the stop marker once the stop has been honored and the

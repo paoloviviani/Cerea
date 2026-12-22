@@ -43,7 +43,6 @@ beforeEach(async () => {
 		title: "Sky colour",
 		task: "Find the colour of the sky",
 		tools: ["web_search"],
-		budgets: { maxSteps: 25, maxTokens: 400000, timeoutMs: 480000 },
 		state: "running",
 		thread: [
 			{ role: "user", content: "Find the colour of the sky" },

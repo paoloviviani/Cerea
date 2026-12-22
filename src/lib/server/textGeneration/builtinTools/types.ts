@@ -114,4 +114,14 @@ export interface BuiltinTool {
 	/** Refusal sent for a second parking-capable call in the same round. */
 	parkRefusalMessage?: string;
 	execute(args: Record<string, unknown>, ctx: BuiltinToolContext): Promise<BuiltinToolResult>;
+	/**
+	 * A fresh instance for one sub-agent run, with its own counters and memory; what it allows,
+	 * who it acts as and any persistent cache are this one's. `state` is what `runState` returned
+	 * before the run paused. Tools without it are shared with the turn.
+	 */
+	forSubAgent?(state?: unknown): BuiltinTool;
+	/** True once the run has used all this instance allows: it is then no longer offered. */
+	usedUp?(): boolean;
+	/** What must survive a pause of the run, as plain JSON. */
+	runState?(): unknown;
 }

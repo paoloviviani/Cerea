@@ -38,9 +38,9 @@ const {
 	MAX_PARALLEL_SUBAGENTS,
 	MAX_SUBAGENTS_PER_TURN,
 	RESEARCH_SYSTEM_PROMPT,
-	SUBAGENT_MAX_STEPS,
+	SUBAGENT_MAX_CALLS,
+	SUBAGENT_MAX_ROUNDS,
 	SUBAGENT_TIMEOUT_MS,
-	SUBAGENT_TOKEN_BUDGET,
 } = await import("./delegateTool");
 import { UNTRUSTED_SYSTEM_LINE } from "../untrusted";
 import type { NestedAgentBuiltinTool, NestedAgentDeps } from "./nestedAgent";
@@ -426,20 +426,21 @@ describe("delegate: running several at once", () => {
 
 describe("delegate: limits and stopping", () => {
 	it("carries the limits it advertises", () => {
-		expect(SUBAGENT_MAX_STEPS).toBe(25);
-		expect(SUBAGENT_TOKEN_BUDGET).toBeGreaterThan(0);
-		expect(SUBAGENT_TIMEOUT_MS).toBeGreaterThan(0);
+		expect(SUBAGENT_MAX_CALLS).toBe(100);
+		expect(SUBAGENT_TIMEOUT_MS).toBe(30 * 60_000);
+		// The rounds are only the loop's bound: they never come before the calls.
+		expect(SUBAGENT_MAX_ROUNDS).toBeGreaterThan(SUBAGENT_MAX_CALLS);
 	});
 
-	it("stops after its steps and answers without tools (25 rounds, then a summary)", async () => {
-		const loop = Array.from({ length: SUBAGENT_MAX_STEPS }, (_, i) => ({
+	it("stops after its calls and answers without tools (100 calls, then a summary)", async () => {
+		const loop = Array.from({ length: SUBAGENT_MAX_CALLS }, (_, i) => ({
 			calls: [{ name: "web_search", args: { query: `q${i}` } }],
 		}));
 		const { openai, requests } = upstream([...loop, { content: "what I have" }]);
 		const { delegate } = make(openai);
 		const result = await delegate.execute({ task: BRIEF }, context().ctx);
 		expect(result).toEqual({ resultText: "what I have" });
-		expect(requests).toHaveLength(SUBAGENT_MAX_STEPS + 1);
+		expect(requests).toHaveLength(SUBAGENT_MAX_CALLS + 1);
 		expect(requests.at(-1)?.tools).toBeUndefined();
 	});
 

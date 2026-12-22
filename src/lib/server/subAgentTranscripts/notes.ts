@@ -5,3 +5,6 @@ export const MOVED_NOTE =
 /** The note `compactThread` leaves where it dropped the oldest rounds. */
 export const COMPACTED_NOTE =
 	"[Earlier steps of this task were left out to keep the thread short.]";
+
+/** How the loop words a call it did not run because the run had made all the calls it may. */
+export const CALL_LIMIT_PREFIX = "Not run: the limit on tool calls was reached.";

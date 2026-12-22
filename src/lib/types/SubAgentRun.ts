@@ -18,6 +18,11 @@ export interface PausedCall {
  * picked up by another process, hours later.
  */
 export interface PausedNestedRun {
+	/**
+	 * What the run's own tools keep (page reads used, pages that failed), by tool name. Optional:
+	 * a run paused before it existed starts these from zero.
+	 */
+	toolState?: Record<string, unknown>;
 	/** The thread so far, without the system message. The last message is the assistant's round of calls. */
 	thread: ChatCompletionMessageParam[];
 	/** The round (0-based) the calls belong to. */

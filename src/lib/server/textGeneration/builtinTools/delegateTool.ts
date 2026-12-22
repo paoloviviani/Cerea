@@ -17,6 +17,7 @@ import { WEB_SEARCH_TOOL_NAME } from "./gatewaySearchTool";
 import { WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { WEB_FETCH_STRUCTURED_TOOL_NAME } from "./webFetchStructuredTool";
 import { describeCall, parseJson, singleLine } from "./describeCall";
+import { SUBAGENT_HOLD_GRACE_MS } from "#lib/server/generation/subAgentTime.ts";
 import { LOAD_TOOLS_TOOL_NAME } from "./loadToolsTool";
 import { logger } from "#lib/server/logger.ts";
 import {
@@ -45,12 +46,12 @@ export const RESEARCH_TOOL_NAME = "research";
 export const MAX_PARALLEL_SUBAGENTS = 3;
 /** Sub-agents one turn may start in all; a further call is refused. */
 export const MAX_SUBAGENTS_PER_TURN = 10;
-/** Rounds of tool calls one sub-agent may make. */
-export const SUBAGENT_MAX_STEPS = 25;
-/** Cumulative tokens (every request's usage, summed) one sub-agent may spend. */
-export const SUBAGENT_TOKEN_BUDGET = 400_000;
-/** Wall-clock limit for one sub-agent. */
-export const SUBAGENT_TIMEOUT_MS = 8 * 60_000;
+/** Tool calls one sub-agent run may make; it then answers with what it has. */
+export const SUBAGENT_MAX_CALLS = 100;
+/** Rounds: only the loop's structural bound, out of reach of the call limit (repairs add a few). */
+export const SUBAGENT_MAX_ROUNDS = SUBAGENT_MAX_CALLS + 10;
+/** Wall-clock limit for one sub-agent run. There is no limit on its tokens. */
+export const SUBAGENT_TIMEOUT_MS = 30 * 60_000;
 
 export const TITLE_MAX = 60;
 export const TASK_MIN_CHARS = 12;
@@ -112,9 +113,9 @@ export const stopMessages = (what: string) => ({
 	contextWarn: `[SYSTEM: Your context is nearly full. Finish ${what} now with what you have and give your final answer.]`,
 	contextMax: `[SYSTEM: Your context is full. Give your final answer now, from what you have gathered. Say what is missing.]`,
 	iterationLimit: `[SYSTEM: You have used all your steps. Give your final answer now, from what you have gathered. Say what is missing.]`,
+	callLimit: `[SYSTEM: You have made all the tool calls you may. Give your final answer now, from what you have gathered. Say what is missing.]`,
 	repetition:
 		"[SYSTEM: You are repeating the same call. Change approach, or give your final answer from what you have.]",
-	budget: `[SYSTEM: You have used your token budget. Give your final answer now, from what you have gathered. Say what is missing.]`,
 	timeLimit: `[SYSTEM: You have run out of time. Give your final answer now, from what you have gathered. Say what is missing.]`,
 });
 
@@ -125,7 +126,6 @@ export const failureMessages = (displayName: string) => ({
 	noSummary: `${displayName} finished without an answer.`,
 	rateLimited:
 		"The model is rate limited right now. Wait a moment before delegating again, or do the work directly.",
-	budget: `${displayName} used its token budget without an answer.`,
 	timeLimit: `${displayName} ran out of time without an answer.`,
 });
 
@@ -330,8 +330,8 @@ async function runSubAgent(
 		systemPrompt: params.systemPrompt,
 		task: params.task,
 		allowedTools: params.allowed,
-		maxIterations: SUBAGENT_MAX_STEPS,
-		maxTotalTokens: SUBAGENT_TOKEN_BUDGET,
+		maxIterations: SUBAGENT_MAX_ROUNDS,
+		maxCalls: SUBAGENT_MAX_CALLS,
 		deadlineMs: SUBAGENT_TIMEOUT_MS,
 		observer: card.observer,
 		truncateOutput: makeTruncator(12_000, 8_000, 3_000),
@@ -413,6 +413,8 @@ async function runSubAgent(
 
 	let outcome: BuiltinToolResult;
 	let moved = false;
+	// The turn's clocks stop while this works; the extra minutes are for its last answer.
+	const workDone = deps.subAgentTime?.working(SUBAGENT_TIMEOUT_MS + SUBAGENT_HOLD_GRACE_MS);
 	try {
 		const run = runNestedAgent(spec, { ...ctx, abortSignal: ownAbort.signal }, runDeps);
 		const first = await Promise.race([
@@ -444,6 +446,7 @@ async function runSubAgent(
 			error: `${params.displayName} failed: ${err instanceof Error ? err.message : String(err)}`,
 		};
 	} finally {
+		workDone?.();
 		state.active -= 1;
 		ctx.abortSignal?.removeEventListener("abort", stopWithTurn);
 		if (live) unregisterLiveSubAgent(ctx.uuid, live);

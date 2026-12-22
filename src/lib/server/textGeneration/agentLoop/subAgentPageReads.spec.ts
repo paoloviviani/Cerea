@@ -1,0 +1,277 @@
+/**
+ * Each sub-agent run reads its own pages, and `web_fetch` does not ask again for a page that
+ * failed. The real tools and the real loop over a scripted model; only fetching is stood in.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OpenAI } from "openai";
+import { FetchStatusError } from "#lib/server/fetching/status.ts";
+import type { PausedNestedRun } from "#lib/types/SubAgentRun.ts";
+
+const fetchPage = vi.fn();
+vi.mock("#lib/server/fetching/index.ts", () => ({ fetchPage }));
+vi.mock("#lib/server/files/extractDocument.ts", () => ({ extractDocument: vi.fn() }));
+vi.mock("#lib/server/database.ts", () => ({
+	collections: { nestedAgentCalls: { insertMany: () => Promise.resolve({}) } },
+}));
+vi.mock("#lib/server/logger.ts", () => ({
+	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("#lib/server/config.ts", () => ({
+	config: new Proxy({}, { get: (_t, key) => (key === "getSaved" ? () => undefined : undefined) }),
+}));
+const callMcpTool = vi.fn(async () => ({ text: "done", isError: false, content: [] }));
+vi.mock("#lib/server/mcp/httpClient.ts", () => ({
+	callMcpTool,
+	getMcpToolTimeoutMs: () => 5_000,
+}));
+vi.mock("#lib/server/mcp/clientPool.ts", () => ({ getClient: async () => ({}) }));
+
+const { createWebFetchBuiltin, MAX_FETCHES_PER_TURN, NOT_FETCHED_AGAIN_NOTE } =
+	await import("../builtinTools/webFetchTool");
+const { PermanentFetchError, isPermanentFetchFailure } =
+	await import("#lib/server/fetching/failure.ts");
+const { runNestedAgent } = await import("../builtinTools/nestedAgent");
+import type { NestedAgentDeps, NestedAgentSpec } from "../builtinTools/nestedAgent";
+import type { BuiltinTool } from "../builtinTools/types";
+
+const url = (n: number | string) => `https://pages.example.test/${n}`;
+const page = (address: string) => ({
+	url: address,
+	title: "A page",
+	content: "<p>Some words on the page.</p>",
+	contentType: "text/html",
+	backend: "direct",
+});
+const allowed = () => new Set(Array.from({ length: 60 }, (_, i) => url(i)));
+const fetchTool = () => createWebFetchBuiltin({ allowedUrls: allowed() });
+const ctx = {} as never;
+
+type Reply = { content?: string; calls?: Array<{ name: string; args?: object }> };
+type Req = {
+	messages: Array<{ role: string; content?: unknown; tool_call_id?: string }>;
+	tools?: Array<{ function: { name: string } }>;
+};
+
+function upstream(script: Reply[]) {
+	const requests: Req[] = [];
+	let next = 0;
+	const create = vi.fn(async (req: Req) => {
+		requests.push({ ...req, tools: req.tools ? [...req.tools] : undefined });
+		const reply = script[Math.min(next, script.length - 1)];
+		next += 1;
+		return {
+			choices: [
+				{
+					finish_reason: reply.calls ? "tool_calls" : "stop",
+					message: {
+						content: reply.content ?? null,
+						tool_calls: (reply.calls ?? []).map((call, index) => ({
+							id: `call_${next}_${index}`,
+							type: "function",
+							function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
+						})),
+					},
+				},
+			],
+			usage: { total_tokens: 10 },
+		};
+	});
+	return { openai: { chat: { completions: { create } } } as unknown as OpenAI, requests };
+}
+
+const reads = (from: number, n: number) => ({
+	calls: Array.from({ length: n }, (_, i) => ({ name: "web_fetch", args: { url: url(from + i) } })),
+});
+
+function deps(openai: OpenAI, tool: BuiltinTool): NestedAgentDeps {
+	return {
+		openai,
+		completionBase: { model: "m", stream: true },
+		requestHeaders: {},
+		servers: [],
+		mapping: {},
+		mcpTools: [],
+		hostBuiltinTools: [tool],
+	};
+}
+
+function spec(extra: Partial<NestedAgentSpec> = {}): NestedAgentSpec {
+	return {
+		label: "delegate",
+		displayName: "Sub-agent",
+		systemPrompt: "system",
+		task: "the brief",
+		allowedTools: new Set(["web_fetch", "srv_do"]),
+		maxIterations: 20,
+		truncateOutput: (text) => text,
+		stop: { contextWarn: "w", contextMax: "m", iterationLimit: "i", repetition: "r" },
+		failure: {
+			noTools: "no tools",
+			contextMax: "c",
+			iterationLimit: "i",
+			noSummary: "s",
+			rateLimited: "l",
+		},
+		progress: { start: "start", done: "done" },
+		...extra,
+	};
+}
+
+const toolTexts = (req: Req) =>
+	req.messages.filter((m) => m.role === "tool").map((m) => String(m.content));
+const offered = (req: Req) => (req.tools ?? []).map((t) => t.function.name);
+
+beforeEach(() => {
+	fetchPage.mockReset();
+	fetchPage.mockImplementation(async (address: string) => page(address));
+});
+
+describe("page reads of sub-agents", () => {
+	it("gives each run its own 20 and leaves the turn its 20", async () => {
+		const tool = fetchTool();
+		const run = async () => {
+			const up = upstream([reads(0, 12), reads(12, 9), reads(30, 1), { content: "done" }]);
+			await runNestedAgent(spec(), ctx, deps(up.openai, tool));
+			return up.requests;
+		};
+		for (const requests of [await run(), await run()]) {
+			const texts = toolTexts(requests[3]);
+			expect(texts.filter((t) => t.includes("Title:"))).toHaveLength(MAX_FETCHES_PER_TURN);
+			// The twenty-first says why, as does a call of the withdrawn tool.
+			const refused = texts.filter((t) =>
+				t.includes(`${MAX_FETCHES_PER_TURN} pages is the most one sub-agent may read`)
+			);
+			expect(refused).toHaveLength(2);
+			expect(offered(requests[1])).toContain("web_fetch");
+			expect(offered(requests[2])).not.toContain("web_fetch");
+		}
+		for (let i = 0; i < MAX_FETCHES_PER_TURN; i += 1) {
+			expect(await tool.execute({ url: url(i) }, ctx)).toHaveProperty("resultText");
+		}
+		expect(await tool.execute({ url: url(40) }, ctx)).toEqual({
+			error: "This turn may read at most 20 web pages.",
+		});
+	});
+
+	it("keeps the count and the failures across a pause, and reads a paused row without them", async () => {
+		fetchPage.mockImplementation(async (address: string) => {
+			if (address === url(0)) throw new FetchStatusError(404);
+			return page(address);
+		});
+		const extra: Partial<NestedAgentDeps> = {
+			servers: [{ name: "srv", url: "https://srv.test/mcp" }],
+			mapping: { srv_do: { fnName: "srv_do", server: "srv", tool: "do" } },
+			mcpTools: [
+				{
+					type: "function",
+					function: { name: "srv_do", description: "do", parameters: { type: "object" } },
+				},
+			],
+			toolApproval: { policy: "manual", approvedTools: new Set(), relay: true },
+		};
+		let paused: PausedNestedRun | undefined;
+		const relay: NestedAgentSpec["relay"] = {
+			pause: async (kept) => {
+				paused = JSON.parse(JSON.stringify(kept)) as PausedNestedRun;
+				return true;
+			},
+		};
+		const tool = fetchTool();
+		const first = upstream([reads(0, 20), { calls: [{ name: "srv_do" }] }]);
+		await runNestedAgent(spec({ relay }), ctx, { ...deps(first.openai, tool), ...extra });
+		expect(paused?.toolState?.web_fetch).toMatchObject({ uses: 20 });
+		fetchPage.mockClear();
+
+		const next = upstream([reads(0, 1), { content: "done" }]);
+		if (!paused) throw new Error("did not pause");
+		await runNestedAgent(spec({ relay, task: "", resume: { paused, allow: true } }), ctx, {
+			...deps(next.openai, tool),
+			...extra,
+		});
+		expect(offered(next.requests[0])).toEqual(["srv_do"]);
+		expect(toolTexts(next.requests[1]).at(-1)).toContain(NOT_FETCHED_AGAIN_NOTE);
+		expect(fetchPage).not.toHaveBeenCalled();
+
+		delete paused.toolState;
+		const old = upstream([reads(30, 1), { content: "done" }]);
+		await runNestedAgent(spec({ relay, task: "", resume: { paused, allow: true } }), ctx, {
+			...deps(old.openai, tool),
+			...extra,
+		});
+		expect(offered(old.requests[0])).toContain("web_fetch");
+		expect(toolTexts(old.requests[1]).at(-1)).toContain("Title:");
+	});
+});
+
+describe("web_fetch and a page that failed", () => {
+	const fail = (error: unknown) =>
+		fetchPage.mockImplementation(async () => {
+			throw error;
+		});
+
+	it.each([
+		["not found", new FetchStatusError(404)],
+		["refused", new FetchStatusError(403)],
+		["a blocked address", new TypeError("fetch failed", { cause: new PermanentFetchError("no") })],
+	])("is not fetched again: %s", async (_name, error) => {
+		fail(error);
+		const tool = fetchTool();
+		const first = (await tool.execute({ url: url(1) }, ctx)) as { error: string };
+		const second = (await tool.execute({ url: url(1) }, ctx)) as { error: string };
+		expect(second.error).toBe(`${first.error}\n${NOT_FETCHED_AGAIN_NOTE}`);
+		expect(fetchPage).toHaveBeenCalledTimes(1);
+		// The repeat costs no page read.
+		expect(tool.runState?.()).toMatchObject({ uses: 1 });
+	});
+
+	it("is not fetched again when it had no readable text, but may be read with render", async () => {
+		fetchPage.mockImplementation(async (address: string) => ({ ...page(address), content: "" }));
+		const tool = createWebFetchBuiltin({ allowedUrls: allowed(), renderAvailable: true });
+		await tool.execute({ url: url(1) }, ctx);
+		await tool.execute({ url: url(1) }, ctx);
+		expect(fetchPage).toHaveBeenCalledTimes(1);
+		await tool.execute({ url: url(1), render: true }, ctx);
+		expect(fetchPage).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		["a timeout", new DOMException("timed out", "TimeoutError")],
+		["a busy server", new FetchStatusError(503)],
+		["too many requests", new FetchStatusError(429)],
+	])("gets one more try: %s", async (_name, error) => {
+		fail(error);
+		const tool = fetchTool();
+		for (let i = 0; i < 4; i += 1) await tool.execute({ url: url(1) }, ctx);
+		expect(fetchPage).toHaveBeenCalledTimes(2);
+		expect(tool.runState?.()).toMatchObject({ uses: 2 });
+	});
+
+	it("shares one fetch between identical calls made at once", async () => {
+		fail(new FetchStatusError(404));
+		const tool = fetchTool();
+		await Promise.all([1, 2, 3].map(() => tool.execute({ url: url(1) }, ctx)));
+		expect(fetchPage).toHaveBeenCalledTimes(1);
+		expect(tool.runState?.()).toMatchObject({ uses: 1 });
+		fetchPage.mockImplementation(async (address: string) => page(address));
+		await Promise.all([1, 2, 3].map(() => tool.execute({ url: url(2) }, ctx)));
+		expect(tool.runState?.()).toMatchObject({ uses: 2 });
+	});
+
+	it("does not remember a refusal for want of approval", async () => {
+		const approvedTools = new Set<string>();
+		const tool = createWebFetchBuiltin({ allowedUrls: new Set(), approvedTools });
+		await tool.execute({ url: url(1) }, ctx);
+		approvedTools.add("web_fetch");
+		expect(await tool.execute({ url: url(1) }, ctx)).toHaveProperty("resultText");
+	});
+
+	it("tells lasting failures from passing ones by type", () => {
+		for (const status of [400, 401, 404, 410, 451]) {
+			expect(isPermanentFetchFailure(new FetchStatusError(status))).toBe(true);
+		}
+		for (const status of [408, 425, 429, 500, 502, 503]) {
+			expect(isPermanentFetchFailure(new FetchStatusError(status))).toBe(false);
+		}
+		expect(isPermanentFetchFailure(new Error("Invalid or unsafe URL"))).toBe(false);
+	});
+});

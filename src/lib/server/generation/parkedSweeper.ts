@@ -7,6 +7,7 @@ import { mcpLocalsFor } from "#lib/server/mcp/selection.ts";
 import { claim, every, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import { resumeSubAgents, textGeneration } from "#lib/server/textGeneration/index.ts";
+import { createSubAgentTime } from "./subAgentTime";
 import {
 	closeUnresumedSubAgents,
 	hasAnsweredSubAgentRuns,
@@ -434,6 +435,8 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			artifactsOverride: settings?.artifactsOverrides?.[model.id],
 			locals,
 			abortController,
+			// Shared by the helpers carried on below and the turn after them.
+			subAgentTime: createSubAgentTime(),
 			generationId,
 			messageId: message.id,
 		};

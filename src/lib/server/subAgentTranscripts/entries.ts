@@ -10,7 +10,7 @@ import { redactSecrets } from "#lib/server/textGeneration/builtinTools/nestedAge
 import { stripLoneSurrogates } from "#lib/server/textGeneration/utils/loneSurrogates.ts";
 import { UNTRUSTED_PICTURE_INTRO_START } from "#lib/server/textGeneration/untrusted.ts";
 import type { TranscriptEntry, TranscriptOutcome } from "#lib/types/SubAgentTranscript.ts";
-import { COMPACTED_NOTE, MOVED_NOTE } from "./notes";
+import { CALL_LIMIT_PREFIX, COMPACTED_NOTE, MOVED_NOTE } from "./notes";
 
 /** All the text of one transcript, in characters: far below what a database row can hold. */
 export const TRANSCRIPT_MAX_CHARS = 1_000_000;
@@ -56,7 +56,10 @@ export function readResult(
 	content: string
 ): { outcome: TranscriptOutcome; result: string } {
 	// A tool outside the sub-agent's allowlist is answered without the error prefix.
-	if (content.startsWith(`Tool '${tool}' not available for `)) {
+	if (
+		content.startsWith(`Tool '${tool}' not available for `) ||
+		content.startsWith(CALL_LIMIT_PREFIX)
+	) {
 		return { outcome: "refused", result: content };
 	}
 	if (!content.startsWith(ERROR_PREFIX)) return { outcome: "ok", result: content };

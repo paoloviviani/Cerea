@@ -21,7 +21,6 @@ const start = () =>
 		title: "t",
 		task: "do it",
 		tools: [],
-		budgets: { maxSteps: 5, maxTokens: 1000, timeoutMs: 1000 },
 	});
 const stored = (id: ObjectId) => collections.backgroundTasks.findOne({ _id: id });
 
