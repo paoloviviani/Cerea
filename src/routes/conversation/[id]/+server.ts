@@ -190,9 +190,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// optimistic messages (it swaps them for the server's on its post-turn refresh), and
 	// addChildren would take such an id on trust: the failure then surfaced as a plain Error
 	// out of buildSubtree, a 500 with the generic toast. A refusal the client can act on
-	// instead: 409, and it re-syncs and sends again. Decided here, before anything is
+	// instead: 409, and it re-syncs and sends again. Checked here, before anything is
 	// metered, stored or counted (uploads, transcription, the rate-limit row), because the
-	// client sends the same request again.
+	// client sends the same request again. A parent deleted after this read is still refused
+	// with the same 409 when the messages are stored, by then after those.
 	if (!resumeElicitationId && conv.messages.length > 0) {
 		if (!messageId) {
 			if (!isRetry) error(400, "Missing the message this one replies to.");
