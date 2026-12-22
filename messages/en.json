@@ -729,7 +729,7 @@
 	"code.schedule_created_by.fallback_title": "a session",
 	"code.schedule_created_by.text": "Created by an agent in",
 	"code.schedule_editor.allow_hint": "Auto: each kind of action runs, goes to your reviewer or comes to you, as you set in Resources, Agents. Actions that are always refused stay refused.",
-	"code.schedule_editor.ask_warning": "Nobody is watching a scheduled run. On Ask it stops at its first approval and waits; the approval card appears in the Needs-you inbox at the top of this page. Choose Allow for work that must finish on its own.",
+	"code.schedule_editor.ask_warning": "Nobody is watching a scheduled run. On Ask it stops at its first approval and waits; the approval card appears in the Needs-you inbox at the top of this page. Choose Auto to wait less often: depending on your settings, some actions can still come to you.",
 	"code.schedule_editor.at": "At",
 	"code.schedule_editor.chat": "Chat",
 	"code.schedule_editor.chat_unattended": "Nobody is watching a scheduled run. It can search the web, fetch pages and work with documents, but it cannot run Python or ask you a question.",

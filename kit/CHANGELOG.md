@@ -11,6 +11,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **A long tool phase now stops before the model's context window is full.** A chain of large tool results could fill it, and the reply then failed with the provider's error. The assistant now stops using tools and answers with what it has, shortening large results if needed, and users can write "continue". If the provider refuses that answer too, the reply still fails with its error. This applies to models whose context window size is known. No action needed on update.
 - **A tool result cut in the middle of an emoji no longer fails the reply.** Some providers refused the whole request. No action needed on update.
 - **The note about chat schedules now says what happens when background access stops working.** They stay on and each run is skipped until you sign in again; it said they switched themselves off. No action needed on update.
+- **The warning for a scheduled agent run on Ask now names the Auto button.** It said to choose Allow, which that screen does not have, and it no longer suggests that such a run always finishes on its own. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 
