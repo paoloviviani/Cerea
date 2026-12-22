@@ -10,7 +10,6 @@ import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
 import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
-import { regenerateTitle } from "#lib/server/textGeneration/title.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
 import { turnGatewayCost } from "#lib/server/turnCost.ts";
 import { storeSettledCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
@@ -101,6 +100,8 @@ export async function regenerateChatTitle(locals: App.Locals, id: ObjectId): Pro
 	const conv = await collections.conversations.findOne({ _id: id, ...ownerCondition(locals) });
 	if (!conv) error(404, "Conversation not found");
 
+	// Loaded here: it brings the model list, which deleting a message has no use for.
+	const { regenerateTitle } = await import("#lib/server/textGeneration/title.ts");
 	const result = await regenerateTitle(conv, locals);
 	if (!result.ok) {
 		if (result.reason === "user-title") error(409, "You named this chat yourself.");
