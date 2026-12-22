@@ -10,6 +10,7 @@
 	import LucideMinimize2 from "~icons/lucide/minimize-2";
 
 	import { sidePane, SIDE_PANE_DEFAULT_FRACTION } from "#lib/stores/sidePane.svelte.ts";
+	import { pdfDraft } from "#lib/stores/pdfDraft.svelte.ts";
 	import { useIsDesktop } from "#lib/utils/isDesktop.svelte.ts";
 	import { paneHistory } from "#lib/utils/paneHistory.svelte.ts";
 
@@ -81,6 +82,21 @@
 
 	let resizing = $state(false);
 	let asideEl: HTMLElement | undefined = $state();
+
+	$effect(() => {
+		const aside = asideEl;
+		const column = aside?.parentElement;
+		if (!aside || !column || expanded) return;
+		const observer = new ResizeObserver(() => {
+			sidePane.chatWidth = column.clientWidth - aside.offsetWidth;
+		});
+		observer.observe(column);
+		observer.observe(aside);
+		return () => {
+			observer.disconnect();
+			sidePane.chatWidth = null;
+		};
+	});
 
 	function onResizeStart(e: PointerEvent) {
 		resizing = true;
@@ -155,7 +171,9 @@
 {#if isDesktop.current}
 	<aside
 		bind:this={asideEl}
-		class="pointer-events-auto relative z-10 my-1.5 flex h-[calc(100%-0.75rem)] flex-none flex-col overflow-hidden rounded-l-xl border border-r-0 border-line bg-linear-to-r from-page to-surface shadow-[-1px_0_12px_-6px_rgba(0,0,0,0.08)] dark:border-transparent dark:from-sidebar dark:to-page dark:shadow-none"
+		class="pointer-events-auto relative {pdfDraft.held
+			? 'z-20'
+			: 'z-10'} my-1.5 flex h-[calc(100%-0.75rem)] flex-none flex-col overflow-hidden rounded-l-xl border border-r-0 border-line bg-linear-to-r from-page to-surface shadow-[-1px_0_12px_-6px_rgba(0,0,0,0.08)] dark:border-transparent dark:from-sidebar dark:to-page dark:shadow-none"
 		style={expanded
 			? "position: absolute; inset: 0.375rem 0; height: auto; margin: 0; width: auto; min-width: 0; max-width: none;"
 			: `width: ${
