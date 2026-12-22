@@ -11,6 +11,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 	import { getSubAgentTranscript } from "#lib/backgroundTasksApi.ts";
+	import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 	import type { SubAgentRow } from "#lib/utils/subAgents.ts";
 	import { SUBAGENT_PHASE_LABELS, SUBAGENT_PHASE_TONE } from "#lib/utils/subAgentLabels.ts";
 	import type { SubAgentTranscriptView } from "#lib/types/SubAgentTranscript.ts";
@@ -45,6 +46,13 @@
 	let readFor = $state<string | null>(null);
 
 	async function load(chat: string, id: string): Promise<void> {
+		// Deleted from the list since it was read here: what this pane still holds goes too.
+		if (subAgentMarks.isDeleted(id)) {
+			transcript = null;
+			failed = false;
+			loaded = true;
+			return;
+		}
 		try {
 			const held = transcript?.uuid === id ? transcript.updatedAt : undefined;
 			const next = await (held
@@ -162,7 +170,9 @@
 					{:else if row}
 						{#if notKept}
 							<p class="mb-3 text-xs text-ink-muted" data-testid="subagent-not-kept">
-								{m["chat.transcript.not_kept"]()}
+								{uuid && subAgentMarks.isDeleted(uuid)
+									? m["chat.transcript.deleted"]()
+									: m["chat.transcript.not_kept"]()}
 							</p>
 						{/if}
 						{#if row.steps.length > 0}

@@ -1,6 +1,6 @@
 <!--
 	One sub-agent in the side pane's "Helpers" list: its state, how many steps it took, what it is
-	doing while it works, and Open (its transcript).
+	doing while it works, and Open (its transcript). Once it has finished, also Archive and Delete.
 -->
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
@@ -8,6 +8,7 @@
 	import { SUBAGENT_PHASE_LABELS, SUBAGENT_PHASE_TONE } from "#lib/utils/subAgentLabels.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import TypeTile from "#lib/components/artifacts/TypeTile.svelte";
+	import EntryMenu from "./EntryMenu.svelte";
 	import LucideBot from "~icons/lucide/bot";
 	import LucideSearch from "~icons/lucide/search";
 	import LucideExternalLink from "~icons/lucide/external-link";
@@ -15,8 +16,12 @@
 	interface Props {
 		subAgent: SubAgentRow;
 		onopen: (uuid: string) => void;
+		archived?: boolean;
+		onarchive?: (uuid: string, archived: boolean) => void;
+		ondelete?: (uuid: string) => Promise<void>;
 	}
-	let { subAgent, onopen }: Props = $props();
+	let { subAgent, onopen, archived = false, onarchive, ondelete }: Props = $props();
+	let finished = $derived(subAgent.phase !== "working" && subAgent.phase !== "waiting");
 </script>
 
 <li
@@ -57,4 +62,14 @@
 		<LucideExternalLink class="size-3.5" />
 		{m["chat.background.open"]()}
 	</button>
+	{#if finished && onarchive && ondelete}
+		<EntryMenu
+			title={subAgent.title}
+			{archived}
+			deleteLabel={m["chat.entries.delete_helper"]()}
+			deleteMessage={m["chat.entries.delete_helper_message"]()}
+			onarchive={(next) => onarchive(subAgent.uuid, next)}
+			ondelete={() => ondelete(subAgent.uuid)}
+		/>
+	{/if}
 </li>

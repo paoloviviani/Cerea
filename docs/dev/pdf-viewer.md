@@ -120,6 +120,8 @@ Traps of the editor:
   a version being edited stays on the pane (below). A card that comes while a pointer is down
   on the page takes no presses until it is up: pdf.js draws with the moves that reach the page,
   so the card would cut the stroke. The e2e spec watches the rectangles on every frame.
+  The app-wide Needs-you bar is in the flow above the page, so while a PDF is held (`pdfDraft`)
+  it floats over the chat instead, no wider than the chat and under the side pane.
 - **What the patch needs.** `guardPdfEditorListeners` throws when a release no longer has the
   methods it patches; `pdfEditor.spec.ts` checks the shipped one.
 - **Listeners on window and document.** pdf.js takes keys, copy, cut, paste, drag and

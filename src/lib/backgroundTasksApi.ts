@@ -83,3 +83,42 @@ export async function getSubAgentTranscript(
 	const body = await read<{ transcript?: SubAgentTranscriptView; unchanged?: true }>(response);
 	return body.unchanged ? "unchanged" : (body.transcript ?? null);
 }
+
+/** Ask for a change that answers nothing worth reading. "busy": it is still working (409). */
+async function change(url: string, init: RequestInit): Promise<"ok" | "busy"> {
+	const response = await fetch(url, init);
+	if (response.status === 409) return "busy";
+	if (!response.ok) throw new Error(`status ${response.status}`);
+	return "ok";
+}
+
+const archiving = (archived: boolean): RequestInit => ({
+	method: "PATCH",
+	headers: { "content-type": "application/json" },
+	body: JSON.stringify({ archived }),
+});
+
+const taskUrl = (conversationId: string, taskId: string) =>
+	`${root(conversationId)}/${encodeURIComponent(taskId)}`;
+const subAgentUrl = (conversationId: string, uuid: string) =>
+	`${base}/api/v2/conversations/${encodeURIComponent(conversationId)}/subagents/${encodeURIComponent(uuid)}`;
+
+/** Take a finished task or helper off the list, or put it back. */
+export const archiveChatTask = (conversationId: string, taskId: string, archived: boolean) =>
+	change(taskUrl(conversationId, taskId), archiving(archived));
+export const archiveSubAgent = (conversationId: string, uuid: string, archived: boolean) =>
+	change(subAgentUrl(conversationId, uuid), archiving(archived));
+
+/** One that is not there any more (deleted in another tab) is deleted. */
+async function remove(url: string): Promise<"ok" | "busy"> {
+	const response = await fetch(url, { method: "DELETE" });
+	if (response.status === 409) return "busy";
+	if (!response.ok && response.status !== 404) throw new Error(`status ${response.status}`);
+	return "ok";
+}
+
+/** Delete a finished task or helper with its transcript. */
+export const deleteChatTask = (conversationId: string, taskId: string) =>
+	remove(taskUrl(conversationId, taskId));
+export const deleteSubAgent = (conversationId: string, uuid: string) =>
+	remove(subAgentUrl(conversationId, uuid));

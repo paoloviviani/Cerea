@@ -28,6 +28,8 @@ export interface ConversationData {
 	projectDefaults?: { defaultWebSearch?: boolean };
 	plan?: PlanState;
 	prunedArtifactVersions?: string[];
+	archivedSubAgents?: string[];
+	deletedSubAgents?: string[];
 	/** Bases attached to this conversation, resolved to names for the composer. */
 	knowledgeBases?: { id: string; name: string }[];
 	turnState?: TurnStateSnapshot;

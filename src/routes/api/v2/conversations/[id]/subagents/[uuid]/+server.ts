@@ -2,6 +2,7 @@ import { error, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { collections } from "#lib/server/database.ts";
+import { deleteSubAgent, setSubAgentArchived } from "#lib/server/subAgentTranscripts/marks.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 
 /**
@@ -34,4 +35,17 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	});
 	if (!transcript) error(404, "Transcript not found");
 	return superjsonResponse({ transcript });
+};
+
+/** Archive a finished sub-agent (`{ archived: true }`: it leaves the list) or bring it back. */
+export const PATCH: RequestHandler = async ({ locals, params, request }) => {
+	const body = await request.json().catch(() => null);
+	await setSubAgentArchived(locals, params.id ?? "", params.uuid ?? "", body?.archived);
+	return superjsonResponse({ success: true });
+};
+
+/** Delete a finished sub-agent's transcript and take it off the list. Its card stays in the chat. */
+export const DELETE: RequestHandler = async ({ locals, params }) => {
+	await deleteSubAgent(locals, params.id ?? "", params.uuid ?? "");
+	return superjsonResponse({ success: true });
 };

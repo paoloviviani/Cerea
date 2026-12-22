@@ -61,6 +61,7 @@
 	import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
 	import { trackAttachmentSource } from "#lib/utils/execution/attachmentMounts.svelte.ts";
 	import { prunedVersions } from "#lib/stores/prunedVersions.svelte.ts";
+	import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 
 	let { data } = $props();
 
@@ -1056,6 +1057,11 @@
 	$effect(() => {
 		prunedVersions.set(data.prunedArtifactVersions);
 		return () => prunedVersions.set([]);
+	});
+	// The helpers the owner archived or deleted: the list and the cards read it.
+	$effect(() => {
+		subAgentMarks.set(data.archivedSubAgents, data.deletedSubAgents);
+		return () => subAgentMarks.set();
 	});
 	let messages = $state(untrack(() => data.messages));
 	// Local copy of rootMessageId avoids mutating the load-data prop directly.
