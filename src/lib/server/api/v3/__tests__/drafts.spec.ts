@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import type { RequestHandler } from "@sveltejs/kit";
 import serverJs from "../../../../../../server.js?raw";
-import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
@@ -63,6 +63,13 @@ async function running() {
 	return { owner, stranger, params, writer, turn: { conversationId, messageId: "a" } };
 }
 
+const toolCall = {
+	type: MessageUpdateType.Tool,
+	subtype: MessageToolUpdateType.Call,
+	uuid: "t1",
+	call: { name: "search", parameters: {} },
+} as const;
+
 const draft = (content: string) => ({
 	type: MessageUpdateType.ArtifactDraft as const,
 	toolCallId: "call-1",
@@ -97,6 +104,85 @@ describe("drafts on a reply's stream", { concurrent: false }, () => {
 		expect(await reader.next()).toBe("closed");
 	});
 
+	it("skips drafts for a reader that stops reading, then sends the newest only", async () => {
+		const { owner, params, writer, turn } = await running();
+		const big = (n: number) => `${n}${"x".repeat(70_000)}`;
+		const { res } = await call(GET, owner, { params });
+		// Nothing is read while the drafts are made.
+		for (let n = 1; n <= 3; n++) {
+			publishDraft(turn, draft(big(n)));
+			await new Promise((resolve) => setTimeout(resolve, 1_300));
+		}
+		const reader = eventReader(res);
+		const got: string[] = [];
+		for (;;) {
+			const event = await reader.next();
+			if (event === "closed") throw new Error("closed");
+			if (event.event !== "draft") continue;
+			got.push((event.data.artifactDraft as { content: string }).content[0]);
+			if (got.at(-1) === "3") break;
+		}
+		expect(got.length).toBeLessThan(3);
+		await reader.cancel();
+		clearDraft(turn);
+		await writer.finish({ status: "completed" });
+	}, 20_000);
+
+	it("sends a second call's draft that says what the first one's said", async () => {
+		const { owner, params, writer, turn } = await running();
+		publishDraft(turn, draft("same"));
+		const { res } = await call(GET, owner, { params });
+		const reader = eventReader(res);
+		const until = async (name: string) => {
+			for (;;) {
+				const event = await reader.next();
+				if (event === "closed") throw new Error("closed");
+				if (event.event === name) return event.data;
+			}
+		};
+		await until("draft");
+		clearDraft(turn);
+		writer.push(toolCall);
+		await until("tool");
+		publishDraft(turn, draft("same"));
+		expect((await until("draft")).artifactDraft).toMatchObject({ content: "same" });
+		await reader.cancel();
+		clearDraft(turn);
+		await writer.finish({ status: "completed" });
+	});
+
+	it("never sends a draft made before the last tool call, left behind by a failed delete", async () => {
+		const { owner, params, writer, turn } = await running();
+		publishDraft(turn, draft("of the first round"));
+		const { res } = await call(GET, owner, { params });
+		const reader = eventReader(res);
+		const seen: string[] = [];
+		const until = async (name: string) => {
+			for (;;) {
+				const event = await reader.next();
+				if (event === "closed") throw new Error("closed");
+				seen.push(event.event);
+				if (event.event === name) return event.data;
+			}
+		};
+		await until("draft");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		// Not cleared: the delete failed.
+		writer.push(toolCall);
+		await until("tool");
+		seen.length = 0;
+		// Another item's draft rings the stream, which reads them all.
+		publishDraft(turn, { ...draft("of the second"), toolCallId: "call-2" });
+		expect((await until("draft")).id).toBe("call-2");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		writer.push({ type: MessageUpdateType.Stream, token: "after" });
+		await until("partDelta");
+		expect(seen.filter((name) => name === "draft")).toHaveLength(1);
+		await reader.cancel();
+		clearDraft(turn);
+		await writer.finish({ status: "completed" });
+	});
+
 	it("is not for another user or a caller signed out", async () => {
 		const { stranger, params, turn } = await running();
 		publishDraft(turn, draft("private"));
@@ -124,15 +210,28 @@ describe("the size of a sent frame", { concurrent: false }, () => {
 	it("does not follow the length of a text piece, ASCII or not", async () => {
 		const { owner, params, writer } = await running();
 		const tokens = ["a", "ab cd ef", 'quote " and \\ back', "é", "日本語テキスト", "🙂🙂", "\n\n"];
-		for (const token of tokens) writer.push({ type: MessageUpdateType.Stream, token });
+		const { res } = await call(GET, owner, { params });
+		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+		const decoder = new TextDecoder();
+		let text = "";
+		const deltas = () => text.split("event: partDelta").length - 1;
+		const readUntil = async (done: () => boolean) => {
+			while (!done()) {
+				const chunk = await reader.read();
+				if (chunk.done) break;
+				text += decoder.decode(chunk.value, { stream: true });
+			}
+		};
+		// Each piece is sent once the one before it arrived, so that each is a frame of its own.
+		for (const [index, token] of tokens.entries()) {
+			writer.push({ type: MessageUpdateType.Stream, token });
+			await readUntil(() => deltas() > index && text.endsWith("\n\n"));
+		}
+		expect(deltas()).toBe(tokens.length);
 		await writer.finish({ status: "completed" });
 		await collections.turnStates.updateMany({}, { $set: { status: "done" } });
-		// Event by event, so that each piece is a frame of its own.
-		const { res } = await call(GET, owner, { params });
-		const frames = (await res.text())
-			.split("\n\n")
-			.filter((f) => f.startsWith("event:") || f.startsWith("id:"));
-		expect(frames.length).toBeGreaterThan(1);
+		await readUntil(() => false);
+		const frames = text.split("\n\n").filter((f) => f.startsWith("event:") || f.startsWith("id:"));
 		for (const frame of frames) {
 			const data = /^data: (.*)$/m.exec(frame)?.[1] as string;
 			expect(Buffer.byteLength(data) % BUCKET, data).toBe(0);

@@ -13,7 +13,7 @@ import { collections } from "#lib/server/database.ts";
 import { streamEvents } from "#lib/api/v3/replyEvents.ts";
 import { getBus } from "#lib/server/bus/index.ts";
 import { draftChannel } from "#lib/server/bus/channels.ts";
-import { readDrafts, type StoredDraft } from "#lib/server/generation/drafts.ts";
+import { followDrafts, readDrafts, type StoredDraft } from "#lib/server/generation/drafts.ts";
 import { isTurnAlive, turnEventsAfter } from "#lib/server/generation/turnLog.ts";
 import { tailTurn } from "#lib/server/generation/turnTail.ts";
 import type { SseWriter } from "#lib/server/sse.ts";
@@ -48,13 +48,14 @@ async function startLength(generationId: string): Promise<number | undefined> {
 
 type Name = keyof typeof streamEvents;
 
-function draftEvent({ type, ...rest }: StoredDraft) {
+function draftEvent({ type, at: _at, ...rest }: StoredDraft) {
 	return { type, id: rest.toolCallId, [type]: rest };
 }
 
 /**
  * Sends a reply's drafts as they change, from `open()` on. A draft read before a finished item was
- * sent is read again, so that one never follows the item that replaced it.
+ * sent is read again, so that one never follows the item that replaced it. A reader that is behind
+ * is sent none until it catches up, and then the newest: each holds all of its item.
  */
 function draftFeed(
 	sse: SseWriter,
@@ -69,12 +70,25 @@ function draftFeed(
 	let reading = false;
 	let again = false;
 	let finished = 0;
+	/** When the last tool call was logged: a draft made before it is of an earlier round. */
+	let calledAt = 0;
+	let unfollow: (() => void) | undefined;
+	let draining = false;
+	const later = () => {
+		if (draining) return;
+		draining = true;
+		sse.onDrain(() => {
+			draining = false;
+			void pump().catch(() => undefined);
+		});
+	};
 	const pump = async () => {
 		again = true;
 		if (reading) return;
 		reading = true;
 		try {
 			while (again && !stopped && !sse.closed) {
+				if (sse.behind) return later();
 				again = false;
 				const before = finished;
 				const drafts = await readDrafts({ conversationId, messageId });
@@ -84,9 +98,13 @@ function draftFeed(
 					continue;
 				}
 				for (const draft of drafts) {
+					// One left behind by a failed delete.
+					if (draft.at < calledAt) continue;
 					const key = `${draft.type}:${draft.toolCallId}`;
-					const value = JSON.stringify(draft);
+					// The same words again are not a change, whenever they were made.
+					const value = JSON.stringify({ ...draft, at: 0 });
 					if (sent.get(key) === value) continue;
+					if (sse.behind) return later();
 					sent.set(key, value);
 					send(draft);
 				}
@@ -101,17 +119,27 @@ function draftFeed(
 	const stop = () => {
 		stopped = true;
 		off();
+		unfollow?.();
 	};
 	sse.onClose(stop);
 	return {
 		open() {
 			if (opened || stopped) return;
 			opened = true;
+			unfollow = followDrafts({ conversationId, messageId });
 			void pump().catch(() => undefined);
 		},
-		/** A finished item went out: whatever was read before this may be its draft. */
+		/**
+		 * A finished item went out: whatever was read before this may be its draft. The next round
+		 * uses the same ids again, and its draft may say what the last one said.
+		 */
 		itemSent() {
 			finished++;
+			sent.clear();
+		},
+		/** A tool call logged at this time. */
+		called(at: Date) {
+			calledAt = at.getTime();
 		},
 		stop,
 	};
@@ -173,7 +201,7 @@ export async function streamReply(
 	};
 
 	await tailTurn(sse, conversationId, message.id, from, {
-		async event({ seq, event, generationId }) {
+		async event({ seq, event, generationId, createdAt }) {
 			if (seq > after) start();
 			if (!whole && !met.has(generationId)) {
 				met.add(generationId);
@@ -182,6 +210,7 @@ export async function streamReply(
 			reply.apply(event, generationId);
 			last = seq;
 			if (event.type === MessageUpdateType.Tool && event.subtype === MessageToolUpdateType.Call) {
+				drafts.called(createdAt);
 				drafts.itemSent();
 			}
 			if (!started) return;
