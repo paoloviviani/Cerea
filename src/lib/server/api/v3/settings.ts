@@ -5,7 +5,7 @@
 import type { Document, WithId } from "mongodb";
 import {
 	SETTINGS_MAX_MODEL_ENTRIES,
-	SETTINGS_MAX_STORED_LENGTH,
+	SETTINGS_MAX_STORED_BYTES,
 	type SettingsPatch,
 	type SettingsView,
 } from "#lib/api/v3/settings.ts";
@@ -188,10 +188,11 @@ async function settingsRow(locals: App.Locals, getClientAddress: () => string) {
 }
 
 /** What counts towards the size of a row: everything a user's choices put there. */
-function storedLength(row: Document): number {
+function storedBytes(row: Document): number {
 	const own = ["_id", "userId", "sessionId", "createdAt", "updatedAt"];
-	return JSON.stringify(Object.fromEntries(Object.entries(row).filter(([k]) => !own.includes(k))))
-		.length;
+	return Buffer.byteLength(
+		JSON.stringify(Object.fromEntries(Object.entries(row).filter(([k]) => !own.includes(k))))
+	);
 }
 
 /** `row` as the write will leave it, for the fields this module sets. */
@@ -245,8 +246,8 @@ async function write(
 		}
 		// The web interface saves the whole row at once and refuses one over its limit, so a
 		// row may not grow past a size safely below that. An already larger one may shrink.
-		const length = storedLength(changed(row, set, $unset));
-		if (length > SETTINGS_MAX_STORED_LENGTH && length > storedLength(row)) {
+		const bytes = storedBytes(changed(row, set, $unset));
+		if (bytes > SETTINGS_MAX_STORED_BYTES && bytes > storedBytes(row)) {
 			throw new ApiProblem(
 				"settings_too_large",
 				"The settings would be too large to save. Shorten the instructions or remove per-model choices."
