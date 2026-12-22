@@ -99,7 +99,12 @@ export async function endAppSignIn(
 	);
 	forgetGatewaySession(appSessionId(id));
 	ringAppSignInEnded(id);
-	await endUploadsOfSignIn(id);
+	// Not for an old token or code that ends nothing: a renewed sign-in keeps its uploads.
+	if (
+		modifiedCount ||
+		!(await collections.appSignIns.countDocuments({ _id: id, ...signInActive() }))
+	)
+		await endUploadsOfSignIn(id);
 	if (modifiedCount) logger.info({ signInId: id.toString(), reason }, "app_sign_in_ended");
 	return modifiedCount > 0;
 }

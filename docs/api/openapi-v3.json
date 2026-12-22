@@ -1515,6 +1515,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -1781,7 +1791,7 @@
 			},
 			"delete": {
 				"operationId": "deleteUpload",
-				"summary": "Removes an upload (tus 1.0 termination). A message that used it keeps its file.",
+				"summary": "Removes an upload (tus 1.0 termination). One that a message used, or is being sent with, cannot be removed.",
 				"tags": [
 					"files"
 				],
@@ -1842,6 +1852,16 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {

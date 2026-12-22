@@ -115,6 +115,8 @@ const CLOUD_ENV_ROUTES = new Set([
  */
 const OAUTH_FORM_ROUTES = new Set(["/api/v2/code/cloud/token", "/api/v2/code/cloud/revoke"]);
 
+const UPLOAD_ROUTES = new Set(["/api/v3/uploads", "/api/v3/uploads/[id]"]);
+
 const INTERNAL_SERVICE_ROUTES = new Set([
 	"/internal/erasure",
 	"/internal/erasure/preview",
@@ -618,20 +620,32 @@ async function handleInContext(
 				"text/plain",
 			];
 
+			const isOwnOrigin = (origin: string) =>
+				URL.canParse(origin) &&
+				[
+					new URL(event.request.url).host,
+					...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
+				].includes(new URL(origin).host);
+
+			// tus's methods and headers need a preflight, which is never granted. An upload from
+			// another origin is refused here as well, so that the cookie alone never carries one.
+			const origin = event.request.headers.get("origin");
+			if (
+				UPLOAD_ROUTES.has(event.route.id ?? "") &&
+				!["GET", "OPTIONS"].includes(event.request.method) &&
+				origin !== null &&
+				!isOwnOrigin(origin)
+			) {
+				return errorResponse(403, "Requests from another origin are refused");
+			}
+
 			if (event.request.method === "POST" && !OAUTH_FORM_ROUTES.has(event.route.id ?? "")) {
 				if (nativeFormContentTypes.includes(requestContentType)) {
-					const origin = event.request.headers.get("origin");
-
 					if (!origin) {
 						return errorResponse(403, "Non-JSON form requests need to have an origin");
 					}
 
-					const validOrigins = [
-						new URL(event.request.url).host,
-						...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
-					];
-
-					if (!validOrigins.includes(new URL(origin).host)) {
+					if (!isOwnOrigin(origin)) {
 						return errorResponse(403, "Invalid referer for POST request");
 					}
 				}

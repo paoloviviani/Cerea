@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import type { RequestHandler } from "@sveltejs/kit";
+import type { TransferTicket } from "#lib/types/FileRegistry.ts";
 
 const extract = vi.hoisted(() => vi.fn());
 vi.mock("#lib/server/auth.ts", async (original) => ({
@@ -22,13 +23,16 @@ await database.ready;
 const { collections } = database;
 const { createTestConversation, createTestUser, cleanupTestData } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
-const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
+const { exchange, makeCode, signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
+const { finalizeUpload } = await import("#lib/server/transfer/stagingStore.ts");
+const { removeUpload } = await import("#lib/server/uploads/endUploads.ts");
+const { acquireLock, releaseLock } = await import("#lib/migrations/lock.ts");
 const { saveGrant } = await import("#lib/server/schedules/grants.ts");
 const { endOwnAppSignIn } = await import("#lib/server/appSignIn/store.ts");
 const { bodyTooLarge } = await import("#lib/server/hooks/handle.ts");
 const { sweepTransfer } = await import("#lib/server/transfer/fileRegistry.ts");
 const { writeAttachment } = await import("#lib/server/files/uploadFile.ts");
-const { appendToUpload, takeUploads, MAX_OPEN_UPLOADS } =
+const { appendToUpload, createUpload, takeUploads, MAX_OPEN_UPLOADS } =
 	await import("#lib/server/uploads/userUploads.ts");
 const list = await import("../../../../../routes/api/v3/uploads/+server.ts");
 const one = await import("../../../../../routes/api/v3/uploads/[id]/+server.ts");
@@ -446,4 +450,230 @@ describe("takeUploads", () => {
 		);
 		await expect(take(user, ids, conv)).rejects.toMatchObject({ code: "file_too_large" });
 	});
+});
+
+const rowOf = async (id: string) =>
+	(await collections.transferTickets.findOne({
+		_id: new ObjectId(id),
+	})) as TransferTicket;
+
+/** The write of the offset fails once, after its chunk is stored. */
+function failOffsetWriteOnce() {
+	const real = collections.transferTickets.updateOne.bind(collections.transferTickets);
+	let failed = false;
+	vi.spyOn(collections.transferTickets, "updateOne").mockImplementation(async (...args) => {
+		const set = (args[1] as { $set?: Record<string, unknown> }).$set;
+		if (!failed && set && "upload.offset" in set) {
+			failed = true;
+			throw new Error("the database blinked");
+		}
+		return real(...args);
+	});
+}
+
+describe("an upload after a failure", () => {
+	it("goes on when a chunk was stored and the offset was not", async () => {
+		const user = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const bytes = Buffer.from("0123456789");
+		const id = idOf(await create(auth, bytes.length));
+		failOffsetWriteOnce();
+		expect((await patch(auth, id, 0, bytes.subarray(0, 4))).status).not.toBe(204);
+		expect((await patch(auth, id, 0, bytes)).status).toBe(409);
+		const head = await call(one.HEAD, "HEAD", id, { ...auth, ...TUS });
+		expect(head.headers.get("upload-offset")).toBe("4");
+		expect((await patch(auth, id, 4, bytes.subarray(4))).status).toBe(204);
+		expect((await state(auth, id)).state).toBe("ready");
+	});
+
+	it("counts a write as done when a retry already moved the offset to its end", async () => {
+		const user = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const id = idOf(await create(auth, 8));
+		const real = collections.transferChunks.insertOne.bind(collections.transferChunks);
+		vi.spyOn(collections.transferChunks, "insertOne").mockImplementationOnce(async (...args) => {
+			const done = await real(...args);
+			await collections.transferTickets.updateOne(
+				{ _id: new ObjectId(id) },
+				{ $set: { "upload.offset": 4 } }
+			);
+			return done;
+		});
+		const sent = await patch(auth, id, 0, Buffer.from("abcd"));
+		expect(sent.status).toBe(204);
+		expect(sent.headers.get("upload-offset")).toBe("4");
+	});
+
+	it.each([
+		["HEAD", (auth: Headers_, id: string) => call(one.HEAD, "HEAD", id, { ...auth, ...TUS })],
+		["GET", (auth: Headers_, id: string) => call(one.GET, "GET", id, auth)],
+	])("keeps the bytes when storing them fails, and %s tries again", async (_, again) => {
+		const user = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const id = idOf(await create(auth, 4));
+		vi.spyOn(collections.blobStore, "put").mockRejectedValueOnce(new Error("store is away"));
+		expect((await patch(auth, id, 0, Buffer.from("abcd"))).status).toBe(500);
+		expect((await rowOf(id)).upload?.status).toBe("open");
+		expect(await collections.transferChunks.countDocuments({})).toBe(1);
+		expect((await again(auth, id)).status).toBe(200);
+		expect((await state(auth, id)).state).toBe("ready");
+		expect(await collections.transferChunks.countDocuments({})).toBe(0);
+	});
+
+	it("fails an upload whose staged bytes have a gap", async () => {
+		const user = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const id = idOf(await create(auth, 4));
+		await collections.transferTickets.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { "upload.offset": 4 } }
+		);
+		await call(one.GET, "GET", id, auth);
+		expect((await state(auth, id)).state).toBe("failed");
+	});
+
+	it("does not fail an upload another request finished meanwhile", async () => {
+		const user = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const id = idOf(await create(auth, 4));
+		vi.spyOn(collections.blobStore, "put").mockRejectedValueOnce(new Error("store is away"));
+		await patch(auth, id, 0, Buffer.from("abcd"));
+		const put = collections.blobStore.put.bind(collections.blobStore);
+		vi.spyOn(collections.blobStore, "put").mockImplementationOnce(async (...args) => {
+			// The other request finishes and drops the chunks before this one has read them.
+			await finalizeUpload(id);
+			return put(...args);
+		});
+		await finalizeUpload(id);
+		expect((await rowOf(id)).upload?.status).toBe("complete");
+		expect((await state(auth, id)).state).toBe("ready");
+	});
+
+	it("does not hand a check that is still running to a second request", async () => {
+		const user = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const id = idOf(await create(auth, 4));
+		let open = () => {};
+		const gate = new Promise<void>((resolve) => (open = resolve));
+		const put = collections.blobStore.put.bind(collections.blobStore);
+		const spy = vi.spyOn(collections.blobStore, "put").mockImplementationOnce(async (...args) => {
+			await gate;
+			return put(...args);
+		});
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+		try {
+			const first = patch(auth, id, 0, Buffer.from("abcd"));
+			await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+			for (let i = 0; i < 6; i++) {
+				await vi.advanceTimersByTimeAsync(30_000);
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			expect((await state(auth, id)).state).toBe("processing");
+			expect(spy).toHaveBeenCalledTimes(1);
+			open();
+			expect((await first).status).toBe(204);
+		} finally {
+			open();
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("uploads at the edges", () => {
+	const takeFor = async (
+		user: User,
+		id: string,
+		conv: Awaited<ReturnType<typeof createTestConversation>>,
+		messageId: string
+	) => takeUploads(user.user._id, [id], conv, { messageId, locals: user.locals });
+
+	it("keeps the uploads of a renewed sign-in when an old code is used again", async () => {
+		const user = await createTestUser();
+		await appSignIn(user.user._id);
+		const old = await makeCode(user.user._id);
+		expect((await exchange(old)).ok).toBe(true);
+		const row = (await collections.appSignIns.find({}).sort({ _id: -1 }).toArray())[0];
+		const renewed = await signIn(user.user._id, { renewId: row._id });
+		const app = { authorization: `Bearer ${renewed.accessToken}` };
+		const id = idOf(await create(app, 4));
+		expect((await exchange(old)).ok).toBe(false);
+		expect((await state(app, id)).state).toBe("uploading");
+		// Ended for good, its uploads go, however often it is ended.
+		await endOwnAppSignIn(user.user._id, row._id.toString());
+		expect((await call(one.GET, "GET", id, { cookie: user.cookie })).status).toBe(404);
+	});
+
+	it("frees a shared upload only when every call that got it has given it back", async () => {
+		const user = await createTestUser();
+		const conv = await createTestConversation(user.locals);
+		const id = await uploaded(user, "shared by a repeat");
+		const first = await takeFor(user, id, conv, "m1");
+		const again = await takeFor(user, id, conv, "m1");
+		await first.release();
+		await expect(takeFor(user, id, conv, "m2")).rejects.toMatchObject({ code: "conflict" });
+		await again.release();
+		await expect(takeFor(user, id, conv, "m2")).resolves.toBeTruthy();
+	});
+
+	it("does not remove an upload that was used, even one read before it was", async () => {
+		const user = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const conv = await createTestConversation(user.locals);
+		const id = await uploaded(user, "used upload");
+		const before = await rowOf(id);
+		await takeFor(user, id, conv, "m1");
+		expect((await call(one.DELETE, "DELETE", id, { ...auth, ...TUS })).status).toBe(409);
+		expect(await removeUpload(before)).toBe(false);
+		expect((await state(auth, id)).state).toBe("used");
+		expect(await blobCount()).toBe(1);
+	});
+
+	it("holds the limit for creates made at once, and the first ones win", async () => {
+		const user = await createTestUser();
+		const results = await Promise.allSettled(
+			Array.from({ length: 70 }, () =>
+				createUpload(user.user._id, { name: "a.txt", type: "text/plain", size: 1, metadata: "" })
+			)
+		);
+		expect(results.map((r) => r.status === "fulfilled")).toEqual(
+			Array.from({ length: 70 }, (_, i) => i < MAX_OPEN_UPLOADS)
+		);
+		expect(await collections.transferTickets.countDocuments({})).toBe(MAX_OPEN_UPLOADS);
+	}, 60000);
+
+	it("waits for a create of the same user in another process", async () => {
+		const user = await createTestUser();
+		const key = `upload.create:${user.user._id.toString()}`;
+		const lock = await acquireLock(key);
+		if (!lock) throw new Error("the lock is taken");
+		let done = false;
+		const made = createUpload(user.user._id, {
+			name: "a.txt",
+			type: "text/plain",
+			size: 1,
+			metadata: "",
+		}).then(() => (done = true));
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(done).toBe(false);
+		await releaseLock(key, lock);
+		await made;
+		expect(done).toBe(true);
+	});
+
+	it.each(["https://elsewhere.example", "null"])(
+		"refuses a cookie write from the origin %s",
+		async (origin) => {
+			const user = await createTestUser();
+			const own = { cookie: user.cookie, origin: "http://localhost:5173" };
+			const id = idOf(await create(own, 4));
+			const foreign = { cookie: user.cookie, origin };
+			expect((await create(foreign, 4)).status).toBe(403);
+			expect((await patch(foreign, id, 0, Buffer.from("abcd"))).status).toBe(403);
+			expect((await call(one.HEAD, "HEAD", id, { ...foreign, ...TUS })).status).toBe(403);
+			const removed = await call(one.DELETE, "DELETE", id, { ...foreign, ...TUS });
+			expect(await code(removed)).toBe("forbidden_origin");
+			expect(await state(foreign, id)).toMatchObject({ offset: 0 });
+			expect((await patch(own, id, 0, Buffer.from("abcd"))).status).toBe(204);
+		}
+	);
 });

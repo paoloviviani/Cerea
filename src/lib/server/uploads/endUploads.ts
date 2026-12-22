@@ -8,11 +8,19 @@ import { collections } from "#lib/server/database.ts";
 import { releaseDigests } from "#lib/server/transfer/blobRefs.ts";
 import type { TransferTicket } from "#lib/types/FileRegistry.ts";
 
-/** The row, its staged chunks, and its bytes unless something else of the owner names them. */
-export async function removeUpload(row: TransferTicket): Promise<void> {
-	await collections.transferTickets.deleteOne({ _id: row._id });
-	await collections.transferChunks.deleteMany({ uploadId: row._id });
-	if (row.upload?.sha256) await releaseDigests(row.userId, [row.upload.sha256]);
+/**
+ * The row, its staged chunks, and its bytes unless something else of the owner names them. False,
+ * and nothing removed, when a message took it or is taking it: that is part of the delete itself.
+ */
+export async function removeUpload(row: TransferTicket): Promise<boolean> {
+	const removed = await collections.transferTickets.findOneAndDelete({
+		_id: row._id,
+		"userUpload.claim": { $exists: false },
+	});
+	if (!removed) return false;
+	await collections.transferChunks.deleteMany({ uploadId: removed._id });
+	if (removed.upload?.sha256) await releaseDigests(removed.userId, [removed.upload.sha256]);
+	return true;
 }
 
 /** An app sign-in ended: what it uploaded and no message took goes with it. */

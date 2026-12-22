@@ -85,11 +85,15 @@ export const PATCH = apiRoute(appendUploadEndpoint, async ({ event, locals, para
 
 export const DELETE = apiRoute(deleteUploadEndpoint, async ({ event, locals, params }) => {
 	requireTus(event.request);
-	const row = await findUpload(ownerOf(locals), params.id);
-	if (uploadState(row) === "processing" && row.userUpload.claim) {
-		throw new ApiProblem("conflict", "This upload is being sent.");
+	const owner = ownerOf(locals);
+	const row = await findUpload(owner, params.id);
+	if (!(await removeUpload(row))) {
+		const { claim } = (await findUpload(owner, params.id)).userUpload;
+		throw new ApiProblem(
+			"conflict",
+			claim?.file ? "This upload was already sent." : "This upload is being sent."
+		);
 	}
-	await removeUpload(row);
 	return new Response(null, { status: 204, headers: tusHeaders() });
 });
 

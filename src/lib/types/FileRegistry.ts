@@ -186,12 +186,16 @@ export interface UserUpload {
 	mime?: string;
 	/** The request checking the finished bytes, so that only one does. */
 	checkingAt?: Date;
+	checkingBy?: string;
 	error?: { code: "unsupported_file_type" | "file_too_large" | "internal"; detail: string };
 	/** The one message the upload went to. `file` is set once it has become that message's file. */
 	claim?: {
 		messageId: string;
 		conversationId: ObjectId;
+		/** The call turning it into the file. */
 		token: string;
+		/** The calls that use the claim. It is given up when the last of them gives it back. */
+		holders: string[];
 		at: Date;
 		file?: MessageFile;
 	};

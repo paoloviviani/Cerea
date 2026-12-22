@@ -66,6 +66,7 @@ export const createUploadEndpoint = defineEndpoint({
 		"forbidden_origin",
 		"unsupported_media_type",
 		"body_too_large",
+		"unavailable",
 	],
 });
 
@@ -101,7 +102,7 @@ export const headUploadEndpoint = defineEndpoint({
 			"Upload-Metadata": "As sent at creation.",
 		},
 	},
-	errors: ["not_found", "gone", "precondition_failed"],
+	errors: ["not_found", "gone", "precondition_failed", "forbidden_origin"],
 });
 
 export const appendUploadEndpoint = defineEndpoint({
@@ -145,10 +146,11 @@ export const deleteUploadEndpoint = defineEndpoint({
 	area: "files",
 	access: "user",
 	recentSignIn: false,
-	summary: "Removes an upload (tus 1.0 termination). A message that used it keeps its file.",
+	summary:
+		"Removes an upload (tus 1.0 termination). One that a message used, or is being sent with, cannot be removed.",
 	params,
 	status: 204,
 	response: z.undefined(),
 	raw: { requestHeaders: TUS, responseHeaders: { "Tus-Resumable": "`1.0.0`." } },
-	errors: ["not_found", "conflict", "precondition_failed"],
+	errors: ["not_found", "conflict", "precondition_failed", "forbidden_origin"],
 });

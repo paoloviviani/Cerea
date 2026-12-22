@@ -30,7 +30,22 @@ blob. A finished upload is a reference on that blob (`transfer/blobRefs.ts`) unt
 after a day; the TTL index and `sweepTransfer` then remove row and bytes. So it works on GridFS and
 S3 alike.
 
+## Failures
+
+- A chunk stored while the offset update failed would be refused for good by the unique index. The
+  next write that meets it moves the offset past it and answers 409, so `HEAD` gives the client the
+  repaired offset.
+- When the last byte is in, only a wrong digest, more bytes than announced or a gap fail the upload.
+  Anything else (the blob store, the database) leaves it open with its chunks, and the next `HEAD`,
+  `GET` or take tries again. The machine endpoint does the same on `HEAD`. One request checks a
+  user's upload at a time, and keeps its mark fresh while it works.
+
 ## Rules
+
+- A write from another `Origin` is refused, and so is a `HEAD`.
+- Creates of one user run one at a time (in the process, and by a `semaphores` lock between
+  processes), so that the limits hold for parallel requests.
+- `DELETE` answers 409 for an upload a message used or is being sent with.
 
 - Each call finds the row by id **and owner**; another user's id is a 404.
 - Size: the same limits as a send (30 MB, audio 25 MB), by the declared type at creation and by the
@@ -52,8 +67,10 @@ route. The caller has checked the chat's owner. It
    (`files/messageAttachments.ts`): extraction, page images, the user's reader, privacy rules;
 3. records each result on its row, so the same call again answers the same files without reading
    them again;
-4. returns `release()`, to call when the send fails. It gives back only what that call claimed. A
-   failure inside `takeUploads` releases by itself.
+4. returns `release()`, to call when the send fails. A repeat shares the claim, so the upload is
+   free only once every call that got it has given it back: a failed repeat of a sent message does
+   not free its uploads, nor does a failed first call free what a repeat is using. A failure inside
+   `takeUploads` releases by itself.
 
 A claim is refreshed while the work runs; one left by a process that died can be taken over after
 two minutes, by the same message only.

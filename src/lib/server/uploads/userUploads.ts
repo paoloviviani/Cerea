@@ -17,6 +17,7 @@ import {
 	maxAttachmentBytesFor,
 } from "#lib/constants/mime.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
+import { acquireLock, releaseLock } from "#lib/migrations/lock.ts";
 import { collections } from "#lib/server/database.ts";
 import { classifyUpload } from "#lib/server/files/classifyUpload.ts";
 import { uploadMessageFiles } from "#lib/server/files/messageAttachments.ts";
@@ -42,6 +43,8 @@ export const MAX_OPEN_UPLOAD_BYTES = 300 * 1024 * 1024;
 /** A claim or a check this long without a sign of life was left by a process that died. */
 const STALE_MS = 2 * 60 * 1000;
 const HEARTBEAT_MS = 30 * 1000;
+/** How long a create waits for the user's other creates. */
+const CREATE_WAIT_MS = 30 * 1000;
 /** An upload being turned into a file does not expire for this long. */
 const CLAIM_KEEPS_MS = 60 * 60 * 1000;
 
@@ -81,6 +84,39 @@ export async function findUpload(userId: OwnerKey, id: string): Promise<Row> {
 	return row as Row;
 }
 
+const creating = new Map<string, Promise<unknown>>();
+
+/**
+ * One create of a user at a time, in the order they arrived here, so that the limits hold and the
+ * first ones get the room. The database lock covers the other processes.
+ */
+async function inTurn<T>(userId: OwnerKey, work: () => Promise<T>): Promise<T> {
+	const key = `upload.create:${userId.toString()}`;
+	const locked = async () => {
+		const deadline = Date.now() + CREATE_WAIT_MS;
+		let lock = await acquireLock(key);
+		while (!lock) {
+			if (Date.now() > deadline) {
+				throw new ApiProblem("unavailable", "Uploads are busy. Try again shortly.");
+			}
+			await new Promise((resolve) => setTimeout(resolve, 25));
+			lock = await acquireLock(key);
+		}
+		try {
+			return await work();
+		} finally {
+			await releaseLock(key, lock);
+		}
+	};
+	const turn = (creating.get(key) ?? Promise.resolve()).then(locked, locked);
+	creating.set(key, turn);
+	try {
+		return await turn;
+	} finally {
+		if (creating.get(key) === turn) creating.delete(key);
+	}
+}
+
 export async function createUpload(
 	userId: OwnerKey,
 	input: { name: string; type: string; size: number; metadata: string; appSignInId?: string }
@@ -88,47 +124,46 @@ export async function createUpload(
 	const refusal = attachmentSizeRefusal(input);
 	if (refusal) throw new ApiProblem("file_too_large", refusal);
 
-	const minted = await mintUploadTicket({ userId, maxSize: input.size });
-	const _id = new ObjectId(minted.id);
-	const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS);
-	await collections.transferTickets.updateOne(
-		{ _id },
-		{
-			$set: {
-				expiresAt,
-				upload: { size: input.size, offset: 0, status: "open" },
-				userUpload: {
-					name: input.name,
-					declaredType: input.type,
-					metadata: input.metadata,
-					...(input.appSignInId ? { appSignInId: input.appSignInId } : {}),
+	return inTurn(userId, async () => {
+		const open = await collections.transferTickets
+			.find(
+				{
+					userId: await ownerFilterValue(userId),
+					userUpload: { $exists: true },
+					"userUpload.claim.file": { $exists: false },
+					"upload.status": { $ne: "failed" },
+					expiresAt: { $gt: new Date() },
 				},
-			},
+				{ projection: { "upload.size": 1 } }
+			)
+			.toArray();
+		const bytes = open.reduce((sum, row) => sum + (row.upload?.size ?? 0), input.size);
+		if (open.length >= MAX_OPEN_UPLOADS || bytes > MAX_OPEN_UPLOAD_BYTES) {
+			throw new ApiProblem(
+				"too_many_uploads",
+				"Too many uploads are waiting to be sent. Send or remove some of them first."
+			);
 		}
-	);
 
-	// Counted after the row exists, so that requests made at once cannot all pass.
-	const open = await collections.transferTickets
-		.find(
+		const minted = await mintUploadTicket({ userId, maxSize: input.size });
+		const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS);
+		await collections.transferTickets.updateOne(
+			{ _id: new ObjectId(minted.id) },
 			{
-				userId: await ownerFilterValue(userId),
-				userUpload: { $exists: true },
-				"userUpload.claim.file": { $exists: false },
-				"upload.status": { $ne: "failed" },
-				expiresAt: { $gt: new Date() },
-			},
-			{ projection: { "upload.size": 1 } }
-		)
-		.toArray();
-	const bytes = open.reduce((sum, row) => sum + (row.upload?.size ?? 0), 0);
-	if (open.length > MAX_OPEN_UPLOADS || bytes > MAX_OPEN_UPLOAD_BYTES) {
-		await collections.transferTickets.deleteOne({ _id });
-		throw new ApiProblem(
-			"too_many_uploads",
-			"Too many uploads are waiting to be sent. Send or remove some of them first."
+				$set: {
+					expiresAt,
+					upload: { size: input.size, offset: 0, status: "open" },
+					userUpload: {
+						name: input.name,
+						declaredType: input.type,
+						metadata: input.metadata,
+						...(input.appSignInId ? { appSignInId: input.appSignInId } : {}),
+					},
+				},
+			}
 		);
-	}
-	return { id: minted.id, expiresAt };
+		return { id: minted.id, expiresAt };
+	});
 }
 
 /** Yields at most `limit` bytes, and fails on more. */
@@ -195,12 +230,14 @@ export async function appendToUpload(
 
 /**
  * Once every byte is in: stores them as a blob and checks what they are. One request does it at a
- * time; another gets the row as it is.
+ * time; another gets the row as it is. A failure that may pass leaves the upload as it was, and
+ * the next call tries again.
  */
 export async function settle(userId: OwnerKey, row: Row): Promise<Row> {
 	if (row.userUpload.mime || uploadState(row) === "failed") return row;
 	if (row.upload.offset < row.upload.size) return row;
 	const id = row._id.toHexString();
+	const checkingBy = randomUUID();
 	const taken = await collections.transferTickets.updateOne(
 		{
 			_id: row._id,
@@ -210,9 +247,15 @@ export async function settle(userId: OwnerKey, row: Row): Promise<Row> {
 				{ "userUpload.checkingAt": { $lt: new Date(Date.now() - STALE_MS) } },
 			],
 		},
-		{ $set: { "userUpload.checkingAt": new Date() } }
+		{ $set: { "userUpload.checkingAt": new Date(), "userUpload.checkingBy": checkingBy } }
 	);
 	if (taken.matchedCount === 0) return findUpload(userId, id);
+	const mine = { _id: row._id, "userUpload.checkingBy": checkingBy };
+	const beat = setInterval(() => {
+		void collections.transferTickets
+			.updateOne(mine, { $set: { "userUpload.checkingAt": new Date() } })
+			.catch((err) => logger.warn({ err }, "upload_check_refresh_failed"));
+	}, HEARTBEAT_MS);
 	try {
 		await finalizeUpload(id);
 		await checkBytes(userId, await findUpload(userId, id));
@@ -221,10 +264,10 @@ export async function settle(userId: OwnerKey, row: Row): Promise<Row> {
 		logger.error({ err, uploadId: id }, "upload_finish_failed");
 		throw new ApiProblem("internal", "The upload could not be stored.");
 	} finally {
-		await collections.transferTickets.updateOne(
-			{ _id: row._id },
-			{ $unset: { "userUpload.checkingAt": "" } }
-		);
+		clearInterval(beat);
+		await collections.transferTickets.updateOne(mine, {
+			$unset: { "userUpload.checkingAt": "", "userUpload.checkingBy": "" },
+		});
 	}
 	return findUpload(userId, id);
 }
@@ -271,8 +314,9 @@ async function checkBytes(userId: OwnerKey, row: Row): Promise<void> {
  * would (`uploadMessageFiles`): extraction, page images, the user's reader, privacy rules.
  *
  * Each upload is claimed for `messageId` first, so it serves one message. The same call again
- * answers the same files. `release` gives back what this call claimed: call it when the send
- * fails. A failure in here releases by itself.
+ * answers the same files and shares the claim. `release` gives back this call's share: call it
+ * when the send fails. The upload is free once every call that got it has given it back. A
+ * failure in here releases by itself.
  *
  * The caller has checked that `conversation` is the user's.
  */
@@ -314,9 +358,15 @@ export async function takeUploads(
 	const token = randomUUID();
 	const claimed: Row[] = [];
 	const files = new Map<string, MessageFile>();
+	const shared: ObjectId[] = [];
 	const release = async () => {
+		const held = { $in: [...claimed.map((row) => row._id), ...shared] };
 		await collections.transferTickets.updateMany(
-			{ "userUpload.claim.token": token, _id: { $in: claimed.map((row) => row._id) } },
+			{ _id: held, "userUpload.claim.holders": token },
+			{ $pull: { "userUpload.claim.holders": token } }
+		);
+		await collections.transferTickets.updateMany(
+			{ _id: held, "userUpload.claim.holders": { $size: 0 } },
 			{ $unset: { "userUpload.claim": "" } }
 		);
 	};
@@ -351,6 +401,7 @@ export async function takeUploads(
 							messageId,
 							conversationId: conversation._id,
 							token,
+							holders: [token],
 							at: now,
 						},
 					},
@@ -362,12 +413,24 @@ export async function takeUploads(
 				claimed.push(row);
 				continue;
 			}
-			const claim = (await findUpload(userId, row._id.toHexString())).userUpload.claim;
-			const mine = claim?.messageId === messageId && claim.conversationId.equals(conversation._id);
-			if (mine && claim.file) {
-				files.set(row._id.toHexString(), claim.file);
+			// Already this message's file: share the claim, so that the call that made it cannot
+			// free the upload while this one uses it.
+			const made = await collections.transferTickets.findOneAndUpdate(
+				{
+					...(await ownedFilter(userId, row._id)),
+					"userUpload.claim.messageId": messageId,
+					"userUpload.claim.conversationId": conversation._id,
+					"userUpload.claim.file": { $exists: true },
+				},
+				{ $addToSet: { "userUpload.claim.holders": token } }
+			);
+			if (made?.userUpload?.claim?.file) {
+				shared.push(row._id);
+				files.set(row._id.toHexString(), made.userUpload.claim.file);
 				continue;
 			}
+			const claim = (await findUpload(userId, row._id.toHexString())).userUpload.claim;
+			const mine = claim?.messageId === messageId && claim.conversationId.equals(conversation._id);
 			throw new ApiProblem(
 				"conflict",
 				mine
