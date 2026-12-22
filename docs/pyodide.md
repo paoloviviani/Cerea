@@ -39,7 +39,7 @@ works even if the assistant could not read the file's text. Extracted text sits 
   wrote itself are lost.
 - **Size:** a file over 30 MB is not mounted, and once 100 MB is mounted the rest are not. A chip says
   which file was left out.
-- **Not mounted:** page images of scanned PDFs, pasted text, and anything in shared or read-only views
+- **Not mounted:** page images of scanned PDFs, and anything in shared or read-only views
   or the [Agents panel](agents-panel.md), which has its own computer.
 - Switching chats removes the previous chat's files. Knowledge files you mounted yourself stay.
 

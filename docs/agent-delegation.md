@@ -110,11 +110,8 @@ Ask the agent for these in words.
 
 ## Schedules an agent makes
 
-An agent can list, create, change and delete [schedules](schedules.md) that run on its computer, as you. Creating
-follows the session's step, but asks on Ask and Auto when the session is itself a scheduled run. Pausing or
-deleting the schedule that session is a run of needs no card. A new schedule is never looser than the session
-that made it; at most five running agent-made schedules per computer, and ten changes an hour. They are labelled
-**Created by an agent in …**.
+An agent can list, create, change and delete schedules that run on its computer, as you. What asks you first and
+the limits are in [Schedules](schedules.md#schedules-made-by-agents). They are labelled **Created by an agent in …**.
 
 ## Starting agents from the chat
 
