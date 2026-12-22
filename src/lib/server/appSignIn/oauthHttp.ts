@@ -1,6 +1,7 @@
 /**
  * The two endpoints an app calls with no token and no cookie: form-encoded in, RFC 6749 JSON out.
  */
+import { readTextCapped } from "#lib/server/readTextCapped.ts";
 import { RETRY_AFTER_S } from "./limits.ts";
 
 const NO_STORE = { "Cache-Control": "no-store", Pragma: "no-cache" };
@@ -23,9 +24,8 @@ export const rateLimited = () =>
 export async function readForm(request: Request): Promise<URLSearchParams | null> {
 	const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
 	if (type !== "application/x-www-form-urlencoded") return null;
-	if (Number(request.headers.get("content-length") ?? 0) > FORM_MAX) return null;
-	const text = await request.text().catch(() => null);
-	if (text === null || text.length > FORM_MAX) return null;
+	const text = await readTextCapped(request, FORM_MAX);
+	if (text === null) return null;
 	const form = new URLSearchParams(text);
 	const names = [...form.keys()];
 	return new Set(names).size === names.length ? form : null;
