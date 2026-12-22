@@ -249,13 +249,7 @@ export function messageAttachmentVersions(
 ): Array<{ file: MessageFile; versionId: string }> {
 	return attachmentsOf([message]).map((a) => ({
 		file: a.file,
-		versionId: attachmentVersionId(
-			conversationId,
-			message.id,
-			a.file.name,
-			a.sha256,
-			a.ordinal
-		),
+		versionId: attachmentVersionId(conversationId, message.id, a.file.name, a.sha256, a.ordinal),
 	}));
 }
 

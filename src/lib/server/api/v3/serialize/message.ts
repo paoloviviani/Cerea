@@ -27,8 +27,9 @@ function withoutDeleted(parts: Part[], message: Message, pruned: ReadonlySet<str
 			(message.oneVersionPerTurn === true && gone.has(part.identifier));
 		if (!deleted) return part;
 		gone.add(part.identifier);
-		const { edits: _, ...rest } = part;
-		return { ...rest, text: "", deleted: true };
+		const emptied = { ...part, text: "", deleted: true };
+		delete emptied.edits;
+		return emptied;
 	});
 }
 

@@ -107,7 +107,7 @@ function random(seed: number) {
 
 function cut(text: string, next: (below: number) => number): string[] {
 	const pieces: string[] = [];
-	for (let at = 0; at < text.length; ) {
+	for (let at = 0; at < text.length;) {
 		const size = 1 + next(next(3) === 0 ? 20 : 5);
 		pieces.push(text.slice(at, at + size));
 		at += size;

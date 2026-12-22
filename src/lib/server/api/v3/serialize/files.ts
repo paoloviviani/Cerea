@@ -32,13 +32,18 @@ export function conversationFileRefs(conversation: Pick<Conversation, "_id">) {
 		return { byId, byContent };
 	};
 
+	const missed = new Set<string>();
+
 	return {
 		/** A file a run or a tool produced, or undefined when it is no longer kept. */
 		async produced(name: string, sha256: string) {
 			const key = contentKey(name, sha256);
 			let found = (await (index ??= read())).byContent.get(key);
 			// Stored after the list was read.
-			if (!found) found = (await (index = read())).byContent.get(key);
+			if (!found && !missed.has(key)) {
+				found = (await (index = read())).byContent.get(key);
+				if (!found) missed.add(key);
+			}
 			return found ? { fileId: found.fileId, versionId: found.id } : {};
 		},
 

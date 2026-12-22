@@ -34,7 +34,8 @@ export function publishedPart(part: ReplyPart, index: number): Part {
 }
 
 const header = (part: ReplyPart, index: number) => {
-	const { edits: _, ...artifact } = part.artifact ?? {};
+	const artifact = { ...part.artifact };
+	delete artifact.edits;
 	return { type: part.kind, id: `p${index}`, ...artifact };
 };
 

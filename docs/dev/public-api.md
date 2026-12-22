@@ -74,6 +74,8 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
   all the same, so those entries publish its refusals too. The two OAuth routes skip the bearer
   check.
 
+Reading a chat's messages and following a reply: [public-api-stream.md](public-api-stream.md).
+
 ## Compatibility
 
 Allowed within `v3`: new endpoints, new optional inputs, new response fields, new event kinds, new
