@@ -7,7 +7,6 @@ import table from "../../../../../../docs/dev/public-api-routes.md?raw";
 
 const DOC = "docs/dev/public-api-routes.md";
 const METHODS = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
-const PAGE_KINDS = { "page.server": "load", "layout.server": "layout load" } as const;
 
 const sources = import.meta.glob("/src/routes/**/+{server,page.server,layout.server}.{ts,js}", {
 	query: "?raw",
@@ -19,7 +18,6 @@ const sources = import.meta.glob("/src/routes/**/+{server,page.server,layout.ser
 
 /** What a route file's row says in its Methods column, `stream` apart. */
 function methodsOf(kind: string, source: string): string {
-	if (kind !== "server") return PAGE_KINDS[kind as keyof typeof PAGE_KINDS];
 	const exported = new Set<string>();
 	for (const [, name] of source.matchAll(
 		/^export\s+(?:const|let|(?:async\s+)?function)\s+(\w+)/gm
@@ -36,12 +34,18 @@ function methodsOf(kind: string, source: string): string {
 			);
 		}
 	}
+	if (kind === "layout.server") return "layout load";
+	if (kind === "page.server") {
+		return ["load", "actions"].filter((name) => exported.has(name)).join(" ");
+	}
 	return METHODS.filter((method) => exported.has(method)).join(" ") || "any";
 }
 
-/** One key per route file: its directory, and for page code what it is. */
-const key = (route: string, methods: string) =>
-	Object.values(PAGE_KINDS).includes(methods as "load") ? `${route} (${methods})` : route;
+/** One key per route file: its directory, and for page code which kind it is. */
+function key(route: string, methods: string): string {
+	if (methods === "layout load") return `${route} (layout)`;
+	return /^(load|actions)/.test(methods) ? `${route} (page)` : route;
+}
 
 const files = new Map(
 	Object.entries(sources).map(([file, source]) => {

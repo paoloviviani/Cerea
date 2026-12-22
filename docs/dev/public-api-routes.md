@@ -4,9 +4,9 @@ Every route gets a step of the public API (ADR 0169, section 13) or a place outs
 (section 14). `routeTable.spec.ts` fails when a route file and this table disagree.
 
 - **Route:** the directory under `src/routes`; `/` is the root.
-- **Methods:** the handlers it exports (`any`: only `fallback`). `load` is a `+page.server.ts`,
-  `layout load` a `+layout.server.ts`; there are no form actions. `stream` sends events as they
-  happen.
+- **Methods:** the handlers it exports (`any`: only `fallback`). `load` is a `+page.server.ts`
+  (`load actions` when it also takes a form), `layout load` a `+layout.server.ts`. `stream` sends
+  events as they happen.
 - **Place:** `0` done, `1` to `4` the step that gives the route's job to `/api/v3`,
   `outside: <why>` stays as it is, `removed: <why>` can be deleted.
 
