@@ -128,7 +128,6 @@ export function createWebFetchStructuredBuiltin(
 ): BuiltinTool {
 	let uses = subRun?.state?.uses ?? 0;
 	const pageReads = subRun?.pageReads ?? { used: 0 };
-	pageReads.used += uses;
 	const limit = subRun ? MAX_FETCHES_PER_TURN : MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN;
 	return {
 		name: WEB_FETCH_STRUCTURED_TOOL_NAME,

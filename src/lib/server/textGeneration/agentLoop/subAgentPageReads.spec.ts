@@ -163,6 +163,17 @@ describe("page reads of sub-agents", () => {
 		});
 	});
 
+	const connector: Partial<NestedAgentDeps> = {
+		servers: [{ name: "srv", url: "https://srv.test/mcp" }],
+		mapping: { srv_do: { fnName: "srv_do", server: "srv", tool: "do" } },
+		mcpTools: [
+			{
+				type: "function",
+				function: { name: "srv_do", description: "do", parameters: { type: "object" } },
+			},
+		],
+		toolApproval: { policy: "manual", approvedTools: new Set(), relay: true },
+	};
 	const structured = (from: number, n: number) => ({
 		calls: reads(from, n).calls.map((call) => ({ ...call, name: "web_fetch_structured" })),
 	});
@@ -203,17 +214,40 @@ describe("page reads of sub-agents", () => {
 		expect(snapshot).toHaveBeenCalledTimes(14);
 	});
 
-	it("adds up what both tools had read before a pause", () => {
-		const pageReads = { used: 0 };
-		const [fetching, structure] = bothTools();
-		const first = fetching.forSubAgent?.({ uses: 12, read: [], failures: [] }, pageReads);
-		expect(first?.usedUp?.()).toBe(false);
-		const second = structure.forSubAgent?.({ uses: 8 }, pageReads);
-		expect([first?.usedUp?.(), second?.usedUp?.()]).toEqual([true, true]);
-		// Each keeps its own, so a second pause does not count them twice.
-		expect(first?.runState?.()).toMatchObject({ uses: 12 });
-		expect(second?.runState?.()).toEqual({ uses: 8 });
-		expect([fetching.usedUp?.(), structure.usedUp?.()]).toEqual([false, false]);
+	it("adds up both tools' reads across pauses, also while one is not on offer", async () => {
+		const tools = bothTools();
+		let paused: PausedNestedRun | undefined;
+		const run = async (script: Reply[], hostBuiltinTools: BuiltinTool[]) => {
+			const up = upstream(script);
+			const resume = paused && { paused, allow: true };
+			await runNestedAgent(
+				spec({
+					allowedTools: both,
+					relay: {
+						pause: async (kept) => {
+							paused = JSON.parse(JSON.stringify(kept)) as PausedNestedRun;
+							return true;
+						},
+					},
+					...(resume ? { task: "", resume } : {}),
+				}),
+				ctx,
+				{ ...deps(up.openai, tools[0]), ...connector, hostBuiltinTools }
+			);
+			return up.requests;
+		};
+		const ask = { calls: [{ name: "srv_do" }] };
+		await run([reads(0, 10), structured(10, 8), ask], tools);
+		// The browser is down: the 8 it read still count, and are kept for the next pause.
+		const without = await run([reads(18, 1), ask], [tools[0]]);
+		expect(offered(without[0])).toEqual(["web_fetch", "srv_do"]);
+		expect(paused?.toolState).toMatchObject({
+			web_fetch: { uses: 11 },
+			web_fetch_structured: { uses: 8 },
+		});
+		const last = await run([structured(19, 1), { content: "done" }], tools);
+		expect(offered(last[0])).toEqual(["web_fetch", "web_fetch_structured", "srv_do"]);
+		expect(offered(last[1])).toEqual(["srv_do"]);
 	});
 
 	it("keeps the count and the failures across a pause, and reads a paused row without them", async () => {
@@ -221,17 +255,6 @@ describe("page reads of sub-agents", () => {
 			if (address === url(0)) throw new FetchStatusError(404);
 			return page(address);
 		});
-		const extra: Partial<NestedAgentDeps> = {
-			servers: [{ name: "srv", url: "https://srv.test/mcp" }],
-			mapping: { srv_do: { fnName: "srv_do", server: "srv", tool: "do" } },
-			mcpTools: [
-				{
-					type: "function",
-					function: { name: "srv_do", description: "do", parameters: { type: "object" } },
-				},
-			],
-			toolApproval: { policy: "manual", approvedTools: new Set(), relay: true },
-		};
 		let paused: PausedNestedRun | undefined;
 		const relay: NestedAgentSpec["relay"] = {
 			pause: async (kept) => {
@@ -241,7 +264,7 @@ describe("page reads of sub-agents", () => {
 		};
 		const tool = fetchTool();
 		const first = upstream([reads(0, 20), { calls: [{ name: "srv_do" }] }]);
-		await runNestedAgent(spec({ relay }), ctx, { ...deps(first.openai, tool), ...extra });
+		await runNestedAgent(spec({ relay }), ctx, { ...deps(first.openai, tool), ...connector });
 		expect(paused?.toolState?.web_fetch).toMatchObject({ uses: 20 });
 		fetchPage.mockClear();
 
@@ -249,7 +272,7 @@ describe("page reads of sub-agents", () => {
 		if (!paused) throw new Error("did not pause");
 		await runNestedAgent(spec({ relay, task: "", resume: { paused, allow: true } }), ctx, {
 			...deps(next.openai, tool),
-			...extra,
+			...connector,
 		});
 		expect(offered(next.requests[0])).toEqual(["srv_do"]);
 		expect(toolTexts(next.requests[1]).at(-1)).toContain(NOT_FETCHED_AGAIN_NOTE);
@@ -259,7 +282,7 @@ describe("page reads of sub-agents", () => {
 		const old = upstream([reads(30, 1), { content: "done" }]);
 		await runNestedAgent(spec({ relay, task: "", resume: { paused, allow: true } }), ctx, {
 			...deps(old.openai, tool),
-			...extra,
+			...connector,
 		});
 		expect(offered(old.requests[0])).toContain("web_fetch");
 		expect(toolTexts(old.requests[1]).at(-1)).toContain("Title:");

@@ -420,7 +420,6 @@ export function createWebFetchBuiltin(
 	// page-reading tool draws on the same ones.
 	let uses = subRun?.state?.uses ?? 0;
 	const pageReads = subRun?.pageReads ?? { used: 0 };
-	pageReads.used += uses;
 	// Per turn, or per sub-agent run (each has its own instance): paging through one long page or
 	// document costs one fetch and one extraction, not one per chunk.
 	const cache = new Map<string, ReadablePage>();

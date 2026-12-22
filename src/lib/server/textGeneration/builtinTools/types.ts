@@ -129,7 +129,7 @@ export interface BuiltinTool {
 	 * A fresh instance for one sub-agent run, with its own counters and memory; what it allows,
 	 * who it acts as and any persistent cache are this one's. `state` is what `runState` returned
 	 * before the run paused. A tool that reads pages counts them in `pageReads`, which the run's
-	 * tools share. Tools without it are shared with the turn.
+	 * tools share and which already holds what was read before the pause. Tools without it are shared with the turn.
 	 */
 	forSubAgent?(state: unknown, pageReads: PageReads): BuiltinTool;
 	/** True once the run has used all this instance allows: it is then no longer offered. */
