@@ -849,7 +849,7 @@
 			<!-- Nothing is typed or drawn while a save is being made: it would be lost. -->
 			<div bind:this={pages} class="pdfViewer" inert={saving}></div>
 		</div>
-		<div bind:this={alertElement} class="sr-only" role="status" aria-live="polite"></div>
+		<div bind:this={alertElement} class="sr-only" aria-live="polite"></div>
 		<div bind:this={commentAnchor} id="commentPopup" class="sr-only"></div>
 
 		{#if commentView}
@@ -963,6 +963,13 @@
 	}
 	:global(.cerea-pdf .pdfViewer button::before) {
 		vertical-align: top;
+	}
+	/*
+	 * The comment mark sits on a white page and takes the note's colour: the dark theme's pale
+	 * icon would not show on it.
+	 */
+	:global(.cerea-pdf.cerea-pdf .pdfViewer .annotationCommentButton) {
+		color-scheme: light;
 	}
 	/* The viewer's stylesheet sets `color-scheme` on its root; follow the app's theme. */
 	:global(.cerea-pdf.cerea-pdf) {

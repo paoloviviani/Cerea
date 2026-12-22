@@ -54,7 +54,7 @@ async function interceptSave(
 	const saves: Saved[] = [];
 	await page.route(`**/conversation/${cid}/pdf-edit`, async (route) => {
 		const request = route.request();
-		const form = await new Response(request.postDataBuffer(), {
+		const form = await new Response(request.postDataBuffer() as Uint8Array<ArrayBuffer>, {
 			headers: { "content-type": request.headers()["content-type"] },
 		}).formData();
 		const saved: Saved = {
