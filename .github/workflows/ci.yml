@@ -139,6 +139,10 @@ jobs:
           npm run protocol-schema
           git diff --exit-code -- agent/protocol-schema
           test -z "$(git status --porcelain -- agent/protocol-schema)"
+      # ADR 0169: the public API against the latest release's committed OpenAPI file (a spec already
+      # checks that the committed file is what the code generates).
+      - name: The public API stays compatible with the last release
+        run: scripts/api-compat.sh
       # galopinUpgrade.spec.ts runs the installer's --upgrade tests under busybox ash too.
       - run: command -v busybox >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq busybox-static)
       # One shared Mongo, no per-file isolation: the files run serially.

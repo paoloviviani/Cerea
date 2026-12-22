@@ -686,6 +686,14 @@ Cross-process signals are doorbells over Valkey (`src/lib/server/bus/`, ADR 0160
 
 Full reference: [docs/dev/event-bus.md](docs/dev/event-bus.md).
 
+### The public API (ADR 0169)
+
+`/api/v3`: one entry per endpoint in `src/lib/api/v3/`, routes wrapped in `apiRoute`, errors as
+problem documents, and a committed OpenAPI file (`npm run api-schema`). Changes to it must stay
+compatible; CI compares it with the last release's.
+
+Full reference: [docs/dev/public-api.md](docs/dev/public-api.md).
+
 ### Configuration
 
 Every environment variable is declared once in `src/lib/server/env/schema.ts`
