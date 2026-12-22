@@ -42,3 +42,6 @@ export function bottomClearance(composerHeight: number | undefined): number {
 export function anchorMinHeight(viewportHeight: number, clearance: number): number {
 	return Math.max(0, viewportHeight - ANCHOR_TOP_OFFSET_PX - clearance);
 }
+
+/** Gap kept between a waiting card's buttons and the composer. */
+export const ASK_CLEARANCE_PX = 8;

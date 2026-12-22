@@ -433,4 +433,23 @@ describe("submitElicitationAnswer", () => {
 
 		expect(result).toMatchObject({ ok: false, status: 409 });
 	});
+
+	it("says a withdrawn, expired or stopped request is no longer waiting", async () => {
+		const gone = {
+			ok: false,
+			status: 409,
+			error: "This request is no longer waiting for an answer.",
+		};
+		const answer = { conversationId, action: "accept" as const, content: { name: "Ada" } };
+
+		const closed = await pendingRow();
+		await collections.mcpElicitations.updateOne(
+			{ elicitationId: closed },
+			{ $set: { status: "resolved", action: "cancel" } }
+		);
+		expect(await submitElicitationAnswer({ ...answer, elicitationId: closed })).toEqual(gone);
+
+		const expired = await pendingRow({ expiresAt: new Date(Date.now() - 1) });
+		expect(await submitElicitationAnswer({ ...answer, elicitationId: expired })).toEqual(gone);
+	});
 });

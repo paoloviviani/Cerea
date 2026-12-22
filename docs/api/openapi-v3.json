@@ -1,0 +1,464 @@
+{
+	"openapi": "3.1.0",
+	"info": {
+		"title": "Cerea API",
+		"version": "3.0.1",
+		"license": {
+			"name": "Apache-2.0",
+			"identifier": "Apache-2.0"
+		},
+		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
+		"x-status": "preview",
+		"x-revision": 1
+	},
+	"servers": [
+		{
+			"url": "../../"
+		}
+	],
+	"paths": {
+		"/api/v3/discovery": {
+			"get": {
+				"operationId": "getDiscovery",
+				"summary": "What this server offers, for an app that only has its address.",
+				"tags": [
+					"server"
+				],
+				"security": [],
+				"x-recent-sign-in": false,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"name": {
+											"type": "string",
+											"description": "The name of the instance."
+										},
+										"versions": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"version": {
+														"type": "string"
+													},
+													"status": {
+														"type": "string",
+														"x-extensible-enum": [
+															"preview",
+															"stable"
+														],
+														"description": "Known values: preview, stable. More may be added."
+													},
+													"revision": {
+														"type": "integer",
+														"minimum": -9007199254740991,
+														"maximum": 9007199254740991,
+														"description": "Grows when the contract changes."
+													}
+												},
+												"required": [
+													"version",
+													"status",
+													"revision"
+												]
+											}
+										},
+										"apiBasePath": {
+											"type": "string"
+										},
+										"issuer": {
+											"type": "string",
+											"description": "The server's public address, without a trailing slash. An app compares it with the `iss` that sign-in returns (RFC 9207)."
+										},
+										"signIn": {
+											"type": "object",
+											"properties": {
+												"available": {
+													"type": "boolean",
+													"description": "False where apps cannot sign in; the addresses are then left out."
+												},
+												"authorize": {
+													"description": "The page to open in the system browser.",
+													"type": "string"
+												},
+												"token": {
+													"type": "string"
+												},
+												"revoke": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"available"
+											]
+										}
+									},
+									"required": [
+										"name",
+										"versions",
+										"apiBasePath",
+										"issuer",
+										"signIn"
+									]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/me": {
+			"get": {
+				"operationId": "getMe",
+				"summary": "The signed-in user, the server's version and limits, and which features are on.",
+				"tags": [
+					"account"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"user": {
+											"description": "Null for a web session on an instance without sign-in.",
+											"type": [
+												"object",
+												"null"
+											],
+											"properties": {
+												"username": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"name": {
+													"type": "string"
+												},
+												"email": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"avatarUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"username",
+												"name",
+												"email",
+												"avatarUrl"
+											]
+										},
+										"version": {
+											"type": "string",
+											"description": "The Cerea version."
+										},
+										"client": {
+											"type": "object",
+											"properties": {
+												"kind": {
+													"type": "string",
+													"x-extensible-enum": [
+														"web",
+														"app"
+													],
+													"description": "Known values: web, app. More may be added."
+												},
+												"appName": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"deviceName": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"kind",
+												"appName",
+												"deviceName"
+											]
+										},
+										"limits": {
+											"type": "object",
+											"properties": {
+												"maxAttachmentBytes": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"maxAudioAttachmentBytes": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"maxMessageAttachmentsBytes": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"maxDocumentBytes": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991,
+													"description": "A file added to a project or knowledge base."
+												},
+												"messagesPerMinute": {
+													"description": "Null when there is no limit.",
+													"type": [
+														"integer",
+														"null"
+													],
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": [
+												"maxAttachmentBytes",
+												"maxAudioAttachmentBytes",
+												"maxMessageAttachmentsBytes",
+												"maxDocumentBytes",
+												"messagesPerMinute"
+											]
+										},
+										"features": {
+											"type": "object",
+											"propertyNames": {
+												"type": "string"
+											},
+											"additionalProperties": {
+												"type": "boolean"
+											},
+											"description": "What is on for this user, by name. A client hides what is missing or false, and never guesses from the version."
+										}
+									},
+									"required": [
+										"user",
+										"version",
+										"client",
+										"limits",
+										"features"
+									]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/openapi.json": {
+			"get": {
+				"operationId": "getOpenApi",
+				"summary": "This document.",
+				"tags": [
+					"server"
+				],
+				"security": [],
+				"x-recent-sign-in": false,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"propertyNames": {
+										"type": "string"
+									},
+									"additionalProperties": {},
+									"description": "An OpenAPI 3.1 document."
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"components": {
+		"securitySchemes": {
+			"appToken": {
+				"type": "http",
+				"scheme": "bearer",
+				"description": "An app sign-in's token."
+			}
+		},
+		"schemas": {
+			"Problem": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"description": "A URI naming the kind of problem."
+					},
+					"title": {
+						"type": "string"
+					},
+					"status": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"detail": {
+						"type": "string"
+					},
+					"code": {
+						"type": "string",
+						"x-extensible-enum": [
+							"invalid_request",
+							"invalid_cursor",
+							"unauthenticated",
+							"reauth_required",
+							"forbidden",
+							"forbidden_origin",
+							"not_found",
+							"method_not_allowed",
+							"conflict",
+							"body_too_large",
+							"unsupported_media_type",
+							"rate_limited",
+							"internal",
+							"upstream_error",
+							"unavailable",
+							"gateway_unavailable",
+							"upstream_timeout"
+						]
+					},
+					"requestId": {
+						"type": "string"
+					},
+					"fields": {
+						"description": "For `invalid_request`: the paths of the fields that failed, such as `body.name`.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"type",
+					"title",
+					"status",
+					"detail",
+					"code",
+					"requestId"
+				]
+			}
+		}
+	}
+}

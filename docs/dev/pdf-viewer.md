@@ -72,6 +72,10 @@ editor and `ENABLE_FORMS` (see Editing below).
   no label.
 - **Destroying** is `handle.destroy()` (listeners and pages), then the loading task
   (`openPdf`'s `signal` or `destroy`). Both happen on every change of document.
+- **Pages that arrive late.** Once the first page is drawn pdf.js asks for all the others, and
+  closing the viewer does not take that back. `pagesUntilClosed` leaves those requests without an
+  answer: otherwise pdf.js throws (the document is still open, as when switching to editing) or
+  logs "Unable to get page" (the document was closed too).
 - **Data files.** `scripts/sync_pdfjs.mjs` (predev and prebuild) copies `cmaps/`,
   `standard_fonts/`, `wasm/` (JBIG2, JPEG 2000, colour; not the QuickJS scripting engine),
   `iccs/` and the one note icon into `static/pdfjs/<version>/`; `pdfAssetsPath` in
@@ -89,7 +93,18 @@ editor and `ENABLE_FORMS` (see Editing below).
 only for the newest stored version of a `.pdf` of the user's own chat. An attached PDF is
 edited in the plain preview (`PreviewPane`): `UploadedFile` asks `GET …/pdf-edit`
 whether it is still the newest version of its name (`ChatWindow` sets the context,
-`pdfAttachment.ts`), and the save moves the pane to the file panel. Signed (listed by
+`pdfAttachment.ts`), and the save moves the pane to the file panel. An attachment opened while
+its turn is still running is not stored yet (`base64` with `binary`): `UploadedFile` keeps hold of
+that preview and, when the chip's file turns into a `hash` one, adds the attachment to it, only if
+it is still the preview shown and the bytes on screen hash to the file's `sha256`; a status request
+that fails is retried a few times while that holds. `PdfViewer`
+takes an `edit` that arrives late without reading the document again. On a phone the pane is held
+through the reload that ends the turn (`HELD_THROUGH_RELOAD` in `paneHistory.svelte.ts`).
+
+The save notice names no version number: the pane shows it beside the notice, and the two count
+differently (the server counts the attachment as version 1, the file panel lists saved files only).
+It adds that the newer version is also kept when the answer has `supersededVersion`. One save per
+user runs at a time: a second one is refused with 429 `save_running`. Signed (listed by
 `getSignatures()`, or a filled `/ByteRange [0 b c d]`, the one rule of
 `pdfSignature.ts` for page and server; an empty signature field is neither) and
 encrypted files (also with only an owner password) stay read only. Save is `doc.saveDocument()`, posted to
@@ -97,6 +112,8 @@ encrypted files (also with only an owner password) stay read only. Save is `doc.
 
 Traps of the editor:
 
+- **What the patch needs.** `guardPdfEditorListeners` throws when a release no longer has the
+  methods it patches; `pdfEditor.spec.ts` checks the shipped one.
 - **Listeners on window and document.** pdf.js takes keys, copy, cut, paste, drag and
   drop wherever they happen and cancels them. `guardPdfEditorListeners` patches the
   manager's prototype (the listeners are bound in the constructor) so that each passes
@@ -133,5 +150,11 @@ Traps of the editor:
 - **The held version.** A newer version arriving, or the registry rebuilding, must not
   reload a document with unsaved changes: the panel keeps the edited version, and
   `FileArtifactView`'s fetch depends only on primitive values of the version.
+- **New pictures overlap.** pdf.js puts each new image and signature at the middle of the page's
+  visible part. `separate` (`pdfEditor.ts`) moves one that shares its centre with another editor:
+  images through a patch of `AnnotationEditorLayer.prototype.addUndoableEditor`, signatures after
+  `addSignature`. After an upgrade, check that both still run once the item has its size (the
+  client spec "a new picture or signature" does). Items only in the file's annotation layer, not
+  opened as editors, are not looked at.
 - **Signatures** are never stored: `signatureManager` reports nothing saved.
 - `getDocument` gets a copy of the caller's bytes; keep it that way.

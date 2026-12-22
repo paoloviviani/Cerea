@@ -39,6 +39,9 @@ export type PdfSaveReason =
 	| "base_missing"
 	| "conflict";
 
+/** Refused before the save is looked at: one at a time for each user. */
+export const PDF_SAVE_RUNNING_REASON = "save_running";
+
 export type PdfSaveResult =
 	| { kind: "unchanged" }
 	| {
@@ -65,6 +68,10 @@ const BASE_MISSING = () =>
 	refused(404, "base_missing", "The version this PDF was opened from is not available.");
 
 export const PDF_BUSY_MESSAGE = "Too many PDFs are being saved. Try again in a moment.";
+
+/** The same user's second save while the first is still running. */
+export const PDF_SAVE_RUNNING_MESSAGE =
+	"Another save of yours is still running. Wait a moment, then try again.";
 
 const busy: PdfSaveResult = {
 	kind: "refused",

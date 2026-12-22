@@ -656,6 +656,13 @@ export interface PlaywrightGateDeps {
 	call: (tool: string, args: Record<string, unknown>) => Promise<GateCallResult>;
 	/** The card. Absent: nobody to ask, so a commit is refused. */
 	approve?: Approver;
+	/**
+	 * A browser the extension serves: aborts, with the extension's sentence as reason, when its user
+	 * stops browser control. A card that is up closes then, and the call is answered with it.
+	 */
+	stopped?: AbortSignal;
+	/** Call once the call these were made for has been judged: ends the watch behind `stopped`. */
+	done?: () => void;
 	rules: SiteRules;
 	ceiling: Ceiling;
 	unattended?: boolean;
@@ -1455,6 +1462,12 @@ async function settle(
 		screenshot = undefined;
 	}
 
+	// Stopped while the gate was looking at the page: no card for a browser that is not Cerea's.
+	const stopped = (): GateVerdict | undefined =>
+		deps.stopped?.aborted ? { allow: false, message: String(deps.stopped.reason) } : undefined;
+	const early = stopped();
+	if (early) return early;
+
 	const answer = await deps.approve({
 		sentence: j.sentence,
 		site: j.site ?? j.classification.targetHost ?? hostOf(currentUrl) ?? currentUrl,
@@ -1465,17 +1478,37 @@ async function settle(
 		...(again ? { taskScope: true } : {}),
 		...(screenshot ? { screenshot } : {}),
 	});
+	// The stop closed the card, or came with the click: either way nothing can run.
 	if (answer.verdict === "aborted")
-		return { allow: false, message: "Aborted by user", aborted: true };
+		return stopped() ?? { allow: false, message: "Aborted by user", aborted: true };
 	if (answer.verdict !== "approved") return refusedAnswer(answer.verdict);
+	// Stopped from here on: nothing runs, so the card must not stay "Allowed".
+	const stoppedAfterAllow = async (): Promise<GateVerdict | undefined> => {
+		const verdict = stopped();
+		if (verdict) await answer.withdraw?.();
+		return verdict;
+	};
+	const afterAnswer = await stoppedAfterAllow();
+	if (afterAnswer) return afterAnswer;
 
 	// The page may have moved while the user decided: what was approved must still be what runs.
-	if (j.recheck && !(await j.recheck())) {
-		return {
-			allow: false,
-			message:
-				"REFUSED (the page changed while the user decided). Nothing was run. Look at the page again and choose, or stop.",
-		};
+	// A read that ran into the stop did not see a changed page.
+	if (j.recheck) {
+		const unchanged = await j.recheck().catch(async (err) => {
+			if (stopped()) return false;
+			// Taken over by the user: nothing runs either.
+			if (err instanceof TakenOverError) await answer.withdraw?.();
+			throw err;
+		});
+		const afterRecheck = await stoppedAfterAllow();
+		if (afterRecheck) return afterRecheck;
+		if (!unchanged) {
+			return {
+				allow: false,
+				message:
+					"REFUSED (the page changed while the user decided). Nothing was run. Look at the page again and choose, or stop.",
+			};
+		}
 	}
 	if (answer.scope === "site" && allowance) {
 		state.scopes.add(allowance);
@@ -1728,7 +1761,12 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 					...(w.userId ? { userId: w.userId } : {}),
 				})
 			: undefined;
-	const bound = approve && w.signal ? (ask: ApprovalAsk) => approve(ask, w.signal) : approve;
+	// Taken before the call touches the browser, so a stop at any point of it is seen. Last of
+	// what can fail here: whoever got the deps is who ends the watch.
+	const watch =
+		ref && noFiles ? (await import("./extensionHost")).watchBrowserStop(ref.deviceId) : undefined;
+	const stopped = watch?.signal;
+	const bound = approve && ((ask: ApprovalAsk) => approve(ask, w.signal, stopped));
 	const held = w.taskGrants;
 	// One run can use several computers: the url names the computer, so a grant stays on its own.
 	const taskGrants: PlaywrightGateDeps["taskGrants"] = held && {
@@ -1744,6 +1782,7 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 				timeoutMs: FACTS_TIMEOUT_MS,
 			}),
 		...(bound ? { approve: bound } : {}),
+		...(watch ? { stopped: watch.signal, done: watch.done } : {}),
 		rules: w.rules,
 		ceiling: ceilingOf(w.policy),
 		...(w.unattended ? { unattended: true } : {}),

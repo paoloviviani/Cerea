@@ -67,7 +67,6 @@ import {
 } from "#lib/server/knowledge/service.ts";
 import type { Project, ProjectView } from "#lib/types/Project.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
-import type { Message } from "#lib/types/Message.ts";
 import type { User } from "#lib/types/User.ts";
 import { isAcknowledgement } from "#lib/server/retrievalSkip.ts";
 import { fenceRetrievedPassages } from "#lib/server/textGeneration/untrusted.ts";
@@ -908,6 +907,71 @@ async function storedEmbedder(
 	return {};
 }
 
+/** Writes of a transcript before a conversation that keeps changing is left to its next turn. */
+const INDEX_ATTEMPTS = 3;
+
+/**
+ * A conversation as its project's memory keeps it: "gone" when it no longer exists, "moved" when
+ * it is no longer in this project. An answer still being written is left out: the end of its own
+ * turn indexes it.
+ */
+async function readTranscript(conversationId: Conversation["_id"], projectId: Project["_id"]) {
+	// Before the messages: a run that ends in between then leaves its answer out, not half of it in.
+	const runs = await collections.generations
+		.find({ conversationId, status: "running" }, { projection: { messageId: 1 } })
+		.toArray();
+	const row = await collections.conversations.findOne(
+		{ _id: conversationId },
+		{
+			projection: {
+				projectId: 1,
+				title: 1,
+				"messages.id": 1,
+				"messages.from": 1,
+				"messages.content": 1,
+			},
+		}
+	);
+	if (!row) return "gone";
+	if (!row.projectId?.equals(projectId)) return "moved";
+	const running = new Set(runs.map((run) => run.messageId));
+	const lines = row.messages
+		.filter(
+			(message) =>
+				(message.from === "user" || message.from === "assistant") &&
+				!running.has(message.id) &&
+				message.content.trim()
+		)
+		.map((message) => ({
+			id: message.id,
+			text: `${message.from === "user" ? "Asked" : "Answered"}: ${message.content}`,
+		}))
+		.filter((line) => line.text.length > 8);
+	return {
+		title: row.title,
+		/** Every message still there, and those whose text is in the transcript. */
+		ids: new Set(row.messages.map((message) => message.id)),
+		spoken: lines.map((line) => line.id),
+		// The whole thread, not the last turn: a transcript is only useful as
+		// a unit, and `source_ref` makes rewriting it cheap and idempotent.
+		transcript: lines.map((line) => line.text).join("\n\n"),
+	};
+}
+
+/**
+ * Drop one conversation's transcript from one project's space. Not by conversation alone: a chat
+ * moved to another project has its transcript there, which stays.
+ */
+async function forgetTranscript(baseId: string, sourceRef: string): Promise<void> {
+	if (!ObjectId.isValid(baseId)) return;
+	const docs = await collections.knowledgeDocuments
+		.find({ storeId: new ObjectId(baseId), sourceRef }, { projection: { _id: 1 } })
+		.toArray();
+	if (docs.length === 0) return;
+	const { deleteDerived } = await import("#lib/server/knowledge/deleteDerived.ts");
+	await deleteDerived({ documentIds: docs.map((doc) => doc._id) });
+}
+
 /**
  * Write a conversation's exchange into its project's memory base.
  *
@@ -926,23 +990,28 @@ async function storedEmbedder(
 export async function indexConversation(options: {
 	project: Project;
 	conversation: Conversation;
-	messages: Message[];
 	token: string | undefined;
 	/** The turn's locals: whose memory base this is, for ownership and reach. */
 	locals: App.Locals | undefined;
 }): Promise<void> {
-	const { project, conversation, messages, token, locals } = options;
+	const { project, conversation, token, locals } = options;
 	// No pipeline, no memory: with the deployment switch off there is no store
 	// to write to, and answering the turn never depended on this anyway.
 	if (!project.indexPastChats || !token || !knowledgeEnabled()) return;
 
 	if (!locals?.user) return;
 	const sourceRef = conversationSourceRef(conversation._id);
-	const title = conversation.title || "Untitled conversation";
+	let title = conversation.title || "Untitled conversation";
 	// Known once the base exists, so a failure can be put where the person
 	// looks: the base's own document list.
 	let failedInto: ObjectId | undefined;
 	try {
+		// Moved or deleted before the write began: no space is made for it.
+		if (typeof (await readTranscript(conversation._id, project._id)) === "string") {
+			if (project.memoryBaseId) await forgetTranscript(project.memoryBaseId, sourceRef);
+			return;
+		}
+
 		// The chat's own store, since ADR 0070: the memory base is created
 		// here, owned by the *project's* owner whoever is talking, and written
 		// in-process as its owner (see the header).
@@ -972,35 +1041,53 @@ export async function indexConversation(options: {
 			}
 		}
 
-		// The whole thread, not the last turn: a transcript is only useful as
-		// a unit, and `source_ref` makes rewriting it cheap and idempotent.
-		const transcript = messages
-			.filter((message) => message.from === "user" || message.from === "assistant")
-			.map((message) => `${message.from === "user" ? "Asked" : "Answered"}: ${message.content}`)
-			.filter((line) => line.length > 8)
-			.join("\n\n");
-		if (transcript.trim().length < 40) {
-			// Nothing worth retrieving — and nothing worth keeping either: a
-			// transcript shortened under the minimum (an edit, a message
-			// delete) must not leave its longer predecessor retrievable.
-			const { deleteDerived } = await import("#lib/server/knowledge/deleteDerived.ts");
-			await deleteDerived({ conversationId: conversation._id });
-			return;
-		}
+		const forget = () => forgetTranscript(baseId, sourceRef);
+		// From the database, not from the turn's memory: a message deleted during the turn must
+		// stay out, and another branch's answer belongs in.
+		let read = await readTranscript(conversation._id, project._id);
+		for (let attempt = 1; typeof read !== "string"; attempt++) {
+			title = read.title || "Untitled conversation";
+			const { transcript } = read;
+			if (transcript.trim().length < 40) {
+				// Nothing worth retrieving — and nothing worth keeping either: a
+				// transcript shortened under the minimum (an edit, a message
+				// delete) must not leave its longer predecessor retrievable.
+				await forget();
+				return;
+			}
 
-		await addText(baseId, writer, token, { text: transcript, title, source_ref: sourceRef });
+			let failure: { err: unknown } | undefined;
+			try {
+				await addText(baseId, writer, token, { text: transcript, title, source_ref: sourceRef });
+			} catch (err) {
+				failure = { err };
+			}
 
-		// The conversation may have been deleted mid-index (the route deletes
-		// the row before calling deleteDerived). Without this the write above
-		// resurrects its transcript in the base.
-		const gone = await collections.conversations.countDocuments(
-			{ _id: conversation._id },
-			{ limit: 1 }
-		);
-		if (gone === 0) {
-			const { deleteDerived } = await import("#lib/server/knowledge/deleteDerived.ts");
-			await deleteDerived({ conversationId: conversation._id });
+			// The conversation may have changed, moved or gone while this was written: the route
+			// deletes first and removes the transcript after, so the write above can bring back
+			// what was just removed. It can also land after a newer one.
+			const after = await readTranscript(conversation._id, project._id);
+			if (typeof after === "string") break;
+			const lost = read.spoken.some((id) => !after.ids.has(id));
+			// Deleted text goes at once, and what is left is written whatever the attempts: each
+			// such round needs another deletion, so this ends.
+			if (lost) await forget();
+			else {
+				// Deleting an answer that was still being written removes the document too, although
+				// its text was never in it: write it again.
+				const removed =
+					(await collections.knowledgeDocuments.countDocuments(
+						{ storeId: new ObjectId(baseId), sourceRef },
+						{ limit: 1 }
+					)) === 0;
+				if ((after.transcript === transcript && !removed) || attempt >= INDEX_ATTEMPTS) {
+					if (failure) throw failure.err;
+					return;
+				}
+			}
+			read = after;
 		}
+		await forget();
 	} catch (err) {
 		logger.warn(
 			{ err, project: project.name, conversation: conversation._id.toString() },
@@ -1008,10 +1095,10 @@ export async function indexConversation(options: {
 		);
 		// An ingest failure is already on the document's row; this is for the
 		// rest (the write itself refused, the store unreachable).
-		// Not for a conversation deleted mid-index: that would recreate a row
+		// Not for a conversation deleted or moved mid-index: that would recreate a row
 		// carrying its title.
 		const stillThere = await collections.conversations.countDocuments(
-			{ _id: conversation._id },
+			{ _id: conversation._id, projectId: project._id },
 			{ limit: 1 }
 		);
 		if (failedInto && stillThere > 0) {

@@ -134,6 +134,12 @@ export class StickToBottomController {
 	private lastMax: number;
 	private upwardDrift = 0;
 
+	/** The reader moved the view, either way, since it last landed. A view that is merely
+	 * parked (read mode's landing) does not count. */
+	private readerMoved = false;
+	private downwardDrift = 0;
+	private gestureTimer: ReturnType<typeof setTimeout> | undefined;
+
 	private anim: Animation | null = null;
 	private rafId: number | null = null;
 
@@ -241,6 +247,32 @@ export class StickToBottomController {
 		return this.state.pinned;
 	}
 
+	get readerScrolled(): boolean {
+		return this.readerMoved;
+	}
+
+	/** Set by a move the reader asked for (jump to previous); cleared by a landing made for
+	 * them. */
+	setReaderScrolled(value: boolean) {
+		this.readerMoved = value;
+		this.upwardDrift = 0;
+		this.downwardDrift = 0;
+	}
+
+	/** Calls `then` once no gesture is in progress; a later call replaces the earlier one. */
+	afterGesture(then: () => void) {
+		clearTimeout(this.gestureTimer);
+		this.gestureTimer = setTimeout(() => {
+			if (this.gestureActive) this.afterGesture(then);
+			else then();
+		}, GESTURE_CHAIN_MS);
+	}
+
+	/** A finger or the scrollbar is held, or a scrolling input was just seen. */
+	get gestureActive(): boolean {
+		return this.touchStart !== null || this.gesturedUp() || this.gesturedDown();
+	}
+
 	private recomputeState(forceNotify = false, geometry?: { top: number; distance: number }) {
 		const distance = geometry?.distance ?? this.maxScrollTop() - this.clampedTop();
 		const top = geometry?.top ?? this.clampedTop();
@@ -268,6 +300,7 @@ export class StickToBottomController {
 			return;
 		}
 		this.state = { ...this.state, pinned };
+		if (pinned) this.setReaderScrolled(false);
 		this.applyOverflowAnchor();
 		// recomputeState compares everything except pinned (which we just
 		// changed), so force exactly one notification for the transition.
@@ -310,6 +343,7 @@ export class StickToBottomController {
 
 	/** Instant to bottom + pinned. Conversation load/switch, coarse-pointer send. */
 	jumpToBottom() {
+		this.setReaderScrolled(false);
 		this.stopAnimation();
 		this.setPinned(true);
 		this.write(this.maxScrollTop());
@@ -319,6 +353,7 @@ export class StickToBottomController {
 	/** Animated to bottom + pinned, chasing the live bottom. Button click,
 	 * fine-pointer send/anchor. */
 	animateToBottom() {
+		this.setReaderScrolled(false);
 		this.setPinned(true);
 		if (this.shouldSkipAnimation()) {
 			this.jumpToBottom();
@@ -393,6 +428,7 @@ export class StickToBottomController {
 	destroy() {
 		this.destroyed = true;
 		this.stopAnimation();
+		clearTimeout(this.gestureTimer);
 		const c = this.container;
 		c.style.overflowAnchor = "";
 		c.removeEventListener("scroll", this.onScroll);
@@ -520,9 +556,11 @@ export class StickToBottomController {
 
 		if (clamped) {
 			this.upwardDrift = 0;
+			this.downwardDrift = 0;
 			if (!this.state.pinned) this.setPinned(true);
 		} else if (!anchorAdjust) {
 			if (top < this.lastTop) {
+				this.downwardDrift = 0;
 				// Upward movement. Our own writes moved the baselines already, so
 				// a delta here is either the user's (or a coalesced event's user
 				// share) — or the browser's own doing, which only the absence of
@@ -542,15 +580,22 @@ export class StickToBottomController {
 					// The user's own movement — or, with a quiet DOM, the browser
 					// navigating on the reader's behalf (find-in-page, assistive
 					// technology), which is theirs to keep just the same.
-					if (this.gesturedUp()) this.lastUpGestureAt = performance.now();
 					this.upwardDrift += this.lastTop - top;
+					if (this.gesturedUp()) {
+						this.lastUpGestureAt = performance.now();
+						if (this.upwardDrift >= UNPIN_DRIFT_PX) this.readerMoved = true;
+					}
 					if (this.upwardDrift >= UNPIN_DRIFT_PX && (this.state.pinned || this.anim)) {
 						this.unpin();
 					}
 				}
 			} else if (top > this.lastTop) {
-				if (this.gesturedDown()) this.lastDownGestureAt = performance.now();
 				this.upwardDrift = 0;
+				if (this.gesturedDown()) {
+					this.lastDownGestureAt = performance.now();
+					this.downwardDrift += top - this.lastTop;
+					if (this.downwardDrift >= UNPIN_DRIFT_PX) this.readerMoved = true;
+				}
 				if (!this.state.pinned && distance <= this.opts.nearBottomPx) {
 					// User came back to the bottom zone: re-engage and glide the
 					// remaining gap closed.

@@ -279,7 +279,8 @@ describe("SidePane on a phone", () => {
 		useStillOurEntry(restored);
 		await mount({ title: "Files" });
 		await vi.waitFor(() => expect(pushes).toEqual([1]));
-		// The Office phone pane closes with the turn's reply: a load that drops the state closes it.
+		sidePane.view = "files";
+		// The file list is not held through reloads: a load that drops the state closes it.
 		paneHistory.observe(0);
 		expect(sidePane.open).toBe(false);
 		expect(restored).toEqual([]);
@@ -308,6 +309,23 @@ describe("SidePane on a phone", () => {
 			expect(sidePane.open).toBe(true);
 		}
 		expect(restored).toEqual([1, 1, 1]);
+	});
+
+	it("keeps a file preview and an artifact through a reload, and still takes a real Back", async () => {
+		const restored: number[] = [];
+		useStillOurEntry(restored);
+		sidePane.openPreview({ kind: "pdf", title: "a.pdf", content: "data:application/pdf;base64," });
+		await mount();
+		for (const view of ["preview", "artifact"] as const) {
+			sidePane.view = view;
+			paneHistory.observe(0);
+			expect(sidePane.open).toBe(true);
+		}
+		expect(restored).toEqual([1, 1]);
+		// The user's own Back: the browser is on an entry that is not the pane's.
+		paneHistory.useAdapter({ push: () => {}, go: () => {}, entryStep: () => 0 });
+		paneHistory.observe(0);
+		expect(sidePane.open).toBe(false);
 	});
 
 	it("asks again when the unsaved-edits guard refuses the phone's Back, and keeps its entry", async () => {

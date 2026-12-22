@@ -38,6 +38,10 @@ export function parseCereaAddress(input) {
 	if (url.username || url.password) {
 		return { ok: false, error: "Leave the user name and password out of the address." };
 	}
+	// The extension's content security policy cannot name an IPv6 address, so Chrome would block it.
+	if (url.hostname === "[::1]") {
+		return { ok: false, error: "Use localhost or 127.0.0.1 instead of [::1]." };
+	}
 	if (!isSecureUrl(url)) {
 		return { ok: false, error: "Use an address that starts with https://." };
 	}

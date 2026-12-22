@@ -300,6 +300,9 @@ src/
 4. Calls LLM endpoint via OpenAI client
 5. Streams response back, stores in MongoDB
 
+Never write a conversation's `messages` array back from an earlier read: see
+[docs/dev/message-writes.md](docs/dev/message-writes.md).
+
 ### Database Collections
 
 - `conversations` - Chat sessions with nested messages
@@ -578,6 +581,13 @@ client elsewhere: `blobs/seam.spec.ts` fails the build.
 Full reference: [docs/dev/file-storage.md](docs/dev/file-storage.md).
 Content-addressed blobs, the file registry and the transfer tickets (ADR 0152): the last section of the same page.
 
+### A chat's files and their ids
+
+A file is one name in one chat: its attachments and stored results. Ids are computed, not stored
+(`files/fileIds.ts`), so changing how they are made changes ids clients hold.
+
+Full reference: [docs/dev/conversation-files.md](docs/dev/conversation-files.md).
+
 ### Office previews
 
 Optional (kit `office` profile, `CHAT_GOTENBERG_URL`). Bump `CONVERTER_VERSION`
@@ -685,6 +695,14 @@ Full reference: [docs/dev/person-key.md](docs/dev/person-key.md).
 Cross-process signals are doorbells over Valkey (`src/lib/server/bus/`, ADR 0160): "look now", never a payload of record. Mongo stays the record and replay source, every reader keeps a safety poll, and with `CHAT_VALKEY_URL` unset or Valkey down everything polls as before. Ring after the write (`ringTurn`, `ringLive`, the stop route), never before it.
 
 Full reference: [docs/dev/event-bus.md](docs/dev/event-bus.md).
+
+### The public API (ADR 0169)
+
+`/api/v3`: one entry per endpoint in `src/lib/api/v3/`, routes wrapped in `apiRoute`, errors as
+problem documents, and a committed OpenAPI file (`npm run api-schema`). Changes to it must stay
+compatible; CI compares it with the last release's.
+
+Full reference: [docs/dev/public-api.md](docs/dev/public-api.md).
 
 ### Configuration
 

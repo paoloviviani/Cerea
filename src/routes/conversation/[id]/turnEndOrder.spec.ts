@@ -122,6 +122,15 @@ async function run(sessionId: string, onId?: (id: ObjectId) => void) {
 	return _id;
 }
 
+/**
+ * The content a turn's save writes into its message. The writer's periodic materialise writes
+ * content too; only the turn's save carries the answer's `interrupted` flag.
+ */
+const savedContent = (update: unknown) => {
+	const set = (update as { $set?: Record<string, unknown> }).$set;
+	return set && "messages.$.interrupted" in set ? set["messages.$.content"] : undefined;
+};
+
 const stored = async (_id: ObjectId) =>
 	(await collections.conversations.findOne({ _id }))?.messages.find((m) => m.id === NA);
 
@@ -157,11 +166,11 @@ describe("the turn's end follows its content", () => {
 		};
 		const carrying = (calls: unknown[][], _id: ObjectId) =>
 			calls.filter(([filter, update]) => {
-				const messages = (update as { $set?: { messages?: { id: string; content: string }[] } })
-					.$set?.messages;
+				const target = filter as { _id: unknown; "messages.id"?: unknown };
 				return (
-					String((filter as { _id: unknown })._id) === String(_id) &&
-					messages?.some((m) => m.id === NA && m.content === "before the park")
+					String(target._id) === String(_id) &&
+					target["messages.id"] === NA &&
+					savedContent(update) === "before the park"
 				);
 			}).length;
 		const writes = vi.spyOn(collections.conversations, "updateOne");
@@ -266,8 +275,7 @@ describe("the turn's end follows its content", () => {
 			update: unknown,
 			...rest: unknown[]
 		) => {
-			const messages = (update as { $set?: { messages?: { content: string }[] } }).$set?.messages;
-			if (rejected === 0 && messages?.some((m) => m.content === "unsaved answer")) {
+			if (rejected === 0 && savedContent(update) === "unsaved answer") {
 				rejected++;
 				return Promise.reject(new Error("db down"));
 			}

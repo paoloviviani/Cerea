@@ -24,6 +24,7 @@
 	import ScrollToBottomBtn from "../ScrollToBottomBtn.svelte";
 	import ScrollToPreviousBtn from "../ScrollToPreviousBtn.svelte";
 	import { createChatScroll } from "#lib/utils/scroll/chatScroll.svelte.ts";
+	import { provideRevealAsk } from "#lib/utils/scroll/revealAsk.ts";
 	import { isAssistantGenerationTerminal, lastFailedTurnId } from "#lib/utils/generationState.ts";
 	import { NAV_EDGE_SWIPE_ZONE_PX } from "#lib/constants/gestures.ts";
 	import type { ElicitationAction, ElicitationRequestPayload } from "#lib/types/McpElicitation.ts";
@@ -148,6 +149,7 @@
 	);
 
 	const chatScroll = createChatScroll();
+	provideRevealAsk(chatScroll.revealAsk);
 	let scrollContainerEl: HTMLElement | undefined = $state();
 	let messagesEl: HTMLElement | undefined = $state();
 	let pendingEl: HTMLElement | undefined = $state();

@@ -40,7 +40,6 @@ import {
 	MAX_MESSAGE_ATTACHMENTS_BYTES,
 } from "#lib/constants/mime.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
-import { convertLegacyConversation } from "#lib/utils/tree/convertLegacyConversation.ts";
 import { isMessageId } from "#lib/utils/tree/isMessageId.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import { addChildren } from "#lib/utils/tree/addChildren.ts";
@@ -52,6 +51,12 @@ import { mcpLocalsFor } from "#lib/server/mcp/selection.ts";
 import type { TextGenerationContext } from "#lib/server/textGeneration/types.ts";
 import { logger } from "#lib/server/logger.ts";
 import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdates.ts";
+import {
+	appendTurnMessages,
+	saveTurnMessage,
+	startResumedTurn,
+	storeAsTree,
+} from "#lib/server/conversation/messageStore.ts";
 import { applyUpdateToMessage } from "#lib/server/generation/applyUpdate.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
@@ -104,25 +109,13 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	});
 
 	if (conv && !conv.rootMessageId) {
-		const res = await collections.conversations.updateOne(
-			{
-				_id: convId,
-			},
-			{
-				$set: { ...conv, ...convertLegacyConversation(conv) },
-			}
-		);
-
-		if (!res.acknowledged) {
+		if (!(await storeAsTree(convId))) {
 			error(500, "Failed to convert conversation");
 		}
 
-		// Re-read what actually persisted rather than trusting our in-memory
-		// conversion: concurrent requests converting the same legacy conversation
-		// each mint different synthetic root/message ids, and only one $set wins.
-		// Appending to a losing tree would corrupt the conversation. The re-fetch
-		// stays inside this branch so the common (already-converted) path keeps
-		// its single findOne.
+		// Re-read what actually persisted: of two requests converting the same conversation only
+		// one wins, and appending to the loser's ids would corrupt the tree. The re-fetch stays
+		// inside this branch so the common (already converted) path keeps its single findOne.
 		conv = await collections.conversations.findOne({
 			_id: convId,
 			...ownerCondition(locals),
@@ -197,9 +190,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// optimistic messages (it swaps them for the server's on its post-turn refresh), and
 	// addChildren would take such an id on trust: the failure then surfaced as a plain Error
 	// out of buildSubtree, a 500 with the generic toast. A refusal the client can act on
-	// instead: 409, and it re-syncs and sends again. Decided here, before anything is
+	// instead: 409, and it re-syncs and sends again. Checked here, before anything is
 	// metered, stored or counted (uploads, transcription, the rate-limit row), because the
-	// client sends the same request again.
+	// client sends the same request again. A parent deleted after this read is still refused
+	// with the same 409 when the messages are stored, by then after those.
 	if (!resumeElicitationId && conv.messages.length > 0) {
 		if (!messageId) {
 			if (!isRetry) error(400, "Missing the message this one replies to.");
@@ -422,6 +416,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	let messageToWriteToId: Message["id"] | undefined = undefined;
 	// used for building the prompt, subtree of the conversation that goes from the latest message to the root
 	let messagesForPrompt: Message[] = [];
+	// How many messages the conversation held: what this send adds comes after them.
+	const storedCount = conv.messages.length;
 
 	if (resumeElicitationId) {
 		// Continue the assistant message the prompt parked, in place: its tool call and the
@@ -556,21 +552,28 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	if (locals.scheduledRun) messageToWriteTo.scheduledTurn = true;
 	else delete messageToWriteTo.scheduledTurn;
 
-	// update the conversation with the new messages
-	await collections.conversations.updateOne(
-		{ _id: convId },
-		{
-			$set: {
-				messages: conv.messages,
-				title: conv.title,
-				updatedAt: new Date(),
-				// A user message (or a retry, or an answer to a prompt) was just sent.
-				lastActivityAt: new Date(),
-			},
-			// Talking in an archived chat brings it back.
-			$unset: { archivedAt: "" },
+	// Stored before the reply starts, so it has somewhere to go. Only what this send adds is
+	// written: the rest of the conversation may have changed since it was read.
+	if (resumeElicitationId) {
+		const resumed = await startResumedTurn(
+			convId,
+			messageToWriteTo.id,
+			effectiveGenerationId,
+			messageToWriteTo.scheduledTurn === true
+		);
+		if (!resumed) {
+			error(404, "No parked message to resume");
 		}
-	);
+	} else {
+		const appended = await appendTurnMessages(
+			convId,
+			conv.messages.slice(storedCount),
+			conv.rootMessageId
+		);
+		if (appended === "conversation-gone") error(404, "Conversation not found");
+		if (appended === "id-in-use") error(409, MESSAGE_ID_IN_USE_MESSAGE);
+		if (appended === "parent-gone") error(409, PARENT_NOT_FOUND_MESSAGE);
+	}
 
 	let doneStreaming = false;
 	let clientDetached = false;
@@ -587,28 +590,17 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// `turnEnded` is true only for the save that closes the turn: that moves
 	// `lastActivityAt`. The save on a detached client is a mid-turn checkpoint.
 	const persistConversation = async (turnEnded = false) => {
-		// This rewrites the whole messages array, so stamp materializedSeq from the same
-		// synchronous instant as the content below, or a reader resumes from a stale point
-		// and replays text the message already contains.
-		if (generationWriter && messageToWriteTo) {
-			messageToWriteTo.materializedSeq = generationWriter.currentSeq();
+		// Stamp materializedSeq from the same synchronous instant as the content saved below,
+		// or a reader resumes from a stale point and replays text the message already contains.
+		if (generationWriter) messageToWriteTo.materializedSeq = generationWriter.currentSeq();
+		// Only the answer: the title is saved where it is generated, never here, or the save
+		// would undo a rename the user made during the turn.
+		if (!(await saveTurnMessage(convId, messageToWriteTo, { turnEnded }))) {
+			logger.warn(
+				{ conversationId: convId.toString(), messageId: messageToWriteTo.id },
+				"[generation] the message was deleted during its turn; nothing saved"
+			);
 		}
-		const messagesForSave = conv.messages.map((msg) => ({
-			...msg,
-			updates: compressUpdatesForStorage(msg.updates),
-		}));
-
-		await collections.conversations.updateOne(
-			{ _id: convId },
-			{
-				$set: {
-					messages: messagesForSave,
-					title: conv.title,
-					updatedAt: new Date(),
-					...(turnEnded ? { lastActivityAt: new Date() } : {}),
-				},
-			}
-		);
 	};
 
 	const abortRegistry = AbortRegistry.getInstance();
@@ -1098,14 +1090,19 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// would be latency spent on something nobody is waiting for.
 			// `indexConversation` swallows and logs its own failures, so there
 			// is nothing here to catch beyond a rejected promise.
-			if (conv.projectId && !hasError && !saveFailed) {
+			if (!hasError && !saveFailed) {
 				void (async () => {
-					const project = await collections.projects.findOne({ _id: conv.projectId });
+					// Read now: the chat may have been moved while the reply ran.
+					const row = await collections.conversations.findOne(
+						{ _id: convId },
+						{ projection: { projectId: 1 } }
+					);
+					if (!row?.projectId) return;
+					const project = await collections.projects.findOne({ _id: row.projectId });
 					if (!project) return;
 					await indexConversation({
 						project,
 						conversation: conv,
-						messages: conv.messages,
 						token: await currentUserToken(locals, subAgentTime),
 						locals,
 					});
