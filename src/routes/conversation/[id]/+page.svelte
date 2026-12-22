@@ -791,19 +791,22 @@
 			}
 		})();
 
-		await stopRequestPromise;
-
-		if (!followedBySend) await refreshAfterStop(stoppedConvId);
+		if (followedBySend) return void (await stopRequestPromise);
+		await refreshAfterStop(stoppedConvId, stopRequestPromise);
 	}
 
 	// A re-attached turn (after a reload, from another device) has no send to refresh it,
 	// and Stop has just closed its stream: what the stop changed, such as a card that was
 	// waiting for an answer, only arrives by loading the conversation again.
-	async function refreshAfterStop(id: string) {
-		if (convId !== id) return;
+	// Not async up to `postTurnSync`: a send made while the stop request is still in flight
+	// must wait too, or this refresh lands on its stream.
+	async function refreshAfterStop(id: string, stopRequest: Promise<void>) {
 		const sync = (async () => {
-			await waitForTerminalPersist(id);
+			await stopRequest;
 			if (convId !== id) return;
+			await waitForTerminalPersist(id);
+			// A send that stopped waiting for us clears the stop: its stream is not to be replaced.
+			if (convId !== id || stopRequestedFor !== id || writeMessageInFlight) return;
 			await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
 			await tick();
 		})();

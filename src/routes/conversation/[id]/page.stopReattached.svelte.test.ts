@@ -2,6 +2,8 @@ import ConversationPage from "./+page.svelte";
 import { renderWithApp, appNavigation, setPage } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { writable } from "svelte/store";
+import superjson from "superjson";
+import { page as browserPage, userEvent } from "vitest/browser";
 import {
 	newConversationsStore,
 	CONVERSATIONS_CONTEXT_KEY,
@@ -130,51 +132,133 @@ class SilentEventSource {
 	close() {}
 }
 
+/** What the server holds once the stopped turn is saved, and while it is not. */
+let saved = false;
+/** Set to hold the stop request open. */
+let stopHeld: Promise<void> | undefined;
+/** The reply stream of a send, fed by the test. */
+let reply: ReadableStreamDefaultController<Uint8Array> | undefined;
+
+const line = (update: unknown) => new TextEncoder().encode(JSON.stringify(update) + "\n");
+/** A token and a keep-alive: the second makes the page show the first at once. */
+const say = (token: string) => {
+	reply?.enqueue(line({ type: "stream", token }));
+	reply?.enqueue(line({ type: "status", status: "keepAlive" }));
+};
+
 beforeEach(() => {
+	saved = false;
+	stopHeld = undefined;
+	reply = undefined;
 	vi.stubGlobal("EventSource", SilentEventSource);
 	vi.stubGlobal(
 		"fetch",
-		vi.fn(async () => new Response("{}", { status: 200 }))
+		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url.endsWith("/stop-generating")) await stopHeld;
+			else if (url.endsWith("/conversations/c1")) {
+				const extra = saved ? { interrupted: true } : {};
+				return new Response(
+					superjson.stringify({ messages: treeWith([running, request], extra) }),
+					{ status: 200 }
+				);
+			} else if (url.endsWith("/conversation/c1") && init?.method === "POST") {
+				return new Response(new ReadableStream({ start: (c) => void (reply = c) }), {
+					status: 200,
+					headers: { "Content-Type": "application/jsonl" },
+				});
+			}
+			return new Response("{}", { status: 200 });
+		})
 	);
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Stop on a reloaded page with a waiting approval", () => {
-	it("refreshes after the stop, so the card closes", async () => {
-		setPage({ params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} });
-		const store = newConversationsStore();
-		store.prepend({ id: "c1", title: "Chat", model: "m", updatedAt: new Date() });
-		const settings = writable({ directPaste: false, activeModel: "m" });
-		const screen = await renderWithApp(
-			ConversationPage,
-			{ data: dataFor(treeWith([running, request])) } as never,
-			{
-				page: { params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} },
-				context: new Map<unknown, unknown>([
-					["settings", settings],
-					[CONVERSATIONS_CONTEXT_KEY, store],
-					[ACTIVE_GENERATIONS_CONTEXT_KEY, new ActiveGenerationsStore()],
-				]),
-			}
+async function mount() {
+	setPage({ params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} });
+	const store = newConversationsStore();
+	store.prepend({ id: "c1", title: "Chat", model: "m", updatedAt: new Date() });
+	const settings = writable({ directPaste: false, activeModel: "m", streamingMode: "raw" });
+	const screen = await renderWithApp(
+		ConversationPage,
+		{ data: dataFor(treeWith([running, request])) } as never,
+		{
+			page: { params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} },
+			context: new Map<unknown, unknown>([
+				["settings", settings],
+				[CONVERSATIONS_CONTEXT_KEY, store],
+				[ACTIVE_GENERATIONS_CONTEXT_KEY, new ActiveGenerationsStore()],
+			]),
+		}
+	);
+	const allow = () =>
+		[...screen.container.querySelectorAll("button")].find((b) =>
+			b.textContent?.includes("Allow this action")
 		);
-		appNavigation().invalidate.mockImplementation(async () => {
-			await screen.rerender({
-				data: dataFor(treeWith([running, request, stopped], { interrupted: true })),
-			} as never);
-		});
-		const allow = () =>
-			[...screen.container.querySelectorAll("button")].find((b) =>
-				b.textContent?.includes("Allow this action")
-			);
-		await vi.waitFor(() => expect(allow()).toBeDefined());
-		const stop = await vi.waitFor(() => {
+	await vi.waitFor(() => expect(allow()).toBeDefined());
+	const stop = () =>
+		vi.waitFor(() => {
 			const button = screen.container.querySelector(".stop-generating-btn");
 			if (!button) throw new Error("no stop button yet");
-			return button as HTMLButtonElement;
+			(button as HTMLButtonElement).click();
 		});
-		stop.click();
+	const calls = (suffix: string) =>
+		vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(suffix)).length;
+	return { screen, allow, stop, calls };
+}
+
+describe("Stop on a reloaded page with a waiting approval", () => {
+	it("refreshes once the stopped turn is saved, so the card closes", async () => {
+		const { screen, allow, stop, calls } = await mount();
+		appNavigation().invalidate.mockImplementation(async () => {
+			// A refresh before the turn is saved would bring back the running turn.
+			await screen.rerender({
+				data: dataFor(
+					saved
+						? treeWith([running, request, stopped], { interrupted: true })
+						: treeWith([running, request])
+				),
+			} as never);
+		});
+		await stop();
+		// Still running on the server: asked again, and not refreshed yet.
+		await vi.waitFor(() => expect(calls("/conversations/c1")).toBeGreaterThan(1));
+		expect(appNavigation().invalidate).not.toHaveBeenCalled();
+		saved = true;
 		await vi.waitFor(() => expect(allow()).toBeUndefined(), { timeout: 8000 });
 		await expect.element(screen.getByText("Cancelled with the response")).toBeInTheDocument();
+		screen.unmount();
+	});
+
+	it("keeps a send made during the stop request streaming on screen", async () => {
+		await (
+			browserPage as unknown as { viewport: (w: number, h: number) => Promise<void> }
+		).viewport(1000, 800);
+		const { screen, stop, calls } = await mount();
+		saved = true;
+		let release = () => {};
+		stopHeld = new Promise((ok) => (release = ok));
+		// A refresh loads the server as it is then: the new turn, still empty, once it was sent.
+		let refreshed = 0;
+		appNavigation().invalidate.mockImplementation(async () => {
+			refreshed++;
+			await screen.rerender({ data: dataFor(treeWith([running], { interrupted: true })) } as never);
+		});
+		await stop();
+		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
+		await userEvent.fill(box, "another question");
+		await userEvent.keyboard("{Enter}");
+		release();
+		await vi.waitFor(() => expect(reply).toBeDefined(), { timeout: 8000 });
+		reply?.enqueue(line({ type: "status", status: "started" }));
+		say("The first words");
+		await expect.element(screen.getByText("The first words")).toBeInTheDocument();
+		// Everything the stop was going to do has been done by now.
+		await vi.waitFor(() => expect(refreshed).toBe(1));
+		say(" and the rest");
+		await expect.element(screen.getByText("The first words and the rest")).toBeInTheDocument();
+		expect(calls("/conversation/c1")).toBe(1);
+		reply?.close();
 		screen.unmount();
 	});
 });
