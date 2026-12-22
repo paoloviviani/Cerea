@@ -373,7 +373,8 @@
 			}
 		} finally {
 			editor.lock(false);
-			saving = false;
+			// A new document has its own flag (`reset`), maybe for a save of its own.
+			if (!movedOn()) saving = false;
 		}
 	}
 

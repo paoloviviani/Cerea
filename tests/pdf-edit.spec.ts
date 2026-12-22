@@ -82,6 +82,7 @@ async function interceptSave(
 		const file = await seedStoredFile(db, cid, saved.name, Buffer.from(saved.bytes));
 		await route.fulfill({
 			json: {
+				name: saved.name,
 				version: saves.length + 1,
 				sha256: file.sha256,
 				update: { messageId: saved.messageId, runKey: `edit-${saves.length}`, files: [file] },
@@ -769,7 +770,7 @@ test.describe("an attached PDF, saved for real", () => {
 		await shot(page, "assistant-wrote-meanwhile-unsaved");
 		await viewer.getByTestId("pdf-save").click();
 		await expect(viewer.getByTestId("pdf-notice")).toHaveText(
-			"Saved as version 3. The assistant's version 2 is kept in the list.",
+			"Saved as version 3. Version 2 is also kept in the list.",
 			{ timeout: 30_000 }
 		);
 		const annotations = await readPdf(new Uint8Array(await panelDownload(page)));
