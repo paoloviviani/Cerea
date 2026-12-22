@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A long tool phase now stops before the model's context window is full.** A chain of large tool results could fill it, and the reply then failed with the provider's error. The assistant now answers with what it has, and users can write "continue". This applies to models whose context window size is known. No action needed on update.
+
 ## v0.96.0 — 2026-12-22
 
 Pins: Cerea `0.96.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.46.1`, other images unchanged.

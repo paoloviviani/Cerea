@@ -279,7 +279,7 @@ export class TurnStatsCollector {
 
 	private limit: TurnStats["stoppedAt"];
 
-	/** The turn's tool phase ended at a limit (rounds, time or tokens) rather than naturally. */
+	/** The turn's tool phase ended at a limit (rounds, time, tokens or context) rather than naturally. */
 	markLimit(limit: NonNullable<TurnStats["stoppedAt"]>): void {
 		this.limit = limit;
 	}

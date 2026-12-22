@@ -1,4 +1,5 @@
 /** Limit checks: rounds, wall time, context fractions; a turn also counts its tokens. */
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { Ending, Limit, RunState } from "./types";
 
 // A turn's limits. Rounds with parallel tool calls are cheap, and a long tool phase that is
@@ -6,17 +7,18 @@ import type { Ending, Limit, RunState } from "./types";
 // turn still answers — the no-tools call after the loop asks for the answer
 // itself instead of leaving the person with the last round's preamble.
 //
-// A turn stops at whichever of three limits comes first: the round ceiling, a
-// wall-clock budget for the whole turn, or a token budget (input plus output
+// A turn stops at whichever limit comes first: the round ceiling, a
+// wall-clock budget for the whole turn, a token budget (input plus output
 // over the main model's rounds; each round re-sends the context, so this is
-// what the turn costs). Constants, not settings.
+// what the turn costs) or, when the model's window is known, a nearly full
+// context window. Constants, not settings.
 export const MAX_TOOL_ROUNDS = 80;
 /** The tool phase of one turn, from its start; matches the 20-minute per-round idle limit. */
 export const MAX_TURN_MS = 20 * 60 * 1000;
 export const MAX_TURN_TOKENS = 2_500_000;
 
 /** Which limit ended a tool phase. */
-export type TurnLimit = "rounds" | "time" | "tokens";
+export type TurnLimit = "rounds" | "time" | "tokens" | "context";
 
 /**
  * What the model is told when the turn hit its limit. It goes to the model, not
@@ -29,7 +31,9 @@ export function turnLimitInstruction(limit: TurnLimit): string {
 			? "its limit on tool rounds"
 			: limit === "time"
 				? "its time limit"
-				: "its limit on work";
+				: limit === "tokens"
+					? "its limit on work"
+					: "its limit on working memory: your context window is full";
 	return `[SYSTEM: This turn has reached ${what}, so no more tools can be used in it, and nothing will run after this reply until the person writes again. Answer the person now. Say that you stopped at the turn's limit, say exactly how far you got and what is still left to do, and tell them they can write "continue" to carry on from there. Do not say you will carry on or keep working on it in this reply; you will not.]`;
 }
 
@@ -70,3 +74,32 @@ export const contextFull = <U, R>(maxAt: number, end: Ending<U, R>): Limit<U, R>
 	reached: (state: RunState) => state.lastTokens >= maxAt,
 	end,
 });
+
+/** What a picture costs in the estimate, whatever its bytes: its base64 length says nothing. */
+const PICTURE_TOKENS = 1_000;
+
+/**
+ * A rough size of messages in tokens, for what no provider has counted yet: four characters a
+ * token, and a flat figure for each part that is not text.
+ */
+export function estimateTokens(messages: ReadonlyArray<ChatCompletionMessageParam>): number {
+	let characters = 0;
+	let pictures = 0;
+	for (const message of messages) {
+		const { content } = message;
+		if (typeof content === "string") characters += content.length;
+		else {
+			for (const part of content ?? []) {
+				if (part.type === "text") characters += part.text.length;
+				else pictures += 1;
+			}
+		}
+		if (message.role !== "assistant") continue;
+		characters += (message as { reasoning_content?: string }).reasoning_content?.length ?? 0;
+		for (const call of message.tool_calls ?? []) {
+			if (call.type === "custom") continue;
+			characters += call.function.name.length + call.function.arguments.length;
+		}
+	}
+	return Math.ceil(characters / 4) + pictures * PICTURE_TOKENS;
+}

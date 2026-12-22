@@ -61,6 +61,9 @@ import {
 	recoverLeakedExecuteCodeCall,
 } from "../mcp/leakedExecuteCode";
 import {
+	contextFull,
+	contextThresholds,
+	estimateTokens,
 	MAX_TOOL_ROUNDS,
 	MAX_TURN_MS,
 	MAX_TURN_TOKENS,
@@ -123,6 +126,10 @@ export interface TurnPolicyInput {
 	/** The model's id, for logs. */
 	modelId: string;
 	mayEchoReasoning: boolean;
+	/** The model's context window in tokens, when it is known: without it, no context limit. */
+	contextLength: number | undefined;
+	/** The reply allowance each request asks for, kept free in the window. */
+	maxTokens: number | undefined;
 	artifactsMode: ArtifactsMode;
 	/** What is sent of the thread (old browser snapshots dropped). */
 	forModel(messages: ChatCompletionMessageParam[]): ChatCompletionMessageParam[];
@@ -226,6 +233,8 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	let stoppedWhileReading = false;
 	let turnStartedAt = 0;
 	let excludedAtStart = 0;
+	// What this round's tools added to the thread since the last request was counted.
+	let addedTokens = 0;
 	// The request under way: its timer and its own signal, kept across its retries.
 	let pending: { call: CallTimer; req: ReturnType<typeof linkedRequestSignal> } | undefined;
 	// The messages as sent, built once per thread.
@@ -320,8 +329,11 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			}
 			lastAssistantContent = read.content;
 			streamedContent = read.streamedContent;
+			const { inputTokens, outputTokens } = sent.call.report;
 			return {
 				content: read.content,
+				// This request's own usage, not the turn's sum.
+				...(inputTokens === undefined ? {} : { totalTokens: inputTokens + (outputTokens ?? 0) }),
 				finishReason: read.finishReason,
 				fragments: read.fragments,
 				toolCalls: read.fragments.map((fragment) => ({
@@ -566,12 +578,28 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			return { ended: "aborted" };
 		}
 		const messages = summary?.toolMessages ?? [];
+		addedTokens = estimateTokens(messages);
 		return {
 			messages,
 			// Only the latest look_doc pictures stay in the request: older ones cost tokens
 			// every round and are one call away.
 			...(messages.some(isPictureMessage) ? { thread: withoutOlderPictures(thread) } : {}),
 		};
+	};
+
+	// A nearly full window, counted as the last request and its reply plus what was added since.
+	// No warning before it: a long chat's history often sits near there.
+	const contextLimits = () => {
+		if (!input.contextLength) return [];
+		const { maxAt } = contextThresholds(input.contextLength, input.maxTokens);
+		const full = contextFull(maxAt, limitEnding("context"));
+		return [
+			{
+				...full,
+				reached: (state: RunState) =>
+					full.reached({ ...state, lastTokens: state.lastTokens + addedTokens }),
+			},
+		];
 	};
 
 	return {
@@ -597,6 +625,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				{ reached: () => turnTime() >= MAX_TURN_MS, end: limitEnding("time") },
 				// The main model's tokens only: helpers' are not counted here.
 				{ reached: () => turnStats.mainTokens >= MAX_TURN_TOKENS, end: limitEnding("tokens") },
+				...contextLimits(),
 			],
 			nudges: [],
 			roundNudges: [],
@@ -718,8 +747,20 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				return message;
 			},
 		},
-		// The turn's limits read the stats, which count the main model's tokens.
-		accounting: { tokens: () => 0 },
+		// How full the window is after this reply, for the context limit; the turn's token limit reads
+		// the stats instead. Without usage, the whole request is estimated, tool definitions included.
+		accounting: {
+			tokens: (reply, messages) => {
+				addedTokens = 0;
+				if (reply.totalTokens !== undefined) return reply.totalTokens;
+				return (
+					estimateTokens([
+						...forModel(messages),
+						{ role: "assistant", content: reply.content ?? "", tool_calls: reply.toolCalls },
+					]) + Math.ceil(JSON.stringify(completionBase.tools ?? []).length / 4)
+				);
+			},
+		},
 		repairs: [
 			truncatedCallRepair(),
 			leakedExecuteCodeRepair({
