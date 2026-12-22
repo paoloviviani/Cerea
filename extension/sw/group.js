@@ -109,7 +109,12 @@ export class TabGroup {
 		return id < 0 ? [] : await this.api.tabs.query({ groupId: id });
 	}
 
-	/** Puts a tab in the group (a tab opened by one of its tabs). @param {number} tabId */
+	/**
+	 * Puts a tab in the group (a tab opened by one of its tabs). The browser moves it to the
+	 * group's window, so a pop-up window becomes a tab there.
+	 *
+	 * @param {number} tabId
+	 */
 	async add(tabId) {
 		const id = await this.id();
 		if (id < 0) return false;
@@ -117,7 +122,7 @@ export class TabGroup {
 			await this.api.tabs.group({ tabIds: [tabId], groupId: id });
 			return true;
 		} catch {
-			return false; // a pop-up window cannot hold a group
+			return false; // the tab is gone, or the browser would not move it
 		}
 	}
 

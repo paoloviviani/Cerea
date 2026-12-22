@@ -360,8 +360,10 @@ test.describe("the browser extension with the built app", () => {
 			target.origin.replace("http://", "")
 		);
 		expect(target.posts).toEqual([]);
+		const allow = chat.getByRole("button", { name: "Allow this action" });
+		await allow.evaluate((el) => el.scrollIntoView({ block: "center" }));
 		await shot(panel, "panel-approval-card");
-		await chat.getByRole("button", { name: "Allow this action" }).click();
+		await allow.click();
 		await finished("Saved it.");
 		await expect.poll(() => target.posts).toEqual(["/save note=hello"]);
 		for (const r of (await toolResults(mockOpenAI, conversation)).slice(-3)) {
