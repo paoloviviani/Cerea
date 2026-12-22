@@ -14,6 +14,21 @@ vi.mock("docx-preview", () => ({
 	}),
 }));
 
+const app = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
+vi.mock("$app/state", () => ({
+	page: {
+		get data() {
+			return app.data;
+		},
+		url: new URL("http://localhost/"),
+		params: {},
+		route: { id: null },
+		state: {},
+	},
+	navigating: { from: null, to: null, type: null },
+	updated: { current: false, check: async () => false },
+}));
+
 const OVERSIZE = 8 * 1024 * 1024 + 1;
 
 function stubFetch(bytes: Uint8Array) {
@@ -33,6 +48,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	app.data = {};
 	vi.unstubAllGlobals();
 });
 
@@ -199,4 +215,56 @@ describe("FileArtifactView — image preview", () => {
 			expect(screen.getByAltText(`Preview of ${name}`).query()).not.toBeNull();
 		}
 	);
+});
+
+describe("FileArtifactView — editing a PDF", () => {
+	const bytes = minimalPdf(1);
+	const file = (name: string, sha256: string) => ({
+		name,
+		size: bytes.length,
+		sha256,
+		version: 1,
+		messageId: "m1",
+	});
+	const own = { conversationId: "conv1", editable: true, ownFile: true };
+
+	/** Mount the view and wait until the page is drawn and the file has been looked at. */
+	async function shown(props: Record<string, unknown>) {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(bytes.slice().buffer as ArrayBuffer))
+		);
+		const screen = await render(FileArtifactView, {
+			version: file("report.pdf", "e1".repeat(32)),
+			...props,
+		});
+		screen.container.style.height = "500px";
+		await vi.waitFor(
+			() => expect(screen.baseElement.querySelector(".textLayer")?.textContent).toContain("Page 1"),
+			{ timeout: 30_000 }
+		);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		return () => screen.baseElement.querySelector('[data-testid="pdf-edit"]');
+	}
+
+	it("offers Edit for the newest version of the user's own PDF", { timeout: 60_000 }, async () => {
+		const edit = await shown(own);
+		expect(edit()).not.toBeNull();
+	});
+
+	it.each([
+		["an older version", { ...own, editable: false }],
+		["a shared or read-only view", { ...own, ownFile: false }],
+		["a file kept outside the conversation", { ...own, fileUrl: "/kept/report.pdf" }],
+	])("offers no Edit for %s", { timeout: 60_000 }, async (_label, props) => {
+		const edit = await shown(props);
+		expect(edit()).toBeNull();
+	});
+
+	it("offers no Edit for an Office document's PDF preview", { timeout: 60_000 }, async () => {
+		app.data = { officePreviewEnabled: true };
+		const edit = await shown({ ...own, version: file("report.docx", "e2".repeat(32)) });
+		expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/preview");
+		expect(edit()).toBeNull();
+	});
 });

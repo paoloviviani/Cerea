@@ -4,6 +4,7 @@
 	import { onDestroy, tick, untrack } from "svelte";
 	import { beforeNavigate } from "$app/navigation";
 	import { dataUrlBytes, openPdf } from "#lib/utils/pdfRender.ts";
+	import commentIcon from "pdfjs-dist/legacy/web/images/comment-editButton.svg?url";
 	import {
 		createPdfViewer,
 		type PdfMatches,
@@ -597,6 +598,7 @@
 <div
 	class="cerea-pdf @container flex h-full min-h-0 flex-col bg-sunken"
 	data-testid="pdf-viewer"
+	style:--comment-edit-button-icon={`url("${commentIcon}")`}
 	onkeydown={onKeydown}
 >
 	<div
@@ -944,6 +946,20 @@
 	/* pdf.js's play button for embedded media, which `pdfViewer.ts` gives nothing to play. */
 	:global(.cerea-pdf .mediaAnnotation) {
 		display: none;
+	}
+	/*
+	 * pdf.js's own buttons on a note (its toolbar, the comment mark). The app's reset has buttons
+	 * inherit the font, and inside a page that is the note's: a line far taller than the button,
+	 * which put its icon outside it.
+	 */
+	:global(.cerea-pdf .pdfViewer button),
+	:global(.cerea-pdf .editToolbar) {
+		font:
+			13px/normal system-ui,
+			sans-serif;
+	}
+	:global(.cerea-pdf .pdfViewer button::before) {
+		vertical-align: top;
 	}
 	/* The viewer's stylesheet sets `color-scheme` on its root; follow the app's theme. */
 	:global(.cerea-pdf.cerea-pdf) {

@@ -35,7 +35,7 @@
 			{m["chat.pdf.edit.comment_title"]()}
 		</h2>
 		<textarea
-			use:focusIt
+			{@attach focusIt}
 			bind:value={text}
 			rows="5"
 			class="w-full rounded-lg border border-line bg-surface p-2 text-sm text-ink focus:ring-2 focus:ring-line-strong focus:outline-hidden"

@@ -1,0 +1,527 @@
+/**
+ * Editing a PDF in the side pane (ADR 0168 step 2), on the real build. The save endpoint is
+ * answered here: the bytes the page sends are read back with pdf.js and stored as the next
+ * version, the way the server answers.
+ */
+import { createHash } from "node:crypto";
+import type { Locator, Page, Route } from "playwright/test";
+import type { Db, ObjectId } from "mongodb";
+import { test, expect, E2E_APP_BASE } from "./fixtures.ts";
+import { codeRunUpdates, finalAnswer, seedStoredFile, setUpdates } from "./fileCardSeed.ts";
+import { minimalPdf, type MinimalPdfExtras } from "../src/lib/utils/minimalPdf.ts";
+
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
+type SeedFn = (input: {
+	title?: string;
+	messages?: Array<{ from: "system" | "user" | "assistant"; content: string }>;
+}) => Promise<ObjectId>;
+
+interface Saved {
+	name: string;
+	baseSha: string;
+	messageId: string;
+	bytes: Uint8Array;
+}
+
+async function seedPdf(db: Db, seedConversation: SeedFn, versions: Uint8Array[]) {
+	const cid = await seedConversation({
+		title: "PDF",
+		messages: [
+			{ from: "system", content: "" },
+			{ from: "user", content: "make a pdf" },
+			{ from: "assistant", content: "Here it is." },
+		],
+	});
+	const updates = [];
+	const files = [];
+	for (const [i, bytes] of versions.entries()) {
+		const file = await seedStoredFile(db, cid, "report.pdf", Buffer.from(bytes));
+		files.push(file);
+		updates.push(...codeRunUpdates(`exec-${i + 1}`, { files: [file] }));
+	}
+	await setUpdates(db, cid, 2, [...updates, finalAnswer("Here it is.")]);
+	return { cid, files };
+}
+
+/** Answer the save endpoint; `reply` chooses what the server says. */
+async function interceptSave(
+	page: Page,
+	db: Db,
+	cid: ObjectId,
+	reply?: (route: Route, saved: Saved) => Promise<boolean>
+) {
+	const saves: Saved[] = [];
+	await page.route(`**/conversation/${cid}/pdf-edit`, async (route) => {
+		const request = route.request();
+		const form = await new Response(request.postDataBuffer(), {
+			headers: { "content-type": request.headers()["content-type"] },
+		}).formData();
+		const saved: Saved = {
+			name: String(form.get("name")),
+			baseSha: String(form.get("baseSha")),
+			messageId: String(form.get("messageId")),
+			bytes: new Uint8Array(await (form.get("file") as Blob).arrayBuffer()),
+		};
+		saves.push(saved);
+		if (reply && (await reply(route, saved))) return;
+		const file = await seedStoredFile(db, cid, saved.name, Buffer.from(saved.bytes));
+		await route.fulfill({
+			json: {
+				version: saves.length + 1,
+				sha256: file.sha256,
+				update: { messageId: saved.messageId, runKey: `edit-${saves.length}`, files: [file] },
+			},
+		});
+	});
+	return saves;
+}
+
+async function openPanel(page: Page, cid: ObjectId) {
+	await page.goto(`${E2E_APP_BASE}/conversation/${cid}`);
+	await expect(async () => {
+		await page.getByRole("button", { name: "Open report.pdf in panel" }).last().click();
+		await expect(page.getByTestId("pdf-viewer")).toBeVisible({ timeout: 2000 });
+	}).toPass({ timeout: 30_000 });
+	const viewer = page.getByTestId("pdf-viewer");
+	await expect(viewer.locator(".textLayer").first()).toContainText("Page 1", { timeout: 30_000 });
+	return viewer;
+}
+
+async function startEditing(page: Page, cid: ObjectId) {
+	const viewer = await openPanel(page, cid);
+	await viewer.getByTestId("pdf-edit").click();
+	await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+	await expect(viewer.locator(".textLayer").first()).toContainText("Page 1", { timeout: 30_000 });
+	return viewer;
+}
+
+/** The annotations and form values of the saved file, as pdf.js reads them. */
+async function readPdf(bytes: Uint8Array) {
+	const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+	const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0 });
+	const doc = await task.promise;
+	const annotations = [];
+	for (let n = 1; n <= doc.numPages; n++) {
+		annotations.push(...(await (await doc.getPage(n)).getAnnotations()));
+	}
+	await task.destroy();
+	return annotations;
+}
+
+/** The tool's row of colours moves the page down when it appears: wait for it before aiming. */
+async function highlightTool(viewer: Locator, how: "click" | "tap" = "click") {
+	await viewer.getByRole("button", { name: "Highlight", exact: true })[how]();
+	await expect(viewer.getByRole("button", { name: "Yellow" })).toBeVisible();
+}
+
+/** Drag over a line of the text layer, as a user selects it. */
+async function selectLine(page: Page, text: string) {
+	const line = page.locator(".cerea-pdf .textLayer").getByText(text);
+	await expect(line).toBeVisible();
+	const box = await line.boundingBox();
+	if (!box) throw new Error("no text on screen");
+	await page.mouse.move(box.x + 1, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 20 });
+	await page.mouse.up();
+}
+
+const extras: MinimalPdfExtras = { text: { 1: "highlight this line" } };
+
+test("a highlight is saved as a new version of the file, which the pane then shows", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	const { cid, files } = await seedPdf(db, seedConversation, [minimalPdf(1, extras)]);
+	const saves = await interceptSave(page, db, cid);
+	const viewer = await startEditing(page, cid);
+	const save = viewer.getByTestId("pdf-save");
+	await expect(save).toBeDisabled();
+	await highlightTool(viewer);
+	await selectLine(page, "highlight this line");
+	await expect(save).toBeEnabled();
+	await expect(viewer.getByTestId("pdf-unsaved")).toBeVisible();
+	// pdf.js's own buttons on the highlight keep their icons inside them.
+	const own = viewer.locator(".editToolbar button.commentButton, .editToolbar button.comment");
+	expect(
+		await own.first().evaluate((button) => ({
+			mask: getComputedStyle(button, "::before").maskImage !== "none",
+			line: getComputedStyle(button).lineHeight,
+		}))
+	).toEqual({ mask: true, line: "normal" });
+	await save.click();
+	await expect(viewer.getByTestId("pdf-notice")).toContainText("Saved as version 2.", {
+		timeout: 30_000,
+	});
+	expect(saves).toHaveLength(1);
+	expect(saves[0].name).toBe("report.pdf");
+	expect(saves[0].baseSha).toBe(files[0].sha256);
+	const annotations = await readPdf(saves[0].bytes);
+	const marks = annotations.filter((a) => a.subtype === "Highlight");
+	expect(marks).toHaveLength(1);
+	// Over the small line (baseline at 120 points), not the title above it.
+	expect(marks[0].rect[3]).toBeLessThan(135);
+	// The pane moved to the saved version and is still editing it.
+	await expect(page.getByText("2 / 2")).toBeVisible();
+	await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+	await expect(save).toBeDisabled();
+});
+
+test("text typed on the page and a comment are in the saved file", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1, extras)]);
+	const saves = await interceptSave(page, db, cid);
+	const viewer = await startEditing(page, cid);
+	await viewer.getByRole("button", { name: "Text", exact: true }).click();
+	const box = await viewer.locator(".page").first().boundingBox();
+	if (!box) throw new Error("no page");
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.8);
+	await page.keyboard.type("My remark");
+	await viewer.getByRole("button", { name: "Select and fill in" }).click();
+	await highlightTool(viewer);
+	await selectLine(page, "highlight this line");
+	await viewer.getByRole("button", { name: "Comment", exact: true }).click();
+	const dialog = page.getByTestId("pdf-comment-dialog");
+	await dialog.getByRole("textbox").fill("Check this claim");
+	await dialog.getByRole("button", { name: "Save comment" }).click();
+	await viewer.getByTestId("pdf-save").click();
+	await expect.poll(() => saves.length).toBe(1);
+	const annotations = await readPdf(saves[0].bytes);
+	expect(annotations.find((a) => a.subtype === "FreeText")?.contentsObj.str).toBe("My remark");
+	expect(annotations.find((a) => a.subtype === "Highlight")?.contentsObj.str).toBe(
+		"Check this claim"
+	);
+});
+
+test("a form is filled in on the page and saved", async ({ page, db, seedConversation }) => {
+	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1, { field: "Ada" })]);
+	const saves = await interceptSave(page, db, cid);
+	const viewer = await openPanel(page, cid);
+	// Reading shows the value as part of the page; nothing can be typed yet.
+	await expect(viewer.locator(".annotationLayer input")).toHaveCount(0);
+	await viewer.getByTestId("pdf-edit").click();
+	const field = viewer.locator(".annotationLayer input");
+	await field.fill("Grace Hopper");
+	await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	await viewer.getByTestId("pdf-save").click();
+	await expect.poll(() => saves.length).toBe(1);
+	const annotations = await readPdf(saves[0].bytes);
+	expect(annotations.find((a) => a.fieldName === "name")?.fieldValue).toBe("Grace Hopper");
+});
+
+test("a drawing and a typed signature are saved", async ({ page, db, seedConversation }) => {
+	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
+	const saves = await interceptSave(page, db, cid);
+	const viewer = await startEditing(page, cid);
+	await viewer.getByRole("button", { name: "Draw", exact: true }).click();
+	const box = await viewer.locator(".page").first().boundingBox();
+	if (!box) throw new Error("no page");
+	await page.mouse.move(box.x + 50, box.y + box.height * 0.7);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 150, box.y + box.height * 0.8, { steps: 10 });
+	await page.mouse.up();
+	await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	await viewer.getByRole("button", { name: "Signature", exact: true }).click();
+	const dialog = page.getByTestId("pdf-signature-dialog");
+	await dialog.getByRole("textbox").fill("Ada Lovelace");
+	await dialog.getByRole("button", { name: "Add signature" }).click();
+	await expect(viewer.locator(".signatureEditor")).toBeVisible();
+	await viewer.getByTestId("pdf-save").click();
+	await expect.poll(() => saves.length).toBe(1);
+	const annotations = await readPdf(saves[0].bytes);
+	expect(annotations.filter((a) => a.subtype === "Ink").length).toBeGreaterThan(0);
+	// Nothing of the signature is left in the browser's storage.
+	const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+	expect(stored).not.toContain("Ada Lovelace");
+});
+
+test("unsaved changes are asked about before they are lost, and kept when a save fails", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1, extras)]);
+	let fail = true;
+	const saves = await interceptSave(page, db, cid, async (route) => {
+		if (!fail) return false;
+		await route.fulfill({
+			status: 400,
+			json: { message: "The file could not be read.", reason: "not_pdf" },
+		});
+		return true;
+	});
+	const viewer = await startEditing(page, cid);
+	await highlightTool(viewer);
+	await selectLine(page, "highlight this line");
+	await viewer.getByTestId("pdf-save").click();
+	await expect(viewer.getByTestId("pdf-save-error")).toContainText("The file could not be read.");
+	await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
+	await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+
+	const asked: string[] = [];
+	page.on("dialog", (dialog) => {
+		asked.push(dialog.message());
+		void dialog.dismiss();
+	});
+	await page
+		.getByRole("button", { name: /^Close / })
+		.last()
+		.click();
+	await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
+	await expect.poll(() => asked.length).toBe(1);
+	// Navigating away inside the app asks too.
+	await page.getByRole("link", { name: "New chat" }).first().click();
+	await expect.poll(() => asked.length).toBe(2);
+	await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
+	expect(asked).toEqual([
+		"This PDF has changes that are not saved. Discard them?",
+		"This PDF has changes that are not saved. Discard them?",
+	]);
+
+	fail = false;
+	await viewer.getByTestId("pdf-save").click();
+	await expect(viewer.getByTestId("pdf-notice")).toContainText("Saved as version 3.");
+	expect(saves).toHaveLength(2);
+	await page
+		.getByRole("button", { name: /^Close / })
+		.last()
+		.click();
+	await expect(viewer).toHaveCount(0);
+});
+
+/** A PDF whose AcroForm has a signature field with a byte range. */
+function signedPdf(): Uint8Array {
+	const text = new TextDecoder("latin1").decode(minimalPdf(1, { field: "x" }));
+	const changed = text.replace(
+		"/FT /Tx /T (name) /V (x)",
+		"/FT /Sig /T (name) /V << /Type /Sig /ByteRange [0 10 20 30] /Contents <00> >>"
+	);
+	return new TextEncoder().encode(changed);
+}
+
+test("a signed PDF and an encrypted one open read only, and so do older versions", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	const signed = await seedPdf(db, seedConversation, [signedPdf()]);
+	let viewer = await openPanel(page, signed.cid);
+	await expect(viewer.getByTestId("pdf-read-only")).toContainText("digitally signed");
+	await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
+
+	const locked = await seedPdf(db, seedConversation, [encryptedPdf()]);
+	await page.goto(`${E2E_APP_BASE}/conversation/${locked.cid}`);
+	await expect(async () => {
+		await page.getByRole("button", { name: "Open report.pdf in panel" }).click();
+		await expect(page.getByTestId("pdf-viewer")).toBeVisible({ timeout: 2000 });
+	}).toPass({ timeout: 30_000 });
+	viewer = page.getByTestId("pdf-viewer");
+	await expect(viewer.getByTestId("pdf-read-only")).toContainText("encrypted");
+	await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
+
+	const versions = await seedPdf(db, seedConversation, [minimalPdf(1), minimalPdf(2)]);
+	viewer = await openPanel(page, versions.cid);
+	await expect(viewer.getByTestId("pdf-edit")).toBeVisible();
+	await page.getByRole("button", { name: "Previous version" }).click();
+	await expect(viewer.getByTestId("pdf-page-total")).toHaveText("/ 1");
+	await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
+});
+
+test("an open, edited PDF leaves the message box's keys and clipboard alone", async ({
+	page,
+	context,
+	db,
+	seedConversation,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1, extras)]);
+	const viewer = await startEditing(page, cid);
+	await highlightTool(viewer);
+	await selectLine(page, "highlight this line");
+	await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
+	const composer = page
+		.getByRole("textbox", { name: "Message" })
+		.or(page.locator("textarea"))
+		.last();
+	await composer.click();
+	await composer.pressSequentially("hello world");
+	await page.keyboard.press("Backspace");
+	await expect(composer).toHaveValue("hello worl");
+	await page.keyboard.press("ControlOrMeta+a");
+	await page.keyboard.press("ControlOrMeta+c");
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("hello worl");
+	await page.keyboard.press("Delete");
+	await expect(composer).toHaveValue("");
+	await page.keyboard.press("ControlOrMeta+v");
+	await expect(composer).toHaveValue("hello worl");
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect(composer).not.toHaveValue("hello worl");
+	// The highlight is still there.
+	await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
+	// In the PDF, the same key undoes the highlight.
+	await viewer.getByTestId("pdf-scroll").focus();
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect(viewer.locator(".highlightEditor")).toHaveCount(0);
+});
+
+test("a submit button and pasted or dropped content make no request", async ({
+	page,
+	context,
+	db,
+	seedConversation,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const requested: string[] = [];
+	page.on("request", (request) => requested.push(request.url()));
+	const { cid } = await seedPdf(db, seedConversation, [buttonsPdf()]);
+	const viewer = await startEditing(page, cid);
+	const submit = viewer.locator(".buttonWidgetAnnotation");
+	await expect(submit).toBeVisible();
+	const url = page.url();
+	await submit.click();
+	// Pasted HTML, into a text box of the page.
+	await viewer.getByRole("button", { name: "Text", exact: true }).click();
+	const box = await viewer.locator(".page").first().boundingBox();
+	if (!box) throw new Error("no page");
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.8);
+	await page.evaluate(async () => {
+		await navigator.clipboard.write([
+			new ClipboardItem({
+				"text/html": new Blob(['<img src="https://pdf-probe.invalid/pasted">hi'], {
+					type: "text/html",
+				}),
+				"text/plain": new Blob(["hi"], { type: "text/plain" }),
+			}),
+		]);
+	});
+	await page.keyboard.press("ControlOrMeta+v");
+	await expect(viewer.locator(".freeTextEditor .internal")).toContainText("hi");
+	// Dropped HTML into the same box, and a clipboard that names an address for pdf.js.
+	await page.evaluate(() => {
+		const transfer = new DataTransfer();
+		transfer.setData("text/html", '<img src="https://pdf-probe.invalid/dropped">');
+		const box = document.querySelector(".freeTextEditor .internal");
+		box?.dispatchEvent(
+			new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true })
+		);
+		const clipboard = new DataTransfer();
+		clipboard.setData(
+			"application/pdfjs",
+			JSON.stringify([
+				{
+					annotationType: 13,
+					bitmapUrl: "https://pdf-probe.invalid/bitmap",
+					rect: [10, 10, 60, 60],
+					pageIndex: 0,
+					rotation: 0,
+				},
+			])
+		);
+		document
+			.querySelector(".cerea-pdf [data-testid=pdf-scroll]")
+			?.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true })
+			);
+	});
+	await page.waitForTimeout(1500);
+	expect(requested.filter((u) => /pdf-probe|submit-target/.test(u))).toEqual([]);
+	expect(page.url()).toBe(url);
+	await expect(page.getByRole("heading", { name: "Open external link?" })).toHaveCount(0);
+});
+
+/** A page with a button that submits the form to an address. */
+function buttonsPdf(): Uint8Array {
+	const text = new TextDecoder("latin1").decode(minimalPdf(1, { field: "x" }));
+	const changed = text.replace(
+		"/FT /Tx /T (name) /V (x)",
+		"/FT /Btn /Ff 65536 /T (name) /A << /S /SubmitForm /F (https://pdf-probe.invalid/submit-target) >>"
+	);
+	return new TextEncoder().encode(changed);
+}
+
+test.describe("on a phone", () => {
+	test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+	test("every editing control is on screen and a highlight can be made", async ({
+		page,
+		db,
+		seedConversation,
+	}) => {
+		const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1, extras)]);
+		const viewer = await startEditing(page, cid);
+		for (const button of await viewer.getByRole("toolbar").getByRole("button").all()) {
+			const box = await button.boundingBox();
+			expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+		}
+		await highlightTool(viewer, "tap");
+		await selectLine(page, "highlight this line");
+		await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	});
+});
+
+/**
+ * A one-page file encrypted with an empty user password (RC4, 40 bit): it opens with no
+ * question, as a file with only an owner password does.
+ */
+function encryptedPdf(): Uint8Array {
+	const pad = Buffer.from(
+		"28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A",
+		"hex"
+	);
+	const id = Buffer.alloc(16, 7);
+	const md5 = (...parts: Buffer[]) => createHash("md5").update(Buffer.concat(parts)).digest();
+	const rc4 = (key: Buffer, data: Buffer) => {
+		const s = Array.from({ length: 256 }, (_, i) => i);
+		for (let i = 0, j = 0; i < 256; i++) {
+			j = (j + s[i] + key[i % key.length]) & 255;
+			[s[i], s[j]] = [s[j], s[i]];
+		}
+		let i = 0;
+		let j = 0;
+		return Buffer.from(
+			data.map((byte) => {
+				i = (i + 1) & 255;
+				j = (j + s[i]) & 255;
+				[s[i], s[j]] = [s[j], s[i]];
+				return byte ^ s[(s[i] + s[j]) & 255];
+			})
+		);
+	};
+	const owner = rc4(md5(pad).subarray(0, 5), pad);
+	const permissions = Buffer.from([0xfc, 0xff, 0xff, 0xff]);
+	const key = md5(pad, owner, permissions, id).subarray(0, 5);
+	const user = rc4(key, pad);
+	const content = "BT /F1 36 Tf 40 140 Td (Page 1) Tj ET";
+	const streamKey = md5(key, Buffer.from([4, 0, 0, 0, 0])).subarray(0, 10);
+	const hex = (b: Buffer) => `<${b.toString("hex")}>`;
+	const objects: Buffer[] = [
+		Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
+		Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+		Buffer.from(
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+		),
+		Buffer.concat([
+			Buffer.from(`<< /Length ${content.length} >>\nstream\n`),
+			rc4(streamKey, Buffer.from(content)),
+			Buffer.from("\nendstream"),
+		]),
+		Buffer.from("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+		Buffer.from(`<< /Filter /Standard /V 1 /R 2 /O ${hex(owner)} /U ${hex(user)} /P -4 >>`),
+	];
+	let out = Buffer.from("%PDF-1.4\n");
+	const offsets: number[] = [];
+	objects.forEach((body, i) => {
+		offsets.push(out.length);
+		out = Buffer.concat([out, Buffer.from(`${i + 1} 0 obj\n`), body, Buffer.from("\nendobj\n")]);
+	});
+	const xref = out.length;
+	let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+	for (const offset of offsets) tail += `${String(offset).padStart(10, "0")} 00000 n \n`;
+	tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 6 0 R /ID [${hex(id)} ${hex(id)}] >>\nstartxref\n${xref}\n%%EOF\n`;
+	return new Uint8Array(Buffer.concat([out, Buffer.from(tail)]));
+}

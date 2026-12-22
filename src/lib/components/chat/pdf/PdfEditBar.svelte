@@ -155,40 +155,43 @@
 		>
 			<LucideSignature class="size-4" />
 		</button>
-		<span class="mx-1 h-5 w-px flex-none bg-line" aria-hidden="true"></span>
-		<button
-			type="button"
-			class={button}
-			disabled={!editState.canUndo}
-			aria-label={m["chat.pdf.edit.undo"]()}
-			title={m["chat.pdf.edit.undo"]()}
-			onpointerdown={keep}
-			onclick={onundo}
-		>
-			<LucideUndo class="size-4" />
-		</button>
-		<button
-			type="button"
-			class={button}
-			disabled={!editState.canRedo}
-			aria-label={m["chat.pdf.edit.redo"]()}
-			title={m["chat.pdf.edit.redo"]()}
-			onpointerdown={keep}
-			onclick={onredo}
-		>
-			<LucideRedo class="size-4" />
-		</button>
-		<button
-			type="button"
-			class={button}
-			disabled={!editState.hasSelected}
-			aria-label={m["chat.pdf.edit.delete_selected"]()}
-			title={m["chat.pdf.edit.delete_selected"]()}
-			onpointerdown={keep}
-			onclick={ondelete}
-		>
-			<LucideTrash class="size-4" />
-		</button>
+		<!-- One group, so that a narrow pane wraps the three together. -->
+		<span class="flex flex-none items-center gap-0.5">
+			<span class="mx-1 h-5 w-px flex-none bg-line" aria-hidden="true"></span>
+			<button
+				type="button"
+				class={button}
+				disabled={!editState.canUndo}
+				aria-label={m["chat.pdf.edit.undo"]()}
+				title={m["chat.pdf.edit.undo"]()}
+				onpointerdown={keep}
+				onclick={onundo}
+			>
+				<LucideUndo class="size-4" />
+			</button>
+			<button
+				type="button"
+				class={button}
+				disabled={!editState.canRedo}
+				aria-label={m["chat.pdf.edit.redo"]()}
+				title={m["chat.pdf.edit.redo"]()}
+				onpointerdown={keep}
+				onclick={onredo}
+			>
+				<LucideRedo class="size-4" />
+			</button>
+			<button
+				type="button"
+				class={button}
+				disabled={!editState.hasSelected}
+				aria-label={m["chat.pdf.edit.delete_selected"]()}
+				title={m["chat.pdf.edit.delete_selected"]()}
+				onpointerdown={keep}
+				onclick={ondelete}
+			>
+				<LucideTrash class="size-4" />
+			</button>
+		</span>
 		<span class="ml-auto flex flex-none items-center gap-1">
 			<button
 				type="button"
