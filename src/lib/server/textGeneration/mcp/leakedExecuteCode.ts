@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { EXECUTE_CODE_TOOL_NAME } from "../builtinTools/executeCodeTool";
+import { outsideCode } from "./outsideCode";
 import type { NormalizedToolCall } from "./toolInvocation";
 
 /**
@@ -21,8 +22,6 @@ export const MAX_RECOVERED_EXECUTE_CODE_CALLS = 1;
  * so it never recovers.
  */
 const EXECUTE_CODE_BLOCK = /<execute_code(?:\s[^>]*)?>\r?\n?([\s\S]*?)\r?\n?<\/execute_code>/g;
-const FENCED_BLOCK = /```[\s\S]*?```/g;
-const INLINE_CODE_SPAN = /`[^`\n]*`/g;
 
 /**
  * Recover the `execute_code` call a model wrote as markup instead of making.
@@ -68,16 +67,7 @@ export function recoverLeakedExecuteCodeCall(params: {
 }): NormalizedToolCall | null {
 	if (!params.toolOffered) return null;
 
-	// Remove complete fenced blocks first, then inline spans from what remains,
-	// then treat a fence opener with no closer as swallowing the rest of the
-	// reply — a renderer would render it that way, so an attempt the reader
-	// cannot distinguish from an example is not recovered either.
-	let outsideFences = params.content.replace(FENCED_BLOCK, "");
-	const unterminatedFence = outsideFences.indexOf("```");
-	if (unterminatedFence !== -1) outsideFences = outsideFences.slice(0, unterminatedFence);
-	const outsideCode = outsideFences.replace(INLINE_CODE_SPAN, "");
-
-	const matches = [...outsideCode.matchAll(EXECUTE_CODE_BLOCK)];
+	const matches = [...outsideCode(params.content).matchAll(EXECUTE_CODE_BLOCK)];
 	if (matches.length !== 1) return null;
 	const code = (matches[0][1] ?? "").trim();
 	if (!code) return null;

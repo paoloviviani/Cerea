@@ -336,6 +336,11 @@ function rawResponses(status: number, raw: NonNullable<Endpoint["raw"]>): Json {
 	]);
 }
 
+function bodyMediaType(entry: Endpoint): string {
+	if (entry.oauth) return "application/x-www-form-urlencoded";
+	return entry.bodyType === "multipart" ? "multipart/form-data" : "application/json";
+}
+
 function operation(entry: Endpoint, schemas: Schemas): Json {
 	const status = entry.status ?? 200;
 	const success: Json = { description: "Success." };
@@ -381,7 +386,7 @@ function operation(entry: Endpoint, schemas: Schemas): Json {
 					requestBody: {
 						required: true,
 						content: {
-							[entry.oauth ? "application/x-www-form-urlencoded" : "application/json"]: {
+							[bodyMediaType(entry)]: {
 								schema: jsonSchema(entry.body, "input", schemas),
 							},
 						},

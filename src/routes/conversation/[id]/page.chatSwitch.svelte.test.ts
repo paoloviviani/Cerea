@@ -152,7 +152,9 @@ const route = $state({ id: "c1" });
 let posts: { chat: string; inputs?: string }[];
 let stops: string[];
 let polls: number;
-let respond: () => Response;
+let respond: (signal?: AbortSignal | null) => Response | Promise<Response>;
+/** What each posted send named and carried. */
+let sent: { resumeElicitationId?: string; files: number; signal?: AbortSignal | null }[];
 let stopAnswer: () => Response;
 /** What a poll of the conversation finds: a turn that never settles keeps the poll going. */
 let settled: boolean;
@@ -161,6 +163,7 @@ beforeEach(() => {
 	localStorage.clear();
 	route.id = "c1";
 	posts = [];
+	sent = [];
 	stops = [];
 	polls = 0;
 	settled = true;
@@ -187,11 +190,18 @@ beforeEach(() => {
 			}
 			const chat = url.match(/\/conversation\/(\w+)$/)?.[1];
 			if (chat && init?.method === "POST") {
-				const post = JSON.parse(String((init.body as FormData).get("data"))) as {
+				const form = init.body as FormData;
+				const post = JSON.parse(String(form.get("data"))) as {
 					inputs?: string;
+					resumeElicitationId?: string;
 				};
 				posts.push({ chat, inputs: post.inputs });
-				return respond();
+				sent.push({
+					resumeElicitationId: post.resumeElicitationId,
+					files: form.getAll("files").length,
+					signal: init.signal,
+				});
+				return respond(init.signal);
 			}
 			return new Response("{}", { status: 200 });
 		})
@@ -228,7 +238,7 @@ async function mount() {
 		box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 	};
 	/** The click: Kit runs the guards and starts loading; the page still shows the old chat. */
-	const leave = (chat: string, complete: Promise<void> = new Promise(() => {})) => {
+	const leave = (chat: string, complete: Promise<void> = new Promise(() => {}), type = "link") => {
 		const to = chat
 			? { params: { id: chat }, route: { id: "/conversation/[id]" } }
 			: { params: {}, route: { id: "/" } };
@@ -236,13 +246,13 @@ async function mount() {
 		for (const [guard] of appNavigation().beforeNavigate.mock.calls as unknown as [
 			(navigation: unknown) => void,
 		][])
-			guard({ type: "link", to, complete });
+			guard({ type, to, complete });
 	};
 	/** The next chat has loaded: the route changes and its data replaces the old one. */
-	const arrive = (chat: string) => {
+	const arrive = (chat: string, data = dataFor(chat)) => {
 		Object.assign(navigating, { to: null });
 		route.id = chat;
-		void screen.rerender({ data: dataFor(chat) } as never);
+		void screen.rerender({ data } as never);
 	};
 	const switchTo = (chat: string) => {
 		leave(chat);
@@ -542,5 +552,323 @@ describe("a Stop that never reaches the server", () => {
 		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
 		// The turn was never settled, so nothing waited for it to be.
 		expect(polls).toBe(0);
+	});
+});
+
+/** A request whose response never arrives: it ends only when the page aborts it. */
+const unanswered = (signal?: AbortSignal | null) =>
+	new Promise<Response>((_, reject) =>
+		signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+	);
+const cancelled = () => {
+	const complete = Promise.reject(new Error("navigation cancelled"));
+	complete.catch(() => {});
+	return complete;
+};
+
+describe("a second message while one waits", () => {
+	it("goes back in the box, and a repeat of the waiting one is dropped", async () => {
+		const { type, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		type("three");
+		await settle();
+		expect(box().value).toBe("");
+		type("four");
+		await settle();
+		expect(box().value).toBe("four");
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await settle(300);
+		expect(posts.map((post) => post.inputs)).toEqual(["two", "three"]);
+		expect(box().value).toBe("four");
+	});
+
+	it("keeps the attachments added for it", async () => {
+		const { screen, type, attach, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		await attach("notes.txt");
+		type("four");
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await settle(300);
+		expect(sent[1].files).toBe(0);
+		expect(box().value).toBe("four");
+		expect(screen.container.textContent).toContain("notes.txt");
+	});
+});
+
+/** Sends the last user message again with other words, through its Edit form. */
+async function edit(screen: Awaited<ReturnType<typeof mount>>["screen"], text: string) {
+	const button = await vi.waitFor(() => {
+		const found = [
+			...screen.container.querySelectorAll<HTMLButtonElement>('button[title="Edit"]'),
+		].at(-1);
+		if (!found) throw new Error("no edit button");
+		return found;
+	});
+	button.click();
+	const field = await vi.waitFor(() => {
+		const found = screen.container.querySelector<HTMLTextAreaElement>("form textarea[rows='5']");
+		if (!found) throw new Error("no edit form");
+		return found;
+	});
+	field.value = text;
+	field.form?.requestSubmit();
+}
+
+describe("a send the server refuses while the box has text", () => {
+	const refusal = () => Response.json({ message: "Too many requests" }, { status: 429 });
+
+	it("comes back ahead of that text", async () => {
+		const { type, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		type("four");
+		await vi.waitFor(() => expect(box().value).toBe("four"));
+		respond = refusal;
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await vi.waitFor(() => expect(box().value).toBe("three\n\nfour"));
+		await settle();
+		expect(box().value).toBe("three\n\nfour");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three\n\nfour");
+		release();
+	});
+
+	it("does so too when it fails before it is posted", async () => {
+		const { type, attach, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await attach("notes.txt");
+		type("three");
+		await settle();
+		type("four");
+		await vi.waitFor(() => expect(box().value).toBe("four"));
+		reading = Promise.reject(new Error("unreadable"));
+		reading.catch(() => {});
+		release();
+		await vi.waitFor(() => expect(box().value).toBe("three\n\nfour"));
+		expect(posts).toHaveLength(1);
+		release();
+	});
+});
+
+describe("the same edit sent twice while a send waits", () => {
+	it("is in the box once", async () => {
+		const { screen, type, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		await edit(screen, "uno");
+		await vi.waitFor(() => expect(box().value).toBe("uno"));
+		await edit(screen, "uno");
+		await settle();
+		expect(box().value).toBe("uno");
+		release();
+	});
+});
+
+describe("files attached for the next message", () => {
+	/** The next send takes the file that is still in the box. */
+	async function expectKept(page: Awaited<ReturnType<typeof mount>>, before = 1) {
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(before));
+		await settle();
+		expect(page.screen.container.textContent).toContain("notes.txt");
+		page.type("next");
+		await vi.waitFor(() => expect(posts).toHaveLength(before + 1));
+		expect(sent.map((post) => post.files)).toEqual([...Array(before).fill(0), 1]);
+	}
+
+	it("stay there when a reply is retried", async () => {
+		const page = await mount();
+		await page.attach("notes.txt");
+		const retry = page.screen.container.querySelector<HTMLButtonElement>(
+			'[data-testid="msg-action-retry"]'
+		);
+		retry?.click();
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await expectKept(page);
+	});
+
+	it("stay there when a message is edited", async () => {
+		const page = await mount();
+		// The first message of a thread has no sibling here: edit a second one.
+		page.type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await settle();
+		await page.attach("notes.txt");
+		await edit(page.screen, "dos");
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await expectKept(page, 2);
+	});
+
+	it("stay there when a tool prompt is answered", async () => {
+		const page = await mount();
+		await page.attach("notes.txt");
+		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		expect(sent[0].resumeElicitationId).toBe("e1");
+		await expectKept(page);
+	});
+});
+
+describe("a posted send left before its response", () => {
+	it("keeps its text: the server may never have received it", async () => {
+		const { type, leave, box } = await mount();
+		respond = unanswered;
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		leave("c1");
+		await vi.waitFor(() => expect(box().value).toBe("two"));
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+});
+
+describe("the re-send after the server asked for a sync", () => {
+	it("carries the first send's attachments, not one added meanwhile", async () => {
+		const { screen, type, attach } = await mount();
+		await attach("first.txt");
+		respond = () => {
+			respond = () => finished("ok");
+			return Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+		};
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await attach("later.txt");
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(2));
+		release();
+		await settle();
+		type("three");
+		await vi.waitFor(() => expect(posts).toHaveLength(3));
+		// The first file went twice and not again; the later one went with the next message.
+		expect(sent.map((post) => post.files)).toEqual([1, 1, 1]);
+		expect(screen.container.textContent?.match(/later\.txt/g)).toHaveLength(1);
+		release();
+	});
+});
+
+/** A turn that fails, with its refresh held: the failed reply offers Continue. */
+async function failedTurn() {
+	const page = await mount();
+	respond = () => {
+		respond = () => finished("ok");
+		return jsonl(
+			new ReadableStream({
+				start(controller) {
+					controller.enqueue(line({ type: "stream", token: "half" }));
+					controller.enqueue(line({ type: "status", status: "error", message: "it broke" }));
+					controller.close();
+				},
+			})
+		);
+	};
+	const release = holdRefresh();
+	page.type("two");
+	const button = await vi.waitFor(() => {
+		const found = page.screen.container.querySelector('[data-testid="turn-failed-continue"]');
+		if (!found) throw new Error("no continue button");
+		return found as HTMLButtonElement;
+	});
+	await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+	return { ...page, release, resume: () => button.click() };
+}
+
+describe("the automatic Continue prompt", () => {
+	it("is not put in the box when a send is already waiting", async () => {
+		const { type, resume, release, box } = await failedTurn();
+		type("three");
+		resume();
+		await settle();
+		expect(box().value).toBe("");
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await settle(300);
+		expect(posts.map((post) => post.inputs)).toEqual(["two", "three"]);
+		expect(box().value).toBe("");
+	});
+
+	it("is not kept as the draft when the user leaves", async () => {
+		const { resume, switchTo, release, box } = await failedTurn();
+		resume();
+		await settle();
+		switchTo("c2");
+		release();
+		await settle(300);
+		expect(posts).toHaveLength(1);
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+		expect(box().value).toBe("");
+	});
+});
+
+describe("a tool prompt answered while a send waits", () => {
+	it("is resumed after that send, not dropped", async () => {
+		const { type } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(1));
+		type("three");
+		await settle();
+		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
+		await settle();
+		release();
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(2));
+		await settle();
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(3));
+		expect(sent.map((post) => post.resumeElicitationId)).toEqual([undefined, undefined, "e1"]);
+		release();
+	});
+});
+
+describe("a page unload that another guard cancels", () => {
+	it("keeps the stored draft: the browser may still let the user go", async () => {
+		const { type, leave } = await mount();
+		holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		leave("", cancelled(), "leave");
+		Object.assign(navigating, { to: null });
+		await settle(100);
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three");
+	});
+});
+
+describe("a refresh that fails after a send", () => {
+	it("does not leave the send behind", async () => {
+		const { type, write, attach, leave } = await mount();
+		await attach("notes.txt");
+		reading = Promise.reject(new Error("unreadable"));
+		reading.catch(() => {});
+		appNavigation().invalidate.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await settle();
+		reading = undefined;
+		respond = running;
+		write("");
+		type("again");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		// A send still listed as not posted would keep this click from closing the stream.
+		leave("c1");
+		expect(sent[0].signal?.aborted).toBe(true);
 	});
 });

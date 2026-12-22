@@ -51,7 +51,7 @@ export interface Ending<U, R> {
 	/** Added to the thread as a user message before the call. */
 	instruction: string;
 	/** Whether the reply is an answer. Default: not empty. */
-	usable?(text: string): boolean;
+	usable?(text: string, finishReason?: string | null): boolean;
 	answered(text: string): Yielding<U, R>;
 	/** The reply was not usable (no `failure`), or the request itself failed. */
 	unanswered(failure?: { error: unknown }): Yielding<U, R>;

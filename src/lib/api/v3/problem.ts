@@ -19,6 +19,9 @@ export const ERROR_CODES = {
 	too_many_uploads: { status: 409, title: "Too many uploads" },
 	gone: { status: 410, title: "No longer there" },
 	precondition_failed: { status: 412, title: "Precondition failed" },
+	already_answered: { status: 409, title: "Already answered" },
+	no_longer_waiting: { status: 409, title: "No longer waiting" },
+	limit_reached: { status: 409, title: "Limit reached" },
 	body_too_large: { status: 413, title: "Request too large" },
 	file_too_large: { status: 413, title: "File too large" },
 	unsupported_media_type: { status: 415, title: "Unsupported media type" },
@@ -30,6 +33,7 @@ export const ERROR_CODES = {
 	unavailable: { status: 503, title: "Temporarily unavailable" },
 	gateway_unavailable: { status: 503, title: "Gateway unreachable" },
 	upstream_timeout: { status: 504, title: "Upstream timed out" },
+	settings_too_large: { status: 413, title: "Settings too large" },
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

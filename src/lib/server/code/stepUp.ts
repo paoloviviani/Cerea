@@ -22,7 +22,10 @@
  * and never touched by a later access-token refresh, so it tracks the
  * person's actual last authentication, not the session's age.
  */
+import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { signInActive } from "#lib/server/appSignIn/active.ts";
+import { APP_SESSION_PREFIX, isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 
 export const STEP_UP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -41,11 +44,22 @@ export function freshUntil(authTime: Date): Date {
 
 /** Whether `sessionId`'s `auth_time` is within the step-up window right
  * now. A session with no `authTime` (a provider that omits the claim, or a
- * session predating this feature) counts as stale — never exempt. */
+ * session predating this feature) counts as stale — never exempt. An app's
+ * session id names its sign-in, whose own `authTime` is the one that counts;
+ * a removed or lapsed sign-in is stale. */
 export async function sessionAuthFresh(
 	sessionId: string,
 	now: Date = new Date()
 ): Promise<boolean> {
+	if (isAppSessionId(sessionId)) {
+		const id = sessionId.slice(APP_SESSION_PREFIX.length);
+		if (!ObjectId.isValid(id)) return false;
+		const signIn = await collections.appSignIns.findOne(
+			{ _id: new ObjectId(id), ...signInActive(now) },
+			{ projection: { authTime: 1 } }
+		);
+		return authTimeFresh(signIn?.authTime, now);
+	}
 	const session = await collections.sessions.findOne(
 		{ sessionId },
 		{ projection: { authTime: 1 } }

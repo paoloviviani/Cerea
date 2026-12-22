@@ -50,3 +50,15 @@ export function ringTurnState(
 export function ringLive(owner: LiveOwner = {}): void {
 	getBus().publish(liveChannel(owner));
 }
+
+/** The doorbell of one owner's conversation list: made, renamed, archived or deleted. */
+export function chatsChannel(owner: LiveOwner): string {
+	return `chats:${liveChannel(owner)}`;
+}
+
+/** The caller's conversation list changed. */
+export function ringChats(locals: { user?: { _id: { toString(): string } }; sessionId?: string }) {
+	getBus().publish(
+		chatsChannel(locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId })
+	);
+}

@@ -1,5 +1,17 @@
 /** Every public endpoint. A route file under `/api/v3` serves one of these, and the reverse. */
+import { answerApprovalEndpoint, listApprovalsEndpoint } from "./approvals.ts";
 import { revokeEndpoint, tokenEndpoint } from "./auth.ts";
+import {
+	createConversationEndpoint,
+	deleteAllConversationsEndpoint,
+	deleteConversationEndpoint,
+	deleteMessageEndpoint,
+	getConversationEndpoint,
+	listConversationsEndpoint,
+	messageCostEndpoint,
+	regenerateTitleEndpoint,
+	updateConversationEndpoint,
+} from "./conversations.ts";
 import type { Endpoint } from "./define.ts";
 import { discoveryEndpoint } from "./discovery.ts";
 import {
@@ -16,6 +28,31 @@ import {
 	getUploadEndpoint,
 	headUploadEndpoint,
 } from "./uploads.ts";
+import { getEventsEndpoint } from "./events.ts";
+import { meEndpoint } from "./me.ts";
+import { openApiEndpoint } from "./openapi.ts";
+// Models, settings and dictation.
+import { listBillingAccountsEndpoint, listDocumentReadersEndpoint } from "./billing.ts";
+import { listConnectorsEndpoint, updateConnectorEndpoint } from "./connectors.ts";
+import {
+	createCustomModelEndpoint,
+	deleteCustomModelEndpoint,
+	getCustomModelEndpoint,
+	listCustomModelsEndpoint,
+	updateCustomModelEndpoint,
+} from "./customModels.ts";
+import { listModelsEndpoint } from "./models.ts";
+import { listProjectsEndpoint } from "./projects.ts";
+import { getSettingsEndpoint, updateSettingsEndpoint } from "./settings.ts";
+import { createTranscriptionEndpoint } from "./transcriptions.ts";
+import {
+	backgroundSubAgentEndpoint,
+	cancelTaskEndpoint,
+	getSubAgentEndpoint,
+	getTaskEndpoint,
+	listSubAgentsEndpoint,
+	listTasksEndpoint,
+} from "./tasks.ts";
 
 export const ENDPOINTS: readonly Endpoint[] = [
 	discoveryEndpoint,
@@ -32,4 +69,39 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	headUploadEndpoint,
 	appendUploadEndpoint,
 	deleteUploadEndpoint,
+	// Models, settings and dictation.
+	listModelsEndpoint,
+	listCustomModelsEndpoint,
+	createCustomModelEndpoint,
+	getCustomModelEndpoint,
+	updateCustomModelEndpoint,
+	deleteCustomModelEndpoint,
+	getSettingsEndpoint,
+	updateSettingsEndpoint,
+	listBillingAccountsEndpoint,
+	listDocumentReadersEndpoint,
+	createTranscriptionEndpoint,
+	// Connectors and projects.
+	listConnectorsEndpoint,
+	updateConnectorEndpoint,
+	listProjectsEndpoint,
+	// Conversations, approvals, helpers and the event stream.
+	listConversationsEndpoint,
+	createConversationEndpoint,
+	deleteAllConversationsEndpoint,
+	getConversationEndpoint,
+	updateConversationEndpoint,
+	deleteConversationEndpoint,
+	regenerateTitleEndpoint,
+	deleteMessageEndpoint,
+	messageCostEndpoint,
+	listApprovalsEndpoint,
+	answerApprovalEndpoint,
+	listSubAgentsEndpoint,
+	getSubAgentEndpoint,
+	backgroundSubAgentEndpoint,
+	listTasksEndpoint,
+	getTaskEndpoint,
+	cancelTaskEndpoint,
+	getEventsEndpoint,
 ];
