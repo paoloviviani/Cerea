@@ -29,8 +29,6 @@ import {
 	headUploadEndpoint,
 } from "./uploads.ts";
 import { getEventsEndpoint } from "./events.ts";
-import { meEndpoint } from "./me.ts";
-import { openApiEndpoint } from "./openapi.ts";
 // Models, settings and dictation.
 import { listBillingAccountsEndpoint, listDocumentReadersEndpoint } from "./billing.ts";
 import { listConnectorsEndpoint, updateConnectorEndpoint } from "./connectors.ts";
