@@ -43,6 +43,23 @@ A handler that needs a web session refuses when `locals.appSignIn` is set (see `
 never forwards it to a gateway administration endpoint and never derives administrator rights from
 it: an app has none, even when its user is an administrator.
 
+## Models, settings and dictation
+
+- **Model ids hold slashes** (`org/name`). `/models/{id}` takes the id percent-encoded as one
+  segment (`org%2Fname`), which is what generated clients do and what SvelteKit decodes. A raw
+  slash is another path (404). A proxy in front must pass `%2F` through as it is.
+- A model's `abilities` already include the user's own switches in the settings.
+- **`PATCH /settings`** changes the fields sent in one write. The per-model records change per
+  model id (null removes one) and are written only if unchanged since they were read, so two
+  devices do not undo each other. The web interface still saves its whole copy through
+  `/settings`, which can overwrite a change made elsewhere since its page was loaded.
+- **Left out of the settings**, as only the web page uses them: `accent`, `sidebar`, `background`,
+  `streamingMode`, `directPaste`, `hapticsEnabled`, `hidePromptExamples` and
+  `pyodidePyPiInstallEnabled` (Python in the browser).
+- **Left out of `me.features`**, of what the web reads: sign-in and administrator flags, the task
+  model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
+- **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
+
 ## Writing schemas
 
 The builder (`document.ts`) fails on the first two and the last two of these, naming the entry.
