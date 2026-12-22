@@ -270,6 +270,7 @@ async function runApprovedCall(
 					conversationId: owner.conversationId,
 					userId: owner.userId,
 					token,
+					sessionId: owner.sessionId,
 				}).catch((err) => ({ error: err instanceof Error ? err.message : String(err) }))
 			: { error: "There is no conversation to schedule from." };
 		return "error" in made
@@ -458,6 +459,7 @@ export async function resumeParkedToolCall({
 	signal,
 	token,
 	viaServer = false,
+	sessionId,
 }: {
 	conversationId: ObjectId;
 	elicitationId: string;
@@ -468,6 +470,8 @@ export async function resumeParkedToolCall({
 	 * and a browser's resume request for one is ignored rather than running it twice.
 	 */
 	viaServer?: boolean;
+	/** The session that answered, when it is an app's: it replaces the one the ask was made in. */
+	sessionId?: string;
 	extraServers?: McpServerConfig[];
 	signal?: AbortSignal;
 	/** The approving person's token, from the request this resume runs inside. Absent for a sweeper. */
@@ -578,7 +582,7 @@ export async function resumeParkedToolCall({
 								userId: pending.userId,
 								messageId: pending.messageId,
 								imageBudget,
-								sessionId: pending.sessionId,
+								sessionId: sessionId ?? pending.sessionId,
 							},
 							side
 						)
@@ -616,7 +620,7 @@ export async function resumeParkedToolCall({
 							userId: pending.userId,
 							messageId: pending.messageId,
 							imageBudget,
-							sessionId: pending.sessionId,
+							sessionId: sessionId ?? pending.sessionId,
 						},
 						queuedSide
 					),
@@ -641,7 +645,7 @@ export async function resumeParkedToolCall({
 				queue: rest,
 				...(next.subAgent ? { subAgent: next.subAgent } : {}),
 				userId: pending.userId,
-				sessionId: pending.sessionId,
+				sessionId: sessionId ?? pending.sessionId,
 			});
 			if (opened.opened) {
 				if (next.subAgent && opened.elicitationId) {

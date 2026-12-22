@@ -136,6 +136,9 @@ export interface ParkedCall extends Timestamps {
 	/** `kind: "code"`: told to the model with the result, e.g. that the call ran in the browser as a fallback. */
 	notice?: string;
 
+	/** Times a resume was put off because the identity provider could not give the user's token. */
+	tokenWaits?: number;
+
 	/** Times a resume was put off because the turn's round was still open; drives the backoff. */
 	deferrals?: number;
 
