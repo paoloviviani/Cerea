@@ -6,6 +6,7 @@ import { collections } from "#lib/server/database.ts";
 import {
 	disableChatSchedules,
 	hasGrant,
+	newGrantGeneration,
 	scheduleGrantUsable,
 	stopScheduleUse,
 } from "#lib/server/schedules/grants.ts";
@@ -42,6 +43,8 @@ export const DELETE: RequestHandler = async ({ locals }) => {
 	requireAuth(locals);
 	if (!locals.user) error(401, "Login required");
 	await stopScheduleUse(locals.user._id);
+	// Connected apps were given this access too: they ask for it again.
+	await newGrantGeneration(locals.user._id);
 	const disabled = await disableChatSchedules(locals.user._id, REVOKED_REASON);
 	return superjsonResponse({ revoked: true, disabled });
 };

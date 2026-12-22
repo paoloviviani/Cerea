@@ -20,7 +20,8 @@ Read the ADR for the whole plan; this page is what step 1 built.
   (the writer after an insert, and every turn-state change), `live:u:<userId>` /
   `live:s:<sessionId>` (a generation began or ended, a turn-state change: one
   doorbell per owner, so a feed wakes for its own user only) and `live:any` (a
-  change that cannot name its owner, such as the reaper: every feed wakes).
+  change that cannot name its owner, such as the reaper: every feed wakes),
+  `app-sign-in:ended:<id>` (an app's sign-in ended, `appSignIn/ended.ts`).
   A live feed sweeps at most once a second on doorbells and closes after 4 s
   with nothing running (time, not ticks).
 - **Safety poll** (`POLL_MS`, code constants): aborts 500 ms down / 5 s up (the

@@ -8,6 +8,7 @@ export const ERROR_CODES = {
 	invalid_request: { status: 400, title: "Invalid request" },
 	invalid_cursor: { status: 400, title: "Invalid cursor" },
 	unauthenticated: { status: 401, title: "Sign-in required" },
+	invalid_token: { status: 401, title: "Token not valid" },
 	reauth_required: { status: 401, title: "Recent sign-in required" },
 	forbidden: { status: 403, title: "Not allowed" },
 	forbidden_origin: { status: 403, title: "Origin not allowed" },

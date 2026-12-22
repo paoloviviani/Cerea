@@ -68,13 +68,13 @@ describe("sign-in in discovery", () => {
 });
 
 describe("me", () => {
-	it("gives the user without ids, the version, the limits and the features", async () => {
+	it("gives the user with an opaque id, the version, the limits and the features", async () => {
 		const { user, cookie } = await createTestUser();
 		const res = await get(me, "/api/v3/me", { headers: { cookie } });
 		expect(res.status).toBe(200);
 		const text = await res.text();
-		expect(text).not.toContain(user._id.toString());
 		const body = meEndpoint.response.parse(JSON.parse(text));
+		expect(body.user?.id).toBe(user._id.toString());
 		expect(body.user?.name).toBe(user.name);
 		expect(body.version).toBe(APP_VERSION);
 		expect(body.client).toEqual({ kind: "web", appName: null, deviceName: null });

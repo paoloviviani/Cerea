@@ -89,6 +89,7 @@ import type { BackgroundTask } from "#lib/types/BackgroundTask.ts";
 import type { ProjectDocument } from "#lib/types/ProjectDocument.ts";
 import type { CodeAuditEntry, CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { CodeAppPairing } from "#lib/server/code/appPairing.ts";
+import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
 import type { CloudEnvironment, CloudEnvToken } from "#lib/types/CloudEnvironment.ts";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "#lib/types/CodeRelay.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -357,6 +358,8 @@ export class Database {
 		// Hosted agent environments (ADR 0130): several per user, and the access tokens handed to them.
 		const cloudEnvironments = db.collection<CloudEnvironment>("cloudEnvironments");
 		const cloudEnvTokens = db.collection<CloudEnvToken>("cloudEnvTokens");
+		const appSignIns = db.collection<AppSignIn>("appSignIns");
+		const appSignInRequests = db.collection<AppSignInRequest>("appSignInRequests");
 		// What people did through /code's machine powers (ADR 0090): the
 		// explorer's raw reads and refusals, later terminals and writes.
 		// Never content. Kept 90 days.
@@ -460,6 +463,8 @@ export class Database {
 			codeAppPairings,
 			cloudEnvironments,
 			cloudEnvTokens,
+			appSignIns,
+			appSignInRequests,
 			codeAudit,
 			codeRelayTickets,
 			codeRelayLedger,
@@ -537,6 +542,8 @@ export class Database {
 			codeAppPairings,
 			cloudEnvironments,
 			cloudEnvTokens,
+			appSignIns,
+			appSignInRequests,
 			codeAudit,
 			codeRelayTickets,
 			codeRelayLedger,
@@ -1466,6 +1473,24 @@ export class Database {
 
 		// Several cloud environments per user, each in its own slot (unique per user, so the per-user
 		// limit holds under a race); the one-time code and the credential are found by hash.
+		// App sign-ins (ADR 0169). Unique and sparse: the lookups are by hash.
+		for (const key of ["accessHash", "familyHash"]) {
+			appSignIns
+				.createIndex({ [key]: 1 }, { unique: true, sparse: true })
+				.catch((e) => logger.error(e, `Error creating index for appSignIns by ${key}`));
+		}
+		appSignIns
+			.createIndex({ userId: 1, lastUsedAt: -1 })
+			.catch((e) => logger.error(e, "Error creating index for appSignIns by userId"));
+		appSignIns
+			.createIndex({ deleteAt: 1 }, { expireAfterSeconds: 0 })
+			.catch((e) => logger.error(e, "Error creating TTL index for appSignIns"));
+		appSignInRequests
+			.createIndex({ userId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for appSignInRequests by userId"));
+		appSignInRequests
+			.createIndex({ deleteAt: 1 }, { expireAfterSeconds: 0 })
+			.catch((e) => logger.error(e, "Error creating TTL index for appSignInRequests"));
 		cloudEnvironments
 			.createIndex({ userId: 1, createdAt: 1 })
 			.catch((e) => logger.error(e, "Error creating index for cloudEnvironments by userId"));

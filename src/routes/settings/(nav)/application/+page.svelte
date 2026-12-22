@@ -45,6 +45,7 @@
 	import { supportsHaptics } from "#lib/utils/haptics.ts";
 	import DeleteAllConversationsModal from "#lib/components/DeleteAllConversationsModal.svelte";
 	import SegmentedGroup from "#lib/components/settings/SegmentedGroup.svelte";
+	import ConnectedApps from "#lib/components/settings/ConnectedApps.svelte";
 	import ScheduleAccessSettings from "#lib/components/settings/ScheduleAccessSettings.svelte";
 	import DocumentReaderSetting from "#lib/components/settings/DocumentReaderSetting.svelte";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
@@ -536,6 +537,11 @@
 
 		{#if page.data.user && page.data.chatSchedulesEnabled === true}
 			<ScheduleAccessSettings onsettled={() => (accessSettled = true)} />
+		{/if}
+
+		<!-- Only where there is a sign-in: apps sign in as a user. -->
+		{#if page.data.user}
+			<ConnectedApps />
 		{/if}
 
 		<!-- Developer strings (version, commit, gateway URL) live here, folded away:

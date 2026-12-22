@@ -47,6 +47,8 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	sharedArtifacts: true, // a person's public artifact links (ADR 0120); owner-keyed, reassigned on merge, erased with the account
 	shareSettings: false, // the deployment's one sharing switch, not user content
 	mcpTokens: true,
+	appSignIns: true, // native apps' sign-ins (ADR 0169); owner-keyed, ended on merge and erased with the account
+	appSignInRequests: true, // consent pages and one-time codes of those; dropped on merge, erased with the account
 	mcpOauthPending: true,
 	localConnectorOauth: true, // a local connector's sign-in in flight; deleted on merge, erased with the account
 	withheldDownloadTokens: true, // one-time withheld-file links; owner is a string id; deleted on merge, erased with the account

@@ -3429,7 +3429,7 @@
 	],
 	"settings.schedule_access.not_granted": "Non disponibile. Arriva dall'accesso; se manca ancora dopo che accedi di nuovo, chiedi al tuo amministratore.",
 	"settings.schedule_access.stop": "Interrompi l'accesso in background per le pianificazioni",
-	"settings.schedule_access.stop_hint": "Le tue pianificazioni di chat si disattivano e smettono di usarlo. Non ti disconnette: il tuo accesso continua a funzionare. Riattivare una pianificazione di chat, o accedere di nuovo, lo restituisce.",
+	"settings.schedule_access.stop_hint": "Le tue pianificazioni di chat si disattivano e smettono di usarlo. Non ti disconnette: il tuo accesso continua a funzionare. Riattivare una pianificazione di chat, o accedere di nuovo, lo restituisce. Le app collegate ti chiedono di accedere di nuovo.",
 	"settings.schedule_access.stopped": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -4972,5 +4972,38 @@
 				"countPlural=many": "Eliminare i {count} progetti selezionati? Vengono eliminati anche chat, note, file e indici di ricerca, a meno che tu non scelga qui sotto di tenere le chat. L'operazione non si può annullare."
 			}
 		}
-	]
+	],
+	"app_sign_in.title": "Collega un'app",
+	"app_sign_in.renew_title": "Accedi di nuovo a un'app",
+	"app_sign_in.renew_reason": "L'app ha bisogno di un accesso recente per continuare a usare il tuo account.",
+	"app_sign_in.app": "Nome dell'app",
+	"app_sign_in.not_verified": "Indicato dall'app, non verificato da Cerea",
+	"app_sign_in.device": "Nome del dispositivo",
+	"app_sign_in.return_address": "La risposta viene inviata a",
+	"app_sign_in.account": "Il tuo account",
+	"app_sign_in.warning": "Se consenti, l'app agisce come te: può fare tutto ciò che puoi fare qui, compreso eseguire comandi sui tuoi computer. Consenti solo se hai appena avviato tu questo accesso, in un'app di cui ti fidi.",
+	"app_sign_in.allow": "Consenti",
+	"app_sign_in.cancel": "Annulla",
+	"app_sign_in.sign_in_again": "Accedi di nuovo",
+	"app_sign_in.home": "Vai a Cerea",
+	"app_sign_in.back_to_app": "Torna all'app",
+	"app_sign_in.problem.title": "Impossibile collegare l'app",
+	"app_sign_in.problem.request": "L'app ha inviato una richiesta di accesso non valida. Aggiorna l'app, poi riprova dall'app.",
+	"app_sign_in.problem.name": "Il nome dell'app o del dispositivo non può essere mostrato: usa al massimo 64 caratteri visibili, con almeno una lettera o un numero.",
+	"app_sign_in.problem.renew": "Questo accesso non può essere rinnovato con questo account. Nell'app, esci e accedi di nuovo.",
+	"app_sign_in.problem.reauth": "Non è stato possibile confermare che il tuo accesso sia recente. Ricomincia dall'app.",
+	"app_sign_in.problem.access": "Le app hanno bisogno di un accesso che resti valido anche quando non ci sei, e il tuo accesso non lo ha fornito. Accedi di nuovo; se il messaggio rimane, chiedi all'amministratore.",
+	"app_sign_in.problem.expired": "Questa pagina non è più valida. Ricomincia dall'app.",
+	"app_sign_in.problem.limited": "Troppi tentativi. Aspetta un minuto, poi riprova dall'app.",
+	"app_sign_in.problem.unavailable": "Le app si possono collegare solo dove gli utenti effettuano l'accesso.",
+	"settings.connected_apps.title": "App collegate",
+	"settings.connected_apps.intro": "App a cui hai permesso di usare il tuo account. Uscire dall'interfaccia web non le rimuove.",
+	"settings.connected_apps.empty": "Nessuna app collegata.",
+	"settings.connected_apps.added": "Aggiunta: {date}",
+	"settings.connected_apps.last_used": "Ultimo uso: {date}",
+	"settings.connected_apps.remove": "Rimuovi",
+	"settings.connected_apps.cancel": "Annulla",
+	"settings.connected_apps.confirm_title": "Rimuovere {app}?",
+	"settings.connected_apps.confirm_body": "L'app su {device} viene disconnessa subito.",
+	"settings.connected_apps.failed": "Impossibile caricare o modificare le app collegate. Riprova."
 }
