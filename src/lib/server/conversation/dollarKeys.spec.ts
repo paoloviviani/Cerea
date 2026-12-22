@@ -68,21 +68,35 @@ describe("an answer with keys that start with a dollar sign", () => {
 		await writer.finish({ status: "completed" });
 	}, 20_000);
 
-	const refusing = (message: string) => {
+	// Keys 4.4 reads as a database reference out of order, refused with another code.
+	it.each([
+		["$id first", { $id: "x", name: "a" }, { "＄id": "x", name: "a" }],
+		["$db", { $db: "y" }, { "＄db": "y" }],
+	])("is saved with %s", async (_name, args, rewritten) => {
+		const _id = await chat();
+		const call = [
+			{ type: "tool", subtype: "call", uuid: "u", call: { name: "query", parameters: args } },
+		] as unknown as Message["updates"];
+		expect(await saveTurnMessage(_id, { ...message, updates: call })).toBe(true);
+		expect((await answer(_id)).updates[0].call.parameters).toEqual(olderServer ? rewritten : args);
+	});
+
+	const refusing = (message: string, code?: number) => {
 		const update = collections.conversations.updateOne.bind(collections.conversations);
 		return vi
 			.spyOn(collections.conversations, "updateOne")
 			.mockImplementationOnce(async () => {
-				throw new MongoServerError({ message });
+				throw new MongoServerError({ message, code });
 			})
 			.mockImplementation(update);
 	};
 
-	it("is written again with look-alike keys when the server refuses them", async () => {
+	it.each([
+		[52, "The dollar ($) prefixed field '$filter' in 'messages.0.x' is not valid for storage."],
+		[55, "Found $id field without a $ref before it, which is invalid."],
+	])("is written again with look-alike keys on refusal %i", async (code, text) => {
 		const _id = await chat();
-		const spy = refusing(
-			"The dollar ($) prefixed field '$filter' in 'messages.0.x' is not valid for storage."
-		);
+		const spy = refusing(text, code);
 		await saveTurnMessage(_id, message);
 		expect(spy).toHaveBeenCalledTimes(2);
 		expect((await answer(_id)).updates[0].call.parameters).toHaveProperty("＄filter", "open");

@@ -6,7 +6,8 @@
  * The model's own arguments are replayed from their raw JSON string, which this leaves alone.
  */
 
-const REFUSAL = /dollar \(\$\) prefixed|DBRef/i;
+/** DollarPrefixedFieldName and InvalidDBRef: by code, the wording varies with the key. */
+const REFUSAL_CODES = new Set<unknown>([52, 55]);
 
 /** A copy with no key starting with "$"; the value itself when it has none. */
 function withoutDollarKeys(value: unknown): unknown {
@@ -36,7 +37,7 @@ export async function setStorable<T>(
 	try {
 		return await write(fields);
 	} catch (err) {
-		if (!(err instanceof Error) || !REFUSAL.test(err.message)) throw err;
+		if (!REFUSAL_CODES.has((err as { code?: unknown } | null)?.code)) throw err;
 		const safe = withoutDollarKeys(fields) as Record<string, unknown>;
 		if (safe === fields) throw err;
 		return write(safe);
