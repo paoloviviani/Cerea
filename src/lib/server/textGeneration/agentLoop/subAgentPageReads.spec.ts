@@ -238,7 +238,13 @@ describe("page reads of sub-agents", () => {
 		};
 		const ask = { calls: [{ name: "srv_do" }] };
 		await run([reads(0, 10), structured(10, 8), ask], tools);
-		// The browser is down: the 8 it read still count, and are kept for the next pause.
+		// The browser is down: the 8 it read still count, so two more reach the limit.
+		const atPause = paused;
+		const full = await run([reads(18, 2), { content: "done" }], [tools[0]]);
+		expect(offered(full[0])).toEqual(["web_fetch", "srv_do"]);
+		expect(offered(full[1])).toEqual(["srv_do"]);
+		// They are also kept for the next pause.
+		paused = atPause;
 		const without = await run([reads(18, 1), ask], [tools[0]]);
 		expect(offered(without[0])).toEqual(["web_fetch", "srv_do"]);
 		expect(paused?.toolState).toMatchObject({
