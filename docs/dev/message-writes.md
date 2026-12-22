@@ -16,7 +16,8 @@ The writers of a turn are in `src/lib/server/conversation/messageStore.ts`.
    written and the send answers 409 (id in use, or parent gone: the client reads the conversation
    again) or 404 (conversation gone). The first messages of an empty conversation require it to
    be still empty. The same update sets `updatedAt` and `lastActivityAt` and unarchives.
-   Answering a parked prompt creates no message (`startResumedTurn`).
+   Answering a parked prompt creates no message (`startResumedTurn`, which also sets or clears
+   the answer's `scheduledTurn`).
 2. **While it runs**, the generation writer materialises the answer every few seconds
    (`generation/writer.ts`).
 3. **Saves** (`saveTurnMessage`), on a detached client, at the end, and again once the end is on
@@ -25,7 +26,10 @@ The writers of a turn are in `src/lib/server/conversation/messageStore.ts`.
    turn never held stays as stored; one it holds as `undefined` is removed. `children`, `score`
    and `generationId` are not the save's to write. A deleted message or conversation matches
    nothing, so nothing is recreated.
-4. **The title** is written only where it is generated (`saveGeneratedTitle`, which never
+4. **Project memory** (`indexConversation`) reads the messages from the database, not from the
+   turn. It reads them again after writing: a delete or another branch's answer in between means
+   writing again (at most three times), and text that was deleted is removed from the memory.
+5. **The title** is written only where it is generated (`saveGeneratedTitle`, which never
    replaces one the user typed), not by the saves.
 
 One limit: `updates` is replaced as a whole. A background writer that pushes an entry onto the

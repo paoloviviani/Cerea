@@ -1096,7 +1096,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					await indexConversation({
 						project,
 						conversation: conv,
-						messages: conv.messages,
 						token: await currentUserToken(locals, subAgentTime),
 						locals,
 					});

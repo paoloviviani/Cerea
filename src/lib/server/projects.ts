@@ -908,6 +908,31 @@ async function storedEmbedder(
 	return {};
 }
 
+/** Writes of a transcript before a conversation that keeps changing is left to its next turn. */
+const INDEX_ATTEMPTS = 3;
+
+/** A conversation as its project's memory keeps it, or undefined when it no longer exists. */
+async function readTranscript(conversationId: Conversation["_id"]) {
+	const row = await collections.conversations.findOne(
+		{ _id: conversationId },
+		{ projection: { title: 1, "messages.id": 1, "messages.from": 1, "messages.content": 1 } }
+	);
+	if (!row) return undefined;
+	const spoken = row.messages.filter(
+		(message) => message.from === "user" || message.from === "assistant"
+	);
+	return {
+		title: row.title,
+		ids: spoken.map((message) => message.id),
+		// The whole thread, not the last turn: a transcript is only useful as
+		// a unit, and `source_ref` makes rewriting it cheap and idempotent.
+		transcript: spoken
+			.map((message) => `${message.from === "user" ? "Asked" : "Answered"}: ${message.content}`)
+			.filter((line) => line.length > 8)
+			.join("\n\n"),
+	};
+}
+
 /**
  * Write a conversation's exchange into its project's memory base.
  *
@@ -926,19 +951,18 @@ async function storedEmbedder(
 export async function indexConversation(options: {
 	project: Project;
 	conversation: Conversation;
-	messages: Message[];
 	token: string | undefined;
 	/** The turn's locals: whose memory base this is, for ownership and reach. */
 	locals: App.Locals | undefined;
 }): Promise<void> {
-	const { project, conversation, messages, token, locals } = options;
+	const { project, conversation, token, locals } = options;
 	// No pipeline, no memory: with the deployment switch off there is no store
 	// to write to, and answering the turn never depended on this anyway.
 	if (!project.indexPastChats || !token || !knowledgeEnabled()) return;
 
 	if (!locals?.user) return;
 	const sourceRef = conversationSourceRef(conversation._id);
-	const title = conversation.title || "Untitled conversation";
+	let title = conversation.title || "Untitled conversation";
 	// Known once the base exists, so a failure can be put where the person
 	// looks: the base's own document list.
 	let failedInto: ObjectId | undefined;
@@ -972,34 +996,45 @@ export async function indexConversation(options: {
 			}
 		}
 
-		// The whole thread, not the last turn: a transcript is only useful as
-		// a unit, and `source_ref` makes rewriting it cheap and idempotent.
-		const transcript = messages
-			.filter((message) => message.from === "user" || message.from === "assistant")
-			.map((message) => `${message.from === "user" ? "Asked" : "Answered"}: ${message.content}`)
-			.filter((line) => line.length > 8)
-			.join("\n\n");
-		if (transcript.trim().length < 40) {
-			// Nothing worth retrieving — and nothing worth keeping either: a
-			// transcript shortened under the minimum (an edit, a message
-			// delete) must not leave its longer predecessor retrievable.
-			const { deleteDerived } = await import("#lib/server/knowledge/deleteDerived.ts");
-			await deleteDerived({ conversationId: conversation._id });
-			return;
-		}
+		const { deleteDerived } = await import("#lib/server/knowledge/deleteDerived.ts");
+		const forget = () => deleteDerived({ conversationId: conversation._id });
+		// From the database, not from the turn's memory: a message deleted during the turn must
+		// stay out, and another branch's answer belongs in.
+		let read = await readTranscript(conversation._id);
+		for (let attempt = 1; read; attempt++) {
+			title = read.title || "Untitled conversation";
+			const { transcript } = read;
+			if (transcript.trim().length < 40) {
+				// Nothing worth retrieving — and nothing worth keeping either: a
+				// transcript shortened under the minimum (an edit, a message
+				// delete) must not leave its longer predecessor retrievable.
+				await forget();
+				return;
+			}
 
-		await addText(baseId, writer, token, { text: transcript, title, source_ref: sourceRef });
+			let failure: { err: unknown } | undefined;
+			try {
+				await addText(baseId, writer, token, { text: transcript, title, source_ref: sourceRef });
+			} catch (err) {
+				failure = { err };
+			}
 
-		// The conversation may have been deleted mid-index (the route deletes
-		// the row before calling deleteDerived). Without this the write above
-		// resurrects its transcript in the base.
-		const gone = await collections.conversations.countDocuments(
-			{ _id: conversation._id },
-			{ limit: 1 }
-		);
-		if (gone === 0) {
-			const { deleteDerived } = await import("#lib/server/knowledge/deleteDerived.ts");
-			await deleteDerived({ conversationId: conversation._id });
+			// The conversation may have changed, or gone, while this was written: the route
+			// deletes first and calls deleteDerived after, so the write above can bring back
+			// what was just removed. It can also land after a newer one.
+			const after = await readTranscript(conversation._id);
+			if (!after) {
+				await forget();
+				return;
+			}
+			const lost = read.ids.some((id) => !after.ids.includes(id));
+			// Deleted text goes at once, whether or not writing the rest succeeds.
+			if (lost) await forget();
+			if (after.transcript === transcript || attempt >= INDEX_ATTEMPTS) {
+				if (failure && !lost) throw failure.err;
+				return;
+			}
+			read = after;
 		}
 	} catch (err) {
 		logger.warn(

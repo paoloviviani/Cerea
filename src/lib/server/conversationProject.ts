@@ -29,7 +29,6 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { deleteDerived } from "#lib/server/knowledge/deleteDerived.ts";
 import { indexConversation, requireProjectAccess } from "#lib/server/projects.ts";
-import { convertLegacyConversation } from "#lib/utils/tree/convertLegacyConversation.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 
 /** Clear `projectId` and drop the transcript from the project's memory. */
@@ -99,15 +98,10 @@ export async function moveConversationToProject(options: {
 			)
 		);
 	}
-	const moved = {
-		...conversation,
-		...convertLegacyConversation(conversation),
-		projectId: project._id,
-	};
+	const moved = { ...conversation, projectId: project._id };
 	void indexConversation({
 		project,
 		conversation: moved,
-		messages: moved.messages,
 		token: locals.token,
 		locals,
 	}).catch((err) => logger.warn({ err }, "project_memory_index_failed: unexpected rejection"));
