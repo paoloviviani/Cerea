@@ -16,7 +16,7 @@ import {
 import { probeDecisionModels } from "#lib/server/agentReviewModels.ts";
 import { reviewFrameView } from "#lib/server/review/frame.ts";
 import { resendAutoMap } from "#lib/server/review/resend.ts";
-import { visibleModels } from "#lib/server/visibleModels.ts";
+import { visibleModels, webModels } from "#lib/server/visibleModels.ts";
 import { PERMISSION_CLASSES, PERMISSION_STEPS } from "#lib/types/machineProtocol.ts";
 import type { PermissionStep } from "#lib/types/machineProtocol.ts";
 import { INSTRUCTIONS_MAX } from "#lib/types/AgentReview.ts";
@@ -35,9 +35,12 @@ const body = z.object({
 });
 
 /** The models this user's catalogue shows, for the "Model" default of new coding sessions. */
-async function sessionModels(locals: App.Locals): Promise<{ id: string; name: string }[]> {
+async function sessionModels(
+	locals: App.Locals,
+	list: typeof visibleModels = webModels
+): Promise<{ id: string; name: string }[]> {
 	try {
-		return (await visibleModels(locals)).map((model) => ({
+		return (await list(locals)).map((model) => ({
 			id: model.id,
 			name: model.displayName || model.name || model.id,
 		}));
@@ -96,7 +99,7 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	if (wantedModel) {
 		const stored = (await getUserReviewSettings(locals.user._id)).sessionStartModel;
 		if (wantedModel !== stored) {
-			const offered = await sessionModels(locals);
+			const offered = await sessionModels(locals, visibleModels);
 			if (!offered.some((model) => model.id === wantedModel)) {
 				error(400, `${wantedModel} is not a model you can use.`);
 			}

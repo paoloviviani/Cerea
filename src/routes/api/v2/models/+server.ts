@@ -3,7 +3,7 @@ import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { serializeModelSummary } from "#lib/server/api/utils/serializeModel.ts";
 import type { GETModelsResponse } from "#lib/server/api/types.ts";
 import { logger } from "#lib/server/logger.ts";
-import { visibleModels } from "#lib/server/visibleModels.ts";
+import { webModels } from "#lib/server/visibleModels.ts";
 
 /**
  * The models this caller may actually use.
@@ -38,7 +38,7 @@ const MODELS_CACHE_HEADERS = { "Cache-Control": "private, max-age=60" };
 
 export const GET: RequestHandler = async ({ locals }) => {
 	try {
-		const shown = await visibleModels(locals);
+		const shown = await webModels(locals);
 		return superjsonResponse(shown.map(serializeModelSummary) satisfies GETModelsResponse, {
 			headers: MODELS_CACHE_HEADERS,
 		});
