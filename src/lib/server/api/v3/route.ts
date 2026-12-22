@@ -68,8 +68,12 @@ async function readInput(entry: Endpoint, event: RequestEvent) {
 	let bodyInput: unknown;
 	if (entry.body) {
 		const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-		if (type !== "application/json") {
-			throw new ApiProblem("unsupported_media_type", "Send the body as application/json.");
+		const expected = entry.bodyType === "multipart" ? "multipart/form-data" : "application/json";
+		if (type !== expected) {
+			throw new ApiProblem("unsupported_media_type", `Send the body as ${expected}.`);
+		}
+		if (Number(request.headers.get("content-length") ?? 0) > (entry.maxBodyBytes ?? Infinity)) {
+			throw new ApiProblem("body_too_large", "The request is too large.");
 		}
 	}
 
@@ -88,13 +92,17 @@ async function readInput(entry: Endpoint, event: RequestEvent) {
 
 	if (entry.body) {
 		try {
-			bodyInput = await request.json();
+			bodyInput =
+				entry.bodyType === "multipart"
+					? Object.fromEntries(await request.formData())
+					: await request.json();
 		} catch (thrown) {
 			// SvelteKit's own size limit surfaces here, with its status.
 			if (typeof (thrown as { status?: unknown }).status === "number") {
 				throw new ApiProblem("body_too_large", "The request is too large.");
 			}
-			throw new ApiProblem("invalid_request", "The body is not valid JSON.", { fields: ["body"] });
+			const what = entry.bodyType === "multipart" ? "multipart/form-data" : "valid JSON";
+			throw new ApiProblem("invalid_request", `The body is not ${what}.`, { fields: ["body"] });
 		}
 	}
 	const body = entry.body?.safeParse(bodyInput);
