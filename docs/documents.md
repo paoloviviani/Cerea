@@ -3,9 +3,12 @@
 When the assistant writes something to keep (a memo, a report, a guide), it appears in
 the chat as a **document** card. Open it and the pane shows it as a finished page,
 with headings, lists, tables, links, code and formulas. You can change it yourself,
-ask the assistant to change it, or both, one after the other.
+ask the assistant to change it, or both, one after the other. The page you edit is the page you see:
+there is no Markdown to read.
 
-There is no Markdown to look at: the page you edit is the page you see.
+Tables, slide decks, version history and share links are covered in [Artifacts](artifacts.md). To get
+a Word, Excel or PowerPoint file instead, see
+[Word, Excel, PowerPoint and PDF files](office.md).
 
 ![A chat with a one-page update open for editing in the side pane: a toolbar, a table, a formula and a checklist](assets/screenshots/office-document-light.webp#only-light){ loading=lazy }
 ![A chat with a one-page update open for editing in the side pane: a toolbar, a table, a formula and a checklist](assets/screenshots/office-document-dark.webp#only-dark){ loading=lazy }
@@ -14,103 +17,82 @@ There is no Markdown to look at: the page you edit is the page you see.
 
 In your own chat, press **Edit** at the top of the pane.
 
-- A **toolbar** stays at the top of the document: headings, bold, italic,
-  strikethrough, code, lists, checklists, links, pictures, tables, code blocks,
-  formulas, quotes and dividers. Select some words for a small toolbar below them, or
-  type `/` on an empty line for a menu of everything you can insert.
-- **Σ** (in both toolbars) starts a **formula inside a sentence**: it opens an
-  empty formula at the cursor, or right after the words you selected, and you type
-  the LaTeX in the box that opens (Enter closes it). Your words are never turned into
-  a formula; only a selection that already is LaTeX (it contains `\`, `^` or `_`)
-  becomes one. Press Σ with a formula selected to turn it back into text.
-- A formula **on its own line** is a **code block** whose language is **LaTeX**:
-  add a code block (or type `/` and choose **Equation block**), choose **LaTeX** in
-  the block's language list, and the formula shows drawn under its code.
-- A **diagram** is a code block whose language is **mermaid** (a flowchart, a sequence
-  diagram, and the rest of [Mermaid](https://mermaid.js.org)'s kinds): the diagram shows drawn
-  under its source, and is drawn again a moment after you stop typing. If the source does not
-  parse, the block says so under the code. When you read the document (and on its shared page)
-  the diagram shows alone, in the light or dark theme; Word and PDF downloads carry it as a picture.
-- **Done** saves your changes and closes the editor. **Cancel** closes it without
-  saving (it asks first if you typed something). If you leave the document in
-  another way (you open another one, or close the pane), what you typed is saved.
-- On a phone the toolbar takes two rows and the keyboard moves the page up; tap
-  the formatting buttons as you would on a computer.
-- The toolbar works with the keyboard too: Tab moves between its buttons, Enter or
-  Space presses one, and Escape closes the headings list.
+- **Toolbar and menu.** A toolbar has headings, text styles, lists and checklists, links, pictures,
+  tables, code blocks, formulas, quotes and dividers. Selected words get a small toolbar of their own,
+  and `/` on an empty line opens a menu of everything you can insert.
+- **Formula in a sentence.** Press **Σ** (**Inline equation**) and type LaTeX, then Enter. Your words
+  are not turned into a formula unless the selection already is LaTeX. Press **Σ** on a formula to
+  turn it back into text.
+- **Formula on its own line.** Insert an **Equation block** (a code block in language **LaTeX**). The
+  formula is drawn under its code.
+- **Diagram.** A code block in language **mermaid** ([Mermaid](https://mermaid.js.org)) is drawn under
+  its source. When you read the document, only the diagram shows.
+- **Done** saves and closes the editor. **Cancel** closes without saving, and asks first. If you leave
+  another way (open another document, close the pane), what you typed is saved.
+
+On a phone the toolbar takes two rows. With a keyboard, Tab moves along the toolbar, Enter or Space
+presses a button and Escape closes a list.
 
 ![The / menu on an empty line, listing the blocks you can insert](assets/screenshots/office-document-slash.webp){ loading=lazy }
 
 ### Versions
 
-Everything you change in one session of editing is **one version**, labelled
-**Your edits**. The assistant reads your version, not the one it wrote before.
-Opening the editor and closing it without changing anything makes no version.
+All you change in one editing session is **one version**, labelled **Your edits**. The assistant reads
+your version. Opening the editor and changing nothing makes no version.
 
-Your edit also appears in the chat, on your side, where you made it: a card, **You edited
-\<name\> · v2**, one for each time you edited. The assistant's card for the same document gets a
-**Newer version** label. **Every card opens the latest version of the document, ready to edit**,
-so you never land on a copy that is out of date. To see an earlier version, step back with the
-arrows at the foot of the pane: it is read-only, and a line at the top says **A newer version
-exists** with **Open it**. The same goes for a table you edit. If you delete earlier versions,
-the card of a version that is gone says so and opens the current one. Your edits show in an
-exported conversation as a short line (_Edited "Notes" by hand (v2)._); the card is not sent to
-the assistant, which reads the latest text, yours included, as before.
+Your edit also shows in the chat as a card (**You edited · v2**), and the assistant's card for the same
+document is marked **Newer version**. A card opens the latest version, ready to edit. Use the arrows
+at the foot of the pane to see earlier ones: they are read-only and offer the newer one. A deleted
+version's card offers the current one. Exported chats show your edits as a short line.
 
 ### You and the assistant take turns
 
-While the assistant is working on a document you have open, your editor saves what
-you typed (as a version labelled **Before the assistant's changes**), stops and says
-so. When the assistant has finished, the editor opens again on the result, with your
-words in it. This works across windows: if you sent the message from your phone, the
-editor on your computer follows by itself, without a reload.
+While the assistant works on a document you have open, your editor saves what you typed (as a version
+labelled **Before the assistant's changes**), stops and says so. When it has finished, the editor
+opens again on the result, with your words in it. This works across your windows and devices.
 
 ![The assistant working on the document: the editor has gone to reading and says so](assets/screenshots/office-document-turns.webp){ loading=lazy }
 
 ### Pictures
 
-Insert a picture from the `/` menu or the toolbar, or paste or drop one into the text.
-It is stored as a file of the chat, the same as one you attach, with the same size
-limit (30 MB), and it counts against the chat's files. Pictures can be PNG, JPEG, GIF or
-WebP. Only you, and people you share the chat with, can open them.
+Insert a picture from the menu or toolbar, or paste or drop one into the text. It is stored as a file
+of the chat: PNG, JPEG, GIF or WebP, up to 30 MB. Only you and those you share the chat with can open
+it.
 
 ## Word and PDF
 
 ![The Export menu: Download as Word, Download as PDF, Make a Word file in the chat](assets/screenshots/office-document-export.webp){ loading=lazy }
 
-The **Export** button in the pane's header offers **Download as Word**, **Download as
-PDF** and **Make a Word file in the chat**, which puts the Word file in the chat as a
-card, to open, download or ask the assistant about. Word needs the document service and
-a PDF that looks like the page needs the office profile (Gotenberg); without them the
-export says that this deployment cannot make the file.
+The **Export** button in the pane's header offers **Download as Word**, **Download as PDF** and
+**Make a Word file in the chat**, which puts the Word file in the chat as a card you can open,
+download or ask the assistant about.
 
-## Decks and tables
+| In the document       | In Word                       | In the PDF          |
+| --------------------- | ----------------------------- | ------------------- |
+| Headings, text, links | real Word styles              | the same            |
+| Formulas              | editable Word equations       | typeset             |
+| Task lists            | check boxes you can tick      | boxes               |
+| Pictures              | embedded                      | embedded            |
+| Diagrams              | a picture, source as alt text | a picture           |
+| Tables and code       | Word tables and styles        | the same, in colour |
 
-A slide deck and a table the assistant makes are edited the same way, in the pane. A table is a
-grid you change cell by cell; a Markdown deck you present in the browser. Their export buttons
-are **PowerPoint** (an editable file, with the speaker notes) and **Excel** (a styled workbook),
-next to the PDF. See [Artifacts](artifacts.md#slides) and
-[Word, Excel, PowerPoint and PDF files](office.md#from-a-deck-or-a-table-in-the-chat).
-
-## Word files, and the Office editor
-
-A document stays in the chat until you want a Word file: **Make a Word file in the chat** (above)
-or ask the assistant for one. When you name Word, upload a file, need a template, tracked changes
-or formulas, the assistant makes a real Word, Excel or PowerPoint file instead, and with an
-[Office editor](office-editor.md) connected it opens for editing in the same pane. See
-[Word, Excel, PowerPoint and PDF files](office.md).
+- A formula Word cannot take appears as its LaTeX source, and the download says which one.
+- A diagram needs the page renderer (the `fetch` profile). Without it, or if the source has an error,
+  the export keeps the code block and says so. A document takes at most 20 pictures and diagrams.
+- Pictures must be in the document. A link to a picture on the web is refused: an export fetches
+  nothing from the internet.
 
 ## For administrators
 
-Native documents need nothing to set up: the editor is part of the page and loads (about half a
-megabyte, once) only when someone presses **Edit**. It makes no request outside the chat. What
-the exports need:
+The editor needs no setup. The exports do:
 
-| Export                                        | Needs                                                                                                |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Editing, versions, sharing                    | nothing                                                                                              |
-| Word, PowerPoint and Excel                    | the document service (`cerea-documents`, on with the chat in the kit)                                |
-| A PDF that looks like the page, a slides PDF  | Gotenberg (the `office` profile: on in `team` and `enterprise`, else `./configure --office-preview`) |
-| Word, Excel and PowerPoint files, edited here | an [Office editor](office-editor-setup.md) (opt-in)                                                  |
+| Export                           | Needs                                                |
+| -------------------------------- | ---------------------------------------------------- |
+| Editing, versions, sharing       | nothing                                              |
+| Word (also PowerPoint and Excel) | the document service (on with the chat in the kit)   |
+| A PDF that looks like the page   | Gotenberg (the `office` profile)                     |
+| Diagrams in exports              | the [headless browser](browser.md) (`fetch` profile) |
 
-Developer notes: [Native documents](https://github.com/paoloviviani/Cerea/blob/main/docs/dev/native-documents.md).
+Gotenberg is on in the `team` and `enterprise` presets; elsewhere run `./configure --office-preview`.
+Without it the document service makes the PDF, with formulas as pictures and matrices and aligned
+equations as LaTeX source. Without the document service the export says it cannot make the file.

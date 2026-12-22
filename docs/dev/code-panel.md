@@ -438,3 +438,17 @@ The tool and the `presented` field of its tool part are in `agent/PROTOCOL.md` (
 `FileArtifactCard`; the panel is the chat's `ArtifactPanel` fed by `presentedArtifacts.ts`; `presentedFile.ts` derives
 the kind from the extension and `pageBundle.ts` inlines a page's files. A record without `view` or with an older
 `kind` still opens by extension.
+
+## Cloud environments API
+
+Every call is keyed by the signed-in user; another user's environment id is a 404.
+
+| Call                                            | Does                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------- |
+| `GET /api/v2/code/cloud/availability`           | enabled or why not, manager and `runsc` health, limit and used |
+| `GET`, `POST /api/v2/code/cloud`                | list; create (409 `limit`)                                     |
+| `GET`, `PATCH`, `DELETE /api/v2/code/cloud/:id` | status; rename; delete with its volume and pairing             |
+| `POST /api/v2/code/cloud/:id/stop`, `.../start` | stop (volume kept), start                                      |
+| `PUT /api/v2/admin/cloud-environments`          | the administrator's off switch                                 |
+
+Stop and delete answer 409 `environment_busy` while the environment is being created.

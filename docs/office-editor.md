@@ -12,37 +12,26 @@ assistant still edits files as before). Administrators: [Setting up the Office e
 ![A Word file open in the Office editor in the side pane, with tracked changes by the assistant shown in the text](assets/screenshots/office-editor-light.webp#only-light){ loading=lazy }
 ![A Word file open in the Office editor in the side pane, with tracked changes by the assistant shown in the text](assets/screenshots/office-editor-dark.webp#only-dark){ loading=lazy }
 
-- **The file opens for reading.** Click a Word, Excel or PowerPoint file card, or open the file from the
-  files list. On a computer it opens as a clean page (a header row, no toolbar) in about two seconds, with an
-  **Edit** button above it. Press Edit to change the file; **Reading view** goes back.
-- **Full or Text view.** **Full** is the page as a word processor shows it. While editing it keeps the tabs in one
-  row with the toolbar behind them, no rulers and no side panel, for the most room in a narrow pane: tap a tab to
-  open its tools. **Text view** opens the file in the editor server's reflowed reading view (the one a phone gets)
-  inside the pane: easy to read, with its own pencil to start editing. The choice is remembered, per user, in this
-  browser, and **Full** goes back. Text view has a small "desktop mode" button of the editor server's own (it
-  cannot be hidden); pressing it is the same as choosing **Full**, and **Text view** brings the reflowed view back.
-  Clicking the view that is already chosen reopens it, which restores it if the editor ever shows something else.
-- **Only your own chats.** The editor opens for files in chats you own. A link someone shared with you, or a
-  chat you can only read, shows the preview.
-- **Your changes are saved as you type, and kept as a version** (see below). Nothing is lost if you close the
-  panel or the tab.
+- **The file opens for reading.** Click a Word, Excel or PowerPoint file card, or open it from the files
+  list. Press **Edit** to change it; **Reading view** goes back.
+- **Full or Text view.** **Full** is the page as a word processor shows it, with a compact toolbar while
+  editing. **Text view** reflows it for easy reading, with its own pencil to start editing. Your choice is
+  remembered in this browser. Pressing the current view again reopens it if the editor shows something else.
+- **Only your own chats.** Shared and read-only chats show the preview.
+- **Changes are saved as you type** and kept as a version (see below).
 
 ## Working with the assistant on the same file
 
-You and the assistant take turns on a file; you never type over each other.
+You and the assistant take turns; you never type over each other.
 
-- **When the assistant starts on the file, the editor goes to reading.** If you ask the assistant to read or
-  change a file you have open for editing, the editor saves what you typed (even if you have not pressed Save),
-  switches to reading and says "Cerea assistant is working on this file". On a phone it is the phone editor's
-  reading view. The Edit button waits. A reply that does not touch the file leaves your editor as it is.
-- **When the reply is done, the editor opens again for editing**, on the assistant's version, where you left
-  off. That also happens when the reply fails or you stop it. If something goes wrong on the server in the
-  middle of a reply, the editor is yours again within a minute and a half.
-- **The assistant sees what you typed.** It is told plainly that you edited the file ("The user edited this
-  document in the Office editor"), so it does not guess who changed what.
-- **Several windows or devices.** Every window of yours on the file goes to reading and comes back together.
-- **Your words are kept first.** If you typed since the last version, they are saved as a version called
-  "Before the assistant's changes" before the assistant changes anything, so you can go back to them.
+- **While the assistant reads or changes the file**, the editor saves what you typed (even if you did not
+  press Save), switches to reading and says "Cerea assistant is working on this file". A reply that does not
+  touch the file leaves your editor alone.
+- **When the reply is done**, the editor opens again for editing on the new version, even if the reply failed
+  or you stopped it. If the server has a problem mid-reply, you get the editor back within a minute and a half.
+- **The assistant is told you edited the file**, so it does not guess who changed what.
+- **Your words are kept first**, as a version called "Before the assistant's changes".
+- Every window and device of yours on the file goes to reading and comes back together.
 
 ## Suggested changes and comments
 
@@ -55,51 +44,32 @@ assistant edits the file directly. See [Word, Excel, PowerPoint and PDF files](o
 
 ## Versions
 
-A file's versions are saved copies you can go back to. The editor does not make one for every keystroke or
-automatic save. A version is saved when:
+A version is saved when you press **Save a version** (you can name it) or the editor's Save button, when the
+last window closes with changes, before the assistant changes a file you have typed in, and when the assistant
+changes it (one version per reply). Older versions open **read-only**.
 
-- **You ask for one.** Press **Save a version** (you can give it a name) or the editor's Save button, in the
-  middle of a session. Asking again with nothing changed adds nothing.
-- **You close the file with changes** (the last window closing is one version).
-- **The assistant is about to change the file** and you typed since the last version: "Before the assistant's
-  changes".
-- **The assistant changes the file.** However many edits it makes in one reply, they are one version.
-
-Older versions open in the editor **read-only**: go to the latest version to edit.
-
-## Two windows
-
-The same file open in two windows of yours (two tabs, or your phone and your computer) is **one editing
-session**: you edit together, and see each other's cursor, like two people in one document. It is saved as one
-version when the last window closes. Another user cannot open your file in the editor.
+The same file open in two windows of yours is **one editing session**: you see each other's cursor, and it is
+saved as one version when the last closes. Another user cannot open your file in the editor.
 
 ## Phones
 
 ![The phone editor showing a Word file with the assistant's tracked changes](assets/screenshots/office-editor-phone.webp){ loading=lazy }
 
-On a phone the editor is the phone editor, full screen in the side pane (it has its own reading view and its
-own edit button, so Edit, Reading view and Full/Text view are not shown):
-
-- **Word** opens in a reflowed reading view that fits the screen, with a round pencil at the bottom right to
-  start editing. Tap the text after that and the keyboard comes up.
-- **Excel** shows the grid with the formula bar, and **PowerPoint** a slide with thumbnails.
-- The pane has the back arrow and the close button of every pane (see [Chat](chat.md)).
+On a phone the editor is the phone editor, full screen in the pane. It has its own reading view and edit
+button, so Edit, Reading view and Full/Text view are not shown. **Word** opens in a reflowed view with a
+round pencil to start editing (then tap the text for the keyboard), **Excel** shows the grid with the formula
+bar, and **PowerPoint** a slide with thumbnails.
 
 ## When something goes wrong
 
-- **A window is slow to go to reading** (a tab in the background, a phone that went to sleep). The assistant
-  waits a few seconds for it. Anything typed after that is kept as a version of its own, and the assistant's
-  version stays in the list.
-- **The editor is not available.** If it does not answer, the file opens as a preview with a line saying so.
-  Your administrator can see why on the Services page. Nothing you saved is affected.
-- **You were signed out while editing.** Editing and saving go on: the editor keeps its own session. The pane
-  says you are signed out; sign in again to keep working with the assistant. Your changes are saved when you
-  close the file.
-- **A session left open for more than a day** can no longer save. Close it and open the file again (what the
-  editor had before that is in the version list).
-- **A file the editor cannot open** falls back to the preview, and the download always works.
+- **A window slow to go to reading** (a background tab, a sleeping phone): what you type after the assistant
+  starts is kept as a version of its own.
+- **The editor is not available:** the file opens as a preview with a line saying so. Your administrator can
+  see why on the Services page. Nothing you saved is affected.
+- **Signed out while editing:** editing and saving go on. Sign in again to keep working with the assistant.
+- **A session left open for more than a day** can no longer save. Close it and open the file again.
+- **A file the editor cannot open** shows as a preview; the download works.
 
 ## What is not there yet
 
-- The assistant's edits do not appear live while you watch: the editor reopens on the new version when it is
-  done.
+The assistant's edits do not appear live: the editor reopens on the new version when it is done.

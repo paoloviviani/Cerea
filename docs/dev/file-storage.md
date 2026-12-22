@@ -29,7 +29,16 @@ directory**: `blobs/seam.spec.ts` fails the build if you do (only
   `removeBlobs`, `setUploadDate`) instead of reaching into collections. The
   contract suite runs on both backends (`TEST_S3_ENDPOINT` enables the S3
   half); run any server spec on S3 with `CHAT_BLOB_STORE=s3` and `CHAT_S3_*`
-  (the server setup passes them through). CI does both against RustFS.
+  (the server setup passes them through). CI does both against RustFS. A local RustFS:
+
+  ```sh
+  docker run -d --name rustfs -p 127.0.0.1:19000:9000 \
+    -e RUSTFS_ACCESS_KEY=testkey -e RUSTFS_SECRET_KEY=testsecret12345 \
+    --tmpfs /data:uid=10001,gid=10001 rustfs/rustfs:1.0.4
+  TEST_S3_ENDPOINT=http://127.0.0.1:19000 TEST_S3_ACCESS_KEY=testkey TEST_S3_SECRET_KEY=testsecret12345 \
+    npx vitest run --project=server src/lib/server/blobs
+  ```
+
 - S3 objects with no index row (a crash between the PUT and the row insert) are
   swept daily by `sweepOrphanObjects`, called from `sweepOrphanAttachments`
   (older than an hour, prefix listing: the credentials need `s3:ListBucket`).

@@ -538,7 +538,7 @@ and tells the containers to reach Cerea and the gateway through this stack's pub
 names `chat` and `gateway` do not resolve on another host, and `./configure --check` refuses them with `remote`.
 The cloud host runs `kit/sandbox/compose.yaml`, set up with `kit/sandbox/configure --cloud-host --cloud-egress-always
 CHAT_HOST:443` (`SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false`, `SANDBOX_EGRESS_ALWAYS` naming the chat's
-public `host:port`; `docs/sandboxes.md`, "Cloud environments on another host").
+public `host:port`; `docs/cloud-environments.md`, "Cloud environments on another host").
 
 `SANDBOX_MACHINES_ENABLED` is only the manager's own switch (derived by `./configure` from `CLOUD_ENVIRONMENTS=local`)
 and the chat no longer reads it: if you turned cloud environments on in 0.69.1, run
@@ -550,7 +550,7 @@ and the chat no longer reads it: if you turned cloud environments on in 0.69.1, 
   deny-by-default proxy. It reaches Cerea and the gateway, and only the hosts in `--cloud-egress-allow` (none by default).
 - **No user secret enters it.** Cerea mints a one-time code for the environment; galopin trades it for an
   environment credential. No identity-provider token, password or session cookie is ever in the container.
-- **Limits** (per environment, set by you), the idle stop and the volume: `.env.example`, `docs/sandboxes.md`.
+- **Limits** (per environment, set by you), the idle stop and the volume: `.env.example`, `docs/cloud-environments.md`.
 - An administrator can turn them off for the deployment in Administration.
 
 ### Server sandboxes (`sandbox` profile)
