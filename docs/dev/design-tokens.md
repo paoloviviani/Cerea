@@ -24,7 +24,7 @@ change to it is **additive** and followed by a copy over there. Cerea's own `mai
   Inside a card: 16px (`p-4`) left and right, 12px between rows.
 - **Greys:** use the tokens (`bg-surface`, `bg-raised`, `bg-sunken`, `border-line`, `text-ink`, `text-ink-muted`, `text-ink-faint`,
   `bg-hover`, `bg-selected`), not `gray-*` plus a `dark:` twin. A token re-themes itself.
-- **Focus:** `focus-visible:shadow-focus focus-visible:outline-hidden` on every interactive element.
+- **Focus:** `focus-visible:shadow-focus focus-visible:outline-hidden` on every interactive element except the shared fields and selects, whose own border turns `border-accent`.
 
 ## Menus
 
@@ -79,4 +79,4 @@ All in `overlay/styles.ts`, next to `MENU_*`:
 | `NOTICE`, `NOTICE_WARN`                                                                                                     | A neutral notice, and the one that needs the user (warn tones, no rail, no amber fill).                                                                                  |
 | `DANGER_SOLID`                                                                                                              | The one solid destructive button (the only raw red).                                                                                                                     |
 
-`PRIMARY`, `SECONDARY`, `CARD_ACTION`, `INPUT` and `SEARCH` are 36px tall and 44px on a phone, the buttons with the focus ring from `--focus-ring`, the fields with their own border in the accent colour (a ring is cut off at the edges of a scrolling column); `EMPTY` is a sunken block, never dashed; `card(true)` is a stronger neutral line, not an accent wash.
+`PRIMARY`, `SECONDARY`, `CARD_ACTION`, `INPUT` and `SEARCH` are 36px tall and 44px on a phone, the buttons with the focus ring from `--focus-ring`, the fields (and the `SELECT_*` ones) with their own border in the accent colour (a ring is cut off at the edges of a scrolling column); `EMPTY` is a sunken block, never dashed; `card(true)` is a stronger neutral line, not an accent wash.

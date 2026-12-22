@@ -228,7 +228,7 @@ export const TAB_OFF = "border-transparent text-ink-muted hover:text-ink";
 
 /** A select (Bits UI `Select`): the trigger reads as an input, the popup is a menu. */
 export const SELECT_TRIGGER =
-	"flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-left text-sm text-ink focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-60 data-placeholder:text-ink-faint max-sm:min-h-11";
+	"flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-left text-sm text-ink focus-visible:border-accent focus-visible:outline-hidden disabled:opacity-60 data-placeholder:text-ink-faint max-sm:min-h-11";
 export const SELECT_CONTENT = `${MENU_CONTENT} max-h-72 min-w-(--bits-select-anchor-width) overflow-y-auto`;
 export const SELECT_ITEM = `${MENU_ITEM} justify-between data-selected:font-medium`;
 
@@ -238,7 +238,7 @@ export const SELECT_ITEM = `${MENU_ITEM} justify-between data-selected:font-medi
  * Bits UI `Select` recipe above is for a popup that needs content a native one cannot hold.
  */
 export const SELECT_NATIVE =
-	"min-h-9 max-w-full appearance-none rounded-lg border border-line bg-surface bg-[url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2716%27%20height=%2716%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27%23808080%27%20stroke-width=%271.75%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m6%209%206%206%206-6%27/%3E%3C/svg%3E)] bg-position-[right_0.75rem_center] bg-no-repeat py-1.5 pr-9 pl-3 text-sm text-ink focus-visible:shadow-focus focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-60 max-sm:min-h-11 max-sm:w-full";
+	"min-h-9 max-w-full appearance-none rounded-lg border border-line bg-surface bg-[url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2716%27%20height=%2716%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27%23808080%27%20stroke-width=%271.75%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m6%209%206%206%206-6%27/%3E%3C/svg%3E)] bg-position-[right_0.75rem_center] bg-no-repeat py-1.5 pr-9 pl-3 text-sm text-ink focus-visible:border-accent focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-60 max-sm:min-h-11 max-sm:w-full";
 
 /** A switch (Bits UI `Switch`): 36x20 track, neutral off, accent on, white thumb. */
 export const SWITCH_ROOT =

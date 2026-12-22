@@ -234,12 +234,13 @@ test.describe("Appearance", () => {
 		await expect(html).not.toHaveAttribute("data-background", /.*/);
 	});
 
-	test("a focused search field shows the accent on its own border, with nothing outside to be cut off", async ({
+	test("a focused field shows the accent on its own border, with nothing outside to be cut off", async ({
 		page,
 	}) => {
 		for (const [path, field] of [
 			["/chats", page.getByTestId("chats-search")],
 			["/models", page.getByRole("searchbox", { name: "Search models by name" })],
+			["/settings/application", page.locator("#language-select")],
 		] as const) {
 			await page.goto(`${E2E_APP_BASE}${path}`);
 			await field.focus();
