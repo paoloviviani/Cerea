@@ -44,7 +44,7 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
 - To share a page, drag its tab into the group. To take it back, drag it out.
 - A page opened from a tab in the group joins the group.
 - While the assistant is using the browser, the browser shows a bar saying that it is being debugged.
-  The bar goes away after ten minutes without use. Cancelling it stops the assistant.
+  The bar goes away after ten minutes without use.
 
 ## What it can and cannot do
 

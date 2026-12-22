@@ -1,14 +1,23 @@
 import { createServer, type Server } from "node:http";
-import { describe, expect, it, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, expect, it, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { ready } from "#lib/server/database.ts";
 import { createTestUser, cleanupTestData } from "#lib/server/api/__tests__/testHelpers.ts";
 import {
 	authenticateMachineRequest,
+	authenticateMachineToken,
+	revalidateMachineAuth,
 	MachineAuthError,
 	resetMachineDiscoveryCacheForTests,
 	validateMachineToken,
 } from "./machineAuth";
+
+/** The token a cloud environment would hold, when a test says there is one. */
+const cloudToken = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+vi.mock("#lib/server/code/cloud/environments.ts", () => ({
+	cloudLinkPrincipal: async (token: string) =>
+		token === cloudToken.current?.token ? cloudToken.current : null,
+}));
 
 /**
  * Local JWT validation (spec §3, review C1) — a locally generated keypair and
@@ -268,5 +277,36 @@ describe("authenticateMachineRequest", () => {
 		const token = await signToken({ sub: "hf-user-1" });
 		const result = await authenticateMachineRequest({ authorization: `Bearer ${token}` });
 		expect(result).toEqual(expect.objectContaining({ ok: false, status: 401 }));
+	});
+});
+
+describe("the browser endpoint's authentication (§10.9)", () => {
+	it("never takes a cloud environment's token, at connect or at renewal", async () => {
+		const { user } = await createTestUser();
+		const sub = user.hfUserId;
+		cloudToken.current = {
+			token: "cloud-credential",
+			sub,
+			exp: Math.floor(Date.now() / 1000) + 300,
+			userId: user._id,
+			machineId: "machine-1",
+			machineName: "cloud",
+			environmentId: "env-1",
+		};
+		const headers = {
+			authorization: "Bearer cloud-credential",
+			"x-pystino-machine-id": "machine-1",
+		};
+		expect((await authenticateMachineRequest(headers)).ok).toBe(true);
+		expect((await authenticateMachineToken("cloud-credential", "machine-1", "browser")).ok).toBe(
+			false
+		);
+		await expect(
+			revalidateMachineAuth("cloud-credential", sub, "machine-1")
+		).resolves.toMatchObject({ sub });
+		await expect(
+			revalidateMachineAuth("cloud-credential", sub, "machine-1", { cloud: false })
+		).rejects.toBeInstanceOf(MachineAuthError);
+		cloudToken.current = null;
 	});
 });
