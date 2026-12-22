@@ -137,6 +137,7 @@ nav:
       - "The browser on your computer": browser-runtime.md
       - "The headless browser": browser.md
       - "Browser use": browser-use.md
+      - "The browser extension": browser-extension.md
       - "Word, Excel, PowerPoint and PDF files": office.md
       - "Office editor (Euro-Office)": office-editor.md
   - Operating Cerea:
