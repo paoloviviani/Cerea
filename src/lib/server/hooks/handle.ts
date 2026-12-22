@@ -220,7 +220,7 @@ export const SIGNED_OUT_GET_ROUTES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** Public API writes a signed-out client may send, as `METHOD route-id`. */
-const SIGNED_OUT_API_WRITES: ReadonlySet<string> = new Set(
+export const SIGNED_OUT_API_WRITES: ReadonlySet<string> = new Set(
 	ENDPOINTS.filter((entry) => entry.access === "public" && entry.method !== "GET").map(
 		(entry) => `${entry.method} ${routeIdOf(entry)}`
 	)

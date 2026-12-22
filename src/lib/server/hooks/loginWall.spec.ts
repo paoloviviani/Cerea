@@ -28,7 +28,7 @@ vi.mock("#lib/server/auth.ts", async (importOriginal) => ({
 }));
 
 const { testRequest } = await import("#lib/server/__tests__/testRequest.ts");
-const { SIGNED_OUT_GET_ROUTES } = await import("./handle");
+const { SIGNED_OUT_API_WRITES, SIGNED_OUT_GET_ROUTES } = await import("./handle");
 const database = await import("#lib/server/database.ts");
 const { ready } = database;
 const { createTestUser, cleanupTestData } =
@@ -198,6 +198,13 @@ describe("login wall: other methods and signed-in use", () => {
 				entry.access === "public" && entry.method === "GET"
 			);
 		}
+	});
+
+	it("lets a stranger write to the two OAuth routes of the public API and nowhere else", () => {
+		expect([...SIGNED_OUT_API_WRITES].sort()).toEqual([
+			"POST /api/v3/auth/revoke",
+			"POST /api/v3/auth/token",
+		]);
 	});
 
 	it("lets a signed-in session reach every route the wall refuses to a stranger", async () => {
