@@ -496,6 +496,37 @@ describe("events", () => {
 		for (const stream of [first, ...others, theirs]) stream.stop();
 	}, 20_000);
 
+	it("gives a stream whose user record changed a reader of its own", async () => {
+		const { setPersonKeyMigrationEnabledForTests } =
+			await import("#lib/server/identity/personKey.ts");
+		setPersonKeyMigrationEnabledForTests(true);
+		try {
+			const { owner } = await twoUsers();
+			const first = open(owner.locals);
+			await expectEvent(first, "snapshot");
+			const _id = await conversationOf(owner);
+			await collections.turnStates.insertOne({
+				_id: new ObjectId(),
+				conversationId: _id,
+				messageId: "a",
+				producerId: "g",
+				userId: "gw-1",
+				status: "running",
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			} as never);
+			const user = { ...owner.locals.user, gatewayUserId: "gw-1" };
+			const second = open({ ...owner.locals, user } as App.Locals);
+			expect(await expectEvent(second, "snapshot")).toMatchObject({
+				replies: [{ conversationId: _id.toString() }],
+			});
+			first.stop();
+			second.stop();
+		} finally {
+			setPersonKeyMigrationEnabledForTests(undefined);
+		}
+	}, 20_000);
+
 	it("reads the conversation list from the index alone", async () => {
 		const { owner } = await twoUsers();
 		await conversationOf(owner);
