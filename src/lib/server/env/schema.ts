@@ -817,6 +817,9 @@ export const NOT_CONFIGURATION: readonly string[] = [
 	// Docker build variables in `.env`, read by the build and the adapter, not by application code.
 	"APP_BASE",
 	"BODY_SIZE_LIMIT",
+	// The Node adapter's own, read again for the browser extension's endpoint (`machineServer.ts`).
+	"ADDRESS_HEADER",
+	"XFF_DEPTH",
 	"MODE",
 	// Vite built-in, import.meta.env.DEV.
 	"DEV",
