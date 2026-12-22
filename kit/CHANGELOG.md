@@ -12,6 +12,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **A tool result cut in the middle of an emoji no longer fails the reply.** Some providers refused the whole request. No action needed on update.
 - **The note about chat schedules now says what happens when background access stops working.** They stay on and each run is skipped until you sign in again; it said they switched themselves off. No action needed on update.
 - **The warning for a scheduled agent run on Ask now names the Auto button.** It said to choose Allow, which that screen does not have, and it no longer suggests that such a run always finishes on its own. No action needed on update.
+- **A scheduled chat no longer says it has no Python where a server sandbox runs it.** The assistant was told there was none, when setting up the schedule and at each run; the editor now says the run cannot use Python in your browser. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 

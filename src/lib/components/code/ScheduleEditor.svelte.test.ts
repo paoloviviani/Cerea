@@ -494,7 +494,7 @@ describe("ScheduleEditor for a chat", () => {
 		expect(screen.getByLabelText("1. Computer").elements()).toHaveLength(0);
 		await expect
 			.element(screen.getByTestId("chat-unattended-hint"))
-			.toMatchTextContent("cannot run Python");
+			.toMatchTextContent("cannot run Python in your browser");
 	});
 
 	it("words the subtitle for a chat, not for a coding session", async () => {
@@ -644,7 +644,7 @@ describe("ScheduleEditor for a chat", () => {
 		const { screen } = await mount({ prefill: { conversationId: "c1" } });
 		await expect
 			.element(screen.getByTestId("chat-unattended-hint"))
-			.toMatchTextContent("cannot run Python");
+			.toMatchTextContent("cannot run Python in your browser");
 	});
 
 	it("makes the kind of the area it was opened from, with no kind switch", async () => {

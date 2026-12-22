@@ -732,7 +732,7 @@
 	"code.schedule_editor.ask_warning": "Nobody is watching a scheduled run. On Ask it stops at its first approval and waits; the approval card appears in the Needs-you inbox at the top of this page. Choose Auto to wait less often: depending on your settings, some actions can still come to you.",
 	"code.schedule_editor.at": "At",
 	"code.schedule_editor.chat": "Chat",
-	"code.schedule_editor.chat_unattended": "Nobody is watching a scheduled run. It can search the web, fetch pages and work with documents, but it cannot run Python or ask you a question.",
+	"code.schedule_editor.chat_unattended": "Nobody is watching a scheduled run. It can search the web, fetch pages and work with documents, but it cannot run Python in your browser or ask you a question.",
 	"code.schedule_editor.choose_chat": "Choose a chat",
 	"code.schedule_editor.choose_machine": "Choose a computer",
 	"code.schedule_editor.choose_model": "Choose a model",

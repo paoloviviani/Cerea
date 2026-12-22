@@ -737,7 +737,7 @@
 	"code.schedule_editor.ask_warning": "Nessuno guarda un'esecuzione pianificata. In modalità Chiedi si ferma alla prima approvazione e aspetta; la scheda di approvazione compare nella casella «Tocca a te» in cima a questa pagina. Scegli Auto per aspettare meno spesso: a seconda delle tue impostazioni, alcune azioni possono comunque arrivare a te.",
 	"code.schedule_editor.at": "Alle",
 	"code.schedule_editor.chat": "Chat",
-	"code.schedule_editor.chat_unattended": "Nessuno guarda un'esecuzione pianificata. Può cercare sul web, scaricare pagine e lavorare con i documenti, ma non può eseguire Python né farti domande.",
+	"code.schedule_editor.chat_unattended": "Nessuno guarda un'esecuzione pianificata. Può cercare sul web, scaricare pagine e lavorare con i documenti, ma non può eseguire Python nel tuo browser né farti domande.",
 	"code.schedule_editor.choose_chat": "Scegli una chat",
 	"code.schedule_editor.choose_machine": "Scegli un computer",
 	"code.schedule_editor.choose_model": "Scegli un modello",
