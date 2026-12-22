@@ -275,6 +275,15 @@ describe("what counts as an unsaved change", { timeout: 90_000 }, () => {
 	});
 });
 
+describe("the stylesheet", { timeout: 90_000 }, () => {
+	it("declares what pdf.js reads from the document element there too", async () => {
+		await edit(minimalPdf(1));
+		const root = getComputedStyle(document.documentElement);
+		expect(root.getPropertyValue("--freetext-padding")).toBe("2px");
+		expect(root.getPropertyValue("--outline-width")).toBe("2px");
+	});
+});
+
 describe("while a save is out", { timeout: 90_000 }, () => {
 	it("nothing changes the document", async () => {
 		const posts = server();
