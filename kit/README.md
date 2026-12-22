@@ -1277,7 +1277,7 @@ enabled. Put its Application ID in `OIDC_MACHINE_CLIENT_ID` (GitLab cannot
 have the default `opencode-enrollment`). Its tokens cannot be introspected,
 since the application has no secret, so the gateway checks them at GitLab's
 `/oauth/token/info` with the token itself; see
-[Agent machines](https://paoloviviani.github.io/Cerea/docs/agent-machines/#with-gitlab-as-the-identity-provider).
+[Installing and running galopin](https://paoloviviani.github.io/Cerea/docs/galopin/#signing-in-with-gitlab).
 
 Interactive `./configure` asks for galopin's client id (**galopin client id**)
 whenever coding agents are on, and `--machine-client-id` sets it. If the old
@@ -1603,7 +1603,7 @@ the last 7 days; the machine's own link to the chat is not affected.
 `galopin run` stops with its terminal. On Linux the machine's owner keeps it
 running as a systemd user unit, on macOS as a LaunchAgent (both files ship in
 `agent/packaging/`; the steps are in
-[Keeping it running](https://paoloviviani.github.io/Cerea/docs/agent-machines/#keeping-it-running)).
+[Keeping it running](https://paoloviviani.github.io/Cerea/docs/galopin/#keeping-it-running)).
 After re-running the install line, `systemctl --user restart galopin` starts
 the new binary.
 

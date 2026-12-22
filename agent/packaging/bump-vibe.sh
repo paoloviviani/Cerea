@@ -50,5 +50,5 @@ Before committing, prove it locally (one at a time on a shared box):
   install it (uv venv V && uv pip install --python V/bin/python --require-hashes --no-deps -r agent/packaging/vibe-requirements.txt), then
   cd agent && GALOPIN_VIBE_IT=1 GALOPIN_VIBE_BIN=V/bin/vibe-acp go test -count=1 -v -timeout 15m -run Vibe ./...
   npx vitest run --project=server src/lib/vibeVersion.spec.ts
-Then update prose that names the release (docs/agent-machines-reference.md) and commit.
+Then update prose that names the release (docs/galopin.md, docs/agent-engines.md) and commit.
 MSG

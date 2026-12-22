@@ -1,533 +1,139 @@
-# Agent computers: getting started
+# Coding agents: getting started
 
-!!! info "For users using the Agents panel"
+!!! info "For users of the Agents panel"
 
-    Pairing your own computer and driving it from the chat. The depth is in the
-    [reference](agent-machines-reference.md); **see also**
-    [The `/code` panel](code-panel.md), the operator's side of the same feature.
+    Pair your own computer and drive a coding agent on it from the chat. If you
+    run the deployment, see [Running the Agents panel](code-panel.md).
 
-The Agents panel in the sidebar drives coding agents that run **on your own
-computer**, not here. Your code stays on it: the agent sends what it needs to the
-model through your gateway, and the chat shows you files and changes as you look
-at them but keeps no copy. `galopin` is the one binary that makes that possible:
-it lives in this repository as `agent/`, and you install it with one line.
+The **Agents** panel in the sidebar drives coding agents that run **on your own
+computer**. Your code stays there. The agent sends what it needs to the model
+through your gateway, and the chat shows you files and changes as you look at
+them.
 
-None of this works until the deployment has set `CODE_AGENTS_ENABLED=true`; if
-you run the deployment, [The `/code` panel](code-panel.md) is the page for that.
+A small program called **galopin** connects the computer to the chat. It runs a
+coding engine (opencode by default) and dials out to Cerea, so you open no port
+on the computer. It works on Linux and macOS (on Windows, use WSL).
+
+An administrator has to turn coding agents on for your deployment, and your
+group has to be allowed to use them.
 
 ## Pair a computer in three steps
 
 ![The Pair a computer dialog with the command to run on the computer.](assets/screenshots/agents-pair-dialog.webp)
 
-The commands on this page use three variables for your deployment's addresses:
-
-```sh
-export GATEWAY_BASE_URL=https://cerea.example.org   # the kit: your PUBLIC_ORIGIN
-export CEREA_BASE_URL="$GATEWAY_BASE_URL/chat"
-export OIDC_ISSUER="$GATEWAY_BASE_URL/authelia"     # bundled Authelia; else your IdP's issuer
-```
-
-A satellite or standalone chat on another host sets `CEREA_BASE_URL` to that address.
-
-1. **Sign in to the chat once.** Pairing identifies you by the same account, so
-   the chat must have seen you at least once.
-2. **Copy the line.** In the sidebar's **Agents** side, click **Pair** (or
-   **Pair a device** when the list is empty). The **Pair a computer** dialog
-   prints one line for this deployment, with your chat's address and your options filled in. The
-   dialog's heading is **Options for this computer**: look
-   through them first (see
-   [The pairing dialog](agent-machines-reference.md#the-pairing-dialog)), then copy the line.
-   One option to know about is **Use a project's own opencode setup**, off by
-   default: opencode then ignores a repository's own `opencode.json`, `.opencode`
-   folder and `AGENTS.md` or `CLAUDE.md`, so code you did not write cannot add
-   commands, agents, plugins or connectors to the session.
-3. **Paste it in a terminal on the computer.** Your browser opens to sign in; on
-   a computer with no screen it prints a link and a code you can open on your
-   phone. The computer then appears in the Agents panel as **Pending**: click the
-   green check next to it (its tooltip reads **Confirm this computer**). Only you
-   can confirm your computers, and nothing is forwarded to a computer until you
-   do. The red cross (**Reject this computer**) refuses one you did not expect to
-   see.
-
-A fresh computer also needs a coding engine for galopin to run: opencode by default (goose and
-**Mistral Vibe** are the other two, chosen under Advanced as **Coding engine**; see
-[the Mistral Vibe engine](agent-machines-reference.md#the-mistral-vibe-engine)). For opencode, tick
-**Install opencode** in the dialog and the line installs it first.
-
-That is all. The rest of this page is the panel in brief, what the permission
-settings mean and how to update galopin; the dialog's options and everything else
-are in the [reference](agent-machines-reference.md).
-
-The command the dialog prints is short, `galopin enroll --cerea <your address>`
-(plus the options you chose): the galopin the same line installs asks your Cerea
-for its sign-in address, gateway and client id. If the computer already has an
-older galopin and you install nothing, open **Using an older galopin?** in the
-dialog for the long form with those spelled out.
-
-## Or pair a disposable container
-
-If you would rather not install anything, galopin and opencode come ready in a
-container image, with python, node, a C toolchain, git and `gh`. The **Pair a
-computer** dialog has a switch at the top: **On this computer** (the one you see
-first) or **In a Docker container**. Choose the second and the dialog prints one
-`docker run` for the image of your chat's version, with your deployment's
-addresses and your options filled in:
-
-```sh
-docker run -it --rm \
-  --hostname sandbox \
-  -v "$PWD":/workspace \
-  ghcr.io/paoloviviani/galopin:<version> \
-  start \
-  --issuer 'https://cerea.example.org/authelia' \
-  --gateway 'https://cerea.example.org' \
-  --cerea 'https://cerea.example.org/chat' \
-  --default-group
-```
-
-Run it in a terminal in your project's folder. The container enrolls (it prints a
-link and a code to open on any device), then runs the agent, and the computer
-appears in the panel as **Pending**: confirm it as for any computer, and add
-`/workspace`, your project, as a workspace. Closing the terminal stops the
-container.
-
-In this mode the dialog also asks for a **Computer name** (the name the computer
-has in the Agents panel; `sandbox` to start with) and offers **Keep the pairing
-across restarts**, ticked by default: a container that keeps its pairing in a
-Docker volume does not need pairing again, while an unticked one forgets
-everything when it stops (a throwaway container). The options work as on a computer, except that the opencode install, the
-manual download and the goose and Mistral Vibe engines are not offered (the image has what it
-needs), and workspace folders you type are paths inside the container.
-
-The image is published with each Cerea release under the same version as the
-chat, so the command works once your Cerea's release has published its image. The
-container can also enroll by itself from environment variables, and keep its
-pairing in a volume you name: see
-[Running galopin in a container](agent-machines-reference.md#running-galopin-in-a-container).
-
-### On a Mac, without Docker
-
-On an Apple-silicon Mac (M1 or later) with macOS 26, Apple's own
-[`container`](https://github.com/apple/container) tool runs the same image natively,
-with no Docker Desktop. The image is multi-arch since Cerea 0.54.1.
-
-1. Install `container` from its [releases page](https://github.com/apple/container/releases)
-   (the signed `.pkg`), then start its service once:
-
-   ```sh
-   container system start
-   ```
-
-2. Create a volume so the pairing survives restarts (once):
-
-   ```sh
-   container volume create galopin-home
-   ```
-
-3. In **Pair a computer**, turn on **In a Docker container** and copy the command. Replace
-   `docker` with `container`, `--hostname` with `--name`, and add the volume. Run it from
-   the folder you want the agent to work in:
-
-   ```sh
-   container run -it --rm --name my-mac-sandbox \
-     -v galopin-home:/home/galopin \
-     -v "$PWD":/workspace \
-     ghcr.io/paoloviviani/galopin:<version> \
-     start --issuer ... --gateway ... --cerea ... --default-group
-   ```
-
-   It prints a link and a code: open the link on any device and sign in. Then confirm the
-   computer in the **Agents** panel and add `/workspace` as a workspace.
-
-4. To start it again later, run the same command **without `start` and the flags after
-   it**: the paired volume starts the agent by itself. To forget the pairing:
-   `container volume rm galopin-home`.
-
-The flags of `container` can change between its releases; `container run --help` shows
-yours. Details: [Running galopin in a container](agent-machines-reference.md#running-galopin-in-a-container).
-
-## On a Mac
-
-On a Mac, use the **Cerea desktop app**. It runs galopin, keeps it running while the app is open, and stays in the menu bar when its window is closed. Install it by pasting this in Terminal (the Mac's own, one line):
-
-```sh
-curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh
-```
-
-The app's **This computer** tab (Window, Show This Computer, or Ctrl or Cmd+Shift+K) is where a computer is paired and where you see what it gives. At the top, one card says where the pairing stands: **Not paired with Cerea yet**, **Connected to Cerea** while the connection is up (**Stop** cuts it and keeps the pairing), or **Paired with Cerea, not connected** after Stop. It names the server and the profile it is for. Under it, one row per thing the computer can give, each with a check or a cross and its one action:
-
-- **Connectors.** Checked once the computer is paired. Shows how many you have and **Edit connectors**.
-- **Coding agents.** A computer paired from the app is **connectors-only by default**: installing the app never installs a coding agent. The row is crossed, with **Add coding agents**, which pairs the same profile again with agents on (you choose the engine and the other options first; the computer then shows up in **Agents** for you to confirm, as for any new computer). If your account may not use coding agents, the row reads **Not available on your account** and offers nothing. When you choose goose or Mistral Vibe, the app first installs the release it is tested with (and again at a later start if an app update moved to a newer one; if that fails, for example offline, the copy already there is used). The card says what it is installing, and **Stop** cancels it. Mistral Vibe needs [uv](https://docs.astral.sh/uv/getting-started/installation/) on the computer; without it the pairing stops and says so. When agents are on, the row names the engine (if it is not installed, it says so and offers **Install**), and reads **Waiting for confirmation in Agents** until you have confirmed the computer there.
-- **Browser.** The app's browser is the app's own browser panel. It is set up for you when the computer is paired (and once for a profile paired before), with nothing to click. A separate browser set up from the command line in the same galopin folder is not shown as the app's, and the app never replaces it without asking: it names it and asks first, and **Use this app's browser** is the row's button if you said no.
-- **Folders.** The folders the chat may use on this computer, none by default (**No folders shared yet**). **Add folder** opens a folder picker; each folder has an **Allow changes** box (off by default) and **Remove**. A folder that has gone away shows **Not found**. See [Local connectors](local-connectors.md#files-on-your-computer).
-
-**Coding tools** (with **Launch**) appears under these rows only when coding agents are on.
-
-Each profile has its own pairing and its own folders; only the active profile's computer is connected.
-
-The **Cerea connector** menu-bar app is retired, and releases no longer carry it. A Mac that still has it can remove it: quit it from the menu bar, delete **Cerea connector** from Applications and `~/Library/LaunchAgents/org.cerea.connector.plist`, then see [Removing the retired macOS app](agent-machines-reference.md#removing-the-retired-macos-app).
-
-To add a coding agent from the command line instead, see [Keeping it running](agent-machines-reference.md#keeping-it-running).
-
-## The panel
-
-![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting.webp#only-light)
-![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting-dark.webp#only-dark)
-
-![The Agents panel on a phone.](assets/screenshots/agents-phone.webp)
-
-The switch **Chats | Recent | Agents**, at the top of the sidebar next to the logo, changes it
-between them (**Recent** mixes chats and sessions, newest first; see
-[Chat](chat.md)), and the button below it follows: **New session** asks for the
-computer and the folder (starting on the ones you used last; a **Pair a computer**
-dialog opens instead if none is paired yet). The Agents side is a tree: paired
-computers (each is a heading), each with its workspaces, each with its sessions.
-
-- **A workspace** is a folder on the computer. Add one by typing its absolute
-  path. A computer can be set to refuse folders outside the ones its owner listed.
-- **A session** (an "agent") belongs to one workspace. It reads like a chat
-  chat, and the composer has the same pills: **mode** (plan, build, and
-  whatever the agent offers), **model**, and the **Plan · Ask · Auto · Allow**
-  permission selector.
-- **The Needs-you inbox** lists, across all your computers, the approvals and
-  questions waiting for you, each answerable in place.
-- **Changes** opens a pane with the files the session has changed, from git
-  (outside a git folder, from the edits the agent made), each with its diff.
-  **Review changes**, under a finished answer, shows just that turn's files. A
-  file opens as hunks you can **Keep** (only marks it as reviewed) or **Revert**
-  (writes the file back on the computer, only when you click it, and never over
-  a change you have not seen: a file that changed in the meantime is left
-  alone and the pane says so). Select lines and **Ask about this** puts them in
-  the message box as a quote. Revert needs saving files to be on
-  ([Saving files](agent-machines-reference.md#saving-files)).
-- **Cost and context**: the ring in the composer shows how full the model's
-  context is, and its popup the session's cost and the latest turn's, as the
-  gateway metered them.
-- **Connectors**: a session can use your connectors, off until you switch them
-  on for it or for a project ([Connectors for an agent](code-panel.md#connectors-for-an-agent)).
-- **A workspace screen** opens when you click a workspace: its sessions, a
-  **New session** button, and **Terminal** and **Files** at the top right,
-  with no session needed. The terminal starts in the workspace folder and the
-  file browser is rooted there; a button you do not see is one the computer, its
-  policy or the deployment does not offer.
-
-  ![A workspace screen: the workspace folder, a New session button, its sessions, and Terminal and Files at the top right.](assets/screenshots/agents-workspace-screen.webp)
-
-- **Files** browses the workspace. It can also edit and save text files (on by default;
-  a computer enrolled with `--no-file-write` stays read-only, and the browser says so); a file that changed
-  on disk since you opened it is a conflict you resolve (reload or overwrite),
-  never silently overwritten ([Saving files](agent-machines-reference.md#saving-files)).
-  **Upload** (or drop files or whole folders on the list) adds files of any
-  type, up to 200 MB each (a folder: up to 5,000 files and 2 GB), to the folder
-  you last opened, in chunks with progress and a Cancel; it follows the same rules
-  as saving, asks once "N files already exist: Replace all / Skip existing /
-  Cancel" before overwriting, and needs a recent galopin. **Download** (an icon on
-  a file's row, or a button in the open file) saves any file up to 500 MB, and
-  **Download as zip** (on a folder) a whole folder up to 2 GB, with only reading
-  needed; deny-listed files and symlinks are left out of a zip and listed in its
-  `SKIPPED.txt`.
-- **Slash commands**: type `/` in the composer for the commands the session can
-  run, including `/compact`, `/undo`, `/model` and `/new`.
-- **Stop** ends a running turn. **Fork from here** on an answer starts a new
-  session from that point.
-- **The ··· menu** on a computer opens its settings, today the
-  [delegate profiles](agent-machines-reference.md#delegate-profiles): which
-  model a session's helpers run on.
-- **Schedules** (under **Tools** at the foot of the sidebar, the same row as in Chats) send a prompt to one of your sessions on a
-  timetable; see [Scheduled actions](agent-machines-reference.md#scheduled-actions).
-
-You need to have signed in to the chat within the last 7 days to use the panel;
-your computers keep working meanwhile, the panel just asks you to sign in again
-([why](agent-machines-reference.md#the-7-day-sign-in)). To be told when an agent needs you or has finished, turn on
-[notifications](notifications.md).
-
-## Permissions
-
-Every session has one **permission setting**, the selector in its composer.
-**New sessions start on Ask.**
-
-| Setting   | What it does with a tool call the session has no rule for                                                                         |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Plan**  | the agent plans and reads; anything that would change something is refused, with no card                                          |
-| **Ask**   | asks you, with an approval card (reading inside the project does not ask)                                                         |
-| **Auto**  | each kind of action runs, goes to your reviewer model, or comes to you, as you set in Resources → Agents                          |
-| **Allow** | hands off: everything runs, except a fixed floor (credential files, the computer's own settings, `.git` and CI writes, and loops) |
-
-When a card appears you can **Deny** (on the left), **Always allow (this session)**
-for that command, or **Allow once** (on the right). On a phone the buttons stack,
-with Deny last. There are no computer limits: you choose the step per
-session, and your rows decide Auto. Allow never asks (calls to your other computers excepted): only the computer's own files and
-what its owner refused there are refused, and the chat cannot loosen that. On
-Ask and Auto a fixed floor still comes to you. The full rules, the **Permissions** dialog and the
-exceptions are in the [reference](agent-machines-reference.md#permissions).
-On Auto, what the reviewer decided is in **Settings → Review log**
-([the review log](code-panel.md#the-review-log)).
-
-## Delegating work
-
-A session's model can hand work to other sessions on the same computer, and to
-subagents inside its own turn. A computer can have **profiles**, a name and a model
-each, so a helper can run on a different model; the model can also run a
-**committee** of two or three helpers on one question, or ask a read-only second
-opinion. All of it is under the same permissions.
-See [Delegating work](agent-machines-reference.md#delegating-work).
-
-## Claude Code with your own subscription
-
-Claude Code can run as a session in the Agents panel, signed in to **your** Claude
-subscription on **your** computer. Cerea drives it through galopin's ACP backend:
-you send prompts, see answers, tool calls and diffs, approve actions and use slash
-commands. Model calls go straight from Claude Code to Anthropic: they do not pass
-through the gateway and do not use your Cerea quota. This covers agent sessions
-only; Anthropic models in the chat still need an Anthropic provider in the gateway.
-
-### Requirements
-
-- A computer paired with Cerea as an **agent machine**, with the galopin CLI. The
-  desktop app pairs a computer as connectors-only by default, so it is not enough.
-- galopin **0.54.2 or newer**: `curl -fsSL <your-cerea>/galopin/install.sh | sh -s -- --upgrade`.
-- **Node 22 or newer.**
-- Claude Code installed and signed in with your subscription (run `claude` once
-  and sign in).
-
-### Setup
-
-1. Install the ACP adapter, pinning a version rather than taking the newest:
-
-   ```sh
-   npm i -g @agentclientprotocol/claude-agent-acp@<version>
-   ```
-
-   `npm view @agentclientprotocol/claude-agent-acp time` lists versions by date; a
-   version a few weeks old is a reasonable choice.
-
-2. Stop any galopin already running, then try it in the foreground:
-
-   ```sh
-   galopin run --backend acp --acp-command "claude-agent-acp"
-   ```
-
-3. In Cerea: **Agents**, then the computer, then **New session** in a workspace.
-
-4. To keep it running (galopin **0.54.3 or newer**), install it as a service with
-   the same flags:
-
-   ```sh
-   galopin service install -- --backend acp --acp-command "$(command -v claude-agent-acp)"
-   ```
-
-   Use the **full path** of `claude-agent-acp`: a service does not see the PATH of
-   your shell, nvm or Homebrew. Check with `galopin service status`.
-
-### What works
-
-- Prompts, streamed answers, tool calls, diffs, and approval cards. Approvals
-  follow the session's mode (Plan, Ask, Auto, Allow).
-- Slash commands: your `.claude/commands`, those from plugins and skills, and the
-  built-ins that do not need the terminal.
-- Sessions started in the Claude Code terminal show up in Cerea's list and open
-  with their history. Large sessions load page by page.
-- Image and file attachments, where Claude Code accepts them.
-
-### Limits
-
-- **The model and token usage are not shown in Cerea:** the adapter does not report
-  them. They count against your subscription, not Cerea.
-- **No reverting turns, no sub-sessions shown as separate sessions, no prompting
-  mid-turn.** The ACP protocol does not have them.
-- **"Always allow"** on an approval stays a galopin rule on that computer. It is not
-  written into Claude Code's own settings.
-- **galopin's deny list** (keys, credentials) protects what Cerea shows and sends.
-  Claude Code's own file access follows its own permission rules: set those in
-  Claude Code if you want the same protection.
-- **Terminal-only commands** like `/login`, `/config` and `/model` are not available
-  from Cerea.
-
-### Through the gateway instead of a subscription
-
-To bill a group and apply the privacy pipelines, point Claude Code at the gateway
-with a gateway key instead of a Claude login. Set these for the galopin process
-(your shell, or the service's environment):
-
-```sh
-ANTHROPIC_BASE_URL=https://<your-cerea>
-ANTHROPIC_AUTH_TOKEN=<a gateway key>
-ANTHROPIC_MODEL=<a model id the gateway serves>
-```
-
-Claude Code adds `/v1/messages` itself, so the base URL is the gateway's origin
-without `/v1`.
-
-### Terms of use
-
-Anthropic's terms restrict third-party products that offer sign-in with a Claude
-account, or use its rate limits, unless Anthropic approves them. Here each user
-runs the official Claude Code with their own subscription on their own computer,
-and Cerea never holds or relays the credentials. Check Anthropic's current terms
-before offering this to an organisation; the gateway route has no such question.
-
-More detail: [Running Claude Code over ACP](agent-machines-reference.md#running-claude-code-over-acp).
-
-## Updating galopin
-
-galopin is a plain binary, so updating it is the install again. On the computer,
-re-run the install line from the **Pair a computer** dialog, then restart it:
-
-```sh
-curl -fsSL "$CEREA_BASE_URL/galopin/install.sh" | sh
-systemctl --user restart galopin     # or stop and start `galopin run`
-```
-
-The panel offers this only when galopin itself changed: a computer is flagged when
-its galopin is older than the last Cerea release that changed galopin
-(`agent/LAST_CHANGED`), so a Cerea release without galopin changes flags nothing.
-A galopin older than the oldest one Cerea still supports (`MIN_SUPPORTED_GALOPIN`
-in `src/lib/utils/appVersion.ts`, raised by hand when support for an older
-galopin is dropped) gets a stronger "update needed" warning. When preparing a
-release commit, run `scripts/release/galopin-last-changed.sh X.Y.Z`; `release.sh`
-checks it.
-
-You do **not** enroll again: the computer keeps its pairing, credential and
-policy. New panel features that need a newer galopin say so ("update galopin on
-that computer"). Details, including macOS, are in
-[Updating galopin](agent-machines-reference.md#updating-galopin).
-
-## Keep it running
-
-`galopin run` stops when its terminal closes. The last step of the **Pair a
-computer** dialog, **Keep it running**, gives one command for it:
+1. **Sign in to the chat once.** Pairing identifies you by the same account.
+2. **Copy the command.** In the sidebar, open **Agents** and click **Pair** (or
+   **Pair a computer** if you have none yet). Look through **Options for this
+   computer**, then copy the command. On a fresh computer, tick **Install
+   opencode**.
+3. **Paste it in a terminal on the computer.** It installs galopin, signs you in
+   and starts it. Your browser opens to sign in; a computer with no screen
+   prints a link and a code that you can open on your phone. The computer then
+   appears as **Pending** in the panel: click the green check (**Confirm this
+   computer**). Nothing is sent to a computer until you confirm it. Use the red
+   cross for one you did not expect.
+
+Now add a **workspace** (a folder on the computer, by its full path) and start a
+**session** in it with **New session**.
+
+![A workspace screen: the workspace folder, a New session button, its sessions, and Terminal and Files at the top right.](assets/screenshots/agents-workspace-screen.webp)
+
+Two things to decide at pairing:
+
+- **Use a project's own opencode setup** is off. Turn it on only for code you
+  trust: a repository's own setup can add commands and plugins that run as you.
+- **Terminals** are on. Where your administrator has enabled them, anyone who
+  controls your Cerea session can then run commands on the computer. Untick it
+  if you do not want that.
+
+All the options are in [Installing and running galopin](galopin.md#pairing-options-and-the-computer-policy).
+To keep galopin running after you close the terminal, run the command under
+**Keep it running** in the dialog:
 
 ```sh
 ~/.local/bin/galopin service install
 ```
 
-It starts galopin when you log in and restarts it if it stops. It is optional:
-without it, `galopin run` works the same while its terminal is open, and
-`galopin launch` needs neither. To remove it, run `galopin service uninstall`;
-`galopin service status` shows whether it runs and where its log is, and
-`galopin status` says how galopin is kept running on that computer (the service,
-a terminal, a LaunchAgent or a container). The Agents panel shows the same under each
-computer's name, which opens to the way to stop or remove it. On a Linux server that should keep running with nobody logged
-in, also run `loginctl enable-linger "$USER"` (it may need sudo). In Docker the
-dialog always prints `docker run -d --restart unless-stopped …` instead (with
-the pairing box unticked it says to tick it and run the first command again
-first). Run the first, interactive command as printed, without `-d` or
-`--restart`: a container that cannot sign in would restart in a loop. A galopin
-from before this command needs updating first. Details:
-[Keeping it running](agent-machines-reference.md#keeping-it-running).
+## On a Mac
 
-## Upgrading galopin
-
-An existing galopin (and the coding engine it runs) upgrades in one step that
-stops it cleanly, backs up its state, installs the build and engine version your
-Cerea pins, and starts it again. Enrollment and settings are kept: nothing is
-paired or enrolled again. The **Pair a computer** dialog and the computer's card in the
-Agents panel show the line when that computer's galopin is older than your Cerea:
+The **Cerea desktop app** runs galopin for you, keeps it running while the app is
+open, and stays in the menu bar when its window is closed. Install it from
+Terminal:
 
 ```sh
-curl -fsSL "$CEREA_BASE_URL/galopin/install.sh" | sh -s -- --upgrade
+curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh
 ```
 
-**From Cerea.** When a computer's galopin is older than your Cerea and the computer is
-online, its card in the Agents panel shows an **Upgrade** button, so nothing has to be
-typed on the computer. It asks first ("galopin goes from X to Y; galopin restarts on this
-computer and it goes offline for about a minute"), then galopin runs the same path as
-`galopin upgrade --yes` (below), and the card shows "Upgrading…", then "Updated to vX" when
-the computer reconnects at the new version. If it reconnects with the old version, or does
-not come back within about five minutes, the card says the upgrade did not complete and
-where the log is (`<galopin config dir>/backups/upgrade-<date>.log` on that computer, in
-`~/.config/galopin` on Linux). Only the computer's owner sees the button.
+Open **Window**, **Show This Computer** (or Ctrl or Cmd+Shift+K) to pair and to
+choose what the computer gives the chat.
 
-The button appears only where an in-place upgrade can work: galopin runs as its
-`galopin` systemd user unit, `systemd-run` is available, and the computer has not opted
-out. Everywhere else the card shows the instructions that fit instead: in the Cerea desktop app, galopin
-updates with the app: install the latest build from the release page; in Docker, `docker pull` the new
-image and recreate the container; a galopin started by hand (or without `systemd-run`),
-or one that opted out, uses the install command above in a terminal outside galopin; a
-galopin from before this feature reports nothing and also shows the command. The app's
-galopin is recognized by a marker file beside it (`.cerea-desktop-app`, written next to the stable
-copy), so one it installed as a service is shown the app's instructions, not the button; the same
-marker makes `galopin upgrade` refuse the installer.
+The app pairs a computer for **connectors only** by default, and never installs a
+coding agent on its own. To run agents:
 
-The button is a **remote code path**: it makes the computer download and run the installer
-Cerea serves, which is what you would paste by hand. It is on by default, **except** on a
-computer that denies both the terminal and the command shell (`--no-terminal` and
-`--no-command-shell`): its owner expects Cerea cannot run code there, so remote upgrade is
-off until it is enrolled with `--allow-remote-upgrade`. To keep Cerea from upgrading any
-computer, enroll it with `--no-remote-upgrade` (or run
-`galopin policy set --no-remote-upgrade`, which takes effect within seconds, no restart);
-`galopin enroll --allow-remote-upgrade` turns it back on. The command above still works
-either way. A Mac where `galopin service install` set galopin up under launchd shows
-`galopin service uninstall`, the install command, then `galopin service install`.
+1. In **This computer**, on the **Coding agents** row, click **Add coding
+   agents** and choose the engine and options. goose and Mistral Vibe are
+   installed for you; Mistral Vibe needs
+   [uv](https://docs.astral.sh/uv/getting-started/installation/).
+2. Confirm the computer in **Agents**.
 
-or, from a galopin new enough to have it, `galopin upgrade` (it downloads that
-installer from the Cerea the computer is enrolled with, shows what it will do and asks
-first; `--yes` skips the question, `--show` prints the installer and runs nothing; it
-only fetches over https, or http on the computer itself, and refuses a redirect to
-another site). In order, `--upgrade`:
+The other rows are your [connectors](local-connectors.md), the app's own
+[browser](browser-use.md) and the folders the chat may use (none until you add
+one). Each profile has its own pairing and folders, and only the active profile
+is connected. The app cannot run [Claude Code](agent-engines.md#claude-code-with-your-own-subscription):
+that needs galopin installed from the command line.
 
-1. **Checks** that the computer is enrolled (galopin's `credentials.json` in its
-   configuration directory, `~/.config/galopin` on Linux). Without one it stops with
-   "nothing to upgrade, run the normal install". It also finds out what runs galopin.
-2. **Downloads and verifies** the new galopin and the engine **before** stopping anything,
-   so a bad download or checksum changes nothing.
-3. **Stops** galopin: the `galopin` systemd user unit if it is running (the unit's own
-   `~/.local/bin/galopin` is the one upgraded). A `galopin run` you started by hand is not
-   stopped unless you add `--stop`, which sends SIGTERM to your own `galopin run` whose
-   binary is the one being upgraded, and to nothing else. On a Mac with the retired Cerea
-   connector app, the script says so and points to the desktop app. Inside a Docker
-   container it prints the `docker pull` and recreate steps instead.
-   If the upgrade is started from **inside galopin** (Cerea's own terminal, or anything in
-   the unit's cgroup), stopping galopin would close it half way, so with the systemd unit
-   the installer re-runs itself as a transient `systemd-run --user` unit, prints
-   "Upgrade continues in the background; this terminal will close when galopin restarts",
-   and logs to `<galopin config dir>/backups/upgrade-<date>.log`; without `systemd-run`,
-   or for a foreground `galopin run`, it refuses and asks for a terminal outside galopin.
-   `galopin upgrade --yes` run by an agent takes the same path.
-4. **Backs up** galopin's configuration and state (not the browser's profile and
-   downloads, nor opencode's tools and temporary files), the binary being replaced and,
-   for the opencode engine, opencode's database (`~/.local/share/opencode/opencode.db`
-   with its `-wal` and `-shm` files), into
-   `<galopin config dir>/backups/pre-upgrade-<date>/` (the last three are kept), and
-   prints the path. opencode 2 migrates a 1.x database in place, so keep this until you
-   are sure of the new engine.
-5. **Installs** the new galopin (each binary is copied beside its place and renamed into
-   it; the previous galopin stays as `galopin.prev`). If the new galopin does not run,
-   the old one is put back at once. For the opencode engine it installs the opencode
-   version your Cerea pins when galopin's own copy in `~/.opencode/bin` is older or
-   missing (never a downgrade, unless you pass `--with-opencode`); goose the same way for
-   the goose engine, and the pinned Mistral Vibe the same way for the Vibe engine. An opencode you installed elsewhere, such as with npm, is left alone,
-   with a note on how to update it.
-6. **Refreshes** the browser runtime when you set it up (`galopin browser setup`) and
-   checks the credential (`galopin auth status`).
-7. **Starts** the systemd unit again (when it was running, is enabled, or an earlier
-   failed run stopped it), and prints the old and new versions.
+## A disposable container
 
-If the installer is interrupted or fails after galopin was stopped and before the new
-galopin is in place, it starts the old one again. After that, it prints how to roll back:
-put the old binary (kept in the backup, and as `galopin.prev`) back over `galopin`,
-restore the opencode database from the backup, and only then start galopin. Running the
-upgrade again is safe. The installer is one function called on its last line, so a
-download cut short does nothing.
+To let an agent install packages and run builds without touching your machine,
+pair a container instead. It has galopin and opencode, plus Python, Node, a C
+toolchain, git and `gh`.
 
-The panel offers the upgrade line for a computer whose galopin reports an older version
-than your Cerea. galopin's version is the Cerea release it was built from (`galopin
-version`); a galopin built from source **without** the release's `-ldflags "-X
-main.agentVersion=X.Y.Z"` reports `0.1.0`, as every galopin from before this did, and is
-therefore always offered the upgrade. Containers are not offered it (pull the image).
+1. In **Pair a computer**, choose **In a Docker container**.
+2. Keep **Keep the pairing across restarts** ticked, unless you want a throwaway.
+3. Copy the `docker run` command and run it in your project's folder. It prints a
+   link and a code to sign in.
+4. Confirm the computer, and add `/workspace` (your project) as a workspace.
 
-## Removing galopin
+Closing the terminal stops the container. To run it in the background, restart it
+or use Apple's `container` tool on a Mac, see
+[Running in a container](galopin.md#running-in-a-container).
 
-To take galopin off a computer (revoke it in Cerea, stop the service, remove the
-browser and goose additions, delete the binaries and the configuration
-directory), follow the checklist in
-[Removing galopin from a computer](agent-machines-reference.md#removing-galopin-from-a-computer).
+## Around the panel
 
-## Where to go next
+![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting.webp#only-light)
+![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting-dark.webp#only-dark)
 
-| You want…                                                  | Read                                                                                                                                                                                                |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| every pairing option and what a computer will refuse       | [The pairing dialog](agent-machines-reference.md#the-pairing-dialog) and [the computer policy](agent-machines-reference.md#the-computer-policy)                                                     |
-| terminals, the file explorer, a repo's own config          | [The terminal](agent-machines-reference.md#the-terminal), [the file explorer](agent-machines-reference.md#what-the-file-explorer-may-see), [saving files](agent-machines-reference.md#saving-files) |
-| to run it as a service, remove a computer, install by hand | [Installing and running galopin](agent-machines-reference.md#installing-and-running-galopin)                                                                                                        |
-| how it works                                               | [How it works](agent-machines-reference.md#how-it-works)                                                                                                                                            |
+The sidebar lists your computers, their workspaces and their sessions. A session
+reads like a chat, with pills for the mode, the model and the permission setting.
+An inbox gathers every approval and question waiting for you. You can see and
+revert what a session changed, browse and edit files, open a terminal, and check
+context use and cost: see [The Agents panel](agents-panel.md). A session can hand
+work to [helpers and other sessions](agent-delegation.md), and you can
+[schedule](schedules.md) prompts to it. You can run
+[goose, Mistral Vibe or Claude Code](agent-engines.md) instead of opencode.
+
+## Permissions
+
+Each session has one setting, in its composer. New sessions start on **Ask**.
+[Permissions](agent-permissions.md) has the details.
+
+| Setting   | What happens when the agent wants to act                                               |
+| --------- | -------------------------------------------------------------------------------------- |
+| **Plan**  | it reads and plans; changes are refused                                                |
+| **Ask**   | you get an approval card (reading the project does not ask)                            |
+| **Auto**  | each kind of action runs, goes to your reviewer model, or comes to you                 |
+| **Allow** | everything runs, credential files included; only calls to your other computers ask you |
+
+On **Allow**, only galopin's own files and what you denied on the computer are
+refused.
+
+## Where next
+
+| To                                                      | Read                                         |
+| ------------------------------------------------------- | -------------------------------------------- |
+| install by hand, update, keep running or remove galopin | [Installing and running galopin](galopin.md) |
+| use another engine or your own subscription             | [Coding engines](agent-engines.md)           |
+| use files, the terminal and the diff pane               | [The Agents panel](agents-panel.md)          |
+| get told when an agent needs you                        | [Notifications](notifications.md)            |
+| run agents on a hosted computer                         | [Cloud environments](cloud-environments.md)  |
+| use a computer's tools in chats, without coding agents  | [Local connectors](local-connectors.md)      |

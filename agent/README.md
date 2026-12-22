@@ -24,7 +24,7 @@ GOOS=linux GOARCH=arm64 go build -o galopin-linux-arm64 .   # cross-compile
 
 Deployments serve these binaries themselves: the Cerea image builds them
 into `/app/galopin-dist` and `<base>/galopin/install.sh` installs one
-(checksum-verified). See `docs/agent-machines.md`.
+(checksum-verified). See `docs/galopin.md`.
 
 `packaging/build-dist.sh [OUT_DIR]` (default `./galopin-dist`) cross-builds
 all four targets users run this on (`linux/amd64`, `linux/arm64`,
@@ -96,7 +96,7 @@ OpenAI-compatible model, no secrets) on the pinned release for changes under
 galopin" or "ready to bump the pin"). Bump with `packaging/bump-goose.sh
 <version>`. Locally: install that goose, then `GALOPIN_GOOSE_IT=1 GALOPIN_GOOSE_BIN=$(command -v goose) go test -run
 Goose .`. `galopin setup goose --desktop` (`goose setup`) configures a user's own goose; see the
-agent-machines reference.
+`docs/agent-engines.md`.
 
 ## Mistral Vibe releases
 
@@ -255,7 +255,7 @@ galopin's own state and credentials, the Plan/Ask/Auto selector, the delegated
 permissions and the review log. Treat it as opencode with the gateway wired in.
 `launch` also takes `goose`, `vibe` and `claude`, wired the same way (temporary
 config, your own left untouched; see `galopin launch --help` and
-[the reference](../docs/agent-machines-reference.md)).
+[the galopin page](../docs/galopin.md#galopin-launch)).
 
 `galopin files list|add|remove|set` chooses the folders this computer shares with the
 Cerea chat through the built-in `cerea-files` connector (read-only unless you add
@@ -365,7 +365,7 @@ machine is revoked.
   its own. A device-code sign-in slows its polling the same way (doubling the
   interval up to a minute, `slow_down` still adding 5 s) until the code
   expires. The kit's Authelia raises the token endpoint's limits; see
-  `docs/agent-machines-reference.md`, "Too many requests".
+  `docs/galopin.md`, "Too many requests".
 - **One galopin per pairing.** `run` and `serve` (and so the systemd unit, the
   LaunchAgent, a desktop app's galopin and the container's `start`) take an exclusive lock
   on `credentials.json.running`, next to the credentials; the kernel releases
@@ -401,7 +401,7 @@ loginctl enable-linger "$USER"     # keep it up while logged out
 The unit runs `~/.local/bin/galopin run` and does not restart after exit
 code 78 (the machine was revoked). After installing a new binary,
 `systemctl --user restart galopin`. Full flag reference, the same steps in
-more detail, revocation and re-enrollment: `docs/agent-machines-reference.md` at the
+more detail, revocation and re-enrollment: `docs/galopin.md` at the
 Cerea repository root.
 
 ## Machine powers: files and a terminal (PROTOCOL.md §9)

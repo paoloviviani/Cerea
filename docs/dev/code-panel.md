@@ -30,10 +30,9 @@ agent, `galopin`, which lives in this repository as `agent/`. Coding agents run 
 **the person's own machine**, supervised by one binary that dials **out** to
 this deployment over WSS with its own OIDC credential — no relay in between,
 nothing capability-bearing at rest in Cerea. `docs/code-panel.md`
-is the operator guide and `docs/agent-machines.md` the user's getting-started page and
-`docs/agent-machines-reference.md` the user's reference (it also
-covers building, installing and running `galopin` itself); what matters when
-changing the code:
+is the operator guide, `docs/agent-machines.md` the user's getting-started page,
+`docs/galopin.md` installing and running `galopin`, and `docs/agent-engines.md` the
+engines; what matters when changing the code:
 
 - **`CODE_AGENTS_ENABLED` must be exactly `"true"`.** Off hides the
   Chats/Agents switch, 404s `/code` in `+page.server.ts`, and refuses the
@@ -380,3 +379,42 @@ shallow-routing entries (`page.state.paneStep`, same URL); it pushes as the pane
 and, when the guard refuses, pushes the entry again. A reload leaves its last entry behind; `settleStalePaneEntries` (root
 layout) goes back over it. Navigating away with the pane open leaves the entries (the URL changed; going back would leave the new
 page). A view that draws its own header on wide screens passes `mobileTitle` and hides its title and Close below `md`.
+
+## galopin sign-in and opencode wiring
+
+- **Scopes.** `enroll` asks for `openid profile email groups offline_access`, narrowed to the issuer's
+  `scopes_supported` (`openid` always stays; some providers answer `invalid_scope` otherwise). An issuer
+  that does not list `offline_access` but lists the `refresh_token` grant is asked without it; a token
+  response with no refresh token fails the enrollment.
+- **The shim.** Engines hold a static key, so `serve`/`run` keep the refresh credential and proxy
+  `http://127.0.0.1:41871/v1` (port bumped while occupied, then recorded), adding the bearer and
+  `x-bill-to`. It refreshes at start and every 15 minutes. `invalid_grant` answers 401
+  `enrollment_expired` (opencode does not retry a 401); transient refusals answer 502. State
+  (`ok`/`expired`/`unreachable`) is in `status.json` and at `/galopin/health`. `auth login` rewrites
+  the credential under the shim's lock and the shim adopts it.
+- **Device flow.** `verification_uri_complete` is printed when the IdP gives it, with the bare code too.
+- **`opencode.json`.** No `apiKey` of the gateway's; `enabled_providers: ["pystino"]` (omitted by
+  `--allow-opencode-provider`) so ambient provider keys cannot bypass billing; every model needs
+  `limit.context` and `limit.output` or opencode rejects the file (defaults 131072 and 16384). Only
+  chat models are listed.
+- **`opencode-tmp/`** is opencode's `TMPDIR` under galopin, emptied at each start: opencode extracts
+  native libraries there and never removes them.
+- **GitLab** tokens are opaque: the chat and the gateway check them at `/oauth/token/info`, which must
+  name the computer application.
+
+## Vibe's ACP surface (pinned 3.1.3)
+
+Checked against the source and a live `vibe-acp`; re-check on a bump.
+
+- Config options: `mode`, `model`, `thinking` (off to max), `max_turns`, `max_tokens`; a set persists
+  in `config.toml`, so galopin resets the effort on a new or reopened session.
+- One process serves many sessions, so there is no per-session key; the session id arrives as
+  `x-affinity` on each model call, which attributes cost.
+- Subagents are a tool call of kind `think` with `_meta.effect_kind: "subagent"`; a child session
+  cannot be loaded.
+- Vibe's `ask_user_question` needs `elicitation.form`; galopin offers its own `ask_user` over MCP
+  (shared with goose), which waits 270 s, under Vibe's 300 s tool timeout.
+- `rewind` and `rewind/preview` extension methods exist; `session/fork` takes a `messageId`.
+- Not advertised: `mcpCapabilities` (HTTP MCP works anyway), `sessionCapabilities.resume`/`delete`,
+  `session/set_model`. Per-session instructions have no field: galopin writes a workspace's
+  `AGENTS.md`/`CLAUDE.md` into Vibe's home just before a session opens, then removes it.
