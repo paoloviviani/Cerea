@@ -6,6 +6,7 @@ import { page as browserPage } from "vitest/browser";
 import { CONVERSATIONS_CONTEXT_KEY } from "#lib/stores/conversations.svelte.ts";
 import { registerQuestion, unregisterQuestion } from "#lib/stores/pendingQuestion.ts";
 import { ChatScroll } from "#lib/utils/scroll/chatScroll.svelte.ts";
+import type { StickToBottomController } from "#lib/utils/scroll/stickToBottom.ts";
 
 /**
  * A card that waits for an answer is in view in a narrow panel (360 by 640): read mode parks
@@ -271,6 +272,149 @@ describe("how far a waiting card may move the view", () => {
 		await pictureArrives(cards()[0]);
 		expect(scroller.scrollTop).toBe(at);
 		screen.unmount();
+	});
+});
+
+describe("a user who is scrolling, or has", () => {
+	it.each([
+		["down, short of the end", 40],
+		["up, by less than a drag", -40],
+	])("is left where they are after moving %s", async (_, by) => {
+		const { screen, scroller, show } = await mount();
+		await show(turn("", []));
+		await show(turn(long, [{ type: "stream", token: long }]));
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: by, bubbles: true }));
+		scroller.scrollTop += by;
+		await settle();
+		const at = scroller.scrollTop;
+		await show(turn(long, [{ type: "stream", token: long }, asking]));
+		expect(scroller.scrollTop).toBe(at);
+		screen.unmount();
+	});
+
+	it("is not moved under a finger on the transcript", async () => {
+		const { screen, scroller, show, hidden } = await mount();
+		await show(turn("", []));
+		const touch = new Touch({ identifier: 1, target: scroller, clientX: 100, clientY: 200 });
+		scroller.dispatchEvent(new TouchEvent("touchstart", { touches: [touch], bubbles: true }));
+		const at = scroller.scrollTop;
+		await show(turn(long.slice(0, 200), [asking]));
+		expect(scroller.scrollTop).toBe(at);
+		expect(hidden()).toBeGreaterThan(0);
+		screen.unmount();
+	});
+
+	it("a pixel of upward movement is not reading", async () => {
+		const { screen, scroller, show, hidden } = await mount();
+		await show(turn("", []));
+		await show(turn(long, [{ type: "stream", token: long }]));
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
+		scroller.scrollTop -= 1;
+		await settle();
+		await show(turn(long, [{ type: "stream", token: long }, asking]));
+		await vi.waitFor(() => expect(hidden()).toBeLessThanOrEqual(0));
+		screen.unmount();
+	});
+});
+
+/** The scroll controller alone, detached at the top, with cards placed by hand. */
+async function bare() {
+	await (browserPage as unknown as { viewport: (w: number, h: number) => Promise<void> }).viewport(
+		360,
+		640
+	);
+	const scroller = document.createElement("div");
+	scroller.style.cssText = "height:300px;overflow-y:auto";
+	scroller.innerHTML = '<div><div style="height:600px"></div></div>';
+	document.body.append(scroller);
+	const chat = new ChatScroll();
+	const attached = chat.attach(scroller);
+	chat.notifyBranchSwitch();
+	scroller.scrollTop = 0;
+	const card = (id: string) => {
+		const el = document.createElement("div");
+		el.dataset.askCard = id;
+		el.innerHTML = '<div style="height:40px"><button>Allow</button></div>';
+		scroller.firstElementChild?.append(el);
+		return el;
+	};
+	const actions = (el: HTMLElement) => el.firstElementChild as HTMLElement;
+	const done = () => {
+		attached.destroy();
+		scroller.remove();
+	};
+	return { chat, scroller, card, actions, done };
+}
+
+describe("when a card is looked at again", () => {
+	it("is brought up later when focus in another card held it back", async () => {
+		const { chat, scroller, card, actions, done } = await bare();
+		const [first, second] = [card("one"), card("two")];
+		const stopSecond = chat.revealAsk(actions(second));
+		second.querySelector("button")?.focus({ preventScroll: true });
+		await settle();
+		scroller.scrollTop = 0;
+		const stopFirst = chat.revealAsk(actions(first));
+		await settle();
+		expect(scroller.scrollTop).toBe(0);
+		// The other card is answered: it goes, and the first is looked at again.
+		stopSecond();
+		second.remove();
+		await settle();
+		expect(scroller.scrollTop).toBeGreaterThan(0);
+		stopFirst();
+		done();
+	});
+
+	it("ignores focus left in a card that is no longer open", async () => {
+		const { chat, scroller, card, actions, done } = await bare();
+		const answered = card("answered");
+		answered.querySelector("button")?.focus({ preventScroll: true });
+		scroller.scrollTop = 0;
+		const open = card("open");
+		const stop = chat.revealAsk(actions(open));
+		await settle();
+		expect(scroller.scrollTop).toBeGreaterThan(0);
+		stop();
+		done();
+	});
+
+	it("does not move again for a remounted card's picture", async () => {
+		const { chat, scroller, card, actions, done } = await bare();
+		const el = card("one");
+		const stop = chat.revealAsk(actions(el));
+		await settle();
+		stop();
+		const again = chat.revealAsk(actions(el));
+		await settle();
+		scroller.scrollTop = 0;
+		await settle();
+		el.dispatchEvent(new Event("load"));
+		await settle();
+		expect(scroller.scrollTop).toBe(0);
+		again();
+		done();
+	});
+
+	it("leaves a glide to finish when a picture loads", async () => {
+		const { chat, scroller, card, actions, done } = await bare();
+		const el = card("one");
+		const stop = chat.revealAsk(actions(el));
+		await settle();
+		scroller.scrollTop = 0;
+		await settle();
+		// More below the card, so bringing the card up would stop short of where the glide goes.
+		const below = document.createElement("div");
+		below.style.height = "600px";
+		scroller.firstElementChild?.append(below);
+		// A glide to a reading position, as the landing of a send is.
+		const { controller } = chat as unknown as { controller: StickToBottomController };
+		const end = scroller.scrollHeight - scroller.clientHeight;
+		controller.animateTo(end);
+		el.dispatchEvent(new Event("load"));
+		await vi.waitFor(() => expect(scroller.scrollTop).toBeGreaterThanOrEqual(end - 1));
+		stop();
+		done();
 	});
 });
 

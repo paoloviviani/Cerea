@@ -210,9 +210,13 @@ export class ChatScroll {
 		const card = actions.closest<HTMLElement>("[data-ask-card]") ?? actions;
 		this.asks.set(actions, card);
 		const acts = this.userActs;
+		// A card drawn again was already brought up: its picture loading again moves nothing.
+		const remounted = this.revealedAsks.has(card.dataset.askCard ?? "");
 		card.addEventListener("focusin", this.noteAct);
 		// A load does not bubble: heard on the way down.
 		const loaded = () => {
+			// A glide in flight is left to finish: the card is looked at when it lands.
+			if (remounted || this.state.gliding) return;
 			if (this.userActs === acts) this.showAsk(actions);
 		};
 		card.addEventListener("load", loaded, true);
@@ -250,26 +254,28 @@ export class ChatScroll {
 		// Where the glide ends is not known yet.
 		this.askWaiting = this.state.gliding;
 		if (this.askWaiting) return;
-		this.revealedAsks.add(id);
-		this.showAsk(actions);
+		if (this.showAsk(actions)) this.revealedAsks.add(id);
 	}
 
 	/**
 	 * Move down until the buttons clear the composer, but never past the card's top: what is
 	 * being approved matters more than the buttons. Never up; not for a followed view, a reader
-	 * who scrolled up, a wide window, a card other than the first open one, or while focus is
-	 * in another card.
+	 * who has scrolled since the last landing or is scrolling now, a wide window, a card other
+	 * than the first open one, or while focus is in another open card.
+	 *
+	 * False when the card should be looked at again later (the focus may leave that other card);
+	 * every other refusal is final, and the jump button stays the way there.
 	 */
-	private showAsk(actions: HTMLElement) {
+	private showAsk(actions: HTMLElement): boolean {
 		const container = this.container;
 		const controller = this.controller;
 		const card = this.asks.get(actions);
-		if (!container || !controller || !card) return;
-		if (controller.pinned || controller.readerScrolledUp) return;
-		if (window.matchMedia(DESKTOP_MEDIA_QUERY).matches) return;
-		if (this.firstAsk()?.[1] !== card) return;
-		const focused = document.activeElement?.closest("[data-ask-card]");
-		if (focused && focused !== card) return;
+		if (!container || !controller || !card) return false;
+		if (controller.pinned || controller.readerScrolled || controller.gestureActive) return true;
+		if (window.matchMedia(DESKTOP_MEDIA_QUERY).matches) return true;
+		if (this.firstAsk()?.[1] !== card) return false;
+		const focused = document.activeElement?.closest<HTMLElement>("[data-ask-card]");
+		if (focused && focused !== card && [...this.asks.values()].includes(focused)) return false;
 		const view = container.getBoundingClientRect();
 		const floor = view.bottom - (this.composerHeight ?? 0) - ASK_CLEARANCE_PX;
 		const delta = Math.min(
@@ -277,6 +283,7 @@ export class ChatScroll {
 			card.getBoundingClientRect().top - view.top
 		);
 		if (delta > 0.5) controller.scrollTo(container.scrollTop + delta);
+		return true;
 	}
 
 	// --- turn structure -------------------------------------------------------------
@@ -412,7 +419,7 @@ export class ChatScroll {
 				: container.scrollHeight - container.clientHeight;
 		};
 		// The landing is made for them: whatever they read before the send is behind them.
-		controller.setReaderScrolledUp(false);
+		controller.setReaderScrolled(false);
 		if (behavior === "animate") controller.animateTo(target);
 		else controller.scrollTo(target());
 	}
@@ -484,7 +491,7 @@ export class ChatScroll {
 			this.previousAbove(container, '[data-message-type="user"]', containerTop) ??
 			this.previousAbove(container, "[data-message-id]", containerTop);
 		if (previous === undefined) return;
-		this.controller?.setReaderScrolledUp(true);
+		this.controller?.setReaderScrolled(true);
 		this.controller?.animateTo(container.scrollTop + previous - PREVIOUS_TOP_OFFSET_PX);
 	}
 
