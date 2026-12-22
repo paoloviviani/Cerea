@@ -29,6 +29,9 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **Tapping the notice for a skipped or failed scheduled chat now opens the chat schedules.** It opened the list of agent schedules. No action needed on update.
 - **Upgrading galopin now names the right npm package for an opencode you installed yourself.** The note suggested `opencode-ai`, which is opencode 1 and which galopin does not start; it is `@opencode/cli`. No action needed on update, unless you followed that note: then install `@opencode/cli` at the version the upgrade names.
 - **`./configure --set` now warns when nothing reads the variable.** It wrote it and said nothing, and the setting had no effect. The value is still written and the command still succeeds; the warning shows how to pass it to the chat in `compose.override.yaml`. No action needed on update.
+- **Messages in the PDF pane no longer move the page while the user is editing it.** At the first stroke, a line about unsaved changes pushed the page down under the pen. They now take no space from the page, and a newer version of the file, or anything that opens by itself, no longer replaces a PDF being edited. No action needed on update.
+- **An attached PDF opened while the answer is being written can be edited once the answer ends.** In v0.96.0 it had no **Edit** button until it was opened again, and on a phone it closed by itself. No action needed on update.
+- **Smaller fixes to editing PDFs.** Signature and Image work right after a save, a cancelled signature leaves no "Unsaved changes" behind, and a new image or signature is not placed exactly on top of another. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 
