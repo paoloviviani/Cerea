@@ -35,6 +35,10 @@ The writers of a turn are in `src/lib/server/conversation/messageStore.ts`.
 One limit: `updates` is replaced as a whole. A background writer that pushes an entry onto the
 answer of a turn that is still running (a stopped helper's card, say) can have it overwritten.
 
+MongoDB 4.4 refuses a `$set` whose value has a key starting with `$` inside a message (a tool
+argument, a JSON schema in a tool's output). The end save and the periodic one then write it
+again with `＄` in its place (`conversation/dollarKeys.ts`); newer servers keep the key as is.
+
 ## Other writers
 
 - **Delete** (`deleteMessageSubtree`): one update removes the message and its descendants.

@@ -1,6 +1,7 @@
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { setStorable } from "#lib/server/conversation/dollarKeys.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ringLive, ringTurn, ringTurnState } from "#lib/server/bus/channels.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
@@ -245,23 +246,25 @@ export async function createGenerationWriter(
 			// is the reattach cursor, so any tool/file/router event at or below it that is not
 			// written here would be skipped by a resuming reader and lost if the run dies before
 			// the final full save.
-			await collections.conversations.updateOne(
-				{ _id: conversationId, "messages.id": messageId },
+			await setStorable(
 				{
-					$set: {
-						"messages.$.content": snap.content,
-						...(snap.reasoning !== undefined ? { "messages.$.reasoning": snap.reasoning } : {}),
-						...(snap.files !== undefined ? { "messages.$.files": snap.files } : {}),
-						...(snap.routerMetadata !== undefined
-							? { "messages.$.routerMetadata": snap.routerMetadata }
-							: {}),
-						...(snap.stats !== undefined ? { "messages.$.stats": snap.stats } : {}),
-						...(snap.updates !== undefined ? { "messages.$.updates": snap.updates } : {}),
-						"messages.$.materializedSeq": at,
-						"messages.$.updatedAt": new Date(),
-						updatedAt: new Date(),
-					},
-				}
+					"messages.$.content": snap.content,
+					...(snap.reasoning !== undefined ? { "messages.$.reasoning": snap.reasoning } : {}),
+					...(snap.files !== undefined ? { "messages.$.files": snap.files } : {}),
+					...(snap.routerMetadata !== undefined
+						? { "messages.$.routerMetadata": snap.routerMetadata }
+						: {}),
+					...(snap.stats !== undefined ? { "messages.$.stats": snap.stats } : {}),
+					...(snap.updates !== undefined ? { "messages.$.updates": snap.updates } : {}),
+					"messages.$.materializedSeq": at,
+					"messages.$.updatedAt": new Date(),
+					updatedAt: new Date(),
+				},
+				(fields) =>
+					collections.conversations.updateOne(
+						{ _id: conversationId, "messages.id": messageId },
+						{ $set: fields }
+					)
 			);
 		});
 	};

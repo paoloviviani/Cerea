@@ -7,6 +7,7 @@
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { setStorable } from "#lib/server/conversation/dollarKeys.ts";
 import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdates.ts";
 import { convertLegacyConversation } from "#lib/utils/tree/convertLegacyConversation.ts";
 import type { Message } from "#lib/types/Message.ts";
@@ -160,9 +161,11 @@ export async function saveTurnMessage(
 	// Only the save that closes a turn moves the conversation up the user's list.
 	if (turnEnded) set.lastActivityAt = new Date();
 
-	const result = await collections.conversations.updateOne(
-		{ _id: conversationId, "messages.id": message.id },
-		{ $set: set, ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}) }
+	const result = await setStorable(set, (fields) =>
+		collections.conversations.updateOne(
+			{ _id: conversationId, "messages.id": message.id },
+			{ $set: fields, ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}) }
+		)
 	);
 	return result.matchedCount > 0;
 }
