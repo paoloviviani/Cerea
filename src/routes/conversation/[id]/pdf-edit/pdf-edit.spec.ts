@@ -797,7 +797,10 @@ describe("a save sent again, and saves at once", () => {
 			const bytes = await annotatedPdf(at.bytes, "one");
 			const both = await Promise.all([save(at, bytes), save(at, bytes)]);
 			expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
-			expect(both.find((r) => r.status === 429)?.body.message).toContain("Try again");
+			expect(both.find((r) => r.status === 429)?.body).toMatchObject({
+				reason: "save_running",
+				message: expect.stringContaining("Another save of yours is still running"),
+			});
 			// The next one, once the first is done.
 			expect((await save(at, bytes)).status).toBe(200);
 		}
