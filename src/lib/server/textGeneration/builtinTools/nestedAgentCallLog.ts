@@ -16,7 +16,7 @@ const ERROR_MAX = 600;
  * also why arguments are truncated and outputs are never stored at all.
  */
 const QUOTED_OR_BARE = `(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;}]+)`;
-const SECRET_WORD = `(?:token|secret|password|passwd|api[_-]?key|credential)s?`;
+const SECRET_WORD = `(?:token|secret|password|passwd|(?:api|access|private)[_-]?key|credential)s?`;
 
 const SECRET_PATTERNS: RegExp[] = [
 	// KEY="value with spaces", KEY='...', KEY=bare

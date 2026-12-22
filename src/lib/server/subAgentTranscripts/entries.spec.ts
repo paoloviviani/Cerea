@@ -224,6 +224,7 @@ describe("credentials in a transcript", () => {
 		[`got ${jwt} back`, jwt.slice(-12)],
 		["key AKIAABCDEFGHIJKLMNOP", "AKIAABCDEFGHIJKLMNOP"],
 		["glpat-abcdefghij1234567890", "abcdefghij"],
+		["AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIbPxRfiCY", "wJalrXUtnFEMI"],
 		["xoxb-1234567890-abcdefgh", "abcdefgh"],
 		["AIzaSyA1234567890abcdefghijklmnopqrstu", "SyA1234567890"],
 		["hf_abcdefghijklmnop sk-abcdefghijklmnop ghs_abcdefghijklmnop", "abcdefghijklmnop"],
