@@ -78,6 +78,7 @@ is at the top of `serialize/message.ts`.
 | `partDelta`      | `id`, `text` to append                           |
 | `partEnd`        | `id`, `complete`, `edits` for an update          |
 | an update kind   | the update object, the event named as its `type` |
+| `draft`          | what is being written now (below), no number     |
 | `end`            | `status`: `done`, `stopped` or `failed`          |
 | `events_expired` | read the messages again, then follow from there  |
 
@@ -101,10 +102,16 @@ is read from the stored message, if the client's number is not older than what i
 run now writing does not record the length of the content it started from, its final answer is not
 applied to the text as it arrives: the stored reply is given when the turn ends.
 
-### Padding
+### Sizes
 
-Each event's data is brought to a multiple of 128 bytes with a `pad` field, so that sizes do not
-show what is in it. Ignore `pad`.
+The size of a frame must not show the length of a piece of text. Each event's `data`, drafts
+included, is brought to a multiple of 128 bytes of UTF-8 with a `pad` field (`serialize/pad.ts`);
+what else a frame holds (the event's name, its number) does not depend on the text. Ignore `pad`.
+Padding the text itself with NUL characters would not do: JSON writes each as six bytes.
+
+Nothing may compress the stream, or the sizes would follow the content again: the response says
+`Cache-Control: no-cache, no-transform` and `server.js` leaves `text/event-stream` as it is. A
+proxy in front must do the same.
 
 ### Limits and closing
 
@@ -116,8 +123,34 @@ hold 24 streams open, one app sign-in 8 (`429 rate_limited`), counted per server
 
 ### Drafts
 
-Previews of an artifact or a tool call being written (`artifactDraft`, `toolDraft`) have schemas
-but are not sent yet. They are not in the log; when kept beside it they are sent without a number.
+A `draft` event previews an artifact (`artifactDraft`) or a tool call (`toolDraft`) still being
+written. It has typed fields and no `id:` line, is never replayed, and holds the whole of that item
+so far: replace the one with the same `type` and `id`. Drop it when the finished item arrives (the
+artifact's part, the tool's `call`), and drop all of them at `end`. A stream that connects in the
+middle is given the latest. A very long artifact's draft holds its start and says `truncated`.
+
+They are not in the log. `generation/drafts.ts` keeps the latest per reply and item for a minute:
+in Valkey, or in the process where there is none (one replica); the bus only says that it changed
+(ADR 0160). At most one write per item in 250 ms, 16 items a reply, 256 KiB of text each. Only a
+stream already allowed to follow the reply reads them. The run calls `publishDraft` with each
+draft, `clearDraft(turn, itemId)` before it records the finished item, and `clearDraft(turn)` when
+the turn ends.
+
+## Code the app is asked to run
+
+A `codeExecution` update with subtype `request` and no `runner` asks a client that said it can run
+Python to run `code`. Answer with `POST /api/v3/conversations/{id}/code-runs/{executionId}`: `ok`,
+`stdout`, `stderr`, and where they apply `result`, `error` and `timeout`. Files the run made go up
+first ([uploads.md](uploads.md)) and are named in `uploads`; they are kept as the web keeps a run's
+files, under the same limits. Uploads take what a message takes, so another type of file is refused
+there. The same answer again succeeds; another one is `already_answered`; after the reply stopped
+waiting it is `no_longer_waiting`. The web's route and this one share `codeExecution/answer.ts`.
+
+**What a reply may ask for** depends on what its client said it can run (`Message.clientAbilities`,
+ADR 0169 section 9). Without `python` in the list, only the server sandbox runs code, where the
+administrator set it up; otherwise `execute_code` is not offered and the model is told that Python
+is not available. A sandbox that fails then ends the call with an error. No list at all (older
+replies, headless runs) keeps the deployment's behaviour.
 
 ## A client
 
@@ -134,6 +167,7 @@ on each event:
   events_expired -> close; read the messages again and start over
   an update   -> replace the one with the same type, subtype and id, keeping its afterPart,
                  else append
+  draft       -> drafts[type, id] = data (show until the finished item arrives)
   anything else -> ignore
   if the event has an id: last = id
 on close without end -> wait a moment, connect again

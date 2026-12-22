@@ -20,7 +20,7 @@ import {
 	type SandboxExecResult,
 } from "#lib/server/sandbox/client.ts";
 import { MOUNT_ROOT, OUTPUT_ROOT } from "#lib/utils/execution/protocol.ts";
-import { outcomeFieldsSchema } from "./outcomeSchema";
+import { outcomeFieldsSchema } from "#lib/utils/execution/outcomeSchema.ts";
 import { BRIDGE_EXEC_EXTRA_SECONDS, serveBridge, type BridgeRelay } from "./toolBridge";
 import type { RunToolServer } from "#lib/server/runTools/server.ts";
 

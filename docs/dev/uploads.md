@@ -88,3 +88,10 @@ The caller's duty, within two minutes of `takeUploads` returning:
 While `takeUploads` works it refreshes the claim. A claim that is unconfirmed and has not been
 refreshed for two minutes, or has no holders, was left by a process that died: taking, `DELETE`,
 the sign-in's end and the limits treat the upload as free.
+
+## A code run's files
+
+`takeUploadBytes(userId, ids, conversationId, claimKey)` claims finished uploads and gives their
+bytes, with no extraction and no attachment: what an app's answer to a code run uses
+(`api/v3/codeRuns.ts`). The same `confirm()` and `release()` duty applies; a repeat of an answer
+already recorded calls `confirmUploads`.
