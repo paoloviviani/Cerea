@@ -260,6 +260,16 @@
 		send.text = null;
 	}
 
+	/**
+	 * A send the server did not take: its text goes back in the box. ChatWindow keeps what was
+	 * typed since over `sendFailedText`, so a box with text takes it ahead instead.
+	 */
+	function giveBack(send: Send) {
+		if (draft) return keepText(send);
+		sendFailedText = send.text;
+		send.text = null;
+	}
+
 	/** A send that ends unsent because the user moved on: keep its text, say what was lost. */
 	function holdBack(send: Send) {
 		keepText(send);
@@ -336,8 +346,9 @@
 		resendFiles?: File[];
 	}): Promise<void> {
 		const sendConvId = convId;
-		// This send's attachments: any added while it waits belong to the next message.
-		const sendFiles = resendFiles ?? [...(files ?? [])];
+		// This send's attachments: any added while it waits belong to the next message. A retry,
+		// an edit or a resume takes none: what is in the composer is for the next message.
+		const sendFiles = isRetry || resumeElicitationId ? [] : (resendFiles ?? [...(files ?? [])]);
 		const send: Send = {
 			chat: sendConvId,
 			generationId: v4(),
@@ -345,7 +356,7 @@
 				prompt && !automatic && restoresSendText({ prompt, isRetry, resumeElicitationId })
 					? prompt
 					: null,
-			hasFiles: !isRetry && !resumeElicitationId && sendFiles.length > 0,
+			hasFiles: sendFiles.length > 0,
 			waiting: false,
 			posted: false,
 			left: false,
@@ -378,7 +389,7 @@
 			if (!send.text || send.text === waiting.text) return;
 			// The composer empties its box as soon as this function first yields.
 			await tick();
-			draft = draft ? `${send.text}\n\n${draft}` : send.text;
+			keepText(send);
 			return;
 		}
 		sends.add(send);
@@ -602,10 +613,7 @@
 					// network failure before the stream opened): put a fresh
 					// send's text back, like every never-accepted path. Aborts
 					// stay out, and retries and resumes already live in the thread.
-					if (!send.left && send.text) {
-						sendFailedText = send.text;
-						send.text = null;
-					}
+					if (!send.left && send.text) giveBack(send);
 				}
 			});
 			if (messageUpdatesIterator === undefined) return;
@@ -673,7 +681,7 @@
 				$error = ERROR_MESSAGES.default;
 			}
 			// A fresh send that never reached the model puts its text back
-			// in the composer (ChatWindow restores it, newer typing wins):
+			// in the composer (ahead of anything typed since):
 			// the optimistic message stays in the thread with its retry,
 			// and the person gets an editable copy without retyping.
 			// Retries, elicitation resumes and aborts never restore — their
@@ -681,10 +689,7 @@
 			// accepted whose reply stream broke afterwards (a dropped
 			// connection): the turn runs on and the message is sent, so
 			// restoring it would leave a sent message in the box.
-			if (!accepted && !send.left && send.text) {
-				sendFailedText = send.text;
-				send.text = null;
-			}
+			if (!accepted && !send.left && send.text) giveBack(send);
 			console.error(err);
 		} finally {
 			// The refresh below starts only after the stop bookkeeping, but the composer is

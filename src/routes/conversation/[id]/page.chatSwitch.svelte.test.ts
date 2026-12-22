@@ -605,6 +605,127 @@ describe("a second message while one waits", () => {
 	});
 });
 
+/** Sends the last user message again with other words, through its Edit form. */
+async function edit(screen: Awaited<ReturnType<typeof mount>>["screen"], text: string) {
+	const button = await vi.waitFor(() => {
+		const found = [
+			...screen.container.querySelectorAll<HTMLButtonElement>('button[title="Edit"]'),
+		].at(-1);
+		if (!found) throw new Error("no edit button");
+		return found;
+	});
+	button.click();
+	const field = await vi.waitFor(() => {
+		const found = screen.container.querySelector<HTMLTextAreaElement>("form textarea[rows='5']");
+		if (!found) throw new Error("no edit form");
+		return found;
+	});
+	field.value = text;
+	field.form?.requestSubmit();
+}
+
+describe("a send the server refuses while the box has text", () => {
+	const refusal = () => Response.json({ message: "Too many requests" }, { status: 429 });
+
+	it("comes back ahead of that text", async () => {
+		const { type, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		type("four");
+		await vi.waitFor(() => expect(box().value).toBe("four"));
+		respond = refusal;
+		release();
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await vi.waitFor(() => expect(box().value).toBe("three\n\nfour"));
+		await settle();
+		expect(box().value).toBe("three\n\nfour");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three\n\nfour");
+		release();
+	});
+
+	it("does so too when it fails before it is posted", async () => {
+		const { type, attach, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await attach("notes.txt");
+		type("three");
+		await settle();
+		type("four");
+		await vi.waitFor(() => expect(box().value).toBe("four"));
+		reading = Promise.reject(new Error("unreadable"));
+		reading.catch(() => {});
+		release();
+		await vi.waitFor(() => expect(box().value).toBe("three\n\nfour"));
+		expect(posts).toHaveLength(1);
+		release();
+	});
+});
+
+describe("the same edit sent twice while a send waits", () => {
+	it("is in the box once", async () => {
+		const { screen, type, box } = await mount();
+		const release = holdRefresh();
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		type("three");
+		await settle();
+		await edit(screen, "uno");
+		await vi.waitFor(() => expect(box().value).toBe("uno"));
+		await edit(screen, "uno");
+		await settle();
+		expect(box().value).toBe("uno");
+		release();
+	});
+});
+
+describe("files attached for the next message", () => {
+	/** The next send takes the file that is still in the box. */
+	async function expectKept(page: Awaited<ReturnType<typeof mount>>, before = 1) {
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(before));
+		await settle();
+		expect(page.screen.container.textContent).toContain("notes.txt");
+		page.type("next");
+		await vi.waitFor(() => expect(posts).toHaveLength(before + 1));
+		expect(sent.map((post) => post.files)).toEqual([...Array(before).fill(0), 1]);
+	}
+
+	it("stay there when a reply is retried", async () => {
+		const page = await mount();
+		await page.attach("notes.txt");
+		const retry = page.screen.container.querySelector<HTMLButtonElement>(
+			'[data-testid="msg-action-retry"]'
+		);
+		retry?.click();
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await expectKept(page);
+	});
+
+	it("stay there when a message is edited", async () => {
+		const page = await mount();
+		// The first message of a thread has no sibling here: edit a second one.
+		page.type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await settle();
+		await page.attach("notes.txt");
+		await edit(page.screen, "dos");
+		await vi.waitFor(() => expect(posts).toHaveLength(2));
+		await expectKept(page, 2);
+	});
+
+	it("stay there when a tool prompt is answered", async () => {
+		const page = await mount();
+		await page.attach("notes.txt");
+		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		expect(sent[0].resumeElicitationId).toBe("e1");
+		await expectKept(page);
+	});
+});
+
 describe("a posted send left before its response", () => {
 	it("keeps its text: the server may never have received it", async () => {
 		const { type, leave, box } = await mount();
