@@ -18,6 +18,8 @@
 	import { agentSessionRemovals, removalKey } from "#lib/stores/agentSessionRemovals.svelte.ts";
 	import AgentSessionRow from "./AgentSessionRow.svelte";
 	import BackgroundTaskRow from "./BackgroundTaskRow.svelte";
+	import SubAgentRowItem from "./SubAgentRow.svelte";
+	import type { SubAgentRow } from "#lib/utils/subAgents.ts";
 	import BackgroundScheduleRow from "./BackgroundScheduleRow.svelte";
 	import type { ChatAgentSession } from "#lib/utils/agentSessions.ts";
 	import { cancelChatTask, listChatTasks } from "#lib/backgroundTasksApi.ts";
@@ -75,6 +77,8 @@
 		items?: PaneItem[];
 		/** The coding-agent sessions this chat started or prompted: part of its Background work. */
 		agentSessions?: ChatAgentSession[];
+		/** The sub-agents on the visible message path, newest first (`collectSubAgents`). */
+		subAgents?: SubAgentRow[];
 		/** Sends a message as the user (Resume asks the assistant to continue a task); false when it cannot now. */
 		onsend?: (text: string) => boolean;
 	}
@@ -84,6 +88,7 @@
 		registry,
 		items,
 		agentSessions: allAgentSessions = [],
+		subAgents: allSubAgents = [],
 		onsend,
 	}: Props = $props();
 	// A session archived or deleted from here (or just now, anywhere in this browser) leaves the
@@ -91,6 +96,9 @@
 	let agentSessions = $derived(
 		allAgentSessions.filter((s) => !agentSessionRemovals[removalKey(s.deviceId, s.sessionId)])
 	);
+
+	// One moved to the background is already a row of Background work.
+	let subAgents = $derived(allSubAgents.filter((s) => s.phase !== "background"));
 
 	// Background work (ADR 0143): the chat's background tasks and schedules, read while the pane is
 	// open on this list, and again every few seconds while one task is working.
@@ -395,8 +403,8 @@
 								{@render fileRow(file)}
 							{/each}
 						</ul>
-					{:else if list.length === 0 && agentSessions.length > 0}
-						<!-- Only agent sessions: the section below is the content. -->
+					{:else if list.length === 0 && (agentSessions.length > 0 || subAgents.length > 0)}
+						<!-- Only helpers or agent sessions: the sections below are the content. -->
 					{:else if list.length === 0}
 						<div class={styles.EMPTY}>
 							<LucideFileText class={styles.EMPTY_ICON} />
@@ -543,6 +551,19 @@
 							{@render fileRow(file)}
 						{/each}
 					</ul>
+				{/if}
+
+				{#if unified && subAgents.length > 0}
+					<section class="mt-6" aria-label={m["chat.helpers.heading"]()}>
+						<p class={styles.SECTION_TITLE} data-testid="helpers-heading">
+							{m["chat.helpers.heading"]()}
+						</p>
+						<ul class="space-y-2">
+							{#each subAgents as subAgent (subAgent.uuid)}
+								<SubAgentRowItem {subAgent} onopen={(uuid) => sidePane.openSubAgent(uuid)} />
+							{/each}
+						</ul>
+					</section>
 				{/if}
 
 				{#if unified && (tasks.length > 0 || agentSessions.length > 0 || schedules.length > 0 || backgroundFailed)}

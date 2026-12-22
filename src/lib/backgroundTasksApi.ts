@@ -3,6 +3,7 @@
 import superjson from "superjson";
 import { base } from "#lib/utils/base.ts";
 import type { BackgroundTaskDetail, BackgroundTaskView } from "#lib/types/BackgroundTask.ts";
+import type { SubAgentTranscriptView } from "#lib/types/SubAgentTranscript.ts";
 
 async function read<T>(response: Response): Promise<T> {
 	const text = await response.text();
@@ -63,4 +64,16 @@ export async function moveSubAgentToBackground(
 	} catch {
 		return "failed";
 	}
+}
+
+/** What a sub-agent did; null when nothing was kept for it. */
+export async function getSubAgentTranscript(
+	conversationId: string,
+	uuid: string
+): Promise<SubAgentTranscriptView | null> {
+	const response = await fetch(
+		`${base}/api/v2/conversations/${encodeURIComponent(conversationId)}/subagents/${encodeURIComponent(uuid)}`
+	);
+	if (response.status === 404) return null;
+	return (await read<{ transcript: SubAgentTranscriptView }>(response)).transcript;
 }

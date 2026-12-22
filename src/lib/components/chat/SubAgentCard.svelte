@@ -13,11 +13,15 @@
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import type { MessageSubAgentUpdate, MessageToolUpdate } from "#lib/types/MessageUpdate.ts";
+	import { getContext } from "svelte";
+	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 	import {
-		isMessageToolErrorUpdate,
-		isMessageToolResultUpdate,
-	} from "#lib/utils/messageUpdates.ts";
-	import { ToolResultStatus } from "#lib/types/Tool.ts";
+		SUBAGENT_TRANSCRIPTS,
+		subAgentAnswer,
+		subAgentFailure,
+		subAgentPhase,
+	} from "#lib/utils/subAgents.ts";
+	import LucideScrollText from "~icons/lucide/scroll-text";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideCheck from "~icons/lucide/check";
 	import LucideX from "~icons/lucide/x";
@@ -57,35 +61,17 @@
 		moving = false;
 	}
 
-	const failure = $derived(tool.find(isMessageToolErrorUpdate)?.message);
-	const answer = $derived.by(() => {
-		// A call moved to the background returns a note for the assistant, not an answer.
-		if (update.status === "background") return undefined;
-		for (const entry of tool) {
-			if (isMessageToolResultUpdate(entry) && entry.result.status === ToolResultStatus.Success) {
-				return entry.result.outputs
-					.map((out) => (typeof out["text"] === "string" ? (out["text"] as string) : ""))
-					.join("");
-			}
-		}
-		return undefined;
-	});
+	const failure = $derived(subAgentFailure(tool));
+	const answer = $derived(subAgentAnswer(update.status, tool));
+	const phase = $derived(subAgentPhase(update.status, answer, failure, loading));
 
-	// A card still "running" in a message nobody is streaming (the turn was cut
-	// off, or this is a reload of one) is not working: it reads as stopped.
-	const phase = $derived.by(
-		(): "working" | "waiting" | "done" | "failed" | "stopped" | "background" => {
-			if (update.status === "background") return "background";
-			if (answer !== undefined || update.status === "done") return "done";
-			if (failure !== undefined && update.status !== "stopped") return "failed";
-			if (update.status === "failed") return "failed";
-			if (update.status === "stopped") return "stopped";
-			// Paused on an approval: the turn is parked on the card, so nothing is streaming, and it is
-			// waiting rather than cut off (ADR 0147).
-			if (update.status === "waiting") return "waiting";
-			return loading ? "working" : "stopped";
-		}
-	);
+	// Only the chat's owner's own surface offers the transcript (`SUBAGENT_TRANSCRIPTS`).
+	const canOpenTranscript = getContext<boolean | undefined>(SUBAGENT_TRANSCRIPTS) === true;
+	// A sub-agent moved to the background is a row of Background work, not a transcript of its own.
+	function openTranscript() {
+		if (phase === "background") sidePane.openLibrary();
+		else sidePane.openSubAgent(update.uuid);
+	}
 
 	const label = $derived(
 		{
@@ -116,52 +102,67 @@
 	data-testid="subagent-card"
 	data-status={phase}
 >
-	<button
-		type="button"
-		class="group/header flex w-full min-w-0 cursor-pointer items-center gap-2 px-2.5 py-2 text-left select-none focus:outline-hidden"
-		onclick={() => (isOpen = !isOpen)}
-		aria-expanded={isOpen}
-		aria-label={isOpen
-			? m["chat.subagent.collapse"]({ title: update.title })
-			: m["chat.subagent.expand"]({ title: update.title })}
-	>
-		{#if update.preset === "research"}
-			<LucideSearch class="size-3.5 shrink-0 text-ink-faint" />
-		{:else}
-			<LucideBot class="size-3.5 shrink-0 text-ink-faint" />
-		{/if}
-		<span class="min-w-0 truncate text-sm font-medium text-ink-muted" data-testid="subagent-title"
-			>{update.title}</span
+	<div class="flex min-w-0 items-center">
+		<button
+			type="button"
+			class="group/header flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2.5 py-2 text-left select-none focus:outline-hidden"
+			onclick={() => (isOpen = !isOpen)}
+			aria-expanded={isOpen}
+			aria-label={isOpen
+				? m["chat.subagent.collapse"]({ title: update.title })
+				: m["chat.subagent.expand"]({ title: update.title })}
 		>
-		<span
-			class="hidden shrink-0 rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-faint sm:inline"
-			data-testid="subagent-model">{update.model}</span
-		>
-		<span class="ml-auto flex shrink-0 items-center gap-1 text-xs" data-testid="subagent-status">
-			{#if phase === "working"}
-				<span class="router-shimmer text-ink-faint">{label}</span>
-			{:else if phase === "waiting"}
-				<span class="text-ink-faint" data-testid="subagent-waiting">{label}</span>
-			{:else if phase === "done"}
-				<LucideCheck class="size-3.5 text-ok" />
-				<span class="text-ink-faint">{label}</span>
-			{:else if phase === "background"}
-				<LucideListChecks class="size-3.5 text-ink-faint" />
-				<span class="text-ink-faint">{label}</span>
-			{:else if phase === "failed"}
-				<LucideTriangleAlert class="size-3.5 text-warn" />
-				<span class="text-ink-faint">{label}</span>
+			{#if update.preset === "research"}
+				<LucideSearch class="size-3.5 shrink-0 text-ink-faint" />
 			{:else}
-				<LucideX class="size-3.5 text-ink-faint" />
-				<span class="text-ink-faint">{label}</span>
+				<LucideBot class="size-3.5 shrink-0 text-ink-faint" />
 			{/if}
-		</span>
-		<LucideChevronRight
-			class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-				? 'rotate-90 text-ink-muted'
-				: 'text-ink-faint'}"
-		/>
-	</button>
+			<span class="min-w-0 truncate text-sm font-medium text-ink-muted" data-testid="subagent-title"
+				>{update.title}</span
+			>
+			<span
+				class="hidden min-w-0 shrink-[4] truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-faint sm:inline"
+				data-testid="subagent-model">{update.model}</span
+			>
+			<span class="ml-auto flex shrink-0 items-center gap-1 text-xs" data-testid="subagent-status">
+				{#if phase === "working"}
+					<span class="router-shimmer text-ink-faint">{label}</span>
+				{:else if phase === "waiting"}
+					<span class="text-ink-faint" data-testid="subagent-waiting">{label}</span>
+				{:else if phase === "done"}
+					<LucideCheck class="size-3.5 text-ok" />
+					<span class="text-ink-faint">{label}</span>
+				{:else if phase === "background"}
+					<LucideListChecks class="size-3.5 text-ink-faint" />
+					<span class="text-ink-faint">{label}</span>
+				{:else if phase === "failed"}
+					<LucideTriangleAlert class="size-3.5 text-warn" />
+					<span class="text-ink-faint">{label}</span>
+				{:else}
+					<LucideX class="size-3.5 text-ink-faint" />
+					<span class="text-ink-faint">{label}</span>
+				{/if}
+			</span>
+			<LucideChevronRight
+				class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
+					? 'rotate-90 text-ink-muted'
+					: 'text-ink-faint'}"
+			/>
+		</button>
+		{#if canOpenTranscript}
+			<button
+				type="button"
+				class="mr-1.5 flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1.5 text-xs text-accent hover:bg-accent-subtle"
+				data-testid="subagent-open-transcript"
+				aria-label={m["chat.transcript.open_label"]({ title: update.title })}
+				title={m["chat.transcript.open_label"]({ title: update.title })}
+				onclick={openTranscript}
+			>
+				<LucideScrollText class="size-3.5" />
+				<span class="hidden sm:inline">{m["chat.transcript.open"]()}</span>
+			</button>
+		{/if}
+	</div>
 
 	{#if (phase === "working" || phase === "waiting") && (update.activity || (loading && conversationId))}
 		<div class="flex items-center gap-2 px-2.5 pb-2">

@@ -3,7 +3,7 @@
 	import type { ProviderRecovery } from "#lib/utils/providerCredit.ts";
 	import { modelLabel, settingsModelId } from "#lib/utils/customModelEntries.ts";
 	import type { Message } from "#lib/types/Message.ts";
-	import { onDestroy, tick, untrack } from "svelte";
+	import { onDestroy, tick, untrack, setContext } from "svelte";
 	import LucideArrowLeft from "~icons/lucide/arrow-left";
 
 	import ArtifactPanel from "./ArtifactPanel.svelte";
@@ -11,6 +11,8 @@
 	import TrackioPane from "./TrackioPane.svelte";
 	import DeliverablesPanel from "./DeliverablesPanel.svelte";
 	import BackgroundTaskPane from "./BackgroundTaskPane.svelte";
+	import SubAgentPane from "./SubAgentPane.svelte";
+	import { collectSubAgents, SUBAGENT_TRANSCRIPTS } from "#lib/utils/subAgents.ts";
 	import { collectArtifacts, splitArtifactSegments } from "#lib/utils/artifacts.ts";
 	import { MessageUpdateType, type MessageArtifactDraftUpdate } from "#lib/types/MessageUpdate.ts";
 	import { setArtifactsContext } from "#lib/utils/artifactsContext.ts";
@@ -392,6 +394,9 @@
 	// artifacts and dashboards together instead of each view navigating only its
 	// own kind.
 	let chatAgentSessions = $derived(collectAgentSessions(messages));
+	let chatSubAgents = $derived(collectSubAgents(messages, loading));
+	// This is the owner's own chat (nobody else can load it), so its cards offer the transcript.
+	setContext(SUBAGENT_TRANSCRIPTS, true);
 	let paneItems = $derived(
 		collectPaneItems(messages, artifactRegistry, trackioDashboards, fileRegistry)
 	);
@@ -1316,9 +1321,11 @@
 		registry={artifactRegistry}
 		{fileRegistry}
 		agentSessions={chatAgentSessions}
+		subAgents={chatSubAgents}
 		onsend={canSendFix ? sendFixRequest : undefined}
 	/>
 	<BackgroundTaskPane />
+	<SubAgentPane subAgents={chatSubAgents} />
 </div>
 
 <!-- Outside the composer's wrapper on purpose: that subtree is

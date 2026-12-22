@@ -1,6 +1,7 @@
 import type { ObjectId } from "mongodb";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { Timestamps } from "./Timestamps";
+import type { TranscriptEntry } from "./SubAgentTranscript";
 
 /**
  * A background task (ADR 0143): a chat sub-agent whose run is not tied to the turn that started it.
@@ -82,16 +83,9 @@ export interface BackgroundTaskView {
 	finishedAt?: string;
 }
 
-/** One line of a task's thread, as the side view shows it. */
-export interface BackgroundTaskThreadEntry {
-	/** `user`: what the task was asked; `step`: a tool call it made; `assistant`: what it wrote. */
-	kind: "user" | "step" | "assistant";
-	text: string;
-}
-
-/** A task with what the side view needs: its thread as readable lines and how it ended. */
+/** A task with what the side view needs: its thread as a transcript and how it ended. */
 export interface BackgroundTaskDetail extends BackgroundTaskView {
-	thread: BackgroundTaskThreadEntry[];
+	thread: TranscriptEntry[];
 	result?: string;
 	error?: string;
 }
