@@ -49,7 +49,7 @@
 			placeholder={m["models.list.search_placeholder"]()}
 			aria-label={m["models.list.search_label"]()}
 			class="mt-4 w-full rounded-3xl border border-line bg-surface px-5 py-2 text-sm
-				placeholder:text-ink-faint focus:ring-2 focus:ring-line-strong focus:outline-hidden
+				placeholder:text-ink-faint focus:border-accent focus:outline-hidden
 "
 		/>
 

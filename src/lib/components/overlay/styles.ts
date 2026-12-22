@@ -159,13 +159,17 @@ export const TIPS = "rounded-lg bg-sunken p-4";
 export const TIPS_TITLE = "mb-2 text-sm font-medium text-ink";
 export const TIPS_LIST = "space-y-1 text-xs text-ink-muted";
 
-/** Form controls, in the same idiom as the add-server form. */
+/**
+ * Form controls, in the same idiom as the add-server form. Focus is the field's own border in the
+ * accent colour, never a ring around it: a field as wide as its scrolling column gets the ring cut
+ * off at both sides.
+ */
 export const LABEL = "mb-1.5 block text-sm font-medium text-ink";
 export const INPUT =
-	"min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-line-strong focus-visible:shadow-focus focus:outline-hidden disabled:opacity-60 max-sm:min-h-11";
+	"min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-hidden disabled:opacity-60 max-sm:min-h-11";
 export const HINT = "mt-1 text-xs text-ink-faint";
 export const SEARCH =
-	"min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-ink-faint focus:border-line-strong focus-visible:shadow-focus focus:outline-hidden max-sm:min-h-11";
+	"min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-ink-faint focus:border-accent focus:outline-hidden max-sm:min-h-11";
 export const ERROR =
 	"rounded-lg border border-danger/25 bg-danger-subtle px-3 py-2 text-sm text-danger";
 export const NOTICE = "rounded-lg bg-hover px-3 py-2 text-xs text-ink-muted";
