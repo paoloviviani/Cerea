@@ -22,6 +22,7 @@
  * and never touched by a later access-token refresh, so it tracks the
  * person's actual last authentication, not the session's age.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { signInActive } from "#lib/server/appSignIn/active.ts";
@@ -69,13 +70,41 @@ export async function sessionAuthFresh(
 }
 
 /**
- * Whether the user's sign-in is fresh for something a turn does: the session the turn runs as, else
- * their newest one. A turn an app runs is judged by that app's sign-in alone.
+ * The sign-in a resumed turn is held to: the one that answered it, or that its ask was made in.
+ * `authTime` is the one stored with the answer, so it stands after that session is gone.
+ */
+export interface TurnSignIn {
+	sessionId?: string;
+	authTime?: Date;
+}
+
+const turnSignIn = new AsyncLocalStorage<TurnSignIn | undefined>();
+
+/**
+ * Runs a turn held to `signIn`, or to none. Carried by the async context rather than by the tools'
+ * session id, so that no tool call of the turn can be judged by another sign-in.
+ */
+export function withTurnSignIn<T>(signIn: TurnSignIn | undefined, run: () => T): T {
+	return turnSignIn.run(signIn, run);
+}
+
+export const heldSignIn = (): TurnSignIn | undefined => turnSignIn.getStore();
+
+/**
+ * Whether the user's sign-in is fresh for something a turn does. A turn held to a sign-in is judged
+ * by it alone, and is stale when that session is gone and no time was stored. Otherwise the session
+ * the turn runs as, else the user's newest one. An app's turn is judged by that app's sign-in alone.
  */
 export async function userSignInFresh(
 	userId: ObjectId,
 	sessionId: string | undefined
 ): Promise<boolean> {
+	const held = heldSignIn();
+	if (held) {
+		if (held.sessionId && isAppSessionId(held.sessionId)) return sessionAuthFresh(held.sessionId);
+		if (held.authTime) return authTimeFresh(held.authTime);
+		return held.sessionId ? sessionAuthFresh(held.sessionId) : false;
+	}
 	if (
 		sessionId &&
 		(isAppSessionId(sessionId) ||
