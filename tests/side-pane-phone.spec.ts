@@ -163,6 +163,8 @@ for (const [name, preset] of presets) {
 			await expect(pane).toBeVisible({ timeout: 30_000 });
 			// The pane opens before it knows its versions: step only once it shows "v2 / 2" and the
 			// arrow is live, so the click cannot land on a pane that is still settling.
+			// It also slides in: a press that starts on a moving button can end beside it.
+			await expect.poll(async () => (await pane.boundingBox())?.x).toBe(0);
 			await expect(pane.getByText("v2 / 2")).toBeVisible();
 			await expect(pane.getByTitle("Previous version")).toBeEnabled();
 			await pane.getByTitle("Previous version").click();
@@ -199,6 +201,8 @@ for (const [name, preset] of presets) {
 			await expect(pane).toBeVisible({ timeout: 30_000 });
 			// The pane opens before it knows its versions: step only once it shows "v2 / 2" and the
 			// arrow is live, so the click cannot land on a pane that is still settling.
+			// It also slides in: a press that starts on a moving button can end beside it.
+			await expect.poll(async () => (await pane.boundingBox())?.x).toBe(0);
 			await expect(pane.getByText("v2 / 2")).toBeVisible();
 			await expect(pane.getByTitle("Previous version")).toBeEnabled();
 			await pane.getByTitle("Previous version").click();
