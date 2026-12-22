@@ -7,8 +7,9 @@
     there instead.
 
 Cerea runs Python **in your browser**, with [Pyodide](https://github.com/pyodide/pyodide). The
-assistant writes the code, it runs on your device and its output appears under it. The files it
-opens never leave your browser. A Python block in an answer runs by itself when the answer
+assistant writes the code, it runs on your device and its output appears under it. The code can
+reach no address except PyPI's, for packages, but the files you attach and the files it makes are stored in the chat, and
+the assistant reads the output. A Python block in an answer runs by itself when the answer
 finishes. Where the deployment allows it, the assistant can also run code while it answers and use
 the result.
 
@@ -58,16 +59,16 @@ You need no `savefig`: `plt.show()` and any figure left open are saved. A figure
 
 ## Limits
 
-|           |                                                                    |
-| --------- | ------------------------------------------------------------------ |
-| Time      | 60 s per run by default, up to 300 s if the operator raises it     |
-| Output    | 8,000 characters each of stdout and stderr                         |
-| Files     | 50 MB per file in a run; attachments 30 MB each, 100 MB together   |
-| Memory    | running out raises `MemoryError`                                   |
-| Network   | none: no `fetch`, sockets or storage, also through `micropip`/`js` |
-| First run | loads the runtime once; later runs start at once                   |
-| Listing   | at most 200 files and 20 figures per run                           |
-| Retention | produced files are kept 30 days by default                         |
+|           |                                                                  |
+| --------- | ---------------------------------------------------------------- |
+| Time      | 60 s per run by default, up to 300 s if the operator raises it   |
+| Output    | 8,000 characters each of stdout and stderr                       |
+| Files     | 50 MB per file in a run; attachments 30 MB each, 100 MB together |
+| Memory    | running out raises `MemoryError`                                 |
+| Network   | none for the code; only package installs reach PyPI              |
+| First run | loads the runtime once; later runs start at once                 |
+| Listing   | at most 200 files and 20 figures per run                         |
+| Retention | produced files are kept 30 days by default                       |
 
 A run past the time limit is stopped and the sandbox restarts. Ask for smaller steps or a sample. On
 a phone, a run continues only while the page is open.
@@ -95,7 +96,7 @@ knowledge base cannot turn an artifact into a way to send data out.
   browser. `CHAT_PYODIDE_PYPI_DISABLED=true` turns it off for everyone and hides the user's option.
 - **Phones:** `CODE_PAUSED_WAIT_MS` is how long a reply waits for a backgrounded page.
 - **No CDN:** the runtime and wheels are served by the chat itself, at `<base>/pyodide/`.
-- **One residual path:** code can start a dynamic `import()` of a remote URL. That is a one-way
-  signal: no cookies travel and nothing can be read back.
+- **Keep the headers:** the chat serves the Python worker with its own `Content-Security-Policy`, which
+  stops code from loading a remote address. Your reverse proxy must not remove or replace it.
 - **Licences:** Pyodide is MPL-2.0 and served unmodified; the bundled wheels are MIT, BSD or PSF, each
   listed in `static/pyodide/wheels/NOTICE.txt`.

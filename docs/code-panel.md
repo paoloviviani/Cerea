@@ -140,7 +140,7 @@ twelve in five minutes. See [Notifications](notifications.md).
 | A computer never appears, even as pending  | Its token fails the check: issuer, audience and client id, and that the user has signed in to this chat once     |
 | Stays **pending**                          | Its owner has not confirmed it                                                                                   |
 | "not connected"                            | galopin is not running there, or cannot open the WebSocket (check its log and your proxy)                        |
-| Repeated `4401` closes                     | Its token stopped renewing: enroll again                                                                         |
+| Repeated `4401` closes                     | Its token stopped renewing: run `galopin auth login` there; enroll again only if it was revoked                  |
 | A chat says coding agents can't be reached | The gateway is not answering (after five minutes of grace)                                                       |
 | A chat's agent tool is not available       | No paired computer, or the gateway refused `code_agents`                                                         |
 | A terminal will not open                   | `CODE_TERMINAL_ENABLED`, the computer's `--no-terminal`, or a sign-in older than 7 days                          |

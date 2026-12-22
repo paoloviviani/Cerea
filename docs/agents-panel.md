@@ -227,8 +227,7 @@ terminals per computer by default.
 
 On a phone, tap to open the keyboard, swipe to scroll, and long-press to select a word, then drag the
 handles and use **Copy** or **Select all**. **Select text** shows the whole buffer as plain text.
-Loosening the terminal or any other computer setting needs a new `enroll`; `galopin policy set` can
-only tighten.
+To turn it back on, see [Changing the policy later](galopin.md#changing-the-policy-later).
 
 ## Images from tools
 
@@ -332,7 +331,7 @@ it is not available for your account.
 | ------------------------------------------ | ------------------------------------------------------------------- |
 | No **Agents** switch                       | Not turned on here, or not for your account: ask your administrator |
 | Computer **offline**                       | Start galopin there, see [galopin](galopin.md)                      |
-| "This computer's enrollment expired"       | Run `enroll` again                                                  |
+| "This computer's enrollment expired"       | Run `galopin auth login` there. If it was revoked, `enroll` again   |
 | The banner about an earlier Deny or policy | Start a new session                                                 |
 | A command is refused                       | See [Slash commands](#slash-commands)                               |
 | "Lost the live connection"                 | Reload; the computer may be offline                                 |

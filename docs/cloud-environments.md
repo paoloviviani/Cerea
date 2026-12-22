@@ -102,7 +102,8 @@ that denies by default. It always allows Cerea and the gateway. Everything else 
   `codeload.github.com` and `objects.githubusercontent.com`.
 - An entry without a port allows 443 and 80. `*.example.org` allows subdomains. A listed name that
   resolves to a private address is refused.
-- A public range is a CIDR entry: `203.0.113.0/25`, `203.0.113.0/25:5432`, `[2001:db8:1::]/48`, matched
+- A public range is a CIDR entry, in the form `203.0.113.0/25`, `203.0.113.0/25:5432` or
+  `[2001:db8:1::]/48` (example ranges, which are refused: put your own), matched
   on the resolved address. It must be public throughout, no wider than /16 (IPv4) or /32 (IPv6), and
   written as its network address. With a range listed, the proxy resolves any name a container asks for on
   that port, so a name can reach your DNS even when refused.

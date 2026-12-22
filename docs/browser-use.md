@@ -130,7 +130,8 @@ assistant it was refused. A card also appears in **Needs you** on every page, in
 sends your **An agent needs you** [notification](notifications.md).
 
 These cards appear even if you let other tools run without asking. A [scheduled
-chat](schedules.md) has nobody to ask, so anything that commits is refused.
+chat](schedules.md) has nobody to ask, so anything that commits is refused, except on a site your
+administrator listed as needing no approval.
 
 A script card also offers **Allow scripts in this chat**: scripts on any site then run without a card
 until an hour passes without one, or 8 hours at most.
@@ -211,6 +212,7 @@ Write one site per line or separate them with commas: a host (`shop.example.com`
 an IP address matches only itself.
 
 - The deny list wins.
+- On an allowed site, commits run without asking in scheduled chats too, with nobody watching.
 - An allowed site does not cover uploads, closing a user's own tab, or a commit that leaves for another
   site. A download, or a button or link that commits and leads elsewhere, needs both sites allowed.
 

@@ -63,7 +63,7 @@ again. It is not offered for a title you typed, which Cerea never replaces.
 - Sending a message in an archived chat unarchives it.
 - A schedule that posts to an archived chat keeps running, and does not unarchive it.
 - Its artifacts leave the **Artifacts** tab until you unarchive it.
-- Archived chats are still included in your data export.
+- Archived chats are still included in your data export, where that is offered.
 
 To act on several chats at once, press **Select** on the Chats page, tick them, then archive,
 unarchive or delete. The Projects page can delete several projects the same way.
@@ -72,6 +72,11 @@ unarchive or delete. The Projects page can delete several projects the same way.
 files code made and its search index. **Delete all chats** (Settings) includes chats in projects.
 Deleting a **project** deletes the chats you started in it, unless you tick **Keep the project's
 chats as regular chats**.
+
+### Save a chat
+
+The **In this chat** panel has **Save this chat**: a Markdown or JSON file, with the assistant's
+thinking, and tool calls if you ask for them.
 
 ## Models and effort
 
@@ -89,7 +94,8 @@ For a model that thinks, **Effort** in the same menu offers the levels it takes,
 - If a model still refuses a level, a card says so. **Change thinking level** picks another and tries
   again.
 
-Model names come from your administrator.
+If a model wrongly refuses images or tools, open it in **Resources → Models** and change **What it may
+do** (use tools, image input, reasoning). The switches are yours alone.
 
 ### Custom models and instructions { #custom-models }
 
@@ -154,9 +160,10 @@ While the assistant uses tools to answer one message, it stops at the first of t
 - the model's context window being 95% full, where its size is known.
 
 It then says that it stopped and what is left. Write "continue" to carry on. These limits are fixed.
+A reply that runs over **30 minutes** in all ends with an error; your administrator can change that one.
 After a stop for the context window, large tool results may be shortened so the answer fits; if the
 provider still refuses, the reply fails with an error. The time [helpers](chat-tools.md#helpers)
-work does not count against the 20 minutes.
+work does not count against either time.
 
 **When an answer stops on an error** (a used-up allowance, a provider failure, a limit), the text and
 steps written so far stay on screen. **Retry** answers again from scratch. **Continue** keeps them and
@@ -187,12 +194,13 @@ a connector tool that writes or acts.
 
 **Change it for one chat** with the shield in the message box: **Ask**, or one more choice.
 
-- **Allow** runs every call without asking.
+- **Allow** runs calls without asking. A few still ask: creating a schedule, actions such as paying or
+  sending in [browser use](browser-use.md), and images if your administrator requires it.
 - **Auto** is offered instead where your administrator chose it. A reviewing model checks each call
   that would change something, lets it run, or asks you when it is not sure. It never refuses on its
   own.
 
-**Default for new chats…** in the same menu opens **Settings → Application → Asking before acting**.
+**Default for new chats…** in the same menu opens **Settings → Application settings → Asking before acting**.
 
 **When nobody can answer:** a [helper](chat-tools.md#helpers) pauses and asks you. A
 [background task](chat-tools.md#background-tasks) stops and waits for you. A
@@ -203,7 +211,7 @@ it.
 
 ## Language
 
-The interface is in English or Italian. It uses your choice in **Settings → Application →
+The interface is in English or Italian. It uses your choice in **Settings → Application settings →
 Language**; with none, your browser's language, then English. **Use my browser's language** goes back
 to following the browser. The assistant answers in whatever language you write in.
 
@@ -211,7 +219,7 @@ to following the browser. The assistant answers in whatever language you write i
 
 ![Settings, Application settings: Appearance.](assets/screenshots/settings-appearance.webp)
 
-**Settings → Application** (Appearance):
+**Settings → Application settings** (Appearance):
 
 - **Theme:** System, Light or Dark. Kept in this browser.
 - **Accent colour:** Blue, Violet, Teal, Green, Rose or Orange.
@@ -238,7 +246,7 @@ Your administrator may hide personal data from the model, or block messages that
 - The **i** under an answer turns **yellow** when values were hidden and **red** when the request was
   refused. The [turn details](chat-tools.md#turn-details) say what was hidden, by which rule, and
   whether each value was restored in the answer. **See all redactions** opens the console's page.
-- **Show hidden values in the turn details** (Settings → Application, off by default) also lists
+- **Show hidden values in the turn details** (Settings → Application settings, off by default) also lists
   each hidden value. They are kept with the chat, and never go into a Markdown or data export.
 
 Coding agent sessions have no turn details.

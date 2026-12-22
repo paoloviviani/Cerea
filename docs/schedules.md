@@ -27,15 +27,15 @@ towards **Stop after**).
 
 ## Chat schedules
 
-**Where it runs:**
+**Where it runs** (the **Chat** list; from a chat's menu, that chat is already chosen):
 
-- **Continue this chat** (default): each run posts into the chat, with its earlier messages.
+- **One of your chats**: each run posts into it, with its earlier messages.
 - **A new chat each time**: each run starts a chat on the same model and project.
 - **A dedicated chat for this schedule**: the first run makes a chat named after the schedule, and
   later runs post there. If you delete it, the next run makes a new one.
 
-A run that finds its chat still answering is **skipped**. If you delete the chat a schedule
-**continues**, the schedule is switched off.
+A run that finds its chat (or the last run's chat) still answering is **skipped**. A schedule is
+switched off if you delete the chat it posts into, or lose access to its project.
 
 ### What a run may do without anyone to approve
 
@@ -73,8 +73,13 @@ behind (your sign-in service may show a consent screen for it, once per browser)
 chat schedules stay on but each run is **skipped** ("sign in again") until you sign in again. Skipped
 runs are not made up.
 
-**Settings → Application → Background access for schedules → Stop** switches your chat schedules off.
-It does not sign you out. Turning one on again, or signing in again, gives access back.
+**Stop background access for schedules**, in **Settings → Application settings**, switches your chat
+schedules off. It does not sign you out. Turning one on again, or signing in again, gives access back.
+
+!!! warning "Stopping it stops more than schedules"
+
+    The same access is used by [background tasks](chat-tools.md#background-tasks), by your reviewer for
+    coding agents (its cards then come to you) and by connected apps, which ask you to sign in again.
 
 If your sign-in service provides no background access, chat works as usual and schedules say so.
 
@@ -82,7 +87,8 @@ If your sign-in service provides no background access, chat works as usual and s
 
 An agent schedule sends a prompt to a session on one of your computers. Choose the **computer**, a
 **workspace** (or **New workspace…**, created when you save), and **A new session each run** or one
-existing session. Then the agent mode, model, permission mode and prompt.
+existing session. Then the agent mode, model, permission mode and prompt. With an existing session, each
+run sets that session's mode, model and permission, and they stay set afterwards.
 
 The run uses the computer's own credential and rules, and whatever the computer refuses stays refused.
 Nothing runs in the chat.
@@ -112,12 +118,26 @@ Some actions always come to you (credential files, writes to CI or `.git`). See
 A coding agent can list, create, change, pause and delete schedules on its own computer. The list
 marks them **Created by an agent in ‹session›**.
 
-- Listing never asks. Creating follows the session's permission: on **Ask** you get a card showing the
-  whole schedule.
-- A scheduled session creating a new schedule always asks, unless it is on Allow.
-- A session may pause or delete the schedule that started it without asking ("stop when you are done").
-- An agent cannot make a schedule looser than its own session, keeps at most **5** running ones per
-  computer and changes schedules at most 10 times an hour (pause and delete do not count).
+**What asks you** (the card shows the whole schedule, or what changes):
+
+| The agent wants to                           | Plan    | Ask  | Auto                                             | Allow |
+| -------------------------------------------- | ------- | ---- | ------------------------------------------------ | ----- |
+| List schedules                               | runs    | runs | runs                                             | runs  |
+| Create one                                   | refused | asks | as you set for **Agents**, in Resources → Agents | runs  |
+| Create one from a session a schedule started | refused | asks | asks                                             | runs  |
+| Pause or delete the schedule that started it | runs    | runs | runs                                             | runs  |
+| Change, pause or delete any other            | refused | asks | asks                                             | runs  |
+
+With a reviewer on, an Auto card can go to it first ([Permissions](agent-permissions.md)). A computer set
+up to refuse agent actions refuses all changes.
+
+**Limits:**
+
+- **5** running schedules made by agents per computer.
+- **10** changes an hour per computer. Past that, only pausing and deleting still work.
+- **5** changes in ten minutes per session, pausing and deleting included.
+- A schedule is never looser than the session that makes or changes it, and only runs on that computer.
+- They count towards your own limit below.
 
 ## History
 
@@ -130,7 +150,7 @@ most an hour); otherwise it is recorded as missed.
 
 ## Limits and switches
 
-- **20** schedules per user, chat and agent together.
+- **20** schedules per user, chat and agent together. A prompt can have up to 8,000 characters.
 - Your administrator can change that number, or switch scheduling off for everyone. Off, nothing runs,
   the pages and menu items disappear, and schedules are kept. See
   [Administering the chat](chat-admin.md).

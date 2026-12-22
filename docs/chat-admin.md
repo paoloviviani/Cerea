@@ -26,9 +26,9 @@ change is checked again on the server.
 | [Storage](#storage)                     | how long produced files are kept, shared links           |
 | [Services](#services)                   | whether each part is working                             |
 
-Most settings are saved by the chat and override the environment variable named here. With
-`ENABLE_CONFIG_MANAGER` off, they can only be set in the environment, and the screen says so. Changes
-apply to the next message anyone sends, except where noted.
+Most settings are saved by the chat and override the environment variable named here. Many need
+`ENABLE_CONFIG_MANAGER=true`; without it they can only be set in the environment, and the screen says so.
+Changes apply to the next message anyone sends, except where noted.
 
 ## Knowledge
 
@@ -180,7 +180,7 @@ time does not count against `CHAT_TURN_MAX_MINUTES`. Off, they are removed from 
 Users have **Ask** and one more choice. Ask asks before anything that writes or acts; reading from
 connectors marked read-only always goes ahead. You choose **the chat's second option**:
 
-- **Allow** (default): every call runs without a card.
+- **Allow** (default): calls run without a card, except the ones that always confirm (below).
 - **Auto:** a decision model reviews each call that would open a card. It runs the call if it is sure
   enough; otherwise the user gets the card. It never refuses on its own.
 
@@ -193,12 +193,13 @@ saved policy of your own does not follow later changes to the default.
 - **What the reviewer's provider receives:** the call and its arguments, the chat's title, what the
   user typed, where each web address in the call came from, and the recent calls. Tool results are not
   sent.
-- Cards that always confirm (a schedule, acting on a coding session, images when you require it) are
-  never reviewed.
+- Cards that always confirm (creating a schedule, images when you require it, browser actions that pay,
+  send or the like) are never reviewed.
 - In [helpers and background tasks](chat-tools.md#helpers) and [scheduled chats](schedules.md), a call
   it sends on goes to the user's card, except in a schedule, where it is not run.
 
 `CHAT_AUTO_PERMISSIONS=false` turns every reviewer off; cards then go to users.
+
 An approval card left unanswered is denied after one hour (`MCP_ELICITATION_TIMEOUT_MS`).
 
 ### Code mode
@@ -243,8 +244,8 @@ passes redaction, and the file is a chat file (so retention applies).
 
 - **Image model:** else `CHAT_IMAGE_MODEL`, else the first image model each user may use. A named model
   is offered only to users granted it. **Available to your account** says whether you can use it.
-- **Ask before generating images** (off by default): every generation shows an approval card, whatever
-  the user's setting, and scheduled runs cannot make images.
+- **Ask before generating images** (off by default): generating shows an approval card, even for users on
+  Allow, until they allow it for that chat. Scheduled runs then cannot make images.
 - Limits: 4 per answer, about one megapixel, prompts up to 4,000 characters, 20 MB per image.
 
 ### Slides

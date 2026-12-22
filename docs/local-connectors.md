@@ -106,8 +106,7 @@ galopin connectors test notes    # start it, initialize, list its tools, stop it
 ## What the chat may do: `allowedTools`
 
 When `allowedTools` is present, it is a **ceiling the chat cannot change**: galopin hides every other
-tool and refuses a call to one, with the error `-32001` ("this tool is not allowed on this computer"),
-without forwarding it. An empty list allows no tool. Without the key, every tool is available.
+tool and refuses a call to one, with the error `-32001` ("not allowed"), without forwarding it. An empty list allows no tool. Without the key, every tool is available.
 
 Every call adds a line to `audit.log` in galopin's config folder: when, server, tool and outcome
 (`ok`, `error`, `refused`). Never the arguments or the result.
@@ -117,7 +116,8 @@ Every call adds a line to `audit.log` in galopin's config folder: when, server, 
 A session on the computer can use its connectors too: switch them on under **Resources**, **Agents**,
 **Connectors your agents may use**. galopin runs the call itself, with the same `allowedTools` ceiling
 and audit line. A server that needs a sign-in is refused until you sign in. Listing a server for agents
-is separate from its chat switch. See [the Agents panel](code-panel.md) for session permissions.
+is separate from its chat switch. The session's [permissions](agent-permissions.md)
+apply as well.
 
 ## Signing in to an http server
 

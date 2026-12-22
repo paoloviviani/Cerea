@@ -1,5 +1,9 @@
 # Documents: writing and editing
 
+!!! info "For everyone"
+
+    Writing and editing a document in the side pane, by yourself or with the assistant.
+
 When the assistant writes something to keep (a memo, a report, a guide), it appears in
 the chat as a **document** card. Open it and the pane shows it as a finished page,
 with headings, lists, tables, links, code and formulas. You can change it yourself,

@@ -61,8 +61,9 @@ logs attempts to. Plugins still run as you.
 
 !!! warning
 
-    With `--allow-opencode-provider` as well, galopin cannot pin the gateway. A
-    repository can then send your prompts to its own provider.
+    `enroll` refuses this together with `--allow-opencode-provider`: galopin could
+    not pin the gateway, and a repository could send your prompts to its own
+    provider.
 
 ### Skills from your own folders
 

@@ -8,8 +8,23 @@ Cerea reads its settings from the environment. The repository's `.env` lists the
 their comments and shipped values. A value exported into the environment, or set in `.env.local`,
 wins over `.env`.
 
-With the deploy kit, edit nothing by hand: its `.env.example` is the commented list, and
-`./configure --set KEY=VALUE` changes one setting (see [Deploying](deploy.md)).
+With the deploy kit, the variables in its `.env.example` are changed with
+`./configure --set KEY=VALUE` (see [Deploying](deploy.md)).
+
+!!! warning "The kit passes only the variables its `compose.yaml` names"
+
+    Any other variable on this page does nothing in the kit's `.env`, and nothing tells you. Give it
+    to the chat in `compose.override.yaml` beside `compose.yaml`, then run `docker compose up -d`:
+
+    ```yaml
+    services:
+      chat:
+        environment:
+          MCP_TOOL_TIMEOUT_MS: "300000"
+    ```
+
+    The kit's `.env` also has its own names for the endpoint and sign-in settings:
+    `CHAT_OPENAI_BASE_URL`, `CHAT_OPENAI_API_KEY`, `CHAT_USE_USER_TOKEN` and `OIDC_*`.
 
 Switches take the exact string `true` or `false`; `1` or `TRUE` do not count. Where a setting also
 has a control under Administration, the value saved there wins (with `ENABLE_CONFIG_MANAGER=true`,
@@ -52,29 +67,29 @@ personal tokens off; the other presets write no key.
 
 ## Sign-in
 
-| Variable                                               | Default                                              | What it does                                                                                                                                                            |
-| ------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_ORIGIN`                                        | the request's origin                                 | The address users type, with `https://` and no path (the kit sets it). Sign-in redirects and connector callbacks are built from it. See the warning below.              |
-| `OPENID_CLIENT_ID`, `OPENID_CLIENT_SECRET`             | empty                                                | The chat's client at the identity provider.                                                                                                                             |
-| `OPENID_SCOPES`                                        | `openid profile inference-api read-mcp read-billing` | Scopes asked for at sign-in. The kit writes `openid profile email groups`, less what your provider does not list. Keep equal to the gateway's `GATEWAY_OIDC__SCOPES`.   |
-| `OPENID_OFFLINE_ACCESS`                                | `auto`                                               | Also asks for `offline_access` when the provider lists it; [scheduled chats](chat-admin.md) run on that refresh token. `off` stops it. Kit: `OIDC_CHAT_OFFLINE_ACCESS`. |
-| `OPENID_INTERNAL_URL`                                  | empty                                                | Server-to-server address of the provider, when the public one would loop back through the proxy.                                                                        |
-| `OPENID_LOGOUT_URL`                                    | empty                                                | Logout page, for a provider that publishes none. `{redirect}` is where to land.                                                                                         |
-| `OPENID_NAME_CLAIM`                                    | `name`                                               | Claim shown as the display name.                                                                                                                                        |
-| `OPENID_TOLERANCE`, `OPENID_RESOURCE`, `OPENID_CONFIG` | empty                                                | Extra OpenID client options.                                                                                                                                            |
-| `ALLOWED_USER_EMAILS`, `ALLOWED_USER_DOMAINS`          | `[]`                                                 | If set, only these addresses or email domains may sign in.                                                                                                              |
-| `ALTERNATIVE_REDIRECT_URLS`                            | `[]`                                                 | Other redirect addresses accepted at sign-in.                                                                                                                           |
-| `AUTOMATIC_LOGIN`                                      | off                                                  | `true` sends signed-out visitors straight to the sign-in page.                                                                                                          |
-| `COOKIE_NAME`                                          | `hf-chat`                                            | Session cookie name. **Use `__Host-hf-chat`** on https; see below. Changing it signs everyone out.                                                                      |
-| `COOKIE_SECURE`, `COOKIE_SAMESITE`                     | secure, `lax`                                        | Cookie behaviour. `ALLOW_IFRAME=true` needs `none`.                                                                                                                     |
-| `ALLOW_INSECURE_COOKIES`                               | off                                                  | Older switch for plain http; use `COOKIE_SECURE`.                                                                                                                       |
-| `COUPLE_SESSION_WITH_COOKIE_NAME`                      | empty                                                | End the session when this other cookie changes.                                                                                                                         |
-| `ALLOW_IFRAME`                                         | off                                                  | `true` lets other sites embed the chat.                                                                                                                                 |
-| `LOGOUT_ALSO_CLEAR_COOKIES`                            | empty                                                | Other apps' cookies to expire on sign-out, `name` or `name:path`, comma-separated. With Pystino: `gw_session,gw_idt:/auth`.                                             |
-| `CHAT_MIGRATE_ISSUER_FROM`                             | empty                                                | When changing identity provider: the old issuer. A first sign-in takes over the old account with the same verified email.                                               |
-| `ADMIN_CLI_LOGIN`                                      | off                                                  | `true` prints a one-time admin login link in the server log at start. Always off when OpenID is configured.                                                             |
-| `ADMIN_TOKEN`                                          | random each start                                    | The token in that link. Best left empty.                                                                                                                                |
-| `ADMIN_API_SECRET`                                     | empty                                                | Secret for admin routes called by programs.                                                                                                                             |
+| Variable                                               | Default                                              | What it does                                                                                                                                                                  |
+| ------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_ORIGIN`                                        | the request's origin                                 | The address users type, with `https://` and no path (the kit sets it). Sign-in redirects and connector callbacks are built from it. See the warning below.                    |
+| `OPENID_CLIENT_ID`, `OPENID_CLIENT_SECRET`             | empty                                                | The chat's client at the identity provider. **No client id means no sign-in: anyone who can open the chat can use it.**                                                       |
+| `OPENID_SCOPES`                                        | `openid profile inference-api read-mcp read-billing` | Scopes asked for at sign-in. The kit writes `openid profile email groups`, less what your provider does not list. Keep equal to the gateway's `GATEWAY_OIDC__SCOPES`.         |
+| `OPENID_OFFLINE_ACCESS`                                | `auto`                                               | Also asks for `offline_access` when the provider lists it; [scheduled chats](chat-admin.md) run on that refresh token. `off` stops it. Kit: `OIDC_CHAT_OFFLINE_ACCESS`.       |
+| `OPENID_INTERNAL_URL`                                  | empty                                                | Server-to-server address of the provider, when the public one would loop back through the proxy.                                                                              |
+| `OPENID_LOGOUT_URL`                                    | empty                                                | Logout page, for a provider that publishes none. `{redirect}` is where to land.                                                                                               |
+| `OPENID_NAME_CLAIM`                                    | `name`                                               | Claim shown as the display name.                                                                                                                                              |
+| `OPENID_TOLERANCE`, `OPENID_RESOURCE`, `OPENID_CONFIG` | empty                                                | Extra OpenID client options.                                                                                                                                                  |
+| `ALLOWED_USER_EMAILS`, `ALLOWED_USER_DOMAINS`          | `[]`                                                 | If set, only these addresses or email domains may sign in.                                                                                                                    |
+| `ALTERNATIVE_REDIRECT_URLS`                            | `[]`                                                 | Other redirect addresses accepted at sign-in.                                                                                                                                 |
+| `AUTOMATIC_LOGIN`                                      | off                                                  | `true` sends signed-out visitors straight to the sign-in page.                                                                                                                |
+| `COOKIE_NAME`                                          | `hf-chat`                                            | Session cookie name. **Use `__Host-hf-chat`** on https; see below. Changing it signs everyone out; with Pystino, put the new name in `GATEWAY_LOGOUT_ALSO_CLEAR_COOKIES` too. |
+| `COOKIE_SECURE`, `COOKIE_SAMESITE`                     | secure, `lax`                                        | `COOKIE_SECURE=false` allows plain http. With `ALLOW_IFRAME=true` the default is `none`.                                                                                      |
+| `ALLOW_INSECURE_COOKIES`                               | off                                                  | Older switch for plain http; use `COOKIE_SECURE`.                                                                                                                             |
+| `COUPLE_SESSION_WITH_COOKIE_NAME`                      | empty                                                | End the session when this other cookie changes.                                                                                                                               |
+| `ALLOW_IFRAME`                                         | off                                                  | `true` lets other sites embed the chat.                                                                                                                                       |
+| `LOGOUT_ALSO_CLEAR_COOKIES`                            | empty                                                | Other apps' cookies to expire on sign-out, `name` or `name:path`, comma-separated. With Pystino: `gw_session,gw_idt:/auth`.                                                   |
+| `CHAT_MIGRATE_ISSUER_FROM`                             | empty                                                | When changing identity provider: the old issuer. A first sign-in takes over the old account with the same verified email.                                                     |
+| `ADMIN_CLI_LOGIN`                                      | off                                                  | `true` prints a one-time admin login link in the server log at start. Always off when OpenID is configured.                                                                   |
+| `ADMIN_TOKEN`                                          | random each start                                    | The token in that link. Best left empty.                                                                                                                                      |
+| `ADMIN_API_SECRET`                                     | empty                                                | Secret for admin routes called by programs.                                                                                                                                   |
 
 !!! warning "`PUBLIC_ORIGIN` and the cookie name"
 
@@ -132,7 +147,7 @@ personal tokens off; the other presets write no key.
 | ------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHAT_CODE_EXECUTION`           | `browser`         | Where code runs: `browser` ([in the user's browser](pyodide.md)), `server` ([server sandboxes](sandboxes.md), needs `SANDBOX`) or `off`. |
 | `CHAT_CODE_TOOL_ENABLED`        | off (kit: `true`) | `true` lets tool-capable models run code while answering. Off, Python runs only from blocks in a finished answer.                        |
-| `CHAT_CODE_RUN_TIMEOUT_SECONDS` | `60`              | Longest run of browser code, 5 to 300.                                                                                                   |
+| `CHAT_CODE_RUN_TIMEOUT_SECONDS` | `60`              | Longest run of code in the browser or a server sandbox, 5 to 300.                                                                        |
 | `CODE_PAUSED_WAIT_MS`           | `900000`          | How long an answer waits for code while the user's page is in the background (2 to 60 minutes).                                          |
 | `CHAT_PYODIDE_PYPI_DISABLED`    | off               | `true` stops browser code installing packages from PyPI, for everyone. Built-in packages still work.                                     |
 | `CHAT_CODE_MODE`                | on                | `false` stops server sandbox code calling the chat's tools.                                                                              |
@@ -270,7 +285,7 @@ What these do in the [`/code` panel](code-panel.md):
 | `CODE_FILE_WRITE_ENABLED`           | on                    | `false` turns saving files from the explorer off. A computer can also refuse it.                                           |
 | `CODE_TERMINAL_ENABLED`             | off                   | `true` allows browser terminals, on computers that permit them.                                                            |
 | `CODE_RELAYED_COORDINATION_ENABLED` | on                    | `false` stops agents on one computer reaching sessions on another. Needs one chat replica.                                 |
-| `CHAT_SCHEDULES_ENABLED`            | on                    | `false` stops all scheduled chats and agent schedules. They are kept.                                                      |
+| `CHAT_SCHEDULES_ENABLED`            | on                    | `false` stops all scheduled chats, agent schedules and background tasks. Schedules are kept.                               |
 | `CHAT_SCHEDULES_MAX_PER_USER`       | `20`                  | Schedules one user may have.                                                                                               |
 | `BACKGROUND_TASKS_MAX_PER_USER`     | `3`                   | Background tasks one user may run at once.                                                                                 |
 | `CHAT_AUTO_PERMISSIONS`             | on                    | `false` disables agent auto-approval. Auto-approval also needs an administrator to choose a model and turn it on.          |

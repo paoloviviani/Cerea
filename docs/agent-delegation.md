@@ -49,7 +49,8 @@ session.
   notice if it fails or waits for you. What you type in the delegate yourself is not reported.
 
 Otherwise each call follows the session's step: Plan refuses, Ask shows a card (there is no "always"),
-Allow runs it, and Auto follows your **agents** row. See [Permissions](agent-permissions.md). A message
+Allow runs it, and Auto follows your **agents** row. On Ask and Auto, reading or messaging a session in
+another workspace always asks, and so does a message sent by a subagent. See [Permissions](agent-permissions.md). A message
 that arrives while the target is working is folded into its turn; its transcript marks it as from another
 agent.
 

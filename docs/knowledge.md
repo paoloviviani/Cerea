@@ -19,7 +19,10 @@ Accents are ignored. Only what you may read is searched.
 
 Create and fill a base under **Resources → Knowledge**. Upload PDFs, Office documents, e-books or text
 files (Markdown, CSV, JSON, plain text). The type is decided from the contents, not the name. Images,
-archives and other binary files are refused.
+archives and other binary files are refused. A file can be up to **20 MB**.
+
+**Use a base in a chat** with **+ → Knowledge bases** in the message box, or link it to a
+[project](#linked-knowledge-bases) so that all its chats search it.
 
 Each file is **read once, at upload**. Open a document to see the text search uses. Indexing is charged
 to you.
@@ -33,13 +36,13 @@ to you.
 - **Search model** (under **Advanced**) is the embedding model. New bases use your administrator's
   default. Changing it reindexes all documents, charged to you, and the base searches as empty until the
   first ones are done.
-- If your administrator changes the default, your base keeps working and shows **older model**.
-  **Reindex** brings it up to date, charged to whoever presses it.
+- If your administrator changes the default, your base is still searched, and its page says it was
+  prepared with an older search model. **Reindex** brings it up to date, charged to whoever presses it.
 - A shared base on a model you are not granted is skipped, with a message.
 
 ## Projects
 
-Create a project with **+** beside **Projects** in the sidebar; **Project settings** is in its `⋯` menu.
+Create a project with **+** beside **Projects** in the sidebar; **Settings** is in its `⋯` menu.
 The page has three tabs: **Chats**, **Artifacts** ([what the assistant made](artifacts.md#the-artifacts-tabs))
 and **Settings**. **Save changes** saves the text fields; adding files or bases takes effect at once.
 
@@ -74,7 +77,8 @@ it is off. Connectors are chosen per user, not per project.
 
 **Deleting a project deletes the chats you started in it**, its notes, files and search index, unless
 you tick **Keep the project's chats as regular chats**. Linked bases are kept. Chats other users started
-in a shared project go back to their own lists. **Remove from project** returns one chat to your list.
+in a shared project go back to their own lists. **Remove from project** returns one chat to
+its author's list: yours, or any chat if you own the project.
 
 ### Project files
 
@@ -132,7 +136,7 @@ in a document or base you name. It shows in the chat like any tool call.
 
 ### Past chats
 
-With **Search this project's own past chats** on (off by default, because it copies what was said into a
+With **Search this project's past chats** on (off by default, because it copies what was said into a
 searchable store), the assistant can search earlier chats of the project when you refer to them ("which
 command did we use last week?"). It shows the title and date of each chat found, links to yours only, and
 never returns the current one. Switched off, nothing is deleted, but transcripts are not searched.

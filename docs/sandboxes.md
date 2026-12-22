@@ -190,8 +190,9 @@ system. Keep what your policy requires before deleting.
 
 ## Sizing
 
-Variables in `.env`; empty means the default. A request above a maximum is refused, never reduced. Each
-maximum has a `SANDBOX_EXEC_MAX_*` variable.
+Variables in `.env`; empty means the default. A request above a maximum is refused, never reduced. Most
+maximums have a `SANDBOX_EXEC_MAX_*` variable; the output maximum is
+`SANDBOX_EXEC_MAX_OUTPUT_BYTES_CAP` and the idle one `SANDBOX_MAX_IDLE_SECONDS`.
 
 | Per sandbox         | Variable                        | Default | Maximum |
 | ------------------- | ------------------------------- | ------- | ------- |
@@ -217,8 +218,8 @@ pool yet (`SANDBOX_WARM_POOL_SIZE` is ignored).
 
 **Services:** the manager is capped at 512 MB, 0.5 CPU, 128 processes (`SANDBOX_MANAGER_MEM_LIMIT`,
 `_CPUS`, `_PIDS`) and the socket proxy at 128 MB, 0.25 CPU, 64 (`SANDBOX_PROXY_*`). The manager buffers
-call output and file transfers, so if you raise `SANDBOX_MAX_INFLIGHT`, `SANDBOX_MAX_FILE_TRANSFERS` or
-`SANDBOX_MAX_FILE_BYTES`, raise `SANDBOX_MANAGER_MEM_LIMIT` too. Its worst case is about
+call output and file transfers, so if you raise `SANDBOX_MAX_INFLIGHT`, `SANDBOX_MAX_FILE_TRANSFERS`,
+`SANDBOX_MAX_FILE_BYTES` or `SANDBOX_EXEC_MAX_OUTPUT_BYTES_CAP`, raise `SANDBOX_MANAGER_MEM_LIMIT` too. Its worst case is about
 `64 MB + (INFLIGHT - FILE_TRANSFERS) x 15 x max output + FILE_TRANSFERS x 4 x max file`: about 370 MB
 with the defaults.
 

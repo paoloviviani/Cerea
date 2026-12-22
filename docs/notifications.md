@@ -13,8 +13,8 @@ Open **Settings → Notifications** and press **Turn on** on the device you want
 asks for permission. Do this on each browser or installed app; each shows under **Your devices**, where
 you can **Remove** it. **Send a test notification** checks the whole path.
 
-If the page says notifications are not set up, your administrator has to set them up: see
-[For operators](#for-operators).
+Notifications need Cerea to be opened over `https`. If the page says they are not set up, your
+administrator has to set them up: see [For operators](#for-operators).
 
 ### On an iPhone or iPad
 
@@ -29,14 +29,17 @@ Allow notifications for the site in the browser's own site settings, then come b
 
 Choose under **Tell me when**. The switches apply to all your devices.
 
-| Event                           | When                               | Default |
-| ------------------------------- | ---------------------------------- | ------- |
-| **An agent needs you**          | An approval or a question          | on      |
-| **A long agent turn finishes**  | Over 90 seconds, then stopped      | on      |
-| **A scheduled run finishes**    | Ran, failed, was missed or skipped | on      |
-| **A background task fails**     | A task ended with an error         | on      |
-| **A long chat answer is ready** | A reply took over 90 seconds       | off     |
+| Event                           | When                          | Default |
+| ------------------------------- | ----------------------------- | ------- |
+| **An agent needs you**          | An approval or a question     | on      |
+| **A long agent turn finishes**  | Over 90 seconds, then stopped | on      |
+| **A scheduled run finishes**    | See below                     | on      |
+| **A background task fails**     | A task ended with an error    | on      |
+| **A long chat answer is ready** | A reply took over 90 seconds  | off     |
 
+- **A scheduled run** is reported when it answered, failed, found the computer offline, or was skipped
+  because you must sign in again (once, not at every run). A run skipped because the last one was still
+  working, or missed while Cerea was down, is only in the schedule's **History**.
 - **You are not told while you are looking.** If a Cerea window is open, visible and focused, the
   notification is skipped. The test is always shown.
 - Cancelling a session is not reported as a failure.

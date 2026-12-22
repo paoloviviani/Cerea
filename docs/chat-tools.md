@@ -10,7 +10,7 @@
 
 The assistant searches the web whenever it needs to, as long as your administrator has set up a search
 service. There is no search button in the message box. To stop it, turn off **Use web search when
-available** in **Settings → Application** (on by default; applies to all your chats). A
+available** in **Settings → Application settings** (on by default; applies to all your chats). A
 [project](knowledge.md) can also switch it off for its chats, while your own setting wins when it is
 off.
 
@@ -25,7 +25,7 @@ browser to read those depends on your deployment.
 
 ## Location
 
-**Settings → Application → Location** lets the assistant use where you are, for weather, local time and
+**Settings → Application settings → Location** lets the assistant use where you are, for weather, local time and
 nearby places. It is off by default.
 
 - **A place I type**, for example "Torino, Italy" (up to 100 characters).
@@ -38,7 +38,8 @@ to chats only.
 ## Memory
 
 Memory keeps short **facts about you** ("I reply in Italian") and gives them to every chat. It is
-**off until you turn it on**, in **Resources → Memory**.
+**off until you turn it on**, in **Resources → Memory**. If there is no such tab, your administrator has
+switched memory off.
 
 - With it on, just say "remember that…" or "forget that…". You see the change in the chat and can
   undo it.

@@ -51,7 +51,7 @@ without the kit.
   and secrets, or refuse the request, for chat, embeddings and document
   reading, before anything reaches a provider.
 - **Coding agents on your own computers.** The `/code` panel drives agents on
-  machines you pair, in Plan, Ask or Allow mode, with approval cards for what
+  machines you pair, in Plan, Ask, Auto or Allow mode, with approval cards for what
   they want to do, which you can answer from a phone.
 - **Office work in the chat.** The assistant writes documents, decks and tables
   you edit right in the side pane, with a word-processor toolbar, on a computer
@@ -63,7 +63,7 @@ without the kit.
   highlight and fill in a PDF yourself, add a picture of your signature, and save it as
   a new version.
 - **Python in your browser, or in a server sandbox.** By default a WebAssembly
-  sandbox on your device, so files stay there; or, when the operator enables
+  sandbox on your device, with no network except package installs; or, when the operator enables
   it, a gVisor sandbox on the server.
 - **A browser the assistant can use.** A
   [Chrome or Edge extension](https://paoloviviani.github.io/Cerea/docs/browser-extension/) for the

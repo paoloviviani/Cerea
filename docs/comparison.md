@@ -337,7 +337,7 @@ These come from Pystino's own documentation, linked from each item.
 - **Cost-cap refusal before the call.** For a cost cap, a request is refused when the headroom left is
   smaller than the least the request can cost, such as its prompt or a search's fixed price. The completion
   of a chat request is a reservation based on recent history, not a guarantee, so a cap can be passed by a
-  bounded amount ([what a request reserves](https://paoloviviani.github.io/Pystino/quotas/)).
+  bounded amount ([what a request reserves](https://paoloviviani.github.io/Pystino/quotas/#what-a-request-reserves-and-how-far-a-cap-can-be-passed)).
   The survey found no other open-source gateway that documents this check; that is an inference from
   their documentation, not a tested comparison.
 - **Redaction before the model.** Administrators write policies and pipelines; rules can redact, anonymise

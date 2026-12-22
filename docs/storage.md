@@ -1,5 +1,9 @@
 # File storage
 
+!!! info "For operators"
+
+    Where uploaded and generated files are kept, and moving them to an S3 bucket.
+
 Cerea keeps the files it handles in one place: attachments and the text read from them, files the
 assistant produces, knowledge-base uploads, project documents and Office previews. Chats, settings
 and the index of files always stay in MongoDB.

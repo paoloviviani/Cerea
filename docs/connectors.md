@@ -128,7 +128,7 @@ local connector may always show them.
 
 Administrators add connectors for all users. They appear under **Built-in connectors**, on from the
 start, with a switch, or marked **Always on**. Each user still signs in to a shared OAuth connector
-themselves. They are edited in **Admin**, **Connectors**, not in Resources.
+themselves. They are edited in **Administration**, **Connectors**, not in Resources.
 
 | Sign-in mode                         | Who holds the credential                                 |
 | ------------------------------------ | -------------------------------------------------------- |
@@ -141,13 +141,13 @@ The administrator enters the address, the header that carries the key (default
 `Authorization: Bearer`; other names send the raw key) and a help text. Users click **Add your key**;
 until then the connector is off for them. A refused key reads **Your key was refused**. Removing the
 connector or changing its address deletes every user's key. **Check** accepts an optional test key,
-used once and not stored. This mode exists only for connectors added in Admin, not in `MCP_SERVERS`.
+used once and not stored. This mode exists only for connectors added in Administration, not in `MCP_SERVERS`.
 
 The tool list of an OAuth connector comes from the checking administrator's own sign-in. Users who are
 not administrators see the address without its query string and no server error text.
 
 **Apps.** **Allow apps from this connector** turns them off per connector. **Apps from connectors** in
-Admin, Connectors sets `Off`, `Only connectors provided here` or `All connectors` (the default). `MCP_APPS`
+Administration, Connectors sets `Off`, `Only connectors provided here` or `All connectors` (the default). `MCP_APPS`
 (`off`, `deployment`, `all`) sets the default and a saved choice wins; an unknown value reads as off.
 
 ## For operators

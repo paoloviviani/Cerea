@@ -33,7 +33,8 @@ TLS, upgrades, backups, the identity provider and recovery are in [The deploy ki
 
 The repository has a `Dockerfile` and `entrypoint.sh`, not a compose file:
 
-1. `docker build -t cerea .`
+1. `docker build -t cerea .` serves the app at the root. For a path, add
+   `--build-arg APP_BASE=/chat`: it is fixed at build time.
 2. Run a MongoDB the chat can reach (`MONGODB_URL`, `MONGODB_DB_NAME`). Use MongoDB 8 where you
    can. MongoDB 5 and later need a CPU with AVX (otherwise use `mongo:4.4`), and MongoDB 8.0 does
    not start on Linux 6.19 to 7.0.13.
@@ -68,7 +69,8 @@ nothing they spend is metered. The `generic` preset is this shape.
 
 The kit's proxy handles these. If you put your own in front:
 
-- Allow request bodies of at least 51 MB on `/chat/conversation/<id>/pdf-edit` (saving an edited PDF).
+- Allow request bodies of up to 100 MB: attachments, and at least 51 MB on
+  `/chat/conversation/<id>/pdf-edit` (saving an edited PDF).
 - Pass `/chat/api/v2/browser-extension/config` and `/chat/api/v2/code/browser`, with WebSocket
   upgrades, and add no `X-Frame-Options` or framing policy of your own to them.
 - Pass `/chat/api/v2/runs/` and `/chat/api/v2/transfer/`, with `POST`, `HEAD`, `PATCH` and `Range`.

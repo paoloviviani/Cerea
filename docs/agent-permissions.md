@@ -48,11 +48,11 @@ New sessions start on **Ask**. To start on another step, set **Begin in** under
 
 [^1]: Plan files under `.opencode/plans/` can be written.
 
-[^2]: The [safe directories](#limits-that-always-hold) are allowed.
+[^2]: Reading in the [safe directories](#limits-that-always-hold) runs.
 
 [^3]: On Auto a `.env` file is an ordinary file. Reading one inside the project runs; editing it, naming it in a command or reaching one outside the project follows that row. Where the row is **Reviewer** or **You**, it comes to you: the reviewer is not given `.env` files.
 
-[^4]: Listing sessions never asks, and reading a session this one started is allowed even on Plan. A session and the one it started can also message each other without a card on Ask. A call to **another computer** always asks, except listing.
+[^4]: Listing sessions never asks, and reading a session this one started is allowed even on Plan. A session and the one it started can also message each other without a card on Ask. On Ask and Auto, reading or messaging a session in another workspace asks even where the row runs, and so does a message sent by a subagent. A call to **another computer** asks on Ask, Auto and Allow, except listing.
 
 Questions the agent asks you always wait for you. Listing connectors, keeping its task list, showing
 you a file and starting a subagent need no approval: the subagent's own actions follow the same step.
@@ -60,15 +60,17 @@ you a file and starting a subagent need no approval: the subagent's own actions 
 ## Limits that always hold
 
 - **galopin's own state and configuration** (its settings, credentials, connector file and the engine
-  configuration it owns, including your own goose and Vibe folders) are refused in every step.
+  configuration it owns, including your own opencode, goose and Vibe folders) are refused in every step.
 - **A local deny.** The computer's owner can refuse a kind of action on that computer whatever the step:
   `galopin policy set --deny command` (or `edit`, `web`, `outside`, `secrets`, `agents`, `tools`),
   lifted with `--no-deny`. It can also be set with `enroll --deny`. It is never settable from Cerea.
   `loop` cannot be denied.
-- **A call to another of your computers** always shows a card, on every step.
-- **Safe directories** never ask: by default `/tmp`, the temp directory and the toolchain caches that
+- **A call to another of your computers** shows a card on Ask, Auto and Allow, and is refused on Plan.
+  Only listing its sessions is free.
+- **Safe directories** do not count as outside the project: by default `/tmp`, the temp directory and the toolchain caches that
   exist (`~/.cache/go-build`, `pip`, `uv`, `pnpm`, `node-gyp`, `~/go/pkg/mod`, `~/.npm`,
-  `~/.local/share/pnpm`). The agent can write there, so a build cache could be poisoned. Change them
+  `~/.local/share/pnpm`). Reading there runs; an edit or a command still follows its own row. An allowed
+  command can write there, so a build cache could be poisoned. Change them
   with `enroll --safe-dir PATH` or `--no-safe-dirs`; `galopin policy set --no-safe-dir PATH` removes one.
 
 ## Auto
@@ -90,9 +92,9 @@ Reviewer comes to you.
 ### Secret rules
 
 This choice is for the outside-access row, and it is meant for a careless agent, not a hostile one:
-reading a file is not the harm, a secret leaving the computer is. With it, reading or editing **any
-file** runs, `.env` files and credential stores included, and you are asked only when a secret would
-leave the computer:
+reading a file is not the harm, a secret leaving the computer is. With it, the file tools can read or edit **any
+file** outside the project, credential stores included, and you are asked when a secret would leave the
+computer:
 
 - a command that sends out (`curl`, `wget`, `scp`, `rsync`, `ssh`, `git push`, `gh`, the cloud
   tools, mail and deploy tools and the like) and names a `.env` or credential file;
@@ -100,9 +102,13 @@ leave the computer:
 - a command with a secret's value written in it.
 
 A variable or `$(…)` in a command counts only where it could be a file being sent, so
-`git push origin $BRANCH` runs. A key used to log in (`ssh -i`, `--kubeconfig`, `KUBECONFIG=` and
-similar) is not sent and runs. With **Reviewer**, **You** or **Runs** on this row, none of these
-rules apply and credential stores ask you. An older galopin does not know Secret rules and asks you
+`git push origin $BRANCH` is no reason to ask, and neither is a key used to log in (`ssh -i`,
+`--kubeconfig`, `KUBECONFIG=` and similar). Commands and edits inside the project still follow their own
+rows: `cat ~/.ssh/config` in a shell is a command.
+
+With **Reviewer**, **You** or **Runs** on this row, credential stores ask you, and so does an outgoing
+command with a part galopin cannot read. The checks in [Secrets and `.env` files](#secrets-and-env-files)
+apply whatever the row says. An older galopin does not know Secret rules and asks you
 for every outside action instead.
 
 ### The reviewer
@@ -167,9 +173,11 @@ A card offers **Deny**, **Allow once** and, where it can be remembered, **Always
 session)**. A refusal never ends the turn: the agent is told and carries on. Use **Stop** to end it.
 
 **Always allow** adds an exception for this session only, limited to what the card shows: an edit to
-that file, that exact command (never a broad form such as `git *`), or an outside folder. A card that
+that file, that exact command (never a broad form such as `git *`), or reading an outside folder. For
+some other tools it covers the whole tool: read the card. A card that
 deletes, uses the network or touches secrets asks you to confirm. It is not offered when there is
-nothing exact to remember, for calls to connectors, other sessions or other computers, or for a repeating agent; and a
+nothing exact to remember, for a secret's value, for calls to connectors, other sessions or other
+computers, or for a repeating agent. An edit to `.git` or CI files asks every time, and a
 command with a redirect, substitution or background job is not covered by an exception. On Plan,
 exceptions are held back and return on Ask.
 

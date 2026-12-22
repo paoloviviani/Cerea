@@ -8,9 +8,11 @@ A **skill** is a set of instructions the assistant follows when your request mat
 program that runs by itself. The assistant sees one line per skill and loads the full text when needed.
 To force one, write `@name` in your message, for example "@word a two-page report".
 
-Add your own in **Resources → Skills**: write a `SKILL.md` file, or import a zip of a skill folder with
-scripts and reference files. Skills you add are yours only. Administrators can add skills everyone
-gets.
+Add your own in **Resources → Skills**. **New skill** opens a template: a header with a `name` (lowercase
+letters, digits and hyphens) and a one-line `description` the assistant uses to decide when it applies,
+then the steps, up to 500 lines (the rest is cut). **Import a zip** takes a skill folder: `SKILL.md` at
+the root, with any `scripts/`, `references/` and `assets/` beside it. Skills you add are yours only, and
+one with the name of a built-in skill replaces it for you. Administrators can add skills everyone gets.
 
 ## The office skills
 
@@ -37,9 +39,9 @@ More built-ins shape data (`csv-shaping`, `json-shaping`, `report-writing`). The
 
 ### word
 
-Reports, letters, meeting notes, with real headings, tables and lists. The assistant checks the result
-by reading it back, not by looking at pages, so check spacing and page breaks yourself when layout
-matters. With the document service it also edits a Word file you supply, directly or as tracked changes
+Reports, letters, meeting notes, with real headings, tables and lists. The assistant can
+[look at the pages](office.md#the-assistant-looking-at-a-file) only with a model that sees images, so
+check spacing and page breaks yourself when layout matters. With the document service it also edits a Word file you supply, directly or as tracked changes
 and comments. Footnote text, content controls and fields are not available.
 
 ### excel
@@ -100,8 +102,8 @@ page. Fonts are named, not embedded, so the viewer's system may substitute them.
 
 - **Your skills** have an on/off switch in **Resources → Skills**. An imported zip holds up to 200
   files, 2 MB each and 8 MB in all.
-- **Administrators** see the built-in skills, can edit or turn off any of them for everyone, and add new
-  ones. Updates never overwrite an edited skill.
+- **Administrators** edit, turn off, delete or add skills for everyone under **Admin → Skills**. Updates
+  never overwrite an edited skill.
 - A skill from the product is labelled **Default**. If edited, it shows **Changed here** and updates are
   not installed for it; **A newer version came with this release** may appear. **Restore the shipped
   version** replaces it for everyone and keeps its on/off switch.

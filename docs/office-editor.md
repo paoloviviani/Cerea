@@ -1,5 +1,9 @@
 # Office editor (Euro-Office)
 
+!!! info "For everyone"
+
+    Editing Word, Excel and PowerPoint files in the side pane, together with the assistant.
+
 When your administrator has connected an Office editor, a Word, Excel or PowerPoint file in your chat opens in
 an editor in the side pane, instead of a preview. You change the file the way you would in Office, and the
 assistant works on the same file: it sees what you changed, and you see what it changed.

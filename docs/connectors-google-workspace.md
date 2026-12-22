@@ -166,7 +166,7 @@ Click **Create**, then copy the **Client ID** and **Client secret**.
 There is no configuration file to edit and nothing to restart. Add each server by its URL:
 
 - **For yourself:** **Resources → Connectors → Add connector**.
-- **For everyone:** an administrator adds it under **Admin → Connectors**, which publishes it to every user. The definition is shared; each user still signs in as themselves, and the tokens stay theirs.
+- **For everyone:** an administrator adds it under **Administration → Connectors**, which publishes it to every user. The definition is shared; each user still signs in as themselves, and the tokens stay theirs.
 
 For each Google Workspace server:
 
