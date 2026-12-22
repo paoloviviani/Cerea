@@ -51,7 +51,7 @@ have none and are left out of part 1.
   (`recordRound`, called only when a reviewer is active; each stored result keeps its first and last 64 KB,
   also in `callsOfThread`). After a parked call is answered, the run's earlier rounds are not
   rebuilt: the history of the resumed run starts empty.
-- **Sub-agents and background tasks** (`builtinTools/nestedAgent.ts`): `reviewContextForCall`. The user's words
+- **Sub-agents and background tasks** (`agentLoop/subAgentPolicy.ts`): `reviewContextForCall`. The user's words
   come from `deps.reviewUserMessages` (the parent turn's branch); the delegating prompt is part 2, labelled as a
   model's.
 - **Agent sessions on users' computers** (`push/watch.ts` → `reviewPermissionAsk`, `review/machineContext.ts`):

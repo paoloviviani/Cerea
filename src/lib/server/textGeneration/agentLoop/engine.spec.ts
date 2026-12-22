@@ -1,0 +1,286 @@
+/**
+ * The engine on its own, driven by a tiny policy: what the second port (the chat turn) will use
+ * of it that the sub-agent pins do not reach.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatCompletionMessageFunctionToolCall } from "openai/resources/chat/completions";
+
+const h = vi.hoisted(() => ({ log: [] as string[] }));
+
+vi.mock("../mcp/toolInvocation", () => ({
+	async *executeToolCalls(params: { calls: Array<{ id: string }> }) {
+		yield { type: "update", update: "running" };
+		yield {
+			type: "complete",
+			summary: {
+				toolMessages: params.calls.map((call) => ({
+					role: "tool",
+					tool_call_id: call.id,
+					content: `ran ${call.id}`,
+				})),
+			},
+		};
+	},
+}));
+
+const { runAgentLoop } = await import("./engine");
+import type { ModelReply } from "./modelCall";
+import type { AgentLoopPolicy, Ending, Repair } from "./types";
+
+type Policy = AgentLoopPolicy<string, string, { park: boolean }>;
+
+const call = (id: string): ChatCompletionMessageFunctionToolCall => ({
+	id,
+	type: "function",
+	function: { name: "tool", arguments: "{}" },
+});
+
+const reply = (extra: Partial<ModelReply> = {}): ModelReply => ({ toolCalls: [], ...extra });
+
+/** Replies are used in order; the last one repeats. */
+function policy(replies: ModelReply[], extra: Partial<Policy> = {}): Policy {
+	let n = 0;
+	const end: Ending<string, string> = {
+		instruction: "answer now",
+		answered: (text) => `answered: ${text}`,
+		unanswered: () => "unanswered",
+	};
+	return {
+		thread: { initial: [{ role: "user", content: "task" }] },
+		abort: { stopped: () => undefined },
+		budgets: { rounds: { max: 8, end }, limits: [], nudges: [], roundNudges: [] },
+		model: {
+			signal: () => undefined,
+			open: async ({ messages, withTools }) => {
+				h.log.push(`model ${withTools ? "tools" : "no-tools"} ${messages.length}`);
+				const next = replies[Math.min(n++, replies.length - 1)];
+				return () => next;
+			},
+			onBackoff: () => {},
+			failed: () => ({ result: "failed" }),
+			assistantMessage: (_reply, calls) => ({
+				role: "assistant",
+				content: null,
+				tool_calls: calls,
+			}),
+		},
+		accounting: { tokens: () => 10 },
+		repairs: [],
+		finish: (r) => `finished: ${r.content}`,
+		calls: {
+			open: () => {
+				h.log.push("open");
+				return { park: false };
+			},
+			async *settle({ kept, execute }) {
+				h.log.push("settle");
+				if (kept.park) return { ended: "parked" };
+				const out = yield* execute(
+					{
+						calls: [{ id: "c1", name: "tool", arguments: "{}" }],
+					} as unknown as Parameters<typeof execute>[0],
+					function* (event) {
+						if (event.type === "update") yield "update";
+						return undefined;
+					}
+				);
+				return { messages: out.summary?.toolMessages ?? [] };
+			},
+		},
+		...extra,
+	};
+}
+
+async function drain(p: Policy): Promise<{ yielded: string[]; result: string }> {
+	const run = runAgentLoop(p);
+	const yielded: string[] = [];
+	let step = await run.next();
+	while (!step.done) {
+		yielded.push(step.value);
+		step = await run.next();
+	}
+	return { yielded, result: step.value };
+}
+
+beforeEach(() => {
+	h.log.length = 0;
+});
+
+describe("runAgentLoop", () => {
+	it("runs a round in order: abort, steering, limits, nudges, model, usage, repairs, calls", async () => {
+		const p = policy([reply({ toolCalls: [call("c1")] }), reply({ content: "done" })], {
+			abort: {
+				stopped: () => void h.log.push("abort"),
+				afterReply: () => void h.log.push("after reply"),
+			},
+			thread: {
+				initial: [{ role: "user", content: "task" }],
+				steering: async () => (h.log.push("steering"), []),
+				save: async (messages) => void h.log.push(`save ${messages.length}`),
+			},
+			accounting: { tokens: () => (h.log.push("usage"), 10) },
+			repairs: [{ name: "watch", detect: () => (h.log.push("repairs"), { kind: "none" }) }],
+		});
+		p.budgets.limits = [
+			{ reached: () => (h.log.push("limits"), false), end: p.budgets.rounds?.end as never },
+		];
+		p.budgets.nudges = [{ name: "n", due: () => true, message: "nudge" }];
+
+		expect((await drain(p)).result).toBe("finished: done");
+		const before = ["abort", "steering", "limits"];
+		expect(h.log).toEqual([
+			"save 1",
+			...before,
+			"model tools 2",
+			"after reply",
+			"usage",
+			"repairs",
+			"open",
+			"settle",
+			"save 4",
+			...before,
+			"model tools 4",
+			"after reply",
+			"usage",
+			"repairs",
+		]);
+	});
+
+	it("counts each repair's retries and holds it to its maximum", async () => {
+		const seen: number[] = [];
+		const again: Repair<string, string> = {
+			name: "again",
+			max: 2,
+			detect: () => ({
+				kind: "retry",
+				append: [{ role: "user", content: "again" }],
+				log: (attempt) => seen.push(attempt),
+			}),
+		};
+		const result = await drain(policy([reply({ content: "bad" })], { repairs: [again] }));
+		expect(seen).toEqual([1, 2]);
+		expect(h.log).toEqual(["model tools 1", "model tools 2", "model tools 3"]);
+		expect(result.result).toBe("finished: bad");
+	});
+
+	it("runs no calls once a repair that discards them is spent", async () => {
+		const truncated: Repair<string, string> = {
+			name: "truncated",
+			max: 0,
+			discardsCallsWhenExhausted: true,
+			detect: () => ({ kind: "retry", append: [] }),
+		};
+		const sees: boolean[] = [];
+		const after: Repair<string, string> = {
+			name: "after",
+			detect: ({ exhausted }) => (sees.push(exhausted.has("truncated")), { kind: "none" }),
+		};
+		await drain(
+			policy([reply({ content: "x", toolCalls: [call("c1")] })], {
+				repairs: [truncated, after],
+				finish: (_reply, _state, exhausted) => [...exhausted].join(),
+			})
+		).then((out) => expect(out.result).toBe("truncated"));
+		expect(sees).toEqual([true]);
+		expect(h.log).toEqual(["model tools 1"]);
+	});
+
+	it("takes calls a repair recovered from the reply", async () => {
+		const recover: Repair<string, string> = {
+			name: "recover",
+			max: 1,
+			detect: () => ({ kind: "calls", calls: [call("c1")] }),
+		};
+		await drain(policy([reply({ content: "markup" })], { repairs: [recover] }));
+		expect(h.log).toEqual(["model tools 1", "open", "settle", "model tools 3"]);
+	});
+
+	it("stops at a parked round, and carries a kept one on without asking the model", async () => {
+		const p = policy([reply({ toolCalls: [call("c1")] })]);
+		p.calls.open = () => ({ park: true });
+		const saved: number[] = [];
+		p.thread.save = async (messages) => void saved.push(messages.length);
+		expect((await drain(p)).result).toBe("parked");
+		// The parked round is neither added to nor saved.
+		expect(saved).toEqual([1]);
+
+		h.log.length = 0;
+		const resumed = policy([reply({ content: "done" })], {
+			resume: {
+				round: 3,
+				kept: { park: false },
+				lastTokens: 0,
+				spentTokens: 0,
+				nudged: [],
+				repairs: [],
+			},
+		});
+		expect((await drain(resumed)).result).toBe("finished: done");
+		expect(h.log).toEqual(["settle", "model tools 2"]);
+	});
+
+	it("tells the policy each finished round's calls and tool messages", async () => {
+		const p = policy([reply({ toolCalls: [call("c1")] }), reply({ content: "done" })]);
+		const finished = vi.fn();
+		p.calls.finished = finished;
+		expect((await drain(p)).yielded).toEqual(["update"]);
+		expect(finished).toHaveBeenCalledWith(
+			[{ id: "c1", name: "tool", arguments: "{}" }],
+			[{ role: "tool", tool_call_id: "c1", content: "ran c1" }]
+		);
+	});
+
+	it("passes on what a yielding model call and ending yield", async () => {
+		const p = policy([], {
+			budgets: {
+				rounds: {
+					max: 0,
+					end: {
+						instruction: "answer now",
+						async *answered(text) {
+							yield "final";
+							return text;
+						},
+						unanswered: () => "unanswered",
+					},
+				},
+				limits: [],
+				nudges: [],
+				roundNudges: [],
+			},
+		});
+		p.model.open = async () =>
+			async function* () {
+				yield "token";
+				return reply({ content: "streamed" });
+			};
+		expect(await drain(p)).toEqual({ yielded: ["token", "final"], result: "streamed" });
+	});
+
+	it("answers without tools when a repair asks, and says so when there is no answer", async () => {
+		const ask: Repair<string, string> = {
+			name: "empty",
+			detect: () => ({
+				kind: "answerWithoutTools",
+				end: {
+					instruction: "answer now",
+					usable: (text) => text.trim().length > 0,
+					answered: (text) => text,
+					unanswered: (failure) => (failure ? "request failed" : "nothing readable"),
+				},
+			}),
+		};
+		expect(
+			(await drain(policy([reply(), reply({ content: " " })], { repairs: [ask] }))).result
+		).toBe("nothing readable");
+		expect(h.log).toEqual(["model tools 1", "model no-tools 2"]);
+
+		const failing = policy([reply()], { repairs: [ask] });
+		const open = failing.model.open;
+		failing.model.open = async (input) => {
+			if (!input.withTools) throw new Error("down");
+			return open(input);
+		};
+		expect((await drain(failing)).result).toBe("request failed");
+	});
+});
