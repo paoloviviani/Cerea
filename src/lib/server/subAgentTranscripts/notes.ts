@@ -8,3 +8,8 @@ export const COMPACTED_NOTE =
 
 /** How the loop words a call it did not run because the run had made all the calls it may. */
 export const CALL_LIMIT_PREFIX = "Not run: the limit on tool calls was reached.";
+
+/** Stands where the loop cut the middle out of a long tool result (`makeTruncator`). */
+export const TRUNCATED_MARK = "\n...(truncated)...\n";
+/** How `compactThread` starts what it says after cutting an earlier result short. */
+export const COMPACTED_RESULT_MARK = "\n…(";

@@ -15,6 +15,8 @@
  *   at. Only ones older than a day: an upload waits for its `attach` call, and
  *   sweeping a file somebody is about to attach would fail their upload.
  * - **Transcripts** (`chat:conversation:<id>`) whose conversation was deleted.
+ * - **Sub-agent transcripts** whose conversation is gone, a day or more old. This part does not
+ *   need knowledge bases to be enabled either.
  * - **Attachments** in the same bucket whose conversation, share or code
  *   device is gone, and shares whose conversation is (`orphanAttachments.ts`,
  *   after the same 24 h grace). This part does not need knowledge bases to be
@@ -49,6 +51,7 @@ export interface SweepCounts {
 	orphanDocuments: number;
 	orphanAttachments: number;
 	orphanShares: number;
+	orphanSubAgentTranscripts: number;
 }
 
 function batches<T>(items: T[], size = BATCH): T[][] {
@@ -168,6 +171,30 @@ async function sweepTranscripts(counts: SweepCounts): Promise<void> {
 	}
 }
 
+/** A transcript written as its conversation was deleted (`subAgentTranscripts/writer.ts`). */
+async function sweepSubAgentTranscripts(counts: SweepCounts, now: Date): Promise<void> {
+	const old = { createdAt: { $lt: new Date(now.getTime() - UPLOAD_GRACE_MS) } };
+	const conversations = await collections.subAgentTranscripts
+		.aggregate<{ _id: ObjectId }>([{ $match: old }, { $group: { _id: "$conversationId" } }])
+		.toArray();
+	const gone = await missingFrom(
+		conversations.map((row) => row._id),
+		(batch) =>
+			collections.conversations
+				.find({ _id: { $in: batch } })
+				.project<{ _id: ObjectId }>({ _id: 1 })
+				.toArray()
+				.then((found) => found.map((r) => r._id))
+	);
+	for (const batch of batches(gone)) {
+		const { deletedCount } = await collections.subAgentTranscripts.deleteMany({
+			...old,
+			conversationId: { $in: batch },
+		});
+		counts.orphanSubAgentTranscripts += deletedCount;
+	}
+}
+
 /**
  * Document rows whose base is gone. A document arriving during its base's
  * delete can leave a row (and its file) with no store; nothing serves it —
@@ -213,6 +240,7 @@ export async function sweepKnowledgeOrphans(now = new Date()): Promise<SweepCoun
 		orphanDocuments: 0,
 		orphanAttachments: 0,
 		orphanShares: 0,
+		orphanSubAgentTranscripts: 0,
 	};
 	// Transcripts first: deleting one removes its chunks and file along the
 	// proper path, so the chunk pass below has less to find.
@@ -234,6 +262,7 @@ export async function sweepKnowledgeOrphans(now = new Date()): Promise<SweepCoun
 			},
 		],
 	];
+	parts.push(["subAgentTranscripts", () => sweepSubAgentTranscripts(counts, now)]);
 	parts.push([
 		"transfer",
 		async () => {

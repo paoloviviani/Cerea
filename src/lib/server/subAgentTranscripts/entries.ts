@@ -10,7 +10,13 @@ import { redactSecrets } from "#lib/server/textGeneration/builtinTools/nestedAge
 import { stripLoneSurrogates } from "#lib/server/textGeneration/utils/loneSurrogates.ts";
 import { UNTRUSTED_PICTURE_INTRO_START } from "#lib/server/textGeneration/untrusted.ts";
 import type { TranscriptEntry, TranscriptOutcome } from "#lib/types/SubAgentTranscript.ts";
-import { CALL_LIMIT_PREFIX, COMPACTED_NOTE, MOVED_NOTE } from "./notes";
+import {
+	CALL_LIMIT_PREFIX,
+	COMPACTED_NOTE,
+	COMPACTED_RESULT_MARK,
+	MOVED_NOTE,
+	TRUNCATED_MARK,
+} from "./notes";
 
 /** All the text of one transcript, in characters: far below what a database row can hold. */
 export const TRANSCRIPT_MAX_CHARS = 1_000_000;
@@ -25,7 +31,36 @@ const ERROR_PREFIX = "Error: ";
 /** How the loop words a call the person said no to (`declineCall` in `nestedAgent.ts`). */
 const DECLINED_PREFIX = "The person declined to run ";
 
-/** Redacted first, so that a secret cut in half cannot slip past; then cut on whole characters. */
+/** How much goes at each side of a cut when no line ends nearer to it. */
+const CUT_EDGE = 2_000;
+
+/**
+ * A tool result the loop had already cut (`makeTruncator`, `compactThread`) can hold half a
+ * secret at the cut, which no pattern recognises, and the model's own thread stays as it is. So
+ * what is kept loses the line at each side of the cut, and each side is redacted by itself.
+ */
+function cleanResult(text: string, max: number): string {
+	const upTo = (head: string) =>
+		head.slice(0, Math.max(head.lastIndexOf("\n"), head.length - CUT_EDGE, 0));
+	const from = (tail: string) => {
+		const line = tail.indexOf("\n");
+		return tail.slice(line >= 0 && line < CUT_EDGE ? line + 1 : CUT_EDGE);
+	};
+	const middle = text.indexOf(TRUNCATED_MARK);
+	if (middle >= 0) {
+		const head = cleanText(upTo(text.slice(0, middle)), max);
+		const tail = cleanText(from(text.slice(middle + TRUNCATED_MARK.length)), max);
+		return `${head}${TRUNCATED_MARK}${tail}`;
+	}
+	const end = text.lastIndexOf(COMPACTED_RESULT_MARK);
+	if (end >= 0) return `${cleanText(upTo(text.slice(0, end)), max)}${text.slice(end)}`;
+	return cleanText(text, max);
+}
+
+/**
+ * Redacted before it is cut to `max` here, so that this cut cannot split a secret; then cut on
+ * whole characters. A result that arrives already cut goes through `cleanResult`.
+ */
 export function cleanText(text: string, max = TEXT_MAX): string {
 	// Terminal colour codes (a tool's error often carries them) would show as boxes.
 	const clean = redactSecrets(text.replace(ANSI_COLOURS, ""));
@@ -87,7 +122,7 @@ export function buildEntries(thread: ChatCompletionMessageParam[]): TranscriptEn
 			if (!call) continue;
 			const { outcome, result } = readResult(call.tool, textOf(message.content));
 			call.outcome = outcome;
-			call.result = cleanText(result, RESULT_MAX);
+			call.result = cleanResult(result, RESULT_MAX);
 			open.delete(message.tool_call_id);
 			continue;
 		}

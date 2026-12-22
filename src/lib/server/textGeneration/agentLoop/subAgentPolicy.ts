@@ -4,6 +4,7 @@
  * progress and what is saved. Also the approval pieces other callers use, which `nestedAgent.ts`
  * re-exports.
  */
+import { freshTokenFrom } from "../utils/freshAuth.ts";
 import { endOnUserTurn } from "#lib/server/textGeneration/utils/endOnUserTurn.ts";
 import type {
 	ChatCompletionCreateParamsNonStreaming,
@@ -379,6 +380,9 @@ export function buildSubAgentPolicy(input: {
 	const announceTime = ({ round }: RunState) =>
 		emitProgress(round, "Time limit reached — wrapping up");
 
+	// The tools and the reviewer hold the token the turn started with: the same refresh as requests.
+	const freshToken = deps.refreshAuth ? freshTokenFrom(deps.refreshAuth) : undefined;
+
 	/** Run calls through the executor, settle their messages on the round and report each step. */
 	const runCalls = async function* (
 		execute: ExecuteCalls<never, BuiltinToolResult>,
@@ -411,6 +415,7 @@ export function buildSubAgentPolicy(input: {
 				abortSignal: runSignal,
 				browserLeases,
 				builtinTools: allowedBuiltins,
+				...(freshToken ? { freshToken } : {}),
 				// Preflight and the approval gate. The budget guard stays absent by design — the
 				// allowlist is what keeps a sub-agent from spending — but checking
 				// a call against its own schema is not a policy, it is the round
@@ -811,12 +816,15 @@ export function buildSubAgentPolicy(input: {
 					const rawArguments = call.function?.arguments ?? "";
 					// Past the limit: answered (every call id needs an answer) and not run.
 					if (callsLeft <= 0) {
-						refusals.push({
-							role: "tool",
-							tool_call_id: call.id,
-							content: `${CALL_LIMIT_PREFIX} A run may make ${spec.maxCalls} tool calls.`,
+						const reason = `${CALL_LIMIT_PREFIX} A run may make ${spec.maxCalls} tool calls.`;
+						refusals.push({ role: "tool", tool_call_id: call.id, content: reason });
+						refusedCalls.push({
+							id: call.id,
+							name,
+							arguments: rawArguments,
+							repeatCount: 1,
+							reason,
 						});
-						refusedCalls.push({ id: call.id, name, arguments: rawArguments, repeatCount: 1 });
 						continue;
 					}
 					callsLeft -= 1;
@@ -857,6 +865,7 @@ export function buildSubAgentPolicy(input: {
 									{
 										tool: ask.tool,
 										args: ask.args,
+										...(freshToken ? { freshToken } : {}),
 										context: reviewContextForCall({
 											call,
 											round: calls,

@@ -29,7 +29,7 @@ import {
 } from "#lib/types/MessageUpdate.ts";
 import type { ParkedCall } from "#lib/types/ParkedCall.ts";
 import type { TextGenerationContext } from "#lib/server/textGeneration/types.ts";
-import { settleTurnCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
+import { settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
 import { createGenerationWriter } from "./writer";
 import { applyUpdateToMessage } from "./applyUpdate";
 import {
@@ -264,6 +264,8 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	if (ended) return abandon(park, "the turn already ended");
 
 	const { locals, settings, tokenExpired } = await rebuildIdentity(park);
+	// One per resumed turn: its helpers, the model call after them and the cost read share it.
+	const subAgentTime = createSubAgentTime();
 
 	// The connectors this turn may use. A resume has no request to read them from, and without
 	// this every round after the park ran with the built-in tools only (the model then hunted
@@ -440,7 +442,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			locals,
 			abortController,
 			// Shared by the helpers carried on below and the turn after them.
-			subAgentTime: createSubAgentTime(),
+			subAgentTime,
 			generationId,
 			messageId: message.id,
 		};
@@ -520,7 +522,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			conversationId: conv._id,
 			messageId: message.id,
 			scopedTag: message.turnTagVersion === 2,
-			token: turnGatewayToken(locals),
+			token: settlementToken(locals, subAgentTime),
 		});
 		// The approval's result is in the turn now: it no longer holds the round open.
 		if (park.kind === "approval") {

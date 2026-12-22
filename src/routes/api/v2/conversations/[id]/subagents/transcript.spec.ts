@@ -102,4 +102,21 @@ describe("GET /subagents/:uuid", () => {
 		expect((await read(as("anon-1"), "card-s", chat.toString())).status).toBe(200);
 		expect((await read(as("anon-2"), "card-s", chat.toString())).status).toBe(404);
 	});
+
+	it("answers unchanged when the reader already has this version", async () => {
+		const row = await collections.subAgentTranscripts.findOne({ conversationId, uuid: "card-a" });
+		const since = async (value: number, locals = owner.locals) => {
+			const res = await testRequest(GET, {
+				method: "GET",
+				path: `/api/v2/conversations/${conversationId}/subagents/card-a?since=${value}`,
+				params: { id: conversationId.toString(), uuid: "card-a" },
+				locals,
+			});
+			return res.status === 200 ? superjson.parse(await res.text()) : res.status;
+		};
+		const at = row?.updatedAt.getTime() ?? 0;
+		expect(await since(at)).toEqual({ unchanged: true });
+		expect(await since(at - 1)).toHaveProperty("transcript.uuid", "card-a");
+		expect(await since(at, stranger.locals)).toBe(404);
+	});
 });

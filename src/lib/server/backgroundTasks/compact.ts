@@ -14,7 +14,7 @@
  */
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { COMPACTED_NOTE } from "#lib/server/subAgentTranscripts/notes.ts";
+import { COMPACTED_NOTE, COMPACTED_RESULT_MARK } from "#lib/server/subAgentTranscripts/notes.ts";
 
 /** Characters of thread above which it is compacted (about 40k tokens). */
 export const THREAD_MAX_CHARS = 160_000;
@@ -37,7 +37,7 @@ function cutOldResults(thread: ChatCompletionMessageParam[]): ChatCompletionMess
 		if (text.length <= CUT_TO) return message;
 		return {
 			...message,
-			content: `${text.slice(0, CUT_TO)}\n…(${text.length - CUT_TO} characters of an earlier result left out)`,
+			content: `${text.slice(0, CUT_TO)}${COMPACTED_RESULT_MARK}${text.length - CUT_TO} characters of an earlier result left out)`,
 		};
 	});
 }

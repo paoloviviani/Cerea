@@ -51,8 +51,15 @@ turn has tool calling on (`toolsEnabled`).
     hold ends by itself five minutes after the sub-agent's own limit.
   - Tokens: the turn's gateway token may expire during a long run, so a sub-agent's requests,
     a background run's, and the turn's own after a sub-agent worked ask the background grant
-    for a current one when theirs is close to expiry (`utils/freshAuth.ts`). Web search,
-    document reading and connectors keep the token the turn started with.
+    for a current one (`utils/freshAuth.ts`, asked again only near expiry). The same goes for
+    what holds that token and may be reached then: `web_search`, `web_fetch`'s document
+    extraction, `search_knowledge`, past-chat search and the tool reviewer
+    (`BuiltinToolContext.freshToken`, `ToolReviewAsk.freshToken`), and the turn's cost read.
+    No grant, a refused one or any failure keeps the token there is. These keep the turn's
+    first token: the other builtins that call the gateway (document reading and the document
+    tools, transcription, image generation, the knowledge file tools), a connector's browser
+    downloads, and the project memory written after the turn. Connectors have their own
+    credentials.
   - UI: a `SubAgent` update (re-sent whole, replaced by `uuid` in
     `applyUpdateToMessage` and `consumeMessageUpdates`) drives `SubAgentCard`;
     the card takes the answer or error from the call's own Tool result. The two
@@ -69,18 +76,24 @@ erased with it (no TTL, like a background task's thread). It is not the log in
 - **Entries** (`server/subAgentTranscripts/entries.ts`, pure): `asked`, `wrote`, `call`
   (arguments, outcome `ok`/`error`/`refused`/`pending`, result or reason) and `note` (the loop's
   own `[SYSTEM:` messages, the moved-to-background note; with `failed`, why the run ended).
-  Every text is redacted (`redactSecrets`). A row's text is capped at 1,000,000 characters:
+  Every text is redacted (`redactSecrets`), the row's title included. A result the loop had
+  already cut also loses the line at each side of the cut (at most 2,000 characters), where half
+  a secret could hide from the patterns. A row's text is capped at 1,000,000 characters:
   the oldest results go first, then arguments, then written text, each marked `dropped`.
   The background task side view builds its thread with the same function, on read.
 - **Writer** (`writer.ts`, used by `delegateTool.ts` only): inserts at the start, updates on each
   `onThread`, on a pause (`relay.pause`, with `round.done`) and at the end with the raw answer or
-  the error. Writes are queued in order, never upsert, and a failure is only a warning; the
+  the error. Writes are queued in order, never upsert, and a failure is only a warning. Nothing is inserted
+  for a conversation that is gone (looked for before and after the insert), and the daily orphan
+  sweep removes rows over a day old whose conversation does not exist; the
   call waits at most 1.5 s for the last one. A resumed run updates the same row. A round in
   flight is not in the row: the pane shows the card's activity line meanwhile. A row left
   `running` or `waiting` by a dead process or a Stop is read with the card's phase logic
   (`utils/subAgents.ts`), so it reads as stopped.
 - **Reading**: `GET /api/v2/conversations/:id/subagents/:uuid`, the conversation's owner only
-  (404 otherwise), never through a share link. The list in **In this chat** and the pane's header
+  (404 otherwise), never through a share link. With `?since=<updatedAt in ms>` it answers
+  `{ unchanged: true }` when there is nothing newer; the pane also retries a failed read
+  three times. The list in **In this chat** and the pane's header
   come from the messages' `SubAgent` updates, so they work for older calls too; a call with no
   row shows its steps and answer and says the transcript was not kept. The card offers the
   transcript only under the `SUBAGENT_TRANSCRIPTS` context that `ChatWindow` sets.

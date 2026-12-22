@@ -3,6 +3,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { APPROVAL_REFUSAL_PREFIX } from "#lib/server/approval/decide.ts";
 import { unattendedRefusalText } from "#lib/server/textGeneration/builtinTools/unattendedRefusal.ts";
 import { untrustedPictureIntro } from "#lib/server/textGeneration/untrusted.ts";
+import { makeTruncator } from "#lib/server/textGeneration/builtinTools/nestedAgent.ts";
 import { buildEntries, capEntries, cleanText } from "./entries";
 import { MOVED_NOTE } from "./notes";
 
@@ -195,5 +196,72 @@ describe("capEntries", () => {
 		const total = out.reduce((n, e) => n + (e.kind === "call" ? (e.result?.length ?? 0) : 0), 0);
 		expect(total).toBeLessThanOrEqual(1_000_000);
 		expect(out).toHaveLength(200);
+	});
+});
+
+describe("credentials in a transcript", () => {
+	const kept = (content: string) => {
+		const [entry] = buildEntries([calls(["a", "srv_do"]), result("a", content)]);
+		return entry.kind === "call" ? (entry.result ?? "") : "";
+	};
+	const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl";
+
+	it.each([
+		['{"access_token": "s3cretvalue"}', "s3cretvalue"],
+		['{"refresh_token":"s3cretvalue"}', "s3cretvalue"],
+		['{"client_secret": "s3cret value"}', "s3cret value"],
+		['{"x-api-key": "s3cretvalue"}', "s3cretvalue"],
+		['{"accessTokenValue": "s3cretvalue"}', "s3cretvalue"],
+		['{"password":"abc\\"s3cretvalue"}', "s3cretvalue"],
+		[JSON.stringify({ body: JSON.stringify({ password: "s3cretvalue" }) }), "s3cretvalue"],
+		[JSON.stringify(JSON.stringify({ a: JSON.stringify({ token: "s3cretvalue" }) })), "s3cret"],
+		['{"password": "s3cret value cut off', "s3cret"],
+		["Authorization: Basic dXNlcjpzM2NyZXQ=", "dXNlcjpzM2NyZXQ"],
+		['{"Authorization": "Basic dXNlcjpzM2NyZXQ="}', "dXNlcjpzM2NyZXQ"],
+		["Authorization: Bearer abcdefgh12345678", "abcdefgh12345678"],
+		["git clone https://user:s3cretvalue@example.test/x.git", "s3cretvalue"],
+		["postgres://:s3cretvalue@db.example.test/x", "s3cretvalue"],
+		[`got ${jwt} back`, jwt.slice(-12)],
+		["key AKIAABCDEFGHIJKLMNOP", "AKIAABCDEFGHIJKLMNOP"],
+		["glpat-abcdefghij1234567890", "abcdefghij"],
+		["xoxb-1234567890-abcdefgh", "abcdefgh"],
+		["AIzaSyA1234567890abcdefghijklmnopqrstu", "SyA1234567890"],
+		["hf_abcdefghijklmnop sk-abcdefghijklmnop ghs_abcdefghijklmnop", "abcdefghijklmnop"],
+	])("leaves no secret of %s", (content, secret) => {
+		expect(kept(content)).toContain("<redacted>");
+		expect(kept(content)).not.toContain(secret);
+	});
+
+	it.each([
+		"Reset your password in settings. The token expires after an hour.",
+		"Basic understanding of OAuth is assumed; bearer tokens are explained below.",
+		"Passwords, secrets and API keys belong in a vault.",
+		'{"max_tokens": 4096, "password_required": true, "tokens_used": 12}',
+		"See https://example.test:8443/a@b and mailto:someone@example.test",
+		"The task-runner and risk-assessment pages.",
+	])("leaves prose alone: %s", (content) => {
+		expect(kept(content)).toBe(content);
+	});
+
+	it("takes no longer than its length on hostile input", () => {
+		const units = ['token="', '\\"token\\":\\"', '"token":"', "eyJ-", "a://a:", "password ", '"'];
+		const started = Date.now();
+		for (const unit of units) cleanText(unit.repeat(Math.ceil(200_000 / unit.length)));
+		expect(Date.now() - started).toBeLessThan(3_000);
+	});
+
+	it("drops what the loop's cut left of a secret at either side", () => {
+		const truncate = makeTruncator(12_000, 8_000, 3_000);
+		const key = `ghp_${"A1b2C3d4".repeat(5)}`;
+		// One across the end of the head (only its first characters survive the cut), one across
+		// the start of the tail (only its last, with no prefix to know it by).
+		const head = `${"line\n".repeat(1_598)}k: ${key}`;
+		const long = `${head.padEnd(20_000, "x\n")}${key}${"\nline".repeat(594)}`;
+		const cut = truncate(long);
+		expect(cut).toContain("ghp_A");
+		const text = kept(cut);
+		expect(text).toContain("...(truncated)...");
+		expect(text).not.toContain("ghp_");
+		expect(text).not.toContain("C3d4A1b2");
 	});
 });

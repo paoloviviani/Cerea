@@ -10,7 +10,7 @@ vi.mock("#lib/server/logger.ts", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const { createRefreshAuth, AUTH_LEEWAY_MS } = await import("./freshAuth");
+const { createRefreshAuth, freshTokenFrom, tokenNow, AUTH_LEEWAY_MS } = await import("./freshAuth");
 
 const MIN = 60_000;
 const userId = new ObjectId();
@@ -58,5 +58,17 @@ describe("the token of a long run", () => {
 		const bare = { "ChatUI-Conversation-ID": "c" };
 		expect(await refresh(bare as Record<string, string>)).toBe(bare);
 		expect(accessTokenFor).not.toHaveBeenCalled();
+	});
+});
+
+describe("the token of a tool in a long run", () => {
+	it("is the current one, and the held one when there is none to be had", async () => {
+		accessTokenFor.mockResolvedValueOnce(grant("one", 20 * MIN));
+		const fresh = freshTokenFrom(createRefreshAuth(userId));
+		expect(await tokenNow("held", fresh)).toBe("one");
+		accessTokenFor.mockRejectedValue(new Error("no grant"));
+		expect(await tokenNow("held", freshTokenFrom(createRefreshAuth(userId)))).toBe("held");
+		expect(await tokenNow("held", undefined)).toBe("held");
+		expect(await tokenNow(undefined, fresh)).toBeUndefined();
 	});
 });

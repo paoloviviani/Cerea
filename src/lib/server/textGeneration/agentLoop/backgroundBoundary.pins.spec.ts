@@ -23,6 +23,16 @@ const h = vi.hoisted(() => ({
 	finishedPending: [] as string[][],
 }));
 
+const refresh = vi.hoisted(() => ({ made: vi.fn(async (headers: unknown) => headers) }));
+const createRefreshAuth = vi.hoisted(() => vi.fn());
+vi.mock("#lib/server/textGeneration/utils/freshAuth.ts", () => ({
+	createRefreshAuth: createRefreshAuth.mockReturnValue(refresh.made),
+}));
+// A task may be stored under the person key (ADR 0161): the run acts as the Cerea user.
+vi.mock("#lib/server/identity/personKey.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/identity/personKey.ts")>()),
+	userIdOfOwner: async () => USER_ID,
+}));
 vi.mock("#lib/server/database.ts", () => ({
 	collections: { backgroundTasks: { countDocuments: async () => 0 } },
 }));
@@ -335,23 +345,40 @@ describe("the runner around runNestedAgent", () => {
 
 	pin("a sub-agent moved to the background", async () => {
 		loop(() => ({ resultText: "ok" }));
-		h.log(
-			"moved",
-			await moveToBackground({
-				ctx: {
-					uuid: "card",
-					toolCallId: "call",
-					userId: USER_ID,
-					conversationId: CONVERSATION_ID,
-				},
-				deps: deps(),
-				models: [],
-				title: "Sky",
-				task: "find it",
-				allowed: new Set(["web_search"]),
-				thread: thread.slice(0, 2),
-			})
-		);
+		// The run is detached: the call's answer is logged once the run has ended, so that the
+		// pin does not depend on which of the two paths gets further first.
+		const moved = await moveToBackground({
+			ctx: {
+				uuid: "card",
+				toolCallId: "call",
+				userId: USER_ID,
+				conversationId: CONVERSATION_ID,
+			},
+			deps: deps(),
+			models: [],
+			title: "Sky",
+			task: "find it",
+			allowed: new Set(["web_search"]),
+			thread: thread.slice(0, 2),
+		});
+		await vi.waitFor(() => expect(h.entries.map(([kind]) => kind)).toContain("wake"));
+		h.log("moved", moved);
+	});
+});
+
+describe("the token of a background run", () => {
+	it("is refreshed from the background grant of the task's user, stored under either key", async () => {
+		createRefreshAuth.mockClear();
+		let given: NestedAgentDeps | undefined;
+		h.loop = async (_spec, _ctx, d) => {
+			given = d as NestedAgentDeps;
+			return { resultText: "ok" };
+		};
+		startRun(baseTask({ userId: "person-key" }), "run-1", env());
+		await settle();
+		expect(createRefreshAuth).toHaveBeenCalledExactlyOnceWith(USER_ID, { forSchedule: true });
+		expect(given?.refreshAuth).toBe(refresh.made);
+		expect(given?.requestHeaders.Authorization).toBe("Bearer background-token");
 	});
 });
 

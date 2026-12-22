@@ -18,7 +18,7 @@ import type { McpServerConfig } from "#lib/server/mcp/httpClient.ts";
 import type { McpToolMapping, OpenAiTool } from "#lib/server/mcp/tools.ts";
 import type { BrowserLeaseScope } from "#lib/server/browser/playwrightLease.ts";
 import type { SubAgentTime } from "#lib/server/generation/subAgentTime.ts";
-import type { RefreshAuth } from "../utils/freshAuth";
+import { freshTokenFrom, type FreshToken, type RefreshAuth } from "../utils/freshAuth";
 import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import { recordRound } from "#lib/server/review/runHistory.ts";
 import type { PriorCall } from "#lib/server/review/context.ts";
@@ -253,6 +253,13 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		return input.subAgentTime?.used && input.refreshAuth ? input.refreshAuth(headers) : headers;
 	};
 
+	// The same for the tools and the reviewer, which hold that token too. Asked at each use: a
+	// sub-agent may have started since the tools were built.
+	const fresh = input.refreshAuth ? freshTokenFrom(input.refreshAuth) : undefined;
+	const freshToken: FreshToken | undefined = fresh
+		? async (held) => (input.subAgentTime?.used ? fresh(held) : held)
+		: undefined;
+
 	/** Send the request under way, streamed. */
 	const send = async (
 		from: ChatCompletionMessageParam[],
@@ -477,6 +484,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			},
 			browserLeases: input.browserLeases,
 			...(locals?.token ? { gatewayToken: locals.token } : {}),
+			...(freshToken ? { freshToken } : {}),
 			builtinTools,
 			// Code mode (ADR 0141): a code run may call this turn's tools, the set the model was sent.
 			...(codeModeAvailable() ? { toolDefinitions: input.oaTools } : {}),

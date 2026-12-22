@@ -3,6 +3,7 @@ import type { OpenAiTool } from "#lib/server/mcp/tools.ts";
 import type { MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import type { ElicitationSink } from "#lib/server/mcp/elicitation.ts";
 import type { BridgeCallOutcome, BridgeToolView } from "#lib/server/codeExecution/toolBridge.ts";
+import type { FreshToken } from "../utils/freshAuth.ts";
 
 /** A call a code run makes that needs the person's approval, as the card shows it. */
 export interface NestedApprovalTarget {
@@ -97,6 +98,11 @@ export interface BuiltinToolContext {
 	abortSignal?: AbortSignal;
 	/** Present when the turn can run a code run's calls (code mode): see `NestedTools`. */
 	nestedTools?: NestedTools;
+	/**
+	 * A current gateway token in place of the one the tool was built with, for a run long enough
+	 * to outlast it (`utils/freshAuth.ts`). Read through `tokenNow`; absent, keep the held one.
+	 */
+	freshToken?: FreshToken;
 }
 
 /**

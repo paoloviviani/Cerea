@@ -279,7 +279,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 				? {
 						...ownDeps,
 						requestHeaders: { ...deps.requestHeaders, Authorization: `Bearer ${access.token}` },
-						refreshAuth: createRefreshAuth(task.userId, { forSchedule: true }),
+						refreshAuth: createRefreshAuth(userId, { forSchedule: true }),
 					}
 				: ownDeps;
 

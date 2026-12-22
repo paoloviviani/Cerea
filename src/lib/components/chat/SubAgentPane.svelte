@@ -27,6 +27,8 @@
 	}
 	let { subAgents = [], pollMs = 3_000 }: Props = $props();
 
+	/** How many times a failed read is tried again while the pane stays open. */
+	const RETRY_READS = 3;
 	/** After the end: how many more reads while the stored state has not caught up. */
 	const SETTLE_READS = 3;
 
@@ -44,10 +46,13 @@
 
 	async function load(chat: string, id: string): Promise<void> {
 		try {
-			const next = await getSubAgentTranscript(chat, id);
+			const held = transcript?.uuid === id ? transcript.updatedAt : undefined;
+			const next = await (held
+				? getSubAgentTranscript(chat, id, held)
+				: getSubAgentTranscript(chat, id));
 			if (id !== sidePane.subAgentUuid) return;
 			// A read that finds nothing does not take away what an earlier one showed.
-			if (next || !transcript) transcript = next;
+			if (next !== "unchanged" && (next || !transcript)) transcript = next;
 			failed = false;
 		} catch {
 			if (id !== sidePane.subAgentUuid) return;
@@ -76,10 +81,14 @@
 		const now = phase;
 		untrack(() => void load(chat, id));
 		let settling = 0;
+		let retries = 0;
 		const timer = setInterval(() => {
 			const behind = transcript?.status === "running" && settling < SETTLE_READS;
 			if (now === "working") void load(chat, id);
-			else if (behind) {
+			else if (failed && retries < RETRY_READS) {
+				retries += 1;
+				void load(chat, id);
+			} else if (behind) {
 				settling += 1;
 				void load(chat, id);
 			}

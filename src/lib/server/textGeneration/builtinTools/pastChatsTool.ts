@@ -1,3 +1,4 @@
+import { tokenNow } from "../utils/freshAuth";
 import { base } from "#lib/utils/base.ts";
 import type { ObjectId } from "mongodb";
 import { logger } from "#lib/server/logger.ts";
@@ -60,7 +61,7 @@ export function createPastChatsBuiltins(params: {
 					const hits = await searchPastChats({
 						project: await currentProject(project),
 						caller,
-						token,
+						token: await tokenNow(token, ctx.freshToken),
 						query,
 						limit,
 						...(ctx.conversationId ? { excludeConversationId: ctx.conversationId } : {}),

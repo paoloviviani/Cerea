@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 
-const state = vi.hoisted(() => ({ added: [] as Array<{ name: string; text: string }> }));
+const state = vi.hoisted(() => ({
+	added: [] as Array<{ name: string; text: string }>,
+	failTranscripts: false,
+}));
 
 vi.mock("yazl", () => ({
 	default: {
@@ -9,6 +12,13 @@ vi.mock("yazl", () => ({
 			outputStream = {};
 			addBuffer(buf: Buffer, name: string) {
 				state.added.push({ name, text: buf.toString() });
+			}
+			addReadStream(stream: AsyncIterable<Buffer>, name: string) {
+				void (async () => {
+					const chunks: Buffer[] = [];
+					for await (const chunk of stream) chunks.push(chunk);
+					state.added.push({ name, text: Buffer.concat(chunks).toString() });
+				})();
 			}
 			end() {}
 		},
@@ -61,10 +71,12 @@ vi.mock("#lib/server/database.ts", () => ({
 		subAgentTranscripts: {
 			find: (filter: { conversationId: { $in: ObjectId[] } }) => ({
 				project: () => ({
-					toArray: async () =>
-						filter.conversationId.$in.some((id) => id.equals(CONVERSATION._id))
-							? [{ uuid: "call-1", title: "Sky", entries: [{ kind: "asked", text: "why" }] }]
-							: [],
+					batchSize: () =>
+						(async function* () {
+							if (!filter.conversationId.$in.some((id) => id.equals(CONVERSATION._id))) return;
+							yield { uuid: "call-1", title: "Sky", entries: [{ kind: "asked", text: "why" }] };
+							if (state.failTranscripts) throw new Error("cursor lost");
+						})(),
 				}),
 			}),
 		},
@@ -112,5 +124,19 @@ describe("data export", () => {
 		expect(JSON.parse(file?.text ?? "null")).toEqual([
 			{ uuid: "call-1", title: "Sky", entries: [{ kind: "asked", text: "why" }] },
 		]);
+	});
+
+	it("says so in the file when the transcripts cannot all be read", async () => {
+		state.added.length = 0;
+		state.failTranscripts = true;
+		const { GET } = await import("./+server");
+		await GET({ locals: { user: { _id: new ObjectId() }, isAdmin: true } } as never);
+		await vi.waitFor(() =>
+			expect(state.added.some((f) => f.name === "sub-agents.json")).toBe(true)
+		);
+		const list = JSON.parse(state.added.find((f) => f.name === "sub-agents.json")?.text ?? "");
+		expect(list).toHaveLength(2);
+		expect(list[1].note).toContain("incomplete");
+		state.failTranscripts = false;
 	});
 });

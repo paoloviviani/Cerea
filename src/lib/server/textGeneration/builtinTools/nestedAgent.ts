@@ -1,4 +1,5 @@
 import type { OpenAI } from "openai";
+import { TRUNCATED_MARK } from "#lib/server/subAgentTranscripts/notes.ts";
 import type { SdkEffort } from "#lib/server/reasoningEffort.ts";
 import type {
 	ChatCompletionCreateParamsStreaming,
@@ -256,9 +257,7 @@ export function makeTruncator(maxChars: number, head: number, tail: number) {
 		if (output.length <= maxChars) return output;
 		// Both slice points can land mid-surrogate-pair; see loneSurrogates.ts for
 		// why one such character 400s every request that carries the message.
-		return stripLoneSurrogates(
-			output.slice(0, head) + "\n...(truncated)...\n" + output.slice(-tail)
-		);
+		return stripLoneSurrogates(output.slice(0, head) + TRUNCATED_MARK + output.slice(-tail));
 	};
 }
 

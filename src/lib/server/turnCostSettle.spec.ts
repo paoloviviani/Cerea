@@ -7,8 +7,23 @@ import {
 	createTestConversation,
 	createTestUser,
 } from "#lib/server/api/__tests__/testHelpers.ts";
-import { settleTurnCost } from "./turnCostSettle";
+import { settlementToken, settleTurnCost } from "./turnCostSettle";
 import { turnGatewayCost } from "./turnCost";
+
+const accessTokenFor = vi.hoisted(() => vi.fn());
+vi.mock("#lib/server/schedules/grants.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/schedules/grants.ts")>()),
+	accessTokenFor,
+}));
+vi.mock("#lib/server/appConfig.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/appConfig.ts")>();
+	return {
+		...real,
+		appConfig: new Proxy(real.appConfig, {
+			get: (target, key) => (key === "USE_USER_TOKEN" ? true : Reflect.get(target, key)),
+		}),
+	};
+});
 
 const ASSISTANT = "22222222-2222-4222-8222-222222222222";
 const USER_MSG = "11111111-1111-4111-8111-111111111111";
@@ -110,5 +125,19 @@ describe("settleTurnCost", () => {
 		).not.toThrow();
 		await settled(failing);
 		expect(await stored(chat._id)).toEqual({ cost: "0.0010 USD" });
+	});
+});
+
+describe("the token the cost is read with", () => {
+	const locals = { token: "turn", user: { _id: new ObjectId() } } as unknown as App.Locals;
+	const worked = (used: boolean) => ({ used }) as never;
+
+	it("is the current one once a sub-agent has worked", async () => {
+		accessTokenFor.mockResolvedValue({ value: "fresh", expiresAt: new Date(Date.now() + 3e6) });
+		expect(await settlementToken(locals, worked(false))).toBe("turn");
+		expect(accessTokenFor).not.toHaveBeenCalled();
+		expect(await settlementToken(locals, worked(true))).toBe("fresh");
+		accessTokenFor.mockRejectedValue(new Error("no grant"));
+		expect(await settlementToken(locals, worked(true))).toBe("turn");
 	});
 });

@@ -17,6 +17,7 @@ import { canonicalUrl, isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils
 import { toggleTrailingSlash } from "#lib/server/fetching/status.ts";
 import { isPermanentFetchFailure } from "#lib/server/fetching/failure.ts";
 import type { BuiltinTool } from "./types";
+import { tokenNow, type FreshToken } from "../utils/freshAuth";
 
 // A page is useful only after its markup, navigation, and boilerplate have
 // gone. This keeps one fetch from crowding out the actual conversation.
@@ -121,7 +122,8 @@ export interface PerformFetchOptions {
 function extractionFailure(kind: string, status: number | undefined): "permanent" | "temporary" {
 	if (kind === "unsupported" || kind === "no-text" || kind === "empty") return "permanent";
 	if (kind === "refused" && (status === undefined || status < 500)) {
-		return status === 408 || status === 425 || status === 429 ? "temporary" : "permanent";
+		// 401 is the reader refusing an expired token: the next one may be good.
+		return [401, 408, 425, 429].includes(status ?? 0) ? "temporary" : "permanent";
 	}
 	return "temporary";
 }
@@ -430,10 +432,12 @@ export function createWebFetchBuiltin(
 		requested: string,
 		offset: number,
 		render: boolean,
-		key: string
+		key: string,
+		freshToken: FreshToken | undefined
 	): Promise<FetchOutcome> => {
 		const known = cache.has(key) || readBefore.has(key);
-		const failed = known ? undefined : failures.get(key);
+		// A page read before a pause costs no new use, but what has failed since still counts.
+		const failed = cache.has(key) ? undefined : failures.get(key);
 		if (failed && (failed.permanent || failed.attempts >= TEMPORARY_ATTEMPTS)) {
 			return { error: `${failed.error}\n${NOT_FETCHED_AGAIN_NOTE}` };
 		}
@@ -449,7 +453,7 @@ export function createWebFetchBuiltin(
 
 		const { result, finalUrl, failure } = await performFetch(requested, {
 			offset,
-			token: params.token,
+			token: await tokenNow(params.token, freshToken),
 			cache,
 			persist: params.persist,
 			render,
@@ -480,7 +484,7 @@ export function createWebFetchBuiltin(
 			read: [...new Set([...readBefore, ...cache.keys()])],
 			failures: [...failures],
 		}),
-		async execute(args, _ctx) {
+		async execute(args, ctx) {
 			const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
 			if (!requested) return { error: "The page URL must be a valid HTTPS URL." };
 
@@ -511,7 +515,7 @@ export function createWebFetchBuiltin(
 			const key = fetchCacheKey(requested, render);
 			const mine = (inFlight.get(key) ?? Promise.resolve())
 				.catch(() => undefined)
-				.then(() => read(requested, offset, render, key));
+				.then(() => read(requested, offset, render, key, ctx?.freshToken));
 			inFlight.set(key, mine);
 			try {
 				return await mine;

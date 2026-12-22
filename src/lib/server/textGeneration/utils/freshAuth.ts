@@ -42,3 +42,22 @@ export function createRefreshAuth(
 		return current ? { ...headers, Authorization: `Bearer ${current.value}` } : headers;
 	};
 }
+
+/** The token to use now, given the one a tool was built with. */
+export type FreshToken = (held: string) => Promise<string>;
+
+/** The same refresh as model requests, for a tool that holds a bare token. */
+export function freshTokenFrom(refresh: RefreshAuth): FreshToken {
+	return async (held) => {
+		const { Authorization } = await refresh({ Authorization: `Bearer ${held}` });
+		return Authorization.slice("Bearer ".length);
+	};
+}
+
+/** `held`, or the current token where the run can get one. No token stays no token. */
+export async function tokenNow<T extends string | undefined>(
+	held: T,
+	fresh: FreshToken | undefined
+): Promise<T | string> {
+	return held && fresh ? fresh(held) : held;
+}

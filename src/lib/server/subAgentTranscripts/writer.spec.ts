@@ -13,6 +13,17 @@ beforeEach(async () => {
 	await cleanupTestData();
 	await collections.subAgentTranscripts.deleteMany({});
 	vi.restoreAllMocks();
+	await collections.conversations.insertOne(chat(conversationId));
+});
+
+const chat = (_id: ObjectId) => ({
+	_id,
+	title: "Chat",
+	model: "m",
+	rootMessageId: "r",
+	messages: [],
+	createdAt: new Date(),
+	updatedAt: new Date(),
 });
 
 const conversationId = new ObjectId();
@@ -73,6 +84,36 @@ describe("transcript writer", () => {
 		transcript.thread([{ role: "user", content: "x" }]);
 		await transcript.finish("done", { answer: "y" });
 		expect(await collections.subAgentTranscripts.countDocuments()).toBe(0);
+	});
+
+	it("writes nothing for a chat deleted before the start", async () => {
+		await collections.conversations.deleteOne({ _id: conversationId });
+		const transcript = writer();
+		transcript.start("x");
+		await transcript.finish("done", { answer: "y" });
+		expect(await collections.subAgentTranscripts.countDocuments()).toBe(0);
+	});
+
+	it("takes the row back when the chat is deleted between the check and the insert", async () => {
+		const real = collections.subAgentTranscripts.insertOne.bind(collections.subAgentTranscripts);
+		const insert = vi
+			.spyOn(collections.subAgentTranscripts, "insertOne")
+			.mockImplementation(async (row) => {
+				await collections.conversations.deleteOne({ _id: conversationId });
+				return real(row);
+			});
+		const transcript = writer();
+		transcript.start("x");
+		await transcript.finish("done", { answer: "y" });
+		expect(insert).toHaveBeenCalledTimes(1);
+		expect(await collections.subAgentTranscripts.countDocuments()).toBe(0);
+	});
+
+	it("keeps the title free of credentials", async () => {
+		const transcript = writer({ title: "Use ghp_abcdefghijklmnop" });
+		transcript.start("x");
+		await transcript.finish("done");
+		expect((await row())?.title).toBe("Use <redacted>");
 	});
 
 	it("turns a storage failure into a warning, never an error", async () => {

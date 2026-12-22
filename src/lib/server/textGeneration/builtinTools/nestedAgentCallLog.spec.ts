@@ -159,3 +159,14 @@ describe("nested agent call log", () => {
 		).not.toThrow();
 	});
 });
+
+describe("a refused call's reason", () => {
+	it("is kept, so a call over the limit does not read as not offered", () => {
+		const rows = rowsFrom(
+			[],
+			[],
+			[{ ...call("c1", "web_search", "{}"), reason: "Not run: the limit was reached." }]
+		);
+		expect(rows[0].error).toBe("Not run: the limit was reached.");
+	});
+});

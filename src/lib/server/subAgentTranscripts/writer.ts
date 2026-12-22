@@ -1,8 +1,9 @@
 /**
  * Writes a foreground sub-agent's transcript while it runs (`delegateTool.ts`). Every write is
  * queued in order and none can change, delay or fail the run: a storage failure is a warning.
- * A row is only ever inserted once, at the start, and then updated without upsert, so a deleted
- * conversation's row does not come back.
+ * A row is only ever inserted once, at the start and only for a conversation that is there, and
+ * then updated without upsert, so a deleted conversation's row does not come back. The orphan
+ * sweep (`knowledge/orphanSweep.ts`) removes one that slipped through anyway.
  */
 
 import { ObjectId } from "mongodb";
@@ -37,6 +38,10 @@ export interface TranscriptWriter {
 	paused(paused: PausedNestedRun): void;
 	/** The last write, with the answer or why there is none. Waits for it, but not for long. */
 	finish(status: SubAgentStatus, end?: { answer?: string; error?: string }): Promise<void>;
+}
+
+async function conversationExists(_id: ObjectId): Promise<boolean> {
+	return (await collections.conversations.countDocuments({ _id }, { limit: 1 })) > 0;
 }
 
 export function createTranscriptWriter(input: TranscriptWriterInput): TranscriptWriter {
@@ -92,7 +97,7 @@ export function createTranscriptWriter(input: TranscriptWriterInput): Transcript
 					conversationId,
 					messageId,
 					uuid,
-					title: input.title,
+					title: cleanText(input.title, 200),
 					model: input.model,
 					...(input.preset ? { preset: input.preset } : {}),
 					status: "running",
@@ -100,7 +105,15 @@ export function createTranscriptWriter(input: TranscriptWriterInput): Transcript
 					createdAt: now,
 					updatedAt: now,
 				};
-				queue(() => collections.subAgentTranscripts.insertOne(row));
+				queue(async () => {
+					// A chat can be deleted while its turn still works: its transcript must not come
+					// back. Looked for again afterwards, for a delete that landed in between.
+					if (!(await conversationExists(row.conversationId))) return;
+					await collections.subAgentTranscripts.insertOne(row);
+					if (!(await conversationExists(row.conversationId))) {
+						await collections.subAgentTranscripts.deleteOne({ _id: row._id });
+					}
+				});
 			} catch (err) {
 				logger.warn({ err: String(err), uuid }, "[sub-agent] could not keep the transcript");
 			}

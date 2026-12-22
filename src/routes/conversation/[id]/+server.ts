@@ -54,7 +54,7 @@ import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdate
 import { applyUpdateToMessage } from "#lib/server/generation/applyUpdate.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
-import { settleTurnCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
+import { settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
 import { createGenerationWriter, type GenerationWriter } from "#lib/server/generation/writer.ts";
 import { turnHeldByAnother, turnEnded, turnRunning } from "#lib/server/generation/turnState.ts";
 import { armTurnCap, classifyTurnAbort, untilCapped } from "#lib/server/generation/turnCap.ts";
@@ -1098,7 +1098,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				conversationId: convId,
 				messageId: messageToWriteTo.id,
 				scopedTag: messageToWriteTo.turnTagVersion === 2,
-				token: turnGatewayToken(locals),
+				token: settlementToken(locals, subAgentTime),
 			});
 			clearInterval(abortMarkerWatcher);
 			disarmTurnCap();

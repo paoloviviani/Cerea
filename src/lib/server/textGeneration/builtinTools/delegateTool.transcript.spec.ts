@@ -26,6 +26,16 @@ beforeEach(async () => {
 	await collections.subAgentTranscripts.deleteMany({});
 	await collections.subAgentRuns.deleteMany({});
 	await collections.backgroundTasks.deleteMany({});
+	// A transcript is only kept for a chat that is there.
+	await collections.conversations.insertOne({
+		_id: conversationId,
+		title: "Chat",
+		model: "m",
+		rootMessageId: "r",
+		messages: [],
+		createdAt: new Date(),
+		updatedAt: new Date(),
+	});
 	mocks.callMcpTool.mockReset();
 	mocks.callMcpTool.mockResolvedValue({ text: "mcp ok", isError: false, content: [] });
 });

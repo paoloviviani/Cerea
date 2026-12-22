@@ -66,14 +66,20 @@ export async function moveSubAgentToBackground(
 	}
 }
 
-/** What a sub-agent did; null when nothing was kept for it. */
+/**
+ * What a sub-agent did; null when nothing was kept for it. With `since` (the `updatedAt` already
+ * held), "unchanged" when there is nothing newer.
+ */
 export async function getSubAgentTranscript(
 	conversationId: string,
-	uuid: string
-): Promise<SubAgentTranscriptView | null> {
+	uuid: string,
+	since?: Date
+): Promise<SubAgentTranscriptView | "unchanged" | null> {
+	const query = since ? `?since=${since.getTime()}` : "";
 	const response = await fetch(
-		`${base}/api/v2/conversations/${encodeURIComponent(conversationId)}/subagents/${encodeURIComponent(uuid)}`
+		`${base}/api/v2/conversations/${encodeURIComponent(conversationId)}/subagents/${encodeURIComponent(uuid)}${query}`
 	);
 	if (response.status === 404) return null;
-	return (await read<{ transcript: SubAgentTranscriptView }>(response)).transcript;
+	const body = await read<{ transcript?: SubAgentTranscriptView; unchanged?: true }>(response);
+	return body.unchanged ? "unchanged" : (body.transcript ?? null);
 }

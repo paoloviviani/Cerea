@@ -233,6 +233,30 @@ describe("a sub-agent's side view", () => {
 		expect(api.getSubAgentTranscript).toHaveBeenCalledTimes(1);
 	});
 
+	it("tries a failed read again a few times, then leaves it", async () => {
+		api.getSubAgentTranscript.mockRejectedValueOnce(new Error("offline"));
+		const screen = await mount([row()]);
+		await expect.element(screen.getByText("Find the colour of the sky.")).toBeVisible();
+		expect(api.getSubAgentTranscript).toHaveBeenCalledTimes(2);
+
+		await unmountRendered();
+		sidePane.reset();
+		api.getSubAgentTranscript.mockReset().mockRejectedValue(new Error("offline"));
+		await mount([row()]);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(api.getSubAgentTranscript).toHaveBeenCalledTimes(4);
+	});
+
+	it("says what it holds when it reads again, and keeps it when nothing is newer", async () => {
+		const first = transcript({ status: "running" });
+		api.getSubAgentTranscript.mockResolvedValueOnce(first).mockResolvedValue("unchanged");
+		const screen = await mount([row({ phase: "working" })]);
+		await vi.waitFor(() =>
+			expect(api.getSubAgentTranscript).toHaveBeenLastCalledWith("conv1", "u1", first.updatedAt)
+		);
+		await expect.element(screen.getByText("Find the colour of the sky.")).toBeVisible();
+	});
+
 	it("shows the steps and answer the message has when no transcript was kept", async () => {
 		api.getSubAgentTranscript.mockResolvedValue(null);
 		const screen = await mount([row({ answer: "It is blue." })]);

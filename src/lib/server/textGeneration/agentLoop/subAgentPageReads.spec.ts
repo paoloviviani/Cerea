@@ -257,6 +257,16 @@ describe("web_fetch and a page that failed", () => {
 		expect(tool.runState?.()).toMatchObject({ uses: 2 });
 	});
 
+	it("still counts a failure for a page read before a pause", async () => {
+		fail(new FetchStatusError(503));
+		const turnTool = fetchTool();
+		const tool = turnTool.forSubAgent?.({ uses: 1, read: [url(1)], failures: [] }) ?? turnTool;
+		for (let i = 0; i < 4; i += 1) await tool.execute({ url: url(1) }, ctx);
+		expect(fetchPage).toHaveBeenCalledTimes(2);
+		// Read before the pause: asking again is no new page.
+		expect(tool.runState?.()).toMatchObject({ uses: 1 });
+	});
+
 	it("does not remember a refusal for want of approval", async () => {
 		const approvedTools = new Set<string>();
 		const tool = createWebFetchBuiltin({ allowedUrls: new Set(), approvedTools });

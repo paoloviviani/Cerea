@@ -26,10 +26,56 @@ const SECRET_PATTERNS: RegExp[] = [
 	// "password": "…" and password: … in JSON or prose
 	new RegExp(`("|')?${SECRET_WORD}\\1?\\s*[:=]\\s*${QUOTED_OR_BARE}`, "gi"),
 	/\bBearer\s+[A-Za-z0-9._~+/-]{8,}=*/gi,
-	/\b(?:hf_|github_pat_|ghp_|gho_|sk-)[A-Za-z0-9_-]{8,}/g,
+	// Basic only as an Authorization header's value: "Basic understanding" is prose.
+	/\bauthorization\b[\\"']{0,8}\s*[:=]\s*[\\"']{0,8}Basic\s+[A-Za-z0-9+/_-]{4,}={0,2}/gi,
+	// Well-known prefixes.
+	/\b(?:hf_|github_pat_|gh[a-z]_|glpat-|sk-|xox[a-z]-|AIza)[A-Za-z0-9_-]{8,}/g,
+	/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+	// A JWT. The lookbehind keeps one attempt per run of its characters, so a long run stays linear.
+	/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g,
 ];
+
+/** `user:password@` in a URL; the scheme and the host stay. */
+const URL_CREDENTIALS =
+	/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/?#@:"'\\]{0,200}:[^\s/?#@"'\\]{1,500}@/gi;
+
+/** A quoted key and the quote that opens its value, at any depth of JSON escaping. */
+const QUOTED_PAIR = /(\\{0,15})(["'])([A-Za-z0-9_.-]{1,80})\1\2\s*[:=]\s*\1\2/g;
+/** A key with one of these anywhere in it names a secret: access_token, client_secret, x-api-key. */
+const SECRET_KEY = new RegExp(`${SECRET_WORD}|authorization|private[_-]?key`, "i");
+
+/** Where the string opened by `quote` after `depth` backslashes ends; the text's end if it does not. */
+function closingQuote(text: string, from: number, quote: string, depth: number): number {
+	for (let at = text.indexOf(quote, from); at !== -1; at = text.indexOf(quote, at + 1)) {
+		let slashes = 0;
+		while (at - slashes > from && text[at - slashes - 1] === "\\") slashes += 1;
+		// Escaped once per level: a quote closes this string only at its own depth.
+		if (slashes % (2 * depth + 2) === depth) return at - depth;
+	}
+	return text.length;
+}
+
+/** The string values of quoted keys that name a secret, in JSON and in JSON inside a string. */
+function redactQuotedPairs(text: string): string {
+	const pair = new RegExp(QUOTED_PAIR);
+	let out = "";
+	let kept = 0;
+	for (let match = pair.exec(text); match; match = pair.exec(text)) {
+		const [, slashes, quote, key] = match;
+		if (!SECRET_KEY.test(key)) continue;
+		const from = match.index + match[0].length;
+		const end = closingQuote(text, from, quote, slashes.length);
+		if (end === from) continue;
+		out += `${text.slice(kept, from)}<redacted>`;
+		kept = end;
+		pair.lastIndex = end;
+	}
+	return out + text.slice(kept);
+}
+
 export function redactSecrets(text: string): string {
-	return SECRET_PATTERNS.reduce((acc, re) => acc.replace(re, "<redacted>"), text);
+	const paired = redactQuotedPairs(text).replace(URL_CREDENTIALS, "$1<redacted>@");
+	return SECRET_PATTERNS.reduce((acc, re) => acc.replace(re, "<redacted>"), paired);
 }
 
 function clamp(text: string, max: number): string {
@@ -42,6 +88,8 @@ export interface LoggedCall {
 	name: string;
 	arguments: string;
 	repeatCount: number;
+	/** Why it was refused, when that is not "not offered". */
+	reason?: string;
 }
 
 interface RecordContext {
@@ -145,7 +193,7 @@ function buildRows(
 			arguments: clamp(call.arguments, ARGUMENTS_MAX),
 			repeatCount: call.repeatCount,
 			status: "error",
-			error: `Tool '${call.name}' not available for ${label}.`,
+			error: call.reason ?? `Tool '${call.name}' not available for ${label}.`,
 		});
 	}
 
