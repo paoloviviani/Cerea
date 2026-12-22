@@ -76,6 +76,11 @@ export interface FencePreview {
  */
 class SidePaneStore {
 	open = $state(false);
+	/**
+	 * How wide the chat is beside the desktop pane, for what floats over it; null without
+	 * such a pane, or with the pane expanded over the chat.
+	 */
+	chatWidth = $state<number | null>(null);
 	view = $state<SidePaneView>("artifact");
 	/** The framed Trackio dashboard, when `view` is "trackio". */
 	trackio = $state<{ url: string; label: string } | null>(null);

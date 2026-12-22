@@ -71,6 +71,8 @@
 	import FirstTurnScope from "./FirstTurnScope.svelte";
 	import { ceilingOfPolicy, isCapped } from "#lib/utils/permissionRules.ts";
 	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
+	import { pdfDraft } from "#lib/stores/pdfDraft.svelte.ts";
+	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 	import {
 		listPendingApprovals,
 		respondPermission,
@@ -134,6 +136,12 @@
 
 	let { sessions, publish = false, scroll = false }: Props = $props();
 	const pinned = $derived(sessions !== undefined);
+	/**
+	 * While a PDF is edited in the side pane, the app-wide bar takes no room: coming or
+	 * going in the flow, it would move the page under the pen (docs/dev/pdf-viewer.md).
+	 * The same element with other classes, so what was open and typed stays.
+	 */
+	const floating = $derived(scroll && pdfDraft.held !== null);
 
 	const POLL_MS = 8000;
 
@@ -516,14 +524,24 @@
 	     conversation); on a desktop it spans the pane beside the rail. The
 	     cards inside are the transcript's own, so both surfaces answer with
 	     the same touch targets they already use on an agent card. -->
+	<!-- Floating: absolute with no offsets, so it sits where it would have in the flow (top
+	     left of the main column), over the chat and under the side pane (z-20 while editing),
+	     and no wider than the chat beside the pane. -->
 	<section
 		aria-label={m["code.inbox.label"]()}
 		data-testid={pinned ? "needs-you-pinned" : "needs-you-inbox"}
-		class="pointer-events-auto relative z-10 shrink-0 border-b border-line bg-surface {pinned
-			? 'mb-3 rounded-xl border border-warn/30'
-			: 'border-b border-line'}"
+		class="pointer-events-auto shrink-0 border-line bg-surface {floating
+			? 'absolute z-[15] mt-2 ml-2 w-96 rounded-xl border shadow-md'
+			: pinned
+				? 'relative z-10 mb-3 rounded-xl border border-warn/30'
+				: 'relative z-10 border-b'}"
+		style:max-width={floating
+			? sidePane.chatWidth === null
+				? "calc(100vw - 1rem)"
+				: `calc(${sidePane.chatWidth}px - 1rem)`
+			: undefined}
 	>
-		<div class="mx-auto w-full {pinned ? 'px-3' : 'max-w-4xl px-4'} py-1.5">
+		<div class="mx-auto w-full {floating || pinned ? 'px-3' : 'max-w-4xl px-4'} py-1.5">
 			<button
 				type="button"
 				class="flex min-h-11 w-full items-center gap-2 text-left"
@@ -536,7 +554,7 @@
 						? m["code.inbox.count_elsewhere"]({ count })
 						: m["code.inbox.count"]({ count })}</span
 				>
-				{#if !collapsed}
+				{#if !collapsed && !floating}
 					<span class="hidden text-xs text-ink-muted sm:inline">
 						{m["code.inbox.hint"]()}
 					</span>
