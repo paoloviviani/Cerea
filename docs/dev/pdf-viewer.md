@@ -83,9 +83,13 @@ editor and `ENABLE_FORMS` (see Editing below).
 `pdfSave.ts` decides which files may be edited and posts the result,
 `pdf/PdfEditBar.svelte` and the three `pdf/Pdf*Dialog.svelte` are the interface, and
 `pdfDraft.svelte.ts` holds the version being edited. `FileArtifactView` passes `edit`
-only for the newest stored version of a `.pdf` of the user's own chat; signed (listed by
-`getSignatures()`, or a `/ByteRange` in the bytes) and encrypted files (also with only
-an owner password) stay read only. Save is `doc.saveDocument()`, posted to
+only for the newest stored version of a `.pdf` of the user's own chat. An attached PDF is
+edited in the plain preview (`PreviewPane`): `UploadedFile` asks `GET …/pdf-edit`
+whether it is still the newest version of its name (`ChatWindow` sets the context,
+`pdfAttachment.ts`), and the save moves the pane to the file panel. Signed (listed by
+`getSignatures()`, or a filled `/ByteRange [0 b c d]`, the one rule of
+`pdfSignature.ts` for page and server; an empty signature field is neither) and
+encrypted files (also with only an owner password) stay read only. Save is `doc.saveDocument()`, posted to
 `/conversation/<id>/pdf-edit`, which writes a new version, never over the old one.
 
 Traps of the editor:

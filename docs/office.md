@@ -333,7 +333,8 @@ in the same viewer, on a desktop and a phone. Reading a file never changes it.
 
 ## Editing a PDF yourself
 
-Open a PDF the assistant made in your chat and press **Edit**. The tools:
+Open a PDF the assistant made in your chat, or one you attached, and press
+**Edit**. The tools:
 
 - **Highlight** selected text, or drag over an area, in one of five colours.
 - **Text** written on the page, in a few colours and sizes.
@@ -354,16 +355,24 @@ your changes. Closing the panel, switching file or version, leaving the chat or
 closing the tab asks before unsaved changes are dropped. **Stop editing** does the
 same and returns to reading.
 
+**A PDF you attached** (a contract to mark up, a form to fill) opens from its
+message. Saving leaves the file you sent as it was and makes the next version,
+shown in the file panel. The numbers count your attachment as version 1, so the
+panel, which lists only what was made since, shows one fewer. If the file has a
+newer version (you or the assistant saved one, or you attached another file with
+the same name), the one in the message opens read-only, says so and, for a saved
+version, offers **Open the newest version**. A file still in the message box, not
+yet sent, is not editable.
+
 **Edit** is offered only for the newest version of a PDF in your own chat. It is
 not offered for:
 
-- **Digitally signed PDFs**, because editing would break the signature.
+- **Digitally signed PDFs**, because editing would break the signature. A form
+  with an empty signature field nobody has signed can be edited.
 - **Encrypted PDFs**, including ones that open without a password but restrict
   what may be done with them.
 - **Older versions**, shared or read-only chats, and the PDF shown as a preview
   of a Word, Excel or PowerPoint file.
-- **Files you attached** to a message. Ask the assistant to make a copy of it,
-  then edit the copy.
 
 Editing adds to the page. It does not change or remove the text already there,
 and it is not a way to redact: covering something leaves it in the file.

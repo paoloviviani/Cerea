@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { Locator, Page, Route } from "playwright/test";
+import type { Dialog, Locator, Page, Route } from "playwright/test";
 import type { Db, ObjectId } from "mongodb";
 import { test, expect, E2E_APP_BASE, waitForHydration } from "./fixtures.ts";
 import { MOCK_DOCUMENTS_PORT } from "./mock-documents.ts";
@@ -15,7 +15,13 @@ import {
 	plainPdf,
 	signedPdf as serverSignedPdf,
 } from "../src/lib/server/pdfEditor/testPdfs.ts";
-import { codeRunUpdates, finalAnswer, seedStoredFile, setUpdates } from "./fileCardSeed.ts";
+import {
+	codeRunUpdates,
+	finalAnswer,
+	pngBytes,
+	seedStoredFile,
+	setUpdates,
+} from "./fileCardSeed.ts";
 import { minimalPdf, type MinimalPdfExtras } from "../src/lib/utils/minimalPdf.ts";
 
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -573,6 +579,25 @@ function encryptedPdf(): Uint8Array {
  * The same, on the real server: nothing here answers the save for it. The PDFs are attached in the
  * composer and sent, so the built server stores, checks and lists them.
  */
+/** Screenshots to look at, only when `PDF_SHOTS` names a folder. */
+async function shot(page: Page, name: string) {
+	const dir = process.env.PDF_SHOTS;
+	if (!dir) return;
+	// Let dialogs finish fading, then repaint them: headless Chromium can hand back a stale frame.
+	await page.waitForTimeout(600);
+	const shown = (on: boolean) =>
+		page.evaluate(async (on) => {
+			for (const dialog of document.querySelectorAll<HTMLElement>('[role="dialog"]')) {
+				(dialog.parentElement as HTMLElement).style.display = on ? "" : "none";
+			}
+			await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+		}, on);
+	await shown(false);
+	await page.screenshot();
+	await shown(true);
+	await page.screenshot({ path: `${dir}/${name}.png` });
+}
+
 test.describe("an attached PDF, saved for real", () => {
 	const contract = () =>
 		Buffer.from(minimalPdf(1, { text: { 1: "highlight this line" }, field: "Ada" }));
@@ -685,12 +710,15 @@ test.describe("an attached PDF, saved for real", () => {
 			timeout: 30_000,
 		});
 		await expect(page.getByText("2 / 2")).toBeVisible();
+		await expect(viewer.locator(".textLayer").first()).toContainText("highlight this line");
+		await shot(page, "saved-version-3");
 
 		// After a reload, the attachment is as it was sent, read only, and leads to the newest.
 		await page.reload();
 		await waitForHydration(page);
 		viewer = await openChip(page);
 		await expect(page.getByTestId("pdf-newer-version")).toContainText("newer version");
+		await shot(page, "older-attachment-read-only");
 		await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
 		const first = await downloaded(page, () => page.getByTestId("file-download").last().click());
 		expect(first.equals(original)).toBe(true);
@@ -738,6 +766,7 @@ test.describe("an attached PDF, saved for real", () => {
 		await send(page, "fill in the form", "Filled it in.");
 		// The unsaved marks are still on screen.
 		await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
+		await shot(page, "assistant-wrote-meanwhile-unsaved");
 		await viewer.getByTestId("pdf-save").click();
 		await expect(viewer.getByTestId("pdf-notice")).toHaveText(
 			"Saved as version 3. The assistant's version 2 is kept in the list.",
@@ -791,6 +820,119 @@ test.describe("an attached PDF, saved for real", () => {
 		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 2.", {
 			timeout: 30_000,
 		});
+	});
+
+	/** A PNG of a dark pen stroke on white, as a scanned signature is. */
+	async function inkPng(page: Page): Promise<Buffer> {
+		const url = await page.evaluate(() => {
+			const canvas = Object.assign(document.createElement("canvas"), { width: 300, height: 100 });
+			const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+			context.fillStyle = "#fff";
+			context.fillRect(0, 0, 300, 100);
+			context.lineWidth = 6;
+			context.beginPath();
+			context.moveTo(20, 70);
+			context.bezierCurveTo(60, -20, 90, 130, 140, 50);
+			context.bezierCurveTo(180, 0, 200, 110, 280, 40);
+			context.stroke();
+			return canvas.toDataURL("image/png");
+		});
+		return Buffer.from(url.split(",")[1], "base64");
+	}
+
+	/** What the browser does before closing the tab: true when a warning is registered. */
+	const warnsOnClose = (page: Page) =>
+		page.evaluate(() => {
+			const event = new Event("beforeunload", { cancelable: true });
+			window.dispatchEvent(event);
+			return event.defaultPrevented;
+		});
+
+	test("an image with a description and a picture signature are saved", async ({
+		page,
+		mockOpenAI,
+	}) => {
+		const errors: string[] = [];
+		page.on("pageerror", (error) => errors.push(error.message));
+		await mockOpenAI.setDefaultScenario("plainText");
+		await attach(page, contract());
+		const viewer = await openChip(page);
+		await edit(viewer);
+		expect(await warnsOnClose(page)).toBe(false);
+
+		const chooser = page.waitForEvent("filechooser");
+		await viewer.getByRole("button", { name: "Image", exact: true }).click();
+		await (
+			await chooser
+		).setFiles({
+			name: "stamp.png",
+			mimeType: "image/png",
+			buffer: pngBytes(200, 120),
+		});
+		const image = viewer.locator(".stampEditor");
+		await expect(image.locator("canvas")).toBeVisible();
+		// The picture alone, with nothing else touched, is a change to save.
+		await expect(viewer.getByTestId("pdf-save")).toBeEnabled({ timeout: 5000 });
+		await shot(page, "image-added");
+		expect(await warnsOnClose(page)).toBe(true);
+		await image.locator("button.altText").click();
+		const alt = page.getByTestId("pdf-alt-dialog");
+		await expect(alt.getByRole("button", { name: "Cancel" })).toBeVisible();
+		await alt.getByRole("textbox").fill("The company stamp");
+		await shot(page, "alt-text-dialog");
+		await alt.getByRole("button", { name: "Save" }).click();
+		await expect(alt).toHaveCount(0);
+		await shot(page, "image-on-page");
+
+		// Closing the plain preview, or another attachment click, would lose it: asked first.
+		const asked: string[] = [];
+		const dismiss = (dialog: Dialog) => {
+			asked.push(dialog.message());
+			void dialog.dismiss();
+		};
+		page.on("dialog", dismiss);
+		await page
+			.getByRole("button", { name: /^Close / })
+			.last()
+			.click();
+		await expect.poll(() => asked.length).toBe(1);
+		// The same attachment again changes nothing, and asks nothing.
+		await page
+			.locator('[data-message-type="user"]')
+			.getByRole("button")
+			.filter({ hasText: "contract.pdf" })
+			.click();
+		await expect(image).toBeVisible();
+		expect(asked).toHaveLength(1);
+		page.off("dialog", dismiss);
+
+		await viewer.getByRole("button", { name: "Signature", exact: true }).click();
+		const signature = page.getByTestId("pdf-signature-dialog");
+		await signature.getByRole("button", { name: "Image" }).click();
+		await signature.locator('input[type="file"]').setInputFiles({
+			name: "signature.png",
+			mimeType: "image/png",
+			buffer: await inkPng(page),
+		});
+		await expect(signature.getByRole("button", { name: "Add signature" })).toBeEnabled();
+		await shot(page, "image-signature-dialog");
+		await signature.getByRole("button", { name: "Add signature" }).click();
+		await expect(viewer.locator(".signatureEditor")).toBeVisible();
+		await shot(page, "image-signature-on-page");
+
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 2.", {
+			timeout: 30_000,
+		});
+		await expect(viewer.getByTestId("pdf-unsaved")).toHaveCount(0);
+		// Saved: nothing to warn about any more.
+		expect(await warnsOnClose(page)).toBe(false);
+		const saved = await panelDownload(page);
+		const annotations = await readPdf(new Uint8Array(saved));
+		expect(annotations.filter((a) => a.subtype === "Stamp").length).toBeGreaterThanOrEqual(1);
+		expect(saved.includes("/Alt (")).toBe(true);
+		await shot(page, "saved-version-2");
+		expect(errors).toEqual([]);
 	});
 
 	/** A save posted by the page itself, as a client that checks nothing would. */
