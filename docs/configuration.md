@@ -156,7 +156,7 @@ personal tokens off; the other presets write no key.
 
 | Variable                               | Default   | What it does                                                                                                   |
 | -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
-| `CHAT_MEMORY_ENABLED`                  | on        | `false` removes [memory](chat.md), including projects' shared memory.                                          |
+| `CHAT_MEMORY_ENABLED`                  | on        | `false` removes [memory](chat-tools.md#memory), including projects' shared memory.                             |
 | `CHAT_ASK_USER_QUESTION_ENABLED`       | on        | `false` stops the assistant asking questions with clickable options.                                           |
 | `CHAT_DELEGATION`                      | on        | `false` removes sub-agents.                                                                                    |
 | `CHAT_SKILLS_DISABLED`                 | empty     | Skill names to switch off, comma-separated.                                                                    |

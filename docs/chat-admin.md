@@ -214,8 +214,8 @@ same checks and approval cards. Variable: `CHAT_CODE_MODE`.
 computer, signed in as they are; it asks before anything that pays, sends, deletes, publishes,
 downloads or leaves the site. It also needs local connectors. See [Browser use](browser-use.md).
 
-- **Largest file (MB):** what the browser may download into a chat (never over the 30 MB attachment
-  limit).
+- **Largest file (MB):** what the browser may download into a chat (100 by default,
+  at most 1024; documents and recordings over 30 MB are not kept).
 - **Sites that need no approval:** one per line. Actions there run **without asking**.
 - **Sites the browser may not use:** one per line, refused.
 

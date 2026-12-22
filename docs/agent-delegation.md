@@ -121,7 +121,7 @@ list your computers, workspaces and sessions, start a session, send one a prompt
 - It picks the computer and workspace from the conversation and asks you if it cannot tell (with one online
   computer and one workspace it uses those).
 - It starts the session and returns at once. The chat keeps a card with its state and **Open in /code**;
-  sessions are also listed under **Background work** in the chat's [Artifacts panel](artifacts.md).
+  sessions are also listed under **Background work** in the chat's [**In this chat** panel](artifacts.md#the-artifacts-panel).
 - A new session begins with your **New coding sessions** defaults. The chat never changes an existing
   session's permission step, and cannot choose yours.
 - Starting and sending follow the chat's tool approval setting; listing and reading never ask. A scheduled chat

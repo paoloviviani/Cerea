@@ -187,7 +187,7 @@ changed it).
 
 - A [connector](connectors.md) tool that only reads. The connector marks it read-only, so add
   connectors you trust. No setting changes this.
-- Python run [in your browser](pyodide.md): it has no network access and cannot act outside the chat.
+- Python run [in your browser](pyodide.md): it can reach nothing but PyPI, for packages, and cannot act outside the chat.
 
 The assistant asks before opening a web page that neither you nor a search result supplied, and before
 a connector tool that writes or acts.
