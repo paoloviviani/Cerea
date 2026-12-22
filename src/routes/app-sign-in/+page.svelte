@@ -86,7 +86,8 @@
 				<button class={SECONDARY} type="submit" name="decision" value="cancel">
 					{m["app_sign_in.cancel"]()}
 				</button>
-				<button class={PRIMARY} type="submit" name="decision" value="allow">
+				<!-- PRIMARY leaves less room on the left, for an icon; this one has none. -->
+				<button class="{PRIMARY} pl-3" type="submit" name="decision" value="allow">
 					{m["app_sign_in.allow"]()}
 				</button>
 			</form>

@@ -29,4 +29,8 @@ describe("the consent page", () => {
 			);
 		}
 	});
+
+	it("centres the word of its main button, which has no icon", () => {
+		expect(body).toMatch(/<button class="[^"]* pr-3 pl-2 [^"]* pl-3"[^>]*value="allow"/);
+	});
 });
