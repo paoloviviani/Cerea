@@ -2643,6 +2643,19 @@ describe("the recheck after the answer", () => {
 		expect(withdrawn).toBe(1);
 	});
 
+	it("withdraws an Allow when the user takes the browser over during the recheck", async () => {
+		const { h, click } = taskHarness({ e1: { pageUrl: FORMS, ...LINK } });
+		let withdrawn = 0;
+		h.deps.approve = async () => {
+			h.deps.call = async () => {
+				throw new Error("The user has taken over the browser.");
+			};
+			return { verdict: "approved", id: "a", withdraw: async () => void withdrawn++ };
+		};
+		expect(await click()).toMatchObject({ allow: false });
+		expect(withdrawn).toBe(1);
+	});
+
 	it("refuses Enter when the default button was swapped while the user decided", async () => {
 		const field = {
 			tag: "input",

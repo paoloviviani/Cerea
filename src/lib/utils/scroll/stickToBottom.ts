@@ -138,6 +138,7 @@ export class StickToBottomController {
 	 * parked (read mode's landing) does not count. */
 	private readerMoved = false;
 	private downwardDrift = 0;
+	private gestureTimer: ReturnType<typeof setTimeout> | undefined;
 
 	private anim: Animation | null = null;
 	private rafId: number | null = null;
@@ -256,6 +257,15 @@ export class StickToBottomController {
 		this.readerMoved = value;
 		this.upwardDrift = 0;
 		this.downwardDrift = 0;
+	}
+
+	/** Calls `then` once no gesture is in progress; a later call replaces the earlier one. */
+	afterGesture(then: () => void) {
+		clearTimeout(this.gestureTimer);
+		this.gestureTimer = setTimeout(() => {
+			if (this.gestureActive) this.afterGesture(then);
+			else then();
+		}, GESTURE_CHAIN_MS);
 	}
 
 	/** A finger or the scrollbar is held, or a scrolling input was just seen. */
@@ -418,6 +428,7 @@ export class StickToBottomController {
 	destroy() {
 		this.destroyed = true;
 		this.stopAnimation();
+		clearTimeout(this.gestureTimer);
 		const c = this.container;
 		c.style.overflowAnchor = "";
 		c.removeEventListener("scroll", this.onScroll);

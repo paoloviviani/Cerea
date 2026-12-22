@@ -1494,8 +1494,10 @@ async function settle(
 	// The page may have moved while the user decided: what was approved must still be what runs.
 	// A read that ran into the stop did not see a changed page.
 	if (j.recheck) {
-		const unchanged = await j.recheck().catch((err) => {
+		const unchanged = await j.recheck().catch(async (err) => {
 			if (stopped()) return false;
+			// Taken over by the user: nothing runs either.
+			if (err instanceof TakenOverError) await answer.withdraw?.();
 			throw err;
 		});
 		const afterRecheck = await stoppedAfterAllow();

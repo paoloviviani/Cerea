@@ -260,18 +260,22 @@ export class ChatScroll {
 	/**
 	 * Move down until the buttons clear the composer, but never past the card's top: what is
 	 * being approved matters more than the buttons. Never up; not for a followed view, a reader
-	 * who has scrolled since the last landing or is scrolling now, a wide window, a card other
-	 * than the first open one, or while focus is in another open card.
+	 * who has scrolled since the last landing, a wide window, a card other than the first open
+	 * one, or while focus is in another open card or a gesture is in progress.
 	 *
-	 * False when the card should be looked at again later (the focus may leave that other card);
-	 * every other refusal is final, and the jump button stays the way there.
+	 * False when the card should be looked at again later (the focus may leave that other card,
+	 * the gesture ends); every other refusal is final, and the jump button stays the way there.
 	 */
 	private showAsk(actions: HTMLElement): boolean {
 		const container = this.container;
 		const controller = this.controller;
 		const card = this.asks.get(actions);
 		if (!container || !controller || !card) return false;
-		if (controller.pinned || controller.readerScrolled || controller.gestureActive) return true;
+		if (controller.pinned || controller.readerScrolled) return true;
+		if (controller.gestureActive) {
+			controller.afterGesture(() => this.revealNextAsk());
+			return false;
+		}
 		if (window.matchMedia(DESKTOP_MEDIA_QUERY).matches) return true;
 		if (this.firstAsk()?.[1] !== card) return false;
 		const focused = document.activeElement?.closest<HTMLElement>("[data-ask-card]");

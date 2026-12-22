@@ -301,6 +301,9 @@ describe("a user who is scrolling, or has", () => {
 		await show(turn(long.slice(0, 200), [asking]));
 		expect(scroller.scrollTop).toBe(at);
 		expect(hidden()).toBeGreaterThan(0);
+		// The finger lifts without having moved the view: the card is looked at again.
+		scroller.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+		await vi.waitFor(() => expect(hidden()).toBeLessThanOrEqual(0));
 		screen.unmount();
 	});
 
