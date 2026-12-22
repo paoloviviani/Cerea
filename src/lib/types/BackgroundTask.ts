@@ -58,6 +58,10 @@ export interface BackgroundTask extends Timestamps {
 	pending?: string[];
 	progress?: { steps: number; activity?: string };
 	finishedAt?: Date;
+	/** When the owner archived it: out of the list, restorable. A new run brings it back. */
+	archivedAt?: Date;
+	/** The uuid of the sub-agent's call it was moved from ("Continue in background"). */
+	movedFrom?: string;
 }
 
 /** What the panel and the tools show of a task: never the thread. */
@@ -72,6 +76,9 @@ export interface BackgroundTaskView {
 	createdAt: string;
 	updatedAt: string;
 	finishedAt?: string;
+	archived?: true;
+	/** The uuid of the card it was moved from. */
+	movedFrom?: string;
 }
 
 /** A task with what the side view needs: its thread as a transcript and how it ended. */

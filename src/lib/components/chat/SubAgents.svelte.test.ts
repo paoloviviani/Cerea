@@ -4,9 +4,11 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithApp, unmountRendered } from "#lib/components/__tests__/renderWithApp.ts";
+import { settled } from "#lib/components/__tests__/settled.ts";
 import DeliverablesPanel from "./DeliverablesPanel.svelte";
 import SubAgentPane from "./SubAgentPane.svelte";
 import SubAgentCard from "./SubAgentCard.svelte";
+import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 import { exportConversation } from "#lib/stores/exportConversation.ts";
 import { collectSubAgents, SUBAGENT_TRANSCRIPTS, type SubAgentRow } from "#lib/utils/subAgents.ts";
@@ -20,6 +22,8 @@ const api = vi.hoisted(() => ({
 	getSubAgentTranscript: vi.fn(),
 	moveSubAgentToBackground: vi.fn(),
 	listSchedules: vi.fn(),
+	archiveSubAgent: vi.fn(),
+	deleteSubAgent: vi.fn(),
 }));
 vi.mock("#lib/backgroundTasksApi.ts", () => ({
 	listChatTasks: api.listChatTasks,
@@ -27,6 +31,8 @@ vi.mock("#lib/backgroundTasksApi.ts", () => ({
 	cancelChatTask: vi.fn(),
 	getSubAgentTranscript: api.getSubAgentTranscript,
 	moveSubAgentToBackground: api.moveSubAgentToBackground,
+	archiveSubAgent: api.archiveSubAgent,
+	deleteSubAgent: api.deleteSubAgent,
 }));
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
@@ -313,5 +319,109 @@ describe("the card's way into the transcript", () => {
 		const screen = await mount(card(), false);
 		await expect.element(screen.getByTestId("subagent-card")).toBeVisible();
 		await expect.element(screen.getByTestId("subagent-open-transcript")).not.toBeInTheDocument();
+	});
+});
+
+describe("archiving and deleting a helper", () => {
+	const list = async (subAgents: SubAgentRow[]) => {
+		sidePane.openLibrary();
+		const screen = await renderWithApp(DeliverablesPanel, { items: [], subAgents }, at);
+		await settled();
+		return screen;
+	};
+
+	beforeEach(() => {
+		subAgentMarks.set();
+		api.listChatTasks.mockReset().mockResolvedValue([]);
+		api.listSchedules.mockReset().mockResolvedValue({ schedules: [], limit: 20 });
+		api.archiveSubAgent.mockReset().mockResolvedValue("ok");
+		api.deleteSubAgent.mockReset().mockResolvedValue("ok");
+	});
+	afterEach(() => subAgentMarks.set());
+
+	it("has no menu while the helper works or waits for an answer", async () => {
+		const screen = await list([
+			row({ uuid: "u1", phase: "working" }),
+			row({ uuid: "u2", title: "Waiting one", phase: "waiting" }),
+			row({ uuid: "u3", title: "Finished one", phase: "failed" }),
+		]);
+		await expect
+			.element(screen.getByRole("button", { name: "Manage Finished one" }))
+			.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /^Manage/ }).elements()).toHaveLength(1);
+		screen.unmount();
+	});
+
+	it("archives without asking, lists it under Archived, and brings it back", async () => {
+		const screen = await list([row()]);
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByTestId("entry-archive").click();
+		expect(api.archiveSubAgent).toHaveBeenCalledWith("conv1", "u1", true);
+		await expect.element(screen.getByTestId("helpers-heading")).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("subagent-row")).not.toBeInTheDocument();
+
+		await screen.getByRole("button", { name: "Archived (1)" }).click();
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByRole("menuitem", { name: "Unarchive" }).click();
+		expect(api.archiveSubAgent).toHaveBeenLastCalledWith("conv1", "u1", false);
+		await expect.element(screen.getByTestId("helpers-heading")).toBeInTheDocument();
+		await expect.element(screen.getByTestId("archived-toggle")).not.toBeInTheDocument();
+		screen.unmount();
+	});
+
+	it("keeps the row and says so when archiving fails", async () => {
+		api.archiveSubAgent.mockRejectedValue(new Error("status 500"));
+		const screen = await list([row()]);
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByTestId("entry-archive").click();
+		await expect.element(screen.getByRole("alert")).toMatchTextContent("could not be changed");
+		await expect.element(screen.getByTestId("subagent-row")).toBeInTheDocument();
+		screen.unmount();
+	});
+
+	it("deletes only after the question, and keeps a refusal in the dialog", async () => {
+		api.deleteSubAgent.mockResolvedValueOnce("busy");
+		const screen = await list([row()]);
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByTestId("entry-delete").click();
+		expect(api.deleteSubAgent).not.toHaveBeenCalled();
+		const confirm = screen.getByRole("button", { name: "Delete helper" });
+		await confirm.click();
+		await expect.element(screen.getByText(/It is still working/)).toBeVisible();
+		await expect.element(screen.getByTestId("subagent-row")).toBeInTheDocument();
+		await confirm.click();
+		await expect.element(screen.getByTestId("subagent-row")).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("archived-toggle")).not.toBeInTheDocument();
+		expect(subAgentMarks.isDeleted("u1")).toBe(true);
+		screen.unmount();
+	});
+
+	it("a deleted helper's card says so, and its side view shows only what the chat keeps", async () => {
+		api.getSubAgentTranscript.mockReset().mockResolvedValue(transcript());
+		sidePane.openSubAgent("u1");
+		const pane = await renderWithApp(SubAgentPane, { subAgents: [row({ answer: "Blue." })] }, at);
+		await expect.element(pane.getByText("Looking now.")).toBeVisible();
+		// Deleted from the list, then back to the view that had read it.
+		sidePane.openLibrary();
+		await expect.element(pane.getByTestId("subagent-pane")).not.toBeInTheDocument();
+		subAgentMarks.markDeleted("u1");
+		sidePane.openSubAgent("u1");
+		await expect
+			.element(pane.getByTestId("subagent-not-kept"))
+			.toMatchTextContent("You deleted the full transcript");
+		await expect.element(pane.getByText("Looking now.")).not.toBeInTheDocument();
+		await expect.element(pane.getByTestId("subagent-pane-answer")).toMatchTextContent("Blue.");
+		pane.unmount();
+
+		const screen = await renderWithApp(
+			SubAgentCard,
+			{ update: card({ status: "done" }) },
+			{ ...at, context: new Map([[SUBAGENT_TRANSCRIPTS, true]]) }
+		);
+		await expect
+			.element(screen.getByTestId("subagent-transcript-deleted"))
+			.toMatchTextContent("Transcript deleted");
+		await expect.element(screen.getByTestId("subagent-open-transcript")).not.toBeInTheDocument();
+		screen.unmount();
 	});
 });

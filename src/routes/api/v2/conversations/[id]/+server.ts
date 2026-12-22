@@ -133,6 +133,10 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 		plan: "plan" in conversation ? conversation.plan : undefined,
 		prunedArtifactVersions:
 			"prunedArtifactVersions" in conversation ? conversation.prunedArtifactVersions : undefined,
+		archivedSubAgents:
+			"archivedSubAgents" in conversation ? conversation.archivedSubAgents : undefined,
+		deletedSubAgents:
+			"deletedSubAgents" in conversation ? conversation.deletedSubAgents : undefined,
 		turnState,
 	});
 };

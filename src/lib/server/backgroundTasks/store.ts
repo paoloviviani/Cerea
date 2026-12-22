@@ -12,6 +12,7 @@ import { collections } from "#lib/server/database.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { claim, lease, type JobFields } from "#lib/server/jobs/index.ts";
+import { cleanText } from "#lib/server/subAgentTranscripts/entries.ts";
 import { maxRunningTasksPerUser } from "./limits";
 import type {
 	BackgroundTask,
@@ -51,6 +52,8 @@ export function toView(task: BackgroundTask): BackgroundTaskView {
 		createdAt: task.createdAt.toISOString(),
 		updatedAt: task.updatedAt.toISOString(),
 		...(task.finishedAt ? { finishedAt: task.finishedAt.toISOString() } : {}),
+		...(task.archivedAt ? { archived: true as const } : {}),
+		...(task.movedFrom ? { movedFrom: task.movedFrom } : {}),
 	};
 }
 
@@ -75,6 +78,7 @@ export async function createTask(input: {
 	preset?: "research";
 	/** A thread to start from (a sub-agent moved to the background keeps its own). */
 	thread?: ChatCompletionMessageParam[];
+	movedFrom?: string;
 }): Promise<{ task: BackgroundTask; runId: string }> {
 	const now = new Date();
 	const runId = new ObjectId().toHexString();
@@ -88,6 +92,7 @@ export async function createTask(input: {
 		...(input.model ? { model: input.model } : {}),
 		tools: input.tools,
 		...(input.preset ? { preset: input.preset } : {}),
+		...(input.movedFrom ? { movedFrom: input.movedFrom } : {}),
 		state: "running",
 		thread: input.thread ?? [{ role: "user", content: input.task }],
 		runs: 1,
@@ -238,6 +243,56 @@ export async function markInterrupted(staleMs?: number): Promise<BackgroundTask[
 	return marked;
 }
 
+/**
+ * Archive a task (out of the list, restorable) or bring it back. A working one is not archived:
+ * it would go on unseen. Null when it is working.
+ */
+export async function setTaskArchived(
+	userId: OwnerKey,
+	id: ObjectId,
+	archived: boolean
+): Promise<BackgroundTask | null> {
+	return collections.backgroundTasks.findOneAndUpdate(
+		{
+			_id: id,
+			userId: await ownerFilterValue(userId),
+			...(archived ? { state: { $ne: "running" as const } } : {}),
+		},
+		archived ? { $set: { archivedAt: new Date() } } : { $unset: { archivedAt: "" } },
+		{ returnDocument: "after", projection: { thread: 0 } }
+	) as Promise<BackgroundTask | null>;
+}
+
+/**
+ * Delete a task that is not working, with its thread and, for one that was moved from a sub-agent's
+ * call, the transcript that call left behind. False when it is working (it is cancelled first).
+ */
+export async function deleteTask(userId: OwnerKey, id: ObjectId): Promise<boolean> {
+	const gone = await collections.backgroundTasks.findOneAndDelete(
+		{ _id: id, userId: await ownerFilterValue(userId), state: { $ne: "running" } },
+		{ projection: { conversationId: 1, originMessageId: 1, title: 1, movedFrom: 1 } }
+	);
+	if (!gone) return false;
+	const { conversationId, movedFrom, originMessageId } = gone;
+	if (movedFrom) {
+		await collections.subAgentTranscripts.deleteOne({ conversationId, uuid: movedFrom });
+		// Its card, still in the chat, says that the transcript is gone.
+		await collections.conversations.updateOne(
+			{ _id: conversationId },
+			{ $addToSet: { deletedSubAgents: movedFrom } }
+		);
+	} else if (originMessageId) {
+		// A task from before `movedFrom` is told by its message and title.
+		await collections.subAgentTranscripts.deleteMany({
+			conversationId,
+			messageId: originMessageId,
+			title: cleanText(gone.title, 200),
+			status: "background",
+		});
+	}
+	return true;
+}
+
 /** Delete a chat's tasks with it. */
 export async function deleteConversationTasks(
 	conversationId: ObjectId | ObjectId[]
@@ -281,7 +336,7 @@ export async function claimResume(
 		ttlMs: 0,
 		now,
 		set: { state: "running", thread, updatedAt: now, pending: [], progress: { steps: 0 } },
-		unset: ["result", "error", "blocked", "finishedAt"],
+		unset: ["result", "error", "blocked", "finishedAt", "archivedAt"],
 		returnDocument: "before",
 	});
 	if (!prior) return null;
@@ -307,6 +362,7 @@ export async function claimResume(
 					...(prior.error !== undefined ? { error: prior.error } : {}),
 					...(prior.blocked ? { blocked: prior.blocked } : {}),
 					...(prior.finishedAt ? { finishedAt: prior.finishedAt } : {}),
+					...(prior.archivedAt ? { archivedAt: prior.archivedAt } : {}),
 				},
 			}
 		);

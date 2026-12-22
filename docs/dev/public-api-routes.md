@@ -140,10 +140,10 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message                                | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost                               | 1                          |
 | `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title                            | 1                          |
-| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET                       | what a sub-agent did                            | 1                          |
+| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET PATCH DELETE          | what a sub-agent did; archive; delete           | 1                          |
 | `/api/v2/conversations/[id]/subagents/[uuid]/background` | POST                      | move it to the background                       | 1                          |
 | `/api/v2/conversations/[id]/tasks`                       | GET                       | background tasks                                | 1                          |
-| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET                       | one task with its thread                        | 1                          |
+| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET PATCH DELETE          | one task with its thread; archive; delete       | 1                          |
 | `/api/v2/conversations/[id]/tasks/[taskId]/cancel`       | POST                      | stop a task                                     | 1                          |
 | `/api/v2/generations/live`                               | GET, stream               | replies running or waiting                      | 1                          |
 | `/api/v2/browse/approvals`                               | GET                       | pending browsing approvals                      | 1                          |
