@@ -560,13 +560,19 @@ export async function downloadDeliverable(
 /** One deliverable as a stream, for the download route; undefined when there is none. */
 export async function openDeliverable(
 	conversationId: Conversation["_id"],
-	sha256: string
+	sha256: string,
+	/** Only these bytes, `end` inclusive and inside the file; `size` stays the whole file's. */
+	range?: { start: number; end: number }
 ): Promise<{ stream: Readable; name: string; mime: string; size: number } | undefined> {
 	const meta = await rowBySha(conversationId, sha256);
 	if (!meta) return undefined;
 	await refuseWithheld(conversationId, meta.sha256, meta);
 	return {
-		stream: await collections.blobStore.open("codeOutputs", meta.gridFsId),
+		stream: await collections.blobStore.open(
+			"codeOutputs",
+			meta.gridFsId,
+			range ? { range } : undefined
+		),
 		name: meta.name,
 		mime: meta.mime,
 		size: meta.size,

@@ -579,6 +579,13 @@ client elsewhere: `blobs/seam.spec.ts` fails the build.
 Full reference: [docs/dev/file-storage.md](docs/dev/file-storage.md).
 Content-addressed blobs, the file registry and the transfer tickets (ADR 0152): the last section of the same page.
 
+### A chat's files and their ids
+
+A file is one name in one chat: its attachments and stored results. Ids are computed, not stored
+(`files/fileIds.ts`), so changing how they are made changes ids clients hold.
+
+Full reference: [docs/dev/conversation-files.md](docs/dev/conversation-files.md).
+
 ### Office previews
 
 Optional (kit `office` profile, `CHAT_GOTENBERG_URL`). Bump `CONVERTER_VERSION`
