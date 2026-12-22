@@ -4,13 +4,21 @@
  * way Cerea needs them. `PdfViewer.svelte` draws the toolbar around it; anything
  * else that needs a viewer (a later editing step) starts here.
  *
- * Nothing in the file is run or changed: no scripting, no XFA, no annotation
- * editor, and form fields are drawn as pictures of their values
- * (`AnnotationMode.ENABLE`), not as inputs. Read docs/dev/pdf-viewer.md before
- * changing this: pdf.js's viewer has traps.
+ * Nothing in the file is run: no scripting, no XFA. For reading there is no annotation
+ * editor and form fields are drawn as pictures of their values (`AnnotationMode.ENABLE`);
+ * with `editing`, fields are inputs and pdf.js's editors are on (`pdfEditor.ts`). Read
+ * docs/dev/pdf-viewer.md before changing this: pdf.js's viewer has traps.
  */
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { parsePdfLink } from "#lib/utils/pdfLink.ts";
+import {
+	createPdfEditor,
+	guardPdfEditorListeners,
+	HIGHLIGHT_COLORS,
+	managers,
+	type PdfEditing,
+	type PdfEditorHandle,
+} from "#lib/utils/pdfEditor.ts";
 import { loadPdfJs, pdfAssetsPath, type PdfDocument, type PdfJs } from "#lib/utils/pdfRender.ts";
 
 type ViewerModule = typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs");
@@ -44,10 +52,24 @@ export interface PdfViewerOptions {
 	onExternalLink: (url: URL) => void;
 	onPage: (page: number) => void;
 	onMatches: (matches: PdfMatches) => void;
+	/** Present when the user is editing the file. */
+	editing?: PdfEditing;
+}
+
+/** Where the user is in the file, kept across a rebuild of the viewer. */
+export interface PdfViewState {
+	/** `page-width`, or a number as pdf.js writes it. */
+	scale: string;
+	top: number;
+	left: number;
 }
 
 export interface PdfViewerHandle {
 	doc: PdfDocument;
+	editor?: PdfEditorHandle;
+	viewState(): PdfViewState;
+	/** Go back to `state` once the pages are laid out. */
+	restore(state: PdfViewState): void;
 	goToPage(page: number): void;
 	zoomIn(): void;
 	zoomOut(): void;
@@ -89,7 +111,7 @@ async function loadViewer() {
  * pdf.js translates its few strings through this; its own translator only speaks
  * English, so the ones a user can meet come from Cerea's messages.
  */
-function localizer(labels: PdfViewerLabels, total: number) {
+function localizer(labels: PdfViewerLabels, total: number, editing?: PdfEditing) {
 	const apply = (element: Element): void => {
 		const own = element.matches("[data-l10n-id]") ? [element] : [];
 		for (const node of [...own, ...element.querySelectorAll("[data-l10n-id]")]) {
@@ -98,6 +120,17 @@ function localizer(labels: PdfViewerLabels, total: number) {
 				page?: number;
 				dateObj?: number;
 			};
+			const text = id ? editing?.label(id, args) : undefined;
+			if (id && text !== undefined) {
+				if (id === "pdfjs-free-text2") node.setAttribute("default-content", text);
+				else if (id.endsWith("-label") || id.endsWith("-alert")) {
+					if (node.textContent !== text) node.textContent = text;
+				} else {
+					node.setAttribute("aria-label", text);
+					if (node instanceof HTMLButtonElement) node.title = text;
+				}
+				continue;
+			}
 			if (id === "pdfjs-page-landmark" && args.page) {
 				node.setAttribute("aria-label", labels.page(args.page, total));
 				node.setAttribute("data-testid", "pdf-page");
@@ -134,7 +167,7 @@ export async function createPdfViewer(
 	await doc.getPage(1);
 	signal.throwIfAborted();
 	const events = new AbortController();
-	const { apply, l10n } = localizer(labels, doc.numPages);
+	const { apply, l10n } = localizer(labels, doc.numPages, options.editing);
 
 	const eventBus = new web.EventBus();
 	// A link or a contents entry never sets the zoom: it would switch off fit to width.
@@ -166,6 +199,30 @@ export async function createPdfViewer(
 	// playlist (`audio/mpegurl`) makes the browser fetch any address, with the user's cookies.
 	linkService.getAttachmentContent = async () => null;
 	const findController = new web.PDFFindController({ eventBus, linkService });
+	const editing = options.editing;
+	// The editor is made first, since the viewer takes its dialog managers; it reaches the viewer
+	// only later, when a tool is picked.
+	let editor: PdfEditorHandle | undefined;
+	if (editing) {
+		guardPdfEditorListeners(lib);
+		editor = createPdfEditor({
+			lib,
+			viewer: {
+				get annotationEditorMode() {
+					return viewer.annotationEditorMode;
+				},
+				set annotationEditorMode(mode) {
+					viewer.annotationEditorMode = mode;
+				},
+			} as PDFViewer,
+			eventBus,
+			doc,
+			container,
+			pages,
+			editing,
+			signal: events.signal,
+		});
+	}
 	const viewerOptions = {
 		container,
 		viewer: pages,
@@ -173,8 +230,19 @@ export async function createPdfViewer(
 		linkService,
 		findController,
 		l10n: l10n as unknown as ConstructorParameters<ViewerModule["PDFViewer"]>[0]["l10n"],
-		annotationMode: lib.AnnotationMode.ENABLE,
-		annotationEditorMode: lib.AnnotationEditorType.DISABLE,
+		annotationMode: editing ? lib.AnnotationMode.ENABLE_FORMS : lib.AnnotationMode.ENABLE,
+		annotationEditorMode: editing
+			? lib.AnnotationEditorType.NONE
+			: lib.AnnotationEditorType.DISABLE,
+		...(editing
+			? {
+					...managers.get(editing),
+					annotationEditorHighlightColors: HIGHLIGHT_COLORS.map(
+						(color) => `${color.name}=${color.value}`
+					).join(","),
+					viewerAlert: editing.alert,
+				}
+			: {}),
 		// pdf.js makes a note's icon address from this, "annotation-", the name the file gives
 		// the note and ".svg". The `#` leaves all of that in the fragment, which is never sent:
 		// a name such as `../../api/x` would otherwise be a request with the user's cookies.
@@ -190,6 +258,17 @@ export async function createPdfViewer(
 		if (container.clientWidth > 0) viewer.currentScaleValue = FIT_WIDTH;
 	};
 	const fitting = () => !viewer.currentScaleValue || viewer.currentScaleValue === FIT_WIDTH;
+	let restoring: PdfViewState | undefined;
+	function applyRestore(): void {
+		const state = restoring;
+		if (!state || !viewer.pagesCount) return;
+		restoring = undefined;
+		if (state.scale !== FIT_WIDTH && state.scale) viewer.currentScaleValue = state.scale;
+		requestAnimationFrame(() => {
+			container.scrollTop = state.top;
+			container.scrollLeft = state.left;
+		});
+	}
 
 	eventBus.on("pagesinit", () => {
 		// pdf.js listens for `copy` on the whole document and, when the selection spans this
@@ -199,6 +278,8 @@ export async function createPdfViewer(
 		container.querySelector("#hiddenCopyElement")?.remove();
 		apply(pages);
 		fitWidth();
+		// Every page has its size once they are all known: scrolling down lands where it did.
+		void viewer.pagesPromise?.then(applyRestore);
 	});
 	eventBus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => onPage(pageNumber));
 	let matches = { current: 0, total: 0 };
@@ -221,6 +302,24 @@ export async function createPdfViewer(
 		}
 	});
 	added.observe(pages, { childList: true, subtree: true });
+	// The editor changes an element's id after it is in the page; pdf.js's own translator
+	// watches for that too.
+	const relabelled = editing
+		? new MutationObserver((records) => {
+				for (const record of records) apply(record.target as Element);
+			})
+		: undefined;
+	relabelled?.observe(pages, {
+		subtree: true,
+		attributeFilter: ["data-l10n-id", "data-l10n-args"],
+	});
+	if (editing) {
+		const alerts = new MutationObserver(() => apply(editing.alert));
+		alerts.observe(editing.alert, {
+			attributeFilter: ["data-l10n-id", "data-l10n-args"],
+		});
+		events.signal.addEventListener("abort", () => alerts.disconnect());
+	}
 
 	// pdf.js does not follow its container's size by itself. A change of height only brings
 	// pages into view; only a change of width changes the fit.
@@ -249,6 +348,16 @@ export async function createPdfViewer(
 
 	return {
 		doc,
+		editor,
+		viewState: () => ({
+			scale: viewer.currentScaleValue ?? FIT_WIDTH,
+			top: container.scrollTop,
+			left: container.scrollLeft,
+		}),
+		restore(state) {
+			restoring = state;
+			if (viewer.pagesCount) void viewer.pagesPromise?.then(applyRestore);
+		},
 		goToPage(page) {
 			if (!viewer.pagesCount) return;
 			viewer.currentPageNumber = Math.min(doc.numPages, Math.max(1, page));
@@ -305,6 +414,7 @@ export async function createPdfViewer(
 			clearTimeout(refit);
 			resized.disconnect();
 			added.disconnect();
+			relabelled?.disconnect();
 			findController.setDocument(null as unknown as PdfDocument);
 			viewer.setDocument(null as unknown as PdfDocument);
 			linkService.setDocument(null);

@@ -150,6 +150,11 @@ class SidePaneStore {
 	 */
 	artifactEditGuard: { dirty: () => boolean; confirm: () => boolean } | null = null;
 
+	/** Before another version of the open artifact is shown: asks about unsaved changes. */
+	mayLeaveVersion(): boolean {
+		return this.mayLeaveArtifact();
+	}
+
 	/** Whether the pane may leave the artifact open now (see `artifactEditGuard`). */
 	private mayLeaveArtifact(): boolean {
 		if (!this.open || this.view !== "artifact" || !this.artifactEditGuard) return true;
