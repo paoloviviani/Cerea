@@ -480,6 +480,16 @@ export class ChatScroll {
 		this.controller?.scrollTo(top);
 	}
 
+	/** See StickToBottomController.suspendNativeAnchoring. */
+	holdAnchoring(held: boolean) {
+		this.controller?.suspendNativeAnchoring(held);
+	}
+
+	/** A finger or the scrollbar is held, or a scrolling input was just seen. */
+	get gestureActive(): boolean {
+		return this.controller?.gestureActive ?? false;
+	}
+
 	// --- buttons ----------------------------------------------------------------------
 
 	scrollToBottom() {

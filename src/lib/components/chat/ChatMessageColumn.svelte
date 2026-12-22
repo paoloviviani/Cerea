@@ -27,9 +27,11 @@
 	import {
 		batchStart,
 		drawnWindow,
+		openAskBefore,
 		windowAt,
 		type DrawnWindow,
 	} from "#lib/utils/scroll/drawnTurns.ts";
+	import { anchorShift, holdView, pickAnchor } from "#lib/utils/scroll/holdView.ts";
 	import { provideRevealAsk } from "#lib/utils/scroll/revealAsk.ts";
 	import { isAssistantGenerationTerminal, lastFailedTurnId } from "#lib/utils/generationState.ts";
 	import { NAV_EDGE_SWIPE_ZONE_PX } from "#lib/constants/gestures.ts";
@@ -166,20 +168,26 @@
 	let composerHeight = $state<number | undefined>(undefined);
 	// Owned here: the edit affordance is per-message UI and no caller reads it.
 	let editMsdgId: Message["id"] | null = $state(null);
-	// The settle follower's generation: a newer prepend supersedes an older
-	// page's correction (its anchor still measures the visible region, but
-	// one follower is enough).
-	let settleToken = 0;
+	// Ends the hold on the view that follows a prepend (see holdView.ts).
+	let endHold = () => {};
+	/** Where the column last put the view: a scroll event elsewhere is news. */
+	let ownTop: number | undefined;
+
+	function writeScroll(top: number) {
+		chatScroll.keepScrollAt(top);
+		ownTop = scrollContainerEl?.scrollTop;
+	}
 
 	/** For callers that must land the view with their own send (the send is
 	 * the request to see the exchange). */
 	export function notifySend() {
-		// A hold on the last prepend would pull the view back from the send.
-		settleToken += 1;
+		// A hold on the last prepend has no say in where a send takes the view.
+		endHold();
 		chatScroll.notifySend();
 	}
 
 	export function notifyBranchSwitch() {
+		endHold();
 		branchSwitched = true;
 		chatScroll.notifyBranchSwitch();
 	}
@@ -187,19 +195,19 @@
 	/** Prepend messages above the viewport and hold the visible message
 	 * where it was (the agent panel paging an older history page in):
 	 * `apply` mutates the caller's message array in place, and the scroll
-	 * position grows by exactly the height the prepend added — measured and
-	 * written in one synchronous flush, so no frame ever shows the unmoved
-	 * position. The anchored turn's reservation follows its turn to the new
-	 * index. Reads the turn count, never turns' contents, so token flushes
+	 * position moves by exactly what the prepend pushed the message down —
+	 * measured and written in one synchronous flush, so no frame ever shows the
+	 * unmoved position. The anchored turn's reservation follows its turn to the
+	 * new index. Reads the turn count, never turns' contents, so token flushes
 	 * never disturb it.
 	 *
 	 * The fresh nodes' markdown settles over the frames after the flush (its
-	 * height was only a shell when the synchronous compensation measured
-	 * it), and native anchoring absorbs that late growth only in part — so
-	 * a settle follower re-zeroes the oldest message's drift until the
-	 * heights stop moving. It never fights the reader: their own scroll
-	 * cancels it, and a newer prepend supersedes it. */
+	 * height was only a shell when the synchronous compensation measured it),
+	 * so the view stays held until the heights stop moving, following the
+	 * reader as they scroll (holdView.ts). A newer prepend supersedes the hold;
+	 * a send, a jump, a branch or chat switch and following the end stop it. */
 	export function prependWithAnchor(apply: () => void) {
+		endHold();
 		const turnsBefore = shownTurns.length;
 		// The anchored turn's new position is set in the same flush as the turns
 		// appear, so what is measured below is the final layout.
@@ -213,60 +221,23 @@
 			mount();
 			return;
 		}
-		const anchorId = shownTurns[0]?.messages[0]?.id;
-		const anchorBefore = anchorId === undefined ? null : messageViewportTop(container, anchorId);
+		const anchor = messagesEl ? pickAnchor(container, messagesEl) : null;
 		const top = container.scrollTop;
 		const height = container.scrollHeight;
 		mount();
 		// Through the controller, so its attribution baselines adopt the
 		// move — and absolute: native scroll anchoring may already have
 		// shifted the position, and this same target is correct either way.
-		chatScroll.keepScrollAt(top + (container.scrollHeight - height));
-		if (anchorId === undefined || anchorBefore === null) return;
-		const token = ++settleToken;
-		let cancelled = false;
-		const cancel = () => {
-			cancelled = true;
-		};
-		for (const type of ["wheel", "touchstart", "keydown", "mousedown"] as const) {
-			container.addEventListener(type, cancel, { once: true, passive: true });
-		}
-		// A ResizeObserver, not a frame poll: it fires after layout and before
-		// paint in the very frame a height changed, so the correction is never
-		// a painted frame late, and a render that lands late (a cold markdown
-		// worker, a slow device) is still held. It ends when the reader takes
-		// over, a newer prepend supersedes it, or the heights have been quiet
-		// for a while (bounded overall so it cannot follow forever).
-		const content = messagesEl;
-		if (!content || typeof ResizeObserver === "undefined") return;
-		const started = Date.now();
-		let quietTimer: ReturnType<typeof setTimeout> | undefined;
-		const observer = new ResizeObserver(() => {
-			if (token !== settleToken || cancelled) return finish();
-			const anchorNow = messageViewportTop(container, anchorId);
-			// The anchor left the transcript (a reset cleared it): nothing
-			// to hold anymore.
-			if (anchorNow === null) return finish();
-			if (Math.abs(anchorNow - anchorBefore) > 1) {
-				chatScroll.keepScrollAt(container.scrollTop + (anchorNow - anchorBefore));
-			}
-			armQuiet();
+		const shift = anchor && anchorShift(container, anchor);
+		writeScroll(top + (shift ?? container.scrollHeight - height));
+		if (!messagesEl || typeof ResizeObserver === "undefined") return;
+		// Native anchoring would compensate the same growth a second time.
+		chatScroll.holdAnchoring(true);
+		endHold = holdView(container, messagesEl, {
+			write: writeScroll,
+			over: () => chatScroll.state.pinned || chatScroll.state.gliding,
+			onEnd: () => chatScroll.holdAnchoring(false),
 		});
-		const scroller: HTMLElement = container;
-		function finish() {
-			observer.disconnect();
-			clearTimeout(quietTimer);
-			for (const type of ["wheel", "touchstart", "keydown", "mousedown"] as const) {
-				scroller.removeEventListener(type, cancel);
-			}
-		}
-		function armQuiet() {
-			clearTimeout(quietTimer);
-			const left = Math.max(0, 10_000 - (Date.now() - started));
-			quietTimer = setTimeout(finish, Math.min(left, 3000));
-		}
-		observer.observe(content);
-		armQuiet();
 	}
 
 	/** Swap the whole transcript for another copy of it (the agent panel
@@ -278,6 +249,7 @@
 	 * client ids differ); if that message is gone from the new copy there is
 	 * nothing to hold and the position stays as it was. */
 	export function replaceWithAnchor(apply: () => void) {
+		endHold();
 		const container = scrollContainerEl;
 		if (!container) {
 			apply();
@@ -340,6 +312,7 @@
 		const container = scrollContainerEl;
 		if (!container) return;
 		scrolledOffTop = container.scrollTop > 0;
+		if (ownTop === undefined || Math.abs(container.scrollTop - ownTop) >= 1) revealed = false;
 		scheduleReveal();
 		if (!onScrollNearTop) return;
 		if (container.scrollTop <= container.clientHeight) onScrollNearTop();
@@ -414,6 +387,7 @@
 				chatScroll.notifyPrepended(shownTurns.length - before);
 			});
 			chatScroll.landAtBottom();
+			ownTop = scrollContainerEl?.scrollTop;
 		} else {
 			prependWithAnchor(apply);
 		}
@@ -430,8 +404,18 @@
 			revealIfNearTop();
 		});
 	}
+	/** A batch was drawn and the reader has not scrolled since. */
+	let revealed = false;
+	let revealRetry: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => () => {
 		if (revealFrame !== undefined) cancelAnimationFrame(revealFrame);
+		clearTimeout(revealRetry);
+		endHold();
+	});
+	// A hold belongs to the chat it started in.
+	$effect(() => {
+		void conversationKey;
+		untrack(() => endHold());
 	});
 
 	/** Also covers a window too short to scroll. A glide is left to land first:
@@ -444,7 +428,17 @@
 		const top = chatScroll.state.pinned
 			? container.scrollHeight - container.clientHeight
 			: container.scrollTop;
-		if (top <= container.clientHeight) revealFrom(batchStart(turns, firstDrawn));
+		if (top > container.clientHeight) return;
+		// iOS can drop a position write under a finger, which would leave the
+		// view at the top and draw batch after batch: during a gesture the next
+		// one waits for the reader to scroll, or else for the gesture to end.
+		if (revealed && chatScroll.gestureActive) {
+			clearTimeout(revealRetry);
+			revealRetry = setTimeout(scheduleReveal, 150);
+			return;
+		}
+		revealed = true;
+		revealFrom(batchStart(turns, firstDrawn));
 	}
 
 	// After a change of the drawn turns or of the space, not of their text.
@@ -453,6 +447,19 @@
 		void chatScroll.viewportHeightPx;
 		void chatScroll.state.gliding;
 		if (firstDrawn > 0) untrack(scheduleReveal);
+	});
+
+	// A card that waits can turn up above the window when the list changes. It is
+	// drawn like any older turn, holding the view.
+	$effect(() => {
+		void shownTurns;
+		untrack(() => {
+			const ask = openAskBefore(turns, firstDrawn);
+			if (ask === firstDrawn) return;
+			requestAnimationFrame(() => {
+				if (ask < firstDrawn) revealFrom(ask);
+			});
+		});
 	});
 
 	// The browser's find only sees what is mounted: draw the rest as it opens.
@@ -476,10 +483,10 @@
 			);
 			if (!above) {
 				revealFrom(batchStart(turns, firstDrawn));
-				// The glide takes over from the hold on the old position.
-				settleToken += 1;
 			}
 		}
+		// The glide takes over from the hold on the old position.
+		endHold();
 		chatScroll.scrollToPreviousMessage();
 	}
 
@@ -705,7 +712,10 @@
 		<ScrollToBottomBtn
 			class="fixed right-4 bottom-36 lg:right-10"
 			visible={chatScroll.showJumpToBottom}
-			onclick={() => chatScroll.scrollToBottom()}
+			onclick={() => {
+				endHold();
+				chatScroll.scrollToBottom();
+			}}
 		/>
 	</div>
 

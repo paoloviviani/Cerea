@@ -53,14 +53,18 @@ export function holdsOpenAsk(message: Message): boolean {
 	return open.size > 0;
 }
 
+/** The oldest turn before `end` that is still waiting for the user, else `end`. */
+export function openAskBefore(turns: DrawnTurn[], end: number): number {
+	for (let i = 0; i < end; i++) {
+		if (turns[i].messages.some(holdsOpenAsk)) return i;
+	}
+	return end;
+}
+
 /** The first turn of the initial window: one batch from the end, or further
  * back to the oldest turn still waiting for the user. */
 export function initialStart(turns: DrawnTurn[]): number {
-	const start = batchStart(turns, turns.length);
-	for (let i = 0; i < start; i++) {
-		if (turns[i].messages.some(holdsOpenAsk)) return i;
-	}
-	return start;
+	return openAskBefore(turns, batchStart(turns, turns.length));
 }
 
 /** What has to be remembered between two looks at the transcript. */
@@ -85,8 +89,10 @@ const sampleOf = (turns: DrawnTurn[], start: number): string => {
  * The window for the transcript as it is now. It starts over for another
  * conversation: a new key, or a list that shares nothing with the last one (the
  * key and the messages can change one after the other). Otherwise the start
- * only goes down, so new turns never un-draw old ones, and never sits past the
- * initial window, whatever the list has shrunk to.
+ * stays, so new turns never un-draw old ones, and a shorter path mounts nothing
+ * above the reader here: the column draws more through its anchored path when
+ * the window is left too short or a card waits above it. Only a list that no
+ * longer reaches the start gets the initial window again.
  *
  * `sameTranscript` says the caller knows the list was switched within one
  * conversation (a branch), even if no turn is shared.
@@ -105,7 +111,7 @@ export function drawnWindow(
 			sampleOf(turns, previous.start) === previous.sample;
 		if (same) kept = previous.start;
 	}
-	return windowAt(conversationKey, turns, Math.min(kept, initialStart(turns)));
+	return windowAt(conversationKey, turns, kept < turns.length ? kept : initialStart(turns));
 }
 
 /** The window that starts at turn `start`. */

@@ -4,6 +4,7 @@ import {
 	drawnWindow,
 	holdsOpenAsk,
 	initialStart,
+	openAskBefore,
 	windowAt,
 	DRAW_BATCH_MESSAGES,
 	type DrawnTurn,
@@ -99,10 +100,26 @@ describe("the drawn window", () => {
 		expect(drawnWindow(revealed, "one", long).start).toBe(20);
 	});
 
-	it("shows at least the initial window of a shorter list", () => {
+	// Turns mounted here would push the reader down with nothing holding the view.
+	it("keeps its start on a shorter list that still reaches it", () => {
 		const open = drawnWindow(undefined, "one", long);
-		expect(drawnWindow(open, "one", long.slice(0, 45)).start).toBe(25);
+		expect(drawnWindow(open, "one", long.slice(0, 45)).start).toBe(40);
+		expect(drawnWindow(open, "one", long.slice(0, 41)).start).toBe(40);
+	});
+
+	it("opens again on a list that no longer reaches its start", () => {
+		const open = drawnWindow(undefined, "one", long);
+		expect(drawnWindow(open, "one", long.slice(0, 40)).start).toBe(20);
 		expect(drawnWindow(open, "one", long.slice(0, 2)).start).toBe(0);
+	});
+
+	it("leaves a card that turns up above the window to the column", () => {
+		const open = drawnWindow(undefined, "one", long);
+		const turns = chat("l", 60);
+		turns[7].messages[1].updates = [ask];
+		expect(drawnWindow(open, "one", turns).start).toBe(40);
+		expect(openAskBefore(turns, 40)).toBe(7);
+		expect(openAskBefore(turns, 7)).toBe(7);
 	});
 
 	it("starts over for another conversation", () => {

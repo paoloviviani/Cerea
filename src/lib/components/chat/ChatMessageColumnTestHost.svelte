@@ -51,6 +51,12 @@
 		messages.push(...more);
 	}
 
+	/** The chat page on a branch switch: it says so, then shows the other path. */
+	export function switchBranch(next: Message[]): void {
+		column?.notifyBranchSwitch();
+		messages = next;
+	}
+
 	export function prependPage(): void {
 		column?.prependWithAnchor(() => messages.unshift(...page));
 	}

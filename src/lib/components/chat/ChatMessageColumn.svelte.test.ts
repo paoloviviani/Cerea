@@ -3,7 +3,11 @@ import { markdownPoolReady } from "#lib/utils/markdownWorkerPool.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import ChatMessageColumnTestHost from "./ChatMessageColumnTestHost.svelte";
 import type { Message } from "#lib/types/Message.ts";
-import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import {
+	MessageElicitationUpdateType,
+	MessageUpdateType,
+	type MessageUpdate,
+} from "#lib/types/MessageUpdate.ts";
 
 const user = (id: string, text: string): Message => ({
 	id,
@@ -467,6 +471,202 @@ describe("drawing only the newest turns of a long chat", () => {
 		// At once: the find box searches what is there when it opens.
 		expect(ids(root)).toHaveLength(120);
 		expect(event.defaultPrevented).toBe(false);
+		await rested(el);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+	});
+});
+
+describe("holding the view while older turns take their height", () => {
+	/** Markdown that is much taller rendered than as its plain fallback, and
+	 * distinct per message (identical text would come from the render cache). */
+	const rich = (label: string) =>
+		[
+			`## Heading ${label}`,
+			`| ${label} | value |\n| --- | --- |\n| one ${label} | 1 |\n| two ${label} | 2 |`,
+			`\`\`\`js\nconst a = "${label}";\nconsole.log(a);\n\`\`\``,
+			`- first ${label}\n- second ${label}\n- third ${label}`,
+		].join("\n\n");
+
+	const richChat = (prefix: string, count: number): Message[] =>
+		Array.from({ length: count }, (_, i) => [
+			user(`${prefix}u${i}`, `${prefix} prompt ${i}`),
+			assistant(`${prefix}a${i}`, rich(`${prefix}${i}`)),
+		]).flat();
+
+	type Host = {
+		setMessages(messages: Message[]): void;
+		switchBranch(messages: Message[]): void;
+	};
+
+	const node = (root: HTMLElement, id: string) =>
+		root.querySelector<HTMLElement>(`[data-message-id="${id}"]`) as HTMLElement;
+	const count = (root: HTMLElement) => root.querySelectorAll("[data-message-id]").length;
+	const offset = (el: HTMLElement, target: Element) =>
+		target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+	const frames = async (n = 3) => {
+		for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
+	};
+	const wheel = (el: HTMLElement) =>
+		el.dispatchEvent(new WheelEvent("wheel", { deltaY: -500, bubbles: true, cancelable: true }));
+	/** The first message that starts inside the view: the one being read. */
+	const reading = (el: HTMLElement) =>
+		[...el.querySelectorAll<HTMLElement>("[data-message-id]")].find(
+			(m) => offset(el, m) >= 0
+		) as HTMLElement;
+
+	async function open(initial: Message[]) {
+		const view = await renderWithApp(ChatMessageColumnTestHost, {
+			initial,
+			page: [],
+			drawNewestOnly: true,
+		});
+		const el = scroller(view.container);
+		await rested(el);
+		// Safari has no native scroll anchoring to absorb any of this.
+		(first_wrapper(el) as HTMLElement).style.overflowAnchor = "none";
+		return { el, root: view.container, host: view.component as unknown as Host };
+	}
+
+	/** The reader goes near the top, and one more batch is drawn. */
+	async function reveal(el: HTMLElement, root: HTMLElement) {
+		wheel(el);
+		el.scrollTop = 300;
+		await vi.waitFor(() => expect(count(root)).toBe(80), { interval: 5 });
+	}
+
+	it("does not pull back a reader who scrolls on with no new input event", async () => {
+		const { el, root } = await open(richChat("a", 60));
+		await reveal(el, root);
+		await rested(el);
+		// A touch flick or a dragged scrollbar: only scroll events.
+		el.scrollTop += 700;
+		await frames();
+		const seen = reading(el);
+		const before = offset(el, seen);
+		node(root, "aa59").style.paddingBottom = "37px";
+		await frames();
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+	});
+
+	it("keeps holding after a wheel tick while the new markdown lands", async () => {
+		const { el, root } = await open(richChat("b", 60));
+		await reveal(el, root);
+		wheel(el);
+		const anchor = node(root, "bu40");
+		const before = offset(el, anchor);
+		const height = el.scrollHeight;
+		await rested(el);
+		// The markdown did land late (and here is shorter than its fallback).
+		expect(Math.abs(el.scrollHeight - height)).toBeGreaterThan(200);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+	});
+
+	it("holds what a reader in the new batch sees, whatever grows above or below", async () => {
+		const { el, root } = await open(richChat("c", 60));
+		await reveal(el, root);
+		await rested(el);
+		wheel(el);
+		el.scrollTop -= 900;
+		await frames();
+		const seen = reading(el);
+		expect(Number(seen.dataset.messageId?.slice(2))).toBeLessThan(40);
+		const before = offset(el, seen);
+
+		node(root, "ca20").style.paddingBottom = "53px";
+		await frames();
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+		node(root, "ca59").style.paddingBottom = "41px";
+		await frames();
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+
+		// Inside the message that crosses the top edge, above that edge.
+		const parts = [...el.querySelectorAll<HTMLElement>("[data-message-id] h2")];
+		const above = parts.filter((h) => offset(el, h) < 0).at(-1) as HTMLElement;
+		const after = parts.find((h) => offset(el, h) >= 0) as HTMLElement;
+		const straddling = above.closest("[data-message-id]") as HTMLElement;
+		expect(offset(el, straddling)).toBeLessThan(0);
+		const heading = offset(el, after);
+		above.style.paddingBottom = "29px";
+		await frames();
+		expect(Math.abs(offset(el, after) - heading)).toBeLessThan(2);
+	});
+
+	it.each([
+		["a branch switch", "switchBranch"],
+		["a regenerate", "setMessages"],
+	] as const)("keeps the message in view over %s onto a shorter path", async (_, how) => {
+		const prefix = how === "switchBranch" ? "d" : "e";
+		const all = richChat(prefix, 60);
+		const { el, root, host } = await open(all);
+		wheel(el);
+		el.scrollTop = node(root, `${prefix}u45`).offsetTop;
+		await frames();
+		const anchor = node(root, `${prefix}a45`);
+		const before = offset(el, anchor);
+		host[how]([...all.slice(0, 109), assistant(`${prefix}new`, rich(`${prefix} new`))]);
+		await rested(el);
+		expect(node(root, `${prefix}new`)).not.toBeNull();
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+		expect(count(root)).toBe(30);
+	});
+
+	it("turns native anchoring off for the hold and back on after it", async () => {
+		const { el, root } = await open(richChat("f", 60));
+		await reveal(el, root);
+		expect(el.style.overflowAnchor).toBe("none");
+		await rested(el);
+		await vi.waitFor(() => expect(el.style.overflowAnchor).toBe("auto"), { timeout: 8000 });
+	});
+
+	it("draws one batch at a time under a finger when the position write is lost", async () => {
+		const { el, root } = await open(richChat("g", 80));
+		const real = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+		if (!real?.set || !real.get) throw new Error("no scrollTop");
+		const touch = new Touch({ identifier: 1, target: el, clientX: 200, clientY: 100 });
+		el.dispatchEvent(new TouchEvent("touchstart", { touches: [touch], bubbles: true }));
+		wheel(el);
+		el.scrollTop = 0;
+		// As iOS does under a finger: writes are dropped.
+		Object.defineProperty(el, "scrollTop", {
+			configurable: true,
+			get: () => real.get?.call(el),
+			set: () => {},
+		});
+		await vi.waitFor(() => expect(count(root)).toBe(80));
+		await new Promise((r) => setTimeout(r, 600));
+		expect(count(root)).toBe(80);
+		Reflect.deleteProperty(el, "scrollTop");
+		el.dispatchEvent(new TouchEvent("touchend", { touches: [], bubbles: true }));
+	});
+
+	it("draws a card that turns up above the window, holding the view", async () => {
+		const all = richChat("h", 60);
+		const { el, root, host } = await open(all);
+		wheel(el);
+		el.scrollTop = node(root, "hu50").offsetTop;
+		await frames();
+		const anchor = node(root, "ha50");
+		const before = offset(el, anchor);
+		const asking: Message = {
+			...all[61],
+			updates: [
+				{
+					type: MessageUpdateType.Elicitation,
+					subtype: MessageElicitationUpdateType.Request,
+					request: {
+						elicitationId: "ask",
+						toolCallId: "call",
+						serverName: "Server",
+						toolName: "tool",
+						message: "Go on?",
+						mode: "form",
+						fields: [],
+					},
+				} as unknown as MessageUpdate,
+			],
+		};
+		host.setMessages([...all.slice(0, 61), asking, ...all.slice(62), user("hmore", "more")]);
+		await vi.waitFor(() => expect(node(root, "hu30")).not.toBeNull());
 		await rested(el);
 		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
 	});

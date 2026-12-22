@@ -11,11 +11,16 @@ agent panel does not and mounts everything). The rules are in
   an unanswered question or approval, or a code run this page has to carry out:
   those cards only work while mounted.
 - Within about a screen of the top, another batch is drawn with
-  `prependWithAnchor`, so the message being read stays where it is. A window too
+  `prependWithAnchor`, so the message being read stays where it is, also while
+  the new messages take their height and the reader goes on scrolling
+  (`holdView.ts`; native scroll anchoring is off meanwhile). A window too
   short to scroll fills itself. "Previous message" and Ctrl+F / Cmd+F draw more
   too (the browser's find only sees what is mounted; its menu entry, printing
   and select-all see only what is drawn).
 - New turns never un-draw old ones. The window starts over for another chat.
+  A shorter path (a branch switch, a regenerate) keeps its first drawn turn,
+  so nothing mounts above the reader unheld; only when the path ends before that
+  turn does the window open afresh.
 
 Anything positional in the column (turn indexes given to `chatScroll`, "last
 turn") counts the drawn turns, not all of them.
