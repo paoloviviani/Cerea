@@ -367,7 +367,12 @@ export function createLookDocBuiltins(
 					shownState.shown = (shownState.shown ?? 0) + rendered.pages.length;
 					const news =
 						ext === "pdf"
-							? await pdfNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
+							? await pdfNewsFor(
+									ctx.conversationId,
+									file.name,
+									file.sha256,
+									await branchOfCall(ctx)
+								).catch(() => null)
 							: null;
 					await news?.markSeen();
 					const shown = rendered.pages.map((p) => p.page);

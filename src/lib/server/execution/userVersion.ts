@@ -44,12 +44,14 @@ export async function startedFrom(
 	conversationId: ObjectId,
 	name: string,
 	baseSha: string,
-	newestSha: string | undefined
+	newestSha: string | undefined,
+	/** Numbers the caller already knows: an attachment among several of a name is told apart by these. */
+	known: { base?: number; newest?: number } = {}
 ): Promise<{ basedOnVersion: number; supersededVersion?: number; note: string }> {
 	const supersededVersion = newestSha
-		? await versionNumberOf(conversationId, name, newestSha)
+		? (known.newest ?? (await versionNumberOf(conversationId, name, newestSha)))
 		: undefined;
-	const basedOnVersion = await versionNumberOf(conversationId, name, baseSha);
+	const basedOnVersion = known.base ?? (await versionNumberOf(conversationId, name, baseSha));
 	// The editor was opened on bytes the assistant's turn has since replaced in the same version
 	// (#511 updates a turn's version in place): the newest version is that very version, as the
 	// turn left it. The save does not contain the turn's changes, and says so.
@@ -69,6 +71,10 @@ export async function startedFrom(
 			: "";
 	return { basedOnVersion, ...(supersededVersion ? { supersededVersion } : {}), note };
 }
+
+/** The key of the record a user's save is listed by: the tool, what it started from and what it wrote. */
+export const userRunKey = (tool: string, baseSha: string, sha256: string) =>
+	`${tool}:${baseSha.slice(0, 16)}:${sha256.slice(0, 16)}`;
 
 export type UserVersionResult =
 	| { ok: false; status: number; error: string }
@@ -125,7 +131,7 @@ export async function storeUserVersion(options: {
 			{ $set: options.rowFields }
 		);
 	}
-	const runKey = `${tool}:${baseSha.slice(0, 16)}:${ref.sha256.slice(0, 16)}`;
+	const runKey = userRunKey(tool, baseSha, ref.sha256);
 	await collections.codeRunFiles
 		.updateOne(
 			{ conversationId, messageId, runKey, fingerprint: ref.sha256 },

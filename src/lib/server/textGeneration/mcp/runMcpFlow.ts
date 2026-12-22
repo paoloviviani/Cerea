@@ -80,6 +80,9 @@ import { EXECUTE_CODE_TOOL_NAME } from "../builtinTools/executeCodeTool";
 import { DELEGATE_TOOL_NAME } from "../builtinTools/delegateTool";
 import { backgroundTasksEnabled } from "#lib/server/backgroundTasks/limits.ts";
 import { VIEW_IMAGE_TOOL_NAME } from "../builtinTools/viewImageTool";
+import { DOC_OUTLINE_TOOL_NAME } from "../builtinTools/documentTools";
+import { DOC_EXTRACT_TOOL_NAME } from "../builtinTools/docExtractTool";
+import { DOC_READ_TOOL_NAME, LOOK_DOC_TOOL_NAME } from "../builtinTools/toolNames";
 import { resolveWebSearchFor } from "#lib/server/webSearch/config.ts";
 import {
 	MAX_RECOVERED_EXECUTE_CODE_CALLS,
@@ -327,6 +330,8 @@ type RunMcpFlowInnerArgs = RunMcpFlowContext & {
 	preprompt?: string;
 	/** What was retrieved for this turn's question: sent on the latest user message, not in the system prompt. */
 	turnContext?: string;
+	/** The line about PDFs the user edited, given the tool of this turn that reads them (ADR 0168). */
+	pdfEditsNote?: (readWith: string | null) => Promise<string | null>;
 	/** The administrator's block, already at the start of `preprompt`: moved to the very front here. */
 	adminInstructions?: string;
 	abortSignal?: AbortSignal;
@@ -356,7 +361,8 @@ async function* runMcpFlowInner({
 	generationId,
 	messageId,
 	preprompt,
-	turnContext,
+	turnContext: givenTurnContext,
+	pdfEditsNote,
 	adminInstructions,
 	abortSignal,
 	abortController,
@@ -792,6 +798,15 @@ async function* runMcpFlowInner({
 			...shapedMcpTools.filter((tool) => !builtinNames.has(tool.function.name)),
 		];
 		let advertisedToolNames = oaTools.map((tool) => tool.function.name);
+		// The note about PDFs the user edited names the tool of this turn that reads them.
+		const readsPdf = [
+			...(documentCapabilities?.formats.pdf?.outline ? [DOC_OUTLINE_TOOL_NAME] : []),
+			...(documentCapabilities?.formats.pdf?.read ? [DOC_READ_TOOL_NAME] : []),
+			DOC_EXTRACT_TOOL_NAME,
+			LOOK_DOC_TOOL_NAME,
+		].find((name) => builtinNames.has(name));
+		const pdfEdits = await pdfEditsNote?.(readsPdf ?? null);
+		const turnContext = [givenTurnContext, pdfEdits].filter(Boolean).join("\n\n") || undefined;
 		// What the model reads of the managed Playwright server's page text (ADR 0144 section 5):
 		// old snapshots replaced by a note, a huge one cut. A pure function of the messages, applied
 		// to every request, so a later turn's rebuilt history gets the same prefix; what is stored,

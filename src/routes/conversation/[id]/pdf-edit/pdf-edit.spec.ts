@@ -14,7 +14,7 @@ import {
 	storeDeliverable,
 	withholdDeliverable,
 } from "#lib/server/execution/deliverables.ts";
-import { pdfNewsFor, pendingPdfEditsNote } from "#lib/server/pdfEditor/save.ts";
+import { commitPdfSave, pdfNewsFor, pendingPdfEditsNote } from "#lib/server/pdfEditor/save.ts";
 import {
 	annotatedPdf,
 	emptySignatureFieldPdf,
@@ -97,13 +97,22 @@ interface Save {
 async function save(
 	at: Save,
 	bytes: Buffer,
-	over: { name?: string; baseSha?: string; messageId?: string; locals?: App.Locals } = {}
+	over: {
+		name?: string;
+		baseSha?: string;
+		messageId?: string;
+		leafId?: string;
+		saveKey?: string;
+		locals?: App.Locals;
+	} = {}
 ) {
 	const form = new FormData();
 	form.set("file", new File([new Uint8Array(bytes)], "x.pdf", { type: "application/pdf" }));
 	form.set("name", over.name ?? NAME);
 	form.set("baseSha", over.baseSha ?? at.sha);
 	form.set("messageId", over.messageId ?? at.messageId);
+	if (over.leafId) form.set("leafId", over.leafId);
+	if (over.saveKey) form.set("saveKey", over.saveKey);
 	const response = await (POST({
 		params: { id: at.id.toString() },
 		locals: over.locals ?? at.locals,
@@ -117,6 +126,23 @@ const status = async (promise: Promise<unknown>) =>
 		() => 200,
 		(err: { status: number }) => err.status
 	);
+
+/** An answer to the user's message, added to the chat: each one is a branch of its own. */
+async function answerTo(at: Save, after: string[] = [at.messageId]) {
+	const answer = message("assistant", { oneVersionPerTurn: true, ancestors: after });
+	await collections.conversations.updateOne({ _id: at.id }, { $push: { messages: answer } });
+	return answer;
+}
+
+/** A version of `report.pdf` the assistant wrote in that answer. */
+const written = (at: Save, text: string, messageId: string) =>
+	storeDeliverable({
+		conversationId: at.id,
+		name: NAME,
+		mime: "application/pdf",
+		bytes: plainPdf(text),
+		messageId,
+	});
 
 const rows = (id: ObjectId) =>
 	collections.codeExecutionOutputs.find({ conversationId: id }).sort({ version: 1 }).toArray();
@@ -317,8 +343,8 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 			}))
 		);
 		const res = await save(at, await annotatedPdf(at.bytes, "n"));
-		expect(res).toMatchObject({ status: 413, body: { reason: "too_large" } });
-		expect(res.body.message).toContain("Download the PDF");
+		// Its own reason: the file is not too large, the chat is full.
+		expect(res).toMatchObject({ status: 413, body: { reason: "storage_full" } });
 	});
 
 	it("answers unchanged for the same bytes", async () => {
@@ -332,8 +358,7 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 
 	it("keeps a version made meanwhile, and stores the save as the newest", async () => {
 		const at = await chat();
-		const assistant = message("assistant", { oneVersionPerTurn: true });
-		await collections.conversations.updateOne({ _id: at.id }, { $push: { messages: assistant } });
+		const assistant = await answerTo(at);
 		const theirs = plainPdf("assistant's");
 		await storeDeliverable({
 			conversationId: at.id,
@@ -343,7 +368,7 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 			messageId: assistant.id,
 		});
 		const mine = await annotatedPdf(at.bytes, "mine");
-		const { body } = await save(at, mine);
+		const { body } = await save(at, mine, { leafId: assistant.id });
 		expect(body).toMatchObject({ version: 3, supersededVersion: 2 });
 		expect(body.update.messageId).toBe(assistant.id);
 		const [kept, saved] = await rows(at.id);
@@ -367,8 +392,7 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 
 	it("takes a base the assistant's turn has since replaced in its own version", async () => {
 		const at = await chat();
-		const assistant = message("assistant", { oneVersionPerTurn: true });
-		await collections.conversations.updateOne({ _id: at.id }, { $push: { messages: assistant } });
+		const assistant = await answerTo(at);
 		const write = (text: string) =>
 			storeDeliverable({
 				conversationId: at.id,
@@ -381,6 +405,7 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 		await write("second");
 		const { status: code, body } = await save(at, await annotatedPdf(plainPdf("first"), "n"), {
 			baseSha: shaOf(plainPdf("first")),
+			leafId: assistant.id,
 		});
 		expect(code).toBe(200);
 		expect(body).toMatchObject({ version: 3, supersededVersion: 2 });
@@ -392,10 +417,21 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 		const one = await annotatedPdf(at.bytes, "one");
 		const two = await annotatedPdf(at.bytes, "two");
 		together.count = 2;
-		const results = await Promise.all([save(at, one), save(at, two)]);
-		expect(results.map((r) => r.status)).toEqual([200, 200]);
-		expect(results.map((r) => r.body.version).sort()).toEqual([2, 3]);
-		expect(results.filter((r) => r.body.supersededVersion === 2)).toHaveLength(1);
+		// Under the route, which lets one person send one at a time: two windows of a shared
+		// session, or two processes, still meet here.
+		const results = await Promise.all(
+			[one, two].map((bytes) =>
+				commitPdfSave({
+					conversationId: at.id,
+					messageId: at.messageId,
+					name: NAME,
+					baseSha: at.sha,
+					bytes,
+				})
+			)
+		);
+		expect(results.map((r) => (r.kind === "stored" ? r.version : r.kind)).sort()).toEqual([2, 3]);
+		expect(results.filter((r) => r.kind === "stored" && r.supersededVersion === 2)).toHaveLength(1);
 		expect((await rows(at.id)).map((r) => r.sha256).sort()).toEqual(
 			[shaOf(one), shaOf(two)].sort()
 		);
@@ -403,8 +439,7 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 
 	it("loses neither a save nor the assistant's write of the same moment", async () => {
 		const at = await chat();
-		const assistant = message("assistant", { oneVersionPerTurn: true });
-		await collections.conversations.updateOne({ _id: at.id }, { $push: { messages: assistant } });
+		const assistant = await answerTo(at);
 		const theirs = plainPdf("turn");
 		const mine = await annotatedPdf(at.bytes, "mine");
 		const [saved, written] = await Promise.all([
@@ -508,21 +543,21 @@ describe("an attached PDF", () => {
 describe("what the assistant is told about a PDF viewer save", () => {
 	it("is told once, and until then the turn says there is an edit it has not read", async () => {
 		const at = await chat();
-		expect(await pendingPdfEditsNote(at.id)).toBeNull();
+		expect(await pendingPdfEditsNote(at.id, undefined, "doc_outline")).toBeNull();
 		const edited = await annotatedPdf(at.bytes, "n");
 		await save(at, edited);
-		const note = await pendingPdfEditsNote(at.id, new Set([at.messageId]));
+		const note = await pendingPdfEditsNote(at.id, new Set([at.messageId]), "doc_outline");
 		expect(note).toContain('"report.pdf" (version 2)');
 		expect(note).toContain("doc_outline");
 		// Another branch of the conversation does not have this file.
-		expect(await pendingPdfEditsNote(at.id, new Set(["elsewhere"]))).toBeNull();
+		expect(await pendingPdfEditsNote(at.id, new Set(["elsewhere"]), "doc_outline")).toBeNull();
 
 		const news = await pdfNewsFor(at.id, NAME, shaOf(edited));
 		expect(news?.text).toContain("The user edited this PDF in the PDF viewer (version 2");
 		expect(news?.text).toContain("started from version 1");
 		await news?.markSeen();
 		expect(await pdfNewsFor(at.id, NAME, shaOf(edited))).toBeNull();
-		expect(await pendingPdfEditsNote(at.id)).toBeNull();
+		expect(await pendingPdfEditsNote(at.id, undefined, "doc_outline")).toBeNull();
 	});
 
 	it("points to a save that a later version does not contain, and keeps it news", async () => {
@@ -555,5 +590,162 @@ describe("what the assistant is told about a PDF viewer save", () => {
 		expect((await pdfNewsFor(at.id, NAME, shaOf(mine)))?.text).toContain(
 			"does not contain the changes of version 2"
 		);
+	});
+});
+
+describe("a save on one branch of the conversation", () => {
+	/** `report.pdf` attached, answered twice (a retry): answer A wrote a version, B did not. */
+	async function branched() {
+		const at = await chat();
+		const a = await answerTo(at);
+		const b = await answerTo(at);
+		await written(at, "made on A", a.id);
+		return { at, a, b };
+	}
+
+	it("is not behind a version another branch made, and stays on its own branch", async () => {
+		const { at, b } = await branched();
+		const onB = { ...at, messageId: b.id };
+		const { body } = await save(onB, await annotatedPdf(at.bytes, "mine"), { leafId: b.id });
+		expect(body).toMatchObject({ version: 3 });
+		expect(body.supersededVersion).toBeUndefined();
+		expect(body.update.messageId).toBe(b.id);
+		const [, mine] = await rows(at.id);
+		expect(mine.messageIds).toEqual([b.id]);
+		expect((await latest(onB)).body).toMatchObject({ latest: false, version: 3 });
+	});
+
+	it("goes on the newer version's message only when that is on the branch", async () => {
+		const { at, b } = await branched();
+		// B's own answer wrote one too, after the file was opened.
+		await written(at, "made on B", b.id);
+		const { body } = await save(at, await annotatedPdf(at.bytes, "mine"), { leafId: b.id });
+		expect(body).toMatchObject({ version: 4, supersededVersion: 3 });
+		expect(body.update.messageId).toBe(b.id);
+	});
+
+	it("sees what a later answer of the shown branch wrote after the opened one", async () => {
+		const at = await chat();
+		const first = await answerTo(at);
+		await written(at, "opened", first.id);
+		const later = await answerTo(at, [at.messageId, first.id]);
+		await written(at, "newer", later.id);
+		const opened = plainPdf("opened");
+		const { body } = await save(
+			{ ...at, messageId: first.id },
+			await annotatedPdf(opened, "mine"),
+			{ baseSha: shaOf(opened), leafId: later.id }
+		);
+		expect(body).toMatchObject({ version: 4, supersededVersion: 3 });
+		expect(body.update.messageId).toBe(later.id);
+	});
+
+	it("points the assistant only to saves on its own branch", async () => {
+		const { at, a, b } = await branched();
+		await save({ ...at, messageId: b.id }, await annotatedPdf(at.bytes, "mine"), {
+			leafId: b.id,
+		});
+		const onA = new Set([at.messageId, a.id]);
+		expect(await pdfNewsFor(at.id, NAME, shaOf(plainPdf("made on A")), onA)).toBeNull();
+		expect(
+			(await pdfNewsFor(at.id, NAME, shaOf(plainPdf("made on A")), new Set([at.messageId, b.id])))
+				?.text
+		).toContain("read version 3");
+	});
+});
+
+describe("the names and attachments a save accepts", () => {
+	it("takes a run's file in a folder, under the name the store keeps", async () => {
+		const at = await chat();
+		const { status: code, body } = await save(at, await annotatedPdf(at.bytes, "n"), {
+			name: "out/report.pdf",
+		});
+		expect(code).toBe(200);
+		expect(body).toMatchObject({ name: NAME, version: 2 });
+		expect(body.update.files[0].name).toBe(NAME);
+		expect((await latest(at, { name: "out/report.pdf" })).body).toMatchObject({ version: 2 });
+	});
+
+	it.each([
+		"../report.pdf",
+		"out/../report.pdf",
+		"/report.pdf",
+		"a//report.pdf",
+		"a\\report.pdf",
+		"a\n.pdf",
+	])("still refuses %j", async (name) => {
+		const at = await chat();
+		expect(await save(at, plainPdf("x"), { name })).toMatchObject({
+			status: 404,
+			body: { reason: "base_missing" },
+		});
+	});
+
+	it("takes an attachment although another of the name sits on another branch", async () => {
+		const at = await chat();
+		const other = plainPdf("other branch");
+		await attachAgain({ ...at, messageId: "elsewhere" }, other);
+		const { status: code, body } = await save(at, await annotatedPdf(at.bytes, "mine"));
+		expect(code).toBe(200);
+		expect(body.supersededVersion).toBeUndefined();
+		expect((await rows(at.id))[0]).toMatchObject({ basedOnVersion: 1 });
+	});
+
+	it("takes the first attachment although one of the name arrived while it was edited", async () => {
+		const first = await chat();
+		const second = await attachAgain(first, plainPdf("second"));
+		const third = await attachAgain(second, plainPdf("third"));
+		const edited = await annotatedPdf(plainPdf("second"), "mine");
+		const { status: code, body } = await save(second, edited, { leafId: third.messageId });
+		expect(code).toBe(200);
+		expect(body).toMatchObject({ supersededVersion: 2 });
+		expect((await rows(first.id))[0]).toMatchObject({ basedOnVersion: 2 });
+	});
+});
+
+describe("a save sent again, and saves at once", () => {
+	const saveKey = "0123456789abcdef";
+
+	it("answers a retry with the version already stored", async () => {
+		const at = await chat();
+		const edited = await annotatedPdf(at.bytes, "mine");
+		const first = await save(at, edited, { saveKey });
+		const again = await save(at, edited, { saveKey });
+		expect(again.body).toEqual(first.body);
+		// pdf.js writes the time into what it saves: the same edit need not be the same bytes.
+		const later = await save(at, await annotatedPdf(at.bytes, "mine "), { saveKey });
+		expect(later.body).toEqual(first.body);
+		expect(await rows(at.id)).toHaveLength(1);
+	});
+
+	it("refuses a key that is not one", async () => {
+		const at = await chat();
+		expect((await save(at, plainPdf("x"), { saveKey: "no key" })).status).toBe(400);
+	});
+
+	it("takes one save at a time from a user, and from each session", async () => {
+		for (const locals of [undefined, createTestLocals({ sessionId: "anon-9" })]) {
+			const at = await chat(plainPdf(), locals);
+			const bytes = await annotatedPdf(at.bytes, "one");
+			const both = await Promise.all([save(at, bytes), save(at, bytes)]);
+			expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
+			expect(both.find((r) => r.status === 429)?.body.message).toContain("Try again");
+			// The next one, once the first is done.
+			expect((await save(at, bytes)).status).toBe(200);
+		}
+	});
+});
+
+describe("a save the assistant has no tool to read", () => {
+	it("is told once, and is still to be read by a turn that has one", async () => {
+		const at = await chat();
+		await save(at, await annotatedPdf(at.bytes, "n"));
+		const branch = new Set([at.messageId]);
+		const note = await pendingPdfEditsNote(at.id, branch, null);
+		expect(note).toContain('"report.pdf" (version 2)');
+		expect(note).toContain("no tool");
+		expect(note).not.toContain("doc_outline");
+		expect(await pendingPdfEditsNote(at.id, branch, null)).toBeNull();
+		expect(await pendingPdfEditsNote(at.id, branch, "doc_extract")).toContain("doc_extract");
 	});
 });

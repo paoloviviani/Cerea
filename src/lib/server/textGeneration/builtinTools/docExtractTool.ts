@@ -240,7 +240,7 @@ export function createDocExtractBuiltin(params: DocExtractParams): BuiltinTool[]
 
 				// What the user changed in the PDF viewer since the assistant last read it goes first.
 				const news = /\.pdf$/i.test(file.name)
-					? await pdfNewsFor(conversationId, file.name, file.sha256).catch(() => null)
+					? await pdfNewsFor(conversationId, file.name, file.sha256, branch).catch(() => null)
 					: null;
 				const withNews = async (result: ReturnType<typeof render>) => {
 					if (!news || !("resultText" in result)) return result;

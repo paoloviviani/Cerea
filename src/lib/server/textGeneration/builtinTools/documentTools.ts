@@ -593,7 +593,9 @@ async function loadDocument(
 	const news = ahead
 		? ahead.news
 		: /\.pdf$/i.test(file.name)
-			? await pdfNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
+			? await pdfNewsFor(ctx.conversationId, file.name, file.sha256, await branchOfCall(ctx)).catch(
+					() => null
+				)
 			: file.origin === "output" && file.tool === EDITOR_TOOL
 				? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
 				: null;

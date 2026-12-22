@@ -7,31 +7,36 @@ import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { MAX_FILE_BYTES } from "#lib/utils/execution/protocol.ts";
-import { branchOf, onBranch, type Branch } from "#lib/server/execution/fileVersions.ts";
+import {
+	branchOf,
+	isDuplicateKeyError,
+	onBranch,
+	type Branch,
+} from "#lib/server/execution/fileVersions.ts";
+import { downloadDeliverable } from "#lib/server/execution/deliverables.ts";
 import {
 	startedFrom,
 	storeUserVersion,
+	userRunKey,
 	versionNumberOf,
 } from "#lib/server/execution/userVersion.ts";
-import { isDuplicateKeyError } from "#lib/server/execution/fileVersions.ts";
 import { withPdfNameLock } from "#lib/server/execution/turnRows.ts";
-import { statFile } from "#lib/server/files/downloadFile.ts";
-import {
-	findConversationFile,
-	listFileVersions,
-} from "#lib/server/textGeneration/builtinTools/conversationFiles.ts";
+import { downloadFile, statFile } from "#lib/server/files/downloadFile.ts";
+import { listFileVersions } from "#lib/server/textGeneration/builtinTools/conversationFiles.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { PDF_EDITOR_TOOL } from "#lib/utils/pdfEditorTool.ts";
 import { inspectPdf } from "./inspect";
 
 export type PdfSaveReason =
-	"signed" | "encrypted" | "not_pdf" | "too_large" | "base_missing" | "conflict";
+	"signed" | "encrypted" | "not_pdf" | "too_large" | "storage_full" | "base_missing" | "conflict";
 
 export type PdfSaveResult =
 	| { kind: "unchanged" }
 	| {
 			kind: "stored";
+			/** The name the version is stored under, which the page opens. */
+			name: string;
 			version: number;
 			sha256: string;
 			supersededVersion?: number;
@@ -51,10 +56,12 @@ const refused = (status: number, reason: PdfSaveReason, message: string): PdfSav
 const BASE_MISSING = () =>
 	refused(404, "base_missing", "The version this PDF was opened from is not available.");
 
+export const PDF_BUSY_MESSAGE = "Too many PDFs are being saved. Try again in a moment.";
+
 const busy: PdfSaveResult = {
 	kind: "refused",
 	status: 429,
-	message: "Too many PDFs are being saved. Try again in a moment.",
+	message: PDF_BUSY_MESSAGE,
 };
 
 export interface PdfAttachmentStatus {
@@ -82,32 +89,84 @@ export async function pdfAttachmentStatus(
 	return { latest: current.sha256 === sha256, version: current.version, origin: current.origin };
 }
 
-/** The bytes of the version `baseSha` of `name`, if the conversation has it and may read it. */
+/**
+ * The bytes of the version `baseSha` of `name`, if the conversation has it and may read it: a
+ * stored version, or ANY attachment of the name with these bytes, on whichever branch (another
+ * may have been attached since, or sit on another branch).
+ */
 async function readBase(
 	conversationId: ObjectId,
 	name: string,
 	baseSha: string
-): Promise<{ bytes: Buffer; storedName: string } | null> {
-	const listing = await listFileVersions(conversationId, name);
-	if (!listing) return null;
-	let version = listing.versions.find((v) => v.sha256 === baseSha);
-	if (!version) {
-		// An assistant turn has since updated its version in place (ADR 0135): the hash the viewer
-		// opened is one of that version's earlier ones, and its bytes are gone. The version as it is
-		// now answers for it.
-		const row = await collections.codeExecutionOutputs.findOne(
-			{ conversationId, name, earlierShas: baseSha },
-			{ projection: { sha256: 1 } }
+): Promise<{ bytes: Buffer; storedName: string; version?: number } | null> {
+	const stored = (sha256: string) =>
+		downloadDeliverable(conversationId, sha256).then(
+			(file) => (file ? { bytes: file.buffer, storedName: name } : null),
+			// Withheld by a privacy rule.
+			() => null
 		);
-		version = row ? listing.versions.find((v) => v.sha256 === row.sha256) : undefined;
+	const row = await collections.codeExecutionOutputs.findOne(
+		{ conversationId, name, sha256: baseSha },
+		{ projection: { sha256: 1 } }
+	);
+	if (row) return stored(row.sha256);
+	const conversation = await collections.conversations.findOne(
+		{ _id: conversationId },
+		{ projection: { "messages.files": 1 } }
+	);
+	const attached = (conversation?.messages ?? [])
+		.flatMap((message) => message.files ?? [])
+		.filter(
+			(file) => file.type === "hash" && file.value === baseSha && baseName(file.name) === name
+		);
+	if (attached.length > 0) {
+		if (attached.some((file) => file.withheld)) return null;
+		if (await withheldBytes(conversationId, baseSha)) return null;
+		const file = await downloadFile(baseSha, conversationId, { raw: true }).catch(() => null);
+		// An attachment's edit is stored under the attachment's own name, as the document tools do.
+		return file?.bytes
+			? { bytes: file.bytes, storedName: name, version: attached[0].version ?? 1 }
+			: null;
 	}
-	if (!version) return null;
-	// The same reader as the file tools: a file a privacy rule withheld is refused there.
-	const file = await findConversationFile(conversationId, name, { version: version.version });
-	if (!file.ok) return null;
-	// An attachment's edit is stored under the attachment's own name, as the document tools do.
-	const storedName = file.origin === "attachment" ? (file.name.split("/").pop() ?? name) : name;
-	return { bytes: file.bytes, storedName };
+	// An assistant turn has since updated its version in place (ADR 0135): the hash the viewer
+	// opened is one of that version's earlier ones, and its bytes are gone. The version as it is
+	// now answers for it.
+	const later = await collections.codeExecutionOutputs.findOne(
+		{ conversationId, name, earlierShas: baseSha },
+		{ projection: { sha256: 1 } }
+	);
+	return later ? stored(later.sha256) : null;
+}
+
+/** The name the store keeps for a file a run listed in a folder (`out/report.pdf`). */
+export const baseName = (name: string) => name.slice(name.lastIndexOf("/") + 1);
+
+/**
+ * The answer a save got, when the same save (its `saveKey`) is sent again because that answer
+ * never arrived: no second version of the same edit.
+ */
+async function alreadySaved(
+	conversationId: ObjectId,
+	name: string,
+	baseSha: string,
+	saveKey: string
+): Promise<PdfSaveResult | null> {
+	const row = await collections.codeExecutionOutputs.findOne({ conversationId, name, saveKey });
+	if (!row) return null;
+	const record = await collections.codeRunFiles.findOne({
+		conversationId,
+		runKey: userRunKey(PDF_EDITOR_TOOL, baseSha, row.sha256),
+		fingerprint: row.sha256,
+	});
+	if (!record) return null;
+	return {
+		kind: "stored",
+		name,
+		version: await versionNumberOf(conversationId, name, row.sha256),
+		sha256: row.sha256,
+		...(row.supersededVersion ? { supersededVersion: row.supersededVersion } : {}),
+		update: { messageId: record.messageId, runKey: record.runKey, files: record.files },
+	};
 }
 
 /** Whether a privacy rule withheld these exact bytes anywhere in the conversation. */
@@ -126,15 +185,25 @@ async function withheldBytes(conversationId: ObjectId, sha256: string): Promise<
 export async function commitPdfSave(options: {
 	conversationId: ObjectId;
 	userId?: ObjectId;
+	/** The answer the opened version is listed on. */
 	messageId: string;
+	/** The last answer of the branch the user is looking at. */
+	leafId?: string;
+	/** The browser's name for this one save: sent again when its answer was lost. */
+	saveKey?: string;
 	name: string;
 	/** The version the viewer had open. */
 	baseSha: string;
 	bytes: Buffer;
 }): Promise<PdfSaveResult> {
-	const { conversationId, userId, messageId, name, baseSha, bytes } = options;
+	const { conversationId, userId, messageId, leafId, saveKey, baseSha, bytes } = options;
+	const name = baseName(options.name);
 	if (bytes.byteLength > MAX_FILE_BYTES) {
 		return refused(413, "too_large", PDF_TOO_LARGE_MESSAGE);
+	}
+	if (saveKey) {
+		const before = await alreadySaved(conversationId, name, baseSha, saveKey);
+		if (before) return before;
 	}
 	const base = await readBase(conversationId, name, baseSha);
 	if (!base) return BASE_MISSING();
@@ -162,9 +231,13 @@ export async function commitPdfSave(options: {
 	if (await withheldBytes(conversationId, sha256)) return BASE_MISSING();
 
 	const storedName = base.storedName;
+	// What the user sees: the branch they are looking at, when the opened version is on it, else
+	// that version's own. A version another branch made is neither newer nor a place to save to.
+	const leaf = leafId ? await branchOf(conversationId, leafId) : undefined;
+	const branch = leaf?.has(messageId) ? leaf : await branchOf(conversationId, messageId);
 	return withPdfNameLock(conversationId, storedName, async (): Promise<PdfSaveResult> => {
-		// The newest version of the name, whether an attachment or a stored file.
-		const listing = await listFileVersions(conversationId, storedName);
+		// The newest version of the name on this branch, whether an attachment or a stored file.
+		const listing = await listFileVersions(conversationId, storedName, branch);
 		const current = listing?.versions.find((v) => v.current);
 		if (current?.sha256 === sha256) return { kind: "unchanged" };
 		const stale = current && current.sha256 !== baseSha ? current : undefined;
@@ -172,7 +245,8 @@ export async function commitPdfSave(options: {
 			conversationId,
 			storedName,
 			baseSha,
-			stale?.sha256
+			stale?.sha256,
+			{ base: base.version, newest: stale?.version }
 		);
 		// Listed after the version it did not see: on that version's message.
 		const newestRow = stale
@@ -181,7 +255,8 @@ export async function commitPdfSave(options: {
 					{ projection: { messageIds: 1 } }
 				)
 			: null;
-		const placeOn = newestRow?.messageIds?.at(-1) ?? messageId;
+		const placeOn =
+			newestRow?.messageIds?.filter((id) => !branch || branch.has(id)).at(-1) ?? messageId;
 		let stored: Awaited<ReturnType<typeof storeUserVersion>>;
 		try {
 			stored = await storeUserVersion({
@@ -196,6 +271,7 @@ export async function commitPdfSave(options: {
 				messageId: placeOn,
 				rowFields: {
 					basedOnVersion,
+					...(saveKey ? { saveKey } : {}),
 					...(stale && supersededVersion
 						? { supersededSha256: stale.sha256, supersededVersion }
 						: {}),
@@ -208,8 +284,8 @@ export async function commitPdfSave(options: {
 		if (!stored.ok) {
 			return refused(
 				stored.status,
-				"too_large",
-				"This chat has reached its limit for saved files. Download the PDF to keep your changes."
+				"storage_full",
+				"This chat has reached its limit for saved files."
 			);
 		}
 		if (stored.existing) {
@@ -217,7 +293,7 @@ export async function commitPdfSave(options: {
 			// update it in place any more.
 			await collections.codeExecutionOutputs.updateOne(
 				{ conversationId, name: storedName, sha256 },
-				{ $unset: { turnMessageId: "" } }
+				{ $unset: { turnMessageId: "" }, ...(saveKey ? { $set: { saveKey } } : {}) }
 			);
 		}
 		const version = await versionNumberOf(conversationId, storedName, sha256);
@@ -232,6 +308,7 @@ export async function commitPdfSave(options: {
 		);
 		return {
 			kind: "stored",
+			name: storedName,
 			version,
 			sha256,
 			...(supersededVersion ? { supersededVersion } : {}),
@@ -254,15 +331,16 @@ const unseenSaves = (conversationId: ObjectId, name?: string) =>
 
 /**
  * What the assistant should be told about a PDF it is about to read (the version `sha256`): the
- * user's saves it has not read yet. As `editorNewsFor` for Office files, the news is used up only
- * when `markSeen` is called, once the result is on its way.
+ * user's saves on this branch it has not read yet. As `editorNewsFor` for Office files, the news
+ * is used up only when `markSeen` is called, once the result is on its way.
  */
 export async function pdfNewsFor(
 	conversationId: ObjectId,
 	name: string,
-	sha256: string
+	sha256: string,
+	branch?: Branch
 ): Promise<{ text: string; markSeen: () => Promise<void> } | null> {
-	const unseen = await unseenSaves(conversationId, name);
+	const unseen = (await unseenSaves(conversationId, name)).filter((row) => onBranch(row, branch));
 	if (unseen.length === 0) return null;
 	const read = await collections.codeExecutionOutputs.findOne(
 		{ conversationId, name, sha256 },
@@ -314,22 +392,41 @@ export async function pdfNewsFor(
 /**
  * A line for the turn when the user saved a PDF the assistant has not read since: the text of an
  * attached PDF is already in the conversation, without the notes, so nothing else would tell it to
- * look. It rides on the latest user message, for the model only, until a tool reads the file.
+ * look. It rides on the latest user message, for the model only.
+ *
+ * With a tool that reads PDFs (`readWith`), it repeats until that tool has read the file. Without
+ * one (a model without tools, no document service) the model is told once that it cannot read what
+ * the user saved; a later turn that does have the tool is still told to read it.
  */
 export async function pendingPdfEditsNote(
 	conversationId: ObjectId,
-	branch?: Branch
+	branch: Branch | undefined,
+	readWith: string | null
 ): Promise<string | null> {
-	const rows = (await unseenSaves(conversationId)).filter((row) => onBranch(row, branch));
+	const rows = (await unseenSaves(conversationId)).filter(
+		(row) => onBranch(row, branch) && (readWith !== null || !row.modelToldUnreadable)
+	);
 	const newest = new Map<string, number | undefined>();
 	for (const row of rows) if (!newest.has(row.name)) newest.set(row.name, row.version);
 	if (newest.size === 0) return null;
 	const files = [...newest]
 		.slice(0, 5)
-		.map(([name, version]) => `${JSON.stringify(name)} (version ${version ?? "?"})`);
+		.map(([name, version]) => `${JSON.stringify(name)} (version ${version ?? "?"})`)
+		.join(", ");
+	if (readWith === null) {
+		await collections.codeExecutionOutputs.updateMany(
+			{ _id: { $in: rows.map((row) => row._id) } },
+			{ $set: { modelToldUnreadable: true } }
+		);
+		return (
+			`The user saved notes or form values in ${files} in the PDF viewer. You have no tool here ` +
+			"that reads them, and they are not in any text of the file you already have: say so if " +
+			"the question concerns them."
+		);
+	}
 	return (
-		`The user edited ${files.join(", ")} in the PDF viewer and you have not read the edited version. ` +
+		`The user edited ${files} in the PDF viewer and you have not read the edited version. ` +
 		"Their notes and form values are not in any text of the file you already have: read its latest " +
-		"version (doc_outline) when the question concerns it."
+		`version (${readWith}) when the question concerns it.`
 	);
 }

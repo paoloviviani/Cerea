@@ -266,12 +266,24 @@ async function* textGenerationWithoutTitle(
 	}
 
 	// A PDF the user edited in the viewer and no tool has read since (ADR 0168): an attached PDF's
-	// text is already in the conversation without the notes, so the turn says there is more.
-	const pdfEdits = await pendingPdfEditsNote(
-		convId,
-		new Set(messages.map((message) => message.id))
-	).catch(() => null);
-	if (pdfEdits) turnContext = turnContext ? `${turnContext}\n\n${pdfEdits}` : pdfEdits;
+	// text is already in the conversation without the notes, so the turn says there is more. What
+	// it says depends on whether this turn has a tool that reads PDFs, so it is asked for once the
+	// tools are known.
+	const branchIds = new Set(messages.map((message) => message.id));
+	const notes = new Map<string | null, Promise<string | null>>();
+	const pdfEditsNote = (readWith: string | null) => {
+		let note = notes.get(readWith);
+		if (!note) {
+			note = pendingPdfEditsNote(convId, branchIds, readWith).catch(() => null);
+			notes.set(readWith, note);
+		}
+		return note;
+	};
+	/** The turn's context for a generation without tools. */
+	const withoutTools = async () => {
+		const note = await pdfEditsNote(null);
+		return note ? [turnContext, note].filter(Boolean).join("\n\n") : turnContext;
+	};
 
 	const processedMessages = await preprocessMessages(
 		messages,
@@ -297,6 +309,7 @@ async function* textGenerationWithoutTitle(
 			locals: ctx.locals,
 			preprompt,
 			turnContext,
+			pdfEditsNote,
 			// Also handed over on its own: the tool contract and connector notices
 			// are added ahead of `preprompt` there, and the administrator's block
 			// must still be the first thing in the system prompt.
@@ -323,7 +336,7 @@ async function* textGenerationWithoutTitle(
 		// throw, and re-running would discard whatever the user has already been shown.
 		if (mcpResult === "not_applicable" && !mcpProducedOutput) {
 			// fallback to normal text generation
-			yield* generate({ ...ctx, messages: processedMessages }, preprompt, turnContext);
+			yield* generate({ ...ctx, messages: processedMessages }, preprompt, await withoutTools());
 		}
 		// Every other result already emitted a final answer; falling back would replace it.
 	} catch (err) {
@@ -341,7 +354,7 @@ async function* textGenerationWithoutTitle(
 			throw err;
 		} else {
 			// Nothing was shown yet, so a clean tool-free retry is a real recovery.
-			yield* generate({ ...ctx, messages: processedMessages }, preprompt, turnContext);
+			yield* generate({ ...ctx, messages: processedMessages }, preprompt, await withoutTools());
 		}
 	}
 	done.abort();

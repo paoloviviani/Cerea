@@ -203,7 +203,8 @@ describe("doc_extract", () => {
 		const out = text(await run({ file: "scan.pdf" }));
 		expect(out).toMatch(/^The user edited this PDF\.\n\n\[scan\.pdf/);
 		expect(markSeen).toHaveBeenCalledTimes(1);
-		expect(mocks.pdfNews).toHaveBeenCalledWith(conversationId, "scan.pdf", "abc");
+		// The branch of the turn: unknown here, so nothing is filtered.
+		expect(mocks.pdfNews).toHaveBeenCalledWith(conversationId, "scan.pdf", "abc", undefined);
 	});
 
 	it("sends the reader only the pages asked for, and keeps those pages", async () => {
