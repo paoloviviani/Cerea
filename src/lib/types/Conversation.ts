@@ -149,4 +149,12 @@ export interface Conversation extends Timestamps {
 	 * Written only with a targeted `$addToSet`, never by the messages-only writes.
 	 */
 	prunedArtifactVersions?: string[];
+
+	/**
+	 * Sub-agents the owner archived or deleted from In this chat, by the uuid of their call. The
+	 * list comes from the messages, which stay as they were, so the choice is marked here; a
+	 * deleted one's stored transcript is gone. Written only by `subAgentTranscripts/marks.ts`.
+	 */
+	archivedSubAgents?: string[];
+	deletedSubAgents?: string[];
 }

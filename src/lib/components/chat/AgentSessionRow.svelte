@@ -20,6 +20,7 @@
 	import { markAgentSessionRemoved } from "#lib/stores/agentSessionRemovals.svelte.ts";
 	import RowMenu from "#lib/components/nav/RowMenu.svelte";
 	import CodeConfirmDialog from "#lib/components/code/CodeConfirmDialog.svelte";
+	import LucideArchive from "~icons/lucide/archive";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import { codeDeviceList, useCodeDevicePoll } from "#lib/stores/codeDeviceList.svelte.ts";
 	import { codeReauth } from "#lib/stores/codeReauth.svelte.ts";
@@ -198,7 +199,7 @@
 					}}
 					class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm whitespace-nowrap text-ink-muted hover:bg-hover"
 				>
-					<LucideTrash2 class="size-3.5" />
+					<LucideArchive class="size-3.5" />
 					{m["code.nav.archive"]()}
 				</button>
 				<button

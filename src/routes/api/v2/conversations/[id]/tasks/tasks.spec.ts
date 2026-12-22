@@ -5,8 +5,9 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
+import { claimResume } from "#lib/server/backgroundTasks/store.ts";
 import { GET as list } from "./+server";
-import { GET as detail } from "./[taskId]/+server";
+import { DELETE as remove, GET as detail, PATCH as patch } from "./[taskId]/+server";
 import { POST as cancel } from "./[taskId]/cancel/+server";
 
 type Person = Awaited<ReturnType<typeof createTestUser>>;
@@ -176,5 +177,113 @@ describe("background task routes", () => {
 			params: { id: conversationId.toString() },
 		});
 		expect([401, 403]).toContain(res.status);
+	});
+});
+
+describe("archiving and deleting a task", () => {
+	const path = () => `/api/v2/conversations/${conversationId}/tasks/${taskId}`;
+	const params = () => ({ id: conversationId.toString(), taskId: taskId.toString() });
+	const archive = (who: Person, body: unknown) =>
+		testRequest(patch, {
+			method: "PATCH",
+			path: path(),
+			params: params(),
+			locals: who.locals,
+			body: JSON.stringify(body),
+		});
+	const del = (who: Person, over: Record<string, string> = {}) =>
+		testRequest(remove, {
+			method: "DELETE",
+			path: path(),
+			params: { ...params(), ...over },
+			locals: who.locals,
+		});
+	const stored = () => collections.backgroundTasks.findOne({ _id: taskId });
+	const end = () =>
+		collections.backgroundTasks.updateOne({ _id: taskId }, { $set: { state: "done" } });
+
+	it("refuses both while it works", async () => {
+		expect((await archive(owner, { archived: true })).status).toBe(409);
+		expect((await del(owner)).status).toBe(409);
+		expect(await stored()).not.toHaveProperty("archivedAt");
+	});
+
+	it("is not found for another user, or through another chat", async () => {
+		await end();
+		expect((await archive(stranger, { archived: true })).status).toBe(404);
+		expect((await del(stranger)).status).toBe(404);
+		expect((await del(owner, { id: new ObjectId().toString() })).status).toBe(404);
+		expect(await stored()).not.toBeNull();
+	});
+
+	it("archives, stays listed as archived, and a new run brings it back", async () => {
+		await end();
+		expect((await archive(owner, { archived: "yes" })).status).toBe(400);
+		expect((await archive(owner, { archived: true })).status).toBe(200);
+		const res = await get(list, `/api/v2/conversations/${conversationId}/tasks`, owner, {
+			id: conversationId.toString(),
+		});
+		const body = superjson.parse<{ tasks: Array<{ archived?: boolean }> }>(await res.text());
+		expect(body.tasks[0].archived).toBe(true);
+		expect((await archive(owner, { archived: false })).status).toBe(200);
+		expect(await stored()).not.toHaveProperty("archivedAt");
+		await archive(owner, { archived: true });
+		const run = await claimResume(owner.user._id, taskId, []);
+		expect(run?.task).not.toHaveProperty("archivedAt");
+	});
+
+	it("deletes it with the transcript of the call it was moved from, and no other", async () => {
+		const row = (uuid: string, over: object) => ({
+			_id: new ObjectId(),
+			conversationId,
+			messageId: "m1",
+			uuid,
+			title: "Sky colour",
+			model: "m",
+			status: "background" as const,
+			entries: [],
+			createdAt: new Date(),
+			updatedAt: new Date(),
+			...over,
+		});
+		await collections.subAgentTranscripts.deleteMany({});
+		await collections.subAgentTranscripts.insertMany([
+			// Its last write may have failed: it still reads as running.
+			row("moved", { status: "running" }),
+			row("same-title", {}),
+			row("done", { status: "done" }),
+		]);
+		await collections.backgroundTasks.updateOne(
+			{ _id: taskId },
+			{ $set: { state: "done", originMessageId: "m1", movedFrom: "moved" } }
+		);
+		expect((await del(owner)).status).toBe(200);
+		expect(await stored()).toBeNull();
+		const left = await collections.subAgentTranscripts.find({ conversationId }).toArray();
+		expect(left.map((r) => r.uuid).sort()).toEqual(["done", "same-title"]);
+		const chat = await collections.conversations.findOne({ _id: conversationId });
+		expect(chat?.deletedSubAgents).toEqual(["moved"]);
+	});
+
+	it("finds the transcript of an older moved task by its message and title", async () => {
+		await collections.subAgentTranscripts.deleteMany({});
+		await collections.subAgentTranscripts.insertOne({
+			_id: new ObjectId(),
+			conversationId,
+			messageId: "m1",
+			uuid: "old",
+			title: "Sky colour",
+			model: "m",
+			status: "background",
+			entries: [],
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		await collections.backgroundTasks.updateOne(
+			{ _id: taskId },
+			{ $set: { state: "failed", originMessageId: "m1" } }
+		);
+		expect((await del(owner)).status).toBe(200);
+		expect(await collections.subAgentTranscripts.countDocuments({ conversationId })).toBe(0);
 	});
 });

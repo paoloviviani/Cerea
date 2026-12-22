@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Users can archive and delete helpers and background tasks.** Finished ones have a **⋯** menu in the **In this chat** panel. Archived ones move under **Archived** in the same panel and can be brought back. Deleting asks first and removes the stored transcript; the messages in the chat stay as they are, with any result the assistant already read or reported. No configuration to change.
 - **Labels in the "In this chat" panel no longer spill out of their tile.** The Italian labels of helpers and background tasks, and the English one of schedules, were too long and are now shorter words. No action needed on update.
 - **Sub-agents and background tasks now recover from two kinds of bad model reply, as the chat does.** A tool call cut off by the output limit is asked for again, and a call written as text instead of made is asked for once more. No action needed on update.
 - **A helper (sub-agent) reads at most 20 web pages in all.** Reading a page's structure, offered where a headless browser runs, now counts towards the same 20. It had a separate count of 20 in v0.96.0. No action needed on update.

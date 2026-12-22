@@ -99,6 +99,13 @@ erased with it (no TTL, like a background task's thread). It is not the log in
   come from the messages' `SubAgent` updates, so they work for older calls too; a call with no
   row shows its steps and answer and says the transcript was not kept. The card offers the
   transcript only under the `SUBAGENT_TRANSCRIPTS` context that `ChatWindow` sets.
+- **Archive and delete** (`marks.ts`; `PATCH { archived }` and `DELETE` on the same URL): the list
+  comes from the messages, so the choice is marked on the conversation (`archivedSubAgents`,
+  `deletedSubAgents`, by uuid, like `prunedArtifactVersions`) and also works for a call with no row.
+  Deleting removes the row and the call's `subAgentRuns` rows; the writer never upserts, so a late
+  write does not bring it back. A call working or paused in a turn that is alive
+  (`isTurnAlive`) is a 409; the panel offers the menu only once the card reads as finished. The message keeps its card, steps and answer, and
+  `nestedAgentCalls` (arguments, no results) expires within its day.
 
 ## Approvals
 

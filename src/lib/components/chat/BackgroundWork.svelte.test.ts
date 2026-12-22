@@ -5,9 +5,11 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
+import { settled } from "#lib/components/__tests__/settled.ts";
 import DeliverablesPanel from "./DeliverablesPanel.svelte";
 import BackgroundTaskPane from "./BackgroundTaskPane.svelte";
 import BackgroundTaskRow from "./BackgroundTaskRow.svelte";
+import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 import { exportConversation } from "#lib/stores/exportConversation.ts";
 import type { BackgroundTaskDetail, BackgroundTaskView } from "#lib/types/BackgroundTask.ts";
@@ -18,11 +20,15 @@ const api = vi.hoisted(() => ({
 	getChatTask: vi.fn(),
 	cancelChatTask: vi.fn(),
 	listSchedules: vi.fn(),
+	archiveChatTask: vi.fn(),
+	deleteChatTask: vi.fn(),
 }));
 vi.mock("#lib/backgroundTasksApi.ts", () => ({
 	listChatTasks: api.listChatTasks,
 	getChatTask: api.getChatTask,
 	cancelChatTask: api.cancelChatTask,
+	archiveChatTask: api.archiveChatTask,
+	deleteChatTask: api.deleteChatTask,
 }));
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
@@ -59,13 +65,15 @@ const schedule = (over: Partial<ScheduleView> = {}): ScheduleView =>
 		...over,
 	}) as ScheduleView;
 
-const mount = (onsend?: (text: string) => boolean) => {
+const mount = async (onsend?: (text: string) => boolean) => {
 	sidePane.openLibrary();
-	return renderWithApp(
+	const screen = await renderWithApp(
 		DeliverablesPanel,
 		{ items: [], onsend },
 		{ page: { route: { id: "/conversation/[id]" }, params: { id: "conv123456" }, data: {} } }
 	);
+	await settled();
+	return screen;
 };
 
 beforeEach(() => {
@@ -282,6 +290,51 @@ describe("A background task's side view", () => {
 		api.getChatTask.mockRejectedValue(new Error("status 404"));
 		const screen = await mountPane();
 		await expect.element(screen.getByText("Background work could not be loaded.")).toBeVisible();
+		screen.unmount();
+	});
+});
+
+describe("archiving and deleting a background task", () => {
+	const done = (over: Partial<BackgroundTaskView> = {}) => view({ state: "done", ...over });
+
+	it("offers the menu once the task is not working", async () => {
+		api.listChatTasks.mockResolvedValue([view(), done({ id: "t2", title: "Old read" })]);
+		const screen = await mount();
+		await expect
+			.element(screen.getByRole("button", { name: "Manage Old read" }))
+			.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /^Manage/ }).elements()).toHaveLength(1);
+		screen.unmount();
+	});
+
+	it("archives a task, and lists it under Archived without Resume", async () => {
+		api.listChatTasks
+			.mockResolvedValueOnce([done({ state: "failed" })])
+			.mockResolvedValue([done({ state: "failed", archived: true })]);
+		api.archiveChatTask.mockReset().mockResolvedValue("ok");
+		const screen = await mount(() => true);
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByTestId("entry-archive").click();
+		expect(api.archiveChatTask).toHaveBeenCalledWith("conv123456", "t1", true);
+		await expect.element(screen.getByTestId("background-work-heading")).not.toBeInTheDocument();
+		await screen.getByRole("button", { name: "Archived (1)" }).click();
+		await expect.element(screen.getByTestId("background-task-row")).toBeInTheDocument();
+		await expect.element(screen.getByTestId("background-task-resume")).not.toBeInTheDocument();
+		screen.unmount();
+	});
+
+	it("deletes a task after the question", async () => {
+		api.listChatTasks.mockResolvedValue([done({ movedFrom: "card-1" })]);
+		api.deleteChatTask.mockReset().mockResolvedValue("ok");
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByTestId("entry-delete").click();
+		await screen.getByRole("button", { name: "Delete task" }).click();
+		expect(api.deleteChatTask).toHaveBeenCalledWith("conv123456", "t1");
+		await expect.element(screen.getByTestId("background-task-row")).not.toBeInTheDocument();
+		// The card it was moved from says that its transcript is gone.
+		expect(subAgentMarks.isDeleted("card-1")).toBe(true);
+		subAgentMarks.set();
 		screen.unmount();
 	});
 });

@@ -6,7 +6,16 @@
 import { ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { collections, ready } from "#lib/server/database.ts";
-import { claimResume, createTask, finishRun, heartbeat, markInterrupted } from "./store";
+import {
+	claimResume,
+	createTask,
+	finishRun,
+	heartbeat,
+	markInterrupted,
+	setTaskArchived,
+	TaskLimitError,
+} from "./store";
+import { maxRunningTasksPerUser } from "./limits";
 
 await ready;
 const userId = new ObjectId();
@@ -59,6 +68,17 @@ describe("a task's run lease", () => {
 		expect(next?.runId).not.toBe(runId);
 		expect(await stored(task._id)).toMatchObject({ state: "running", runId: next?.runId, runs: 2 });
 		expect(await heartbeat(task._id, runId)).toBe(false);
+	});
+
+	it("an archived task that cannot be resumed for want of room stays archived", async () => {
+		const { task, runId } = await start();
+		await finishRun(task._id, runId, { state: "done", result: "ok" });
+		await setTaskArchived(userId, task._id, true);
+		for (let i = 0; i < maxRunningTasksPerUser(); i += 1) await start();
+		await expect(claimResume(userId, task._id, [])).rejects.toBeInstanceOf(TaskLimitError);
+		const row = await stored(task._id);
+		expect(row).toMatchObject({ state: "done", result: "ok" });
+		expect(row?.archivedAt).toBeInstanceOf(Date);
 	});
 
 	it("the sweep takes a run whose heartbeat is older than the window, and clears its lease", async () => {

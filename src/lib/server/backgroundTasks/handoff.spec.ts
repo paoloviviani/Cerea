@@ -200,6 +200,8 @@ describe("Continue in background", () => {
 		const row = await onlyTask();
 		expect(row?.title).toBe("Sky");
 		expect(row?.originMessageId).toBe("a1");
+		// Deleting the task finds the transcript this call left by it.
+		expect(row?.movedFrom).toBe(ctx.uuid);
 		// The thread it had: the brief, the round it made, its result, then the note.
 		expect(row?.thread.map((m) => m.role)).toEqual(["user", "assistant", "tool", "user"]);
 		expect(row?.thread.at(-1)).toEqual({ role: "user", content: MOVED_NOTE });

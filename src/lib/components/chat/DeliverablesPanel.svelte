@@ -22,7 +22,16 @@
 	import type { SubAgentRow } from "#lib/utils/subAgents.ts";
 	import BackgroundScheduleRow from "./BackgroundScheduleRow.svelte";
 	import type { ChatAgentSession } from "#lib/utils/agentSessions.ts";
-	import { cancelChatTask, listChatTasks } from "#lib/backgroundTasksApi.ts";
+	import {
+		archiveChatTask,
+		archiveSubAgent,
+		cancelChatTask,
+		deleteChatTask,
+		deleteSubAgent,
+		listChatTasks,
+	} from "#lib/backgroundTasksApi.ts";
+	import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import { listSchedules } from "#lib/codeApi.ts";
 	import { taskIsLive } from "#lib/utils/backgroundWork.ts";
 	import type { BackgroundTaskView } from "#lib/types/BackgroundTask.ts";
@@ -98,11 +107,20 @@
 	);
 
 	// One moved to the background is already a row of Background work.
-	let subAgents = $derived(allSubAgents.filter((s) => s.phase !== "background"));
+	let listedSubAgents = $derived(
+		allSubAgents.filter((s) => s.phase !== "background" && !subAgentMarks.isDeleted(s.uuid))
+	);
+	let subAgents = $derived(listedSubAgents.filter((s) => !subAgentMarks.isArchived(s.uuid)));
+	let archivedSubAgents = $derived(listedSubAgents.filter((s) => subAgentMarks.isArchived(s.uuid)));
 
 	// Background work (ADR 0143): the chat's background tasks and schedules, read while the pane is
 	// open on this list, and again every few seconds while one task is working.
-	let tasks = $state<BackgroundTaskView[]>([]);
+	let allTasks = $state<BackgroundTaskView[]>([]);
+	let tasks = $derived(allTasks.filter((task) => !task.archived));
+	let archivedTasks = $derived(allTasks.filter((task) => task.archived));
+	let archivedCount = $derived(archivedSubAgents.length + archivedTasks.length);
+	let archivedOpen = $state(false);
+	let archiveError = $state<string | null>(null);
 	let schedules = $state<ScheduleView[]>([]);
 	let backgroundFailed = $state(false);
 	let cancelling = $state<Record<string, boolean>>({});
@@ -113,7 +131,7 @@
 		try {
 			const next = await listChatTasks(id);
 			// A different chat opened while this was loading: its list is not this one's.
-			if (id === conversationId) tasks = next;
+			if (id === conversationId) allTasks = next;
 			backgroundFailed = false;
 		} catch {
 			backgroundFailed = true;
@@ -146,6 +164,54 @@
 		}
 		cancelling[task.id] = false;
 		await loadTasks(conversationId);
+	}
+
+	/** Archive or bring back a helper or a task; what went wrong is said in the panel. */
+	async function archive(change: Promise<"ok" | "busy">, done: () => void): Promise<void> {
+		archiveError = null;
+		try {
+			if ((await change) === "ok") done();
+			else archiveError = m["chat.entries.busy"]();
+		} catch {
+			archiveError = m["chat.entries.archive_failed"]();
+		}
+	}
+
+	/** Delete one; the dialog shows what a rejection says. */
+	async function remove(change: Promise<"ok" | "busy">): Promise<void> {
+		let result: "ok" | "busy";
+		try {
+			result = await change;
+		} catch {
+			throw new Error(m["chat.entries.delete_failed"]());
+		}
+		if (result === "busy") throw new Error(m["chat.entries.busy"]());
+	}
+
+	function archiveHelper(uuid: string, archived: boolean): void {
+		if (!conversationId) return;
+		void archive(archiveSubAgent(conversationId, uuid, archived), () =>
+			subAgentMarks.markArchived(uuid, archived)
+		);
+	}
+
+	async function deleteHelper(uuid: string): Promise<void> {
+		if (!conversationId) return;
+		await remove(deleteSubAgent(conversationId, uuid));
+		subAgentMarks.markDeleted(uuid);
+	}
+
+	function archiveTask(task: BackgroundTaskView, archived: boolean): void {
+		if (!conversationId) return;
+		const id = conversationId;
+		void archive(archiveChatTask(id, task.id, archived), () => void loadTasks(id));
+	}
+
+	async function deleteTask(task: BackgroundTaskView): Promise<void> {
+		if (!conversationId) return;
+		await remove(deleteChatTask(conversationId, task.id));
+		allTasks = allTasks.filter((row) => row.id !== task.id);
+		if (task.movedFrom) subAgentMarks.markDeleted(task.movedFrom);
 	}
 
 	function resumeTask(task: BackgroundTaskView): void {
@@ -216,10 +282,11 @@
 	$effect(() => {
 		if (!(sidePane.open && sidePane.view === "library" && conversationId)) return;
 		const id = conversationId;
+		archiveError = null;
 		void loadTasks(id);
 		void loadSchedules(id);
 		const timer = setInterval(() => {
-			if (tasks.some((task) => taskIsLive(task.state))) void loadTasks(id);
+			if (allTasks.some((task) => taskIsLive(task.state))) void loadTasks(id);
 		}, BACKGROUND_POLL_MS);
 		return () => clearInterval(timer);
 	});
@@ -564,7 +631,12 @@
 						</p>
 						<ul class="space-y-2">
 							{#each subAgents as subAgent (subAgent.uuid)}
-								<SubAgentRowItem {subAgent} onopen={(uuid) => sidePane.openSubAgent(uuid)} />
+								<SubAgentRowItem
+									{subAgent}
+									onopen={(uuid) => sidePane.openSubAgent(uuid)}
+									onarchive={archiveHelper}
+									ondelete={deleteHelper}
+								/>
 							{/each}
 						</ul>
 					</section>
@@ -593,6 +665,8 @@
 									onopen={(row) => sidePane.openBackgroundTask(row.id)}
 									onresume={onsend ? resumeTask : undefined}
 									oncancel={cancelTask}
+									onarchive={archiveTask}
+									ondelete={deleteTask}
 								/>
 							{/each}
 							{#each agentSessions as session (`${session.deviceId}:${session.sessionId}`)}
@@ -602,6 +676,48 @@
 								<BackgroundScheduleRow {schedule} />
 							{/each}
 						</ul>
+					</section>
+				{/if}
+
+				{#if unified && archiveError}
+					<p class="mt-4 text-xs text-danger" role="alert">{archiveError}</p>
+				{/if}
+				{#if unified && archivedCount > 0}
+					<section class="mt-6" aria-label={m["chat.list.tab.archived"]()}>
+						<button
+							type="button"
+							class="flex items-center gap-1 text-xs text-ink-muted hover:text-ink"
+							aria-expanded={archivedOpen}
+							data-testid="archived-toggle"
+							onclick={() => (archivedOpen = !archivedOpen)}
+						>
+							<LucideChevronRight
+								class="size-3.5 transition-transform duration-200 {archivedOpen ? 'rotate-90' : ''}"
+							/>
+							{m["chat.entries.archived"]({ count: archivedCount })}
+						</button>
+						{#if archivedOpen}
+							<ul class="mt-2 space-y-2" data-testid="archived-entries">
+								{#each archivedSubAgents as subAgent (subAgent.uuid)}
+									<SubAgentRowItem
+										{subAgent}
+										archived
+										onopen={(uuid) => sidePane.openSubAgent(uuid)}
+										onarchive={archiveHelper}
+										ondelete={deleteHelper}
+									/>
+								{/each}
+								{#each archivedTasks as task (task.id)}
+									<BackgroundTaskRow
+										{task}
+										onopen={(row) => sidePane.openBackgroundTask(row.id)}
+										oncancel={cancelTask}
+										onarchive={archiveTask}
+										ondelete={deleteTask}
+									/>
+								{/each}
+							</ul>
+						{/if}
 					</section>
 				{/if}
 
