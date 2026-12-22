@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A helper (sub-agent) reads at most 20 web pages in all.** Reading a page's structure, offered where a headless browser runs, now counts towards the same 20. It had a separate count of 20 in v0.96.0. No action needed on update.
+
 ## v0.96.0 — 2026-12-22
 
 Pins: Cerea `0.96.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.46.1`, other images unchanged.
