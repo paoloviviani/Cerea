@@ -461,6 +461,27 @@ function buttonsPdf(): Uint8Array {
 test.describe("on a phone", () => {
 	test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 
+	test("a finger draws on the page", async ({ page, db, seedConversation }) => {
+		const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
+		const viewer = await startEditing(page, cid);
+		await viewer.getByRole("button", { name: "Draw", exact: true }).tap();
+		await expect(viewer.getByRole("button", { name: "Black" })).toBeVisible();
+		const box = await viewer.locator(".page").first().boundingBox();
+		if (!box) throw new Error("no page");
+		// Real touch events: Playwright's `touchscreen` can only tap.
+		const touch = await page.context().newCDPSession(page);
+		const send = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
+			touch.send("Input.dispatchTouchEvent", {
+				type,
+				touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+			});
+		const y = box.y + box.height * 0.7;
+		await send("touchStart", box.x + 40, y);
+		for (let i = 1; i <= 10; i++) await send("touchMove", box.x + 40 + i * 15, y + (i % 2) * 20);
+		await send("touchEnd", 0, 0);
+		await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	});
+
 	test("every editing control is on screen and a highlight can be made", async ({
 		page,
 		db,
