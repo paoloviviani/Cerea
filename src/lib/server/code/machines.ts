@@ -94,6 +94,7 @@ import {
 	RUN_TOOLS_CALL_FEATURE,
 } from "#lib/server/code/machineCalls.ts";
 import { codeAgentsEnabled, localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
+import { every } from "#lib/server/jobs/index.ts";
 
 const HELLO_TIMEOUT_MS = 10_000;
 const PING_INTERVAL_MS = 20_000;
@@ -507,19 +508,18 @@ async function tokenVerdict(token: string): Promise<"valid" | "invalid" | "unkno
 	}
 }
 
-let revalidationInterval: ReturnType<typeof setInterval> | null = null;
+let stopRevalidation: (() => void) | null = null;
 
-/** Start the periodic tick above. Idempotent (a second call is a no-op) and
- * called once from `initServer()`, like the other background loops there —
- * not at module load, so it never starts before config/DB are ready and
- * never runs in a test that merely imports this module. */
+/** Start the periodic tick above, until exit. Idempotent (a second call is a
+ * no-op) and called once from `initServer()`, like the other background loops
+ * there — not at module load, so it never starts before config/DB are ready
+ * and never runs in a test that merely imports this module. */
 export function startMachineRevalidationLoop(): void {
-	if (revalidationInterval) return;
-	revalidationInterval = setInterval(() => {
-		revalidateLiveMachineConnections().catch((err) =>
-			logger.warn({ err }, "machine link: revalidation tick failed")
-		);
-	}, GATEWAY_REVALIDATION_INTERVAL_MS);
+	stopRevalidation ??= every(
+		GATEWAY_REVALIDATION_INTERVAL_MS,
+		revalidateLiveMachineConnections,
+		"machine link: revalidation tick failed"
+	);
 }
 
 /** Sent once the browser confirms a pending machine (spec §4). A no-op if
