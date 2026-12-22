@@ -55,6 +55,7 @@ import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdate
 import { applyUpdateToMessage } from "#lib/server/generation/applyUpdate.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
+import { stoppedCards } from "#lib/server/textGeneration/builtinTools/subAgentApprovals.ts";
 import { closeOwnParks } from "#lib/server/generation/parkedSweeper.ts";
 import { currentUserToken, settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
 import { createGenerationWriter, type GenerationWriter } from "#lib/server/generation/writer.ts";
@@ -1015,16 +1016,23 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				}
 			}
 
+			if (abortedByUser) {
+				// A helper or the round may have asked for an approval just before it saw the Stop:
+				// closed, or the answer (or its expiry) would bring the stopped turn back.
+				await closeOwnParks(turnKey);
+				for (const card of stoppedCards(messageToWriteTo.updates ?? [])) {
+					await update(card).catch((err) =>
+						logger.warn({ err: String(err) }, "[turn] could not close a stopped helper's card")
+					);
+				}
+			}
+
 			if (!hasError && !finishedStatusSent) {
 				await update({
 					type: MessageUpdateType.Status,
 					status: MessageUpdateStatus.Finished,
 				});
 			}
-
-			// A helper or the round may have asked for an approval just before it saw the Stop: closed,
-			// or the answer (or its expiry) would bring the stopped turn back.
-			if (abortedByUser) await closeOwnParks(turnKey);
 
 			// An overtaken run (a newer generation took the turn over while this one
 			// was finishing a slow call) must not write its stale snapshot over the

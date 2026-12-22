@@ -862,6 +862,7 @@ export async function* executeToolCalls({
 						queue,
 						userId: owner?.userId,
 						sessionId: owner?.sessionId,
+						signal: abortSignal,
 					})
 				: { opened: false as const, reason: "no chat to ask" };
 

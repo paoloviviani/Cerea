@@ -20,7 +20,7 @@ import { collections, ready } from "#lib/server/database.ts";
 import { endRoundOnStop } from "#lib/server/generation/parkedSweeper.ts";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
 import { createDelegateTools } from "./delegateTool";
-import { resumeAnsweredSubAgents } from "./subAgentApprovals";
+import { pauseSubAgent, resumeAnsweredSubAgents } from "./subAgentApprovals";
 import type { NestedAgentBuiltinTool, NestedAgentDeps } from "./nestedAgent";
 import type { BuiltinToolContext } from "./types";
 import {
@@ -226,6 +226,33 @@ describe("a helper that needs the person's approval (ADR 0147)", () => {
 		expect(await collections.subAgentRuns.countDocuments({ conversationId })).toBe(0);
 		expect(mocks.callMcpTool).not.toHaveBeenCalled();
 	});
+
+	it.each(["before it asks", "while it asks"])(
+		"withdraws the ask when stopped %s",
+		async (when) => {
+			const stop = new AbortController();
+			const { ctx, updates } = turn("d1");
+			if (when === "before it asks") stop.abort();
+			const asked = await pauseSubAgent({
+				ctx: { ...ctx, abortSignal: stop.signal },
+				tool: "delegate",
+				params: { title: "A job", allowed: ["srv_write"] },
+				paused: {} as never,
+				ask: { tool: "srv:write", args: {}, mcp: { server: "srv", toolName: "write" } },
+				card: {
+					waiting: () => stop.abort(),
+					running: () => undefined,
+					snapshot: () => ({}) as never,
+				},
+			});
+
+			expect(asked).toBe(false);
+			expect(await pendingPrompts()).toHaveLength(0);
+			expect(await collections.subAgentRuns.countDocuments({ conversationId })).toBe(0);
+			expect(await collections.turnStates.countDocuments({ conversationId })).toBe(0);
+			expect(updates).toEqual([]);
+		}
+	);
 
 	it("a Stop ends a helper that carries on, while its model is still working", async () => {
 		const first = process_(model().openai);

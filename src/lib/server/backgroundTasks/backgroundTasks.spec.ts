@@ -64,29 +64,35 @@ type Reply = { content?: string | null; calls?: Array<{ name: string; args?: obj
 /** A model that answers from a script; a function step may wait (a task that is still working). */
 function scripted(script: Array<Reply | (() => Promise<Reply>)>) {
 	let next = 0;
-	const requests: Array<{ messages: Array<{ role: string; content?: unknown }> }> = [];
-	const create = vi.fn(async (req: { messages: Array<{ role: string; content?: unknown }> }) => {
-		requests.push({ messages: [...req.messages] });
-		const step = script[Math.min(next, script.length - 1)];
-		next += 1;
-		const reply = typeof step === "function" ? await step() : step;
-		return {
-			choices: [
-				{
-					finish_reason: reply.calls?.length ? "tool_calls" : "stop",
-					message: {
-						content: reply.content ?? null,
-						tool_calls: (reply.calls ?? []).map((call, index) => ({
-							id: `call_${next}_${index}`,
-							type: "function",
-							function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
-						})),
+	type Msgs = Array<{ role: string; content?: unknown }>;
+	const requests: Array<{ messages: Msgs; tools?: string[] }> = [];
+	const create = vi.fn(
+		async (req: { messages: Msgs; tools?: { function: { name: string } }[] }) => {
+			requests.push({
+				messages: [...req.messages],
+				tools: req.tools?.map((tool) => tool.function.name),
+			});
+			const step = script[Math.min(next, script.length - 1)];
+			next += 1;
+			const reply = typeof step === "function" ? await step() : step;
+			return {
+				choices: [
+					{
+						finish_reason: reply.calls?.length ? "tool_calls" : "stop",
+						message: {
+							content: reply.content ?? null,
+							tool_calls: (reply.calls ?? []).map((call, index) => ({
+								id: `call_${next}_${index}`,
+								type: "function",
+								function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
+							})),
+						},
 					},
-				},
-			],
-			usage: { total_tokens: 10 },
-		};
-	});
+				],
+				usage: { total_tokens: 10 },
+			};
+		}
+	);
 	return { openai: { chat: { completions: { create } } } as unknown as OpenAI, requests };
 }
 
@@ -768,6 +774,49 @@ describe("task_send", () => {
 		await until(async () => (await stateOf(_id.toString())) === "done" && requests.length >= 3);
 		const row = await collections.backgroundTasks.findOne({ _id });
 		expect(row?.result).toBe("all of it");
+	});
+
+	it("keeps the connector tools a run loaded for the next one", async () => {
+		const conversationId = await seedConversation();
+		const { openai, requests } = scripted([
+			{ calls: [{ name: "load_tools" }] },
+			{ content: "Loaded and done." },
+			{ content: "Again." },
+		]);
+		const connectors = { version: 0 };
+		const deps: NestedAgentDeps = { ...depsFor(openai), connectors };
+		deps.hostBuiltinTools.push({
+			name: "load_tools",
+			definition: {
+				type: "function",
+				function: { name: "load_tools", description: "load", parameters: { type: "object" } },
+			},
+			execute: async () => {
+				deps.mapping.maps_find = { fnName: "maps_find", server: "maps", tool: "find" };
+				deps.mcpTools.push({
+					type: "function",
+					function: { name: "maps_find", description: "find", parameters: { type: "object" } },
+				});
+				connectors.version += 1;
+				return { resultText: "Loaded." };
+			},
+		});
+		const { start, send } = toolsFor(deps);
+		const id = idOf(
+			text(
+				await start.execute(
+					{ title: "Map", task: "Find the place on the map", tools: ["load_tools"] },
+					ctxFor(conversationId)
+				)
+			)
+		);
+		await until(async () => (await stateOf(id)) === "done");
+		expect((await taskById(id)).tools).toEqual(["load_tools", "maps_find"]);
+
+		await send.execute({ task_id: id, message: "And the next one?" }, ctxFor(conversationId));
+		await until(async () => (await taskById(id)).runs === 2 && (await stateOf(id)) === "done");
+		// `web_search` was on offer and left out from the start: still out.
+		expect(requests.at(-1)?.tools).toEqual(["load_tools", "maps_find"]);
 	});
 
 	it("continues a finished task on its own thread, with a fresh run, and wakes the chat again", async () => {

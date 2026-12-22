@@ -118,6 +118,7 @@ export async function pauseSubAgent({
 		subAgent: { runId, kind: tool, title: params.title },
 		userId: ctx.userId,
 		sessionId: ctx.sessionId,
+		signal: ctx.abortSignal,
 	});
 	if (!opened.opened) {
 		logger.warn({ reason: opened.reason }, "[sub-agent] the approval could not be shown");
@@ -363,6 +364,16 @@ export async function closeUnresumedSubAgents(
 		updates.push(toolError(run.toolUuid, reason), cardUpdate(run, "failed"));
 	}
 	return updates;
+}
+
+/** The cards of helpers still at work or waiting in a turn the user stopped, saying so. */
+export function stoppedCards(updates: readonly MessageUpdate[]): MessageSubAgentUpdate[] {
+	return updates.flatMap((update) =>
+		update.type === MessageUpdateType.SubAgent &&
+		(update.status === "running" || update.status === "waiting")
+			? [{ ...update, status: "stopped" as const }]
+			: []
+	);
 }
 
 /**

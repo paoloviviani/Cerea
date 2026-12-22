@@ -17,6 +17,7 @@ import {
 	closeUnresumedSubAgents,
 	hasAnsweredSubAgentRuns,
 	hasWaitingSubAgentRuns,
+	stoppedCards,
 	stopSubAgentRuns,
 } from "#lib/server/textGeneration/builtinTools/subAgentApprovals.ts";
 import {
@@ -419,14 +420,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	const recordStop = async () => {
 		stopped = true;
 		await closeOwnParks(turnKey);
-		for (const update of [...(message.updates ?? [])]) {
-			if (
-				update.type === MessageUpdateType.SubAgent &&
-				(update.status === "running" || update.status === "waiting")
-			) {
-				apply({ ...update, status: "stopped" });
-			}
-		}
+		for (const update of stoppedCards(message.updates ?? [])) apply(update);
 		for (const update of recordInterruptedCalls(
 			message.updates ?? [],
 			"the user stopped the turn, or sent a new message, while it ran",

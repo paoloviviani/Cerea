@@ -57,6 +57,7 @@ export async function openToolApprovalPrompt({
 	codeRun,
 	userId,
 	sessionId,
+	signal,
 }: {
 	sink: ElicitationSink;
 	toolUuid: string;
@@ -77,6 +78,8 @@ export async function openToolApprovalPrompt({
 	codeRun?: { executionId: string };
 	userId?: ObjectId;
 	sessionId?: string;
+	/** The turn's own signal: a prompt recorded as the user stops the turn is withdrawn, never shown. */
+	signal?: AbortSignal;
 }): Promise<{ opened: boolean; queued?: boolean; elicitationId?: string; reason?: string }> {
 	// Helpers of one turn run side by side in one process: which of them opens the card and which
 	// queues behind it is decided one at a time, or both would find nothing open and show a card.
@@ -179,6 +182,10 @@ export async function openToolApprovalPrompt({
 		} catch (err) {
 			logger.error({ err, tool }, "[tool-approval] failed to record prompt");
 			return { opened: false, reason: "could not be recorded" };
+		}
+		if (signal?.aborted) {
+			await collections.mcpElicitations.deleteOne({ elicitationId, status: "pending" });
+			return { opened: false, reason: "the turn was stopped" };
 		}
 
 		sink.emit({
