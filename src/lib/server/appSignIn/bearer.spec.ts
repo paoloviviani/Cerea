@@ -28,9 +28,7 @@ vi.mock("#lib/server/appConfig.ts", async (original) => {
 vi.mock("#lib/server/identity/gatewayIdentity.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/identity/gatewayIdentity.ts")>()),
 	me: async (token: string) =>
-		typeof gatewayAnswer.value === "function"
-			? gatewayAnswer.value(token)
-			: gatewayAnswer.value,
+		typeof gatewayAnswer.value === "function" ? gatewayAnswer.value(token) : gatewayAnswer.value,
 }));
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
