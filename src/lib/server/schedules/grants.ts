@@ -18,6 +18,7 @@
  * grant: chat behaves as it always did, and schedules explain what the administrator must allow.
  */
 
+import { randomUUID } from "node:crypto";
 import { ownerFilterValue, personKeyMigrationEnabled } from "#lib/server/identity/personKey.ts";
 import type { TokenSet } from "#lib/server/auth.ts";
 import type { ObjectId, UpdateFilter } from "mongodb";
@@ -124,6 +125,35 @@ export async function enableScheduleUse(userId: ObjectId): Promise<boolean> {
 }
 
 /**
+ * Which grant the user has now, or null when there is none. The id is minted only when the grant is
+ * made, so it survives refreshes and later logins; a grant from before the id existed has none.
+ */
+export async function grantGenerationOf(userId: ObjectId): Promise<{ generation?: string } | null> {
+	const row = await findOwnedRow(collections.scheduleGrants, userId);
+	return row ? { ...(row.generation ? { generation: row.generation } : {}) } : null;
+}
+
+/**
+ * The user withdrew background access: whatever was given the grant's id (app sign-ins) has to ask
+ * again, although the grant itself stays for the sessions.
+ */
+export async function newGrantGeneration(userId: ObjectId): Promise<void> {
+	await collections.scheduleGrants.updateMany(
+		{ userId: await ownerFilterValue(userId) },
+		{ $set: { generation: randomUUID(), updatedAt: new Date() } }
+	);
+}
+
+function opens(sealed: string): boolean {
+	try {
+		open(sealed);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Keep the tokens a login produced, replacing the older grant. Returns false when there is nothing to
  * keep (the IdP issued no refresh token) or it cannot be kept safely (no `CHAT_SECRET_KEY`): the
  * login then goes on as it always did.
@@ -145,6 +175,9 @@ export async function saveGrant(
 	let replaced: string | undefined;
 	await withUserLock(userId, async () => {
 		replaced = (await findOwnedRow(collections.scheduleGrants, userId))?.refreshSealed;
+		// A grant that can no longer be opened was not usable: this one is a new grant.
+		const lost = replaced !== undefined && !opens(replaced);
+		const generation = { generation: randomUUID() };
 		const update: UpdateFilter<ScheduleGrant> = {
 			$set: {
 				refreshSealed: seal(tokens.refresh_token as string),
@@ -161,11 +194,12 @@ export async function saveGrant(
 					: {}),
 				...(tokens.scope ? { scope: tokens.scope } : {}),
 				updatedAt: now,
+				...(lost ? generation : {}),
 			},
 			...(tokens.access_token
 				? {}
 				: { $unset: { accessSealed: "", accessExpiresAt: "", accessLifetimeMs: "" } }),
-			$setOnInsert: { userId, createdAt: now },
+			$setOnInsert: { userId, createdAt: now, ...(lost ? {} : generation) },
 		};
 		await writeOwnedRow(collections.scheduleGrants, userId, {}, (filter, set) =>
 			collections.scheduleGrants.updateOne(filter, withOwnerSet(update, set), { upsert: true })
@@ -226,32 +260,57 @@ export interface GrantAccess {
  * An access token for the person, refreshed from their grant when the cached one has less than
  * `leewayMs` (never more than half its lifetime) left. Serialised per person, so a browser session and
  * a scheduled run asking at once share one refresh and never present a rotated refresh token. Throws
- * `GrantMissingError` (no grant, or `forSchedule` and background access is stopped), `GrantRefusedError`
+ * `GrantMissingError` (no grant, `forSchedule` and background access is stopped, or the grant is not
+ * the one named by `generation`), `GrantRefusedError`
  * (the IdP answered the refresh with an OAuth error, or the subject changed: the grant is then already
  * dropped; their schedules stay enabled and skip until a new login), `GrantBusyError` (another refresh holds the lock) or
  * an ordinary error for a refresh that could not reach the IdP.
+ *
+ * With `unlockedRead` a cached token with enough life left is answered without the lock, and one that
+ * has not ended yet is used when the lock stays busy: for callers that ask many times at once.
  */
 export async function accessTokenFor(
 	userId: ObjectId,
-	options: { now?: Date; leewayMs?: number; forSchedule?: boolean; lockWaitMs?: number } = {}
+	options: {
+		now?: Date;
+		leewayMs?: number;
+		forSchedule?: boolean;
+		lockWaitMs?: number;
+		unlockedRead?: boolean;
+		generation?: { id: string | undefined };
+	} = {}
 ): Promise<GrantAccess> {
 	const now = options.now ?? new Date();
 	const baseLeeway = options.leewayMs ?? DEFAULT_LEEWAY_MS;
-	return withUserLock(
+	const readGrant = async () => {
+		const grant = await findOwnedRow(collections.scheduleGrants, userId);
+		if (
+			!grant ||
+			(options.forSchedule && grant.scheduleUse === false) ||
+			(options.generation && grant.generation !== options.generation.id)
+		) {
+			throw new GrantMissingError();
+		}
+		return grant;
+	};
+	const cached = (grant: ScheduleGrant, leewayMs: number): GrantAccess | null =>
+		grant.accessSealed &&
+		grant.accessExpiresAt &&
+		grant.accessExpiresAt.getTime() - now.getTime() > leewayMs
+			? { value: open(grant.accessSealed), expiresAt: grant.accessExpiresAt }
+			: null;
+	const usable = (grant: ScheduleGrant) =>
+		cached(grant, leewayFor(baseLeeway, grant.accessLifetimeMs));
+	if (options.unlockedRead) {
+		const hit = usable(await readGrant());
+		if (hit) return hit;
+	}
+	const refresh = withUserLock(
 		userId,
 		async () => {
-			const grant = await findOwnedRow(collections.scheduleGrants, userId);
-			if (!grant || (options.forSchedule && grant.scheduleUse === false)) {
-				throw new GrantMissingError();
-			}
-			if (
-				grant.accessSealed &&
-				grant.accessExpiresAt &&
-				grant.accessExpiresAt.getTime() - now.getTime() >
-					leewayFor(baseLeeway, grant.accessLifetimeMs)
-			) {
-				return { value: open(grant.accessSealed), expiresAt: grant.accessExpiresAt };
-			}
+			const grant = await readGrant();
+			const hit = usable(grant);
+			if (hit) return hit;
 			let tokens: TokenSet | null;
 			try {
 				tokens = await (
@@ -306,6 +365,14 @@ export async function accessTokenFor(
 		},
 		options.lockWaitMs
 	);
+	try {
+		return await refresh;
+	} catch (err) {
+		if (!(err instanceof GrantBusyError) || !options.unlockedRead) throw err;
+		const left = cached(await readGrant(), 0);
+		if (left) return left;
+		throw err;
+	}
 }
 
 /** Switch off every chat schedule of the person, with the reason they will read (their own Stop; never for an expired grant). */

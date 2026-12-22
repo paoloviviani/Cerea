@@ -18,6 +18,8 @@ export interface AppSignIn {
 	deleteAt: Date;
 	/** Set when there is no background grant: the sign-in ends with the provider's token. */
 	boundUntil?: Date;
+	/** The background grant's id at the last code exchange; another grant does not serve this sign-in. */
+	grantGeneration?: string;
 	revokedAt?: Date;
 	accessHash: string;
 	accessExpiresAt: Date;
@@ -49,11 +51,14 @@ export interface AppSignInRequest {
 	authTime?: Date;
 	signedInAt?: Date;
 	boundUntil?: Date;
+	/** The background grant's id when the user allowed this. */
+	grantGeneration?: string;
 	createdAt: Date;
 	expiresAt: Date;
 	deleteAt: Date;
 	usedAt?: Date;
 	/** `code` only: the sign-in it made, and whether it was presented twice. */
 	signInId?: ObjectId;
+	familyHash?: string;
 	reusedAt?: Date;
 }

@@ -7,6 +7,7 @@ import { ObjectId, type UpdateFilter } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { forgetGatewaySession } from "#lib/server/gatewaySession.ts";
+import { grantGenerationOf } from "#lib/server/schedules/grants.ts";
 import { ownerFilterValue, userIdOfOwner, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -79,11 +80,20 @@ const pairOf = (made: ReturnType<typeof issue>, id: ObjectId): TokenPair => ({
 
 // ---- ending ----
 
-/** Ends one sign-in (both tokens stop at once). False when it had already ended. */
-export async function endAppSignIn(id: ObjectId, reason: string): Promise<boolean> {
+/**
+ * Ends one sign-in (both tokens stop at once). False when it had already ended.
+ *
+ * An end a token asked for names that token's family or hash in `seen`: after a renewal the row is
+ * the new tokens', and an old one must not end it.
+ */
+export async function endAppSignIn(
+	id: ObjectId,
+	reason: string,
+	seen: Partial<Pick<AppSignIn, "familyHash" | "accessHash">> = {}
+): Promise<boolean> {
 	const now = new Date();
 	const { modifiedCount } = await collections.appSignIns.updateOne(
-		{ _id: id, revokedAt: { $exists: false } },
+		{ ...seen, _id: id, revokedAt: { $exists: false } },
 		{ $set: { revokedAt: now, deleteAt: new Date(now.getTime() + ENDED_KEEP_MS) } }
 	);
 	forgetGatewaySession(appSessionId(id));
@@ -119,7 +129,7 @@ export async function deleteAppSignInsOfUser(userId: ObjectId): Promise<number> 
 export async function listAppSignIns(userId: ObjectId): Promise<AppSignIn[]> {
 	return collections.appSignIns
 		.find({ userId: await ownerFilterValue(userId), ...signInActive() })
-		.sort({ lastUsedAt: -1 })
+		.sort({ createdAt: -1 })
 		.toArray();
 }
 
@@ -160,6 +170,7 @@ export type ConsentFields = Pick<
 	| "authTime"
 	| "signedInAt"
 	| "boundUntil"
+	| "grantGeneration"
 >;
 
 /** The anti-forgery value of one consent page, good for one answer from that web session. */
@@ -222,7 +233,9 @@ async function codeReused(codeId: string): Promise<Grant> {
 		{ $set: { reusedAt: new Date() } },
 		{ returnDocument: "after" }
 	);
-	if (row?.signInId) await endAppSignIn(row.signInId, "code_reused");
+	if (row?.signInId) {
+		await endAppSignIn(row.signInId, "code_reused", { familyHash: row.familyHash });
+	}
 	return REFUSED;
 }
 
@@ -231,6 +244,12 @@ async function usableUser(owner: OwnerKey): Promise<ObjectId | null> {
 	if (!userId) return null;
 	const user = await collections.users.findOne({ _id: userId }, { projection: { mergedInto: 1 } });
 	return user && !user.mergedInto ? userId : null;
+}
+
+/** Whether the background grant is still the one the user's consent was given over. */
+async function sameGrant(userId: ObjectId, generation: string | undefined): Promise<boolean> {
+	const grant = await grantGenerationOf(userId);
+	return grant !== null && grant.generation === generation;
 }
 
 export async function exchangeCode(input: {
@@ -267,15 +286,22 @@ export async function exchangeCode(input: {
 	}
 	const userId = await usableUser(row.userId);
 	if (!userId) return REFUSED;
+	// A bounded sign-in uses no grant.
+	if (!row.boundUntil && !(await sameGrant(userId, row.grantGeneration))) return REFUSED;
 
 	const id = row.renewId ?? new ObjectId();
-	await collections.appSignInRequests.updateOne({ _id: codeId }, { $set: { signInId: id } });
-
 	const family = newFamily();
+	const familyHash = hashSecret(family);
+	await collections.appSignInRequests.updateOne(
+		{ _id: codeId },
+		{ $set: { signInId: id, familyHash } }
+	);
+
 	const made = issue(family, now, row.boundUntil);
 	const fields = {
 		...made.fields,
-		familyHash: hashSecret(family),
+		familyHash,
+		...(row.grantGeneration ? { grantGeneration: row.grantGeneration } : {}),
 		signedInAt: row.signedInAt,
 		...(row.authTime ? { authTime: row.authTime } : {}),
 		...(row.boundUntil ? { boundUntil: row.boundUntil } : {}),
@@ -285,6 +311,7 @@ export async function exchangeCode(input: {
 		const unset: Record<string, ""> = { previousRefreshHash: "", rotatedAt: "" };
 		if (!row.authTime) unset.authTime = "";
 		if (!row.boundUntil) unset.boundUntil = "";
+		if (!row.grantGeneration) unset.grantGeneration = "";
 		const renewed = await collections.appSignIns.updateOne(
 			{
 				_id: row.renewId,
@@ -310,7 +337,7 @@ export async function exchangeCode(input: {
 	// A second use that arrived while this one was still writing found nothing to end.
 	const after = await collections.appSignInRequests.findOne({ _id: codeId });
 	if (after?.reusedAt) {
-		await endAppSignIn(id, "code_reused");
+		await endAppSignIn(id, "code_reused", { familyHash });
 		return REFUSED;
 	}
 	return { ok: true, tokens: pairOf(made, id) };
@@ -343,7 +370,8 @@ export async function rotateRefresh(input: {
 			if (!input.allowUser(row.userId.toString())) return { ok: false, limited: true };
 			limitAsked = true;
 		}
-		if (!(await usableUser(row.userId))) return REFUSED;
+		const userId = await usableUser(row.userId);
+		if (!userId) return REFUSED;
 
 		const current = row.refreshHash === hash;
 		const retry =
@@ -353,9 +381,11 @@ export async function rotateRefresh(input: {
 			row.rotatedAt !== undefined &&
 			now.getTime() - row.rotatedAt.getTime() <= RETRY_MS;
 		if (!current && !retry) {
-			await endAppSignIn(row._id, "refresh_reused");
+			await endAppSignIn(row._id, "refresh_reused", { familyHash });
 			return REFUSED;
 		}
+		// Not ended: the user can allow it again, and the app renews this sign-in.
+		if (!row.boundUntil && !(await sameGrant(userId, row.grantGeneration))) return REFUSED;
 
 		const made = issue(family, now, row.boundUntil);
 		const { modifiedCount } = await collections.appSignIns.updateOne(
@@ -389,7 +419,7 @@ export async function revokeByToken(token: string): Promise<void> {
 			: null;
 	if (!filter) return;
 	const row = await collections.appSignIns.findOne(filter);
-	if (row) await endAppSignIn(row._id, "revoked_by_app");
+	if (row) await endAppSignIn(row._id, "revoked_by_app", filter);
 }
 
 /** Who a revocation is about, for the per-user limit; null when the token names nothing. */

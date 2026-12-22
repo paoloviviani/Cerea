@@ -44,6 +44,7 @@ const page = await import("../../../routes/app-sign-in/+page.server.ts");
 const { logger } = await import("#lib/server/logger.ts");
 const { resetAppSignInLimits } = await import("./limits.ts");
 const { useAccessToken } = await import("./store.ts");
+const { issuer } = await import("./issuer.ts");
 const { APP, exchange, pkce, signIn } = await import("./testSignIn.ts");
 
 const ORIGIN = "http://localhost:5173";
@@ -237,6 +238,19 @@ describe("deciding", () => {
 		if (grant.ok) expect(await useAccessToken(grant.tokens.accessToken)).not.toBeNull();
 	});
 
+	it.each(["allow", "cancel"])("says who answers on %s (RFC 9207)", async (decision) => {
+		const outcome = await decide(await nonceFor(), decision);
+		expect(new URL(String(outcome.location)).searchParams.get("iss")).toBe(ORIGIN);
+	});
+
+	it("names the public origin as issuer, else the request's, with no trailing slash", () => {
+		const url = new URL("http://internal:3000/app-sign-in?x=1");
+		settings.values.PUBLIC_ORIGIN = "https://chat.example.org/";
+		expect(issuer(url)).toBe("https://chat.example.org");
+		settings.values.PUBLIC_ORIGIN = "";
+		expect(issuer(url)).toBe("http://internal:3000");
+	});
+
 	it("sends access_denied on cancel, and no code", async () => {
 		const outcome = await decide(await nonceFor(), "cancel");
 		const target = new URL(String(outcome.location));
@@ -415,6 +429,7 @@ describe("headers", () => {
 		const res = await serve(() => new Response("page"));
 		expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
 		expect(res.headers.get("x-frame-options")).toBe("DENY");
+		expect(res.headers.get("cross-origin-opener-policy")).toBe("same-origin");
 		expect(res.headers.get("cache-control")).toBe("no-store");
 		// Not no-referrer on the document: the browser would send `Origin: null` with the form.
 		expect(res.headers.get("referrer-policy")).toBe("same-origin");

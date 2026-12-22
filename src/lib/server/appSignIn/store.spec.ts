@@ -333,6 +333,66 @@ describe("ending", () => {
 		}
 	});
 
+	/** The next read of a sign-in answers it, then `renew` lands before the caller acts on it. */
+	function renewAfterNextRead(renew: () => Promise<unknown>) {
+		const find = collections.appSignIns.findOne.bind(collections.appSignIns);
+		vi.spyOn(collections.appSignIns, "findOne").mockImplementationOnce((async (
+			filter: Parameters<typeof find>[0]
+		) => {
+			const found = await find(filter);
+			await renew();
+			return found;
+		}) as never);
+	}
+
+	it.each(["accessToken", "refreshToken"] as const)(
+		"lets a renewal that lands during a revocation by %s live",
+		async (kind) => {
+			const old = await signIn(userId);
+			let renewed: TokenPair | undefined;
+			renewAfterNextRead(async () => {
+				renewed = await signIn(userId, { renewId: new ObjectId(old.signInId) });
+			});
+			await revokeByToken(old[kind]);
+			vi.restoreAllMocks();
+			expect(renewed?.signInId).toBe(old.signInId);
+			expect(await useAccessToken(renewed?.accessToken ?? "")).not.toBeNull();
+		}
+	);
+
+	it("lets a renewal that lands while a spent refresh token is judged live", async () => {
+		const old = await signIn(userId);
+		must(await refresh(must(await refresh(old))));
+		let renewed: TokenPair | undefined;
+		renewAfterNextRead(async () => {
+			renewed = await signIn(userId, { renewId: new ObjectId(old.signInId) });
+		});
+		expect((await refresh(old)).ok).toBe(false);
+		vi.restoreAllMocks();
+		expect(await useAccessToken(renewed?.accessToken ?? "")).not.toBeNull();
+	});
+
+	it("does not end a renewal when the code before it is presented again", async () => {
+		const first = await makeCode(userId);
+		const old = must(await exchange(first));
+		const renewed = await signIn(userId, { renewId: new ObjectId(old.signInId) });
+		expect((await exchange(first)).ok).toBe(false);
+		expect(await useAccessToken(renewed.accessToken)).not.toBeNull();
+	});
+
+	it("lists the newest sign-in first, whichever was used last", async () => {
+		const older = await signIn(userId);
+		const newer = await signIn(userId);
+		await collections.appSignIns.updateOne(
+			{ _id: new ObjectId(older.signInId) },
+			{ $set: { createdAt: new Date(Date.now() - 86_400_000), lastUsedAt: new Date() } }
+		);
+		expect((await listAppSignIns(userId)).map((r) => r._id.toString())).toEqual([
+			newer.signInId,
+			older.signInId,
+		]);
+	});
+
 	it("removes only the user's own", async () => {
 		const tokens = await signIn(userId);
 		const other = (await createTestUser()).user._id;

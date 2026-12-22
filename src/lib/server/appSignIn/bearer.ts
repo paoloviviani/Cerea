@@ -12,6 +12,7 @@ import {
 	accessTokenFor,
 	GrantMissingError,
 	GrantRefusedError,
+	SESSION_LOCK_WAIT_MS,
 } from "#lib/server/schedules/grants.ts";
 import { updateRequestContext } from "#lib/server/requestContext.ts";
 import { ApiProblem, problemResponse } from "#lib/server/api/v3/problem.ts";
@@ -55,7 +56,7 @@ export async function authenticateApp(
 	const userId = await userIdOfOwner(signIn.userId);
 	const stored = userId ? await collections.users.findOne({ _id: userId }) : null;
 	if (!userId || !stored || stored.mergedInto) {
-		await endAppSignIn(signIn._id, "account_gone");
+		await endAppSignIn(signIn._id, "account_gone", { familyHash: signIn.familyHash });
 		return invalidToken();
 	}
 	const user = await withUsableFormerIds(stored);
@@ -65,7 +66,13 @@ export async function authenticateApp(
 	let gatewayToken: string | undefined;
 	if (!signIn.boundUntil) {
 		try {
-			gatewayToken = (await accessTokenFor(userId)).value;
+			// An app asks many times at once: no queue for a token that is still good.
+			const access = await accessTokenFor(userId, {
+				unlockedRead: true,
+				lockWaitMs: SESSION_LOCK_WAIT_MS,
+				generation: { id: signIn.grantGeneration },
+			});
+			gatewayToken = access.value;
 		} catch (err) {
 			if (err instanceof GrantMissingError || err instanceof GrantRefusedError) {
 				return reauthRequired();
@@ -79,7 +86,7 @@ export async function authenticateApp(
 	if (gatewayToken) {
 		const gateway = await gatewaySessionCheck(sessionId, gatewayToken);
 		if (gateway?.kind === "ended") {
-			await endAppSignIn(signIn._id, "account_refused");
+			await endAppSignIn(signIn._id, "account_refused", { familyHash: signIn.familyHash });
 			return invalidToken();
 		}
 		if (gateway?.kind === "unavailable") return unavailable();

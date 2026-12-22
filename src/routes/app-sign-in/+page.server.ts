@@ -9,7 +9,8 @@ import { loginEnabled } from "#lib/server/auth.ts";
 import { collections } from "#lib/server/database.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { base } from "#lib/utils/base.ts";
-import { hasGrant } from "#lib/server/schedules/grants.ts";
+import { grantGenerationOf } from "#lib/server/schedules/grants.ts";
+import { issuer } from "#lib/server/appSignIn/issuer.ts";
 import {
 	authRecentEnough,
 	parseAuthorizeRequest,
@@ -47,8 +48,9 @@ function loginUrl(url: URL, extra: Record<string, string>, back: URLSearchParams
 async function lifetime(
 	userId: NonNullable<App.Locals["user"]>["_id"],
 	session: { oauth?: { token?: { expiresAt: Date } } }
-): Promise<{ boundUntil?: Date } | null> {
-	if (await hasGrant(userId)) return {};
+): Promise<{ boundUntil?: Date; grantGeneration?: string } | null> {
+	const grant = await grantGenerationOf(userId);
+	if (grant) return grant.generation ? { grantGeneration: grant.generation } : {};
 	const expiresAt = session.oauth?.token?.expiresAt;
 	if (appConfig.USE_USER_TOKEN || !expiresAt || expiresAt <= new Date()) return null;
 	return { boundUntil: expiresAt };
@@ -119,10 +121,12 @@ export const load = async (event) => {
 	};
 };
 
-/** The app's address with the answer on it. */
-function answer(redirectUri: string, values: Record<string, string>): string {
+/** The app's address with the answer on it, and who answers (RFC 9207). */
+function answer(url: URL, redirectUri: string, values: Record<string, string>): string {
 	const target = new URL(redirectUri);
-	for (const [name, value] of Object.entries(values)) target.searchParams.set(name, value);
+	for (const [name, value] of Object.entries({ ...values, iss: issuer(url) })) {
+		target.searchParams.set(name, value);
+	}
 	return target.toString();
 }
 
@@ -153,7 +157,9 @@ export const actions = {
 		const { redirectUri, state } = consent;
 
 		if (decision === "cancel") {
-			redirect(303, answer(redirectUri, { error: "access_denied", state }), { external: true });
+			redirect(303, answer(event.url, redirectUri, { error: "access_denied", state }), {
+				external: true,
+			});
 		}
 		if (decision !== "allow") return fail(400, { problem: "expired" });
 
@@ -186,6 +192,6 @@ export const actions = {
 			signedInAt: session.createdAt,
 			...bound,
 		});
-		redirect(303, answer(redirectUri, { code, state }), { external: true });
+		redirect(303, answer(event.url, redirectUri, { code, state }), { external: true });
 	},
 };
