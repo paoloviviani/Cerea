@@ -140,6 +140,65 @@
 				"capabilities"
 			]
 		},
+		"BrowserFrame": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "browser"
+				},
+				"sessionId": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				},
+				"open": {
+					"type": "object",
+					"properties": {
+						"protocolVersion": {
+							"type": "number"
+						}
+					},
+					"required": [
+						"protocolVersion"
+					]
+				},
+				"ready": {
+					"type": "boolean"
+				},
+				"message": {
+					"type": "string"
+				},
+				"closed": {
+					"anyOf": [
+						{
+							"type": "object",
+							"properties": {
+								"reason": {
+									"type": "string"
+								},
+								"detail": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"reason"
+							]
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"type",
+				"sessionId"
+			]
+		},
 		"CallCaller": {
 			"type": "object",
 			"properties": {
@@ -368,6 +427,47 @@
 				"name",
 				"source",
 				"hints"
+			]
+		},
+		"ConnectFrame": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "connect"
+				},
+				"token": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 16384
+				},
+				"machineId": {
+					"type": "string",
+					"format": "uuid",
+					"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+				},
+				"machineName": {
+					"type": "string",
+					"maxLength": 200
+				}
+			},
+			"required": [
+				"type",
+				"token",
+				"machineId",
+				"machineName"
+			]
+		},
+		"ConnectedFrame": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "connected"
+				}
+			},
+			"required": [
+				"type"
 			]
 		},
 		"CredentialFrame": {
@@ -1124,6 +1224,9 @@
 							"type": "boolean"
 						},
 						"runTools": {
+							"type": "boolean"
+						},
+						"browserPipe": {
 							"type": "boolean"
 						}
 					},
@@ -2125,6 +2228,18 @@
 				"questions"
 			]
 		},
+		"PingFrame": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "ping"
+				}
+			},
+			"required": [
+				"type"
+			]
+		},
 		"Policy": {
 			"type": "object",
 			"properties": {
@@ -2222,6 +2337,18 @@
 			"required": [
 				"workspaceRoots",
 				"allowFreeModels"
+			]
+		},
+		"PongFrame": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "pong"
+				}
+			},
+			"required": [
+				"type"
 			]
 		},
 		"Question": {
@@ -3254,6 +3381,9 @@
 							"items": {
 								"type": "string"
 							}
+						},
+						"browserPipe": {
+							"type": "number"
 						}
 					},
 					"required": [

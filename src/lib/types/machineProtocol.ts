@@ -21,6 +21,10 @@ import {
 	BIN_TERM_INPUT,
 	BIN_TERM_OUTPUT,
 	DELEGATE_PROFILE_NAME,
+	BROWSER_PATH,
+	BROWSER_PIPE_VERSION,
+	BROWSER_PROTOCOL_VERSION,
+	MAX_BROWSER_MESSAGE_BYTES,
 	MACHINE_PATH,
 	MACHINE_PROTOCOL,
 	MAX_CHANNEL_ID_LEN,
@@ -41,6 +45,10 @@ export {
 	BIN_TERM_INPUT,
 	BIN_TERM_OUTPUT,
 	DELEGATE_PROFILE_NAME,
+	BROWSER_PATH,
+	BROWSER_PIPE_VERSION,
+	BROWSER_PROTOCOL_VERSION,
+	MAX_BROWSER_MESSAGE_BYTES,
 	MACHINE_PATH,
 	MACHINE_PROTOCOL,
 	MAX_CHANNEL_ID_LEN,
@@ -479,7 +487,10 @@ export type MachineToCereaFrame =
 	| AuthFrame
 	| NoticeFrame
 	| CallFrame
-	| McpFrame;
+	| McpFrame
+	| ConnectFrame
+	| BrowserFrame
+	| PingFrame;
 
 /** The `type` of every frame in each direction (§5), as runtime lists for the shared
  * protocol fixtures; each is checked against its union at compile time. */
@@ -492,6 +503,9 @@ export const MACHINE_TO_CEREA_FRAME_TYPES = [
 	"notice",
 	"call",
 	"mcp",
+	"connect",
+	"browser",
+	"ping",
 ] as const satisfies readonly MachineToCereaFrame["type"][];
 export type MachineFramesAreComplete = AssertNever<
 	Exclude<MachineToCereaFrame["type"], (typeof MACHINE_TO_CEREA_FRAME_TYPES)[number]>
@@ -502,12 +516,31 @@ export const CEREA_TO_MACHINE_FRAME_TYPES = [
 	"req",
 	"callres",
 	"mcp",
+	"connected",
+	"browser",
+	"pong",
 ] as const satisfies readonly (
-	WelcomeFrame | StatusFrame | ReqFrame | CallResFrame | McpFrame
+	| WelcomeFrame
+	| StatusFrame
+	| ReqFrame
+	| CallResFrame
+	| McpFrame
+	| ConnectedFrame
+	| BrowserFrame
+	| PongFrame
 )["type"][];
 export type CereaFramesAreComplete = AssertNever<
 	Exclude<
-		(WelcomeFrame | StatusFrame | ReqFrame | CallResFrame | McpFrame)["type"],
+		(
+			| WelcomeFrame
+			| StatusFrame
+			| ReqFrame
+			| CallResFrame
+			| McpFrame
+			| ConnectedFrame
+			| BrowserFrame
+			| PongFrame
+		)["type"],
 		(typeof CEREA_TO_MACHINE_FRAME_TYPES)[number]
 	>
 >;
@@ -705,6 +738,9 @@ const machineCapabilitiesSchema = z.object({
 	/** galopin calls a session's Cerea connectors on the run's own MCP endpoint, with a token from
 	 * the `tools.token` call (§5, ADR 0166). Absent reads false: `connector.call`. */
 	runTools: z.boolean().optional(),
+	/** The Cerea browser extension (§10.9): this computer is a browser, its pipe carries
+	 * Playwright's debugger traffic. Accepted only on the browser endpoint. */
+	browserPipe: z.boolean().optional(),
 });
 
 export const machineSchema = def(
@@ -1477,7 +1513,13 @@ export const welcomeFrameSchema = def(
 		status: z.enum(["pending", "paired"]),
 		/** What this Cerea answers beyond the ops it sends: `machineCalls` lists the `call` op
 		 * families (§5) it serves. Absent on an older Cerea. */
-		features: z.object({ machineCalls: z.array(z.string()) }).optional(),
+		features: z
+			.object({
+				machineCalls: z.array(z.string()),
+				/** The browser pipe Cerea speaks (§10.9); only on the browser endpoint. */
+				browserPipe: z.number().optional(),
+			})
+			.optional(),
 	})
 );
 export type WelcomeFrame = z.infer<typeof welcomeFrameSchema>;
@@ -1615,6 +1657,61 @@ export const authFrameSchema = def(
 );
 export type AuthFrame = z.infer<typeof authFrameSchema>;
 
+// -- the browser extension's frames (§10.9, ADR 0149) -------------------------
+
+/** M→C, the first frame on the browser endpoint: a browser `WebSocket` cannot set headers. */
+export const connectFrameSchema = def(
+	"ConnectFrame",
+	z.object({
+		type: z.literal("connect"),
+		token: z.string().min(1).max(16384),
+		machineId: z.string().uuid(),
+		machineName: z.string().max(200),
+	})
+);
+export type ConnectFrame = z.infer<typeof connectFrameSchema>;
+
+/** C→M, the `connect` was accepted; the machine sends `hello`. */
+export const connectedFrameSchema = def(
+	"ConnectedFrame",
+	z.object({ type: z.literal("connected") })
+);
+export type ConnectedFrame = z.infer<typeof connectedFrameSchema>;
+
+export const BROWSER_CLOSED_REASONS = [
+	"idle",
+	"exited",
+	"replaced",
+	"unsupported",
+	"error",
+] as const;
+export type BrowserClosedReason = (typeof BROWSER_CLOSED_REASONS)[number];
+
+/**
+ * The pipe, both directions; `sessionId` names one Playwright MCP process. Cerea sends `open`,
+ * `message` or `closed`; the extension `ready`, `message` or `closed`. `closed.reason` is read as
+ * a string, so a newer peer's extra reason never drops the frame.
+ */
+export const browserFrameSchema = def(
+	"BrowserFrame",
+	z.object({
+		type: z.literal("browser"),
+		sessionId: z.string().min(1).max(128),
+		open: z.object({ protocolVersion: z.number() }).optional(),
+		ready: z.boolean().optional(),
+		/** One JSON message of Playwright's extension protocol, as a string. */
+		message: z.string().optional(),
+		closed: z.object({ reason: z.string(), detail: z.string().nullish() }).nullish(),
+	})
+);
+export type BrowserFrame = z.infer<typeof browserFrameSchema>;
+
+/** M→C every 20 s and its answer: WebSocket pings do not keep a service worker awake. */
+export const pingFrameSchema = def("PingFrame", z.object({ type: z.literal("ping") }));
+export type PingFrame = z.infer<typeof pingFrameSchema>;
+export const pongFrameSchema = def("PongFrame", z.object({ type: z.literal("pong") }));
+export type PongFrame = z.infer<typeof pongFrameSchema>;
+
 /** A machine-level, lossy notice (§7.1/§9.5): no epoch or seq, no replay. */
 const filesChangedNoticeSchema = z.object({
 	kind: z.literal("files.changed"),
@@ -1701,6 +1798,12 @@ export function parseMachineFrame(raw: unknown): MachineToCereaFrame | null {
 			const parsed = callFrameSchema.safeParse(raw);
 			return parsed.success ? parsed.data : null;
 		}
+		case "connect":
+			return connectFrameSchema.safeParse(raw).success ? (raw as unknown as ConnectFrame) : null;
+		case "browser":
+			return browserFrameSchema.safeParse(raw).success ? (raw as unknown as BrowserFrame) : null;
+		case "ping":
+			return pingFrameSchema.safeParse(raw).success ? (raw as unknown as PingFrame) : null;
 		case "mcp": {
 			const parsed = mcpFrameSchema.safeParse(raw);
 			if (!parsed.success) return null;

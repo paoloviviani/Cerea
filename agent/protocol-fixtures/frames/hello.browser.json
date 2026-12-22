@@ -1,0 +1,22 @@
+{
+	"_meta": {
+		"spec": "§10.9",
+		"direction": "M→C",
+		"variant": "browser",
+		"note": "the browser extension; not galopin's"
+	},
+	"frame": {
+		"type": "hello",
+		"protocol": 1,
+		"agent": {
+			"version": "0.20.0",
+			"os": "windows",
+			"arch": "x86-64",
+			"hostname": "Chrome"
+		},
+		"backends": [],
+		"machine": { "mode": "connectors", "capabilities": { "browserPipe": true } },
+		"policy": { "workspaceRoots": [], "allowFreeModels": false },
+		"credential": { "state": "ok" }
+	}
+}
