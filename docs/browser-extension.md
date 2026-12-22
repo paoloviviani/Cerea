@@ -4,8 +4,13 @@
 
     The extension needs browser use turned on (Administration, Assistant, Browser use) and local
     connectors (`LOCAL_CONNECTORS_ENABLED`). Users need the same permission as for local connectors.
-    There is nothing else to set up: it signs in with the identity provider and client that
-    galopin's sign-in uses.
+    With the deploy kit's own proxy and sign-in there is nothing else to set up.
+
+    It signs in with the identity provider and client that galopin uses, by the device flow only: no
+    redirect URI is needed, but the client must allow the device flow and refresh tokens, and
+    `OIDC_MACHINE_FLOW` must not be `loopback`. Your own reverse proxy must let
+    `/api/v2/browser-extension/config` and the WebSocket `/api/v2/code/browser` through (under `/chat`
+    with the deploy kit), and must not add `X-Frame-Options` or a framing policy of its own.
 
     Cerea runs one browser engine for each browser in use: at most 20 per server and 3 per user,
     each with up to 256 MB of heap. The server's temporary folder must allow executing files (not

@@ -472,7 +472,8 @@ provides, or `CHAT_OCR_BASE_URL`.
   Excel; numbers the assistant quotes come from your data, not from a formula.
 - **Editing a Word file:** footnote text, content controls and fields are
   not available, and formatting changes are not tracked.
-- **Editing a PDF** is limited to filling its form or writing text onto its pages (see above): merging,
+- **Editing a PDF:** the assistant can only fill its form or write text onto its pages, and you can also
+  add notes yourself ([Editing a PDF yourself](#editing-a-pdf-yourself)). Merging,
   splitting, rotating and similar work on an existing PDF is the `pdf-tools`
   skill, in the browser. A PDF may have up to 2,000 pages and 5,000 form fields.
 - **PDF text.** Latin, Greek and Cyrillic render. Chinese, Japanese, Korean
