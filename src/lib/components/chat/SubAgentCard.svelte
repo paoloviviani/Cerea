@@ -95,6 +95,9 @@
 			.trim();
 	const preview = $derived(plain(answer ?? failure ?? ""));
 	const stepCount = $derived(update.steps.length);
+	const live = $derived(phase === "working" || phase === "waiting");
+	// The live status line, with the offer to move the call to the background.
+	const showActivity = $derived(live && Boolean(update.activity || (loading && conversationId)));
 </script>
 
 <div
@@ -149,27 +152,33 @@
 					: 'text-ink-faint'}"
 			/>
 		</button>
-		{#if canOpenTranscript}
-			<button
-				type="button"
-				class="mr-1.5 flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1.5 text-xs text-accent hover:bg-accent-subtle"
-				data-testid="subagent-open-transcript"
-				aria-label={m["chat.transcript.open_label"]({ title: update.title })}
-				title={m["chat.transcript.open_label"]({ title: update.title })}
-				onclick={openTranscript}
-			>
-				<LucideScrollText class="size-3.5" />
-				<span class="hidden sm:inline">{m["chat.transcript.open"]()}</span>
-			</button>
-		{/if}
 	</div>
 
-	{#if (phase === "working" || phase === "waiting") && (update.activity || (loading && conversationId))}
-		<div class="flex items-center gap-2 px-2.5 pb-2">
-			<p class="min-w-0 flex-1 truncate text-xs text-ink-faint" data-testid="subagent-activity">
-				{update.activity ?? ""}
+	{#if !live && !isOpen && preview}
+		<!-- The padding sits on the wrapper: on the clamped line itself it would
+		     show the start of a third line under the clamp. -->
+		<div class="px-2.5 pb-1.5">
+			<p
+				class="line-clamp-2 text-xs break-words {failure !== undefined && answer === undefined
+					? 'text-warn'
+					: 'text-ink-faint'}"
+				data-testid="subagent-preview"
+			>
+				{preview}
 			</p>
-			{#if phase === "working" && loading && conversationId}
+		</div>
+	{/if}
+
+	<!-- What can be done with the call sits on a line of its own, so the title keeps the room
+	     in the header. It wraps rather than squeeze the activity on a narrow card. -->
+	{#if canOpenTranscript || showActivity}
+		<div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 px-2.5 pb-2">
+			{#if showActivity}
+				<p class="min-w-32 flex-1 truncate text-xs text-ink-faint" data-testid="subagent-activity">
+					{update.activity ?? ""}
+				</p>
+			{/if}
+			{#if showActivity && phase === "working" && loading && conversationId}
 				<button
 					type="button"
 					class="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-accent hover:bg-accent-subtle disabled:opacity-50"
@@ -183,29 +192,29 @@
 					{m["chat.subagent.to_background"]()}
 				</button>
 			{/if}
+			{#if canOpenTranscript}
+				<button
+					type="button"
+					class="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-accent hover:bg-accent-subtle"
+					data-testid="subagent-open-transcript"
+					aria-label={m["chat.transcript.open_label"]({ title: update.title })}
+					title={m["chat.transcript.open_label"]({ title: update.title })}
+					onclick={openTranscript}
+				>
+					<LucideScrollText class="size-3.5" />
+					{m["chat.transcript.open"]()}
+				</button>
+			{/if}
 		</div>
-		{#if moveError}
-			<p
-				class="px-2.5 pb-2 text-xs text-warn"
-				role="alert"
-				data-testid="subagent-to-background-error"
-			>
-				{moveError}
-			</p>
-		{/if}
-	{:else if !isOpen && preview}
-		<!-- The padding sits on the wrapper: on the clamped line itself it would
-		     show the start of a third line under the clamp. -->
-		<div class="px-2.5 pb-2">
-			<p
-				class="line-clamp-2 text-xs break-words {failure !== undefined && answer === undefined
-					? 'text-warn'
-					: 'text-ink-faint'}"
-				data-testid="subagent-preview"
-			>
-				{preview}
-			</p>
-		</div>
+	{/if}
+	{#if showActivity && moveError}
+		<p
+			class="px-2.5 pb-2 text-xs text-warn"
+			role="alert"
+			data-testid="subagent-to-background-error"
+		>
+			{moveError}
+		</p>
 	{/if}
 
 	{#if isOpen}

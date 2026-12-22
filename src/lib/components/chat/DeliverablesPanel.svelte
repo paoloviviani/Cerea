@@ -172,8 +172,12 @@
 	let unified = $derived(items !== undefined);
 	let paneList = $derived(items ?? []);
 	let fileByName = $derived(new Map(files.map((file) => [file.name, file])));
-	let showCount = $derived(unified || loadState === "ready");
 	let headerCount = $derived(unified ? paneList.length : files.length);
+	// No "0" over a list that holds only helpers or agent sessions.
+	let showCount = $derived(
+		(unified || loadState === "ready") &&
+			(headerCount > 0 || (subAgents.length === 0 && agentSessions.length === 0))
+	);
 	let hasFileRows = $derived(paneList.some((item) => item.kind === "file"));
 
 	async function load(id: string): Promise<void> {

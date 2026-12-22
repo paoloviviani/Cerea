@@ -164,6 +164,15 @@ describe("Helpers in In this chat", () => {
 		expect(sidePane.subAgentUuid).toBe("u2");
 	});
 
+	it("puts no 0 on a panel that holds only helpers", async () => {
+		const screen = await mount([row()]);
+		await expect.element(screen.getByTestId("helpers-heading")).toBeVisible();
+		await expect.element(screen.getByText("0", { exact: true })).not.toBeInTheDocument();
+		await unmountRendered();
+		const empty = await mount([]);
+		await expect.element(empty.getByText("0", { exact: true })).toBeVisible();
+	});
+
 	it("shows no section when there is none", async () => {
 		const screen = await mount([]);
 		await expect.element(screen.getByText("No files yet")).toBeVisible();
