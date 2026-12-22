@@ -2,262 +2,354 @@
 
 !!! info "For operators"
 
-    Every environment variable the chat understands, by feature. The repository's `.env` is the defaults file; a test fails if it lists a variable the code does not read, or the code reads one it does not list.
+    The environment variables you can set on the chat, by feature.
 
-Cerea reads its settings from the environment; the repository's `.env` lists
-every variable the app understands, with its comments and its default. A value
-exported into the environment, or set in `.env.local`, wins over `.env`.
+Cerea reads its settings from the environment. The repository's `.env` lists the variables with
+their comments and shipped values. A value exported into the environment, or set in `.env.local`,
+wins over `.env`.
 
-In a deployment you rarely set these by hand: the deploy kit's `.env.example` is
-the deployment's own commented list, and `./configure --set KEY=VALUE` changes a
-single one (see [Deploying](deploy.md)). Switches take the string `true` or
-`false`; the defaults below say which way an unset one goes.
+With the deploy kit, edit nothing by hand: its `.env.example` is the commented list, and
+`./configure --set KEY=VALUE` changes one setting (see [Deploying](deploy.md)).
+
+Switches take the exact string `true` or `false`; `1` or `TRUE` do not count. Where a setting also
+has a control under Administration, the value saved there wins (with `ENABLE_CONFIG_MANAGER=true`,
+as shipped).
 
 ## The variables that choose your deployment shape
 
-Three variables decide what kind of deployment you are
-running, before any of the fork's variables below matter:
+| Variable              | Default | What it does                                                                                                                              |
+| --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENAI_BASE_URL`     | none    | Where inference goes: a Pystino gateway's `/v1`, or any OpenAI-compatible endpoint. Empty, the chat does not start.                       |
+| `USE_USER_TOKEN`      | off     | `true` is Pystino mode: every call carries the signed-in user's token. Otherwise standalone mode: one shared key and no per-user billing. |
+| `OPENAI_API_KEY`      | empty   | The shared key of standalone mode. Must be empty in Pystino mode.                                                                         |
+| `OPENID_PROVIDER_URL` | none    | The identity provider users sign in with; set it together with `OPENID_CLIENT_ID`. The kit sets it from `OIDC_ISSUER`.                    |
 
-| Variable              | What it decides                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPENAI_BASE_URL`     | Where inference goes: a Pystino gateway's `/v1`, or any OpenAI-compatible endpoint. **No default**: empty, the chat refuses to start. The kit sets it to the bundled gateway (`http://gateway:8000/v1`, or `CHAT_OPENAI_BASE_URL`).                                                                                                                                         |
-| `USE_USER_TOKEN`      | Names the mode (below). `true` is **Pystino mode**: users sign in through the gateway and every inference call carries their own token, so quotas and the ledger are theirs. Unset or `false` is **standalone mode**: one shared `OPENAI_API_KEY` and no per-user billing. A hand-built chat pointed at Pystino without `true` silently bills everything to the shared key. |
-| `OPENID_PROVIDER_URL` | The identity provider users sign in with. **No default**: empty, sign-in has no issuer to talk to (set it with `OPENID_CLIENT_ID`); the kit sets it from `OIDC_ISSUER`. The computer agent's issuer (`CODE_MACHINE_ISSUER`) defaults to it.                                                                                                                                 |
+!!! warning "Pystino without `USE_USER_TOKEN=true`"
+
+    A chat you set up by hand against Pystino without it bills everything to the shared key, not to
+    the users.
 
 ### Two modes, never a mix
 
-The chat reaches models in exactly one of two ways, decided by `USE_USER_TOKEN`
-(no other setting names the mode):
+|                  | Pystino mode (`USE_USER_TOKEN=true`)                       | Standalone mode (otherwise)    |
+| ---------------- | ---------------------------------------------------------- | ------------------------------ |
+| Credential       | each user's own sign-in token                              | one shared `OPENAI_API_KEY`    |
+| Endpoints        | the gateway, for every model, including `MODELS` overrides | one OpenAI-compatible endpoint |
+| `OPENAI_API_KEY` | must be empty                                              | the shared key                 |
 
-|                  | **Pystino mode** (`USE_USER_TOKEN=true`)                                        | **Standalone mode** (unset or not `true`) |
-| ---------------- | ------------------------------------------------------------------------------- | ----------------------------------------- |
-| Credential       | each user's own sign-in token, only                                             | one shared `OPENAI_API_KEY`, only         |
-| Endpoints        | the gateway at `OPENAI_BASE_URL`, for every model, including `MODELS` overrides | one OpenAI-compatible endpoint            |
-| `OPENAI_API_KEY` | must be empty                                                                   | the shared key                            |
-| Boot catalogue   | fetched with no key, then filtered per user and billing group                   | fetched with the shared key               |
+A mix bypasses the gateway's per-user access, billing and redaction, or hides models users are
+entitled to, so **the chat refuses to start** and names the setting to change:
 
-A mix either bypasses the gateway's per-user access, billing and redaction,
-or hides models users are entitled to, so **the chat refuses to start** on
-one, and the error names the setting to change:
+- `OPENAI_API_KEY` is set while `USE_USER_TOKEN=true`: empty it, or set `USE_USER_TOKEN=false`.
+- In Pystino mode, a `MODELS` entry has `endpoints` with a `baseURL` other than `OPENAI_BASE_URL`
+  (no `baseURL` counts: it means `api.openai.com`) or with its own `apiKey`: remove `endpoints`
+  from that entry. Overrides that only set flags, such as `supportsArtifacts`, are fine.
+- `USE_USER_TOKEN=true` with no `OPENAI_BASE_URL`.
 
-- `OPENAI_API_KEY` set while `USE_USER_TOKEN=true`:
-  empty it, or set `USE_USER_TOKEN=false` for a standalone endpoint.
-- In Pystino mode, a `MODELS` entry whose `endpoints` name a `baseURL` other
-  than `OPENAI_BASE_URL` (an endpoint with no `baseURL` counts: it defaults to
-  `api.openai.com`), or carry their own `apiKey`: remove `endpoints` from that
-  entry. Overrides that only set flags such as `supportsArtifacts` are fine.
-- `USE_USER_TOKEN=true` with no `OPENAI_BASE_URL`: there is no gateway to
-  present tokens to.
-
-An install from before this rule that mixed the two fails to start after
-upgrading until one of those is changed. With the deploy kit, run
-`./configure`: it reports the mix and offers the fix. It can only write one
-mode: the `generic` preset writes a shared key with personal tokens off, every
-other preset writes no key.
-
-The [Deploying](deploy.md) page shows the two complete variable sets, for a
-chat against Pystino and for a chat against any other endpoint.
+After an upgrade, an install that mixed the two does not start until you fix it. With the kit, run
+`./configure`: it reports the mix and offers the fix. The `generic` preset writes a shared key with
+personal tokens off; the other presets write no key.
 
 ## Sign-in
 
-| Variable                    | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PUBLIC_ORIGIN`             | The address users type into their browser, with `https://` and no path (the kit sets it). The sign-in redirects and connector callbacks are built from it, and **the desktop app's browser link needs it**: its WebSocket is accepted only when the request's `Origin` equals this value, so with it unset that link refuses every connection (the chat then uses a user's computers)                                                                                                                                                                                                                        |
-| `COOKIE_NAME`               | The name of the session cookie (default `hf-chat`). The desktop app reads it from its own cookie jar to protect the in-app browser's approvals, and accepts it only when it is the server's own: no `Domain=` attribute, path `/`, HttpOnly, and Secure on https. **Recommended: `__Host-hf-chat`** (or another `__Host-` name): the browser then refuses any such cookie set from a sibling host or with a `Domain=`, which closes the one way a sibling site under the same registrable domain could plant a session cookie. It needs https. Changing it signs everyone out once                           |
-| `OPENID_INTERNAL_URL`       | The server-to-server base for the issuer, when `OPENID_PROVIDER_URL` would hairpin through the public proxy (the bundled Authelia: `http://authelia:9091/authelia`). Browsers still use `OPENID_PROVIDER_URL`                                                                                                                                                                                                                                                                                                                                                                                                |
-| `OPENID_SCOPES`             | The scopes the chat asks the identity provider for, separated by spaces. The default is upstream's (HuggingChat's); the deploy kit writes `openid profile email groups`, less any scope the issuer's discovery document does not list, for an IdP that answers `invalid_scope` to `groups`. Keep it equal to the gateway's `GATEWAY_OIDC__SCOPES`. The chat adds `offline_access` itself when the issuer lists it, to get the refresh token [scheduled chats](chat-admin.md#scheduled-chats) run on: the IdP's chat client must allow refresh tokens and `offline_access` (the bundled Authelia client does) |
-| `OPENID_OFFLINE_ACCESS`     | `off` stops the sign-in asking for the `offline_access` scope, which is what gets the refresh token behind [scheduled chats](chat-admin.md#scheduled-chats) and background token refresh. Anything else (default `auto`) asks when the issuer lists it. The kit passes it as `OIDC_CHAT_OFFLINE_ACCESS`                                                                                                                                                                                                                                                                                                      |
-| `OPENID_LOGOUT_URL`         | The provider's logout page, for one that publishes no `end_session_endpoint` (the bundled Authelia: `<issuer>/logout?rd={redirect}`). `{redirect}` is where to land. Used before discovery when set                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ADMIN_CLI_LOGIN`           | Default `false`. `true` prints a one-time admin login URL (with a token) in the server log at boot and lets a signed-in user who presents it become chat admin. It is always off when OpenID is configured, whatever this says; the kit sets it `false`. Admin rights come from the identity provider                                                                                                                                                                                                                                                                                                        |
-| `LOGOUT_ALSO_CLEAR_COOKIES` | Other applications' session cookies on this origin to expire when someone signs out, `name` or `name:path`, comma-separated. On the Pystino stack: `gw_session,gw_idt:/auth`, so signing out of one never leaves the other in                                                                                                                                                                                                                                                                                                                                                                                |
-| `CHAT_MIGRATE_ISSUER_FROM`  | When moving to a new identity provider: the old issuer. A first login that finds no account takes over the old account with the same verified email                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `PUBLIC_TURIN_PHRASES`      | Rotating Turin-dialect greetings printed beside the logo on a new chat, one per page load, comma-separated. `false` or empty restores the plain name                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Variable                                               | Default                                              | What it does                                                                                                                                                            |
+| ------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_ORIGIN`                                        | the request's origin                                 | The address users type, with `https://` and no path (the kit sets it). Sign-in redirects and connector callbacks are built from it. See the warning below.              |
+| `OPENID_CLIENT_ID`, `OPENID_CLIENT_SECRET`             | empty                                                | The chat's client at the identity provider.                                                                                                                             |
+| `OPENID_SCOPES`                                        | `openid profile inference-api read-mcp read-billing` | Scopes asked for at sign-in. The kit writes `openid profile email groups`, less what your provider does not list. Keep equal to the gateway's `GATEWAY_OIDC__SCOPES`.   |
+| `OPENID_OFFLINE_ACCESS`                                | `auto`                                               | Also asks for `offline_access` when the provider lists it; [scheduled chats](chat-admin.md) run on that refresh token. `off` stops it. Kit: `OIDC_CHAT_OFFLINE_ACCESS`. |
+| `OPENID_INTERNAL_URL`                                  | empty                                                | Server-to-server address of the provider, when the public one would loop back through the proxy.                                                                        |
+| `OPENID_LOGOUT_URL`                                    | empty                                                | Logout page, for a provider that publishes none. `{redirect}` is where to land.                                                                                         |
+| `OPENID_NAME_CLAIM`                                    | `name`                                               | Claim shown as the display name.                                                                                                                                        |
+| `OPENID_TOLERANCE`, `OPENID_RESOURCE`, `OPENID_CONFIG` | empty                                                | Extra OpenID client options.                                                                                                                                            |
+| `ALLOWED_USER_EMAILS`, `ALLOWED_USER_DOMAINS`          | `[]`                                                 | If set, only these addresses or email domains may sign in.                                                                                                              |
+| `ALTERNATIVE_REDIRECT_URLS`                            | `[]`                                                 | Other redirect addresses accepted at sign-in.                                                                                                                           |
+| `AUTOMATIC_LOGIN`                                      | off                                                  | `true` sends signed-out visitors straight to the sign-in page.                                                                                                          |
+| `COOKIE_NAME`                                          | `hf-chat`                                            | Session cookie name. **Use `__Host-hf-chat`** on https; see below. Changing it signs everyone out.                                                                      |
+| `COOKIE_SECURE`, `COOKIE_SAMESITE`                     | secure, `lax`                                        | Cookie behaviour. `ALLOW_IFRAME=true` needs `none`.                                                                                                                     |
+| `ALLOW_INSECURE_COOKIES`                               | off                                                  | Older switch for plain http; use `COOKIE_SECURE`.                                                                                                                       |
+| `COUPLE_SESSION_WITH_COOKIE_NAME`                      | empty                                                | End the session when this other cookie changes.                                                                                                                         |
+| `ALLOW_IFRAME`                                         | off                                                  | `true` lets other sites embed the chat.                                                                                                                                 |
+| `LOGOUT_ALSO_CLEAR_COOKIES`                            | empty                                                | Other apps' cookies to expire on sign-out, `name` or `name:path`, comma-separated. With Pystino: `gw_session,gw_idt:/auth`.                                             |
+| `CHAT_MIGRATE_ISSUER_FROM`                             | empty                                                | When changing identity provider: the old issuer. A first sign-in takes over the old account with the same verified email.                                               |
+| `ADMIN_CLI_LOGIN`                                      | off                                                  | `true` prints a one-time admin login link in the server log at start. Always off when OpenID is configured.                                                             |
+| `ADMIN_TOKEN`                                          | random each start                                    | The token in that link. Best left empty.                                                                                                                                |
+| `ADMIN_API_SECRET`                                     | empty                                                | Secret for admin routes called by programs.                                                                                                                             |
+
+!!! warning "`PUBLIC_ORIGIN` and the cookie name"
+
+    The desktop app's browser link needs `PUBLIC_ORIGIN`: without it, every connection is refused.
+    A `__Host-` cookie name stops a sibling site on the same domain from planting a session cookie.
 
 ## Secrets shared with the gateway
 
-| Variable             | What                                                                                                                                                                                                                                                              |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_SECRET_KEY`    | Encrypts connector credentials at rest (AES-256-GCM). There is **no default**: without it connectors stop working, and nothing stores a plaintext token. Rotate it and stored connector credentials no longer decrypt                                             |
-| `CHAT_ERASURE_TOKEN` | The gateway's own credential for the chat's `/internal/erasure` (deleting a user everywhere). Minted by `./configure`, sent over the compose network only, compared in constant time. The chat also refuses any `/internal/*` request that carries a proxy header |
+| Variable             | Default | What it does                                                                                                                                                |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHAT_SECRET_KEY`    | none    | Encrypts stored connector credentials. Without it connectors do not work. **If you change it, stored credentials can no longer be read.**                   |
+| `CHAT_ERASURE_TOKEN` | empty   | Lets the gateway delete a user's data in the chat. `./configure` creates it. Internal routes are used over the compose network and refuse proxied requests. |
 
 ## Notifications
 
-| Variable                 | What                                                                                                                                                                                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_VAPID_PUBLIC_KEY`  | The public half of the deployment's Web Push key pair (base64url, 65 bytes). Minted once by `./configure`. Browsers subscribe against it, so replacing it strands every subscription. Unset means push is off ([Notifications](notifications.md)) |
-| `CHAT_VAPID_PRIVATE_KEY` | The private half (base64url, 32 bytes). Signs each push. Keep it with the other secrets in `.env`; a pair whose halves disagree is treated as unset, and `./configure --check` says so                                                            |
-| `CHAT_VAPID_SUBJECT`     | How a push service can reach the operator: a `mailto:` or `https:` address. `./configure` writes `mailto:` your admin email                                                                                                                       |
+`./configure` creates the key pair. Without it, push is off ([Notifications](notifications.md)).
+
+| Variable                 | Default | What it does                                                                       |
+| ------------------------ | ------- | ---------------------------------------------------------------------------------- |
+| `CHAT_VAPID_PUBLIC_KEY`  | empty   | Web Push public key. **Replacing it breaks every existing subscription.**          |
+| `CHAT_VAPID_PRIVATE_KEY` | empty   | Private half; keep it with your secrets. `./configure --check` reports a bad pair. |
+| `CHAT_VAPID_SUBJECT`     | empty   | A `mailto:` or `https:` address where a push service can reach you.                |
+
+## Models and limits
+
+| Variable            | Default          | What it does                                                                           |
+| ------------------- | ---------------- | -------------------------------------------------------------------------------------- |
+| `MODELS`            | empty            | JSON overrides for models in the catalogue.                                            |
+| `TASK_MODEL`        | the chat's model | Model for internal tasks such as titles.                                               |
+| `TITLE_MODEL`       | empty            | Model for chat titles; wins over `TASK_MODEL`. Also under Administration.              |
+| `HIDDEN_MODELS`     | empty            | Model ids hidden from the picker, comma-separated. The default model cannot be hidden. |
+| `LLM_SUMMARIZATION` | `true` in `.env` | Generate chat titles with a model.                                                     |
+| `REASONING_SUMMARY` | off              | `true` shows a short summary of the model's reasoning while it thinks.                 |
+| `USAGE_LIMITS`      | `{}`             | JSON caps on conversations, messages, message length and messages per minute.          |
+| `RATE_LIMIT`        | empty            | Older messages-per-minute limit; use `USAGE_LIMITS`.                                   |
 
 ## Documents and knowledge
 
-| Variable                 | What                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_PG_URL`            | PostgreSQL with pgvector, where knowledge-base passages and vectors live. Without it the knowledge store is unavailable                                                                                                                                                                                                                                                             |
-| `CHAT_KNOWLEDGE_ENABLED` | Unset means on. `false`, for a deployment without the chat's Postgres, hides the Knowledge tab and the project and composer knowledge affordances                                                                                                                                                                                                                                   |
-| `CHAT_KNOWLEDGE_HYBRID`  | Unset means on. `false` searches knowledge by meaning alone and skips the keyword index (an operator safety switch; see [Knowledge](knowledge.md#for-operators))                                                                                                                                                                                                                    |
-| `CHAT_OCR_MODEL`         | The model `POST /v1/ocr` uses to read an attached **PDF**. Office files always go to the deployment's local reader instead, whatever is named here ([Knowledge](knowledge.md#for-operators)). Unset: the Knowledge screen's choice, else the first `kind: ocr` model the caller may use. Naming an upstream model here **does** send documents to it, so it is a deliberate setting |
-| `CHAT_OCR_BASE_URL`      | For a deployment with **no gateway**: read documents by calling `{base}/ocr` directly (Pystino, Mistral and Cortecs serve one shape). It overrides the gateway path, reads PDFs only, caps a document at 10 MB, and requires `CHAT_OCR_MODEL`                                                                                                                                       |
-| `CHAT_PDF_IMAGE_PAGES`   | How many pages of a scanned PDF the deployment's own reader may hand back as images, for a model that sees images ([Attachments](chat.md#attachments)). Default 20, at most 50; `0` turns it off, and the reader then refuses a scan as before. Asked for only when the local reader is the one reading PDFs                                                                        |
-| `CHAT_OCR_TIMEOUT_MS`    | How long one attached document may take to read, in milliseconds. Default 180000 (3 minutes); a 50-page PDF takes the local reader 20-30 s. When it fires the server logs `document_extraction_timeout` with the elapsed time and the file is stored without text. Pystino has a matching `GATEWAY_EXTRACTOR__TIMEOUT_SECONDS` (default 180): raise both together                   |
-| `CHAT_OCR_API_KEY`       | Bearer key for `CHAT_OCR_BASE_URL`: one shared deployment key, not the signed-in user's credential                                                                                                                                                                                                                                                                                  |
+| Variable                 | Default         | What it does                                                                                                                                  |
+| ------------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHAT_PG_URL`            | empty           | PostgreSQL with pgvector for knowledge bases. Empty: no knowledge store.                                                                      |
+| `CHAT_KNOWLEDGE_ENABLED` | on              | `false` hides knowledge bases (for a chat without Postgres).                                                                                  |
+| `CHAT_KNOWLEDGE_HYBRID`  | on              | `false` searches by meaning only, without keywords.                                                                                           |
+| `CHAT_OCR_MODEL`         | first OCR model | The model that reads attached PDFs ([Knowledge](knowledge.md)). **Naming an upstream model sends documents to it.**                           |
+| `CHAT_OCR_BASE_URL`      | the gateway     | Without a gateway: call `{base}/ocr` directly. PDFs only, up to 10 MB, needs `CHAT_OCR_MODEL`.                                                |
+| `CHAT_OCR_API_KEY`       | empty           | Shared key for `CHAT_OCR_BASE_URL`.                                                                                                           |
+| `CHAT_OCR_TIMEOUT_MS`    | `180000`        | Time allowed to read one document; past it the file is stored without text. Raise the gateway's `GATEWAY_EXTRACTOR__TIMEOUT_SECONDS` with it. |
+| `CHAT_PDF_IMAGE_PAGES`   | `20`            | Pages of a scanned PDF sent as images to a model that sees images; at most 50, `0` turns it off.                                              |
 
 ## Features
 
-| Variable                               | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_MEMORY_ENABLED`                  | Unset means on. `false` withdraws [memory](chat.md#memory) from the deployment: the tab hides, its routes answer 404, `remember` and `forget` are never offered, and a project's [shared memory](knowledge.md#project-notes) go the same way. Each user's own opt-in is separate and defaults off                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `CHAT_ASK_USER_QUESTION_ENABLED`       | Unset means on. `false` removes the `ask_user_question` tool (a question with clickable options the turn waits on) from ordinary chats                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `CHAT_SKILLS_DISABLED`                 | Comma-separated skill names to switch off deployment-wide, whatever their source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `CHAT_CODE_TOOL_ENABLED`               | `true` offers the `execute_code` tool to tool-capable models: the model's code runs in the signed-in user's own [browser sandbox](pyodide.md). Unset: the assistant's Python runs only as blocks in a finished answer (they run automatically, with a Run button); `true` lets it run code mid-answer and use the result, and then Python blocks in an answer are only shown, not run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `CHAT_CODE_EXECUTION`                  | Where code runs, deployment-wide and admin-only (no user or chat setting changes it): `browser` (the default) runs it in the signed-in user's own [browser sandbox](pyodide.md); `off` switches every code feature off (no `execute_code`, no auto-run code blocks, no Run button, no execution wording in the prompt); `server` runs `execute_code` in the [server sandbox](sandboxes.md#run-execute_code-on-the-server) (needs `SANDBOX=local` or `remote`; without a healthy manager the chat falls back to the browser, and says so). Python code blocks in an answer run in the browser (automatically, and with a Run button) only where `execute_code` is not offered; where it is (`CHAT_CODE_TOOL_ENABLED=true`, the kit default), they are only shown and the model is told so, except for a model whose tool calling is off, which keeps runnable blocks. `CHAT_CODE_TOOL_ENABLED` keeps its meaning inside `browser`: unset leaves code blocks as the only way code runs, `true` offers `execute_code` instead; `off` wins over it |
-| `CODE_PAUSED_WAIT_MS`                  | How long a turn waiting on `execute_code` keeps waiting after the user's page goes to the background (a phone locking its screen), counted from the first such signal. Default 900000 (15 minutes), held between 120000 and 3600000. On return the page restarts the run and the turn continues; if the page does not return in time the model falls back to a code block                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `CHAT_CODE_RUN_TIMEOUT_SECONDS`        | Seconds one run of the [browser sandbox](pyodide.md#limits) may take before it is stopped and the sandbox restarts. Default 60; values are held between 5 and 300, so a runaway loop always ends. Also the `kit/.env.example` key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `CHAT_STREAM_IDLE_TIMEOUT_MS`          | How long a model's answer may go without sending anything before the turn is stopped with "The model stopped responding". Default 300000 (5 minutes), at least 30000; the wait before the first chunk counts, so slow reasoning models need the room                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS` | The silence limit for a model round that was offered tools (and, in any round, once a tool call has started). Some servers send nothing at all while a tool call's arguments are generated, not even the call's name: vLLM's Qwen4 tool parser does this (observed 2026-12-04, a minute and more of silence on a long `write_file`), so a model writing a whole file into one call looks dead to the chat. Default 1200000 (20 minutes), never below `CHAT_STREAM_IDLE_TIMEOUT_MS`, which still applies to rounds without tools. Any chunk the model sends (text, reasoning, tool-call name or arguments) restarts the timer; the turn cap below still applies. After 20 seconds without output the message shows \"Still working — no output for N min\"; while a call's arguments do stream it shows "Writing <tool>… N KB"                                                                                                                                                                                                                  |
-| `CHAT_TURN_MAX_MINUTES`                | The longest one turn may run, whatever it is doing. Default 30, at least 1. Time during which a sub-agent is working is not counted (each has a limit of its own, 30 minutes). Past it the turn ends as an error ("This answer took longer than N minutes and was stopped."), keeping what was streamed. A turn parked on an approval or a question ends there, and its resume gets a fresh allowance                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `CHAT_PYODIDE_PYPI_DISABLED`           | `true` forces off the sandbox's "install packages from PyPI" setting for everyone and hides the user's option. Without it the setting is on by default, so code may fetch packages from the public PyPI index (each user can turn it off). The vendored wheels stay installable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `CHAT_DICTATION`                       | How the composer does [dictation](chat.md#dictation): `browser` (the browser's speech recognition), `model` (record, then transcribe with the [transcription model](#transcription) through the gateway) or `off`. The old `yes`, `no`, `fallback` and unset keep exactly their old behaviour, which depends on the deprecated `TRANSCRIPTION_*` pair ([table](#transcription)). Settable from [Administration → Assistant → Voice](chat-admin.md#voice), which overrides this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `MCP_APPS`                             | Where [apps from connectors](connectors.md#apps-from-a-connector) (interactive `ui://` pages) may be shown: `off`, `deployment` (only connectors the deployment provides) or `all` (default, each connector's own switch still applies). Unknown values read as `off`. Settable from Administration → Connectors, which overrides this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `CHAT_TRANSCRIPTION_MODEL`             | The model that transcribes [attached audio](chat.md#attachments) and dictation through the gateway's `/v1/audio/transcriptions`. Unset: the first `kind: transcription` model the user may use. The choice on Administration → Assistant → Voice & audio wins over this value. See [Transcription](#transcription)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `CHAT_IMAGE_MODEL`                     | The model that draws images for the assistant's `generate_image` tool, through the gateway's `/v1/images/generations` as the user. Unset: the first `kind: image` model the user may use. The choice on Administration → Assistant → Images wins over this value. See [Images](#images)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `CHAT_DELEGATION`                      | `false` removes the `delegate` and `research` [sub-agent tools](chat.md#plans-and-sub-agents) from every chat; anything else, or unset, leaves them on. Settable from [Administration → Assistant → Sub-agents](chat-admin.md#sub-agents), which overrides this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `CHAT_CODE_MODE`                       | `false` stops code run in a [server sandbox](sandboxes.md) from calling the chat's tools; anything else, or unset, leaves code mode on where the server sandbox is. Settable from [Administration → Assistant → Code mode](chat-admin.md#code-mode), which overrides this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `ADMIN_INSTRUCTIONS`                   | The [instructions added to every chat](chat-admin.md#assistant-instructions), up to 4,000 characters. Set under Administration; with `ENABLE_CONFIG_MANAGER` off, set here.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `ADMIN_INSTRUCTIONS_VISIBLE`           | `false` hides them from users in Settings; they still apply. Anything else shows them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `STARTER_SUGGESTIONS`                  | `true` shows four starter suggestions above the composer on a new chat, on a desktop only (a phone never shows them). Off by default; Administration → Assistant ("Show starter suggestions on the new chat screen") sets it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `CHAT_FILE_RETENTION_DAYS`             | How many days [files a run produced](artifacts.md#file-artifacts) are kept: a whole number, `0` for no expiry, default 30. Settable from [Administration → Storage](chat-admin.md#storage), which overrides this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `ARTIFACT_MAX_VERSIONS`                | How many versions of one artifact are kept: a whole number, empty or `0` for no limit (the default). Older versions beyond it are deleted by the hourly sweep, except any version with an active [share link](artifacts.md#sharing-an-artifact). Settable from [Administration → Storage](chat-admin.md#versions-per-artifact), which overrides this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `DELIVERABLE_SWEEP_INTERVAL_MS`        | How often to sweep [files a run produced](artifacts.md#file-artifacts) for that retention, and free orphaned bytes. Default 3600000 (one hour)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `CHAT_WEBFETCH_CACHE_DAYS`             | How many days the text `web_fetch` read from a page or document is kept for its chat, so a later turn does not download and extract (and pay for) it again: a whole number, `0` turns the cache off, default 7. Deleted with the chat and on account erasure                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `CHAT_WEBFETCH_FRESH_MINUTES`          | Within this many minutes of the last download a cached document is reused without downloading it again; after that it is downloaded and re-extracted only if its content changed. Default 10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `CHAT_USAGE_ENABLED`                   | `false` hides Settings → Usage and the quota line in the user menu. Anything else shows them wherever a gateway (`OPENAI_BASE_URL`) is configured: your quotas and spend, read from the gateway                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `CHAT_CONSOLE_ENABLED`                 | `true` when this origin serves the Pystino console at `/console`, so the admin panel links to it. Leave empty for a satellite or generic deployment. Links are hidden per user when their Pystino groups lack the console capability                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+### Code execution
+
+| Variable                        | Default           | What it does                                                                                                                             |
+| ------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHAT_CODE_EXECUTION`           | `browser`         | Where code runs: `browser` ([in the user's browser](pyodide.md)), `server` ([server sandboxes](sandboxes.md), needs `SANDBOX`) or `off`. |
+| `CHAT_CODE_TOOL_ENABLED`        | off (kit: `true`) | `true` lets tool-capable models run code while answering. Off, Python runs only from blocks in a finished answer.                        |
+| `CHAT_CODE_RUN_TIMEOUT_SECONDS` | `60`              | Longest run of browser code, 5 to 300.                                                                                                   |
+| `CODE_PAUSED_WAIT_MS`           | `900000`          | How long an answer waits for code while the user's page is in the background (2 to 60 minutes).                                          |
+| `CHAT_PYODIDE_PYPI_DISABLED`    | off               | `true` stops browser code installing packages from PyPI, for everyone. Built-in packages still work.                                     |
+| `CHAT_CODE_MODE`                | on                | `false` stops server sandbox code calling the chat's tools.                                                                              |
+
+### Assistant
+
+| Variable                               | Default   | What it does                                                                                                   |
+| -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
+| `CHAT_MEMORY_ENABLED`                  | on        | `false` removes [memory](chat.md), including projects' shared memory.                                          |
+| `CHAT_ASK_USER_QUESTION_ENABLED`       | on        | `false` stops the assistant asking questions with clickable options.                                           |
+| `CHAT_DELEGATION`                      | on        | `false` removes sub-agents.                                                                                    |
+| `CHAT_SKILLS_DISABLED`                 | empty     | Skill names to switch off, comma-separated.                                                                    |
+| `ADMIN_INSTRUCTIONS`                   | empty     | Instructions added to every chat, up to 4,000 characters.                                                      |
+| `ADMIN_INSTRUCTIONS_VISIBLE`           | shown     | `false` hides them from users; they still apply.                                                               |
+| `STARTER_SUGGESTIONS`                  | off       | `true` shows four suggestions on a new chat (desktop only).                                                    |
+| `CHAT_SLIDES_DEFAULTS`                 | empty     | Brand settings for slide decks, as JSON (also under Administration).                                           |
+| `MCP_APPS`                             | `all`     | Where [apps from connectors](connectors.md) may show: `off`, `deployment` or `all`. Unknown values mean `off`. |
+| `CHAT_STREAM_IDLE_TIMEOUT_MS`          | `300000`  | Silence from a model before the answer stops; at least 30000. Includes the wait before the first word.         |
+| `CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS` | `1200000` | The same for steps using tools; some servers send nothing while writing a long tool call.                      |
+| `CHAT_TURN_MAX_MINUTES`                | `30`      | Longest one answer may run, not counting sub-agents (30 minutes each).                                         |
+
+### Models for pictures and audio
+
+| Variable                   | Default                   | What it does                                                   |
+| -------------------------- | ------------------------- | -------------------------------------------------------------- |
+| `CHAT_IMAGE_MODEL`         | first image model         | See [Images](#images).                                         |
+| `CHAT_TRANSCRIPTION_MODEL` | first transcription model | See [Transcription](#transcription).                           |
+| `CHAT_DICTATION`           | from the old settings     | `browser`, `model` or `off` ([Transcription](#transcription)). |
+
+### Files and pages
+
+| Variable                        | Default   | What it does                                                                                       |
+| ------------------------------- | --------- | -------------------------------------------------------------------------------------------------- |
+| `CHAT_FILE_RETENTION_DAYS`      | `30`      | Days [files a run produced](artifacts.md) are kept; `0` for ever. Also under Administration.       |
+| `ARTIFACT_MAX_VERSIONS`         | unlimited | Versions kept per artifact. Older ones are deleted hourly, except those with an active share link. |
+| `DELIVERABLE_SWEEP_INTERVAL_MS` | `3600000` | How often that clean-up runs.                                                                      |
+| `CHAT_WEBFETCH_CACHE_DAYS`      | `7`       | Days the text of a fetched page is kept for its chat (at most 365; `0` off).                       |
+| `CHAT_WEBFETCH_FRESH_MINUTES`   | `10`      | Reuse a fetched page this long before downloading it again (at most 1440).                         |
+
+### Screens and data
+
+| Variable                | Default          | What it does                                                                      |
+| ----------------------- | ---------------- | --------------------------------------------------------------------------------- |
+| `CHAT_USAGE_ENABLED`    | on               | `false` hides Settings → Usage and the quota line.                                |
+| `CHAT_CONSOLE_ENABLED`  | off              | `true` when the Pystino console is at `/console`, so the admin panel links to it. |
+| `ENABLE_DATA_EXPORT`    | `true` in `.env` | Users can export their data.                                                      |
+| `ENABLE_CONFIG_MANAGER` | `true` in `.env` | Administrators can change settings in the app.                                    |
+
+## Browser use
+
+Settings for [the assistant driving a browser](browser-use.md) on the user's computer. It also needs
+[local connectors](local-connectors.md) and `CHAT_SECRET_KEY`; with the kit, `./configure --browser`.
+
+| Variable                   | Default | What it does                                                     |
+| -------------------------- | ------- | ---------------------------------------------------------------- |
+| `CHAT_BROWSER_ENABLED`     | off     | `true` offers browser use to users.                              |
+| `CHAT_BROWSER_MAX_FILE_MB` | `100`   | Largest file the browser may download into a chat; at most 1024. |
+| `CHAT_BROWSER_SITES_ALLOW` | empty   | Hosts where actions that commit need no approval.                |
+| `CHAT_BROWSER_SITES_DENY`  | empty   | Hosts the browser may not use at all.                            |
+
+## Connectors
+
+| Variable                     | Default   | What it does                                                                  |
+| ---------------------------- | --------- | ----------------------------------------------------------------------------- |
+| `MCP_SERVERS`                | `[]`      | JSON list of connectors the deployment provides.                              |
+| `MCP_INTERNAL_HOSTS`         | empty     | Host names of connector servers beside the chat that may use plain http.      |
+| `MCP_ALLOW_INSECURE_URLS`    | off       | Allows http and private addresses. **Development only; never in production.** |
+| `MCP_TOOL_TIMEOUT_MS`        | `120000`  | How long a tool call may go without a response.                               |
+| `MCP_ELICITATION_TIMEOUT_MS` | `3600000` | How long a connector's question to the user stays open.                       |
+| `MCP_DISABLE_ELICITATION`    | off       | `true` stops connectors asking users for input.                               |
+| `MCP_FORWARD_HF_USER_TOKEN`  | off       | `true` sends the user's token to the Hugging Face connector if it is listed.  |
+| `EXA_API_KEY`                | empty     | Offers the Exa connector with this key.                                       |
 
 ## Artifact share links
 
-[Public links to an artifact](artifacts.md#sharing-an-artifact) (ADR 0120). The kit's `./configure` writes these; see [the deploy kit](deploy-kit.md#artifact-share-links).
+For [public links to an artifact](artifacts.md#sharing-an-artifact). The kit writes these
+([deploy kit](deploy-kit.md#artifact-share-links)).
 
-| Variable                   | What                                                                                                                                                                                                                                                                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ARTIFACT_SHARING_ENABLED` | Unset means on; exactly `false` turns sharing off. It is only the default: the administrator's toggle in [Administration → Storage](chat-admin.md#shared-links) overrides it once it has been set. Off hides Share, refuses the API and stops every link resolving                                                                |
-| `ARTIFACT_SHARE_ORIGIN`    | The full origin of a share **subdomain**, such as `https://share.example.org`, for **anyone's** links: `<origin>/<token>`; the proxy must route that host to `<base>/s/<token>` (the kit's Caddy does) and send no cookies. The app then refuses anyone's links on any other host, and signed-in links on this one                |
-| `ARTIFACT_SHARE_PATH`      | The path prefix on the app's own origin, default `<base>/s` (where the app serves links; a different prefix needs a proxy rewrite to it). **Signed-in links always use it**, and anyone's links too when there is no `ARTIFACT_SHARE_ORIGIN`, when shared HTML runs on the app's own origin, isolated only by the browser sandbox |
+| Variable                   | Default    | What it does                                                                                                      |
+| -------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ARTIFACT_SHARING_ENABLED` | on         | `false` turns sharing off. The administrator's toggle wins once set. Off stops every link working.                |
+| `ARTIFACT_SHARE_ORIGIN`    | empty      | A share subdomain for anyone's links. Your proxy must route it to `<base>/s/<token>` and send no cookies.         |
+| `ARTIFACT_SHARE_PATH`      | `<base>/s` | Path for links on the app's own address. Signed-in links always use it. A different prefix needs a proxy rewrite. |
 
 ## File storage
 
-Where the chat keeps files: [File storage](storage.md) explains the backends, bring-your-own S3 examples and the migration.
-
-| Variable                                             | What                                                                                                                                                              |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_BLOB_STORE`                                    | `gridfs` (default: files inside MongoDB) or `s3` (an S3-compatible bucket). Do not change it on a deployment that holds files without running the migration first |
-| `CHAT_S3_ENDPOINT`                                   | The S3-compatible store's URL. Empty means AWS S3                                                                                                                 |
-| `CHAT_S3_REGION`                                     | The region; required on AWS, `us-east-1` by default elsewhere                                                                                                     |
-| `CHAT_S3_BUCKET`                                     | The bucket (required with `s3`)                                                                                                                                   |
-| `CHAT_S3_ACCESS_KEY_ID`, `CHAT_S3_SECRET_ACCESS_KEY` | The keys, both or neither; neither uses the standard AWS credential chain                                                                                         |
-| `CHAT_S3_FORCE_PATH_STYLE`                           | `true` for `host/bucket/key` addressing (default with an endpoint), `false` for `bucket.host` (default on AWS)                                                    |
-| `CHAT_S3_PREFIX`                                     | A key prefix, to share a bucket between deployments                                                                                                               |
-| `CHAT_S3_SSE`, `CHAT_S3_SSE_KMS_KEY_ID`              | Server-side encryption: `AES256` or `aws:kms` with a key                                                                                                          |
-| `CHAT_S3_CREATE_BUCKET`                              | `true` creates a missing bucket at start                                                                                                                          |
+Variables `CHAT_BLOB_STORE` and `CHAT_S3_*`: see [File storage](storage.md#settings-s3).
+**Do not change `CHAT_BLOB_STORE` on a deployment that holds files without
+[migrating them](storage.md#moving-an-existing-deployment-from-gridfs-to-s3).**
 
 ## Web fetch
 
-| Variable                             | What                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_FETCH_ALLOW_INTERNAL_NETWORKS` | Set to `true` only if this deployment must fetch content from hosts on an internal network. By default the assistant's web fetch and "Attach from URL" refuse 10.0.0.0/8 and 100.64.0.0/10 (the range mesh VPNs such as Tailscale and NetBird use), so a model or a page cannot point them at internal services. Loopback, link-local and the other private ranges are refused regardless. MCP connectors may reach both networks. |
-| `WEB_SEARCH_MODEL`                   | The search backend (a gateway `kind: search` model) web search uses. Overrides Administration → Web search and is shown there as "set in the environment". Unset: the admin screen's choice, else the caller's billing-group search policy. A caller not granted the named backend falls back to that policy                                                                                                                       |
-| `PLAYWRIGHT_WS_ENDPOINT`             | Where the renderer listens, inside the compose network only. Never publish it. Set, it turns on the [browser fallback](browser.md#how-a-page-is-read): a page is read directly first and the browser reads what that could not. Unset, every page is read directly. Replaces `FETCH_BACKEND`, which is no longer read                                                                                                              |
-| `CHAT_GOTENBERG_URL`                 | Where the chat reaches Gotenberg, the document converter of the kit's `office` profile, on in the `team` and `enterprise` presets ([Office previews](office.md)). Empty turns Office previews through LibreOffice and the `convert_document` tool off                                                                                                                                                                              |
-| `CHAT_DOCUMENTS_URL`                 | Where the chat reaches the document service (`cerea-documents`, the kit's `documents` service), which gives models `doc_create`, `doc_create_from_template`, `doc_outline`, `doc_read` and `doc_edit` for Word, Excel, PowerPoint and PDF files ([Word, Excel, PowerPoint and PDF files](office.md)). The kit sets it to `http://documents:8090`; empty, or no secret, turns the tools off                                         |
-| `CHAT_DOCUMENTS_SECRET`              | The secret the chat sends in `X-Cerea-Documents-Secret`; the service refuses any call without it. The kit's `./configure` mints it and passes the same value to both; an install from before 0.30.0 runs `./configure` once to get it                                                                                                                                                                                              |
-| `CHAT_EURO_OFFICE_URL`               | Where users' browsers reach a Euro-Office Document Server, the Office editor in the side pane ([Setting up the Office editor](office-editor-setup.md)): `https://office.example.org` or `https://host/office`. Empty turns the editor off; files keep their previews                                                                                                                                                               |
-| `CHAT_EURO_OFFICE_JWT_SECRET`        | The server's JWT secret, at least 32 characters, the same on both sides. Environment only. `./configure --office-editor bundled` mints it                                                                                                                                                                                                                                                                                          |
-| `CHAT_EURO_OFFICE_INTERNAL_URL`      | Where the chat itself calls the server (the editor's Command Service and the saved files), when that is not the URL above. The kit sets `http://euro-office`                                                                                                                                                                                                                                                                       |
-| `CHAT_EURO_OFFICE_CALLBACK_URL`      | Where the server calls the chat, `/chat` included. Default: the public origin plus `/chat`. The kit sets `http://chat:3000/chat`                                                                                                                                                                                                                                                                                                   |
+| Variable                             | Default        | What it does                                                                                                                   |
+| ------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `CHAT_FETCH_ALLOW_INTERNAL_NETWORKS` | off            | `true` lets web fetch and "Attach from URL" reach internal hosts. See below.                                                   |
+| `WEB_SEARCH_MODEL`                   | Administration | The gateway search backend. Overrides the admin screen. Users without access to it get their billing group's search policy.    |
+| `PLAYWRIGHT_WS_ENDPOINT`             | empty          | A [headless browser](browser.md) for pages that plain fetching cannot read. **Never publish it.** `FETCH_BACKEND` is not read. |
+
+!!! warning "Internal networks"
+
+    By default web fetch and "Attach from URL" refuse `10.0.0.0/8` and `100.64.0.0/10` (used by mesh
+    VPNs), so a model or a page cannot aim them at internal services. Turn this on only if the chat
+    must fetch from internal hosts. Loopback, link-local and other private ranges stay refused.
+    Connectors may reach both ranges.
+
+## Services
+
+| Variable                        | Default        | What it does                                                                                                                            |
+| ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHAT_DOCUMENTS_URL`            | off            | The document service that creates and edits [Word, Excel, PowerPoint and PDF files](office.md). Kit: `http://documents:8090`.           |
+| `CHAT_DOCUMENTS_SECRET`         | empty          | Its shared secret; without it the file tools are off. `./configure` creates it.                                                         |
+| `CHAT_GOTENBERG_URL`            | off            | Gotenberg, for Office previews and file conversion (kit presets `team` and `enterprise`).                                               |
+| `CHAT_REDACTION_URL`            | the kit's      | Redaction health address for the admin Services page.                                                                                   |
+| `CHAT_EURO_OFFICE_URL`          | off            | Where browsers reach the [Office editor](office-editor-setup.md). Empty keeps previews only.                                            |
+| `CHAT_EURO_OFFICE_JWT_SECRET`   | empty          | The editor's secret, 32 characters or more, the same on both sides. Environment only; `./configure --office-editor bundled` creates it. |
+| `CHAT_EURO_OFFICE_INTERNAL_URL` | the URL above  | Where the chat calls the editor. Kit: `http://euro-office`.                                                                             |
+| `CHAT_EURO_OFFICE_CALLBACK_URL` | public address | Where the editor calls the chat, `/chat` included. Kit: `http://chat:3000/chat`.                                                        |
+
+## Server sandboxes and cloud environments
+
+`SANDBOX`, `SANDBOX_MANAGER_URL`, `SANDBOX_MANAGER_TOKEN` and `SANDBOX_MANAGER_TLS_INSECURE` are
+described in [Server sandboxes](sandboxes.md). `CLOUD_ENVIRONMENTS`, `CLOUD_MANAGER_*`,
+`CLOUD_ENV_CEREA_URL`, `CLOUD_ENV_GATEWAY_URL` and `SANDBOX_MACHINES_PER_USER` are in
+[Cloud environments](cloud-environments.md). All are read from the environment only.
 
 ## Coding agents
 
-| Variable                            | What                                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CODE_AGENTS_ENABLED`               | Exactly `true` shows the Agents panel. Anything else hides it, and `/code` answers 404                                                                                                                                                                                                                                                                                        |
-| `LOCAL_CONNECTORS_ENABLED`          | Exactly `true` lets users connect MCP servers that run on their own computer ([Local connectors](local-connectors.md)): the computer link accepts a connectors computer, the Resources shows the Local connectors tab, and the computer's servers appear in the MCP panel. Independent of `CODE_AGENTS_ENABLED`. Anything else turns it off. The deploy kit sets it to `true` |
-| `CODE_FILES_ENABLED`                | Unset means on with the panel. `false` turns the read-only file explorer off for the whole deployment (each computer can also refuse it)                                                                                                                                                                                                                                      |
-| `CHAT_REPLICAS`                     | Unset means 1. How many chat replicas run. Only used to word a missing computer link ("unreachable from this server" instead of "offline") and to warn at start when relayed coordination is on with more than one (also, with more than one, a message from the desktop app whose window is not linked to the replica that serves it is refused, not sent to a computer)     |
-| `CHAT_VALKEY_URL`                   | Unset means no Valkey. A Valkey URL for the event bus (ADR 0160): a stop, a new turn event or a live-feed change rings a doorbell, so MongoDB polls can be slow. The kit sets `redis://valkey:6379/1`; not an operator choice. Nothing of record goes through it; unset or down, the chat polls as before. With `CHAT_REPLICAS` above 1 and no Valkey, health fails.          |
-| `CODE_RELAYED_COORDINATION_ENABLED` | Unset means on with the Agents panel. Exactly `false` stops agents on one of a user's computers from reading, messaging and starting sessions on another, for the whole deployment (a user's own switch in Settings can only turn it off further). Each use still needs the user's approval. Needs one chat replica: the machine links are held per process                   |
-| `CODE_FILE_WRITE_ENABLED`           | Unset means on with the file explorer. Exactly `false` turns saving files from the /code file browser off for the whole deployment. Live for a computer whose policy allows it (on by default; `galopin enroll --no-file-write` turns it off, `galopin policy set --allow-file-write` turns it back on)                                                                       |
-| `CODE_TERMINAL_ENABLED`             | Exactly `true` allows browser terminals; off by default. Still only live for a computer whose policy allows terminals (the enroll default; `--no-terminal` turns them off)                                                                                                                                                                                                    |
-| `CHAT_SCHEDULES_ENABLED`            | Unset means on. Exactly `false` is the kill switch for scheduled actions, [scheduled chats](chat-admin.md#scheduled-chats) (every signed-in user) and coding-agent schedules (where `CODE_AGENTS_ENABLED=true`) alike: nothing fires, the API answers 404, the sidebar entries go. Rows are kept                                                                              |
-| `CHAT_AUTO_PERMISSIONS`             | Unset means on. Exactly `false` is the kill switch for agent auto-approval: no decision-model reviewer runs and the /code composer's third step reads Allow. On grants nothing by itself: the reviewer is off until an administrator chooses a model and turns it on ([Agent auto-approval](chat-admin.md#agent-auto-approval))                                               |
-| `AUTO_REVIEW_TIMEOUT_SECONDS`       | How long the reviewer's decision call may take before the ask comes to the user. Default `20`                                                                                                                                                                                                                                                                                 |
-| `AUTO_REVIEW_WATCHDOG_SECONDS`      | How long a held "needs you" notification waits for the reviewer before it is sent anyway. Default `60`; keep it above the call timeout                                                                                                                                                                                                                                        |
-| `CHAT_SCHEDULES_MAX_PER_USER`       | How many schedules one user may have, of every kind together. Default `20`                                                                                                                                                                                                                                                                                                    |
-| `BACKGROUND_TASKS_MAX_PER_USER`     | How many background tasks (long-running sub-agents of a chat) one user may have working at once. Default `3`; further starts are refused until one ends                                                                                                                                                                                                                       |
-| `CODE_MACHINE_ISSUER`               | The issuer a computer's token must come from. Defaults to `OPENID_PROVIDER_URL`                                                                                                                                                                                                                                                                                               |
-| `CODE_MACHINE_AUDIENCE`             | The audience a computer's token must carry (`pystino-api`)                                                                                                                                                                                                                                                                                                                    |
-| `CODE_MACHINE_CLIENT_ID`            | The client a computer's token must be issued to (`opencode-enrollment`). The kit sets it from `OIDC_MACHINE_CLIENT_ID`, which `./configure` asks for with coding agents on (`--machine-client-id`), keeps in step with a replaced chat client, and `./configure --check` tests at the identity provider                                                                       |
-| `CODE_GATEWAY_ORIGIN`               | The gateway origin the pairing dialog passes to `galopin enroll --gateway`. Unset: the browser's own origin                                                                                                                                                                                                                                                                   |
-| `GALOPIN_DIST_DIR`                  | Where the image keeps the galopin binaries it serves at `<base>/galopin/`. Default `/app/galopin-dist`                                                                                                                                                                                                                                                                        |
+What these do in the [`/code` panel](code-panel.md):
 
-The operator's view of these, and what each does to the panel, is in [The
-`/code` panel](code-panel.md).
+| Variable                            | Default               | What it does                                                                                                               |
+| ----------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `CODE_AGENTS_ENABLED`               | off                   | `true` shows the Agents panel.                                                                                             |
+| `LOCAL_CONNECTORS_ENABLED`          | off (kit: `true`)     | `true` lets users connect [MCP servers on their own computer](local-connectors.md).                                        |
+| `CODE_FILES_ENABLED`                | on                    | `false` turns the file explorer off.                                                                                       |
+| `CODE_FILE_WRITE_ENABLED`           | on                    | `false` turns saving files from the explorer off. A computer can also refuse it.                                           |
+| `CODE_TERMINAL_ENABLED`             | off                   | `true` allows browser terminals, on computers that permit them.                                                            |
+| `CODE_RELAYED_COORDINATION_ENABLED` | on                    | `false` stops agents on one computer reaching sessions on another. Needs one chat replica.                                 |
+| `CHAT_SCHEDULES_ENABLED`            | on                    | `false` stops all scheduled chats and agent schedules. They are kept.                                                      |
+| `CHAT_SCHEDULES_MAX_PER_USER`       | `20`                  | Schedules one user may have.                                                                                               |
+| `BACKGROUND_TASKS_MAX_PER_USER`     | `3`                   | Background tasks one user may run at once.                                                                                 |
+| `CHAT_AUTO_PERMISSIONS`             | on                    | `false` disables agent auto-approval. Auto-approval also needs an administrator to choose a model and turn it on.          |
+| `AUTO_REVIEW_TIMEOUT_SECONDS`       | `20`                  | Time for the reviewing model before the request goes to the user.                                                          |
+| `AUTO_REVIEW_WATCHDOG_SECONDS`      | `60`                  | When a held "needs you" notification is sent anyway. Keep above the timeout.                                               |
+| `CODE_MACHINE_ISSUER`               | `OPENID_PROVIDER_URL` | Issuer a computer's token must come from.                                                                                  |
+| `CODE_MACHINE_AUDIENCE`             | `pystino-api`         | Audience the token must carry.                                                                                             |
+| `CODE_MACHINE_CLIENT_ID`            | `opencode-enrollment` | Client the token must be issued to. Kit: `OIDC_MACHINE_CLIENT_ID` (`--machine-client-id`); `./configure --check` tests it. |
+| `CODE_MACHINE_FLOW`                 | `auto`                | How a computer signs in: `device`, `loopback` or `auto`.                                                                   |
+| `CODE_GATEWAY_ORIGIN`               | the browser's         | Gateway address shown in the command that connects a computer.                                                             |
+| `GALOPIN_DIST_DIR`                  | `/app/galopin-dist`   | Where the downloadable galopin programs are.                                                                               |
+
+## Server, database and appearance
+
+| Variable                                                                           | Default             | What it does                                                                                              |
+| ---------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `MONGODB_URL`                                                                      | in memory           | Your MongoDB. **Empty, data is not durable (development only).**                                          |
+| `MONGODB_DB_NAME`                                                                  | `chat-ui`           | Database name.                                                                                            |
+| `MONGODB_DIRECT_CONNECTION`                                                        | off                 | Connect to one MongoDB member directly.                                                                   |
+| `MONGO_STORAGE_PATH`                                                               | temporary           | Folder of the in-memory database.                                                                         |
+| `CHAT_REPLICAS`                                                                    | `1`                 | How many chat replicas you run.                                                                           |
+| `CHAT_VALKEY_URL`                                                                  | empty (kit: set)    | Speeds up updates between replicas. **With more than one replica and no Valkey, the health check fails.** |
+| `LOG_LEVEL`                                                                        | `info`              | Server log detail.                                                                                        |
+| `METRICS_ENABLED`, `METRICS_PORT`                                                  | off, `5565`         | Metrics server.                                                                                           |
+| `PUBLIC_APP_NAME`                                                                  | `Cerea`             | Name shown in the app.                                                                                    |
+| `PUBLIC_APP_ASSETS`                                                                | `chatui`            | Folder of logos in `static/`.                                                                             |
+| `PUBLIC_APP_DESCRIPTION`, `PUBLIC_CAVEAT`                                          | shipped text, empty | App description and the note under the composer.                                                          |
+| `PUBLIC_ANNOUNCEMENT_BANNERS`                                                      | `[]`                | Banners above the new-chat form, as JSON.                                                                 |
+| `PUBLIC_TURIN_PHRASES`                                                             | a list in `.env`    | Greetings beside the logo, comma-separated; `false` or empty shows the name.                              |
+| `PUBLIC_GOOGLE_ANALYTICS_ID`, `PUBLIC_PLAUSIBLE_SCRIPT_URL`, `PUBLIC_APPLE_APP_ID` | empty               | Analytics and the iOS app banner.                                                                         |
+
+## Gateway settings in the kit
+
+The kit's `.env` also holds Pystino's settings; see the
+[Pystino documentation](https://paoloviviani.github.io/Pystino/). Recent ones:
+
+| Variable                                         | Default    | What it does                                                                               |
+| ------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------ |
+| `ACCESS_LOCAL_CONNECTORS`                        | `on`       | Whether new groups may use local connectors. Console settings win.                         |
+| `ACCESS_CONSOLE`                                 | `on`       | Whether new groups may use the console.                                                    |
+| `ACCESS_BYOK`                                    | `off`      | Whether new groups may bring their own provider keys (sends traffic to hosts they choose). |
+| `ACCESS_BYOK_PRIVATE_NETWORKS`                   | `false`    | **`true` lets those providers point at private and internal addresses.**                   |
+| `GATEWAY_REDACTION__TIMEOUT_SECONDS`             | `30`       | Time to screen a request before it is refused.                                             |
+| `GATEWAY_TRANSCRIPTION__MAX_UPLOAD_BYTES`        | `26214400` | Largest audio upload.                                                                      |
+| `GATEWAY_TRANSCRIPTION__TIMEOUT_SECONDS`         | `300`      | Time the transcription provider may take.                                                  |
+| `GATEWAY_TRANSCRIPTION__ALLOWED_UNDER_REDACTION` | `true`     | Audio cannot be redacted; `false` refuses users who have a redaction rule.                 |
 
 ## Images
 
-The assistant's `generate_image` tool draws with a gateway model of
-`kind: image` (`POST /v1/images/generations`), as the signed-in user: metered
-per image with their token, with their model access groups and bill-to.
+The assistant draws with a gateway image model, as the signed-in user, billed to them. The model is
+the administrator's choice (Administration → Assistant → Images), else `CHAT_IMAGE_MODEL`, else the
+first image model the user may use. Without one, image tools are not offered. The "Ask before
+generating images" switch on the same screen has no variable.
 
 ```ini
 CHAT_IMAGE_MODEL=flux-2-klein-4b
 ```
 
-Which model: the administrator's choice under Administration → Assistant →
-Images, else `CHAT_IMAGE_MODEL`, else the first `kind: image` model the user may
-use. The tool and the composer's "Create an image" item are offered only to a
-user for whom a model resolves; the catalogue is asked with a two-second
-deadline and a slow or failing gateway means no tool, not a slow page. Whether
-each generation asks first is the "Ask before generating images" switch on the
-same screen (no environment variable). See [Images](chat-admin.md#images).
-
 ## Transcription
 
-Audio is transcribed by a gateway model of `kind: transcription`
-(`POST /v1/audio/transcriptions`), as the signed-in user: it is metered per
-audio minute with their token, their model access groups and bill-to. The
-gateway refuses files over 25 MB. Two features use it:
+Audio is transcribed by a gateway transcription model, as the signed-in user, billed per minute of
+audio. It is used for audio attachments (transcribed once, at upload) and for dictation when
+Administration → Assistant → Voice & audio is set to "Transcription model". The model is the choice on
+that screen, else `CHAT_TRANSCRIPTION_MODEL`, else the first one the user may use.
+**The gateway's redaction does not screen audio.**
 
-- **Audio attachments** are transcribed once, at upload, and the transcript is
-  kept beside the file (never re-transcribed per turn). Audio attachments may be up to
-  25 MB (about 25 minutes of ordinary audio); every other attachment may be up to 30 MB.
-  The app's `BODY_SIZE_LIMIT` is 100 MB; the files of one message may weigh 90 MB together (checked in the composer and again on the server), so two or three large files fit.
-- **Dictation** with the microphone, when Administration → Assistant → Voice &
-  audio is set to "Transcription model".
+Limits: audio attachments up to 25 MB (about 25 minutes), other attachments up to 30 MB, 90 MB per
+message.
 
-Which model: the administrator's choice under Administration → Assistant →
-Voice & audio (it works whether or not knowledge bases are enabled), else
-`CHAT_TRANSCRIPTION_MODEL`, else the first `kind: transcription` model the user
-may use. A choice saved on the Knowledge screen by the one release that kept it
-there is still read until one is saved on the new screen. Audio is not screened
-by the gateway's redaction.
+**Deprecated direct endpoint.** `TRANSCRIPTION_BASE_URL` with `TRANSCRIPTION_MODEL` sends dictation
+straight to that address with the deployment's own key (`OPENAI_API_KEY`, or the user's token when
+`USE_USER_TOKEN=true`), not through the gateway and not billed per user. While both are set, they
+keep serving dictation. Remove them to use the gateway.
 
-**Deprecated direct endpoint.** `TRANSCRIPTION_BASE_URL` with
-`TRANSCRIPTION_MODEL` sends dictation straight to
-`${TRANSCRIPTION_BASE_URL}/${TRANSCRIPTION_MODEL}` with the **deployment's own
-key** (`OPENAI_API_KEY`, or the user's token only when `USE_USER_TOKEN` is
-`true`), not through the gateway and not metered per user. While the pair is
-set it keeps serving dictation even when `CHAT_TRANSCRIPTION_MODEL` or a model
-chosen in the admin screen exists; those apply to audio attachments, which never
-use the direct endpoint. One deprecation line is logged. Remove the pair to send
-dictation through the gateway as the user.
+`CHAT_DICTATION` values `browser` (the browser's speech recognition only), `model` (record and
+transcribe only) and `off` mean the same with or without that pair. The older values:
 
-What the old `CHAT_DICTATION` words do (unchanged from before):
-
-| `CHAT_DICTATION`   | pair unset     | pair set                                 |
-| ------------------ | -------------- | ---------------------------------------- |
-| unset / `fallback` | browser button | the recorder, no browser button          |
-| `yes`              | browser button | the recorder and the browser button      |
-| `no`               | nothing        | the recorder (it was never switched off) |
-
-The new values are exact: `browser` is the browser button only, `model` is the
-recorder only, `off` is nothing, with or without the pair. The admin screen shows
-an old value with the pair set as "Transcription model".
+| `CHAT_DICTATION`    | pair unset     | pair set                    |
+| ------------------- | -------------- | --------------------------- |
+| unset or `fallback` | browser button | recorder only               |
+| `yes`               | browser button | recorder and browser button |
+| `no`                | nothing        | recorder                    |

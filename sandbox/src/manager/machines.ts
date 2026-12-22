@@ -171,7 +171,7 @@ export class MachineManager {
 		throw new HttpError(
 			503,
 			"network_not_isolated",
-			`the machines network ${this.config.machines.network} is not isolated (${ISOLATED_OPTION}=isolated, Docker 28 or newer), so no cloud environment starts on it: recreate it as described in docs/sandboxes.md ("Network isolation"), then try again`
+			`the machines network ${this.config.machines.network} is not isolated (${ISOLATED_OPTION}=isolated, Docker 28 or newer), so no cloud environment starts on it: recreate it as described in docs/cloud-environments.md ("Network isolation"), then try again`
 		);
 	}
 

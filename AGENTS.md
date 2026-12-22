@@ -499,7 +499,7 @@ one-time code and then an environment credential, never an IdP token, password o
 handed-out access token is accepted on the machine link only for its own machine id and user.
 `CLOUD_ENVIRONMENTS` = off|local|remote with `CLOUD_MANAGER_URL`/`_TOKEN` (operator, env only; ADR 0134, `src/lib/server/sandbox/cloudConfig.ts`) is the outer switch and the chat's own manager config: cloud code never reads `sandboxSettings()`, and one manager serves either class or both (the manager's `SANDBOX_EXEC_ENABLED` and `SANDBOX_MACHINES_ENABLED`); `SANDBOX_MACHINES_ENABLED` is the manager's own switch and the chat does not read it (set without `CLOUD_ENVIRONMENTS` it only warns). The administrator's saved
 `CLOUD_ENVIRONMENTS_ENABLED=false` can turn it off. The three container calls (`/api/v2/code/cloud/{enrol,token,revoke}`)
-are sessionless and listed in the login wall's exemptions. The image's Chromium and Playwright are for the coding agents only; the entrypoint switches the chat's `cerea-browser` connector off (`browse` waits for the live view, #214). User docs: [docs/sandboxes.md](docs/sandboxes.md).
+are sessionless and listed in the login wall's exemptions. The image's Chromium and Playwright are for the coding agents only; the entrypoint switches the chat's `cerea-browser` connector off (`browse` waits for the live view, #214). User docs: [docs/cloud-environments.md](docs/cloud-environments.md).
 
 Full reference: [docs/dev/code-panel.md](docs/dev/code-panel.md).
 

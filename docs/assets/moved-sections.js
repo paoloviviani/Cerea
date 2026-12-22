@@ -9,6 +9,46 @@
 // page, and keep the old ones: release notes link to them.
 const MOVED_SECTIONS = {
 	"agent-machines": { "keeping-it-running": "agent-machines-reference/#keeping-it-running" },
+	office: {
+		"the-document-service-cerea-documents-adr-0103": "office/#for-administrators",
+		"office-previews-gotenberg-the-office-profile": "office/#for-administrators",
+	},
+	documents: {
+		"decks-and-tables": "office/#when-you-get-an-office-file",
+		"word-files-and-the-office-editor": "office-editor/#what-you-get",
+	},
+	artifacts: {
+		"documents-tables-and-decks-and-when-you-get-a-word-excel-or-powerpoint-file":
+			"office/#when-you-get-an-office-file",
+		"word-and-pdf-of-a-document": "documents/#word-and-pdf",
+	},
+	pyodide: {
+		"for-operators-and-maintainers": "pyodide/#for-operators",
+		"installing-more-packages": "pyodide/#more-packages",
+	},
+	"office-editor": {
+		"two-windows": "office-editor/#versions",
+	},
+	storage: {
+		"for-developers": "storage/#how-it-works",
+		"*": "storage/#how-it-works",
+	},
+	sandboxes: {
+		"run-execute_code-on-the-server": "sandboxes/#turn-it-on",
+		"the-api-for-the-curious": "sandboxes/#how-the-host-is-protected",
+		"not-built-yet": "sandboxes/#sizing",
+		"cloud-environments": "cloud-environments/#cloud-environments",
+		"where-they-run": "cloud-environments/#where-they-run",
+		"cloud-environments-on-another-host": "cloud-environments/#cloud-environments-on-another-host",
+		"network-isolation": "cloud-environments/#network-isolation",
+		"reaching-services-from-a-cloud-environment":
+			"cloud-environments/#reaching-services-from-a-cloud-environment",
+		"keeping-the-image-current-the-operators-job": "cloud-environments/#keeping-the-image-current",
+		"using-them-the-agents-panel": "cloud-environments/#using-them",
+		"server-api": "cloud-environments/#cloud-environments",
+		// Line anchors of code blocks that are gone.
+		"*": "sandboxes/#server-sandboxes",
+	},
 };
 
 (function () {

@@ -380,3 +380,17 @@ shallow-routing entries (`page.state.paneStep`, same URL); it pushes as the pane
 and, when the guard refuses, pushes the entry again. A reload leaves its last entry behind; `settleStalePaneEntries` (root
 layout) goes back over it. Navigating away with the pane open leaves the entries (the URL changed; going back would leave the new
 page). A view that draws its own header on wide screens passes `mobileTitle` and hides its title and Close below `md`.
+
+## Cloud environments API
+
+Every call is keyed by the signed-in user; another user's environment id is a 404.
+
+| Call                                            | Does                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------- |
+| `GET /api/v2/code/cloud/availability`           | enabled or why not, manager and `runsc` health, limit and used |
+| `GET`, `POST /api/v2/code/cloud`                | list; create (409 `limit`)                                     |
+| `GET`, `PATCH`, `DELETE /api/v2/code/cloud/:id` | status; rename; delete with its volume and pairing             |
+| `POST /api/v2/code/cloud/:id/stop`, `.../start` | stop (volume kept), start                                      |
+| `PUT /api/v2/admin/cloud-environments`          | the administrator's off switch                                 |
+
+Stop and delete answer 409 `environment_busy` while the environment is being created.

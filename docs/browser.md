@@ -152,7 +152,7 @@ Until the service is up, pages are read directly; the `render` option and
 
 ## Slide decks as PDF
 
-Where the [document converter](office.md#office-previews-gotenberg-the-office-profile)
+Where the [document converter](office.md#for-administrators)
 (Gotenberg, the `office` profile) runs, the PDF of a [slides artifact](artifacts.md#slides)
 is made there and this browser is not needed for it. Without Gotenberg, the same browser makes it with
 selectable text, one page per slide. The chat hands the deck to the browser as a
