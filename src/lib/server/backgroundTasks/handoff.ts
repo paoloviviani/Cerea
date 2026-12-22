@@ -20,12 +20,11 @@ import {
 import { createTask, TaskLimitError } from "./store";
 import { startRun } from "./runner";
 import { maxRunningTasksPerUser } from "./limits";
+import { MOVED_NOTE } from "#lib/server/subAgentTranscripts/notes.ts";
 import { collections } from "#lib/server/database.ts";
 import type { ObjectId } from "mongodb";
 
-/** What the sub-agent is told when it is moved: it carries on from where it stopped. */
-export const MOVED_NOTE =
-	"[You were moved to the background: nobody waits for your answer now. Carry on from where you stopped, finish the task, then give your final answer.]";
+export { MOVED_NOTE };
 
 export interface BackgroundStart {
 	ctx: BuiltinToolContext;

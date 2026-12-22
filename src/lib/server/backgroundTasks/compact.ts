@@ -14,6 +14,7 @@
  */
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import { COMPACTED_NOTE } from "#lib/server/subAgentTranscripts/notes.ts";
 
 /** Characters of thread above which it is compacted (about 40k tokens). */
 export const THREAD_MAX_CHARS = 160_000;
@@ -64,7 +65,7 @@ export function compactThread(
 	const [brief, ...rest] = cut;
 	const note: ChatCompletionMessageParam = {
 		role: "user",
-		content: "[Earlier steps of this task were left out to keep the thread short.]",
+		content: COMPACTED_NOTE,
 	};
 	let keepFrom = Math.max(0, rest.length - KEEP_RECENT);
 	let kept = rest.slice(startAfter(rest, keepFrom));

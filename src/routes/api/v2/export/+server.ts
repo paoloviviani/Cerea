@@ -2,6 +2,7 @@ import { error, type RequestHandler } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import yazl from "yazl";
+import type { ObjectId } from "mongodb";
 import { downloadFile } from "#lib/server/files/downloadFile.ts";
 import mimeTypes from "mime-types";
 import { logger } from "#lib/server/logger.ts";
@@ -141,6 +142,20 @@ export const GET: RequestHandler = async ({ locals }) => {
 			})
 			// An extra: never let it fail the rest of the export.
 			.catch((err) => logger.warn({ err }, "export_background_tasks_failed")),
+		// What each sub-agent of the user's chats did: its transcript.
+		(async () => {
+			const chats = await collections.conversations
+				.find(ownerCondition(locals))
+				.project<{ _id: ObjectId }>({ _id: 1 })
+				.toArray();
+			const transcripts = await collections.subAgentTranscripts
+				.find({ conversationId: { $in: chats.map((chat) => chat._id) } })
+				.project({ _id: 0 })
+				.toArray();
+			zipfile.addBuffer(Buffer.from(JSON.stringify(transcripts, null, 2)), "sub-agents.json");
+		})()
+			// An extra: never let it fail the rest of the export.
+			.catch((err) => logger.warn({ err }, "export_sub_agents_failed")),
 		// The public artifact links (ADR 0120): what each shows and who may open it. The
 		// token is never stored, so it cannot be exported; the frozen content stays with
 		// the conversation's own artifact.

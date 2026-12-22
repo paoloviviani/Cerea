@@ -16,7 +16,7 @@ import {
 import { WEB_SEARCH_TOOL_NAME } from "./gatewaySearchTool";
 import { WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { WEB_FETCH_STRUCTURED_TOOL_NAME } from "./webFetchStructuredTool";
-import { redactSecrets } from "./nestedAgentCallLog";
+import { describeCall, parseJson, singleLine } from "./describeCall";
 import { LOAD_TOOLS_TOOL_NAME } from "./loadToolsTool";
 import { logger } from "#lib/server/logger.ts";
 import {
@@ -28,12 +28,15 @@ import {
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { PausedCard, SubAgentRun } from "#lib/types/SubAgentRun.ts";
 import { pauseSubAgent } from "./subAgentApprovals";
+import { createTranscriptWriter } from "#lib/server/subAgentTranscripts/writer.ts";
 import {
 	MessageUpdateType,
 	type MessageSubAgentUpdate,
 	type SubAgentStep,
 	type SubAgentStatus,
 } from "#lib/types/MessageUpdate.ts";
+
+export { describeCall, singleLine };
 
 export const DELEGATE_TOOL_NAME = "delegate";
 export const RESEARCH_TOOL_NAME = "research";
@@ -126,56 +129,9 @@ export const failureMessages = (displayName: string) => ({
 	timeLimit: `${displayName} ran out of time without an answer.`,
 });
 
-export const singleLine = (text: string, max: number): string => {
-	const one = text.replace(/\s+/g, " ").trim();
-	return one.length > max ? `${one.slice(0, max - 1)}…` : one;
-};
-
 /** A short name for the card when the model gave none: the task's first words. */
 export function deriveTitle(task: string): string {
 	return singleLine(task.split("\n")[0] ?? task, 48) || "Sub-agent";
-}
-
-function parseJson(raw: string): Record<string, unknown> {
-	try {
-		const value: unknown = JSON.parse(raw);
-		return typeof value === "object" && value !== null && !Array.isArray(value)
-			? (value as Record<string, unknown>)
-			: {};
-	} catch {
-		return {};
-	}
-}
-
-const hostAndPath = (value: unknown): string => {
-	if (typeof value !== "string") return "a page";
-	try {
-		const url = new URL(value);
-		return singleLine(`${url.host}${url.pathname === "/" ? "" : url.pathname}`, 60);
-	} catch {
-		return singleLine(value, 60);
-	}
-};
-
-/** How the card names one call: present tense for the live line, plain for the list. */
-export function describeCall(
-	name: string,
-	rawArguments: string
-): { activity: string; label: string } {
-	const args = parseJson(rawArguments);
-	if (name === WEB_SEARCH_TOOL_NAME) {
-		const query = singleLine(redactSecrets(String(args.query ?? "")), 70);
-		return { activity: `searching “${query}”`, label: `search “${query}”` };
-	}
-	if (name === WEB_FETCH_TOOL_NAME) {
-		const target = hostAndPath(args.url);
-		return { activity: `reading ${target}`, label: `read ${target}` };
-	}
-	if (name === WEB_FETCH_STRUCTURED_TOOL_NAME) {
-		const target = hostAndPath(args.url);
-		return { activity: `inspecting ${target}`, label: `inspect ${target}` };
-	}
-	return { activity: `calling ${name}`, label: `call ${name}` };
 }
 
 /**
@@ -358,6 +314,16 @@ async function runSubAgent(
 		},
 		resume?.run.card
 	);
+	// What the sub-agent did, kept for the side pane.
+	const transcript = createTranscriptWriter({
+		conversationId: ctx.conversationId,
+		messageId: ctx.messageId,
+		uuid: ctx.uuid,
+		title: params.title,
+		model: modelLabel,
+		preset: params.preset,
+		resumed: resume?.run.paused,
+	});
 	const spec: NestedAgentSpec = {
 		label: params.label,
 		displayName: params.displayName,
@@ -377,8 +343,9 @@ async function runSubAgent(
 		...(ctx.conversationId && ctx.messageId && ctx.elicitationSink
 			? {
 					relay: {
-						pause: (paused, ask) =>
-							pauseSubAgent({
+						pause: (paused, ask) => {
+							transcript.paused(paused);
+							return pauseSubAgent({
 								ctx,
 								tool: params.label === "research" ? "research" : "delegate",
 								params: {
@@ -390,7 +357,8 @@ async function runSubAgent(
 								paused,
 								ask,
 								card,
-							}),
+							});
+						},
 					},
 				}
 			: {}),
@@ -439,7 +407,9 @@ async function runSubAgent(
 	}
 	spec.onThread = (next) => {
 		thread = next;
+		transcript.thread(next);
 	};
+	if (!resume) transcript.start(params.task);
 
 	let outcome: BuiltinToolResult;
 	let moved = false;
@@ -481,23 +451,33 @@ async function runSubAgent(
 
 	// Paused on a call the person has to approve: the loop is kept, the card says it waits, and the
 	// turn parks on the approval. Nothing more to report until it is answered.
-	if ("awaitingInput" in outcome) return outcome;
+	if ("awaitingInput" in outcome) {
+		await transcript.finish("waiting");
+		return outcome;
+	}
 
+	// The transcript is written before the card says the run ended, so the pane's last read has it.
 	if (moved) {
 		if ("resultText" in outcome) {
+			await transcript.finish("background");
 			card.finish("background");
 			return outcome;
 		}
 		// It could not be moved: the loop was stopped, so say so.
+		await transcript.finish("failed", { error: "error" in outcome ? outcome.error : undefined });
 		card.finish("failed");
 		return outcome;
 	}
 
 	if ("resultText" in outcome) {
+		await transcript.finish("done", { answer: outcome.resultText });
 		card.finish("done");
 		return { resultText: withNotes(outcome.resultText, card, params.droppedTools) };
 	}
 	const stopped = ctx.abortSignal?.aborted === true;
+	await transcript.finish(stopped ? "stopped" : "failed", {
+		error: "error" in outcome ? outcome.error : undefined,
+	});
 	card.finish(stopped ? "stopped" : "failed");
 	if ("error" in outcome && card.blocked.size > 0 && !stopped) {
 		return { error: `${outcome.error}${approvalNote(card.blocked)}` };

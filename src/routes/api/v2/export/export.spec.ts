@@ -52,7 +52,22 @@ const CONVERSATION = {
 vi.mock("#lib/server/database.ts", () => ({
 	collections: {
 		messageEvents: { countDocuments: async () => 0, insertOne: async () => ({}) },
-		conversations: { find: () => ({ toArray: async () => [CONVERSATION] }) },
+		conversations: {
+			find: () => ({
+				toArray: async () => [CONVERSATION],
+				project: () => ({ toArray: async () => [{ _id: CONVERSATION._id }] }),
+			}),
+		},
+		subAgentTranscripts: {
+			find: (filter: { conversationId: { $in: ObjectId[] } }) => ({
+				project: () => ({
+					toArray: async () =>
+						filter.conversationId.$in.some((id) => id.equals(CONVERSATION._id))
+							? [{ uuid: "call-1", title: "Sky", entries: [{ kind: "asked", text: "why" }] }]
+							: [],
+				}),
+			}),
+		},
 		backgroundTasks: {
 			find: () => ({
 				toArray: async () => [
@@ -84,5 +99,18 @@ describe("data export", () => {
 		const tasks = state.added.find((f) => f.name === "background-tasks.json")?.text ?? "";
 		expect(tasks).toContain('"Sky"');
 		expect(tasks).not.toContain("userId");
+	});
+
+	it("includes the sub-agent transcripts of the user's own chats", async () => {
+		state.added.length = 0;
+		const { GET } = await import("./+server");
+		await GET({ locals: { user: { _id: new ObjectId() }, isAdmin: true } } as never);
+		await vi.waitFor(() =>
+			expect(state.added.some((f) => f.name === "sub-agents.json")).toBe(true)
+		);
+		const file = state.added.find((f) => f.name === "sub-agents.json");
+		expect(JSON.parse(file?.text ?? "null")).toEqual([
+			{ uuid: "call-1", title: "Sky", entries: [{ kind: "asked", text: "why" }] },
+		]);
 	});
 });
