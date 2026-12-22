@@ -323,7 +323,6 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 
 	await t.test("a Cerea tab dragged into the group is never attached", async () => {
 		await ok("browser_navigate", { url: `${site.a}/` });
-		// A tab made while a group tab is in front joins the group, and may not load Cerea there.
 		await panel.bringToFront();
 		const tab = await context.newPage();
 		await tab.goto(`${cerea.base}/`);

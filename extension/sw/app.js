@@ -8,7 +8,6 @@ import { isSecureUrl, linkUrl, originPattern, parseCereaAddress } from "../share
 import { Auth, AuthError } from "./auth.js";
 import { TabGroup } from "./group.js";
 import { guardTabs } from "./guard.js";
-import { browserPage } from "./policy.js";
 import { Link } from "./link.js";
 import { SUPPORTED_PROTOCOL_VERSION, Session } from "./session.js";
 
@@ -100,6 +99,9 @@ export class App {
 			void this.current?.session.release(removed);
 		});
 		api.tabs.onCreated.addListener(after((tab) => this.#onTabCreated(tab)));
+		api.webNavigation.onCreatedNavigationTarget.addListener(
+			after((details) => this.#onPageOpenedTab(details))
+		);
 		api.tabs.onUpdated.addListener(after((_id, change, tab) => this.#onTabUpdated(change, tab)));
 		for (const event of [
 			api.tabGroups.onRemoved,
@@ -329,18 +331,24 @@ export class App {
 
 	// -- tabs -------------------------------------------------------------------
 
-	/** @param {chrome.tabs.Tab} tab */
+	/** A tab that is in the group from the start. @param {chrome.tabs.Tab} tab */
 	async #onTabCreated(tab) {
-		if (tab.id === undefined) return;
-		const groupId = await this.group.id();
-		if (groupId < 0) return;
-		if (tab.groupId !== groupId) {
-			// Ctrl+T on a group tab must not hand the assistant what the user browses next.
-			if (browserPage(tab.pendingUrl || tab.url)) return;
-			if (tab.openerTabId === undefined || !(await this.group.member(tab.openerTabId))) return;
-			if (!(await this.group.add(tab.id))) return;
-		}
-		await this.current?.session.claim(await this.api.tabs.get(tab.id));
+		if (tab.id === undefined || tab.groupId !== (await this.group.id())) return;
+		await this.current?.session.claim(tab);
+	}
+
+	/**
+	 * A tab or window a page opened (a link, `window.open`, `noopener` included) joins the group
+	 * when its page is in it. Not `openerTabId`: the browser also sets it on tabs the user opens
+	 * from the address bar (Alt+Enter) while a group tab is in front, and what the user opens is
+	 * not the assistant's.
+	 *
+	 * @param {{ tabId: number, sourceTabId: number }} details
+	 */
+	async #onPageOpenedTab({ tabId, sourceTabId }) {
+		if (!(await this.group.member(sourceTabId))) return;
+		if (!(await this.group.member(tabId)) && !(await this.group.add(tabId))) return;
+		await this.current?.session.claim(await this.api.tabs.get(tabId));
 	}
 
 	/** @param {{ url?: string, status?: string, groupId?: number }} change @param {chrome.tabs.Tab} tab */

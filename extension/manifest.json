@@ -9,6 +9,7 @@
 		"debugger",
 		"tabs",
 		"tabGroups",
+		"webNavigation",
 		"storage",
 		"sidePanel",
 		"alarms",

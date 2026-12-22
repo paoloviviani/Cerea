@@ -32,6 +32,8 @@ function browser() {
 	api.debugger.getTargets = async () => [];
 	events(api.tabs, "onRemoved", "onReplaced", "onCreated", "onUpdated", "onAttached");
 	events(api.tabGroups, "onRemoved", "onCreated", "onMoved");
+	api.webNavigation = {};
+	events(api.webNavigation, "onCreatedNavigationTarget");
 	api.declarativeNetRequest = { updateSessionRules: async () => {} };
 	return api;
 }
@@ -172,4 +174,30 @@ test("a browser removed while signed out connects with a new id; a later removal
 	assert.equal(await app.auth.credential(), null);
 	assert.deepEqual((await api.storage.local.get("machines")).machines, {});
 	assert.equal(sockets.length, 2);
+});
+
+test("a tab a group page opened joins; one the user opened from the address bar does not", async () => {
+	const { api, open } = await start();
+	await open("s1");
+	const [member] = await api.tabs.query({
+		groupId: (await api.storage.session.get("group")).group,
+	});
+	const wait = async () => {
+		for (let i = 0; i < 20; i++) await settle();
+	};
+	// Alt+Enter: a new tab whose opener is the group tab in front, and no page behind it.
+	const typed = await api.tabs.create({ url: "https://bank.example/" });
+	api.tabs.onCreated.fire({ ...typed, openerTabId: member.id });
+	await wait();
+	assert.equal((await api.tabs.get(typed.id)).groupId, -1);
+
+	const opened = await api.tabs.create({ url: "https://a.example/" });
+	api.webNavigation.onCreatedNavigationTarget.fire({ tabId: opened.id, sourceTabId: member.id });
+	await wait();
+	assert.equal((await api.tabs.get(opened.id)).groupId, member.groupId);
+
+	const elsewhere = await api.tabs.create({ url: "https://b.example/" });
+	api.webNavigation.onCreatedNavigationTarget.fire({ tabId: elsewhere.id, sourceTabId: typed.id });
+	await wait();
+	assert.equal((await api.tabs.get(elsewhere.id)).groupId, -1);
 });

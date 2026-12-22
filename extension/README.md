@@ -42,6 +42,9 @@ The version in `manifest.json` is the version of the root `package.json`. At a r
   sign-in or a browser restart. Meanwhile every `browser` `open` is answered with `closed`.
 - The machine id is kept for the same user (the access token's `sub`) at the same Cerea and issuer.
   An opaque access token gets a new id at every sign-in.
+- A tab or window that a page in the group opens joins the group (the `webNavigation` permission
+  says which page opened it). A tab you open yourself does not, not even with Ctrl+T or
+  Alt+Enter in the address bar while a group tab is in front.
 - A file input opens no file chooser, and files cannot be set on it.
 - Cookie and authorization headers are removed from the network events sent to Cerea.
 - Dragging (`browser_drag`) times out on a page that holds a frame of another site. The browser

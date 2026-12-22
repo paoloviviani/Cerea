@@ -7,6 +7,11 @@
     There is nothing else to set up: it signs in with the identity provider and client that
     galopin's sign-in uses.
 
+    Cerea runs one browser engine for each browser in use: at most 20 per server and 3 per user,
+    each with up to 256 MB of heap. The server's temporary folder must allow executing files (not
+    mounted `noexec`). Connections still signing in are limited per client address, so behind your
+    own reverse proxy set `ADDRESS_HEADER` (the deploy kit does), or all users count as one.
+
 With the extension, the assistant can do a task in the Chrome or Edge browser you already use, signed
 in as you are, without installing anything else on your computer. It works in one tab group of that
 browser and nowhere else. What you can ask for, and when Cerea asks you first, is the same as in
@@ -50,7 +55,7 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
 - To share a page, drag its tab into the group. To take it back, drag it out.
 - A page opened from a tab in the group joins the group. A pop-up window opens as a tab in the group,
   not as a window of its own. A new tab that you open yourself does not join, even while you are on a
-  tab of the group.
+  tab of the group, with Ctrl+T or by pressing Alt+Enter in the address bar.
 - While the assistant is using the browser, the browser shows a bar saying that it is being debugged.
   The bar goes away after ten minutes without use.
 - **Cancel** on that bar stops browser control. The assistant is told that you stopped it, and the
@@ -67,6 +72,7 @@ It cannot:
 - use tabs outside the Cerea group, or open the browser's own pages, files on your computer or other
   extensions;
 - **upload** a file to a website, from the chat or from your computer;
+- paste what is on your clipboard;
 - **bring a downloaded file into the chat.** A file that a page downloads stays with your browser,
   usually in your Downloads folder;
 - work while the browser is closed. Cerea then shows the browser as offline;

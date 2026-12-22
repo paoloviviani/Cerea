@@ -24,6 +24,7 @@ test("the manifest asks for nothing more than it needs", () => {
 		"storage",
 		"tabGroups",
 		"tabs",
+		"webNavigation",
 	]);
 	assert.equal(manifest.host_permissions, undefined);
 	assert.equal(manifest.content_scripts, undefined);
