@@ -130,6 +130,38 @@ describe("the whole request", () => {
 	});
 });
 
+describe("names", () => {
+	it.each([
+		["Hindi", "मेरा फ़ोन हूँ"],
+		["Thai", "โทรศัพท์ของฉันที่บ้าน"],
+		["Vietnamese", "Điện thoại của Nguyễn"],
+		["Vietnamese, decomposed", "Điện thoại của Nguyễn".normalize("NFD")],
+		["Arabic with vowel marks", "هَاتِفُ مُحَمَّدٍ"],
+		["digits only", "42"],
+		["a typographic apostrophe", "Ada’s laptop"],
+	])("takes a %s name", (_, name) => {
+		expect(validName(name)).toBe(true);
+	});
+
+	it.each([
+		["punctuation only", "..."],
+		["a symbol only", "★"],
+		["stacked combining marks", "a\u0301\u0301\u0301"],
+		["stacked enclosing marks", "a\u20DD\u0301\u0301"],
+		["an empty braille pattern", "a\u2800b"],
+		["a Hangul filler", "a\u3164b"],
+		["a no-break space", "a\u00A0b"],
+		["an ideographic space", "a\u3000b"],
+		["a null notehead", "a\u{1D159}"],
+		["a blank hieroglyph", "a\u{13441}"],
+		["an object placeholder", "a\uFFFC"],
+		["a variation selector", "a\uFE0F"],
+		["a right-to-left mark", "a\u200Fb"],
+	])("refuses %s", (_, name) => {
+		expect(validName(name)).toBe(false);
+	});
+});
+
 describe("max_age", () => {
 	const now = new Date("2026-01-01T00:00:00Z");
 	const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000);

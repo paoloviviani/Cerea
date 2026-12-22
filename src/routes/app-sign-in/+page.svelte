@@ -57,17 +57,20 @@
 				<p class="text-sm text-ink-muted">{m["app_sign_in.renew_reason"]()}</p>
 			{/if}
 			<dl class="flex flex-col gap-3 text-sm">
-				<div>
-					<dt class="text-xs text-ink-faint">{m["app_sign_in.app"]()}</dt>
-					<dd class="font-semibold break-all text-ink" data-testid="app-sign-in-name">
-						<bdi>{data.appName}</bdi>
-					</dd>
-					<dd class="text-xs text-warn">{m["app_sign_in.not_verified"]()}</dd>
-				</div>
-				<div>
-					<dt class="text-xs text-ink-faint">{m["app_sign_in.device"]()}</dt>
-					<dd class="break-all text-ink"><bdi>{data.deviceName}</bdi></dd>
-				</div>
+				<!-- The two names are the app's own words: boxed, and isolated from the text around
+				     them in whatever direction they are written. -->
+				{#each [{ label: m["app_sign_in.app"](), value: data.appName, testid: "app-sign-in-name" }, { label: m["app_sign_in.device"](), value: data.deviceName, testid: "app-sign-in-device" }] as name (name.testid)}
+					<div>
+						<dt class="text-xs text-ink-faint">{name.label}</dt>
+						<dd
+							class="my-1 overflow-hidden rounded-lg border border-line px-3 py-2 font-semibold break-all text-ink"
+							data-testid={name.testid}
+						>
+							<bdi class="[unicode-bidi:isolate]">{name.value}</bdi>
+						</dd>
+						<dd class="text-xs text-warn">{m["app_sign_in.not_verified"]()}</dd>
+					</div>
+				{/each}
 				<div>
 					<dt class="text-xs text-ink-faint">{m["app_sign_in.return_address"]()}</dt>
 					<dd class="font-mono text-xs break-all text-ink">{data.redirectUri}</dd>

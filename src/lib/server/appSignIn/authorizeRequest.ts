@@ -20,13 +20,26 @@ export interface AuthorizeRequest {
 	renewId?: string;
 }
 
+// A letter or a digit: a name of punctuation or symbols says nothing.
+const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
+// Marks that stack on the letter before them. Written languages use up to two in a row.
+const STACKED_MARKS = /[\p{Mn}\p{Me}]{3}/u;
+// Drawn as blank without being ignorable: other spaces, the empty braille and hieroglyph patterns,
+// the null notehead, the Khitan filler, the object placeholder.
+const BLANK = /(?! )[\p{Zs}\u2800\u{13441}\u{13442}\u{1D159}\uFFFC]|\u{16FE4}/u;
+
 // Control, format (bidirectional marks, zero width), private use, unassigned, line separators, and
 // anything that renders as nothing: a name must read as it is written.
 const UNSHOWABLE = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 export function validName(value: string): boolean {
 	const length = [...value].length;
-	return length > 0 && length <= NAME_MAX && value === value.trim() && !UNSHOWABLE.test(value);
+	return (
+		length <= NAME_MAX &&
+		value === value.trim() &&
+		SAYS_SOMETHING.test(value) &&
+		![UNSHOWABLE, STACKED_MARKS, BLANK].some((refused) => refused.test(value))
+	);
 }
 
 /** `127.0.0.1` or `[::1]` with a port, or a private scheme written as a reversed domain name. */
