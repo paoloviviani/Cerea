@@ -38,20 +38,25 @@ S3 alike.
 - When the last byte is in, only a wrong digest, more bytes than announced or a gap fail the upload.
   Anything else (the blob store, the database) leaves it open with its chunks, and the next `HEAD`,
   `GET` or take tries again. The machine endpoint does the same on `HEAD`. One request checks a
-  user's upload at a time, and keeps its mark fresh while it works.
+  user's upload at a time, and keeps its mark fresh while it works, for ten minutes at most: a
+  store call that hangs can then be taken over. Every request that finalizes a refused upload
+  answers the same refusal (`upload.failure`).
+- A `PATCH` answers 400 only when the request body broke. A tus client gives up on a 400, so a
+  failure of storage or database is 503 `unavailable` with `Retry-After`.
 
 ## Rules
 
 - A write from another `Origin` is refused, and so is a `HEAD`.
-- Creates of one user run one at a time (in the process, and by a `semaphores` lock between
-  processes), so that the limits hold for parallel requests.
+- Creates of one user run one at a time in a process. A create stores its row, then counts, and
+  removes the row if that is over a limit. So the limits hold across processes without a lock; two
+  processes at the very edge may both refuse.
 - `DELETE` answers 409 for an upload a message used or is being sent with.
 
 - Each call finds the row by id **and owner**; another user's id is a 404.
 - Size: the same limits as a send (30 MB, audio 25 MB), by the declared type at creation and by the
   bytes' real type when the last one arrives. What no send would take is refused then, and its
   bytes are dropped.
-- Per user, over uploads no message has taken: 50 uploads and 300 MB (`too_many_uploads`).
+- Per user, over uploads no message has confirmed: 50 uploads and 300 MB (`too_many_uploads`).
 - Removing an app sign-in (also by revocation, a merge or erasure) **removes** what that sign-in
   uploaded and no message took: a removed app leaves nothing waiting to be sent. Renewing a sign-in
   keeps its id, and its uploads.
@@ -67,10 +72,19 @@ route. The caller has checked the chat's owner. It
    (`files/messageAttachments.ts`): extraction, page images, the user's reader, privacy rules;
 3. records each result on its row, so the same call again answers the same files without reading
    them again;
-4. returns `release()`, to call when the send fails. A repeat shares the claim, so the upload is
-   free only once every call that got it has given it back: a failed repeat of a sent message does
-   not free its uploads, nor does a failed first call free what a repeat is using. A failure inside
-   `takeUploads` releases by itself.
+4. returns `confirm()` and `release()`.
 
-A claim is refreshed while the work runs; one left by a process that died can be taken over after
-two minutes, by the same message only.
+The caller's duty, within two minutes of `takeUploads` returning:
+
+- **`confirm()`** as soon as the message is stored. It makes the uploads used for good
+  (`claim.sentAt`). Without it they become free again, although a message has their files.
+- **`release()`** when the send fails. A repeat shares the claim, so the upload is free only once
+  every call that got it has given it back: a failed repeat of a sent message does not free its
+  uploads, nor does a failed first call free what a repeat is using. A failure inside
+  `takeUploads` releases by itself.
+- On a **repeat** of a message already stored, take and confirm again: the first call may have died
+  in between.
+
+While `takeUploads` works it refreshes the claim. A claim that is unconfirmed and has not been
+refreshed for two minutes, or has no holders, was left by a process that died: taking, `DELETE`,
+the sign-in's end and the limits treat the upload as free.

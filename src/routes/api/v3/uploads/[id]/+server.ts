@@ -91,7 +91,7 @@ export const DELETE = apiRoute(deleteUploadEndpoint, async ({ event, locals, par
 		const { claim } = (await findUpload(owner, params.id)).userUpload;
 		throw new ApiProblem(
 			"conflict",
-			claim?.file ? "This upload was already sent." : "This upload is being sent."
+			claim?.sentAt ? "This upload was already sent." : "This upload is being sent."
 		);
 	}
 	return new Response(null, { status: 204, headers: tusHeaders() });

@@ -80,7 +80,7 @@ export const getUploadEndpoint = defineEndpoint({
 	summary: "The state of an upload.",
 	params,
 	response: upload,
-	errors: ["not_found"],
+	errors: ["not_found", "unavailable"],
 });
 
 export const headUploadEndpoint = defineEndpoint({
@@ -102,7 +102,7 @@ export const headUploadEndpoint = defineEndpoint({
 			"Upload-Metadata": "As sent at creation.",
 		},
 	},
-	errors: ["not_found", "gone", "precondition_failed", "forbidden_origin"],
+	errors: ["not_found", "gone", "precondition_failed", "forbidden_origin", "unavailable"],
 });
 
 export const appendUploadEndpoint = defineEndpoint({
@@ -136,6 +136,7 @@ export const appendUploadEndpoint = defineEndpoint({
 		"unsupported_media_type",
 		"unsupported_file_type",
 		"forbidden_origin",
+		"unavailable",
 	],
 });
 

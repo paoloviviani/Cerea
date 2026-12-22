@@ -198,8 +198,11 @@ export interface UserUpload {
 		token: string;
 		/** The calls that use the claim. It is given up when the last of them gives it back. */
 		holders: string[];
+		/** Last sign of life. Unconfirmed, the claim lapses two minutes after it. */
 		at: Date;
 		file?: MessageFile;
+		/** Set once the message is stored: the upload is used for good. */
+		sentAt?: Date;
 	};
 }
 
