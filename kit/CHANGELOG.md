@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **A long tool phase now stops before the model's context window is full.** A chain of large tool results could fill it, and the reply then failed with the provider's error. The assistant now answers with what it has, and users can write "continue". This applies to models whose context window size is known. No action needed on update.
+- **A tool result cut in the middle of an emoji no longer fails the reply.** Some providers refused the whole request. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 

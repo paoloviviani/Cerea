@@ -1,4 +1,7 @@
-/** The chat turn's context limit: it answers without tools before the model's window overflows. */
+/**
+ * What the chat turn does with what its tools add to the thread: it keeps it whole-charactered, and
+ * answers without tools before the model's window overflows.
+ */
 import { describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
@@ -101,6 +104,7 @@ async function run(turn: Turn) {
 			last.tools === undefined &&
 			String(last.messages.at(-1)?.content).includes("context window is full"),
 		stoppedAt: turnStats.snapshot().stoppedAt,
+		sent: last.messages,
 	};
 }
 
@@ -118,7 +122,7 @@ const picture: ChatCompletionMessageParam = {
 
 describe("the turn's context limit", () => {
 	it("stops at the threshold and answers", async () => {
-		await expect(run({ contextLength: WINDOW, usage: [9499] })).resolves.toEqual({
+		await expect(run({ contextLength: WINDOW, usage: [9499] })).resolves.toMatchObject({
 			requests: 2,
 			stopped: true,
 			stoppedAt: "context",
@@ -127,7 +131,7 @@ describe("the turn's context limit", () => {
 
 	it("goes on just below it", async () => {
 		const result = await run({ contextLength: WINDOW, usage: [9498] });
-		expect(result).toEqual({ requests: 2, stopped: false, stoppedAt: undefined });
+		expect(result).toMatchObject({ requests: 2, stopped: false, stoppedAt: undefined });
 	});
 
 	it("counts a large tool result before the next request", async () => {
@@ -173,5 +177,29 @@ describe("the turn's context limit", () => {
 		const turn = { contextLength: WINDOW, usage: [5700] };
 		expect(await run({ ...turn, maxTokens: 4000 })).toMatchObject({ stopped: true });
 		expect(await run(turn)).toMatchObject({ stopped: false });
+	});
+});
+
+describe("a tool result cut inside a character", () => {
+	it("is sent without the half", async () => {
+		const added: ChatCompletionMessageParam[] = [
+			toolResult("cut \ud83d"),
+			{
+				role: "tool",
+				tool_call_id: "c2",
+				content: [
+					{ type: "text", text: "\ude00 cut" },
+					{ type: "text", text: "whole \ud83d\ude00" },
+				],
+			},
+		];
+		const { sent } = await run({ added });
+		expect(sent.filter((message) => message.role === "tool").map((m) => m.content)).toEqual([
+			"cut ",
+			[
+				{ type: "text", text: " cut" },
+				{ type: "text", text: "whole \ud83d\ude00" },
+			],
+		]);
 	});
 });

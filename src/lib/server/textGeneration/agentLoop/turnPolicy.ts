@@ -31,6 +31,7 @@ import { redactionFromError, type TurnStatsCollector } from "#lib/server/turnSta
 import { remainingImageBudget, type makeImageProcessor } from "#lib/server/endpoints/images.ts";
 import type { SdkEffort } from "#lib/server/reasoningEffort.ts";
 import { endOnUserTurn } from "../utils/endOnUserTurn";
+import { stripLoneSurrogates } from "../utils/loneSurrogates";
 import { withUpstreamRetry } from "../utils/upstreamRetry";
 import { linkedRequestSignal, StreamIdleError } from "../utils/idleTimeout";
 import type { ArtifactsMode } from "../artifacts";
@@ -197,6 +198,22 @@ function splitThink(text: string): { content: string; reasoning: string } {
 	// unmodified reasoning_content") can condition on or cache against the exact bytes, so
 	// stripping whitespace here would send a corrupted trace on the next round/turn.
 	return { content, reasoning: thinkParts.join("\n") };
+}
+
+/** A tool message without half characters, which some providers refuse; see loneSurrogates.ts. */
+function withWholeCharacters(message: ChatCompletionMessageParam): ChatCompletionMessageParam {
+	if (message.role !== "tool") return message;
+	if (typeof message.content === "string") {
+		const content = stripLoneSurrogates(message.content);
+		return content === message.content ? message : { ...message, content };
+	}
+	const parts = message.content.map((part) => {
+		const text = stripLoneSurrogates(part.text);
+		return text === part.text ? part : { ...part, text };
+	});
+	return parts.every((part, i) => part === message.content[i])
+		? message
+		: { ...message, content: parts };
 }
 
 export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
@@ -577,7 +594,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			logger.info({ loop: state.round }, "[mcp] aborting after tool execution");
 			return { ended: "aborted" };
 		}
-		const messages = summary?.toolMessages ?? [];
+		const messages = (summary?.toolMessages ?? []).map(withWholeCharacters);
 		addedTokens = estimateTokens(messages);
 		return {
 			messages,
