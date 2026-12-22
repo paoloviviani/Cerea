@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useRevealAsk } from "#lib/utils/scroll/revealAsk.ts";
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
@@ -291,6 +292,9 @@
 	const inputClass =
 		"w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm " +
 		"focus:ring-2 focus:ring-gray-300 focus:outline-hidden";
+
+	/** Brings the buttons above the composer when the card appears. */
+	const revealAsk = useRevealAsk();
 </script>
 
 {#snippet code(text: string)}
@@ -366,7 +370,7 @@
 	</BlockWrapper>
 {:else}
 	<BlockWrapper>
-		<div class="rounded-xl border border-line bg-sunken p-4">
+		<div class="rounded-xl border border-line bg-sunken p-4" data-ask-card={request.elicitationId}>
 			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
 				<span class="text-sm font-medium text-ink-muted">
 					{request.mode === "url"
@@ -568,7 +572,7 @@
 			{/if}
 
 			{#if open}
-				<div class="mt-4 flex flex-wrap gap-2">
+				<div class="mt-4 flex flex-wrap gap-2" use:revealAsk>
 					{#if request.mode === "form" && fields.length > 0}
 						<button
 							type="submit"

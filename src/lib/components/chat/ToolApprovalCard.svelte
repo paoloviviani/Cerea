@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useRevealAsk } from "#lib/utils/scroll/revealAsk.ts";
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import { m } from "#lib/paraglide/messages.js";
@@ -157,6 +158,8 @@
 	 * subagent its root allows, or by another client): not an error, and the
 	 * click's own verb would be a lie on the settled row. */
 	let alreadyAnswered = $state<string | null>(null);
+	/** Brings the buttons above the composer when the card appears. */
+	const revealAsk = useRevealAsk();
 
 	let settledLabel = $derived.by(() => {
 		if (alreadyAnswered && !resolved) return alreadyAnswered;
@@ -496,7 +499,10 @@
 	</BlockWrapper>
 {:else}
 	<BlockWrapper>
-		<div class="mx-1 my-4 rounded-lg border border-line bg-surface p-3.5">
+		<div
+			class="mx-1 my-4 rounded-lg border border-line bg-surface p-3.5"
+			data-ask-card={request.elicitationId}
+		>
 			{#if relay}
 				<p class="mb-1.5">
 					<span class="{s.PILL} {s.PILL_TONES.warn}" data-testid="relay-badge"
@@ -786,7 +792,7 @@
 					role="alert"
 				>
 					<p>{m["chat.approval.always_confirm"]()}</p>
-					<div class="mt-2 flex flex-wrap gap-2">
+					<div class="mt-2 flex flex-wrap gap-2" use:revealAsk>
 						<button
 							type="button"
 							onclick={chooseAlways}
@@ -810,7 +816,7 @@
 				{/if}
 				<!-- Deny on the left, the allow actions on the right, the primary last. On a phone the
 				     buttons stack full width: Allow once, Always allow, then Deny. -->
-				<div class="mt-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
+				<div class="mt-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap" use:revealAsk>
 					<button
 						type="button"
 						onclick={() => send("decline")}

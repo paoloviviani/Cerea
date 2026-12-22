@@ -1038,8 +1038,9 @@ export async function* executeToolCalls({
 				playwrightKey({ serverCfg, conversationId: elicitation?.conversationId?.toString() })
 			);
 			let refusal: string | undefined;
+			let deps: Awaited<ReturnType<typeof playwrightDepsFor>> | undefined;
 			try {
-				const deps = await playwrightDepsFor({
+				deps = await playwrightDepsFor({
 					serverCfg,
 					client,
 					signal: abortSignal,
@@ -1069,6 +1070,8 @@ export async function* executeToolCalls({
 				refusal = abortSignal?.aborted
 					? "Aborted by user"
 					: "REFUSED. Cerea could not check this browser action, so it was not run. Try again, or stop.";
+			} finally {
+				deps?.done?.();
 			}
 			if (refusal !== undefined) {
 				results.push({ index, error: refusal, uuid: p.uuid, paramsClean: p.paramsClean });

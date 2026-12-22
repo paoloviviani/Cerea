@@ -39,9 +39,12 @@ release and choose **Reload** on the extensions page.
 ## Sign in
 
 Click the Cerea button in the toolbar. A side panel opens. Type the address of your Cerea, allow the
-extension to reach it when the browser asks, and sign in in the tab that opens. The browser then
+extension to reach it when the browser asks, and sign in in the tab that opens. The sign-in page may ask
+you to approve this browser. The panel shows a code: if the page asks for one, enter it, and if the
+page shows one, check that they match. For a Cerea on the same computer, type `localhost` or
+`127.0.0.1`: `[::1]` is not accepted. The browser then
 appears in Cerea under **Resources**, **Connectors**, by its name, for example **Chrome on Windows**.
-There is nothing to approve.
+There is nothing to approve in Cerea.
 
 It starts switched off. Turn on **Use in my chats** on its card. The assistant then knows it as
 **Browser · on** followed by its name. If you sign out and sign in again to the same Cerea with the
@@ -65,9 +68,13 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
   The bar goes away after ten minutes without use.
 - **Cancel** on that bar stops browser control. The assistant is told that you stopped it, and the
   extension stays out of your tabs until you choose **Resume** in the side panel. Signing out and in
-  again, or closing the browser, also ends the stop.
+  again, or closing the browser, also ends the stop. A request for your approval that is waiting in
+  the chat closes by itself, and nothing is run.
 
 ## What it can and cannot do
+
+**Stop** in the chat while a page is still loading ends the turn, and the page finishes loading in
+the tab.
 
 It can open pages, read them, click, type, fill in forms and take screenshots. Cerea asks you before
 anything that commits, as in [browser use](browser-use.md).

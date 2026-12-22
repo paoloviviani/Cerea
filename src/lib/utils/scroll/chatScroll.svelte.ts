@@ -25,10 +25,12 @@
  */
 
 import { StickToBottomController, type StickToBottomState } from "./stickToBottom";
+import { DESKTOP_MEDIA_QUERY } from "#lib/utils/isDesktop.svelte.ts";
 import {
 	anchorMinHeight,
 	bottomClearance,
 	ANCHOR_TOP_OFFSET_PX,
+	ASK_CLEARANCE_PX,
 	MIN_CLEARANCE_PX,
 } from "./geometry";
 
@@ -112,6 +114,15 @@ export class ChatScroll {
 	private container: HTMLElement | null = null;
 	private contentEl: (() => HTMLElement | null | undefined) | null = null;
 	private composerHeight: number | undefined;
+	/** The button rows of the cards on screen that wait for an answer, with their card. */
+	private asks = new Map<HTMLElement, HTMLElement>();
+	/** The cards already brought into view, by id: a remounted card is not brought up again. */
+	private revealedAsks = new Set<string>();
+	/** A card appeared while a glide was in flight: it is looked at when the glide lands. */
+	private askWaiting = false;
+	/** Counts what the user did in the transcript (and focus in a card), see `revealAsk`. */
+	private userActs = 0;
+	private noteAct = () => this.userActs++;
 	private gutterPx = -1;
 
 	private lastConversationKey: string | undefined;
@@ -157,8 +168,12 @@ export class ChatScroll {
 		const onViewportResize = () => this.controller?.recompute();
 		visualViewport?.addEventListener("resize", onViewportResize);
 
+		const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+		for (const type of inputs) node.addEventListener(type, this.noteAct, { passive: true });
+
 		return {
 			destroy: () => {
+				for (const type of inputs) node.removeEventListener(type, this.noteAct);
 				visualViewport?.removeEventListener("resize", onViewportResize);
 				this.controller?.destroy();
 				this.controller = null;
@@ -178,6 +193,101 @@ export class ChatScroll {
 		this.composerHeight = height;
 		this.bottomClearancePx = bottomClearance(height);
 		this.controller?.recompute();
+	}
+
+	// --- cards that wait for an answer ------------------------------------------------
+
+	/**
+	 * A card with buttons for the user appeared (`actions` is its row of buttons, the card the
+	 * closest `[data-ask-card]`, whose value identifies it). In a phone-wide window read mode
+	 * parks the view at the turn's start, so a card further down would wait behind the composer:
+	 * the view moves down until the buttons clear it (see `showAsk`). Once per card, and once
+	 * more if a picture in it loads before the user touched the transcript or the card.
+	 * A wider window has the jump button. Cards outside the transcript (docked in the composer)
+	 * are left alone. Returns the cleanup.
+	 */
+	revealAsk = (actions: HTMLElement) => {
+		const card = actions.closest<HTMLElement>("[data-ask-card]") ?? actions;
+		this.asks.set(actions, card);
+		const acts = this.userActs;
+		// A card drawn again was already brought up: its picture loading again moves nothing.
+		const remounted = this.revealedAsks.has(card.dataset.askCard ?? "");
+		card.addEventListener("focusin", this.noteAct);
+		// A load does not bubble: heard on the way down.
+		const loaded = () => {
+			// A glide in flight is left to finish: the card is looked at when it lands.
+			if (remounted || this.state.gliding) return;
+			if (this.userActs === acts) this.showAsk(actions);
+		};
+		card.addEventListener("load", loaded, true);
+		// Fires once laid out.
+		const observer = new ResizeObserver(() => {
+			observer.disconnect();
+			this.revealNextAsk();
+		});
+		observer.observe(card);
+		return () => {
+			observer.disconnect();
+			card.removeEventListener("focusin", this.noteAct);
+			card.removeEventListener("load", loaded, true);
+			this.asks.delete(actions);
+			// The card to answer is now the next one, once the DOM has settled.
+			queueMicrotask(() => this.revealNextAsk());
+		};
+	};
+
+	/** The first open card of the transcript, in reading order. */
+	private firstAsk(): [HTMLElement, HTMLElement] | undefined {
+		return [...this.asks]
+			.filter(([, card]) => this.container?.contains(card))
+			.sort(([a], [b]) =>
+				a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+			)[0];
+	}
+
+	private revealNextAsk() {
+		const first = this.firstAsk();
+		if (!first || !this.controller) return;
+		const [actions, card] = first;
+		const id = card.dataset.askCard ?? "";
+		if (this.revealedAsks.has(id)) return;
+		// Where the glide ends is not known yet.
+		this.askWaiting = this.state.gliding;
+		if (this.askWaiting) return;
+		if (this.showAsk(actions)) this.revealedAsks.add(id);
+	}
+
+	/**
+	 * Move down until the buttons clear the composer, but never past the card's top: what is
+	 * being approved matters more than the buttons. Never up; not for a followed view, a reader
+	 * who has scrolled since the last landing, a wide window, a card other than the first open
+	 * one, or while focus is in another open card or a gesture is in progress.
+	 *
+	 * False when the card should be looked at again later (the focus may leave that other card,
+	 * the gesture ends); every other refusal is final, and the jump button stays the way there.
+	 */
+	private showAsk(actions: HTMLElement): boolean {
+		const container = this.container;
+		const controller = this.controller;
+		const card = this.asks.get(actions);
+		if (!container || !controller || !card) return false;
+		if (controller.pinned || controller.readerScrolled) return true;
+		if (controller.gestureActive) {
+			controller.afterGesture(() => this.revealNextAsk());
+			return false;
+		}
+		if (window.matchMedia(DESKTOP_MEDIA_QUERY).matches) return true;
+		if (this.firstAsk()?.[1] !== card) return false;
+		const focused = document.activeElement?.closest<HTMLElement>("[data-ask-card]");
+		if (focused && focused !== card && [...this.asks.values()].includes(focused)) return false;
+		const view = container.getBoundingClientRect();
+		const floor = view.bottom - (this.composerHeight ?? 0) - ASK_CLEARANCE_PX;
+		const delta = Math.min(
+			actions.getBoundingClientRect().bottom - floor,
+			card.getBoundingClientRect().top - view.top
+		);
+		if (delta > 0.5) controller.scrollTo(container.scrollTop + delta);
+		return true;
 	}
 
 	// --- turn structure -------------------------------------------------------------
@@ -312,6 +422,8 @@ export class ChatScroll {
 						ANCHOR_TOP_OFFSET_PX
 				: container.scrollHeight - container.clientHeight;
 		};
+		// The landing is made for them: whatever they read before the send is behind them.
+		controller.setReaderScrolled(false);
 		if (behavior === "animate") controller.animateTo(target);
 		else controller.scrollTo(target());
 	}
@@ -324,6 +436,7 @@ export class ChatScroll {
 	/** Conversation switched: instant bottom, reservation cleared (any adopted
 	 * anchor was already re-set by sync). */
 	private reset() {
+		this.revealedAsks.clear();
 		this.controller?.jumpToBottom();
 	}
 
@@ -382,6 +495,7 @@ export class ChatScroll {
 			this.previousAbove(container, '[data-message-type="user"]', containerTop) ??
 			this.previousAbove(container, "[data-message-id]", containerTop);
 		if (previous === undefined) return;
+		this.controller?.setReaderScrolled(true);
 		this.controller?.animateTo(container.scrollTop + previous - PREVIOUS_TOP_OFFSET_PX);
 	}
 
@@ -434,6 +548,7 @@ export class ChatScroll {
 
 	private applyState(s: StickToBottomState) {
 		Object.assign(this.state, s);
+		if (this.askWaiting && !s.gliding) queueMicrotask(() => this.revealNextAsk());
 
 		if (s.pinned || s.gliding || s.distanceFromBottom <= BUTTONS_HIDE_PX) {
 			this.buttonsVisible = false;
