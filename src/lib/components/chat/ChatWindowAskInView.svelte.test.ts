@@ -232,6 +232,26 @@ describe("the jump arrows and a waiting card, at 360 by 640", () => {
 		await vi.waitFor(() => expect(arrows().some((a) => a.getClientRects().length > 0)).toBe(true));
 		screen.unmount();
 	});
+
+	it("counts buttons behind the composer as off screen, also when it is measured after the card", async () => {
+		const container = document.createElement("div");
+		container.style.cssText = "height: 400px; width: 360px; overflow-y: auto";
+		container.innerHTML =
+			'<div style="height: 340px"></div><div data-ask-card="x"><button style="height: 40px">Deny</button></div>';
+		document.body.append(container);
+		const scroll = new ChatScroll();
+		const attached = scroll.attach(container);
+		const stop = scroll.revealAsk(container.querySelector("button") as HTMLElement);
+		await vi.waitFor(() => expect(scroll.askOnScreen).toBe(true));
+		scroll.setComposerHeight(114);
+		await vi.waitFor(() => expect(scroll.askOnScreen).toBe(false));
+		scroll.setComposerHeight(10);
+		await vi.waitFor(() => expect(scroll.askOnScreen).toBe(true));
+		stop();
+		expect(scroll.askOnScreen).toBe(false);
+		attached.destroy();
+		container.remove();
+	});
 });
 
 describe("how far a waiting card may move the view", () => {
