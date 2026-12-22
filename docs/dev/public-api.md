@@ -113,6 +113,7 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
   check.
 
 Reading a chat's messages and following a reply: [public-api-stream.md](public-api-stream.md).
+Sending, stopping and waking: [public-api-send.md](public-api-send.md).
 
 ## Compatibility
 

@@ -1262,6 +1262,15 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		erase: (_userId, ctx) => eraseByConversation(collections.nestedAgentCalls, ctx),
 	},
 	{
+		name: "messageSendClaims",
+		owner: "conversationId (carries no owner field of its own)",
+		mergeRule: "follows-conversation",
+		eraseRule: "by-conversation",
+		// Which sends were accepted, so that a repeat is answered alike: ids and a fingerprint.
+		merge: async () => 0,
+		erase: (_userId, ctx) => eraseByConversation(collections.messageSendClaims, ctx),
+	},
+	{
 		name: "abortedGenerations",
 		owner: "conversationId (carries no owner field of its own)",
 		mergeRule: "follows-conversation",

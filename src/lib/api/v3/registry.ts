@@ -21,6 +21,7 @@ import {
 } from "./files.ts";
 import { meEndpoint } from "./me.ts";
 import { listMessagesEndpoint } from "./messages.ts";
+import { sendMessageEndpoint, stopReplyEndpoint, wakeReplyEndpoint } from "./send.ts";
 import { openApiEndpoint } from "./openapi.ts";
 import { messageEventsEndpoint, messageToolUpdatesEndpoint } from "./replyEvents.ts";
 import {
@@ -64,6 +65,9 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	listMessagesEndpoint,
 	messageEventsEndpoint,
 	messageToolUpdatesEndpoint,
+	sendMessageEndpoint,
+	stopReplyEndpoint,
+	wakeReplyEndpoint,
 	// Files and uploads.
 	listConversationFilesEndpoint,
 	getConversationFileEndpoint,

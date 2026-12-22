@@ -1,6 +1,8 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { listMessagesEndpoint } from "#lib/api/v3/messages.ts";
+import { sendMessageEndpoint } from "#lib/api/v3/send.ts";
+import { sendMessage } from "#lib/server/api/v3/send.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { decodeCursor, encodeCursor } from "#lib/server/api/v3/cursor.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
@@ -126,5 +128,9 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 				: null,
 	};
 });
+
+export const POST = apiRoute(sendMessageEndpoint, ({ event, locals, params, body }) =>
+	sendMessage(locals, event.getClientAddress(), params.id, body)
+);
 
 export const fallback = apiMethodNotAllowed;

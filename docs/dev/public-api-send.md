@@ -1,0 +1,77 @@
+# Sending, stopping and waking (`/api/v3`)
+
+ADR 0169, section 7. Reading and following: [public-api-stream.md](public-api-stream.md).
+
+| Where                                    | What                                             |
+| ---------------------------------------- | ------------------------------------------------ |
+| `src/lib/api/v3/send.ts`                 | Schemas                                          |
+| `src/lib/server/api/v3/send.ts`          | The claim, the order of storing, undoing         |
+| `src/lib/server/generation/startTurn.ts` | A turn's checks and storing, shared with the web |
+| `src/lib/server/generation/runTurn.ts`   | The run, shared with the web                     |
+| `src/lib/server/generation/stopReply.ts` | The stop of one reply                            |
+| `src/lib/server/generation/replyStop.ts` | What a run reads to know it was stopped          |
+
+The web's send (`routes/conversation/[id]`) uses the same two modules: it parses its form and
+passes a sink that writes the run's updates as JSON lines. `/api/v3` passes a sink that does
+nothing, and the run goes on after the answer.
+
+## Sending
+
+`POST /api/v3/conversations/{id}/messages` answers 202 `{messageId, replyId, eventNumber}`.
+
+| `mode`  | Needs                                                                            |
+| ------- | -------------------------------------------------------------------------------- |
+| `send`  | `messageId`, `replyId`, `parentId` (absent only in an empty chat), text or files |
+| `edit`  | `messageId`, `replyId`, `targetId` (a user message), `text`                      |
+| `retry` | `replyId`, `targetId` (a reply)                                                  |
+
+Files are `uploads` (ids from `/uploads`, [uploads.md](uploads.md)) or `files` the chat already has,
+by `fileId` and `versionId`. `abilities` is what the client can run itself (`python`); it is kept on
+the reply as `clientAbilities`, so a reply that parks goes on with them. The web marks its replies
+`["python"]`.
+
+`reply_running` (409): the branch a `send` continues has a reply that is running, waiting or
+awaiting input. An `edit` and a `retry` make a new branch and are allowed. Two sends at once on one
+parent may both become branches.
+
+### What is stored before the answer
+
+The user message and the reply (one update), the uploads marked as used, the generation row, the
+turn state `running` and the log's first event. So a client can follow the reply and stop it as
+soon as it has the answer. Any failure removes what was stored and frees the claim: a repeat starts
+over. A run of `/api/v3` never goes on without its log.
+
+### Repeats
+
+The client chooses the ids. `messageSendClaims` has one row per (conversation, `replyId`), with a
+SHA-256 of the normalised input, `starting` or `started`, a lease and the run ids it gave the reply.
+
+- Same ids and content: the first answer. While the first call is still storing, the repeat waits a
+  few seconds, then answers 503 with `Retry-After`.
+- Same `replyId`, other content: 409 `send_mismatch`.
+- A call that died before `started` stops renewing its lease (30 s). The next repeat takes the claim
+  over. Messages that carry one of the claim's run ids are its own: they are not added again, the
+  run's records are removed (nothing ran) and a new run is started. Uploads are taken and confirmed
+  again.
+- A claim expires after 30 days, and goes with its conversation. After that a repeat is 409
+  `id_in_use`.
+
+A process that dies after `started` leaves a run that never began: the reaper ends it like any
+interrupted run.
+
+## Stopping
+
+`POST .../messages/{messageId}/stop`, body `{}` or `{"lastEvent": n}`; 200, safe to repeat. It
+stops that reply only. The web's stop is for the whole conversation and works as before, on these
+replies too.
+
+The stop is written on the reply's running generation, which the run polls every 300 ms in whatever
+process it is, and also before it first asks the model. A run in the same process is aborted at
+once. What the reply had parked (a timer, a code run, an approval, a helper, a question) is closed
+(`endRoundOnStop` with the message). With `lastEvent` the text is cut to what the events up to that
+number had given. A reply that has ended is not touched.
+
+## Waking
+
+`POST .../messages/{messageId}/wake` ends the timer of a waiting reply, as the web's wake does
+(`wakeTurn`). 409 `no_longer_waiting` when it is not waiting on a timer.

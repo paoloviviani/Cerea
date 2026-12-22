@@ -82,7 +82,9 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/me`                                                             | GET                   | user, version, limits, features             | 0     |
 | `/api/v3/openapi.json`                                                   | GET                   | the contract                                | 0     |
 | `/api/v3/[...path]`                                                      | any                   | unknown v3 paths                            | 0     |
-| `/api/v3/conversations/[id]/messages`                                    | GET                   | a chat's messages, by branch or tree        | 1     |
+| `/api/v3/conversations/[id]/messages`                                    | GET POST              | a chat's messages; send, edit, retry        | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]/stop`                   | POST                  | stop one reply                              | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]/wake`                   | POST                  | end a waiting reply's timer now             | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/events`                 | GET, stream           | follow a reply                              | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/tool-updates`           | GET                   | one reply's tool results, whole             | 1     |
 | `/api/v3/conversations/[id]/files`                                       | GET                   | a chat's files and versions                 | 1     |

@@ -1,6 +1,7 @@
 # Messages and reply streams (`/api/v3`)
 
-Reading a chat and following a reply (ADR 0169, section 7). Sending is not part of this yet.
+Reading a chat and following a reply (ADR 0169, section 7). Sending and stopping:
+[public-api-send.md](public-api-send.md).
 
 | Where                                     | What                                             |
 | ----------------------------------------- | ------------------------------------------------ |

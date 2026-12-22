@@ -90,6 +90,7 @@ import type { ProjectDocument } from "#lib/types/ProjectDocument.ts";
 import type { CodeAuditEntry, CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { CodeAppPairing } from "#lib/server/code/appPairing.ts";
 import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
+import type { MessageSendClaim } from "#lib/types/MessageSendClaim.ts";
 import type { CloudEnvironment, CloudEnvToken } from "#lib/types/CloudEnvironment.ts";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "#lib/types/CodeRelay.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -256,6 +257,7 @@ export class Database {
 		const nestedAgentCalls = db.collection<NestedAgentCall>("nestedAgentCalls");
 		const subAgentRuns = db.collection<SubAgentRun>("subAgentRuns");
 		const subAgentTranscripts = db.collection<SubAgentTranscript>("subAgentTranscripts");
+		const messageSendClaims = db.collection<MessageSendClaim>("messageSendClaims");
 		const semaphores = db.collection<Semaphore>("semaphores");
 		const configCollection = db.collection<ConfigKey>("config");
 		const migrationResults = db.collection<MigrationResult>("migrationResults");
@@ -488,6 +490,7 @@ export class Database {
 			nestedAgentCalls,
 			subAgentRuns,
 			subAgentTranscripts,
+			messageSendClaims,
 			settings,
 			users,
 			sessions,
@@ -568,6 +571,7 @@ export class Database {
 			nestedAgentCalls,
 			subAgentRuns,
 			subAgentTranscripts,
+			messageSendClaims,
 			settings,
 			users,
 			sessions,
@@ -1033,6 +1037,14 @@ export class Database {
 				{ partialFilterExpression: { sessionId: { $exists: true } } }
 			)
 			.catch((e) => logger.error(e, "Error creating index for turnStates by sessionId"));
+
+		// One claim per reply a client sends: the unique key is what makes a repeat safe.
+		messageSendClaims
+			.createIndex({ conversationId: 1, replyId: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating unique index for messageSendClaims"));
+		messageSendClaims
+			.createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for messageSendClaims"));
 
 		parkedCalls
 			.createIndex({ parkedCallId: 1 }, { unique: true })

@@ -2499,6 +2499,185 @@
 						}
 					}
 				}
+			},
+			"post": {
+				"operationId": "sendMessage",
+				"summary": "Send a message. The reply then runs on the server: follow it with its events. Safe to repeat with the same ids and content.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SendMessage"
+							}
+						}
+					}
+				},
+				"responses": {
+					"202": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SentMessage"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: file_withheld, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: reply_running, send_mismatch, id_in_use, conflict, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type, unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
 			}
 		},
 		"/api/v3/conversations/{id}/messages/{messageId}": {
@@ -2956,6 +3135,158 @@
 				}
 			}
 		},
+		"/api/v3/conversations/{id}/messages/{messageId}/stop": {
+			"post": {
+				"operationId": "stopReply",
+				"summary": "Stop one reply. A reply that has ended is left as it is.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "messageId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/StopReply"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/conversations/{id}/messages/{messageId}/tool-updates": {
 			"get": {
 				"operationId": "getMessageToolUpdates",
@@ -3039,6 +3370,128 @@
 					},
 					"404": {
 						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/messages/{messageId}/wake": {
+			"post": {
+				"operationId": "wakeReply",
+				"summary": "Stop waiting: a reply that waits on a timer goes on now.",
+				"tags": [
+					"conversations"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "messageId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: no_longer_waiting.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -9388,6 +9841,9 @@
 							"already_answered",
 							"no_longer_waiting",
 							"limit_reached",
+							"reply_running",
+							"send_mismatch",
+							"id_in_use",
 							"body_too_large",
 							"file_too_large",
 							"unsupported_media_type",
@@ -9553,6 +10009,145 @@
 				"required": [
 					"route",
 					"model"
+				]
+			},
+			"SendFile": {
+				"type": "object",
+				"properties": {
+					"fileId": {
+						"type": "string"
+					},
+					"versionId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"fileId",
+					"versionId"
+				]
+			},
+			"SendMessage": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"type": "string",
+						"enum": [
+							"send",
+							"edit",
+							"retry"
+						],
+						"description": "`send` a new message, `edit` one of the user's messages, or ask a reply again (`retry`)."
+					},
+					"replyId": {
+						"type": "string",
+						"description": "A version 4 UUID you choose for the reply."
+					},
+					"messageId": {
+						"description": "A version 4 UUID you choose for the user message. Not for `retry`.",
+						"type": "string"
+					},
+					"parentId": {
+						"description": "For `send`: the message this one answers. Absent only in an empty chat.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"targetId": {
+						"description": "For `edit`: the user message. For `retry`: the reply.",
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					},
+					"uploads": {
+						"description": "Ids from `/uploads`.",
+						"maxItems": 50,
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"files": {
+						"description": "Files this chat already has.",
+						"maxItems": 50,
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SendFile"
+						}
+					},
+					"dictated": {
+						"description": "Some of the text was spoken.",
+						"type": "boolean"
+					},
+					"timezone": {
+						"type": "string",
+						"maxLength": 100
+					},
+					"location": {
+						"description": "Used only where the user's setting is the device.",
+						"type": "object",
+						"properties": {
+							"lat": {
+								"type": "number",
+								"minimum": -90,
+								"maximum": 90
+							},
+							"lon": {
+								"type": "number",
+								"minimum": -180,
+								"maximum": 180
+							},
+							"accuracy": {
+								"type": "number",
+								"minimum": 0,
+								"maximum": 10000000
+							}
+						},
+						"required": [
+							"lat",
+							"lon"
+						]
+					},
+					"abilities": {
+						"description": "What your app can run itself. Absent: nothing.",
+						"maxItems": 20,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"x-extensible-enum": [
+								"python"
+							],
+							"description": "Known values: python. More may be added."
+						}
+					}
+				},
+				"required": [
+					"mode",
+					"replyId"
+				]
+			},
+			"SentMessage": {
+				"type": "object",
+				"properties": {
+					"messageId": {
+						"type": "string",
+						"description": "The user message the reply answers."
+					},
+					"replyId": {
+						"type": "string"
+					},
+					"eventNumber": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Follow the reply's events with `after` set to this."
+					}
+				},
+				"required": [
+					"messageId",
+					"replyId",
+					"eventNumber"
 				]
 			},
 			"Settings": {
@@ -9777,6 +10372,17 @@
 				"required": [
 					"status"
 				]
+			},
+			"StopReply": {
+				"type": "object",
+				"properties": {
+					"lastEvent": {
+						"description": "The number of the last event the user saw: the text is cut there.",
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					}
+				}
 			},
 			"SubAgent": {
 				"type": "object",

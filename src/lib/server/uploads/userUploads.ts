@@ -320,6 +320,9 @@ async function checkBytes(userId: OwnerKey, row: Row): Promise<void> {
 	if (error && row.upload.sha256) await releaseDigests(row.userId, [row.upload.sha256]);
 }
 
+/** The refusal of a take while another call, or one that died a moment ago, holds the claim. */
+export const ALREADY_BEING_SENT = "This message is already being sent.";
+
 /**
  * Turns finished uploads into the files of one message, exactly as sending the files with it
  * would (`uploadMessageFiles`): extraction, page images, the user's reader, privacy rules.
@@ -469,9 +472,7 @@ export async function takeUploads(
 			const mine = claim?.messageId === messageId && claim.conversationId.equals(conversation._id);
 			throw new ApiProblem(
 				"conflict",
-				mine
-					? "This message is already being sent."
-					: `${row.userUpload.name} was already sent with another message.`
+				mine ? ALREADY_BEING_SENT : `${row.userUpload.name} was already sent with another message.`
 			);
 		}
 
@@ -491,13 +492,13 @@ export async function takeUploads(
 				{ $set: { "userUpload.claim.file": made[index] } }
 			);
 			if (!matchedCount) {
-				throw new ApiProblem("conflict", "This message is already being sent.");
+				throw new ApiProblem("conflict", ALREADY_BEING_SENT);
 			}
 			files.set(row._id.toHexString(), made[index]);
 		}
 		// The caller's two minutes start now.
 		if ((await refresh()).matchedCount < rows.length) {
-			throw new ApiProblem("conflict", "This message is already being sent.");
+			throw new ApiProblem("conflict", ALREADY_BEING_SENT);
 		}
 	} catch (err) {
 		await release();

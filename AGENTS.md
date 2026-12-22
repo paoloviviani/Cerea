@@ -308,6 +308,7 @@ Never write a conversation's `messages` array back from an earlier read: see
 - `conversations` - Chat sessions with nested messages
 - `projects` - Groups of conversations sharing standing context
 - `users` - User accounts (OIDC-backed)
+- `messageSendClaims` - Sends over `/api/v3` by the reply id the client chose, so that a repeat is safe; TTL 30 days ([docs/dev/public-api-send.md](docs/dev/public-api-send.md))
 - `appSignIns`, `appSignInRequests` - Native apps signed in as a user, and their one-time consent forms and codes; hashes only, TTL (ADR 0169)
 - `sessions` - Session data
 - `sharedArtifacts`, `shareSettings` - Public share links to an artifact or file (`src/lib/server/sharing/`, served at `/s/<token>`; user docs in [docs/artifacts.md](docs/artifacts.md))
