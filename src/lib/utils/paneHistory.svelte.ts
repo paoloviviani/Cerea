@@ -30,10 +30,17 @@ import { sidePane, type SidePaneView } from "#lib/stores/sidePane.svelte.ts";
  */
 
 /**
- * Views opened to follow work. The reload at the end of the turn, just when that work reports, must
- * not close them, so they are held through any reload of the page's data.
+ * Views that are read while a turn runs: those that follow its work, and a file or artifact opened
+ * meanwhile. The reload at the end of the turn must not close them, so they are held through any
+ * reload of the page's data. A real Back moves to another history entry, so it is still taken.
  */
-const FOLLOWS_WORK: ReadonlySet<SidePaneView> = new Set(["subAgent", "backgroundTask", "library"]);
+const HELD_THROUGH_RELOAD: ReadonlySet<SidePaneView> = new Set([
+	"subAgent",
+	"backgroundTask",
+	"library",
+	"preview",
+	"artifact",
+]);
 
 export interface PaneHistoryAdapter {
 	/** Push entry number `step` (1 = the pane is open). */
@@ -224,10 +231,10 @@ export class PaneHistory {
 	/** The page's state now says the pane holds `step` entries. */
 	observe(step: number) {
 		if (this.broken || step === this.pushed) return;
-		// The page's data was loaded again, by the pane itself (`holdThrough`) or under a view that
-		// follows work, and SvelteKit dropped the page's state, but the browser's entry is still the
+		// The page's data was loaded again, by the pane itself (`holdThrough`) or under a view in
+		// `HELD_THROUGH_RELOAD`, and SvelteKit dropped the page's state, but the browser's entry is still the
 		// pane's: nobody pressed Back. Put the state back; the pane stays.
-		const held = this.holding > 0 || (sidePane.open && FOLLOWS_WORK.has(sidePane.view));
+		const held = this.holding > 0 || (sidePane.open && HELD_THROUGH_RELOAD.has(sidePane.view));
 		if (held && step < this.pushed && this.adapter.entryStep?.() === this.pushed) {
 			try {
 				this.adapter.restore?.(this.pushed);

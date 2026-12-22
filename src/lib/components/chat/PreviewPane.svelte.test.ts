@@ -85,6 +85,42 @@ describe("PreviewPane", () => {
 	});
 
 	it(
+		"offers Edit when the attachment arrives late, on the same viewer",
+		{ timeout: 60_000 },
+		async () => {
+			sidePane.openPreview({ kind: "pdf", title: "report.pdf", content: minimalPdfDataUrl(2) });
+			const screen = await render(PreviewPane, {});
+			const find = (selector: string) => screen.baseElement.querySelector(selector);
+			await vi.waitFor(() => expect(find(".page canvas")).not.toBeNull(), { timeout: 30_000 });
+			const viewer = find('[data-testid="pdf-viewer"]');
+			const canvas = find(".page canvas");
+			expect(find('[data-testid="pdf-edit"]')).toBeNull();
+			if (!sidePane.preview) throw new Error("no preview");
+			sidePane.preview.attachment = {
+				sha256: "a".repeat(64),
+				name: "report.pdf",
+				edit: {
+					conversationId: "c1",
+					version: {
+						name: "report.pdf",
+						sha256: "a".repeat(64),
+						version: 1,
+						messageId: "m1",
+						size: 0,
+					},
+					stillLatest: async () => true,
+				},
+			};
+			await vi.waitFor(() => expect(find('[data-testid="pdf-edit"]')).not.toBeNull(), {
+				timeout: 30_000,
+			});
+			// The document was not read or drawn again.
+			expect(find('[data-testid="pdf-viewer"]')).toBe(viewer);
+			expect(find(".page canvas")).toBe(canvas);
+		}
+	);
+
+	it(
 		"draws a pdf payload in the page with pdf.js, never in a frame",
 		{ timeout: 60_000 },
 		async () => {

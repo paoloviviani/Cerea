@@ -93,6 +93,44 @@ export interface PdfEditing {
 	onState: (state: PdfEditState) => void;
 }
 
+/** An item on a page, as `separate` needs it. */
+interface Placed {
+	div?: HTMLElement;
+	pageIndex: number;
+	annotationElementId?: string | null;
+	_uiManager: { getEditors: (pageIndex: number) => Iterable<Placed> };
+	translate: (x: number, y: number) => void;
+	translationDone: () => void;
+}
+
+function centre(item: Placed): { x: number; y: number } | undefined {
+	const box = item.div?.getBoundingClientRect();
+	return box?.width ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : undefined;
+}
+
+/**
+ * pdf.js puts every new picture and signature at the middle of what is on screen, so one would
+ * hide another. A new one that shares its centre with an item of the page is moved a little, in
+ * screen pixels; pdf.js keeps it inside the page. Part of adding it: one Undo removes it.
+ */
+function separate(item: Placed): void {
+	// One that is in the file stays where the file has it.
+	if (item.annotationElementId) return;
+	const others = [...item._uiManager.getEditors(item.pageIndex)].filter((other) => other !== item);
+	const taken = () => {
+		const at = centre(item);
+		return others.some((other) => {
+			const there = centre(other);
+			return at && there && Math.hypot(at.x - there.x, at.y - there.y) < 24;
+		});
+	};
+	// Down and right; up and left where the page ends.
+	for (const step of [32, -32]) {
+		for (let i = 0; i < 4 && taken(); i += 1) item.translate(step, step);
+	}
+	item.translationDone();
+}
+
 /** pdf.js's `AnnotationEditorUIManager`, the parts used here. */
 interface Editor {
 	comment?: string | { text?: string | null } | null;
@@ -130,10 +168,30 @@ const GUARDED: GuardedName[] = ["keydown", "copy", "cut", "paste", "dragOver", "
  * the constructor, before any instance can be reached.
  */
 export function guardPdfEditorListeners(lib: PdfJs): void {
-	const proto = (lib as unknown as { AnnotationEditorUIManager: { prototype: object } })
-		.AnnotationEditorUIManager.prototype as Record<string, unknown> & { cereaGuarded?: boolean };
-	if (proto.cereaGuarded) return;
-	proto.cereaGuarded = true;
+	const exports = lib as unknown as {
+		AnnotationEditorUIManager?: { prototype: Record<string, unknown> & { cereaGuarded?: boolean } };
+		AnnotationEditorLayer?: { prototype: { addUndoableEditor?: (editor: Placed) => void } };
+	};
+	const proto = exports.AnnotationEditorUIManager?.prototype;
+	if (proto?.cereaGuarded) return;
+	// Everything is looked up before anything is patched, so that a release that moved one of
+	// these fails on every call instead of leaving the listeners and the paste filter off.
+	const layer = exports.AnnotationEditorLayer?.prototype;
+	const add = layer?.addUndoableEditor;
+	const missing = [
+		...(typeof add === "function" ? [] : ["AnnotationEditorLayer.addUndoableEditor"]),
+		...GUARDED.filter((name) => typeof proto?.[name] !== "function").map(
+			(name) => `AnnotationEditorUIManager.${name}`
+		),
+	];
+	if (!proto || !layer || !add || missing.length > 0) {
+		throw new Error(`pdf.js has no ${missing.join(", ")}: the PDF editor cannot be set up`);
+	}
+	// A new picture has its place and size when it becomes undoable (a signature: see below).
+	layer.addUndoableEditor = function (editor) {
+		add.call(this, editor);
+		if ((editor.constructor as { _type?: string })._type === "stamp") separate(editor);
+	};
 	for (const name of GUARDED) {
 		const original = proto[name] as (this: UIManager, event: Event) => unknown;
 		proto[name] = function (this: UIManager, event: Event) {
@@ -141,6 +199,7 @@ export function guardPdfEditorListeners(lib: PdfJs): void {
 			return original.call(this, event);
 		};
 	}
+	proto.cereaGuarded = true;
 }
 
 /** A clipboard that would make pdf.js fetch an address (a pasted image's `bitmapUrl`). */
@@ -633,6 +692,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 				// Nothing is kept: no identifier, so pdf.js cannot store it either.
 				const height = Math.min(60, editor.pageDimensions[1] / 8);
 				editor.addSignature(data, height, editing.signatureDescription, null);
+				separate(editor as unknown as Placed);
 			}
 			later();
 		},

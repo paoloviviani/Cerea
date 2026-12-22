@@ -49,6 +49,18 @@ describe("savePdf", () => {
 			)
 		);
 
+	it("tells a second save apart from too many saves", async () => {
+		answer({ reason: "save_running", message: "x" }, 429);
+		expect(await savePdf(input)).toMatchObject({
+			ok: false,
+			message: expect.stringContaining("Another save of yours is still running"),
+		});
+		answer({ message: "x" }, 429);
+		expect(await savePdf(input)).toMatchObject({
+			message: expect.stringContaining("Too many PDFs"),
+		});
+	});
+
 	it("posts the file with its name, base and message", async () => {
 		answer({ unchanged: true });
 		expect(await savePdf(input)).toEqual({ ok: true, unchanged: true });

@@ -22,6 +22,7 @@ const all = (selector: string) => Array.from(document.querySelectorAll<HTMLEleme
 const slow = { timeout: 30_000 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const unsaved = () => q('[data-testid="pdf-unsaved"]') !== null;
+const notice = () => q('[data-testid="pdf-notice"]')?.textContent?.trim();
 /** Long enough for the viewer to have looked at the document again. */
 const settled = () => wait(800);
 
@@ -309,8 +310,20 @@ describe("while a save is out", { timeout: 90_000 }, () => {
 		}
 		await settled();
 		expect(all(".inkEditor").length).toBe(1);
+		const add = vi.spyOn(runFiles, "add");
 		posts[0].reply(stored());
-		await expect.poll(() => q('[data-testid="pdf-notice"]')?.textContent, slow).toContain("2");
+		await expect.poll(notice, slow).toBe("Saved as a new version.");
+		// The stored version is the one the server answered with.
+		expect(add.mock.calls[0]?.[1]).toMatchObject({ files: [{ sha256: "2".repeat(64) }] });
+	});
+
+	it("says that the newer version it was saved over is kept", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await fillAndSave(posts);
+		const body = await stored().json();
+		posts[0].reply(Response.json({ ...body, version: 3, supersededVersion: 2 }));
+		await expect.poll(notice, slow).toBe("Saved as a new version. The newer version is also kept.");
 	});
 
 	it("what still gets into the document is not called saved", async () => {
@@ -411,4 +424,80 @@ describe("a save that fails", { timeout: 90_000 }, () => {
 		await settled();
 		expect(unsaved()).toBe(false);
 	});
+});
+
+describe("a new picture or signature", { timeout: 90_000 }, () => {
+	const signature = () => browserPage.getByTestId("pdf-signature-dialog");
+
+	async function sign(count: number) {
+		await userEvent.click(button("Signature"));
+		await expect.element(signature()).toBeVisible();
+		await userEvent.fill(signature().getByRole("textbox").element(), "Ada");
+		await userEvent.click(signature().getByRole("button", { name: "Add signature" }).element());
+		await expect.poll(() => placed(".signatureEditor").length, slow).toBe(count);
+		await wait(300);
+	}
+
+	/** Pasting an image while a tool is on adds it, as the Image button does with a chosen file. */
+	async function addImage(count: number) {
+		const canvas = new OffscreenCanvas(60, 30);
+		canvas.getContext("2d")?.fillRect(0, 0, 60, 30);
+		const data = new DataTransfer();
+		data.items.add(
+			new File([await canvas.convertToBlob({ type: "image/png" })], "a.png", { type: "image/png" })
+		);
+		const scroll = q('[data-testid="pdf-scroll"]') as HTMLElement;
+		scroll.focus();
+		scroll.dispatchEvent(
+			new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data })
+		);
+		await expect.poll(() => placed(".stampEditor").length, slow).toBe(count);
+		await wait(300);
+	}
+
+	/** The items drawn on the page: their boxes on screen. */
+	const placed = (selector: string) =>
+		all(`.annotationEditorLayer ${selector}`)
+			.map((item) => item.getBoundingClientRect())
+			.filter((box) => box.width > 0);
+
+	/** Every two centres apart, every item inside the page. */
+	function expectApart(count: number) {
+		const page = (q(".page .canvasWrapper") as HTMLElement).getBoundingClientRect();
+		const items = [...placed(".signatureEditor"), ...placed(".stampEditor")];
+		expect(items).toHaveLength(count);
+		const centres = items.map((b) => [b.x + b.width / 2, b.y + b.height / 2]);
+		for (const [i, a] of centres.entries()) {
+			for (const b of centres.slice(i + 1)) {
+				expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(20);
+			}
+		}
+		for (const box of items) {
+			expect(box.left).toBeGreaterThanOrEqual(page.left - 2);
+			expect(box.right).toBeLessThanOrEqual(page.right + 2);
+			expect(box.top).toBeGreaterThanOrEqual(page.top - 2);
+			expect(box.bottom).toBeLessThanOrEqual(page.bottom + 2);
+		}
+	}
+
+	/** A one-page file whose page is turned, with the offsets of its table kept right. */
+	function turned(rotate: number): Uint8Array {
+		const text = new TextDecoder("latin1").decode(minimalPdf(1));
+		const changed = text.replace("/Type /Page ", `/Type /Page /Rotate ${rotate} `);
+		return new TextEncoder().encode(changed);
+	}
+
+	for (const rotate of [0, 90, 180, 270]) {
+		it(`does not cover one already there, on a page turned ${rotate} degrees`, async () => {
+			await edit(turned(rotate));
+			await sign(1);
+			await addImage(1);
+			await sign(2);
+			expectApart(3);
+			// One Undo takes the whole of the last one.
+			await userEvent.click(button("Undo"));
+			await expect.poll(() => placed(".signatureEditor").length, slow).toBe(1);
+			expect(placed(".stampEditor")).toHaveLength(1);
+		});
+	}
 });
