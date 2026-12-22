@@ -267,7 +267,7 @@ This is the list a reader choosing between these projects should read first.
   and Azure realtime ([LiteLLM realtime](https://docs.litellm.ai/docs/realtime),
   [Bifrost realtime](https://docs.getbifrost.ai/api-reference/realtime/realtime-api-websocket.md)). Pystino
   offers streaming transcription only, and Cerea offers dictation, not a spoken conversation with the model
-  ([chat](chat.md#dictation)).
+  ([chat](attachments.md#dictation)).
 - **A2A.** Agent-to-agent endpoints are in Dify 1.21.0, LiteLLM and agentgateway. Cerea and Pystino have
   none. (Cerea's helpers and sessions that talk to each other work inside Cerea; see
   [sessions that talk to sessions](agent-machines-reference.md#sessions-that-talk-to-sessions).)
@@ -297,7 +297,7 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
 
 - **Chat, with sign-in by OIDC.** [Features](features.md).
 - **Agents with tools, plans and helpers.** The assistant can keep a plan and hand work to helpers
-  (sub-agents) ([chat](chat.md#plans-and-sub-agents)).
+  (sub-agents) ([chat](chat-tools.md#helpers)).
 - **Connectors, including your own computer.** Remote MCP servers as connectors ([connectors](connectors.md)),
   and servers that run on the user's own paired computer ([local connectors](local-connectors.md)). Cerea
   also shows interactive pages that a connector ships, known as MCP Apps
@@ -325,7 +325,7 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
   ([scheduled actions](code-panel.md#scheduled-actions), [scheduled chats](chat-admin.md#scheduled-chats)).
   Coding sessions can create schedules too.
 - **Dictation.** Browser dictation, transcription through the gateway, and live dictation where the
-  model supports it ([dictation](chat.md#dictation)).
+  model supports it ([dictation](attachments.md#dictation)).
 
 ### In Pystino
 
@@ -403,7 +403,7 @@ Things Cerea does not do, or does only partly, as of 0.90.x.
   a preview ([Office editor](office-editor.md)).
 - **No realtime voice conversation.** Dictation into the message box only. Live dictation needs a
   transcription model whose provider has a live mode; otherwise recording is transcribed as a file
-  ([dictation](chat.md#dictation)).
+  ([dictation](attachments.md#dictation)).
 - **No event or webhook triggers.** Schedules fire on a timetable, at least 15 minutes apart.
 - **Browser use needs the desktop app or a paired computer**, and a browser set up there with
   `galopin browser setup` or by the desktop app. ([browser use](browser-use.md), [the browser on your computer](browser-runtime.md)).
