@@ -128,6 +128,10 @@ const dataFor = (messages: unknown[]) => ({
 
 /** The re-attach stream: open and silent, as while a card waits. */
 class SilentEventSource {
+	static opened = 0;
+	constructor() {
+		SilentEventSource.opened++;
+	}
 	addEventListener() {}
 	close() {}
 }
@@ -136,6 +140,8 @@ class SilentEventSource {
 let saved = false;
 /** Set to hold the stop request open. */
 let stopHeld: Promise<void> | undefined;
+/** The status the stop request is answered with. */
+let stopStatus = 200;
 /** The reply stream of a send, fed by the test. */
 let reply: ReadableStreamDefaultController<Uint8Array> | undefined;
 
@@ -149,14 +155,17 @@ const say = (token: string) => {
 beforeEach(() => {
 	saved = false;
 	stopHeld = undefined;
+	stopStatus = 200;
 	reply = undefined;
 	vi.stubGlobal("EventSource", SilentEventSource);
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			if (url.endsWith("/stop-generating")) await stopHeld;
-			else if (url.endsWith("/conversations/c1")) {
+			if (url.endsWith("/stop-generating")) {
+				await stopHeld;
+				return new Response("{}", { status: stopStatus });
+			} else if (url.endsWith("/conversations/c1")) {
 				const extra = saved ? { interrupted: true } : {};
 				return new Response(
 					superjson.stringify({ messages: treeWith([running, request], extra) }),
@@ -227,6 +236,23 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 		saved = true;
 		await vi.waitFor(() => expect(allow()).toBeUndefined(), { timeout: 8000 });
 		await expect.element(screen.getByText("Cancelled with the response")).toBeInTheDocument();
+		screen.unmount();
+	});
+
+	it("follows the turn again, with Stop back, when the stop never gets through", async () => {
+		const { screen, stop, calls } = await mount();
+		appNavigation().invalidate.mockImplementation(async () => {
+			// The server never heard of the stop: the turn runs on, card and all.
+			await screen.rerender({ data: dataFor(treeWith([running, request])) } as never);
+		});
+		stopStatus = 500;
+		const followed = SilentEventSource.opened;
+		await stop();
+		await vi.waitFor(() => expect(calls("/stop-generating")).toBe(4), { timeout: 8000 });
+		await vi.waitFor(() => expect(SilentEventSource.opened).toBe(followed + 1));
+		await vi.waitFor(() =>
+			expect(screen.container.querySelector(".stop-generating-btn")).not.toBeNull()
+		);
 		screen.unmount();
 	});
 

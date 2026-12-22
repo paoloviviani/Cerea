@@ -3,7 +3,7 @@
 	import ChatWindow from "#lib/components/chat/ChatWindow.svelte";
 	import { consumePendingFiles } from "#lib/utils/pendingFiles.ts";
 	import { isAborted } from "#lib/stores/isAborted.ts";
-	import { onMount, tick, untrack } from "svelte";
+	import { onDestroy, onMount, tick, untrack } from "svelte";
 	import { page } from "$app/state";
 	import {
 		clearDeviceLocation,
@@ -83,7 +83,11 @@
 	// conversation id makes it survive invalidations; it expires when a new
 	// generation starts in this conversation.
 	let stopRequestedFor: string | null = $state(null);
-	let stopRequestPromise: Promise<void> | undefined;
+	/** Resolves false when every attempt to reach the server failed. */
+	let stopRequestPromise: Promise<boolean> | undefined;
+	/** The page was left for good: a wait that ends now must not send or poll. */
+	let destroyed = false;
+	onDestroy(() => (destroyed = true));
 	// Id of the generation run this tab started, sent with the generation
 	// request and echoed in the stop request so the server can clamp the
 	// persisted text to the stop point of the run it belongs to.
@@ -208,20 +212,22 @@
 		});
 	});
 
+	/** Whether chat `id` is still the one on screen (this page is reused between chats). */
+	const showing = (id: string) => !destroyed && page.params.id === id;
+
 	// The post-turn refresh of the load data. Message ids are stable since C156 (the server
 	// stores the ids this tab proposes), so a send in that gap names a parent the server
 	// holds. The wait stays only because that refresh replaces `messages` wholesale: one
 	// landing while a new send streams would drop its in-flight messages. It also still
 	// covers a server older than this tab, which mints its own ids (then the 409 re-sync).
-	let postTurnSync: Promise<void> | undefined;
+	// Kept per chat: a send in one chat never waits for another's refresh.
+	const postTurnSyncs = new Map<string, Promise<void>>();
 	/** How long a send waits for that refresh; the server's 409 covers anything still stale. */
 	const POST_TURN_SYNC_WAIT_MS = 5000;
-	/** A send that is waiting for the refresh: a second Enter then must not send twice. */
-	let sendWaitingForSync = false;
+	/** Chats with a send waiting for the refresh: a second Enter then must not send twice. */
+	const sendsWaitingForSync = new Set<string>();
 
-	async function waitForPostTurnSync() {
-		const sync = postTurnSync;
-		if (!sync) return;
+	async function waitForPostTurnSync(sync: Promise<void>) {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		await Promise.race([
 			sync.catch(() => {}),
@@ -266,6 +272,21 @@
 		/** Where the named message sat in the branch when it was clicked (see serverIdFor). */
 		staleAt?: { index: number; from: string };
 	}): Promise<void> {
+		// The send belongs to the chat it was made in, whatever is on screen after a wait.
+		const sendConvId = convId;
+		/** The user left that chat before the request went out: its text stays there as a draft. */
+		const keepForLater = () => {
+			if (prompt && restoresSendText({ prompt, isRetry, resumeElicitationId }))
+				keepUnsentSendAsDraft(chatDraftKey(sendConvId), prompt);
+			// An answered prompt is resumed when its chat is next open.
+			if (resumeElicitationId) {
+				elicitationToResume.set({
+					conversationId: sendConvId,
+					elicitationId: resumeElicitationId,
+					...(explicitMessageId ? { messageId: explicitMessageId } : {}),
+				});
+			}
+		};
 		// Wait for the refresh the last turn started, then take the parent from what it
 		// loaded: the send is the click's, only its parent id waits for the server's ids.
 		// A second send while this one waits is the same click twice.
@@ -274,21 +295,23 @@
 			? branch.findIndex((message) => message.id === explicitMessageId)
 			: -1;
 		const before = staleAt ?? (at >= 0 ? { index: at, from: branch[at].from } : undefined);
-		if (postTurnSync) {
-			if (sendWaitingForSync) return;
-			sendWaitingForSync = true;
+		const earlierSync = postTurnSyncs.get(sendConvId);
+		if (earlierSync) {
+			if (sendsWaitingForSync.has(sendConvId)) return;
+			sendsWaitingForSync.add(sendConvId);
 			try {
-				await waitForPostTurnSync();
+				await waitForPostTurnSync(earlierSync);
 			} finally {
-				sendWaitingForSync = false;
+				sendsWaitingForSync.delete(sendConvId);
 			}
+			if (!showing(sendConvId)) return keepForLater();
 		}
 		explicitMessageId = serverIdFor(explicitMessageId, before);
 		const messageId = explicitMessageId ?? messagesPath.at(-1)?.id ?? undefined;
 		let resyncAndResend = false;
 		modelGoneMessage = null;
 		// Retrying in place makes this chat the user's again.
-		if (isRetry) keepChat(convId);
+		if (isRetry) keepChat(sendConvId);
 		// True once the server accepted the request and its reply stream is
 		// open: from then on the message is in the thread, whatever happens to
 		// the stream.
@@ -337,6 +360,9 @@
 							}))
 				)
 			);
+
+			// Left while the files were read: the messages on screen are another chat's.
+			if (!showing(sendConvId)) return;
 
 			// The ids this send gives the messages it creates; the server stores exactly these
 			// (C156), so the thread needs no swap for the server's after the turn.
@@ -453,7 +479,7 @@
 			const streamingMode = resolveStreamingMode($settings);
 
 			const messageUpdatesIterator = await fetchMessageUpdates(
-				convId,
+				sendConvId,
 				{
 					base,
 					inputs: prompt,
@@ -516,7 +542,7 @@
 					pending = false;
 					resuming = false;
 				},
-				onTitle: (title) => convsStore.update(convId, { title }),
+				onTitle: (title) => convsStore.update(sendConvId, { title }),
 				onTurnState: (update) => {
 					noteServerNow(update.serverNow);
 				},
@@ -528,7 +554,7 @@
 					) {
 						// The stored OAuth token was revoked or no longer matches scopes.
 						// Restart the OAuth flow and return to this conversation afterwards.
-						const next = encodeURIComponent(`${base}/conversation/${convId}`);
+						const next = encodeURIComponent(`${base}/conversation/${sendConvId}`);
 						window.location.assign(`${base}/login?next=${next}`);
 					}
 					// Anything else is shown on the message itself (ChatMessage reads
@@ -543,7 +569,7 @@
 				!messageToWriteTo.content &&
 				streamErrorOf(messageToWriteTo)
 			) {
-				markAbandonedFirstChat(convId);
+				markAbandonedFirstChat(sendConvId);
 			}
 		} catch (err) {
 			if ($isAborted || (err instanceof DOMException && err.name === "AbortError")) {
@@ -576,7 +602,7 @@
 			const sync = new Promise<void>((resolve) => {
 				syncDone = resolve;
 			});
-			postTurnSync = sync;
+			postTurnSyncs.set(sendConvId, sync);
 			writeMessageInFlight = false;
 			unconfirmedSend = null;
 			activeGenerationId = undefined;
@@ -587,11 +613,12 @@
 				// Wait for the stop request to complete before refreshing data,
 				// so the abort marker is durably written before we poll for the
 				// terminal state below.
+				let stopFailed = false;
 				if (stopRequestPromise) {
-					await stopRequestPromise.catch(() => {});
+					stopFailed = !(await stopRequestPromise);
 					stopRequestPromise = undefined;
 				}
-				const stoppedHere = stopRequestedFor === convId;
+				const stoppedHere = stopRequestedFor === sendConvId;
 				// Only re-run the loads that actually need fresh data: the
 				// conversation page (new messages) and the sidebar list
 				// (updated title / updatedAt via client-owned store refresh).
@@ -602,8 +629,10 @@
 				// that very navigation (e.g. the "New Chat" click that triggered
 				// the abort) before the router even exposes it via `navigating`.
 				// Skip the refresh: the destination page loads its own data.
-				const abortedByNavigation = $isAborted && !stoppedHere;
-				if (!abortedByNavigation) {
+				// A Stop that never reached the server is not a navigation: the turn still
+				// runs there, and the refresh is what follows it again.
+				const abortedByNavigation = $isAborted && !stoppedHere && !stopFailed;
+				if (!abortedByNavigation && showing(sendConvId)) {
 					// stop-generating returns as soon as the abort marker is written,
 					// NOT when the generating pod has persisted interrupted:true.
 					// Invalidating right away would load a non-terminal snapshot that
@@ -611,19 +640,23 @@
 					// streaming state. Wait (bounded) for the persisted state to
 					// become terminal before refreshing.
 					if (stoppedHere) {
-						await waitForTerminalPersist(convId);
+						await waitForTerminalPersist(sendConvId);
 					}
 					await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
 					// Let the effect that copies the load data into `messages` run.
 					await tick();
+					// A no-op when that effect already re-attached.
+					if (stopFailed) void reattachToRun();
 				}
 			} finally {
 				syncDone();
-				if (postTurnSync === sync) postTurnSync = undefined;
+				if (postTurnSyncs.get(sendConvId) === sync) postTurnSyncs.delete(sendConvId);
 			}
 			// The server asked this tab to sync: one more send, from the synced tree. In the
 			// finally because the early return above skips whatever follows it.
-			if (resyncAndResend) {
+			if (resyncAndResend && !showing(sendConvId)) {
+				keepForLater();
+			} else if (resyncAndResend) {
 				await writeMessage({
 					prompt,
 					messageId: explicitMessageId,
@@ -715,7 +748,7 @@
 	// mid-abort snapshot.
 	async function waitForTerminalPersist(id: string) {
 		const client = useAPIClient();
-		for (let attempt = 0; attempt < 8; attempt++) {
+		for (let attempt = 0; attempt < 8 && showing(id); attempt++) {
 			try {
 				const conversation = (await client.conversations({ id }).get().then(handleResponse)) as {
 					messages: Message[];
@@ -750,6 +783,7 @@
 		reattachController?.abort();
 		reattachController = undefined;
 
+		const wasInterrupted = lastAssistant?.interrupted;
 		// Mark the last assistant message as interrupted locally so
 		// isConversationGenerationActive() immediately returns false,
 		// preventing $loading from re-enabling.
@@ -758,7 +792,7 @@
 		}
 
 		const sendStopRequest = async () => {
-			const response = await fetch(`${base}/conversation/${page.params.id}/stop-generating`, {
+			const response = await fetch(`${base}/conversation/${stoppedConvId}/stop-generating`, {
 				method: "POST",
 				...(stopPoint && {
 					headers: { "Content-Type": "application/json" },
@@ -781,7 +815,7 @@
 				if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
 				try {
 					await sendStopRequest();
-					return;
+					return true;
 				} catch (err) {
 					if (attempt === delays.length - 1) {
 						console.error("Failed to stop generation", err);
@@ -789,9 +823,20 @@
 					}
 				}
 			}
+			// The turn still runs: give Stop back. Left alone if a send or another
+			// Stop has taken over since.
+			if (stopRequestedFor === stoppedConvId) {
+				stopRequestedFor = null;
+				if (lastAssistant) lastAssistant.interrupted = wasInterrupted;
+				if (showing(stoppedConvId)) $isAborted = false;
+			}
+			return false;
 		})();
 
-		if (followedBySend) return void (await stopRequestPromise);
+		if (followedBySend) {
+			await stopRequestPromise;
+			return;
+		}
 		await refreshAfterStop(stoppedConvId, stopRequestPromise);
 	}
 
@@ -800,22 +845,24 @@
 	// waiting for an answer, only arrives by loading the conversation again.
 	// Not async up to `postTurnSync`: a send made while the stop request is still in flight
 	// must wait too, or this refresh lands on its stream.
-	async function refreshAfterStop(id: string, stopRequest: Promise<void>) {
+	async function refreshAfterStop(id: string, stopRequest: Promise<boolean>) {
 		const sync = (async () => {
-			await stopRequest;
-			if (convId !== id) return;
-			await waitForTerminalPersist(id);
+			const stopped = await stopRequest;
+			if (!showing(id)) return;
+			if (stopped) await waitForTerminalPersist(id);
 			// A send that stopped waiting for us clears the stop: its stream is not to be replaced.
-			if (convId !== id || stopRequestedFor !== id || writeMessageInFlight) return;
+			if (!showing(id) || (stopped && stopRequestedFor !== id) || writeMessageInFlight) return;
 			await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
 			await tick();
+			// The stop closed the stream of a turn that runs on.
+			if (!stopped) void reattachToRun();
 		})();
 		// A send in between waits for it, as after any turn.
-		postTurnSync = sync;
+		postTurnSyncs.set(id, sync);
 		try {
 			await sync;
 		} finally {
-			if (postTurnSync === sync) postTurnSync = undefined;
+			if (postTurnSyncs.get(id) === sync) postTurnSyncs.delete(id);
 		}
 	}
 
