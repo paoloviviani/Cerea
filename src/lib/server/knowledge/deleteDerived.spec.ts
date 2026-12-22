@@ -1291,7 +1291,9 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 				messageId: "m3",
 				status: "running",
 			} as never);
-			midIndex(() => DELETE({ locals, params: { id: id.toString(), messageId: "m3" } } as never));
+			midIndex(async () =>
+				DELETE({ locals, params: { id: id.toString(), messageId: "m3" } } as never)
+			);
 			await index(id, project._id, locals);
 			const text = await ready(project._id, id);
 			expect(text).toContain("quarterly budget");
