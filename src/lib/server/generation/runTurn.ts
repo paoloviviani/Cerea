@@ -35,6 +35,7 @@ import { turnHeldByAnother, turnEnded, turnRunning } from "#lib/server/generatio
 import { armTurnCap, classifyTurnAbort, untilCapped } from "#lib/server/generation/turnCap.ts";
 import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { clampStoppedContent } from "#lib/server/stopTruncation.ts";
+import { clampToReplyStop, readReplyStop, replyKey } from "#lib/server/generation/replyStop.ts";
 import { MetricsServer } from "#lib/server/metrics.ts";
 import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
@@ -54,6 +55,10 @@ export interface TurnRunOptions {
 	/** When the request for the turn arrived: what the latency figures count from. */
 	promptedAt: Date;
 	sink: TurnSink;
+	/** Refuse to run without the event log, instead of running unrecorded (`/api/v3`). */
+	requireLog?: boolean;
+	/** Called as `begin` stores each part of the run. */
+	stored?: (step: "generation" | "running" | "logged") => Promise<void>;
 }
 
 export interface TurnRun {
@@ -63,6 +68,8 @@ export interface TurnRun {
 	run(): Promise<void>;
 	/** A mid-turn save, for a reader that went away. */
 	checkpoint(): Promise<void>;
+	/** Lets go of a run that was begun and will not run. */
+	discard(): void;
 }
 
 export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): TurnRun {
@@ -99,6 +106,8 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 
 	const abortRegistry = AbortRegistry.getInstance();
 	const conversationKey = id;
+	// A stop of this reply alone (`replyStop.ts`), beside the conversation's stop.
+	const stopKey = replyKey(convId, messageToWriteTo.id);
 	const ctrl = new AbortController();
 
 	// Time a sub-agent works is not counted: it has a time limit of its own.
@@ -202,14 +211,19 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 	};
 
+	const replyStop = () =>
+		readReplyStop(convId, messageToWriteTo.id, effectiveGenerationId).catch(() => null);
+
 	const release = () => {
 		clearInterval(abortMarkerWatcher);
 		disarmTurnCap();
 		abortRegistry.unregister(conversationKey, ctrl);
+		abortRegistry.unregister(stopKey, ctrl);
 	};
 
 	async function begin() {
 		abortRegistry.register(conversationKey, ctrl);
+		abortRegistry.register(stopKey, ctrl);
 
 		// A turn can never run forever: past the cap the turn is aborted with a
 		// TurnTimeoutError, which the catch below reports as an error, not a Stop.
@@ -226,17 +240,16 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		// as soon as a stop is observed. Pre-flight deleted any stale marker,
 		// so marker presence means a stop for this generation.
 		abortMarkerWatcher = setInterval(() => {
-			collections.abortedGenerations
-				.findOne({ conversationId: convId })
-				.then((marker) => {
-					if (marker && !ctrl.signal.aborted) {
+			Promise.all([collections.abortedGenerations.findOne({ conversationId: convId }), replyStop()])
+				.then(([marker, stop]) => {
+					if ((marker || stop) && !ctrl.signal.aborted) {
 						logger.info(
 							{ conversationId: conversationKey },
 							"Stop marker observed; aborting generation"
 						);
 						ctrl.abort();
 					}
-					if (marker || ctrl.signal.aborted) {
+					if (marker || stop || ctrl.signal.aborted) {
 						clearInterval(abortMarkerWatcher);
 					}
 				})
@@ -245,29 +258,41 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 				});
 		}, 300);
 
-		const writer = await createGenerationWriter({
-			generationId: effectiveGenerationId,
-			conversationId: convId,
-			messageId: messageToWriteTo.id,
-			continueFromSeq: messageToWriteTo.materializedSeq,
-			initialContentLength: messageToWriteTo.content.length,
-			userId: locals.user?._id,
-			sessionId: locals.sessionId,
-			snapshot: () => ({
-				content: messageToWriteTo.content,
-				reasoning: messageToWriteTo.reasoning,
-				files: messageToWriteTo.files,
-				routerMetadata: messageToWriteTo.routerMetadata,
-				stats: messageToWriteTo.stats,
-				updates: compressUpdatesForStorage(messageToWriteTo.updates),
-			}),
-		});
-		generationWriter = writer;
-		initialMessageContent = messageToWriteTo.content;
-		messageToWriteTo.updates ??= [];
+		let writer: GenerationWriter | undefined;
+		try {
+			writer = await createGenerationWriter({
+				generationId: effectiveGenerationId,
+				conversationId: convId,
+				messageId: messageToWriteTo.id,
+				continueFromSeq: messageToWriteTo.materializedSeq,
+				initialContentLength: messageToWriteTo.content.length,
+				userId: locals.user?._id,
+				sessionId: locals.sessionId,
+				required: options.requireLog,
+				snapshot: () => ({
+					content: messageToWriteTo.content,
+					reasoning: messageToWriteTo.reasoning,
+					files: messageToWriteTo.files,
+					routerMetadata: messageToWriteTo.routerMetadata,
+					stats: messageToWriteTo.stats,
+					updates: compressUpdatesForStorage(messageToWriteTo.updates),
+				}),
+			});
+			generationWriter = writer;
+			initialMessageContent = messageToWriteTo.content;
+			messageToWriteTo.updates ??= [];
 
-		// Recorded, and said so in-band.
-		await update(await turnRunning(turnKey));
+			// Recorded, and said so in-band.
+			await options.stored?.("generation");
+			await update(await turnRunning(turnKey, { required: options.requireLog }));
+			await options.stored?.("running");
+			if (options.requireLog) await writer.commit();
+			await options.stored?.("logged");
+		} catch (err) {
+			writer?.discard();
+			release();
+			throw err;
+		}
 	}
 
 	async function run() {
@@ -343,10 +368,13 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 				subAgentTime,
 				generationId: effectiveGenerationId,
 				messageId: messageToWriteTo.id,
+				clientAbilities: messageToWriteTo.clientAbilities,
 			};
+			// A reply stopped before its run began asks the model nothing.
+			if (!ctrl.signal.aborted && (await replyStop())) ctrl.abort();
 			// run the text generation and send updates to the client. Skipped when the
 			// resumed call asked something else: the model has no round to answer yet.
-			if (!parkedAgain) {
+			if (!parkedAgain && !ctrl.signal.aborted) {
 				for await (const event of untilCapped(textGeneration(ctx), ctrl.signal))
 					await update(event);
 			}
@@ -572,8 +600,8 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		// leftover would trip the watcher of the next generation; consuming
 		// here (instead of unconditionally deleting in pre-flight) keeps
 		// markers alive long enough for concurrent in-flight generations to
-		// observe them.
-		if (abortedByUser) {
+		// observe them. A stop of this reply alone leaves the marker to whom it is for.
+		if (abortedByUser && !(await replyStop())) {
 			await collections.abortedGenerations
 				.deleteOne({ conversationId: convId })
 				.catch((err) => logger.warn(err, "Failed to consume stop marker"));
@@ -597,6 +625,11 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 			generationId: turn.requestGenerationId,
 			marker,
 		});
+		messageToWriteTo.content = clampToReplyStop(
+			messageToWriteTo.content,
+			initialMessageContent.length,
+			await replyStop()
+		);
 		await update({
 			type: MessageUpdateType.FinalAnswer,
 			text: messageToWriteTo.content.slice(initialMessageContent.length),
@@ -624,5 +657,9 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		begin,
 		run,
 		checkpoint: () => persistConversation(),
+		discard: () => {
+			generationWriter?.discard();
+			release();
+		},
 	};
 }

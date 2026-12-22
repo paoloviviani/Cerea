@@ -75,6 +75,8 @@ export interface TurnInput {
 	timezone?: string;
 	/** Device coordinates, rounded; ignored unless the person's setting is "device". */
 	location?: DeviceLocation;
+	/** What the sending client can run (ADR 0169, section 9), kept on the reply. */
+	clientAbilities?: string[];
 }
 
 /** A turn as it is about to be stored and run. */
@@ -468,6 +470,9 @@ export async function prepareTurn(options: PrepareTurnOptions): Promise<Prepared
 	// Kept for a resume (`parkedSweeper.ts`); a browser continuing the answer clears it.
 	if (locals.scheduledRun) message.scheduledTurn = true;
 	else delete message.scheduledTurn;
+	// Kept on the reply, so that a turn that parks goes on with the same abilities.
+	if (input.clientAbilities?.length) message.clientAbilities = input.clientAbilities;
+	else delete message.clientAbilities;
 
 	return {
 		conv,
@@ -492,12 +497,10 @@ export async function storeTurn(
 ): Promise<void> {
 	const { conv, message, resumeElicitationId } = turn;
 	if (resumeElicitationId) {
-		const resumed = await startResumedTurn(
-			conv._id,
-			message.id,
-			turn.generationId,
-			message.scheduledTurn === true
-		);
+		const resumed = await startResumedTurn(conv._id, message.id, turn.generationId, {
+			scheduled: message.scheduledTurn === true,
+			clientAbilities: message.clientAbilities,
+		});
 		if (!resumed) {
 			refuse("no_parked_message", 404, "No parked message to resume");
 		}

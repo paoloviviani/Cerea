@@ -387,13 +387,15 @@ export function stoppedCards(updates: readonly MessageUpdate[]): MessageSubAgent
  */
 export async function stopSubAgentRuns(
 	conversationId: ObjectId,
-	generationId?: string
+	generationId?: string,
+	messageId?: string
 ): Promise<Map<string, MessageUpdate[]>> {
 	const stopped = new Map<string, MessageUpdate[]>();
 	const rows = await collections.subAgentRuns
 		.find({
 			conversationId,
 			...(generationId ? { generationId } : {}),
+			...(messageId ? { messageId } : {}),
 			status: { $in: ["waiting", "answered", "running"] },
 		})
 		.toArray();

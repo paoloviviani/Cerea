@@ -44,6 +44,12 @@ export type Message = Partial<Timestamps> & {
 	 */
 	scheduledTurn?: true;
 
+	/**
+	 * What the client that sent this turn can run (ADR 0169, section 9), such as `python`; absent:
+	 * nothing. Kept on the reply, so that a turn that parks goes on with the same abilities.
+	 */
+	clientAbilities?: string[];
+
 	// Optional server or client-side reasoning content (inside the think tag)
 	reasoning?: string;
 	score?: -1 | 0 | 1;

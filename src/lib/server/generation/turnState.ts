@@ -49,7 +49,8 @@ function buildUpdate(
 /** A producer took (or resumed) the turn. */
 export async function turnRunning(
 	key: TurnKey,
-	opts: { keepEnded?: boolean } = {}
+	/** `required`: throw when the state cannot be recorded. */
+	opts: { keepEnded?: boolean; required?: boolean } = {}
 ): Promise<MessageTurnStateUpdate> {
 	const now = new Date();
 	// A late resumer (a sweep, an expiry) must not turn a failed or finished turn back into a
@@ -79,7 +80,10 @@ export async function turnRunning(
 			},
 			{ upsert: true }
 		)
-		.catch((err) => logger.error({ err }, "[turnState] failed to record running"));
+		.catch((err) => {
+			if (opts.required) throw err;
+			logger.error({ err }, "[turnState] failed to record running");
+		});
 	ringTurnState(key.conversationId, key.messageId, key);
 	return buildUpdate("running");
 }

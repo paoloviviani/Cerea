@@ -84,6 +84,10 @@ export interface GenerationWriter {
 	 */
 	isSuperseded(): Promise<boolean>;
 	finish(outcome: { status: GenerationStatus; error?: string }): Promise<void>;
+	/** Writes the events pushed so far before it resolves; throws when it cannot. */
+	commit(): Promise<void>;
+	/** Lets go of a run that will not run: nothing more is written. */
+	discard(): void;
 }
 
 export interface CreateGenerationWriterParams {
@@ -101,6 +105,8 @@ export interface CreateGenerationWriterParams {
 	continueFromSeq?: number;
 	/** The length of the message's content as this run begins. */
 	initialContentLength?: number;
+	/** Throw when the run cannot be registered, instead of going on without a log. */
+	required?: boolean;
 	/** Read synchronously at materialisation time so the snapshot and the seq it is stamped with describe the same instant. */
 	snapshot: () => GenerationSnapshot;
 }
@@ -111,6 +117,8 @@ const NOOP_WRITER: GenerationWriter = {
 	currentSeq: () => 0,
 	isSuperseded: async () => false,
 	finish: async () => {},
+	commit: async () => {},
+	discard: () => {},
 };
 
 export async function createGenerationWriter(
@@ -159,6 +167,7 @@ export async function createGenerationWriter(
 		// the caller still streams and still persists the old way. currentSeq
 		// reports the turn's floor, not 0: callers persist it as the reattach
 		// cursor, and regressing a resumed turn's cursor would replay history.
+		if (params.required) throw err;
 		logger.error({ err, generationId }, "[generation] failed to register run; events disabled");
 		return { ...NOOP_WRITER, currentSeq: () => baseSeq };
 	}
@@ -288,7 +297,40 @@ export async function createGenerationWriter(
 	}, MATERIALIZE_MS);
 	materializeTimer.unref?.();
 
+	/** Stops the timers and takes the run off this process's list. */
+	const letGo = () => {
+		finished = true;
+		unregisterActiveRun(generationId);
+		clearInterval(heartbeatTimer);
+		clearInterval(materializeTimer);
+		if (flushTimer) {
+			clearTimeout(flushTimer);
+			flushTimer = undefined;
+		}
+	};
+
 	return {
+		discard() {
+			letGo();
+			pending = [];
+		},
+
+		async commit() {
+			if (flushTimer) {
+				clearTimeout(flushTimer);
+				flushTimer = undefined;
+			}
+			const batch = pending;
+			pending = [];
+			if (batch.length === 0) return;
+			const written = chain.then(async () => {
+				await collections.generationEvents.insertMany(batch, { ordered: false });
+				ringTurn(conversationId, messageId);
+			});
+			chain = written.catch(() => {});
+			await written;
+		},
+
 		currentSeq: () => {
 			const at = seq;
 			// `flush` synchronously moves pending events out of the coalescing buffer
@@ -332,14 +374,7 @@ export async function createGenerationWriter(
 
 		async finish({ status, error }) {
 			if (finished) return;
-			finished = true;
-			unregisterActiveRun(generationId);
-			clearInterval(heartbeatTimer);
-			clearInterval(materializeTimer);
-			if (flushTimer) {
-				clearTimeout(flushTimer);
-				flushTimer = undefined;
-			}
+			letGo();
 
 			await materialize().catch(() => {});
 			await enqueue(async () => {
