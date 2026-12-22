@@ -63,13 +63,26 @@ function loadTTFAsArrayBuffer() {
 // `color-scheme` that would restyle the whole app) and bare class names such as `.dialog` and
 // `.page`. Every rule is nested under `.cerea-pdf`, the viewer's own element, so none of it reaches
 // the rest of the app. The file has no @keyframes or @font-face, which could not be nested.
+// Two variables must also be on the real `:root`: pdf.js's editors read them with
+// getComputedStyle(document.documentElement), and without `--freetext-padding` a text note is
+// placed and saved at NaN. Their values come from the stylesheet, so an upgrade follows.
+const PDF_ROOT_VARIABLES = ["--freetext-padding", "--outline-width"];
+
 function scopePdfViewerCss() {
 	return {
 		name: "cerea-scope-pdf-viewer-css",
 		enforce: "pre" as const,
 		transform(source: string, id: string) {
 			if (!id.split("?")[0].endsWith("/pdfjs-dist/legacy/web/pdf_viewer.css")) return null;
-			return { code: `.cerea-pdf {\n${source.replaceAll(":root", "&")}\n}\n`, map: null };
+			const root = PDF_ROOT_VARIABLES.map((name) => {
+				const value = new RegExp(`(?<![\\w-])${name}\\s*:\\s*([^;{}]+)`).exec(source)?.[1];
+				if (!value) throw new Error(`pdf_viewer.css no longer declares ${name}`);
+				return `\t${name}: ${value.trim()};\n`;
+			}).join("");
+			return {
+				code: `.cerea-pdf {\n${source.replaceAll(":root", "&")}\n}\n:root {\n${root}}\n`,
+				map: null,
+			};
 		},
 	};
 }
