@@ -14,12 +14,19 @@ import {
 	DRAFT_INTERVAL_MS,
 	DRAFT_TTL_MS,
 	MAX_DRAFTS_PER_REPLY,
+	DRAFT_INTERVAL_CHARS,
+	FOLLOW_TTL_MS,
 	MAX_DRAFT_BYTES,
 	clearDraft,
+	followDrafts,
 	publishDraft,
 	readDrafts,
+	type DraftTurn,
 } from "./drafts.ts";
 
+/** What was kept, without the time it was made at. */
+const drafts = async (turn: DraftTurn) =>
+	(await readDrafts(turn)).map(({ at: _at, ...draft }) => draft);
 const artifact = (content: string, id = "call-1") => ({
 	type: MessageUpdateType.ArtifactDraft as const,
 	toolCallId: id,
@@ -42,7 +49,8 @@ describe.each(["in this process", "in Valkey"])("drafts kept %s", (where) => {
 	let hub: FakeHub;
 	let bus: Bus;
 	let turn: { conversationId: ObjectId; messageId: string };
-	beforeEach(() => {
+	let unfollow: () => void;
+	beforeEach(async () => {
 		vi.useFakeTimers();
 		hub = new FakeHub();
 		const transport = new FakeTransport(hub);
@@ -50,6 +58,8 @@ describe.each(["in this process", "in Valkey"])("drafts kept %s", (where) => {
 		if (valkey) transport.setUp(true);
 		setBusForTests(bus);
 		turn = { conversationId: new ObjectId(), messageId: "m" };
+		unfollow = followDrafts(turn);
+		await vi.advanceTimersByTimeAsync(0);
 	});
 
 	it("keeps the latest of each item and rings without the text", async () => {
@@ -60,12 +70,13 @@ describe.each(["in this process", "in Valkey"])("drafts kept %s", (where) => {
 		await vi.advanceTimersByTimeAsync(DRAFT_INTERVAL_MS);
 		publishDraft(turn, artifact("secret two"));
 		await vi.advanceTimersByTimeAsync(0);
-		expect(await readDrafts(turn)).toEqual(
+		expect(await drafts(turn)).toEqual(
 			expect.arrayContaining([artifact("secret two"), tool("index-0")])
 		);
 		expect(bell).toHaveBeenCalled();
 		expect(bell.mock.calls.flat()).toEqual([]);
-		expect(hub.hashes.size).toBe(valkey ? 1 : 0);
+		// The drafts, and that someone follows them.
+		expect(hub.hashes.size).toBe(valkey ? 2 : 0);
 	});
 
 	it("writes an item at most once in the interval, and the last one follows", async () => {
@@ -73,9 +84,9 @@ describe.each(["in this process", "in Valkey"])("drafts kept %s", (where) => {
 		bus.subscribe(draftChannel(turn.conversationId, "m"), bell);
 		for (const text of ["a", "ab", "abc"]) publishDraft(turn, artifact(text));
 		await vi.advanceTimersByTimeAsync(0);
-		expect(await readDrafts(turn)).toEqual([artifact("a")]);
+		expect(await drafts(turn)).toEqual([artifact("a")]);
 		await vi.advanceTimersByTimeAsync(DRAFT_INTERVAL_MS);
-		expect(await readDrafts(turn)).toEqual([artifact("abc")]);
+		expect(await drafts(turn)).toEqual([artifact("abc")]);
 		expect(bell).toHaveBeenCalledTimes(2);
 	});
 
@@ -83,9 +94,9 @@ describe.each(["in this process", "in Valkey"])("drafts kept %s", (where) => {
 		publishDraft(turn, { ...artifact("é".repeat(MAX_DRAFT_BYTES)), title: "t".repeat(9000) });
 		for (let i = 0; i < MAX_DRAFTS_PER_REPLY + 5; i++) publishDraft(turn, tool(`index-${i}`));
 		await vi.advanceTimersByTimeAsync(0);
-		const drafts = await readDrafts(turn);
-		expect(drafts).toHaveLength(MAX_DRAFTS_PER_REPLY);
-		const [first] = drafts.filter((d) => d.type === MessageUpdateType.ArtifactDraft);
+		const kept = await drafts(turn);
+		expect(kept).toHaveLength(MAX_DRAFTS_PER_REPLY);
+		const [first] = kept.filter((d) => d.type === MessageUpdateType.ArtifactDraft);
 		expect(first).toMatchObject({ truncated: true });
 		if (first.type !== MessageUpdateType.ArtifactDraft) return;
 		expect(Buffer.byteLength(first.content)).toBeLessThanOrEqual(MAX_DRAFT_BYTES);
@@ -100,15 +111,49 @@ describe.each(["in this process", "in Valkey"])("drafts kept %s", (where) => {
 		await vi.advanceTimersByTimeAsync(0);
 		clearDraft(turn, "call-1");
 		await vi.advanceTimersByTimeAsync(DRAFT_INTERVAL_MS);
-		expect(await readDrafts(turn)).toEqual([tool("index-0")]);
+		expect(await drafts(turn)).toEqual([tool("index-0")]);
 		clearDraft(turn);
 		await vi.advanceTimersByTimeAsync(0);
-		expect(await readDrafts(turn)).toEqual([]);
+		expect(await drafts(turn)).toEqual([]);
 	});
 
 	it("lets a draft nobody cleared expire", async () => {
 		publishDraft(turn, artifact("a"));
 		await vi.advanceTimersByTimeAsync(DRAFT_TTL_MS + 1);
-		expect(await readDrafts(turn)).toEqual([]);
+		expect(await drafts(turn)).toEqual([]);
+	});
+
+	it("writes nothing while nobody follows, and what it held back at once on a follow", async () => {
+		unfollow();
+		await vi.advanceTimersByTimeAsync(FOLLOW_TTL_MS + 1);
+		publishDraft(turn, artifact("a"));
+		publishDraft(turn, artifact("ab"));
+		await vi.advanceTimersByTimeAsync(DRAFT_INTERVAL_MS);
+		expect(await drafts(turn)).toEqual([]);
+		unfollow = followDrafts(turn);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(await drafts(turn)).toEqual([artifact("ab")]);
+		unfollow();
+	});
+
+	it("goes on writing for a follower that stays", async () => {
+		await vi.advanceTimersByTimeAsync(3 * FOLLOW_TTL_MS);
+		publishDraft(turn, artifact("late"));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(await drafts(turn)).toEqual([artifact("late")]);
+		unfollow();
+	});
+
+	it("writes a long text less often, in proportion to its length", async () => {
+		const long = (last: string) => "x".repeat(4 * DRAFT_INTERVAL_CHARS) + last;
+		publishDraft(turn, artifact(long("1")));
+		await vi.advanceTimersByTimeAsync(0);
+		publishDraft(turn, artifact(long("2")));
+		await vi.advanceTimersByTimeAsync(3 * DRAFT_INTERVAL_MS);
+		expect(await drafts(turn)).toEqual([artifact(long("1"))]);
+		await vi.advanceTimersByTimeAsync(DRAFT_INTERVAL_MS);
+		expect(await drafts(turn)).toEqual([artifact(long("2"))]);
+		clearDraft(turn);
+		unfollow();
 	});
 });

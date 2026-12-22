@@ -1809,7 +1809,7 @@
 		"/api/v3/conversations/{id}/code-runs/{executionId}": {
 			"post": {
 				"operationId": "answerCodeRun",
-				"summary": "Answer a code run the reply asked this app for. Upload the files the run made first (`/uploads`) and name them in `uploads`. The same answer again succeeds.",
+				"summary": "Answer a code run the reply asked this app for. Upload the files the run made first (`/uploads`, with `purpose` `code_output`) and name them in `uploads`; name those you do not send in `notSent`. The same answer again succeeds.",
 				"tags": [
 					"conversations"
 				],
@@ -1884,11 +1884,36 @@
 									"uploads": {
 										"default": [],
 										"description": "Ids of the finished uploads of the files the run saved, each under its name.",
-										"maxItems": 200,
+										"maxItems": 50,
 										"type": "array",
 										"items": {
 											"type": "string",
 											"pattern": "^[0-9a-f]{24}$"
+										}
+									},
+									"notSent": {
+										"default": [],
+										"description": "Files the run saved that are not uploaded, too large for one say.",
+										"maxItems": 150,
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 255
+												},
+												"size": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": [
+												"name",
+												"size"
+											]
 										}
 									}
 								},
@@ -6975,7 +7000,7 @@
 						"name": "Upload-Metadata",
 						"in": "header",
 						"required": true,
-						"description": "`filename` (required) and `filetype`, each as `key base64(value)`, comma-separated.",
+						"description": "`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. `purpose` is `message` (the default) or `code_output`: a file a code run made, which may be of any type and is only for answering that run.",
 						"schema": {
 							"type": "string"
 						}

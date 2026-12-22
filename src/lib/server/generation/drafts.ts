@@ -8,10 +8,14 @@
  * The run calls `publishDraft` with each draft it makes and `clearDraft` before it records the
  * finished item (an item id like `index-0` is used again in the next round), and once more when the
  * turn ends. Neither throws or waits.
+ *
+ * A draft is written only while someone follows the reply (`followDrafts`, which a stream renews):
+ * each one holds the whole text so far, so writing them for nobody would cost the square of its
+ * length. For the same reason a long text is written less often.
  */
 import type { ObjectId } from "mongodb";
 import { getBus } from "#lib/server/bus/index.ts";
-import { draftChannel } from "#lib/server/bus/channels.ts";
+import { draftChannel, draftFollowChannel } from "#lib/server/bus/channels.ts";
 import { logger } from "#lib/server/logger.ts";
 import {
 	MessageUpdateType,
@@ -22,6 +26,11 @@ import {
 export const DRAFT_TTL_MS = 60_000;
 /** At most one write of one item in this long; the latest of what arrived meanwhile follows. */
 export const DRAFT_INTERVAL_MS = 250;
+/** Up to this much text the interval is the one above; past it, it grows in proportion. */
+export const DRAFT_INTERVAL_CHARS = 16 * 1024;
+/** How long a reply stays followed after its follower last said so, and how often it says so. */
+export const FOLLOW_TTL_MS = 15_000;
+export const FOLLOW_RENEW_MS = 5_000;
 /** Of an artifact's text, in bytes of UTF-8. */
 export const MAX_DRAFT_BYTES = 256 * 1024;
 export const MAX_DRAFTS_PER_REPLY = 16;
@@ -30,7 +39,8 @@ const MAX_NAME_CHARS = 500;
 const MAX_LOCAL_REPLIES = 500;
 
 export type DraftEvent = MessageArtifactDraftUpdate | MessageToolDraftUpdate;
-export type StoredDraft = DraftEvent & { truncated?: true };
+/** `at`: when the run made it, so that one of an earlier round can be told apart. */
+export type StoredDraft = DraftEvent & { truncated?: true; at: number };
 
 export interface DraftTurn {
 	conversationId: ObjectId;
@@ -42,31 +52,74 @@ const replyKey = ({ conversationId, messageId }: DraftTurn) =>
 const fieldOf = (draft: DraftEvent) => `${draft.type}:${draft.toolCallId}`;
 
 const local = new Map<string, { items: Map<string, string>; expiresAt: number }>();
+/** Who is followed, without Valkey: until when. */
+const followed = new Map<string, number>();
 
 interface Pace {
 	at: number;
-	waiting?: StoredDraft;
+	/** The newest draft not written yet. */
+	waiting?: { event: DraftEvent; at: number };
+	/** Held back because nobody followed. */
+	skipped?: boolean;
 	timer?: ReturnType<typeof setTimeout>;
 }
-/** Per reply, per item. */
-const paces = new Map<string, Map<string, Pace>>();
+interface Producer {
+	items: Map<string, Pace>;
+	/** Stops listening for followers. */
+	off: () => void;
+}
+/** Per reply this process is writing, per item. */
+const producers = new Map<string, Producer>();
+
+const followKey = (key: string) => `${key}:followed`;
+
+/**
+ * Says that someone is reading a reply's drafts, until the returned function is called. The run
+ * writing it hears at once, and writes what it held back.
+ */
+export function followDrafts(turn: DraftTurn): () => void {
+	const key = replyKey(turn);
+	const ring = () => getBus().publish(draftFollowChannel(turn.conversationId, turn.messageId));
+	const mark = () => {
+		const keys = getBus().keys();
+		if (keys) {
+			keys
+				.hashSet(followKey(key), "at", String(Date.now()), FOLLOW_TTL_MS)
+				.then(ring)
+				.catch((err: unknown) => logger.debug({ err }, "[drafts] not followed"));
+			return;
+		}
+		const now = Date.now();
+		if (followed.size >= MAX_LOCAL_REPLIES) {
+			for (const [other, until] of followed) if (until <= now) followed.delete(other);
+		}
+		followed.set(key, now + FOLLOW_TTL_MS);
+		ring();
+	};
+	mark();
+	const renew = setInterval(mark, FOLLOW_RENEW_MS);
+	renew.unref?.();
+	return () => clearInterval(renew);
+}
 
 function cut(text: string | undefined): string | undefined {
 	return text && text.length > MAX_NAME_CHARS ? text.slice(0, MAX_NAME_CHARS) : text;
 }
 
-function bounded(draft: DraftEvent): StoredDraft {
+function bounded(draft: DraftEvent, at: number): StoredDraft {
 	if (draft.type === MessageUpdateType.ToolDraft) {
-		return { ...draft, name: cut(draft.name) ?? "" };
+		return { ...draft, name: cut(draft.name) ?? "", at };
 	}
 	const base = {
 		...draft,
+		at,
 		...(draft.identifier ? { identifier: cut(draft.identifier) } : {}),
 		...(draft.title ? { title: cut(draft.title) } : {}),
 		...(draft.command ? { command: cut(draft.command) } : {}),
 		...(draft.artifactType ? { artifactType: cut(draft.artifactType) } : {}),
 	};
-	const bytes = Buffer.from(draft.content);
+	// A character is at least a byte: no more than this is ever looked at.
+	const bytes = Buffer.from(draft.content.slice(0, MAX_DRAFT_BYTES + 1));
 	if (bytes.length <= MAX_DRAFT_BYTES) return base;
 	// Cut between characters: a continuation byte is 10xxxxxx.
 	let end = MAX_DRAFT_BYTES;
@@ -74,11 +127,28 @@ function bounded(draft: DraftEvent): StoredDraft {
 	return { ...base, content: bytes.subarray(0, end).toString("utf8"), truncated: true };
 }
 
+function intervalOf(draft: DraftEvent): number {
+	const length =
+		draft.type === MessageUpdateType.ArtifactDraft
+			? Math.min(draft.content.length, MAX_DRAFT_BYTES)
+			: 0;
+	return DRAFT_INTERVAL_MS * Math.max(1, length / DRAFT_INTERVAL_CHARS);
+}
+
+/** Stops the timers of a reply and listening for its followers. */
+function forget(key: string) {
+	const producer = producers.get(key);
+	if (!producer) return;
+	for (const pace of producer.items.values()) clearTimeout(pace.timer);
+	producer.off();
+	producers.delete(key);
+}
+
 function sweepLocal(now: number) {
 	for (const [key, reply] of local) {
 		if (reply.expiresAt > now && local.size <= MAX_LOCAL_REPLIES) break;
 		local.delete(key);
-		paces.delete(key);
+		forget(key);
 	}
 }
 
@@ -106,33 +176,56 @@ function write(turn: DraftTurn, field: string, draft: StoredDraft) {
 	ring();
 }
 
-export function publishDraft(turn: DraftTurn, event: DraftEvent): void {
+/** Writes an item's waiting draft if the reply is followed, and keeps it for that if not. */
+function flush(turn: DraftTurn, field: string, pace: Pace) {
 	const key = replyKey(turn);
+	clearTimeout(pace.timer);
+	pace.timer = undefined;
+	const next = pace.waiting;
+	if (!next) return;
+	pace.at = Date.now();
+	const decide = (isFollowed: boolean) => {
+		// Cleared while it was asked.
+		if (producers.get(key)?.items.get(field) !== pace) return;
+		pace.skipped = !isFollowed;
+		if (!isFollowed) return;
+		// A newer one that arrived meanwhile has its own turn.
+		if (pace.waiting === next) pace.waiting = undefined;
+		write(turn, field, bounded(next.event, next.at));
+	};
+	const keys = getBus().keys();
+	if (!keys) return decide((followed.get(key) ?? 0) > Date.now());
+	void keys.hashGetAll(followKey(key)).then(
+		(found) => decide(Object.keys(found).length > 0),
+		(err: unknown) => logger.debug({ err }, "[drafts] followers not read")
+	);
+}
+
+function producerOf(turn: DraftTurn): Producer {
+	const key = replyKey(turn);
+	let producer = producers.get(key);
+	if (producer) return producer;
+	const items = new Map<string, Pace>();
+	const off = getBus().subscribe(draftFollowChannel(turn.conversationId, turn.messageId), () => {
+		for (const [field, pace] of items) if (pace.skipped) flush(turn, field, pace);
+	});
+	producers.set(key, (producer = { items, off }));
+	return producer;
+}
+
+export function publishDraft(turn: DraftTurn, event: DraftEvent): void {
 	const field = fieldOf(event);
-	const items = paces.get(key) ?? new Map<string, Pace>();
+	const { items } = producerOf(turn);
 	const known = items.get(field);
 	if (!known && items.size >= MAX_DRAFTS_PER_REPLY) return;
-	paces.set(key, items);
 	const pace = known ?? { at: 0 };
 	items.set(field, pace);
 
-	const draft = bounded(event);
-	const wait = pace.at + DRAFT_INTERVAL_MS - Date.now();
-	if (wait <= 0 && !pace.timer) {
-		pace.at = Date.now();
-		write(turn, field, draft);
-		return;
-	}
-	pace.waiting = draft;
+	pace.waiting = { event, at: Date.now() };
 	if (pace.timer) return;
-	pace.timer = setTimeout(() => {
-		pace.timer = undefined;
-		const next = pace.waiting;
-		pace.waiting = undefined;
-		if (!next) return;
-		pace.at = Date.now();
-		write(turn, field, next);
-	}, wait);
+	const wait = pace.at + intervalOf(event) - Date.now();
+	if (wait <= 0) return flush(turn, field, pace);
+	pace.timer = setTimeout(() => flush(turn, field, pace), wait);
 	pace.timer.unref?.();
 }
 
@@ -145,14 +238,18 @@ export function clearDraft(turn: DraftTurn, toolCallId?: string): void {
 			: [MessageUpdateType.ToolDraft, MessageUpdateType.ArtifactDraft].map(
 					(type) => `${type}:${toolCallId}`
 				);
-	const items = paces.get(key);
-	for (const field of fields ?? [...(items?.keys() ?? [])]) {
-		clearTimeout(items?.get(field)?.timer);
-		items?.delete(field);
-		local.get(key)?.items.delete(field);
+	if (!fields) {
+		forget(key);
+		local.delete(key);
+	} else {
+		const items = producers.get(key)?.items;
+		for (const field of fields) {
+			clearTimeout(items?.get(field)?.timer);
+			items?.delete(field);
+			local.get(key)?.items.delete(field);
+		}
+		if (!items?.size) forget(key);
 	}
-	if (!fields || !items?.size) paces.delete(key);
-	if (!fields) local.delete(key);
 	getBus()
 		.keys()
 		?.hashDelete(key, fields)

@@ -1,9 +1,13 @@
 /** An app's answer to a code run, on the logic the web's answer route uses. */
 import { createHash } from "node:crypto";
+import type { ObjectId } from "mongodb";
 import type { z } from "zod";
 import type { answerCodeRunEndpoint } from "#lib/api/v3/codeRuns.ts";
 import { findCodeRun, recordClientRun } from "#lib/server/codeExecution/answer.ts";
-import { storeDeliverable } from "#lib/server/execution/deliverables.ts";
+import {
+	MAX_DELIVERABLE_TOTAL_BYTES_PER_CONVERSATION,
+	storeDeliverable,
+} from "#lib/server/execution/deliverables.ts";
 import { confirmUploads, takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
 import type { ParkedCall, PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { OUTPUT_ROOT } from "#lib/utils/execution/protocol.ts";
@@ -23,6 +27,25 @@ function refusal(run: ParkedCall, answerHash: string): ApiProblem | undefined {
 	return run.status === "waiting" ? undefined : notWaiting();
 }
 
+/** A file's name without what an upload's name may carry of a path. */
+const baseName = (name: string) => {
+	const last = name.split(/[/\\]/).pop();
+	return last && last !== "." && last !== ".." ? last : "file";
+};
+
+/** One run's answers at a time in this process: a repeat waits and reads no file again. */
+const answering = new Map<string, Promise<unknown>>();
+
+async function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+	const turn = (answering.get(key) ?? Promise.resolve()).then(work, work);
+	answering.set(key, turn);
+	try {
+		return await turn;
+	} finally {
+		if (answering.get(key) === turn) answering.delete(key);
+	}
+}
+
 export async function answerCodeRun(
 	locals: App.Locals,
 	params: { id: string; executionId: string },
@@ -30,14 +53,28 @@ export async function answerCodeRun(
 ): Promise<{ messageId: string }> {
 	const conversationId = await ownedConversationId(locals, params.id);
 	const { executionId } = params;
+	return inTurn(`${conversationId}:${executionId}`, () =>
+		record(locals, conversationId, executionId, body)
+	);
+}
+
+async function record(
+	locals: App.Locals,
+	conversationId: ObjectId,
+	executionId: string,
+	body: Answer
+): Promise<{ messageId: string }> {
 	const run = await findCodeRun(conversationId, executionId);
 	if (!run) throw new ApiProblem("not_found", "There is no such code run.");
 	if (run.runner === "server") {
 		throw new ApiProblem("conflict", "This run belongs to the server sandbox.");
 	}
 
-	const { uploads, ...fields } = body;
-	const answerHash = createHash("sha256").update(JSON.stringify(body)).digest("hex");
+	const { uploads, notSent, ...fields } = body;
+	// As it was before `notSent`, so that a repeat of an answer recorded then still matches.
+	const answerHash = createHash("sha256")
+		.update(JSON.stringify({ ...fields, uploads, ...(notSent.length ? { notSent } : {}) }))
+		.digest("hex");
 	const userId = locals.user?._id;
 	// Uploads belong to a signed-in user.
 	if (uploads.length && !userId) {
@@ -58,18 +95,28 @@ export async function answerCodeRun(
 
 	const taken =
 		userId && uploads.length
-			? await takeUploadBytes(userId, uploads, conversationId, claimKey)
+			? await takeUploadBytes(
+					userId,
+					uploads,
+					conversationId,
+					claimKey,
+					// What a conversation keeps of runs' files in all.
+					MAX_DELIVERABLE_TOTAL_BYTES_PER_CONVERSATION
+				)
 			: undefined;
 	let recorded = false;
 	try {
 		const fileRefs: PersistedDeliverableRef[] = [];
+		const produced: { path: string; size: number }[] = [];
 		for (const file of taken?.files ?? []) {
+			const name = baseName(file.name);
+			const bytes = await file.read();
 			const stored = await storeDeliverable({
 				conversationId,
 				userId,
-				name: file.name,
+				name,
 				mime: file.mime,
-				bytes: file.bytes,
+				bytes,
 				messageId: run.messageId,
 			});
 			// Over a limit: recorded as produced and not kept, as the web does.
@@ -77,12 +124,22 @@ export async function answerCodeRun(
 				stored.ok
 					? { ...stored.ref, uploaded: true }
 					: {
-							name: file.name,
-							size: file.bytes.byteLength,
-							sha256: createHash("sha256").update(file.bytes).digest("hex"),
+							name,
+							size: bytes.byteLength,
+							sha256: createHash("sha256").update(bytes).digest("hex"),
 							uploaded: false,
 						}
 			);
+			produced.push({ path: `${OUTPUT_ROOT}/${name}`, size: bytes.byteLength });
+		}
+		for (const { size, ...file } of notSent) {
+			const name = baseName(file.name);
+			// No bytes to name it by: a stand-in no stored file has, its own so that cards stay apart.
+			const sha256 = createHash("sha256")
+				.update(JSON.stringify(["not sent", executionId, name, size]))
+				.digest("hex");
+			fileRefs.push({ name, size, sha256, uploaded: false });
+			produced.push({ path: `${OUTPUT_ROOT}/${name}`, size });
 		}
 		const result = await recordClientRun({
 			conversationId,
@@ -90,10 +147,7 @@ export async function answerCodeRun(
 			answerHash,
 			outcome: {
 				...fields,
-				files: (taken?.files ?? []).map((file) => ({
-					path: `${OUTPUT_ROOT}/${file.name}`,
-					size: file.bytes.byteLength,
-				})),
+				files: produced,
 				...(fileRefs.length ? { fileRefs } : {}),
 			},
 		});

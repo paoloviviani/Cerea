@@ -11,7 +11,7 @@ entries are `raw` ones: `apiRoute` still checks the caller, and the handler read
 
 | Request                | Sends                                                                   | Answers                                                  |
 | ---------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
-| `POST /api/v3/uploads` | `Upload-Length`, `Upload-Metadata` (`filename`, `filetype`), no body    | 201, `Location`                                          |
+| `POST /api/v3/uploads` | `Upload-Length`, `Upload-Metadata` (`filename`, `filetype`, `purpose`)  | 201, `Location`                                          |
 | `HEAD …/{id}`          |                                                                         | 200, `Upload-Offset`, `Upload-Length`, `Upload-Metadata` |
 | `PATCH …/{id}`         | `Upload-Offset`, `Content-Type: application/offset+octet-stream`, bytes | 204, `Upload-Offset`                                     |
 | `GET …/{id}`           |                                                                         | the state, as JSON                                       |
@@ -56,6 +56,9 @@ S3 alike.
 - Size: the same limits as a send (30 MB, audio 25 MB), by the declared type at creation and by the
   bytes' real type when the last one arrives. What no send would take is refused then, and its
   bytes are dropped.
+- `purpose` is given at creation: `message` (the default) or `code_output`, a file a code run
+  made. A run output may be of any type (an unknown one is typed by its name) and keeps every size
+  limit; only a code run's answer takes it, a send refuses it.
 - Per user, over uploads no message has confirmed: 50 uploads and 300 MB (`too_many_uploads`).
 - Removing an app sign-in (also by revocation, a merge or erasure) **removes** what that sign-in
   uploaded and no message took: a removed app leaves nothing waiting to be sent. Renewing a sign-in
@@ -93,5 +96,6 @@ the sign-in's end and the limits treat the upload as free.
 
 `takeUploadBytes(userId, ids, conversationId, claimKey)` claims finished uploads and gives their
 bytes, with no extraction and no attachment: what an app's answer to a code run uses
-(`api/v3/codeRuns.ts`). The same `confirm()` and `release()` duty applies; a repeat of an answer
+(`api/v3/codeRuns.ts`). Each file is read when the caller asks for it, one at a time, and identical
+answers in one process wait for the first instead of reading again. The same `confirm()` and `release()` duty applies; a repeat of an answer
 already recorded calls `confirmUploads`.

@@ -11,6 +11,11 @@ export function draftChannel(conversationId: ObjectId | string, messageId: strin
 	return `draft:${conversationId.toString()}:${messageId}`;
 }
 
+/** Someone reads a reply's drafts: the run writing it hears this (`generation/drafts.ts`). */
+export function draftFollowChannel(conversationId: ObjectId | string, messageId: string): string {
+	return `draftfollow:${conversationId.toString()}:${messageId}`;
+}
+
 /** Who a liveness feed belongs to: the signed-in user, else the anonymous session. */
 export interface LiveOwner {
 	userId?: { toString(): string };

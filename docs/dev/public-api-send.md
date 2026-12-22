@@ -30,6 +30,10 @@ by `fileId` and `versionId`. `abilities` is what the client can run itself (`pyt
 the reply as `clientAbilities`, so a reply that parks goes on with them. The web marks its replies
 `["python"]`; a scheduled run on the web's route has no browser and is left unmarked.
 
+A reply keeps the abilities of the client that asked for it (ADR 0169 section 9), also when another
+client answers its approval: a reply asked for by an app without `python` runs no code in a browser
+because the web allowed the call.
+
 `reply_running` (409): the branch a `send` continues has a reply that is running, waiting or
 awaiting input. An `edit` and a `retry` make a new branch and are allowed. Two sends at once on one
 parent may both become branches.
