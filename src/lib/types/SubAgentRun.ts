@@ -32,6 +32,9 @@ export interface PausedNestedRun {
 	warned: boolean;
 	repetitionNudged: boolean;
 	lengthCutRetries: number;
+	/** Retries spent on tool calls cut off or written as text. Absent: none yet. */
+	truncatedCallRetries?: number;
+	leakedMarkupRetries?: number;
 	/** Repeat counts of every call so far, for the repetition check. */
 	callCounts: Array<[string, number]>;
 	/** Milliseconds the run has been working, not waiting: the run's own deadline counts these only. */

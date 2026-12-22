@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Sub-agents and background tasks now recover from two kinds of bad model reply, as the chat does.** A tool call cut off by the output limit is asked for again, and a call written as text instead of made is asked for once more. No action needed on update.
 - **A long tool phase now stops before the model's context window is full.** A chain of large tool results could fill it, and the reply then failed with the provider's error. The assistant now stops using tools and answers with what it has, shortening large results if needed, and users can write "continue". If the provider refuses that answer too, the reply still fails with its error. This applies to models whose context window size is known. No action needed on update.
 - **A tool result cut in the middle of an emoji no longer fails the reply.** Some providers refused the whole request. No action needed on update.
 

@@ -43,7 +43,7 @@ import { isRateLimitError } from "../utils/upstreamRetry";
 import { contextFull, contextThresholds, timeLimit } from "./budgets";
 import { CALL_LIMIT_PREFIX } from "#lib/server/subAgentTranscripts/notes.ts";
 import { sendNonStreaming } from "./modelCall";
-import { lengthCutRepair } from "./repairs";
+import { leakedMarkupRepair, lengthCutRepair, truncatedCallRepair } from "./repairs";
 import type { AgentLoopPolicy, Ending, ExecuteCalls, RunState, Settled } from "./types";
 
 const NESTED_CALL_TIMEOUT_MS = 120_000;
@@ -314,6 +314,8 @@ export function buildSubAgentPolicy(input: {
 			? subAgentCallAsk(deps.mapping, deps.toolApproval, deps.servers, call)
 			: null;
 	const resumed = spec.resume?.paused;
+	// The tools the last request offered: what a call written as text could have been meant for.
+	let offeredNames: string[] = [];
 	const callCounts = new Map<string, number>(resumed?.callCounts ?? []);
 	// Every call the run has made, refused ones included; kept across a pause with the counts.
 	const callsMade = () => [...callCounts.values()].reduce((sum, n) => sum + n, 0);
@@ -582,6 +584,13 @@ export function buildSubAgentPolicy(input: {
 					warned: state.nudged.has("contextWarn"),
 					repetitionNudged: state.nudged.has("repetition"),
 					lengthCutRetries: state.repairs.get("lengthCut") ?? 0,
+					// Only once used, so a run that needed no repair keeps the same state as before.
+					...(state.repairs.get("truncatedCall")
+						? { truncatedCallRetries: state.repairs.get("truncatedCall") }
+						: {}),
+					...(state.repairs.get("leakedMarkup")
+						? { leakedMarkupRetries: state.repairs.get("leakedMarkup") }
+						: {}),
 					callCounts: [...callCounts],
 					activeMs: activeMs(),
 					...toolState(),
@@ -641,7 +650,11 @@ export function buildSubAgentPolicy(input: {
 							...(resumed.warned ? ["contextWarn"] : []),
 							...(resumed.repetitionNudged ? ["repetition"] : []),
 						],
-						repairs: [["lengthCut", resumed.lengthCutRetries]],
+						repairs: [
+							["lengthCut", resumed.lengthCutRetries],
+							["truncatedCall", resumed.truncatedCallRetries ?? 0],
+							["leakedMarkup", resumed.leakedMarkupRetries ?? 0],
+						],
 					},
 				}
 			: {}),
@@ -724,6 +737,7 @@ export function buildSubAgentPolicy(input: {
 					allowedBuiltins.filter((tool) => tool.usedUp?.()).map((tool) => tool.name)
 				);
 				const offered = nestedTools.filter((tool) => !usedUp.has(tool.function.name));
+				offeredNames = offered.map((tool) => tool.function.name);
 				const request: ChatCompletionCreateParamsNonStreaming = {
 					...base,
 					stream: false,
@@ -799,8 +813,24 @@ export function buildSubAgentPolicy(input: {
 				// budget stop functional instead of never firing.
 				Math.ceil(JSON.stringify(messages).length / 4),
 		},
+		// In this order, as the chat's: a reply that was cut is asked to finish before what it wrote
+		// is judged, and markup is looked at once the cut retries are spent.
 		repairs: [
+			truncatedCallRepair({
+				label: spec.label,
+				// A sub-agent's calls run without the conversation, so `$file` is refused there.
+				fileRefs: false,
+				tooLarge: "say in your answer that it is too large to send",
+				discardsCalls: false,
+			}),
 			lengthCutRepair({ name: "lengthCut", max: MAX_LENGTH_CUT_RETRIES, label: spec.label }),
+			leakedMarkupRepair({
+				toolNames: () => offeredNames,
+				label: spec.label,
+				effect: "no tool ran, and your answer would have been that broken markup",
+				discardsCalls: false,
+				needsTool: true,
+			}),
 		],
 		finish: (reply, { round }) => {
 			const content = reply.content ?? "";

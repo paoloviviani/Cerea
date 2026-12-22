@@ -49,7 +49,8 @@ export function lengthCutRepair<U, R>(options: {
 	};
 }
 
-// The chat turn's repairs, in the order its policy lists them.
+// The chat turn's repairs, in the order its policy lists them. Sub-agents share
+// `truncatedCallRepair` and `leakedMarkupRepair`, with their own wording.
 
 /** The part of a completion's reply a person reads, with reasoning blocks removed. */
 export const visibleOf = (text: string) => text.replace(thinkBlockPattern("g"), "").trim();
@@ -57,12 +58,17 @@ export const visibleOf = (text: string) => text.replace(thinkBlockPattern("g"), 
 /**
  * What the model is told when a tool call was cut off by the output limit. The cause is nearly
  * always an argument that is too large for one reply (file content pasted inline), so the way out
- * is named: a `{"$file": ...}` reference, a split, or asking the person. Exported for the test.
+ * is named: a `{"$file": ...}` reference, a split, or saying it is too large. `tooLarge` is how the
+ * run says that: the chat tells the user, a sub-agent says it in its answer. Exported for the test.
  */
-export function truncatedToolCallNudge(fileRefs: boolean): string {
+export function truncatedToolCallNudge(
+	fileRefs: boolean,
+	tooLarge = "tell the user it is too large to send"
+): string {
 	const way = fileRefs
-		? 'If the content is a file (an attachment, or one you saved in the sandbox), pass it by reference instead: use {"$file": "<name>"} for text, or {"$file": "<name>", "encoding": "base64"} for binary, where the argument expects the content, and the server fills it in. Otherwise split the work across several smaller calls, or tell the user it is too large to send.'
-		: "Split the work across several smaller calls, or tell the user it is too large to send.";
+		? 'If the content is a file (an attachment, or one you saved in the sandbox), pass it by reference instead: use {"$file": "<name>"} for text, or {"$file": "<name>", "encoding": "base64"} for binary, where the argument expects the content, and the server fills it in. Otherwise split the work across several smaller calls, or ' +
+			`${tooLarge}.`
+		: `Split the work across several smaller calls, or ${tooLarge}.`;
 	return `[SYSTEM: Your previous response hit the output limit before the tool call was complete, so the call was discarded and nothing was sent. The arguments were too large for one reply. Do not inline large or binary content again. ${way}]`;
 }
 
@@ -115,18 +121,38 @@ export function cutShort(reply: ModelReply, discarded: boolean) {
 }
 
 /** A call cut off by the output limit is not run: the model is told why and asked again. */
-export function truncatedCallRepair<U, R>(): Repair<U, R> {
+export function truncatedCallRepair<U, R>(options: {
+	label: string;
+	/** Whether this run's calls resolve `{"$file": ...}` references. */
+	fileRefs: boolean;
+	/** See `truncatedToolCallNudge`. */
+	tooLarge?: string;
+	/**
+	 * After the last retry, drop the reply's calls. Otherwise they are handed on: a broken one is
+	 * answered with a tool error and the run goes on.
+	 */
+	discardsCalls: boolean;
+}): Repair<U, R> {
 	return {
 		name: TRUNCATED_CALL,
 		max: MAX_TRUNCATED_TOOL_CALL_RETRIES,
-		discardsCallsWhenExhausted: true,
+		discardsCallsWhenExhausted: options.discardsCalls,
 		onExhausted: (state) =>
 			logger.warn(
 				{ loop: state.round },
-				"[mcp] tool call truncated repeatedly; answering without running it"
+				`[${options.label}] tool call truncated repeatedly; ${
+					options.discardsCalls ? "answering without running it" : "handing it on as it is"
+				}`
 			),
 		detect: ({ reply, state }) => {
-			if (!hasTruncatedToolCall(reply.finishReason, reply.fragments ?? [])) {
+			// A reply that was not streamed has no fragments: its calls are all there is.
+			const calls =
+				reply.fragments ??
+				reply.toolCalls.map((call) => ({
+					name: call.function?.name,
+					arguments: call.function?.arguments,
+				}));
+			if (!hasTruncatedToolCall(reply.finishReason, calls)) {
 				return { kind: "none" };
 			}
 			return {
@@ -140,13 +166,12 @@ export function truncatedCallRepair<U, R>(): Repair<U, R> {
 						role: "assistant",
 						content: visibleOf(reply.content ?? "") || "(Tool call cut off by the output limit.)",
 					},
-					// This flow always runs inside a conversation, so `$file` references resolve.
-					{ role: "user", content: truncatedToolCallNudge(true) },
+					{ role: "user", content: truncatedToolCallNudge(options.fileRefs, options.tooLarge) },
 				],
 				log: (attempt) =>
 					logger.warn(
 						{ loop: state.round, attempt },
-						"[mcp] tool call truncated by the output limit; retrying"
+						`[${options.label}] tool call truncated by the output limit; retrying`
 					),
 			};
 		},
@@ -278,22 +303,33 @@ export function cutAnswerRepair<U, R>(): Repair<U, R> {
 export function leakedMarkupRepair<U, R>(options: {
 	/** Only names really callable this run can make "<name" mean a call that never happened. */
 	toolNames(): string[];
+	label: string;
+	/** What the leaked text came to, as the model is told it. */
+	effect: string;
+	/**
+	 * Whether a reply whose truncated calls were dropped counts as one without calls. False for a
+	 * run that hands them on (`truncatedCallRepair`).
+	 */
+	discardsCalls: boolean;
+	/** Say nothing when no tool is on offer: there is no call the model could make instead. */
+	needsTool?: boolean;
 }): Repair<U, R> {
 	return {
 		name: "leakedMarkup",
 		max: MAX_LEAKED_TOOL_CALL_RETRIES,
 		detect: (input) => {
 			const { reply, state } = input;
-			if (!answersWithText(input)) return { kind: "none" };
+			const noCalls = options.discardsCalls ? answersWithText(input) : reply.toolCalls.length === 0;
+			if (!noCalls) return { kind: "none" };
+			const names = options.toolNames();
+			if (options.needsTool && names.length === 0) return { kind: "none" };
 			const content = reply.content ?? "";
 			const visibleContent = visibleOf(content);
 			// A whole opening tag, not a prefix: content like <hf_jobs_output> is
 			// ordinary text, not a leaked call to hf_jobs.
-			const leakedToolName = options
-				.toolNames()
-				.find((name) =>
-					new RegExp(`<${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s/>]`).test(visibleContent)
-				);
+			const leakedToolName = names.find((name) =>
+				new RegExp(`<${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s/>]`).test(visibleContent)
+			);
 			// The name is not always there to find. GLM-class templates write it as
 			// plain text after `<tool_call>`, so a provider that half-parses the
 			// block strips the name along with the opening tag and leaks the tail —
@@ -309,13 +345,13 @@ export function leakedMarkupRepair<U, R>(options: {
 					{ role: "assistant", content },
 					{
 						role: "user",
-						content: `[SYSTEM: Your previous response wrote a tool call as text markup (${leakedToolName ? `<${leakedToolName}> tags` : "tool-call tags such as <arg_value> and </tool_call>"}). That text called nothing — no tool ran, and the user saw broken markup instead of a working control. Respond again: make the call through the function-calling mechanism as a real tool call, and keep tool markup out of your reply text.]`,
+						content: `[SYSTEM: Your previous response wrote a tool call as text markup (${leakedToolName ? `<${leakedToolName}> tags` : "tool-call tags such as <arg_value> and </tool_call>"}). That text called nothing — ${options.effect}. Respond again: make the call through the function-calling mechanism as a real tool call, and keep tool markup out of your reply text.]`,
 					},
 				],
 				log: (attempt) =>
 					logger.warn(
 						{ loop: state.round, tool: leakedToolName ?? "(unnamed)", attempt },
-						"[mcp] final answer contains tool-call markup; retrying"
+						`[${options.label}] final answer contains tool-call markup; retrying`
 					),
 			};
 		},
