@@ -45,13 +45,13 @@ without the kit.
 - **Every user has their own account at the gateway.** With
   [Pystino](https://github.com/paoloviviani/Pystino), each call carries the
   signed-in user's own token, so spend, quotas and model access are per user
-  and per group, not one shared key.
+  and per group, not one shared key. Users can also set quotas on themselves.
 - **Privacy rules before the model.** With Pystino, administrators write
   pipelines whose rules act on content: redact or anonymise personal data
   and secrets, or refuse the request, for chat, embeddings and document
   reading, before anything reaches a provider.
 - **Coding agents on your own computers.** The `/code` panel drives agents on
-  machines you pair, in Plan, Ask or Allow mode, with approval cards for what
+  machines you pair, in Plan, Ask, Auto or Allow mode, with approval cards for what
   they want to do, which you can answer from a phone.
 - **Office work in the chat.** The assistant writes documents, decks and tables
   you edit right in the side pane, with a word-processor toolbar, on a computer
@@ -59,11 +59,18 @@ without the kit.
   and PowerPoint files when you ask, with tracked changes as "Cerea assistant",
   and an optional [Office editor](https://paoloviviani.github.io/Cerea/docs/office-editor/)
   (Euro-Office) opens them for editing while you and the assistant take turns.
-  HTML, React and Mermaid previews too.
+  HTML, React and Mermaid previews too. You can also
+  highlight and fill in a PDF yourself, add a picture of your signature, and save it as
+  a new version.
 - **Python in your browser, or in a server sandbox.** By default a WebAssembly
-  sandbox on your device, so files stay there; or, when the operator enables
+  sandbox on your device, with no network except package installs; or, when the operator enables
   it, a gVisor sandbox on the server.
+- **A browser the assistant can use.** A
+  [Chrome or Edge extension](https://paoloviviani.github.io/Cerea/docs/browser-extension/) for the
+  browser you are signed in to, or one on your own computer, with approval before anything that
+  commits.
 - **One connector list** (MCP servers) for the chat and for your agents.
+- **See what helpers did.** Each helper (sub-agent) has a transcript in the side pane.
 
 ## How it compares
 

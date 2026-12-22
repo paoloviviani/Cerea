@@ -950,6 +950,7 @@ async function* runMcpFlowInner({
 					conversationId: conv._id,
 					messageId,
 					generationId,
+					sessionId: locals?.sessionId,
 					tools: builtinTools,
 					abortSignal,
 				});

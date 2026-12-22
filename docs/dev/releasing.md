@@ -3,7 +3,11 @@
 A Cerea tag `vX.Y.Z` is also the deploy kit's version (`kit/`). A change is
 released only when all of these pass, in this order:
 
-1. The release commit: version bumped in `package.json`, the kit pinned
+1. The release commit: run `scripts/release/galopin-last-changed.sh X.Y.Z` first (it sets
+   `agent/LAST_CHANGED` when galopin changed; `release.sh` checks it). The Agents panel flags a
+   computer whose galopin is older than that version. A stronger "update needed" warning is for
+   galopin older than `MIN_SUPPORTED_GALOPIN` (`src/lib/utils/appVersion.ts`), raised by hand only
+   when support for an old galopin is dropped. Then: version bumped in `package.json`, the kit pinned
    (`kit/tools/pin --cerea X.Y.Z --pystino P.Q.R`, then `--check`, and the kit's
    unit tests), and the entry written in `kit/CHANGELOG.md`. `pin --cerea`
    also writes the browser extension's version (`extension/manifest.json`).

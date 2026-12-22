@@ -1,45 +1,32 @@
 # File storage
 
-Cerea keeps the files it handles in one place, called the blob store: message
-attachments and the text read out of them, files the assistant produces,
-knowledge-base uploads, project documents and Office previews. What goes in
-MongoDB regardless (chats, settings, the index of files) is unchanged.
+!!! info "For operators"
 
-There are two backends. You choose one for the whole deployment with
-environment variables; there is no screen for it, because where bytes live is
-an operator decision.
+    Where uploaded and generated files are kept, and moving them to an S3 bucket.
 
-| Backend              | Setting                            | What it is                                                                                                                                                        |
-| -------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **GridFS** (default) | `CHAT_BLOB_STORE=gridfs`, or unset | Files inside MongoDB, as Cerea has always kept them. Nothing to run or configure.                                                                                 |
-| **S3**               | `CHAT_BLOB_STORE=s3`               | Files in a bucket of any S3-compatible store: AWS S3, Cloudflare R2, Backblaze B2, MinIO, Ceph, or RustFS, which the [deploy kit](deploy-kit.md) can run for you. |
+Cerea keeps the files it handles in one place: attachments and the text read from them, files the
+assistant produces, knowledge-base uploads, project documents and Office previews. Chats, settings
+and the index of files always stay in MongoDB.
 
-Use GridFS unless you have a reason not to. Reasons for S3: your MongoDB is
-small or managed and you do not want large files in it, you already run object
-storage with its own replication and lifecycle, or you want files to survive
-independently of the database.
+You choose one backend for the whole deployment with environment variables; there is no screen for
+it.
+
+| Backend              | Setting                            | What it is                                                                                                                                               |
+| -------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **GridFS** (default) | `CHAT_BLOB_STORE=gridfs`, or unset | Files inside MongoDB. Nothing to run or configure.                                                                                                       |
+| **S3**               | `CHAT_BLOB_STORE=s3`               | Files in a bucket of an S3-compatible store: AWS S3, Cloudflare R2, Backblaze B2, MinIO, Ceph, or RustFS, which the [deploy kit](deploy-kit.md) can run. |
+
+Use GridFS unless you have a reason not to, such as a small or managed MongoDB, object storage you
+already run, or files that should survive independently of the database.
 
 ## How it works
 
-Every question Cerea asks about a file (which files belong to this
-chat, which uploads are older than a day, which previews name this
-file) is answered from a record in MongoDB, never by the storage backend's own
-search. With GridFS that record is GridFS's own file document, so an existing
-database needs no migration to keep working. With S3 it is a document in the
-`blobs` collection, written beside the object and removed with it. Object keys
-are `<prefix><bucket>/<id>`; they contain no name, owner or chat.
+Downloads go through the chat, so the browser never talks to the bucket: the bucket needs no public
+access and no CORS. Object keys contain no file name, owner or chat.
 
-Bytes are streamed in and out; large files are uploaded in parts. Downloads are
-served through the chat, as they always were, so the browser never talks to the
-bucket and the bucket needs no public access and no CORS configuration.
-(Direct downloads through pre-signed URLs are possible later; they are not
-built.)
-
-At start the chat checks the store: it validates the settings, reaches the
-bucket, and writes, reads and deletes a small probe object under your prefix. A
-setting that is wrong, a bucket that is missing or credentials that are refused
-stop the chat from starting, with the reason in the log, rather than failing on
-a user's first upload.
+At start, the chat checks the store by writing, reading and deleting a small object under your
+prefix. A wrong setting, a missing bucket or refused credentials **stop the chat from starting**,
+with the reason in the log.
 
 ## Settings (S3)
 
@@ -57,12 +44,10 @@ All are environment variables of the chat (in the kit, `.env`).
 | `CHAT_S3_SSE`                                        | Server-side encryption: `AES256`, or `aws:kms` (with `CHAT_S3_SSE_KMS_KEY_ID` to name the key). Empty leaves it to the bucket's default.                                               |
 | `CHAT_S3_CREATE_BUCKET`                              | `true` creates the bucket at start when it does not exist. The kit sets it for its own RustFS.                                                                                         |
 
-The credentials need, on AWS S3 and most other stores, `s3:ListBucket` on the
-bucket (the start-up check heads the bucket with it, the daily sweep lists the
-prefix for objects no record names, and without it a missing object answers
-403 instead of 404) and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on
-the objects under the prefix. With `CHAT_S3_CREATE_BUCKET`, also
-`s3:CreateBucket`. A least-privilege AWS policy for prefix `prod/`:
+The credentials need `s3:ListBucket` on the bucket (without it, a missing object answers 403
+instead of 404) and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on the objects under the
+prefix; with `CHAT_S3_CREATE_BUCKET`, also `s3:CreateBucket`. A least-privilege AWS policy for the
+prefix `prod/`:
 
 ```json
 {
@@ -82,9 +67,6 @@ the objects under the prefix. With `CHAT_S3_CREATE_BUCKET`, also
 	]
 }
 ```
-
-Bulk deletes use `DeleteObjects`; a store that rejects it is handled (the chat
-falls back to one request per object and says so at start).
 
 ### Examples
 
@@ -136,10 +118,10 @@ RustFS, bundled with the deploy kit: `./configure --object-store && docker
 compose up -d` (see [the kit](deploy-kit.md#object-storage-for-files-rustfs-profile)).
 
 !!! note "Path-style or virtual-hosted"
-Virtual-hosted style (`bucket.host`) needs a wildcard DNS name and, over
-HTTPS, a wildcard certificate, which self-hosted stores rarely have. If a
-store answers "bucket not found" or fails TLS with a name like
-`cerea.minio.internal`, you want path style.
+
+    Virtual-hosted style (`bucket.host`) needs a wildcard DNS name and, over HTTPS, a wildcard
+    certificate, which self-hosted stores rarely have. If a store answers "bucket not found" or
+    fails TLS with a name like `cerea.minio.internal`, use path style.
 
 ## Moving an existing deployment from GridFS to S3
 
@@ -213,36 +195,15 @@ hand or restore the backup from step 1.
 
 ## Backups
 
-With S3, the bytes live in the bucket and MongoDB holds their index: back up
-**both** from the same moment, or use the store's own replication and
-versioning for the bucket. The deploy kit's backup does this for you: its
+With S3, the files are in the bucket and their index is in MongoDB: **back up both from the same
+moment**, or use the store's own replication and versioning for the bucket.
+
+The kit's backup does this: its
 [restic sidecar](https://github.com/paoloviviani/Cerea/blob/main/kit/README.md#example-backups-with-restic)
-syncs the bucket (the bundled RustFS or your own S3) through the S3 API after
-the Mongo dump and stores both in one snapshot, at the price of a second copy of
-the bucket on the host (`BACKUP_OBJECTS=no` turns it off), and the manual
-procedure in the kit's "Backup and restore" copies the bucket out and back with
-rclone. Copying the `rustfs-data` volume of a running store is not a safe
-backup. A restored MongoDB whose index names files the bucket no
-longer has shows those files as missing; a bucket with objects the index does
-not know is harmless but wastes space.
+copies the bucket (the bundled RustFS or your own) after the MongoDB dump and stores both in one
+snapshot, which needs room on the host for a second copy of the bucket (`BACKUP_OBJECTS=no` turns it
+off). The kit's manual "Backup and restore" uses rclone. **Copying the `rustfs-data` volume of a
+running store is not a safe backup.**
 
-## For developers
-
-Every new place that stores or reads a file goes through `collections.blobStore`
-(`src/lib/server/blobs/`): `put`, `open`, `read`, `stat`, `find`, `update`,
-`delete`. Code never opens a `GridFSBucket` or an S3 client itself; a test
-(`seam.spec.ts`) fails the build if it does. Queries over files are Mongo
-filters over `filename`, `length`, `uploadDate` and `metadata.*`.
-
-Run the specs against S3 with a local RustFS:
-
-```sh
-docker run -d --name rustfs -p 127.0.0.1:19000:9000 \
-  -e RUSTFS_ACCESS_KEY=testkey -e RUSTFS_SECRET_KEY=testsecret12345 \
-  --tmpfs /data:uid=10001,gid=10001 rustfs/rustfs:1.0.4
-TEST_S3_ENDPOINT=http://127.0.0.1:19000 TEST_S3_ACCESS_KEY=testkey TEST_S3_SECRET_KEY=testsecret12345 \
-  npx vitest run --project=server src/lib/server/blobs        # the contract and migration specs
-CHAT_BLOB_STORE=s3 CHAT_S3_ENDPOINT=http://127.0.0.1:19000 CHAT_S3_BUCKET=cerea-test \
-  CHAT_S3_ACCESS_KEY_ID=testkey CHAT_S3_SECRET_ACCESS_KEY=testsecret12345 CHAT_S3_CREATE_BUCKET=true \
-  npx vitest run --project=server <any other spec>             # the same specs on S3
-```
+If a restored MongoDB names files the bucket no longer has, they show as missing. Extra objects in
+the bucket are harmless but waste space.

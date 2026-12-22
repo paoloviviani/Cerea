@@ -58,8 +58,8 @@
 		 * are keyed by a conversation, so such a file is drawn in the browser, from these bytes.
 		 */
 		fileUrl?: string;
-		/** A newer version arrived while the one shown has unsaved changes. */
-		newer?: boolean;
+		/** The hash of a newer version that arrived while the one shown is being edited. */
+		newer?: string;
 	}
 
 	let {
@@ -68,7 +68,7 @@
 		editable = false,
 		ownFile = false,
 		fileUrl,
-		newer = false,
+		newer,
 	}: Props = $props();
 
 	// Set (to the version's hash) when the Office editor could not load or open that version:

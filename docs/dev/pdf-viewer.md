@@ -112,6 +112,14 @@ encrypted files (also with only an owner password) stay read only. Save is `doc.
 
 Traps of the editor:
 
+- **Nothing moves under the pen.** While the user is editing, nothing may move or resize the
+  page area (`pdf-scroll`), except what they do outside a stroke (search, rotating or resizing
+  the window, the keyboard). A row that appears at the first stroke pushes the page down and
+  the stroke goes wrong. So the tool options row is always there, one line of a fixed height;
+  messages float over the bottom of the page; a label that changes keeps its width (Save); and
+  a version being edited stays on the pane (below). A card that comes while a pointer is down
+  on the page takes no presses until it is up: pdf.js draws with the moves that reach the page,
+  so the card would cut the stroke. The e2e spec watches the rectangles on every frame.
 - **What the patch needs.** `guardPdfEditorListeners` throws when a release no longer has the
   methods it patches; `pdfEditor.spec.ts` checks the shipped one.
 - **Listeners on window and document.** pdf.js takes keys, copy, cut, paste, drag and
@@ -148,13 +156,24 @@ Traps of the editor:
   pushes their icons out: the styles in `PdfViewer.svelte` set it. The comment button's
   icon variable is not defined by pdf.js's stylesheet, so the component sets it.
 - **The held version.** A newer version arriving, or the registry rebuilding, must not
-  reload a document with unsaved changes: the panel keeps the edited version, and
-  `FileArtifactView`'s fetch depends only on primitive values of the version.
+  reload a document being edited, changed or not. `PdfViewer` holds it (`pdfDraft`) for as
+  long as it edits; `ArtifactPanel` lets go when the user opens or steps to another and there
+  is nothing unsaved; a save lets go for the version it made. With unsaved changes the only
+  way off is the side pane's guard (`artifactEditGuard`), and answering yes there reads the
+  document again, also where the same file stays. Nothing that opens by itself takes the pane
+  from an editor. `FileArtifactView`'s fetch depends only on primitive values of the version.
 - **New pictures overlap.** pdf.js puts each new image and signature at the middle of the page's
   visible part. `separate` (`pdfEditor.ts`) moves one that shares its centre with another editor:
   images through a patch of `AnnotationEditorLayer.prototype.addUndoableEditor`, signatures after
-  `addSignature`. After an upgrade, check that both still run once the item has its size (the
+  `addSignature`. The same patch leaves a new, empty signature out of the undo stack (pdf.js puts
+  it there before its dialog answers, and a cancelled one stayed), and `getSignature` adds it once
+  it has its picture. After an upgrade, check that both still run once the item has its size (the
   client spec "a new picture or signature" does). Items only in the file's annotation layer, not
   opened as editors, are not looked at.
+- **A new picture or signature needs the page's editor layer**, which is drawn a moment after
+  Edit or a save; pdf.js drops the request before that, so `create` (`pdfEditor.ts`) waits.
+  It waits for states (the mode in place, the layer of the page in view), not for one event: pdf.js
+  says nothing of a mode switch that a later one overtook. Only the last pick waits; another pick,
+  another mode, a save, closing or a page the user turns to drops it.
 - **Signatures** are never stored: `signatureManager` reports nothing saved.
 - `getDocument` gets a copy of the caller's bytes; keep it that way.

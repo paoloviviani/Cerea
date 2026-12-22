@@ -131,8 +131,15 @@ function separate(item: Placed): void {
 	item.translationDone();
 }
 
+function isEmptySignature(editor: Placed & { _drawId?: number | null }): boolean {
+	return (
+		(editor.constructor as { _type?: string })._type === "signature" && editor._drawId === null
+	);
+}
+
 /** pdf.js's `AnnotationEditorUIManager`, the parts used here. */
 interface Editor {
+	parent?: { addUndoableEditor: (editor: Editor) => void } | null;
 	comment?: string | { text?: string | null } | null;
 	altTextData?: Partial<AltTextValue> | null;
 	div?: HTMLElement;
@@ -155,6 +162,8 @@ interface UIManager {
 	highlightSelection: (from: string) => void;
 	readonly hasSelection: boolean;
 	readonly firstSelectedEditor: Editor;
+	/** The editor layer of the page in view, once there is one. */
+	readonly currentLayer?: object;
 }
 
 type GuardedName = "keydown" | "copy" | "cut" | "paste" | "dragOver" | "drop";
@@ -189,6 +198,9 @@ export function guardPdfEditorListeners(lib: PdfJs): void {
 	}
 	// A new picture has its place and size when it becomes undoable (a signature: see below).
 	layer.addUndoableEditor = function (editor) {
+		// A new signature is empty until its dialog answers: one that is cancelled must leave
+		// nothing to undo. `getSignature` adds it once it has its picture.
+		if (isEmptySignature(editor)) return;
 		add.call(this, editor);
 		if ((editor.constructor as { _type?: string })._type === "stamp") separate(editor);
 	};
@@ -337,6 +349,41 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let reported = "";
 	signal.addEventListener("abort", () => clearTimeout(timer));
+
+	/**
+	 * The last tool picked: a later pick, another mode, a page the user turns to, a save or
+	 * closing ends what still waits for it.
+	 */
+	let request = new AbortController();
+	/** A mode was asked for and pdf.js has not said it is in place. It never says so of one that
+	 * a later switch overtook, so nothing waits for a particular announcement. */
+	let arriving = false;
+	/** The mode of the last pick. */
+	let wanted: number = Type.NONE;
+	/** The user has pressed, typed or scrolled since the last pick. */
+	let touched = false;
+	const waiting: (() => void)[] = [];
+	const wake = () => {
+		for (const resolve of waiting.splice(0)) resolve();
+	};
+	/** Waits until `ready`, or answers false when `stop` comes first. */
+	async function until(ready: () => boolean, stop: AbortSignal): Promise<boolean> {
+		while (!stop.aborted) {
+			if (ready()) return true;
+			await new Promise<void>((resolve) => {
+				waiting.push(resolve);
+				stop.addEventListener("abort", () => resolve(), { once: true });
+			});
+		}
+		return false;
+	}
+	for (const name of ["pointerdown", "keydown", "wheel"]) {
+		window.addEventListener(name, () => (touched = true), {
+			capture: true,
+			passive: true,
+			signal,
+		});
+	}
 
 	/**
 	 * pdf.js keeps an entry for every form field it was asked about, changed or not (drawing a
@@ -502,14 +549,17 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 		// Leaving the pen: pdf.js has put the drawing into the document.
 		if (tool === "draw") pending = false;
 		tool = (Object.keys(modes) as PdfTool[]).find((name) => modes[name] === mode) ?? "select";
+		arriving = false;
 		applySettings();
 		later();
+		wake();
 	});
 	// pdf.js asks for another mode: a click on an item of another kind, or a comment.
 	for (const name of ["switchannotationeditormode", "showannotationeditorui"]) {
 		on<{ mode: number; editId?: string; mustEnterInEditMode?: boolean; editComment?: boolean }>(
 			name,
 			({ mode, editId, mustEnterInEditMode, editComment }) => {
+				if (mode !== wanted) request.abort();
 				viewer.annotationEditorMode = { mode, editId, mustEnterInEditMode, editComment };
 			}
 		);
@@ -565,25 +615,14 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 		{ capture: true, signal }
 	);
 
-	function modeReady(wanted: number): Promise<void> {
-		return new Promise((resolve) => {
-			const done = new AbortController();
-			eventBus.on(
-				"annotationeditormodechanged",
-				(({ mode }: { mode: number }) => {
-					if (mode !== wanted) return;
-					done.abort();
-					resolve();
-				}) as (event: never) => void,
-				{ signal: AbortSignal.any([signal, done.signal]) }
-			);
-		});
-	}
-
-	async function setTool(next: PdfTool): Promise<void> {
-		if (!ui || locked) return;
-		const hadText = states.hasText;
+	/** Switches to a tool; the signal ends when this is no longer what the user wants. */
+	function pick(next: PdfTool): AbortSignal | undefined {
+		if (!ui || locked) return undefined;
+		request.abort();
+		request = new AbortController();
+		touched = false;
 		const mode = modes[next];
+		wanted = mode;
 		// Read as a number, written as an object: the published types say otherwise.
 		if ((viewer.annotationEditorMode as unknown as number) !== mode) {
 			// A note still being typed in is left first. The toolbar's buttons do not take the
@@ -593,12 +632,46 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			if (active?.closest(".annotationEditorLayer") && container.contains(active)) {
 				container.focus({ preventScroll: true });
 			}
-			const ready = modeReady(mode);
+			arriving = true;
 			viewer.annotationEditorMode = { mode };
-			await ready;
 		}
+		return AbortSignal.any([signal, request.signal]);
+	}
+
+	async function setTool(next: PdfTool): Promise<void> {
+		const hadText = states.hasText;
+		const stop = pick(next);
 		// Text already selected when the highlighter is picked up is highlighted.
-		if (next === "highlight" && hadText) ui.highlightSelection("toolbar");
+		if (stop && next === "highlight" && hadText && (await until(() => !arriving, stop))) {
+			ui?.highlightSelection("toolbar");
+		}
+	}
+
+	/** The pages whose editor layer has been drawn. */
+	const layers = new Set<number>();
+	on<{ pageNumber: number }>("annotationeditorlayerrendered", ({ pageNumber }) => {
+		layers.add(pageNumber);
+		wake();
+	});
+	on("pagechanging", () => {
+		// Not what restoring the view after a save does by itself.
+		if (touched) request.abort();
+		wake();
+	});
+
+	/**
+	 * A new picture or signature goes on the page in view, which right after Edit or a save may
+	 * have no editor layer yet, or still be switching tools: pdf.js would drop the request, so it
+	 * waits.
+	 */
+	async function create(kind: "image" | "signature"): Promise<void> {
+		const stop = pick(kind);
+		if (!stop) return;
+		const ready = () =>
+			!arriving && tool === kind && layers.has(viewer.currentPageNumber) && !!ui?.currentLayer;
+		if (!(await until(ready, stop))) return;
+		param(Param.CREATE, {});
+		later();
 	}
 
 	/** The comment manager pdf.js expects the application to have. */
@@ -692,6 +765,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 				// Nothing is kept: no identifier, so pdf.js cannot store it either.
 				const height = Math.min(60, editor.pageDimensions[1] / 8);
 				editor.addSignature(data, height, editing.signatureDescription, null);
+				editor.parent?.addUndoableEditor(editor);
 				separate(editor as unknown as Placed);
 			}
 			later();
@@ -716,17 +790,8 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 
 	return {
 		setTool,
-		async addImage() {
-			if (locked) return;
-			await setTool("image");
-			param(Param.CREATE, {});
-			later();
-		},
-		async addSignature() {
-			if (locked) return;
-			await setTool("signature");
-			param(Param.CREATE, {});
-		},
+		addImage: () => create("image"),
+		addSignature: () => create("signature"),
 		comment() {
 			if (!ui || locked) return false;
 			if (states.hasText && !document.getSelection()?.isCollapsed) {
@@ -761,6 +826,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 			later();
 		},
 		lock(value) {
+			if (value) request.abort();
 			locked = value;
 		},
 		state: () => snapshot(true),

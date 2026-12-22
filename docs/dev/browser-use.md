@@ -208,3 +208,11 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   finished downloads out of into the output folder), created private if missing and checked with
   `downloadDirOk` and `downloadDirSafe`; it is cleared when the connection ends and any folder the
   client asks for still goes through the unchanged policy. Not run here: the desktop smoke under Xvfb.
+
+## Install
+
+`galopin browser setup` installs the pinned `@playwright/mcp` with `npm ci` from an embedded lockfile
+carrying every tarball's sha512. `--engine playwright` is accepted and ignored. In connect mode the
+entry runs `galopin browser mcp-launch`, which reads the app's per-start endpoint when the channel
+opens; the endpoint is never written to `mcp.json` or the log. The headless renderer the chat uses for
+`web_fetch` is a different thing: `docs/dev/web-fetch.md`.
