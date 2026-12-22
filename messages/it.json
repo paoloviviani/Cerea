@@ -19,7 +19,7 @@
 	"code.agent_dialog.auto": "Auto",
 	"code.agent_dialog.auto_hint": "Esegue ciò che è sicuro e ti chiede per il resto.",
 	"code.agent_dialog.allow": "Consenti",
-	"code.agent_dialog.allow_hint": "Non chiede nulla. Solo poche azioni pericolose restano sempre bloccate.",
+	"code.agent_dialog.allow_hint": "Tutto viene eseguito senza chiedere, file di credenziali compresi, tranne le chiamate agli altri tuoi computer. Restano bloccati solo i file di galopin e ciò che su quel computer è stato vietato.",
 	"code.agent_dialog.build": "Chiedi",
 	"code.agent_dialog.build_hint": "Modifica ed esegue comandi, ma ti chiede prima.",
 	"code.agent_dialog.could_not_create": "Impossibile avviare la sessione.",

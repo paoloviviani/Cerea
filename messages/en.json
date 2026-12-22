@@ -19,7 +19,7 @@
 	"code.agent_dialog.auto": "Auto",
 	"code.agent_dialog.auto_hint": "Runs what is safe and asks you about the rest.",
 	"code.agent_dialog.allow": "Allow",
-	"code.agent_dialog.allow_hint": "Does not ask. Only a few dangerous actions are always blocked.",
+	"code.agent_dialog.allow_hint": "Everything runs without asking, credential files included, except calls to your other computers. Only galopin's own files and what was refused on that computer stay blocked.",
 	"code.agent_dialog.build": "Ask",
 	"code.agent_dialog.build_hint": "Edits and runs commands, but asks you first.",
 	"code.agent_dialog.could_not_create": "Could not start the session.",

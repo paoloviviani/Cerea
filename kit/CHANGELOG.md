@@ -15,6 +15,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **A scheduled chat no longer says it has no Python where a server sandbox runs it.** The assistant was told there was none, when setting up the schedule and at each run; the editor now says the run cannot use Python in your browser. No action needed on update.
 - **A knowledge base on an older search model no longer says it must be reindexed to be searched.** It is still searched; reindexing moves it to the current model. No action needed on update.
 - **The skills tips now say what Python can do.** Skills may run it in the browser or in a server sandbox, and the browser can install some extra packages; the tip denied both. No action needed on update.
+- **The hint for Allow when starting a session no longer says dangerous actions are blocked.** On Allow everything runs, credential files included, except what galopin and the computer's owner refuse; calls to your other computers still ask. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 
