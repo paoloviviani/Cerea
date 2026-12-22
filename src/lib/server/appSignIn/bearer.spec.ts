@@ -27,7 +27,10 @@ vi.mock("#lib/server/appConfig.ts", async (original) => {
 });
 vi.mock("#lib/server/identity/gatewayIdentity.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/identity/gatewayIdentity.ts")>()),
-	me: async () => gatewayAnswer.value,
+	me: async (token: string) =>
+		typeof gatewayAnswer.value === "function"
+			? gatewayAnswer.value(token)
+			: gatewayAnswer.value,
 }));
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
@@ -44,8 +47,10 @@ await ready;
 const { collections } = database;
 const { createTestUser, cleanupTestData } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
-const { saveGrant } = await import("#lib/server/schedules/grants.ts");
-const { forgetGatewaySession } = await import("#lib/server/gatewaySession.ts");
+const grants = await import("#lib/server/schedules/grants.ts");
+const { saveGrant } = grants;
+const { acquireLock, releaseLock } = await import("#lib/migrations/lock.ts");
+const { forgetGatewaySession, gatewaySessionCheck } = await import("#lib/server/gatewaySession.ts");
 const { callerIdentity } = await import("#lib/server/admin.ts");
 const tokenRoute = await import("../../../routes/api/v3/auth/token/+server.ts");
 const revokeRoute = await import("../../../routes/api/v3/auth/revoke/+server.ts");
@@ -175,6 +180,22 @@ describe("a bearer request under /api/v3", () => {
 		expect((await call(bearer(next.accessToken))).status).toBe(401);
 	});
 
+	it.each([
+		["another scheme", (t: string) => `Token ${t}`],
+		["no scheme", (t: string) => t],
+		["no space", (t: string) => `Bearer${t}`],
+		["basic auth", (t: string) => `Basic ${t}`],
+	])("refuses an app token sent with %s, never the cookie in its place", async (_, make) => {
+		const tokens = await signIn(userId);
+		for (const token of [tokens.accessToken, tokens.refreshToken]) {
+			const res = await call({ authorization: make(token), cookie });
+			expect(res.status).toBe(401);
+			expect(res.headers.get("set-cookie")).toBeNull();
+			expect(await res.json()).toMatchObject({ code: "invalid_token" });
+			expect(seen).toBeUndefined();
+		}
+	});
+
 	it("leaves a request with no bearer token to the web session", async () => {
 		await call({ cookie });
 		expect(seen?.user?._id).toEqual(userId);
@@ -254,6 +275,69 @@ describe("the gateway's account checks", () => {
 		forgetGatewaySession(`app:${tokens.signInId}`);
 		expect((await call(bearer(tokens.accessToken))).status).toBe(401);
 	});
+
+	const refused = { ok: false, refused: true };
+	/** What a web login does while the app's request is in flight: a new token, the old one revoked. */
+	const replaceToken = (value: string) =>
+		grants.saveGrant(userId, {
+			access_token: value,
+			refresh_token: `refresh-of-${value}`,
+			expires_at: Math.floor(Date.now() / 1000) + 3600,
+			claims: () => ({ sub: "sub", aud: "a", exp: 0, iat: 0, iss: "i" }),
+		});
+
+	it("keeps the sign-in when a web login revoked the token just sent", async () => {
+		const tokens = await signIn(userId);
+		const asked: string[] = [];
+		gatewayAnswer.value = async (token: string) => {
+			asked.push(token);
+			if (token !== `gateway-${userId}`) return valid();
+			await replaceToken("gateway-after-login");
+			return refused;
+		};
+		expect((await call(bearer(tokens.accessToken))).status).toBe(200);
+		expect(seen?.token).toBe("gateway-after-login");
+		expect(asked).toEqual([`gateway-${userId}`, "gateway-after-login"]);
+		expect(await ended(tokens.signInId)).toBe(false);
+	});
+
+	it("is not ended by a refusal remembered for an earlier token", async () => {
+		const tokens = await signIn(userId);
+		gatewayAnswer.value = refused;
+		await gatewaySessionCheck(`app:${tokens.signInId}`, "an-earlier-token");
+		gatewayAnswer.value = valid();
+		expect((await call(bearer(tokens.accessToken))).status).toBe(200);
+		expect(await ended(tokens.signInId)).toBe(false);
+	});
+
+	it("answers 503 when the token is replaced under the retry too", async () => {
+		const tokens = await signIn(userId);
+		let logins = 0;
+		gatewayAnswer.value = async () => {
+			await replaceToken(`gateway-${++logins}`);
+			return refused;
+		};
+		expect((await call(bearer(tokens.accessToken))).status).toBe(503);
+		expect(await ended(tokens.signInId)).toBe(false);
+		gatewayAnswer.value = valid();
+		expect((await call(bearer(tokens.accessToken))).status).toBe(200);
+	});
+
+	it("answers 503 when the grant cannot be read again, and keeps the sign-in", async () => {
+		const tokens = await signIn(userId);
+		const key = `schedule.grant.refresh:${userId.toString()}`;
+		let lock: Awaited<ReturnType<typeof acquireLock>> | undefined;
+		gatewayAnswer.value = async () => {
+			lock = await acquireLock(key);
+			return refused;
+		};
+		try {
+			expect((await call(bearer(tokens.accessToken))).status).toBe(503);
+		} finally {
+			if (lock) await releaseLock(key, lock);
+		}
+		expect(await ended(tokens.signInId)).toBe(false);
+	}, 20_000);
 
 	it("answers 503 when the gateway cannot be reached, and keeps the sign-in", async () => {
 		const tokens = await signIn(userId);

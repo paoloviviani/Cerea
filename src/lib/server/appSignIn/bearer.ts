@@ -3,17 +3,20 @@
  * none is set; the request is that app sign-in's and nothing else's.
  */
 import type { RequestEvent } from "@sveltejs/kit";
+import type { ObjectId } from "mongodb";
 
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
-import { gatewaySessionCheck } from "#lib/server/gatewaySession.ts";
+import { forgetGatewaySession, gatewaySessionCheck } from "#lib/server/gatewaySession.ts";
 import { userIdOfOwner, withUsableFormerIds } from "#lib/server/identity/personKey.ts";
 import {
 	accessTokenFor,
 	GrantMissingError,
 	GrantRefusedError,
 	SESSION_LOCK_WAIT_MS,
+	type GrantAccess,
 } from "#lib/server/schedules/grants.ts";
+import type { AppSignIn } from "#lib/types/AppSignIn.ts";
 import { updateRequestContext } from "#lib/server/requestContext.ts";
 import { ApiProblem, problemResponse } from "#lib/server/api/v3/problem.ts";
 import { appSessionId } from "./sessionId.ts";
@@ -44,6 +47,58 @@ const unavailable = () =>
 		})
 	);
 
+async function grantToken(
+	userId: ObjectId,
+	signIn: AppSignIn,
+	settled = false
+): Promise<GrantAccess | Response> {
+	try {
+		// An app asks many times at once: no queue for a token that is still good.
+		return await accessTokenFor(userId, {
+			unlockedRead: true,
+			settled,
+			lockWaitMs: SESSION_LOCK_WAIT_MS,
+			generation: { id: signIn.grantGeneration },
+		});
+	} catch (err) {
+		if (err instanceof GrantMissingError || err instanceof GrantRefusedError) {
+			return reauthRequired();
+		}
+		logger.warn({ err }, "app_sign_in_grant_unavailable");
+		return unavailable();
+	}
+}
+
+/**
+ * The grant's access token, once the gateway has not refused it. A web login or a refresh may have
+ * replaced and revoked the one just sent, and the gateway's answer is kept per sign-in, not per
+ * token: a refusal is asked again with the current token, and ends the sign-in only when it is of
+ * the token that is still current and has not expired.
+ */
+async function checkedGatewayToken(
+	userId: ObjectId,
+	sessionId: string,
+	signIn: AppSignIn
+): Promise<string | Response> {
+	let sent = await grantToken(userId, signIn);
+	if (sent instanceof Response) return sent;
+	for (let retried = false; ; retried = true) {
+		const gateway = await gatewaySessionCheck(sessionId, sent.value);
+		if (gateway?.kind === "unavailable") return unavailable();
+		if (gateway?.kind !== "ended") return sent.value;
+		// Never leave the refusal behind for a request that carries another token.
+		forgetGatewaySession(sessionId);
+		const current: GrantAccess | Response = await grantToken(userId, signIn, true);
+		if (current instanceof Response) return current;
+		if (retried) {
+			if (current.value !== sent.value || sent.expiresAt <= new Date()) return unavailable();
+			await endAppSignIn(signIn._id, "account_refused", { familyHash: signIn.familyHash });
+			return invalidToken();
+		}
+		sent = current;
+	}
+}
+
 /** Sets `event.locals` from the token, or returns the refusal. */
 export async function authenticateApp(
 	event: Pick<RequestEvent, "locals" | "request">
@@ -63,33 +118,12 @@ export async function authenticateApp(
 
 	// The server calls the gateway with the user's background grant. A bounded sign-in was made
 	// without one, and only where no user token is needed.
+	const sessionId = appSessionId(signIn._id);
 	let gatewayToken: string | undefined;
 	if (!signIn.boundUntil) {
-		try {
-			// An app asks many times at once: no queue for a token that is still good.
-			const access = await accessTokenFor(userId, {
-				unlockedRead: true,
-				lockWaitMs: SESSION_LOCK_WAIT_MS,
-				generation: { id: signIn.grantGeneration },
-			});
-			gatewayToken = access.value;
-		} catch (err) {
-			if (err instanceof GrantMissingError || err instanceof GrantRefusedError) {
-				return reauthRequired();
-			}
-			logger.warn({ err }, "app_sign_in_grant_unavailable");
-			return unavailable();
-		}
-	}
-
-	const sessionId = appSessionId(signIn._id);
-	if (gatewayToken) {
-		const gateway = await gatewaySessionCheck(sessionId, gatewayToken);
-		if (gateway?.kind === "ended") {
-			await endAppSignIn(signIn._id, "account_refused", { familyHash: signIn.familyHash });
-			return invalidToken();
-		}
-		if (gateway?.kind === "unavailable") return unavailable();
+		const checked = await checkedGatewayToken(userId, sessionId, signIn);
+		if (checked instanceof Response) return checked;
+		gatewayToken = checked;
 	}
 
 	await touchAppSignIn(signIn);

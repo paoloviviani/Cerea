@@ -153,6 +153,24 @@ function decide(
 
 const codes = () => collections.appSignInRequests.countDocuments({ kind: "code" });
 
+describe("a grant that cannot be opened", () => {
+	it("sends the user through a sign-in, which heals it", async () => {
+		settings.values.USE_USER_TOKEN = true;
+		await collections.scheduleGrants.updateMany({}, { $set: { refreshSealed: "unreadable" } });
+		const { data } = await show();
+		expect(data).toMatchObject({ view: "problem", problem: "access" });
+		expect(String(data?.signInAgain)).toContain("reauth=1");
+
+		await saveGrant(me.user._id, {
+			access_token: "gateway-access",
+			refresh_token: "idp-refresh-2",
+			expires_at: Math.floor(Date.now() / 1000) + 3600,
+			claims: () => ({ sub: "sub", aud: "a", exp: 0, iat: 0, iss: "i" }),
+		});
+		expect((await show()).data).toMatchObject({ view: "consent" });
+	});
+});
+
 describe("showing the request", () => {
 	it("shows the app, the device, the return address and the account, and grants nothing", async () => {
 		const { data, location } = await show();

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 
 import { collections } from "#lib/server/database.ts";
+import { seal } from "#lib/server/mcp/secretBox.ts";
 import { grantGenerationOf } from "#lib/server/schedules/grants.ts";
 
 import { createCode, exchangeCode, type ConsentFields, type TokenPair } from "./store.ts";
@@ -26,7 +27,7 @@ async function grantFields(userId: ObjectId): Promise<Pick<ConsentFields, "grant
 		await collections.scheduleGrants.insertOne({
 			_id: new ObjectId(),
 			userId,
-			refreshSealed: "unused",
+			refreshSealed: seal("unused"),
 			generation: grant.generation,
 			issuedAt: now,
 			createdAt: now,

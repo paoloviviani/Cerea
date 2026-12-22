@@ -173,6 +173,19 @@ describe("once the grant is gone", () => {
 		await expectRefused(tokens);
 	});
 
+	it("counts a grant that cannot be opened as gone, until a login replaces it", async () => {
+		const tokens = await signIn(userId);
+		// What another sealing key leaves behind.
+		await collections.scheduleGrants.updateMany(
+			{},
+			{ $set: { refreshSealed: "unreadable", accessSealed: "unreadable" } }
+		);
+		await expectRefused(tokens);
+		await login();
+		await expectRefused(tokens);
+		await expectServed(await signIn(userId, { renewId: new ObjectId(tokens.signInId) }));
+	});
+
 	it("makes no sign-in from a code consented over the old grant", async () => {
 		const made = await makeCode(userId);
 		await grants.dropGrant(userId);
@@ -220,6 +233,45 @@ describe("reading the grant for a bearer request", () => {
 			await releaseLock(key(), lock);
 		}
 	}, 20_000);
+
+	const expiresIn = (ms: number) =>
+		collections.scheduleGrants.updateMany(
+			{},
+			{ $set: { accessExpiresAt: new Date(Date.now() + ms) } }
+		);
+	const isLive = async () =>
+		(await collections.appSignIns.countDocuments({ revokedAt: { $exists: false } })) === 1;
+
+	it("never hands out a token that ran out while it waited for the lock", async () => {
+		const tokens = await signIn(userId);
+		await expiresIn(2_000);
+		const lock = await acquireLock(key());
+		if (!lock) throw new Error("no lock");
+		try {
+			const res = await call(tokens.accessToken);
+			expect(res.status).toBe(503);
+			expect(await res.json()).toMatchObject({ code: "unavailable" });
+		} finally {
+			await releaseLock(key(), lock);
+		}
+		expect(await isLive()).toBe(true);
+	}, 20_000);
+
+	it.each([
+		["cannot be reached", () => Promise.reject(new TypeError("fetch failed"))],
+		["answers with no access token", () => Promise.resolve({})],
+	])("keeps the cached token while it lasts when the provider %s", async (_, answer) => {
+		const tokens = await signIn(userId);
+		provider.refresh.mockImplementation(answer);
+		// Inside the leeway, not ended.
+		await expiresIn(30_000);
+		expect((await call(tokens.accessToken)).status).toBe(200);
+		expect(seen?.token).toBe(`gateway-${userId}`);
+		expect(provider.refresh).toHaveBeenCalled();
+		await expiresIn(1_000);
+		expect((await call(tokens.accessToken)).status).toBe(503);
+		expect(await isLive()).toBe(true);
+	});
 
 	it("refreshes once for two requests that both need it", async () => {
 		const tokens = await signIn(userId);

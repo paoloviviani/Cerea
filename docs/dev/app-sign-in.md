@@ -53,10 +53,16 @@ reuse, and it takes only printable ASCII as `client_id`.
 `hooks/handle.ts` reads `Authorization: Bearer` under `/api/v3/` only. The cookie is then ignored
 and none is set. `locals`: `user`, `sessionId = "app:<id>"`, the sign-in's `authTime`,
 `isAdmin: false`, the gateway `token` from the background grant, and `appSignIn`. A bad token is a
-401 and never falls back to the session; an app token outside `/api/v3/` is a 401.
+401 and never falls back to the session; so is an app token under another scheme than Bearer, and
+an app token outside `/api/v3/`.
 
 The gateway's account checks run at most once a minute, as for sessions (503 when it cannot be
 reached). Deactivation is seen only through them, so it applies where `USE_USER_TOKEN` is set.
+
+A refusal does not end the sign-in at once: a web login may have just replaced and revoked the
+token that was sent, and the answer is cached per sign-in. The grant is read again under its lock
+and the gateway asked again with the current token; only a refusal of the current, unexpired token
+ends the sign-in, anything else is a 503.
 
 Step-up is the route's job: check `locals.authTime` and answer `reauth_required`. The app then
 opens `/app-sign-in?max_age=…&sign_in_id=…`, which forces the provider to authenticate again if
@@ -74,7 +80,10 @@ ended: the user signs in again and the app renews it. Rows from before the id ha
 a sign-in that has none. There is no migration.
 
 Bearer requests read the grant without the per-user lock while its cached access token has enough
-life left, and wait at most 3 s for another refresh.
+life left, and wait at most 3 s for another refresh. A token with a few seconds left is still used
+when it cannot be refreshed now (lock busy, provider unreachable or failing); without one the answer
+is 503. A grant that cannot be opened (`CHAT_SECRET_KEY` changed) counts as missing for apps and the
+consent page, until a web login replaces it.
 
 ## Rate limits
 

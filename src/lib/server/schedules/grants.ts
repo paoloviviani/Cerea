@@ -68,6 +68,8 @@ const DEFAULT_LEEWAY_MS = 60_000;
 /** The longest a session request waits for another refresh in flight before keeping the token it has. */
 export const SESSION_LOCK_WAIT_MS = 3_000;
 const RUN_LOCK_WAIT_MS = 30_000;
+/** A token kept after a failed refresh must still last long enough to be used. */
+const FALLBACK_MARGIN_MS = 5_000;
 
 /** `base`, but never more than half the token's lifetime: a short-lived token must not be refreshed on every request. */
 export function leewayFor(baseMs: number, lifetimeMs: number | undefined): number {
@@ -130,7 +132,10 @@ export async function enableScheduleUse(userId: ObjectId): Promise<boolean> {
  */
 export async function grantGenerationOf(userId: ObjectId): Promise<{ generation?: string } | null> {
 	const row = await findOwnedRow(collections.scheduleGrants, userId);
-	return row ? { ...(row.generation ? { generation: row.generation } : {}) } : null;
+	// One that cannot be opened (the key changed) can call nothing: only a new login helps.
+	return row && opens(row.refreshSealed)
+		? { ...(row.generation ? { generation: row.generation } : {}) }
+		: null;
 }
 
 /**
@@ -266,8 +271,11 @@ export interface GrantAccess {
  * dropped; their schedules stay enabled and skip until a new login), `GrantBusyError` (another refresh holds the lock) or
  * an ordinary error for a refresh that could not reach the IdP.
  *
- * With `unlockedRead` a cached token with enough life left is answered without the lock, and one that
- * has not ended yet is used when the lock stays busy: for callers that ask many times at once.
+ * With `unlockedRead`, for callers that ask many times at once: a cached token with enough life left is
+ * answered without the lock; one that has a few seconds left is used when it cannot be refreshed now
+ * (the lock stays busy, the IdP unreachable); and a grant that cannot be opened counts as missing.
+ * `settled` then answers only from under the lock, after any login or refresh still writing: for a
+ * caller that needs to know which token is current.
  */
 export async function accessTokenFor(
 	userId: ObjectId,
@@ -277,6 +285,7 @@ export async function accessTokenFor(
 		forSchedule?: boolean;
 		lockWaitMs?: number;
 		unlockedRead?: boolean;
+		settled?: boolean;
 		generation?: { id: string | undefined };
 	} = {}
 ): Promise<GrantAccess> {
@@ -287,21 +296,23 @@ export async function accessTokenFor(
 		if (
 			!grant ||
 			(options.forSchedule && grant.scheduleUse === false) ||
+			(options.unlockedRead && !opens(grant.refreshSealed)) ||
 			(options.generation && grant.generation !== options.generation.id)
 		) {
 			throw new GrantMissingError();
 		}
 		return grant;
 	};
+	// Read the clock each time: a wait for the lock can outlast a token.
 	const cached = (grant: ScheduleGrant, leewayMs: number): GrantAccess | null =>
 		grant.accessSealed &&
 		grant.accessExpiresAt &&
-		grant.accessExpiresAt.getTime() - now.getTime() > leewayMs
+		grant.accessExpiresAt.getTime() - (options.now?.getTime() ?? Date.now()) > leewayMs
 			? { value: open(grant.accessSealed), expiresAt: grant.accessExpiresAt }
 			: null;
 	const usable = (grant: ScheduleGrant) =>
 		cached(grant, leewayFor(baseLeeway, grant.accessLifetimeMs));
-	if (options.unlockedRead) {
+	if (options.unlockedRead && !options.settled) {
 		const hit = usable(await readGrant());
 		if (hit) return hit;
 	}
@@ -368,10 +379,12 @@ export async function accessTokenFor(
 	try {
 		return await refresh;
 	} catch (err) {
-		if (!(err instanceof GrantBusyError) || !options.unlockedRead) throw err;
-		const left = cached(await readGrant(), 0);
-		if (left) return left;
-		throw err;
+		const verdict = err instanceof GrantMissingError || err instanceof GrantRefusedError;
+		if (verdict || !options.unlockedRead || options.settled) throw err;
+		const left = cached(await readGrant(), FALLBACK_MARGIN_MS);
+		if (!left) throw err;
+		logger.warn({ err }, "schedule_grant_cached_token_kept");
+		return left;
 	}
 }
 
