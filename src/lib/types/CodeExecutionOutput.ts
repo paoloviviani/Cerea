@@ -3,14 +3,6 @@ import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
-/** A newer version a user's save does not contain, as its answer names it. */
-export interface SupersededVersion {
-	version: number;
-	sha256: string;
-	/** An attachment is not listed by the file panel. */
-	origin: "attachment" | "output";
-}
-
 /**
  * One deliverable an `execute_code` tool run surfaced as output, persisted
  * per-user for 30 days (ADR 0073's 2026-09-16 amendment) so a download card
@@ -79,8 +71,6 @@ export interface CodeExecutionOutput {
 	supersededVersion?: number;
 	/** A PDF viewer save: the browser's name for it, so a retry finds this version again. */
 	saveKey?: string;
-	/** What the answer to that save said it superseded (null: nothing), for the retry's answer. */
-	saveSuperseded?: SupersededVersion | null;
 	/** The model was told it has no tool to read this save (`pendingPdfEditsNote`). */
 	modelToldUnreadable?: boolean;
 	/** The assistant has read this version; a user's save the assistant has not read is news to it. */

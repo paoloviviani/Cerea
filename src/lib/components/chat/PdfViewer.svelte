@@ -30,7 +30,6 @@
 		readOnlyText,
 		savePdf,
 		type PdfReadOnlyReason,
-		savedVersionNumbers,
 	} from "#lib/utils/pdfSave.ts";
 	import type { FileArtifactVersion } from "#lib/utils/fileArtifacts.ts";
 	import { cacheFileBytes, sha256HexSync } from "#lib/utils/execution/fileIdentity.ts";
@@ -353,31 +352,14 @@
 				list();
 				return;
 			}
-			// Listed first: the notice says the numbers the file panel then shows.
-			list();
-			const shown = savedVersionNumbers(chat?.fileVersions(result.name) ?? [], result);
-			const counted = `${conversationId}/${result.name}`;
-			if (shown.version === null) pdfDraft.miscounted.add(counted);
-			else if (pdfDraft.miscounted.has(counted)) {
-				shown.version = null;
-				if (shown.superseded !== undefined) shown.superseded = null;
-			}
-			const saved =
-				shown.version === null
-					? m["chat.pdf.edit.saved_unnumbered"]()
-					: m["chat.pdf.edit.saved"]({ version: shown.version });
-			const kept =
-				shown.superseded === undefined
-					? ""
-					: shown.superseded === null
-						? ` ${m["chat.pdf.edit.superseded_unnumbered"]()}`
-						: ` ${m["chat.pdf.edit.superseded"]({ version: shown.superseded })}`;
-			notice = saved + kept;
+			const kept = result.supersededVersion ? ` ${m["chat.pdf.edit.superseded"]()}` : "";
+			notice = m["chat.pdf.edit.saved"]() + kept;
 			pdfDraft.restore = {
 				sha256: result.sha256,
 				view: current.viewState(),
 				notice,
 			};
+			list();
 			// An attachment is edited in the plain preview: its new version is in the file panel.
 			// A file in a folder is stored, and so listed, under its base name.
 			if (sidePane.view === "preview" || sidePane.identifier !== result.name) {

@@ -15,7 +15,6 @@ vi.mock("#lib/utils/pdfAttachment.ts", async (importOriginal) => ({
 					conversationId: () => "c1",
 					answerMessageId: () => "m2",
 					hasFile: () => false,
-					fileVersions: () => [],
 				}
 			: undefined,
 }));

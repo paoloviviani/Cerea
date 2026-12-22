@@ -33,6 +33,13 @@ type SeedFn = (input: {
 	messages?: Array<{ from: "system" | "user" | "assistant"; content: string }>;
 }) => Promise<ObjectId>;
 
+const SAVED = "Saved as a new version.";
+const SAVED_OVER = `${SAVED} The newer version is also kept.`;
+
+/** The pane's own version label, which it shows from a file's second saved version on. */
+const versionLabel = (page: Page, number: number, total: number) =>
+	page.getByText(`v${number} / ${total}`, { exact: true });
+
 type SetScenario = (scenario: ScenarioSelector) => Promise<void>;
 
 interface Saved {
@@ -220,9 +227,7 @@ test("a highlight is saved as a new version of the file, which the pane then sho
 		}))
 	).toEqual({ mask: true, line: "normal" });
 	await save.click();
-	await expect(viewer.getByTestId("pdf-notice")).toContainText("Saved as version 2.", {
-		timeout: 30_000,
-	});
+	await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED, { timeout: 30_000 });
 	expect(saves).toHaveLength(1);
 	expect(saves[0].name).toBe("report.pdf");
 	expect(saves[0].baseSha).toBe(files[0].sha256);
@@ -232,7 +237,7 @@ test("a highlight is saved as a new version of the file, which the pane then sho
 	// Over the small line (baseline at 120 points), not the title above it.
 	expect(marks[0].rect[3]).toBeLessThan(135);
 	// The pane moved to the saved version and is still editing it.
-	await expect(page.getByText("2 / 2")).toBeVisible();
+	await expect(versionLabel(page, 2, 2)).toBeVisible();
 	await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
 	await expect(save).toBeDisabled();
 });
@@ -382,8 +387,8 @@ test("unsaved changes are asked about before they are lost, and kept when a save
 
 	fail = false;
 	await viewer.getByTestId("pdf-save").click();
-	// The panel's number, whatever the server answered (here 3, after the save that failed).
-	await expect(viewer.getByTestId("pdf-notice")).toContainText("Saved as version 2.");
+	await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED);
+	await expect(versionLabel(page, 2, 2)).toBeVisible();
 	expect(saves).toHaveLength(2);
 	await page
 		.getByRole("button", { name: /^Close / })
@@ -822,10 +827,11 @@ test.describe("an attached PDF, saved for real", () => {
 		await selectLine(page, "highlight this line");
 		await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
 		await viewer.getByTestId("pdf-save")[how]();
-		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 1.", {
-			timeout: 30_000,
-		});
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED, { timeout: 30_000 });
 		await expect(viewer.locator(".highlightEditor, .highlightAnnotation")).not.toHaveCount(0);
+		// The file panel gives the stored version.
+		const stored = await readPdf(new Uint8Array(await panelDownload(page)));
+		expect(stored.filter((a) => a.subtype === "Highlight")).toHaveLength(1);
 	}
 
 	test("a PDF opened while the answer is written gets Edit when it ends", async ({
@@ -864,9 +870,7 @@ test.describe("an attached PDF, saved for real", () => {
 		await comment(page, viewer, "Check this clause");
 		await viewer.locator(".annotationLayer input").fill("Grace Hopper");
 		await viewer.getByTestId("pdf-save").click();
-		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 1.", {
-			timeout: 30_000,
-		});
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED, { timeout: 30_000 });
 		// The file panel now, still editing.
 		await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
 		await expect(page.getByRole("button", { name: "Open the newest version" })).toHaveCount(0);
@@ -881,10 +885,8 @@ test.describe("an attached PDF, saved for real", () => {
 		// Again, from the version just saved: no "made meanwhile".
 		await viewer.locator(".annotationLayer input").fill("Alan Turing");
 		await viewer.getByTestId("pdf-save").click();
-		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 2.", {
-			timeout: 30_000,
-		});
-		await expect(page.getByText("2 / 2")).toBeVisible();
+		await expect(versionLabel(page, 2, 2)).toBeVisible({ timeout: 30_000 });
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED);
 		await expect(viewer.locator(".textLayer").first()).toContainText("highlight this line");
 		await shot(page, "saved-version-3");
 
@@ -943,10 +945,9 @@ test.describe("an attached PDF, saved for real", () => {
 		await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
 		await shot(page, "assistant-wrote-meanwhile-unsaved");
 		await viewer.getByTestId("pdf-save").click();
-		await expect(viewer.getByTestId("pdf-notice")).toHaveText(
-			"Saved as version 2. Version 1 is also kept in the list.",
-			{ timeout: 30_000 }
-		);
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED_OVER, { timeout: 30_000 });
+		// The assistant's version is listed before the one just saved.
+		await expect(versionLabel(page, 2, 2)).toBeVisible();
 		const annotations = await readPdf(new Uint8Array(await panelDownload(page)));
 		expect(annotations.filter((a) => a.subtype === "Highlight")).toHaveLength(1);
 		await request.post(`${control}/reset`, { data: {} });
@@ -970,9 +971,9 @@ test.describe("an attached PDF, saved for real", () => {
 		await edit(viewer);
 		await highlight(page, viewer);
 		await viewer.getByTestId("pdf-save").click();
-		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 1.", {
-			timeout: 30_000,
-		});
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED, { timeout: 30_000 });
+		const stored = await readPdf(new Uint8Array(await panelDownload(page)));
+		expect(stored.filter((a) => a.subtype === "Highlight")).toHaveLength(1);
 	});
 
 	test("a form with an empty signature field can be edited and saved", async ({
@@ -992,9 +993,9 @@ test.describe("an attached PDF, saved for real", () => {
 		await page.mouse.move(box.x + 150, box.y + box.height * 0.6, { steps: 10 });
 		await page.mouse.up();
 		await viewer.getByTestId("pdf-save").click();
-		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 1.", {
-			timeout: 30_000,
-		});
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED, { timeout: 30_000 });
+		const stored = await readPdf(new Uint8Array(await panelDownload(page)));
+		expect(stored.filter((a) => a.subtype === "Ink")).toHaveLength(1);
 	});
 
 	/** A PNG of a dark pen stroke on white, as a scanned signature is. */
@@ -1096,9 +1097,7 @@ test.describe("an attached PDF, saved for real", () => {
 		await shot(page, "image-signature-on-page");
 
 		await viewer.getByTestId("pdf-save").click();
-		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 1.", {
-			timeout: 30_000,
-		});
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(SAVED, { timeout: 30_000 });
 		await expect(viewer.getByTestId("pdf-unsaved")).toHaveCount(0);
 		// Saved: nothing to warn about any more.
 		expect(await warnsOnClose(page)).toBe(false);

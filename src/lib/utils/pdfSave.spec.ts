@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { PdfDocument } from "#lib/utils/pdfRender.ts";
-import { pdfReadOnlyReason, savedVersionNumbers, savePdf } from "#lib/utils/pdfSave.ts";
+import { pdfReadOnlyReason, savePdf } from "#lib/utils/pdfSave.ts";
 import { unsafeEditorClipboard } from "#lib/utils/pdfEditor.ts";
 
 const doc = (encrypted: string | null, signatures: unknown[] | null) =>
@@ -24,79 +24,6 @@ describe("pdfReadOnlyReason", () => {
 
 	it("lets any other file be edited", async () => {
 		expect(await pdfReadOnlyReason(doc(null, null), bytes("/ByteRang /Byte"))).toBeNull();
-	});
-});
-
-describe("savedVersionNumbers", () => {
-	const v = (sha256: string, version: number) => ({
-		name: "r.pdf",
-		size: 1,
-		sha256,
-		version,
-		messageId: "m1",
-	});
-
-	const after = (
-		origin: "attachment" | "output",
-		sha256: string,
-		version = 3,
-		supersededVersion = 2
-	) => ({
-		sha256: "c",
-		version,
-		supersededVersion,
-		supersededSha256: sha256,
-		supersededOrigin: origin,
-	});
-
-	it("says the panel's number, which does not count the attachment", () => {
-		expect(savedVersionNumbers([v("b", 1), v("c", 2)], { sha256: "c", version: 3 })).toEqual({
-			version: 2,
-		});
-	});
-
-	it("numbers a superseded saved file as the panel does, found by its bytes", () => {
-		expect(savedVersionNumbers([v("b", 1), v("c", 2)], after("output", "b"))).toEqual({
-			version: 2,
-			superseded: 1,
-		});
-		// The assistant's turn has replaced those bytes in its version since.
-		const updated = { ...v("e", 1), earlierShas: ["b"] };
-		expect(savedVersionNumbers([updated, v("c", 2)], after("output", "b"))).toEqual({
-			version: 2,
-			superseded: 1,
-		});
-	});
-
-	it("gives a superseded attachment no number", () => {
-		expect(savedVersionNumbers([v("b", 1), v("c", 2)], after("attachment", "a", 4, 3))).toEqual({
-			version: 2,
-			superseded: null,
-		});
-	});
-
-	it("names no number when the superseded saved file is not listed here", () => {
-		// Another window saved it: the panel counts one short, and `b` is not the one superseded.
-		expect(savedVersionNumbers([v("b", 1), v("c", 2)], after("output", "d", 4, 3))).toEqual({
-			version: null,
-			superseded: null,
-		});
-		expect(savedVersionNumbers([v("c", 1)], after("output", "d"))).toEqual({
-			version: null,
-			superseded: null,
-		});
-	});
-
-	it("names no number when the answer does not say what was superseded", () => {
-		const saved = { sha256: "c", version: 3, supersededVersion: 2 };
-		expect(savedVersionNumbers([v("b", 1), v("c", 2)], saved)).toEqual({
-			version: null,
-			superseded: null,
-		});
-	});
-
-	it("keeps the server's number when the panel does not list the save", () => {
-		expect(savedVersionNumbers([], { sha256: "c", version: 3 })).toEqual({ version: 3 });
 	});
 });
 

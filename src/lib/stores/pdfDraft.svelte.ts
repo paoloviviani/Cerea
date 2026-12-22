@@ -10,11 +10,6 @@ import type { PdfViewState } from "#lib/utils/pdfViewer.ts";
 class PdfDraftStore {
 	held = $state.raw<{ identifier: string | null; version: FileArtifactVersion } | null>(null);
 	restore: { sha256: string; view: PdfViewState; notice: string } | null = null;
-	/**
-	 * Files (`<conversation id>/<name>`) with a version saved in another window that this one has
-	 * not loaded: the pane counts one short, so no save here names a number until the page reloads.
-	 */
-	readonly miscounted = new Set<string>();
 }
 
 export const pdfDraft = new PdfDraftStore();

@@ -390,12 +390,7 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 		});
 		const mine = await annotatedPdf(at.bytes, "mine");
 		const { body } = await save(at, mine, { leafId: assistant.id });
-		expect(body).toMatchObject({
-			version: 3,
-			supersededVersion: 2,
-			supersededSha256: shaOf(theirs),
-			supersededOrigin: "output",
-		});
+		expect(body).toMatchObject({ version: 3, supersededVersion: 2 });
 		expect(body.update.messageId).toBe(assistant.id);
 		const [kept, saved] = await rows(at.id);
 		expect(kept.sha256).toBe(shaOf(theirs));
@@ -771,11 +766,7 @@ describe("the names and attachments a save accepts", () => {
 		const edited = await annotatedPdf(plainPdf("second"), "mine");
 		const { status: code, body } = await save(second, edited, { leafId: third.messageId });
 		expect(code).toBe(200);
-		expect(body).toMatchObject({
-			supersededVersion: 2,
-			supersededSha256: third.sha,
-			supersededOrigin: "attachment",
-		});
+		expect(body).toMatchObject({ supersededVersion: 2 });
 		expect((await rows(first.id))[0]).toMatchObject({ basedOnVersion: 2 });
 	});
 });
@@ -793,38 +784,6 @@ describe("a save sent again, and saves at once", () => {
 		const later = await save(at, await annotatedPdf(at.bytes, "mine "), { saveKey });
 		expect(later.body).toEqual(first.body);
 		expect(await rows(at.id)).toHaveLength(1);
-	});
-
-	it("says again what it superseded, also for bytes that were a version already", async () => {
-		const at = await chat();
-		const assistant = await answerTo(at);
-		const mine = await annotatedPdf(at.bytes, "mine");
-		await save(at, mine, { leafId: assistant.id });
-		await written(at, "theirs", assistant.id);
-		// Back to the first save's bytes, from the attachment: no new row, and `theirs` is newer.
-		const first = await save(at, mine, { leafId: assistant.id, saveKey });
-		expect(first.body).toMatchObject({
-			supersededSha256: shaOf(plainPdf("theirs")),
-			supersededOrigin: "output",
-		});
-		expect((await save(at, mine, { leafId: assistant.id, saveKey })).body).toEqual(first.body);
-		expect(await rows(at.id)).toHaveLength(2);
-	});
-
-	it("gives a retry only the number for a row that kept no answer", async () => {
-		const at = await chat();
-		const assistant = await answerTo(at);
-		await written(at, "theirs", assistant.id);
-		const mine = await annotatedPdf(at.bytes, "mine");
-		await save(at, mine, { leafId: assistant.id, saveKey });
-		await collections.codeExecutionOutputs.updateMany(
-			{ conversationId: at.id },
-			{ $unset: { saveSuperseded: "" } }
-		);
-		const { body } = await save(at, mine, { leafId: assistant.id, saveKey });
-		expect(body).toMatchObject({ supersededVersion: 2 });
-		expect(body.supersededSha256).toBeUndefined();
-		expect(body.supersededOrigin).toBeUndefined();
 	});
 
 	it("refuses a key that is not one", async () => {

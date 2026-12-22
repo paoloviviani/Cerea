@@ -397,7 +397,6 @@
 			!isReadOnly && page.route.id === "/conversation/[id]" ? page.params.id : undefined,
 		answerMessageId: () => messages.findLast((message) => message.from === "assistant")?.id,
 		hasFile: (name) => fileRegistry.artifacts.has(name),
-		fileVersions: (name) => fileRegistry.artifacts.get(name)?.versions ?? [],
 	});
 
 	// One ordered list of everything the pane can show, so its next/previous walks

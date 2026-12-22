@@ -97,12 +97,9 @@ that fails is retried a few times while that holds. `PdfViewer`
 takes an `edit` that arrives late without reading the document again. On a phone the pane is held
 through the reload that ends the turn (`HELD_THROUGH_RELOAD` in `paneHistory.svelte.ts`).
 
-The server counts the attachment as version 1 and the file panel lists saved files only, so the
-save notice takes its numbers from the panel (`savedVersionNumbers` in `pdfSave.ts`), looking the
-superseded version up by the `supersededSha256` and `supersededOrigin` the answer carries (a retry
-of a save repeats them, from `saveSuperseded` on the row). A later attachment is never listed, so it
-is mentioned without a number. A superseded saved file the panel has not loaded leaves the panel one
-short, so neither number is said. One save per
+The save notice names no version number: the pane shows it beside the notice, and the two count
+differently (the server counts the attachment as version 1, the file panel lists saved files only).
+It adds that the newer version is also kept when the answer has `supersededVersion`. One save per
 user runs at a time: a second one is refused with 429 `save_running`. Signed (listed by
 `getSignatures()`, or a filled `/ByteRange [0 b c d]`, the one rule of
 `pdfSignature.ts` for page and server; an empty signature field is neither) and
