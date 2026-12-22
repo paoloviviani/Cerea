@@ -51,7 +51,6 @@ import {
 } from "./turnState";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
 import { saveTurnMessage } from "#lib/server/conversation/messageStore.ts";
-import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { compressUpdatesForStorage } from "./compressUpdates";
 import { deferDelayMs, liveProducerCount, otherParkedRows, roundBlocker } from "./roundJoin";
 import { appConfig } from "#lib/server/appConfig.ts";
