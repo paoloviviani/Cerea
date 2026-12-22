@@ -150,6 +150,8 @@ describe("apiRoute", () => {
 	it.each([
 		[() => error(404, "No such thing."), 404, "not_found", "No such thing."],
 		[() => error(429, "Slow down."), 429, "rate_limited", "Slow down."],
+		[() => error(502, "Bad answer."), 502, "upstream_error", "Bad answer."],
+		[() => error(504, "No answer."), 504, "upstream_timeout", "No answer."],
 		[
 			() => {
 				throw new ApiProblem("conflict", "Already there.");
@@ -183,6 +185,14 @@ describe("apiRoute", () => {
 		expect(res.headers.get("content-type")).toBe("text/event-stream");
 		expect(res.headers.get("cache-control")).toBe("no-store");
 		expect(text).toBe("data: x\n\n");
+	});
+
+	it("sends an ownResponse entry's Response as it is", async () => {
+		const own = apiRoute(
+			{ ...entry, ownResponse: true },
+			() => new Response('{"extra":1}', { headers: { "content-type": "application/json" } })
+		);
+		expect((await call(own)).text).toBe('{"extra":1}');
 	});
 
 	it("keeps a header the handler set", async () => {

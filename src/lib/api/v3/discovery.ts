@@ -21,11 +21,18 @@ export const discoveryEndpoint = defineEndpoint({
 			})
 		),
 		apiBasePath: z.string(),
+		issuer: z
+			.string()
+			.describe(
+				"The server's public address, without a trailing slash. An app compares it with the `iss` that sign-in returns (RFC 9207)."
+			),
 		signIn: z.object({
-			available: z.boolean().describe("False where the instance has no sign-in."),
-			authorize: z.string().describe("The page to open in the system browser."),
-			token: z.string(),
-			revoke: z.string(),
+			available: z
+				.boolean()
+				.describe("False where apps cannot sign in; the addresses are then left out."),
+			authorize: z.string().optional().describe("The page to open in the system browser."),
+			token: z.string().optional(),
+			revoke: z.string().optional(),
 		}),
 	}),
 });
