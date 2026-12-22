@@ -474,27 +474,41 @@ describe("delegate: limits and stopping", () => {
 });
 
 describe("delegate: the chat's own tools", () => {
-	it("runs the chat's own tool instances, so per-turn caps (fetches, searches) hold across sub-agents", async () => {
-		let uses = 0;
-		const fetchTool: BuiltinTool = {
-			...builtin("web_fetch"),
+	it("gives each sub-agent its own instance of a tool that counts per run, and shares the rest", async () => {
+		let shared = 0;
+		let made = 0;
+		const perRun: number[] = [];
+		const counting = (name: string, count: () => void): BuiltinTool => ({
+			...builtin(name),
 			execute: async () => {
-				uses += 1;
-				return { resultText: `page ${uses}` };
+				count();
+				return { resultText: "page" };
+			},
+		});
+		const fetchTool: BuiltinTool = {
+			...counting("web_fetch", () => expect.unreachable("the turn's own instance ran")),
+			forSubAgent: () => {
+				const run = made++;
+				perRun.push(0);
+				return counting("web_fetch", () => (perRun[run] += 1));
 			},
 		};
-		const { openai } = upstream([
-			{ calls: [{ name: "web_fetch", args: { url: "https://a.test/x" } }] },
-			{ content: "done" },
-			{ calls: [{ name: "web_fetch", args: { url: "https://a.test/y" } }] },
-			{ content: "done again" },
-		]);
+		const searchTool = counting("web_search", () => (shared += 1));
+		const round = {
+			calls: [
+				{ name: "web_fetch", args: { url: "https://a.test/x" } },
+				{ name: "web_search", args: { query: "x" } },
+			],
+		};
+		const { openai } = upstream([round, { content: "done" }, round, { content: "done again" }]);
+		const rest = HOST.filter((t) => t.name !== "web_fetch" && t.name !== "web_search");
 		const { delegate } = make(openai, {
-			deps: { hostBuiltinTools: [...HOST.filter((t) => t.name !== "web_fetch"), fetchTool] },
+			deps: { hostBuiltinTools: [...rest, fetchTool, searchTool] },
 		});
 		await delegate.execute({ task: BRIEF }, context().ctx);
 		await delegate.execute({ task: `${BRIEF} again` }, context().ctx);
-		expect(uses).toBe(2);
+		expect(perRun).toEqual([1, 1]);
+		expect(shared).toBe(2);
 	});
 });
 

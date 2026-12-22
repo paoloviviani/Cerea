@@ -103,7 +103,6 @@ describe("background tasks and wakes under two keys", () => {
 			title: "t",
 			task: "t",
 			tools: [],
-			budgets: { maxSteps: 1, maxTokens: 1, timeoutMs: 1 },
 		});
 		expect(task.userId).toBe("gw-a");
 	});
