@@ -321,6 +321,11 @@ export async function listApprovals(
 	};
 }
 
+/** A browser's sign-in time, kept with its answer. An app's sign-in is read when it is needed. */
+function cookieAuthTime(locals: App.Locals): { authTime?: Date } {
+	return !locals.appSignIn && locals.authTime ? { authTime: locals.authTime } : {};
+}
+
 export async function answerApproval(
 	event: RequestEvent,
 	params: { id: string; approvalId: string },
@@ -337,6 +342,7 @@ export async function answerApproval(
 			serverResume: {
 				...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 				...(locals.user ? { userId: locals.user._id } : {}),
+				...cookieAuthTime(locals),
 			},
 		})
 	);
@@ -364,6 +370,7 @@ async function resumeOnServer(locals: App.Locals, conversationId: ObjectId, elic
 			toolUuid: row.pending.toolUuid,
 			userId: locals.user?._id,
 			sessionId: locals.sessionId,
+			...cookieAuthTime(locals),
 		},
 	});
 	void import("#lib/server/generation/parkedSweeper.ts").then((sweeper) =>

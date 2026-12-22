@@ -1081,6 +1081,12 @@ export class Database {
 			.createIndex({ conversationId: 1, status: 1 })
 			.catch((e) => logger.error(e, "Error creating index for mcpElicitations by conversationId"));
 
+		// Answers nothing has queued, newest first (`backfillApprovalResumes`): looked for across all
+		// conversations on every approval sweep.
+		mcpElicitations
+			.createIndex({ status: 1, resolvedAt: -1 })
+			.catch((e) => logger.error(e, "Error creating index for mcpElicitations by resolvedAt"));
+
 		// The Needs-you inbox's browse asks (ADR 0116): one user's pending rows, sparse because
 		// only the browse approver stores a `userId`.
 		mcpElicitations

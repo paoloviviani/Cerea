@@ -30,7 +30,11 @@
 		data-tag={tag}
 	>
 		<Icon class="size-5" />
-		<span class="h-2.5 text-[10px] leading-none font-semibold tracking-normal whitespace-nowrap">
+		<!-- A label is chosen to fit (TypeTile.svelte.test.ts); one that does not is cut, never spilled. -->
+		<span
+			class="h-2.5 max-w-full overflow-x-clip text-[10px] leading-none font-semibold tracking-normal text-ellipsis whitespace-nowrap"
+			data-testid="artifact-type-tag"
+		>
 			{tag ?? ""}
 		</span>
 	</div>

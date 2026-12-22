@@ -160,12 +160,12 @@ export interface McpElicitation extends Timestamps {
 	 * Answered through `/api/v3`: the server carries the turn on, as this session. A web answer of a
 	 * question or a connector's form has none, because the page asks for the reply to go on itself.
 	 */
-	serverResume?: { sessionId?: string; userId?: ObjectId };
+	serverResume?: { sessionId?: string; userId?: ObjectId; authTime?: Date };
 	/**
 	 * The web session that gave the answer, when the server carries the turn on for it: the call and
 	 * the rest of the turn are judged by it, not by the session that asked.
 	 */
-	answeredBy?: { sessionId?: string };
+	answeredBy?: { sessionId?: string; authTime?: Date };
 	/** Closed because the user stopped the turn: cancelled, never applied. */
 	stopped?: boolean;
 	pending?: PendingCall;
@@ -237,6 +237,8 @@ export interface PendingToolApprovalCall extends PendingCallBase {
 	/** Who the turn belongs to, so the deny-timeout sweep can resume with no request to read an identity from. */
 	userId?: ObjectId;
 	sessionId?: string;
+	/** Set when a turn held to a sign-in asked: when that sign-in was made (`code/stepUp.ts`). */
+	authTime?: Date;
 }
 
 /** The helper a paused tool call belongs to. */
