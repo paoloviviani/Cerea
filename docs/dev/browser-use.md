@@ -130,7 +130,8 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   model reads. The folder is not a shared folder: `read_download` is the only tool that reaches it, and
   the connector is present on a computer with that folder even with no shared folders. The model
   also sees `read_download` among `cerea-files`' tools (its description says it is for Cerea).
-- **Context control** (`playwrightTrim.ts`, applied in `runMcpFlow.ts` to every request: `forModel`).
+- **Context control** (`playwrightTrim.ts`; `forModel`, built in `runMcpFlow.ts` and applied to every request by the
+  turn's policy, `agentLoop/turnPolicy.ts`).
   `browser_snapshot` returns the whole tree inline (5k tokens on a form, 54k docs.python.org, 205k a long
   Wikipedia article) and `browser_find` up to 54k; acting calls return ~70-200 tokens. A pure function of
   the messages, so a rebuilt history gives the request the earlier rounds sent: (1) only the latest page

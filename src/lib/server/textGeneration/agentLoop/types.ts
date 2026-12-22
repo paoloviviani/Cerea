@@ -82,9 +82,7 @@ export type RepairVerdict<U, R> =
 	| { kind: "retry"; append: ChatCompletionMessageParam[]; log?(attempt: number): void }
 	/** Treat these as the round's calls (a call recovered from the reply). */
 	| { kind: "calls"; calls: ChatCompletionMessageFunctionToolCall[]; log?(attempt: number): void }
-	| { kind: "answerWithoutTools"; end: Ending<U, R> }
-	/** Run no calls; finish with the reply. */
-	| { kind: "finish" };
+	| { kind: "answerWithoutTools"; end: Ending<U, R> };
 
 /** One fix for a bad reply. The engine counts its retries and calls and holds them to `max`. */
 export interface Repair<U, R> {
@@ -93,6 +91,8 @@ export interface Repair<U, R> {
 	max?: number;
 	/** Once over `max`, the reply's calls are not run (they are known to be broken). */
 	discardsCallsWhenExhausted?: boolean;
+	/** Told when it wanted to act again after its last attempt, for its log. */
+	onExhausted?(state: RunState): void;
 	detect(input: RepairInput): RepairVerdict<U, R>;
 }
 
@@ -112,7 +112,21 @@ export type ExecuteCalls<U, R> = (
  * How a round of calls came out: the messages to add after the assistant's, or the end of the run
  * (parked on a question, or stopped), in which case nothing more is added or saved.
  */
-export type Settled<R> = { messages: ChatCompletionMessageParam[] } | { ended: R };
+export type Settled<R> =
+	| {
+			messages: ChatCompletionMessageParam[];
+			/** Replaces the engine's thread before `messages` are added (older pictures dropped). */
+			thread?: ChatCompletionMessageParam[];
+	  }
+	| { ended: R };
+
+/**
+ * What comes of a request that failed for good. `retry` sends it once more with this thread, which
+ * replaces the engine's; if that fails too, its error is thrown (a round) or the last call is
+ * unanswered. `result` and `end` are read only for a round's call.
+ */
+export type ModelFailure<U, R> =
+	{ result: R } | { end: Ending<U, R> } | { retry: ChatCompletionMessageParam[] };
 
 export interface AgentLoopPolicy<U, R, K> {
 	/** The thread and where it is kept. */
@@ -136,7 +150,7 @@ export interface AgentLoopPolicy<U, R, K> {
 	started?(): void;
 	abort: {
 		/** Checked at the start of each round: a value ends the run with it. */
-		stopped(): R | undefined;
+		stopped(state: RunState): R | undefined;
 		/** The same, after a model call. */
 		afterReply?(): R | undefined;
 	};
@@ -154,17 +168,39 @@ export interface AgentLoopPolicy<U, R, K> {
 		/** What stops a round's call, or the last call without tools. Read at each call. */
 		signal(call: "round" | "last"): AbortSignal | undefined;
 		/**
-		 * Send one request. Retried on upstream trouble. In a round, only this is covered by
-		 * `failed`; what the reader throws is thrown by the run.
+		 * Send one request. Retried on upstream trouble. Only this is covered by `failed`; what the
+		 * reader throws is thrown by a round, and leaves the last call unanswered.
 		 */
 		open(input: {
 			messages: ChatCompletionMessageParam[];
 			withTools: boolean;
 			signal: AbortSignal | undefined;
+			state: RunState;
 		}): Promise<ModelReader<U>>;
-		onBackoff(info: { attempt: number; delayMs: number; err: unknown; round: number }): void;
-		/** A round's call failed for good: end with a result, or through the last call. */
-		failed(err: unknown, state: RunState): { result: R } | { end: Ending<U, R> };
+		onBackoff(info: {
+			attempt: number;
+			delayMs: number;
+			err: unknown;
+			round: number;
+			call: "round" | "last";
+		}): void;
+		/**
+		 * A request failed for good. A round then ends with a result or through the last call, or is
+		 * sent again. For the last call only `retry` is read; anything else, or a throw, leaves it
+		 * unanswered. `messages` is the thread that was sent.
+		 */
+		failed(
+			err: unknown,
+			state: RunState,
+			at: { call: "round" | "last"; messages: ChatCompletionMessageParam[] }
+		): Yielding<U, ModelFailure<U, R>>;
+		/** Complete a reply's calls before the assistant message is built from them. */
+		recoverCalls?(input: {
+			reply: ModelReply;
+			calls: ChatCompletionMessageFunctionToolCall[];
+			state: RunState;
+			messages: ChatCompletionMessageParam[];
+		}): Yielding<U, ChatCompletionMessageFunctionToolCall[]>;
 		/** The assistant message that carries a round's calls. */
 		assistantMessage(
 			reply: ModelReply,

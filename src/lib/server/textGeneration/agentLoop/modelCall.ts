@@ -1,4 +1,4 @@
-/** The model call as the engine sees it. The non-streaming call now; the streaming one follows. */
+/** The model call as the engine sees it. The streaming reader is `streamingCall.ts`. */
 import type { OpenAI } from "openai";
 import type {
 	ChatCompletionCreateParamsNonStreaming,
@@ -14,6 +14,15 @@ export interface ModelReply {
 	finishReason?: string | null;
 	/** What the provider says the request and reply came to, when it says. */
 	totalTokens?: number;
+	/** A streamed reply's calls as they came; `toolCalls` fills a missing id or name with "". */
+	fragments?: StreamedCallFragment[];
+}
+
+/** One call as its deltas added up; the id or the name may never have arrived. */
+export interface StreamedCallFragment {
+	id?: string;
+	name?: string;
+	arguments: string;
 }
 
 /** Reads a request that was sent; a streaming one yields as it goes. */

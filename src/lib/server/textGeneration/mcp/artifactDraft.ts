@@ -1,6 +1,6 @@
 /**
  * Incremental preview of an `artifact` tool call while its arguments stream
- * in (`runMcpFlow.ts` accumulation loop). Providers stream
+ * in (`agentLoop/streamingCall.ts` accumulation loop). Providers stream
  * `delta.tool_calls[].function.arguments` as fragments of one JSON object;
  * this extracts the partial `content` string (plus the short identifying
  * fields) without waiting for the call to complete.

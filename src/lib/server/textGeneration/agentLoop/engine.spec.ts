@@ -283,4 +283,115 @@ describe("runAgentLoop", () => {
 		};
 		expect((await drain(failing)).result).toBe("request failed");
 	});
+
+	it("sends a request again with the thread the policy gives, in a round and in the last call", async () => {
+		const retried = [{ role: "user" as const, content: "without pictures" }];
+		const sent: unknown[] = [];
+		const p = policy([reply({ content: "done" })]);
+		const open = p.model.open;
+		let refusals = 1;
+		p.model.open = async (input) => {
+			sent.push(input.messages);
+			if (refusals-- > 0) throw new Error("refused");
+			return open(input);
+		};
+		const calls: string[] = [];
+		p.model.failed = (_err, _state, { call: kind }) => (calls.push(kind), { retry: retried });
+		expect((await drain(p)).result).toBe("finished: done");
+		expect(sent).toEqual([p.thread.initial, retried]);
+
+		const last = policy([reply({ content: "answer" })], {
+			budgets: {
+				limits: [
+					{
+						reached: () => true,
+						end: { instruction: "now", answered: (t) => t, unanswered: () => "unanswered" },
+					},
+				],
+				nudges: [],
+				roundNudges: [],
+			},
+		});
+		const openLast = last.model.open;
+		refusals = 1;
+		sent.length = 0;
+		last.model.open = async (input) => {
+			sent.push(input.messages);
+			if (refusals-- > 0) throw new Error("refused");
+			return openLast(input);
+		};
+		last.model.failed = p.model.failed;
+		expect((await drain(last)).result).toBe("answer");
+		expect(calls).toEqual(["round", "last"]);
+		expect(sent[1]).toBe(retried);
+	});
+
+	it("asks the policy once per request: a retry that fails too is thrown", async () => {
+		const p = policy([reply()]);
+		let asked = 0;
+		p.model.open = async () => {
+			throw new Error("still refused");
+		};
+		p.model.failed = () => (asked++, { retry: p.thread.initial });
+		await expect(drain(p)).rejects.toThrow("still refused");
+		expect(asked).toBe(1);
+	});
+
+	it("leaves the last call unanswered with its own error when the policy throws", async () => {
+		const failures: unknown[] = [];
+		const down = new Error("down");
+		const p = policy([reply()], {
+			budgets: {
+				limits: [
+					{
+						reached: () => true,
+						end: {
+							instruction: "now",
+							answered: (t) => t,
+							unanswered: (failure) => (failures.push(failure?.error), "unanswered"),
+						},
+					},
+				],
+				nudges: [],
+				roundNudges: [],
+			},
+		});
+		p.model.open = async () => {
+			throw down;
+		};
+		p.model.failed = (err) => {
+			throw err;
+		};
+		expect((await drain(p)).result).toBe("unanswered");
+		expect(failures).toEqual([down]);
+	});
+
+	it("completes the calls before the assistant message is built from them", async () => {
+		const p = policy([reply({ toolCalls: [call("")] }), reply({ content: "done" })]);
+		const finished = vi.fn();
+		p.calls.finished = finished;
+		p.model.recoverCalls = async function* () {
+			yield "recovering";
+			return [call("c1")];
+		};
+		const assistant = vi.spyOn(p.model, "assistantMessage");
+		expect((await drain(p)).yielded).toEqual(["recovering", "update"]);
+		expect(assistant.mock.calls[0]?.[1]).toEqual([call("c1")]);
+		expect(finished.mock.calls[0]?.[0]).toEqual([{ id: "c1", name: "tool", arguments: "{}" }]);
+	});
+
+	it("adds a settled round to the thread the policy gives back", async () => {
+		const saved: unknown[][] = [];
+		const p = policy([reply({ toolCalls: [call("c1")] }), reply({ content: "done" })]);
+		p.thread.save = async (messages) => void saved.push(messages);
+		p.calls.settle = () => ({
+			thread: [{ role: "user", content: "rewritten" }],
+			messages: [{ role: "tool", tool_call_id: "c1", content: "ran" }],
+		});
+		await drain(p);
+		expect(saved[1]).toEqual([
+			{ role: "user", content: "rewritten" },
+			{ role: "tool", tool_call_id: "c1", content: "ran" },
+		]);
+	});
 });

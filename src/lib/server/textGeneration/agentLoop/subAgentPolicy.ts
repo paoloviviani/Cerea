@@ -700,7 +700,9 @@ export function buildSubAgentPolicy(input: {
 				const cause = isRateLimitError(err) ? "Rate limited" : "Upstream error";
 				emitProgress(round, `${cause} — retrying in ${Math.round(delayMs / 1000)}s`);
 			},
-			failed: (err, { round }) => {
+			failed: (err, { round }, { call }) => {
+				// The forced summary's failure is the ending's to report.
+				if (call === "last") throw err;
 				if (ctx.abortSignal?.aborted) return { result: { error: "Aborted by user" } };
 				if (timedOut()) return { end: timeSummary(announceTime) };
 				const message = err instanceof Error ? err.message : String(err);
