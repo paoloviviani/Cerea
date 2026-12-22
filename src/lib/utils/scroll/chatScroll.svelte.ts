@@ -29,6 +29,7 @@ import {
 	anchorMinHeight,
 	bottomClearance,
 	ANCHOR_TOP_OFFSET_PX,
+	ASK_CLEARANCE_PX,
 	MIN_CLEARANCE_PX,
 } from "./geometry";
 
@@ -112,6 +113,8 @@ export class ChatScroll {
 	private container: HTMLElement | null = null;
 	private contentEl: (() => HTMLElement | null | undefined) | null = null;
 	private composerHeight: number | undefined;
+	/** The button rows of the cards on screen that wait for an answer. */
+	private asks = new Set<HTMLElement>();
 	private gutterPx = -1;
 
 	private lastConversationKey: string | undefined;
@@ -178,6 +181,37 @@ export class ChatScroll {
 		this.composerHeight = height;
 		this.bottomClearancePx = bottomClearance(height);
 		this.controller?.recompute();
+		for (const actions of this.asks) this.showAsk(actions);
+	}
+
+	// --- cards that wait for an answer ------------------------------------------------
+
+	/**
+	 * A card with buttons for the user appeared. Read mode parks the view at the turn's start,
+	 * so a card further down would wait behind the composer: the view moves down until its
+	 * buttons clear it, and again when the card grows (a picture loading). Never up, and not
+	 * for a reader who scrolled up to read: they have the jump button. A followed view needs
+	 * nothing. Returns the cleanup.
+	 */
+	revealAsk = (actions: HTMLElement) => {
+		this.asks.add(actions);
+		// Fires once laid out, then on every change of the card's size.
+		const observer = new ResizeObserver(() => this.showAsk(actions));
+		observer.observe(actions.parentElement ?? actions);
+		return () => {
+			observer.disconnect();
+			this.asks.delete(actions);
+		};
+	};
+
+	private showAsk(actions: HTMLElement) {
+		const container = this.container;
+		const controller = this.controller;
+		if (!container || !controller || controller.pinned || controller.readerScrolledUp) return;
+		const floor =
+			container.getBoundingClientRect().bottom - (this.composerHeight ?? 0) - ASK_CLEARANCE_PX;
+		const hidden = actions.getBoundingClientRect().bottom - floor;
+		if (hidden > 0.5) controller.scrollTo(container.scrollTop + hidden);
 	}
 
 	// --- turn structure -------------------------------------------------------------
@@ -312,6 +346,8 @@ export class ChatScroll {
 						ANCHOR_TOP_OFFSET_PX
 				: container.scrollHeight - container.clientHeight;
 		};
+		// The landing is made for them: whatever they read before the send is behind them.
+		controller.setReaderScrolledUp(false);
 		if (behavior === "animate") controller.animateTo(target);
 		else controller.scrollTo(target());
 	}
@@ -382,6 +418,7 @@ export class ChatScroll {
 			this.previousAbove(container, '[data-message-type="user"]', containerTop) ??
 			this.previousAbove(container, "[data-message-id]", containerTop);
 		if (previous === undefined) return;
+		this.controller?.setReaderScrolledUp(true);
 		this.controller?.animateTo(container.scrollTop + previous - PREVIOUS_TOP_OFFSET_PX);
 	}
 

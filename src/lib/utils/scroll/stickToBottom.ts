@@ -134,6 +134,10 @@ export class StickToBottomController {
 	private lastMax: number;
 	private upwardDrift = 0;
 
+	/** The reader moved the view up to read, and has not come back since. A view that is
+	 * merely parked (read mode's landing) does not count. */
+	private readerUp = false;
+
 	private anim: Animation | null = null;
 	private rafId: number | null = null;
 
@@ -241,6 +245,16 @@ export class StickToBottomController {
 		return this.state.pinned;
 	}
 
+	get readerScrolledUp(): boolean {
+		return this.readerUp;
+	}
+
+	/** Set by a move the reader asked for that leads away from the end (jump to previous);
+	 * cleared by a landing made for them. */
+	setReaderScrolledUp(value: boolean) {
+		this.readerUp = value;
+	}
+
 	private recomputeState(forceNotify = false, geometry?: { top: number; distance: number }) {
 		const distance = geometry?.distance ?? this.maxScrollTop() - this.clampedTop();
 		const top = geometry?.top ?? this.clampedTop();
@@ -268,6 +282,7 @@ export class StickToBottomController {
 			return;
 		}
 		this.state = { ...this.state, pinned };
+		if (pinned) this.readerUp = false;
 		this.applyOverflowAnchor();
 		// recomputeState compares everything except pinned (which we just
 		// changed), so force exactly one notification for the transition.
@@ -542,7 +557,10 @@ export class StickToBottomController {
 					// The user's own movement — or, with a quiet DOM, the browser
 					// navigating on the reader's behalf (find-in-page, assistive
 					// technology), which is theirs to keep just the same.
-					if (this.gesturedUp()) this.lastUpGestureAt = performance.now();
+					if (this.gesturedUp()) {
+						this.lastUpGestureAt = performance.now();
+						this.readerUp = true;
+					}
 					this.upwardDrift += this.lastTop - top;
 					if (this.upwardDrift >= UNPIN_DRIFT_PX && (this.state.pinned || this.anim)) {
 						this.unpin();

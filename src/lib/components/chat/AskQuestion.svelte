@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useRevealAsk } from "#lib/utils/scroll/revealAsk.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import LucideArrowLeft from "~icons/lucide/arrow-left";
 	import LucideChevronDown from "~icons/lucide/chevron-down";
@@ -157,6 +158,9 @@
 		"flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 text-left transition-colors " +
 		"hover:bg-hover " +
 		"focus:ring-2 focus:ring-gray-300 focus:outline-hidden";
+
+	/** Brings the buttons above the composer when the card appears. */
+	const revealAsk = useRevealAsk();
 </script>
 
 <div
@@ -272,7 +276,7 @@
 					<p class="mt-2 text-xs text-danger">{error}</p>
 				{/if}
 
-				<div class="mt-2 flex min-h-8 items-center gap-2">
+				<div class="mt-2 flex min-h-8 items-center gap-2" use:revealAsk>
 					{#if step > 0}
 						<button
 							type="button"
