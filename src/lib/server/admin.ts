@@ -72,7 +72,8 @@ export async function callerIdentity(locals: App.Locals): Promise<CallerIdentity
 			// Note what is *not* done here: no local fallback, no "or
 			// locals.user.isAdmin". A flag the gateway did not set is not an
 			// answer to this question.
-			isAdmin: body.is_admin === true,
+			// An app's token never has administrator rights (ADR 0169).
+			isAdmin: body.is_admin === true && !locals.appSignIn,
 			credential: typeof body.credential === "string" ? body.credential : "unknown",
 			groups: Array.isArray(body.groups) ? body.groups.map(String) : [],
 			defaultBillingGroup:

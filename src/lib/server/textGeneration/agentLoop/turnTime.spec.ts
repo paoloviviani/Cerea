@@ -24,7 +24,7 @@ describe("the turn's tool phase", () => {
 			conversationId: { toString: () => "c" },
 		} as unknown as Parameters<typeof buildTurnPolicy>[0]);
 		const reached = () =>
-			policy.budgets.limits.some((limit) => limit.reached({ round: 1 } as never));
+			policy.budgets.limits.some((limit) => limit.reached({ round: 1 } as never, []));
 		policy.started?.();
 		const done = subAgentTime.working(MAX_TURN_MS * 3);
 		vi.advanceTimersByTime(MAX_TURN_MS * 2);

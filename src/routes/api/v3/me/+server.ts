@@ -9,6 +9,7 @@ export const GET = apiRoute(meEndpoint, async ({ locals }) => {
 	return {
 		user: user
 			? {
+					id: user._id.toString(),
 					username: user.username ?? null,
 					name: user.name,
 					email: user.email ?? null,

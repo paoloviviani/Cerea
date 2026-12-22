@@ -46,6 +46,11 @@ interface EndpointBase {
 	 * once from code, never for anything of a user's. `response` still describes it.
 	 */
 	ownResponse?: true;
+	/**
+	 * Documented only: an OAuth endpoint, whose own handler takes a form body and answers errors
+	 * as RFC 6749 does. `apiRoute` does not serve it, so `errors` stays empty.
+	 */
+	oauth?: true;
 }
 
 /**

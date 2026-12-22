@@ -58,7 +58,8 @@ export interface Ending<U, R> {
 }
 
 export interface Limit<U, R> {
-	reached(state: RunState): boolean;
+	/** `messages` is the thread as the next round would take it. */
+	reached(state: RunState, messages: ChatCompletionMessageParam[]): boolean;
 	end: Ending<U, R>;
 }
 
@@ -124,10 +125,16 @@ export type Settled<R> =
 /**
  * What comes of a request that failed for good. `retry` sends it once more with this thread, which
  * replaces the engine's; if that fails too, its error is thrown (a round) or the last call is
- * unanswered. `result` and `end` are read only for a round's call.
+ * unanswered, unless `again` answers a round's second error with an ending. `result` and `end` are
+ * read only for a round's call.
  */
 export type ModelFailure<U, R> =
-	{ result: R } | { end: Ending<U, R> } | { retry: ChatCompletionMessageParam[] };
+	| { result: R }
+	| { end: Ending<U, R> }
+	| {
+			retry: ChatCompletionMessageParam[];
+			again?(error: unknown): Ending<U, R> | undefined;
+	  };
 
 export interface AgentLoopPolicy<U, R, K> {
 	/** The thread and where it is kept. */

@@ -45,6 +45,7 @@ const GENERATED = join(SRC, "lib", "paraglide");
  * A directory entry covers everything below it.
  */
 export const CONVERTED = [
+	"src/routes/app-sign-in",
 	"src/lib/components/CodeBlock.svelte",
 	"src/lib/components/CopyToClipBoardBtn.svelte",
 	"src/lib/components/DeleteAllConversationsModal.svelte",

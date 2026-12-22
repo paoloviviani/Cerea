@@ -6,10 +6,12 @@ import { describe, expect, it } from "vitest";
 import type { RequestHandler } from "@sveltejs/kit";
 import { routeIdOf } from "#lib/api/v3/define.ts";
 import { ENDPOINTS } from "#lib/api/v3/registry.ts";
-import { OAUTH_API_ROUTE_IDS } from "../oauthRoutes.ts";
+import { isAppOAuthRoute } from "#lib/server/appSignIn/hook.ts";
 import { apiMethodNotAllowed, apiNotFound, apiRouteEntry } from "../route.ts";
 
 const CATCH_ALL = "/api/v3/[...path]";
+/** Documented only: their handlers are their own. */
+const OAUTH_IDS = new Set(ENDPOINTS.filter((entry) => entry.oauth).map(routeIdOf));
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
 
 // Every route file of the app, not only `src/routes/api/v3`: a `(group)` directory puts a file
@@ -56,7 +58,7 @@ describe("the public API's route files", () => {
 	});
 
 	for (const [id, mod] of byId) {
-		if (id === CATCH_ALL || OAUTH_API_ROUTE_IDS.has(id)) continue;
+		if (id === CATCH_ALL || OAUTH_IDS.has(id)) continue;
 		it(`${id} exports only apiRoute handlers of its own entries`, () => {
 			const methods = Object.keys(mod).filter((name) => METHODS.includes(name));
 			expect(methods.length).toBeGreaterThan(0);
@@ -75,8 +77,17 @@ describe("the public API's route files", () => {
 	it("has a route file for every entry", () => {
 		for (const entry of ENDPOINTS) {
 			const handler = byId.get(routeIdOf(entry))?.[entry.method];
-			expect(apiRouteEntry(handler), entry.name).toBe(entry);
+			expect(handler, entry.name).toBeDefined();
+			expect(apiRouteEntry(handler), entry.name).toBe(entry.oauth ? undefined : entry);
 		}
+	});
+
+	it("serves the OAuth entries with their own POST, which the request hook lets by", () => {
+		expect([...OAUTH_IDS].sort()).toEqual(["/api/v3/auth/revoke", "/api/v3/auth/token"]);
+		for (const id of OAUTH_IDS) {
+			expect(Object.keys(byId.get(id) ?? {})).toEqual(["POST"]);
+		}
+		for (const id of byId.keys()) expect(isAppOAuthRoute(id), id).toBe(OAUTH_IDS.has(id));
 	});
 
 	it("names every operation and path once, with parameters matching the path", () => {

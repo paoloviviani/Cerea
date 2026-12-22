@@ -42,8 +42,9 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { identities, me, type GatewayIdentityOptions } from "./identity/gatewayIdentity";
 import { findStrays, mergeStrays } from "./identity/gatewayLogin";
+import { APP_SESSION_PREFIX } from "./appSignIn/sessionId.ts";
 import { personKeyWindowOpen } from "./identity/personKey";
-import type { ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { appConfig } from "#lib/server/appConfig.ts";
 
 export type GatewaySessionOutcome =
@@ -210,6 +211,23 @@ export async function settleGatewayFolds(): Promise<void> {
 	while (foldsInFlight.size > 0) await Promise.all([...foldsInFlight.values()]);
 }
 
+/**
+ * What a `sessionId` stands for: a web session, or an app's sign-in (ADR 0169), whose `createdAt`
+ * here is when the web session that approved it began.
+ */
+async function sessionSubject(sessionId: string) {
+	if (!sessionId.startsWith(APP_SESSION_PREFIX)) {
+		return collections.sessions.findOne({ sessionId });
+	}
+	const id = sessionId.slice(APP_SESSION_PREFIX.length);
+	if (!ObjectId.isValid(id)) return null;
+	const signIn = await collections.appSignIns.findOne({
+		_id: new ObjectId(id),
+		revokedAt: { $exists: false },
+	});
+	return signIn && { userId: signIn.userId, createdAt: signIn.signedInAt };
+}
+
 export async function gatewaySessionCheck(
 	sessionId: string,
 	token: string,
@@ -240,12 +258,12 @@ export async function gatewaySessionCheck(
 		// 401/403: refused outright.
 		lastGoodAnswerAt.set(sessionId, now);
 		outcome = { kind: "ended" };
-		const ended = await collections.sessions.findOne({ sessionId });
+		const ended = await sessionSubject(sessionId);
 		userKey = ended ? (await userIdOfOwner(ended.userId))?.toString() : undefined;
 	} else {
 		lastGoodAnswerAt.set(sessionId, now);
 		const body = result.value;
-		const session = await collections.sessions.findOne({ sessionId });
+		const session = await sessionSubject(sessionId);
 		const userId = session ? await userIdOfOwner(session.userId) : null;
 		const user = userId ? await collections.users.findOne({ _id: userId }) : null;
 		userKey = userId?.toString();
