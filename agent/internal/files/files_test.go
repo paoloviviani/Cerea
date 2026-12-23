@@ -240,3 +240,21 @@ func TestMatchDeny(t *testing.T) {
 		}
 	}
 }
+
+func TestListMarksIgnoredBesideAName(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	s := New(nil)
+	write(t, root, ".gitignore", "*.log\n")
+	write(t, root, ":!odd", "x\n")
+	write(t, root, "a.log", "x\n")
+	res, err := s.List(context.Background(), root, ".", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range res.Entries {
+		if e.Ignored != (e.Name == "a.log") {
+			t.Errorf("%s ignored = %v", e.Name, e.Ignored)
+		}
+	}
+}

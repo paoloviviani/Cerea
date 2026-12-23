@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -212,5 +213,26 @@ func TestRemoveWorktreeRefusesDirtyWithoutForce(t *testing.T) {
 	}
 	if err := RemoveWorktree(context.Background(), from.Path, w.Path, true); err != nil {
 		t.Fatalf("force must remove a dirty worktree: %v", err)
+	}
+}
+
+func TestCreateWorktreeRefusesALeadingDash(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	repo := newTestRepo(t, dir, "proj")
+	r := newTestRegistry(t)
+	from, err := r.Create("proj", repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ branch, base string }{
+		{"feature", "--no-checkout"}, {"feature", "-f"}, {"-feature", ""},
+	} {
+		_, err := r.CreateWorktree(context.Background(), from, c.branch, c.base, nil)
+		if err == nil || !strings.Contains(err.Error(), `must not start with "-"`) {
+			t.Errorf("branch %q base %q: %v", c.branch, c.base, err)
+		}
 	}
 }
