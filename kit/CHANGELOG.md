@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **With an alias of several models, a chat stays with the provider that answered it.** It moves when that provider fails, or after a pause in the chat (30 to 60 minutes by default). Replies can then be quicker and cost less, because the provider's prompt cache is kept. After an administrator puts a new model first, chats in use do not move at once. Coding sessions in Mistral Vibe need the next Pystino for the same. No action needed on update.
+- **With an alias of several models, a chat stays with the provider that answered it.** It moves when that provider fails, or after a pause in the chat (30 to 60 minutes by default). Replies can then be quicker and cost less, because the provider's prompt cache is kept. After an administrator puts a new model first, chats in use do not move at once, unless the alias had only one model before. Coding sessions in Mistral Vibe need the next Pystino for the same. No action needed on update.
 - **A file a coding agent showed no longer says "Generating…" for ever.** Files not opened yet show their kind. An opened file says "Reading the file…" while it loads, and says so when it could not be read. No action needed on update.
 - **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
 - **On a phone, the scroll arrows no longer cover the buttons of a coding agent's request in a chat.** No action needed on update.
