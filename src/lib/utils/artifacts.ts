@@ -441,13 +441,13 @@ export interface ArtifactVersion {
 	 * "version" is the file itself, read from the computer: how it stands now.
 	 * `gone`: no longer on the computer; `changed`: not the revision the agent
 	 * showed (the card and panel show the current file); `error`: could not be
-	 * read. `notLoaded`: files a page names that were not bundled into it
+	 * read; `offline`: never read, and the computer is offline now. `notLoaded`: files a page names that were not bundled into it
 	 * (ADR 0150 item 2: outside its folder, absolute, refused, past the bounds).
 	 * `content` is always the file as it is (Code tab, Copy, Download, diff).
 	 */
 	presented?: {
 		path: string;
-		state?: "gone" | "changed" | "error";
+		state?: "gone" | "changed" | "error" | "offline";
 		notLoaded?: string[];
 		/** No copy of the file is kept in Cerea (past a cap): it opens from the computer. */
 		notKept?: true;

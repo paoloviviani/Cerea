@@ -7,6 +7,9 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A file a coding agent showed no longer says "Generating…" for ever.** Files not opened yet show their kind. An opened file says "Reading the file…" while it loads, and says so when it could not be read. No action needed on update.
+- **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
+- **On a phone, the scroll arrows no longer cover the buttons of a coding agent's request in a chat.** No action needed on update.
 - **A new goose session no longer hangs on rare occasions.** goose could stop answering when its first session was created right after it started, until galopin was restarted. Update galopin on computers that run goose. No other action needed on update.
 - **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
 - **A coding session shows its model the first time it is opened.** After an update, or after a pause, the first session opened on a computer could show no model until the user opened another one and came back. Update galopin on computers that run coding agents to fix the cause; until then the page asks the computer again by itself, and the model can take a few seconds to appear.

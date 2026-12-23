@@ -82,6 +82,8 @@ export class PresentedFilesStore {
 	/** What Cerea kept of the shown files, by path (ADR 0150 item 3), and the computer's name. */
 	copies = $state<Record<string, AgentArtifact | undefined>>({});
 	machine = $state("");
+	/** The list of copies was read, or could not be: a file with none has none. */
+	copiesRead = $state(false);
 	/** A copy's text (and a page's preview) once read back from Cerea, by `copyKey`. */
 	texts = $state<Record<string, PresentedCopyText | undefined>>({});
 	/** A shown file the session could not keep, by path: the copy was past a cap. */
@@ -132,6 +134,7 @@ export class PresentedFilesStore {
 			},
 			() => undefined
 		);
+		void this.#copiesLoaded.then(() => (this.copiesRead = true));
 		return this.#copiesLoaded;
 	}
 
@@ -192,7 +195,8 @@ export class PresentedFilesStore {
 		const version = artifact?.versions.find((v) => v.sha256 === sha256);
 		if (!artifact || !version) return;
 		const key = copyKey(artifact.id, sha256);
-		if (this.texts[key]) return;
+		// A read that failed is tried again when the file is opened again.
+		if (this.texts[key] && !this.texts[key].failed) return;
 		const pending = this.#reading.get(key);
 		if (pending) return pending;
 		const run = (async () => {
@@ -306,7 +310,11 @@ export class PresentedFilesStore {
 	async sync(shown: PresentedFile[]): Promise<void> {
 		void this.loadCopies();
 		const latest = new Map<string, PresentedFile>();
-		for (const p of shown) latest.set(p.path, p);
+		for (const p of shown) {
+			// A file shown again counts as recent.
+			latest.delete(p.path);
+			latest.set(p.path, p);
+		}
 		const paths = [...latest.values()];
 		const ahead = new Set(
 			paths
@@ -317,7 +325,12 @@ export class PresentedFilesStore {
 		await Promise.all(
 			paths.map((p) =>
 				this.#lookup(p, {
-					text: ahead.has(p.path),
+					// A file already read stays read when it is shown again with other content.
+					// One that could not be read is tried again, or the panel would say it is loading.
+					text:
+						ahead.has(p.path) ||
+						this.live[p.path]?.text !== undefined ||
+						this.live[p.path]?.state === "error",
 					// A page that was opened stays bundled when the file changes under it.
 					bundle: this.live[p.path]?.previewHtml !== undefined,
 					force: false,

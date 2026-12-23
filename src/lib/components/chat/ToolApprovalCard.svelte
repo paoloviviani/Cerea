@@ -137,9 +137,8 @@
 	 * subagent its root allows, or by another client): not an error, and the
 	 * click's own verb would be a lie on the settled row. */
 	let alreadyAnswered = $state<string | null>(null);
-	/** Brings the buttons above the composer when the card appears. */
-	const reveal = useRevealAsk();
-	const revealAsk = (node: HTMLElement) => (flat ? undefined : reveal(node));
+	/** Brings the buttons above the composer when the card appears, unless it is drawn flat. */
+	const revealAsk = useRevealAsk(() => flat);
 
 	let settledLabel = $derived.by(() => {
 		if (alreadyAnswered && !resolved) return alreadyAnswered;
