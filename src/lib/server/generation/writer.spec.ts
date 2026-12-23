@@ -77,6 +77,31 @@ describe("generation writer cursor", { concurrent: false }, () => {
 		]);
 	});
 
+	// A reader that opens the events after the send must not sit out the flush timer.
+	it("writes a reply's first token at once", async () => {
+		const conversationId = new ObjectId();
+		const messageId = randomUUID();
+		const writer = await createGenerationWriter({
+			generationId: randomUUID(),
+			conversationId,
+			messageId,
+			snapshot: () => ({ content: "" }),
+		});
+		vi.useFakeTimers();
+		try {
+			writer.push(text("Hel"));
+		} finally {
+			// No timer has run: what is written now was not held for one.
+			vi.useRealTimers();
+		}
+
+		await vi.waitFor(
+			async () => expect(await collections.generationEvents.countDocuments({ messageId })).toBe(1),
+			{ timeout: 150, interval: 10 }
+		);
+		await writer.finish({ status: "completed" });
+	});
+
 	it("is not born stale when its run id was made long before", async () => {
 		const conversationId = new ObjectId();
 		const messageId = randomUUID();
