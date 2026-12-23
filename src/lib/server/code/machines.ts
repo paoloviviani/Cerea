@@ -94,6 +94,7 @@ import {
 	RUN_TOOLS_CALL_FEATURE,
 } from "#lib/server/code/machineCalls.ts";
 import { codeAgentsEnabled, localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
+import { ringComputers } from "#lib/server/bus/channels.ts";
 import { every } from "#lib/server/jobs/index.ts";
 import { stopAgentWork, type StopOp } from "#lib/server/code/stopAgentWork.ts";
 
@@ -332,6 +333,7 @@ function closeConnection(state: ConnectionState, code: number, reason: string): 
 	if (registry.get(state.deviceId) === state) {
 		registry.delete(state.deviceId);
 		notifyConnectionChange(state.deviceId, false);
+		ringComputers(state.principal.userId);
 	}
 }
 
@@ -1721,6 +1723,7 @@ export function acceptMachineConnection(
 			closeMcpChannels(state, "The machine link closed.");
 			registry.delete(state.deviceId);
 			notifyConnectionChange(state.deviceId, false);
+			ringComputers(state.principal.userId);
 		}
 	});
 
@@ -1938,6 +1941,7 @@ async function onHello(
 							enrolledIssuer: principal.iss,
 							backends: hello.backends,
 							agentVersion: hello.agent.version,
+							agentOs: hello.agent.os.slice(0, 32),
 							agentContainer: hello.agent.container === true,
 							...(machine ? { machine } : {}),
 							policy: hello.policy,
@@ -2006,6 +2010,7 @@ async function onHello(
 					enrolledIssuer: principal.iss,
 					backends: hello.backends,
 					agentVersion: hello.agent.version,
+					agentOs: hello.agent.os.slice(0, 32),
 					agentContainer: hello.agent.container === true,
 					...(hello.agent.upgrade ? { agentUpgrade: hello.agent.upgrade } : {}),
 					...(hello.agent.runMode ? { agentRunMode: hello.agent.runMode } : {}),
@@ -2116,6 +2121,7 @@ async function onHello(
 	}
 	registry.set(deviceId, state);
 	notifyConnectionChange(deviceId, true);
+	ringComputers(principal.userId);
 	scheduleAuthDeadline(state);
 	state.pingInterval = setInterval(() => {
 		if (Date.now() - state.lastPongAt > PONG_DEAD_AFTER_MS) {

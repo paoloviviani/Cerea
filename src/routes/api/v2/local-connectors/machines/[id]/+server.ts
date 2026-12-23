@@ -16,8 +16,9 @@ import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
+import { ringComputers } from "#lib/server/bus/channels.ts";
 import { requireLocalConnectors } from "#lib/server/localConnectors.ts";
-import { notifyDevicePaired } from "#lib/server/code/machines.ts";
+import { confirmPendingDevice } from "#lib/server/code/deviceActions.ts";
 import { removeOwnedDevice } from "#lib/server/code/removeDevice.ts";
 import { sessionAuthFresh } from "#lib/server/code/stepUp.ts";
 import { machineMode } from "#lib/types/machineProtocol.ts";
@@ -54,15 +55,8 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 		);
 	}
 
-	const now = new Date();
-	// Pinned to a pending connectors row: a row a hello just changed to an agent machine is not
-	// paired by this click, and its live link is not flipped.
-	const confirmed = await collections.codeDevices.updateOne(
-		{ _id: device._id, status: "pending", "machine.mode": "connectors" },
-		{ $set: { status: "paired", pairedAt: now, pairedVia: "approve", updatedAt: now } }
-	);
-	if (confirmed.modifiedCount !== 1) error(409, "That computer is not waiting for approval.");
-	notifyDevicePaired(device._id.toString(), "connectors");
+	if (!(await confirmPendingDevice(device)))
+		error(409, "That computer is not waiting for approval.");
 	return json({ confirmed: true });
 };
 
@@ -76,5 +70,6 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 		}
 		error(404, "No such computer.");
 	}
+	ringComputers(userId);
 	return json({ revoked: true });
 };
