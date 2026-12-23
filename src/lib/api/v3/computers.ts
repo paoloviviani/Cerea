@@ -99,7 +99,9 @@ const agentDetail = z
 	.object({
 		machineId: z
 			.string()
-			.describe("The id galopin enrolled with: how an app finds the computer it runs on."),
+			.describe(
+				"Identifies the computer galopin runs on, with the id it enrolled with. Not a secret that signs anything in, but do not log it or share it."
+			),
 		engines: z.array(engine),
 		capabilities: machineCapabilities,
 		policy: policy.describe(
@@ -182,7 +184,7 @@ const computer = z
 		machineId: z
 			.string()
 			.describe(
-				"The id galopin gave itself when it was enrolled, in the file `machine-id` of its folder: how an app finds the computer it runs on. A name is not unique."
+				"Identifies the computer galopin runs on: the id it gave itself when it was enrolled, in the file `machine-id` of its folder, which is how an app finds its own computer (a name is not unique). Not a secret that signs anything in, but do not log it or share it."
 			),
 		kind: openEnum(["computer", "cloud_environment", "browser"]),
 		system: z
