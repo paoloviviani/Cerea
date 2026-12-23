@@ -3,7 +3,8 @@
  * model as ordinary tool calls.
  *
  * - `execute_code` itself: no recursion.
- * - `agent_start` and `agent_send`: they start or drive coding sessions on the person's computers.
+ * - `agent_start`, `agent_send` and `agent_stop`: they start, drive or stop coding sessions on the
+ *   person's computers.
  * - `browse`: the retired browsing sub-agent (its name stays reserved).
  *
  * Any builtin that can park the turn on the person's answer (`mayPark`) is out as well, in code
@@ -13,5 +14,6 @@ export const NESTED_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 	"execute_code",
 	"agent_start",
 	"agent_send",
+	"agent_stop",
 	"browse",
 ]);

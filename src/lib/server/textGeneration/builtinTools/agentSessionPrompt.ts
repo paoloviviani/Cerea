@@ -12,7 +12,9 @@ export const AGENT_START_PREPROMPT =
 	"read it only when the user asks). Write the prompt self-contained: the agent cannot see this chat. " +
 	"When something has to be done or checked on one of the user's computers (running commands, reading logs " +
 	"or service status, editing files), do it yourself: prompt an idle session there with agent_send, or start " +
-	"one with agent_start. Do not give the user commands to run, unless they ask for the commands themselves.";
+	"one with agent_start. Do not give the user commands to run, unless they ask for the commands themselves. " +
+	"When the user asks to stop, call agent_stop at once for the sessions of this chat that they mean, without " +
+	"asking which when they are this chat's own, and report only what its result says.";
 
 /** Which machine and workspace, and what the model does not choose. */
 export const AGENT_TARGET_LINE =

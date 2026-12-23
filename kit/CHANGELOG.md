@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Users can tell the chat to stop a coding session.** It stops sessions that chat started or prompted, with their subagents, and declines what they were waiting to have answered; it says so when something is still running. It does not archive or delete, and other sessions are stopped on the Agents page. No action needed on update.
 - **The chat no longer starts a coding session on another model than the user's default.** When the computer does not offer the default model, nothing is started and the chat asks which of the computer's models to use. A computer reads its model list again when galopin restarts. No action needed on update.
 - **A model that cannot use tools no longer claims it did.** When a chat's model lost its tools, for example after its alias was pointed at another model, it could say it had retried a coding session or that one failed to start. It is now told it has no tools and says so. No action needed on update.
 - **A misspelled connector name no longer stops the assistant.** It is shown the closest names and can try again. No action needed on update.

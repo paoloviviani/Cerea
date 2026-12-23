@@ -1,6 +1,6 @@
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
-import type { ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { codeAgentsAccessFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
@@ -18,7 +18,7 @@ import {
 } from "#lib/server/code/agentSessions.ts";
 import { userSignInFresh } from "#lib/server/code/stepUp.ts";
 import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
-import { rememberChat, wakesAvailable } from "#lib/server/code/chatWake.ts";
+import { forgetSession, rememberChat, wakesAvailable } from "#lib/server/code/chatWake.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { scheduleGrantUsable } from "#lib/server/schedules/grants.ts";
 import { MessageUpdateType, type MessageAgentSessionUpdate } from "#lib/types/MessageUpdate.ts";
@@ -35,7 +35,7 @@ import type { BuiltinTool, BuiltinToolResult } from "./types";
 
 /**
  * The chat drives coding-agent sessions on the caller's own machines (ADR 0106): list them,
- * start one, send a prompt to one, read one. They go over the same `MachineLink` ops the /code
+ * start one, send a prompt to one, read one, stop one. They go over the same `MachineLink` ops the /code
  * panel and scheduled agent runs use; the session-starting code is shared with the latter
  * (`code/agentSessions.ts`).
  *
@@ -45,6 +45,9 @@ import type { BuiltinTool, BuiltinToolResult } from "./types";
  *   `agent_start` of a chat without the user's background sign-in says so on its card, once.
  * - Only the caller's own machines: every id is resolved against the caller's devices, and any
  *   other id is refused as if it did not exist.
+ * - `agent_stop` reaches only sessions this conversation started or prompted, decided from what
+ *   the server stored (the conversation's cards and the audit rows), so it needs no approval. It
+ *   does not archive or delete: the computer's archive is a permanent delete.
  * - `agent_start` and `agent_send` act, so they go through the approval policy (ADR 0075, gated
  *   in `toolInvocation.ts` and re-run on the click in `mcp/resumeElicitation.ts`); a scheduled
  *   run on Ask refuses them. Both entry points call `runAgentSessionTool`.
@@ -55,11 +58,13 @@ export const AGENT_SESSIONS_TOOL_NAME = "agent_sessions";
 export const AGENT_START_TOOL_NAME = "agent_start";
 export const AGENT_SEND_TOOL_NAME = "agent_send";
 export const AGENT_READ_TOOL_NAME = "agent_read";
+export const AGENT_STOP_TOOL_NAME = "agent_stop";
 export type AgentSessionToolName =
 	| typeof AGENT_SESSIONS_TOOL_NAME
 	| typeof AGENT_START_TOOL_NAME
 	| typeof AGENT_SEND_TOOL_NAME
-	| typeof AGENT_READ_TOOL_NAME;
+	| typeof AGENT_READ_TOOL_NAME
+	| typeof AGENT_STOP_TOOL_NAME;
 
 /** The tools that act on a machine: the ones the approval policy gates. */
 export const AGENT_ACTING_TOOLS: ReadonlySet<string> = new Set([
@@ -71,6 +76,7 @@ export const AGENT_SESSION_TOOL_NAMES: ReadonlySet<string> = new Set([
 	AGENT_START_TOOL_NAME,
 	AGENT_SEND_TOOL_NAME,
 	AGENT_READ_TOOL_NAME,
+	AGENT_STOP_TOOL_NAME,
 ]);
 
 /** The bounds: what a prompt may carry, what a read returns, how much a list shows. */
@@ -82,6 +88,15 @@ const MAX_LISTED_SESSIONS = 20;
 const MAX_LISTED_MACHINES = 10;
 const MAX_TITLE = 120;
 const MAX_LISTED_MODELS = 20;
+/** How long a stop is watched before it is reported as not done. */
+const STOP_CHECKS = 6;
+const STOP_CHECK_MS = 500;
+/** How far down a session's subagents a stop looks. */
+const MAX_STOP_SUBAGENTS = 30;
+
+export const NOT_THIS_CHATS_SESSION =
+	"This conversation did not start or prompt that session, so it cannot stop it from here. " +
+	"Tell the user to stop it on the Agents page; do not retry.";
 
 export const SIGN_IN_REFUSAL =
 	"The user's sign-in is older than 7 days, so machines cannot be driven from the chat until they sign in again " +
@@ -103,6 +118,12 @@ const readSchema = z.object({
 	deviceId: idString,
 	sessionId: idString,
 	full: z.boolean().optional(),
+});
+const stopSchema = z.object({
+	deviceId: idString,
+	sessionId: idString,
+	// Not offered in the tool's parameters: asked for anyway, the answer says it was not done.
+	archive: z.boolean().optional(),
 });
 
 /** Who a call acts for. `sessionId` is the Cerea sign-in session the freshness rule reads. */
@@ -654,10 +675,267 @@ async function readSession(userId: ObjectId, args: Record<string, unknown>): Pro
 	return { text: JSON.stringify(result) };
 }
 
+// -- agent_stop --------------------------------------------------------------------------------
+
+/**
+ * Whether this conversation started or prompted the session, from what the server itself stored:
+ * the card kept with a message, or the audit row written with the call (there at once, also within
+ * the turn that made it).
+ */
+async function ofThisChat(
+	userId: ObjectId,
+	conversationId: ObjectId | undefined,
+	deviceId: string,
+	sessionId: string
+): Promise<boolean> {
+	if (!conversationId) return false;
+	const owner = await ownerFilterValue(userId);
+	const carded = await collections.conversations.countDocuments(
+		{
+			_id: conversationId,
+			userId: owner,
+			messages: {
+				$elemMatch: {
+					updates: {
+						$elemMatch: {
+							type: MessageUpdateType.AgentSession,
+							action: { $in: ["started", "prompted"] },
+							deviceId,
+							sessionId,
+						},
+					},
+				},
+			},
+		},
+		{ limit: 1 }
+	);
+	if (carded > 0) return true;
+	const audited = await collections.codeAudit.countDocuments(
+		{
+			userId: owner,
+			deviceId: new ObjectId(deviceId),
+			sessionId,
+			conversationId: conversationId.toString(),
+			action: { $in: ["agent.start", "agent.send"] },
+			outcome: "ok",
+		},
+		{ limit: 1 }
+	);
+	return audited > 0;
+}
+
+const running = (s: Session) => s.status === "busy" || s.status === "retry";
+
+/** What a session and its subagents have open. */
+interface OpenWork {
+	/** Whether the session's own turn is running. */
+	turn: boolean;
+	/** Ids to cancel: the running subagents, deepest first. */
+	subagents: string[];
+	approvals: Array<{ sessionId: string; requestId: string }>;
+	questions: Array<{ sessionId: string; requestId: string }>;
+	/** Subagents the session counts as running that could not be listed. */
+	unlisted: number;
+}
+
+const workingSubagents = (w: OpenWork) => w.subagents.length + w.unlisted;
+const isQuiet = (w: OpenWork) =>
+	!w.turn && workingSubagents(w) === 0 && w.approvals.length === 0 && w.questions.length === 0;
+
+async function openWork(link: MachineLink, sessionId: string): Promise<OpenWork> {
+	const { session } = await link.sessionGet({ sessionId });
+	const nodes: Session[] = [session];
+	let listed = true;
+	for (let i = 0; i < nodes.length && nodes.length <= MAX_STOP_SUBAGENTS; i++) {
+		try {
+			const { sessions } = await link.sessionChildren({ sessionId: nodes[i].id });
+			nodes.push(...sessions.filter((c) => !nodes.some((n) => n.id === c.id)));
+		} catch {
+			listed = false;
+		}
+	}
+	const work: OpenWork = {
+		turn: running(session),
+		subagents: nodes
+			.slice(1)
+			.filter(running)
+			.map((c) => c.id),
+		approvals: [],
+		questions: [],
+		unlisted: 0,
+	};
+	work.subagents.reverse();
+	if (!listed) {
+		work.unlisted = Math.max(0, (session.childSummary?.running ?? 0) - work.subagents.length);
+	}
+	for (const [i, node] of nodes.entries()) {
+		if (i > 0 && !running(node) && node.pendingPermissions === 0) continue;
+		const synced = await link.sessionSync({ sessionId: node.id, limit: 1 });
+		if (!("snapshot" in synced)) throw new Error("the computer did not return the session's state");
+		const { permissions, questions = [] } = synced.snapshot;
+		work.approvals.push(...permissions.map((p) => ({ sessionId: node.id, requestId: p.id })));
+		work.questions.push(...questions.map((q) => ({ sessionId: node.id, requestId: q.id })));
+	}
+	return work;
+}
+
+/** Refuse what the session waits on. A refusal that fails shows as still open on the next look. */
+async function refuseOpenAsks(link: MachineLink, work: OpenWork): Promise<void> {
+	for (const ask of work.approvals) {
+		await link.permissionReply({ ...ask, decision: "reject" }).catch(() => undefined);
+	}
+	for (const ask of work.questions) {
+		await link.questionReply({ ...ask, decision: "reject" }).catch(() => undefined);
+	}
+}
+
+/**
+ * End everything open: refuse the asks first (a cancel can leave one listed that can no longer be
+ * answered), then cancel the subagents, deepest first, and the session last, so a subagent's end
+ * cannot set the session going again after its own cancel. Throws when the session's cancel fails.
+ */
+async function cancelWork(link: MachineLink, sessionId: string, work: OpenWork): Promise<void> {
+	await refuseOpenAsks(link, work);
+	for (const id of work.subagents) {
+		await link.sessionCancel({ sessionId: id }).catch(() => undefined);
+	}
+	await link.sessionCancel({ sessionId });
+}
+
+/** The sessions this one started with its own tools that are still at work: not its subagents. */
+async function startedByIt(link: MachineLink, sessionId: string): Promise<number> {
+	try {
+		const { sessions } = await link.sessionList();
+		return sessions.filter(
+			(s) =>
+				s.spawnedBy?.sessionId === sessionId &&
+				!s.spawnedBy.computerId &&
+				(running(s) || s.pendingPermissions > 0)
+		).length;
+	} catch {
+		return 0;
+	}
+}
+
+function openText(work: OpenWork): string {
+	const parts = [];
+	if (work.turn) parts.push("its own turn is still running");
+	const kids = workingSubagents(work);
+	if (kids) parts.push(`${kids} subagent(s) still working`);
+	if (work.approvals.length) parts.push(`${work.approvals.length} approval(s) still open`);
+	if (work.questions.length) parts.push(`${work.questions.length} question(s) still open`);
+	return parts.join(", ");
+}
+
+async function stopSession(
+	userId: ObjectId,
+	args: Record<string, unknown>,
+	ctx: AgentToolContext
+): Promise<ToolOutcome> {
+	const parsed = stopSchema.safeParse(args);
+	if (!parsed.success) return { error: "agent_stop needs deviceId and sessionId." };
+	const { deviceId, sessionId, archive } = parsed.data;
+	const found = await deviceFor(userId, deviceId);
+	if ("error" in found) return found;
+	const { device } = found;
+	if (!(await ofThisChat(userId, ctx.conversationId, deviceId, sessionId))) {
+		return { error: NOT_THIS_CHATS_SESSION };
+	}
+	if (!isMachineOnline(deviceId)) return { error: offline(device) };
+	const link = new MachineLink(deviceId);
+	const loaded = await loadSession(link, sessionId);
+	if ("error" in loaded) return loaded;
+	const { session } = loaded;
+	let work: OpenWork;
+	try {
+		work = await openWork(link, sessionId);
+	} catch (err) {
+		return { error: `${opMessage(err, "reading the session")} Nothing was stopped.` };
+	}
+	const audit = {
+		action: "agent.stop",
+		deviceId,
+		workspaceId: session.workspaceId,
+		sessionId,
+		...(ctx.conversationId ? { conversationId: ctx.conversationId.toString() } : {}),
+	};
+	const wasRunning = !isQuiet(work);
+
+	// Forgotten before the cancel: the end the cancel causes must not pick the chat up.
+	const restore = await forgetSession(userId, deviceId, sessionId);
+	let after: OpenWork | undefined = work;
+	if (wasRunning) {
+		try {
+			await cancelWork(link, sessionId, work);
+		} catch (err) {
+			await restore();
+			await recordCodeAuditRow(userId, { ...audit, outcome: "failed:cancel" });
+			return {
+				error:
+					`${opMessage(err, "stopping the session")} The session is NOT stopped. ` +
+					(work.approvals.length || work.questions.length
+						? "What it was waiting to have answered was already declined. "
+						: "") +
+					"Tell the user, who can also stop it on the Agents page.",
+			};
+		}
+		try {
+			for (let check = 0; check < STOP_CHECKS; check++) {
+				if (check > 0) await new Promise((resolve) => setTimeout(resolve, STOP_CHECK_MS));
+				after = await openWork(link, sessionId);
+				if (isQuiet(after)) break;
+				// Given one look to settle, then asked again for what is still open.
+				if (check > 0) await cancelWork(link, sessionId, after).catch(() => undefined);
+			}
+		} catch {
+			after = undefined;
+		}
+	}
+	// An end that was on its way while the chat was being forgotten.
+	if (after && isQuiet(after)) await forgetSession(userId, deviceId, sessionId);
+	const stopped = !!after && isQuiet(after);
+	await recordCodeAuditRow(userId, {
+		...audit,
+		outcome: !wasRunning ? "not-running" : stopped ? "ok" : after ? "still-working" : "unknown",
+	});
+
+	const others = await startedByIt(link, sessionId);
+	const notes = [
+		!wasRunning
+			? "The session was not running, so there was nothing to stop."
+			: stopped
+				? "The session is stopped: it is not working and nothing in it waits for an answer."
+				: after
+					? `The stop was sent but the session is NOT stopped: ${openText(after)}. Do not say it stopped: tell the user what is still open, and that they can check it on the Agents page. This chat will not be picked up when it ends.`
+					: "The stop was sent, but the session's state could not be read afterwards. Do not say it stopped: tell the user to check it on the Agents page.",
+		...(others
+			? [
+					`${others} other session(s) it started are still at work. They were not stopped and may report back to it: tell the user to stop them on the Agents page.`,
+				]
+			: []),
+		...(archive
+			? [
+					"It was not archived: archiving removes a session from the computer for good, so the user does that on the Agents page.",
+				]
+			: []),
+	];
+	return {
+		text: JSON.stringify({
+			stopped: wasRunning && stopped,
+			wasRunning,
+			deviceId,
+			sessionId,
+			title: clip(session.title, MAX_TITLE),
+			machine: device.name,
+			note: notes.join(" "),
+		}),
+	};
+}
+
 // -- entry points ------------------------------------------------------------------------------
 
 /**
- * Run one of the four tools for a caller. The one body behind both the tool's `execute` and the
+ * Run one of the five tools for a caller. The one body behind both the tool's `execute` and the
  * approval click's resume: every refusal (switch, sign-in, ownership, offline) is decided here.
  */
 export async function runAgentSessionTool(
@@ -685,6 +963,8 @@ export async function runAgentSessionTool(
 				return await startSession(userId, args, ctx);
 			case AGENT_SEND_TOOL_NAME:
 				return await sendToSession(userId, args, ctx);
+			case AGENT_STOP_TOOL_NAME:
+				return await stopSession(userId, args, ctx);
 			default:
 				return await readSession(userId, args);
 		}
@@ -707,7 +987,7 @@ function asBuiltinResult(outcome: ToolOutcome): BuiltinToolResult {
 }
 
 /**
- * Whether the turn offers the four tools: /code on for the deployment and a paired machine.
+ * Whether the turn offers the five tools: /code on for the deployment and a paired machine.
  * There is no per-project target any more (ADR 0106, 2026-12-14): the model picks the machine and
  * workspace from the conversation with `agent_sessions`. `access` re-decides at each call whether
  * the caller holds `code_agents`. An explicit refusal (capability off, session ended) withholds
@@ -748,7 +1028,7 @@ export async function agentSessionsFor(
 
 const noArgs = { type: "object", properties: {}, required: [] as string[] };
 
-/** The four builtins. */
+/** The five builtins. */
 export function createAgentSessionBuiltins(
 	options: { access?: () => Promise<AgentAccess> } = {}
 ): BuiltinTool[] {
@@ -851,6 +1131,26 @@ export function createAgentSessionBuiltins(
 				},
 			},
 			execute: run(AGENT_READ_TOOL_NAME),
+		},
+		{
+			name: AGENT_STOP_TOOL_NAME,
+			definition: {
+				type: "function",
+				function: {
+					name: AGENT_STOP_TOOL_NAME,
+					description:
+						"Stop a coding-agent session this conversation started or prompted: ends its turn and its subagents' turns, and refuses the approvals and questions it is waiting on. Call it at once when the user asks to stop; do not ask which session when they mean this chat's own. Any other session is refused (the user stops it on the Agents page). It does not archive or delete anything.",
+					parameters: {
+						type: "object",
+						properties: {
+							deviceId: { type: "string" },
+							sessionId: { type: "string" },
+						},
+						required: ["deviceId", "sessionId"],
+					},
+				},
+			},
+			execute: run(AGENT_STOP_TOOL_NAME),
 		},
 	];
 }

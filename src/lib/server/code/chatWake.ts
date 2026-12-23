@@ -215,6 +215,60 @@ export async function releaseSession(
 	}
 }
 
+/**
+ * The user stopped the session: forget which chat to pick up, and take out an end already waiting
+ * for one, so a stopped session never wakes a chat to "carry on". Returns what puts it all back,
+ * for a stop that did not happen.
+ */
+export async function forgetSession(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionId: string
+): Promise<() => Promise<void>> {
+	const owner = await ownerFilterValue(userId);
+	const where = { userId: owner, deviceId, sessionId };
+	const rows = await collections.agentSessionChats.find(where).toArray();
+	await collections.agentSessionChats.deleteMany(where);
+	const taken: Array<{ conversationId: ObjectId; sessions: WakeSession[] }> = [];
+	const waiting = await collections.chatWakes
+		.find({
+			userId: owner,
+			state: { $in: ["queued", "running"] },
+			sessions: { $elemMatch: { deviceId, sessionId } },
+		})
+		.toArray();
+	for (const row of waiting) {
+		const sessions = row.sessions.filter(
+			(s) => s.deviceId === deviceId && s.sessionId === sessionId
+		);
+		taken.push({ conversationId: row.conversationId, sessions });
+		await collections.chatWakes.updateOne(
+			{ _id: row._id },
+			{ $pull: { sessions: { deviceId, sessionId } } }
+		);
+		// A row left with nothing to tell goes; a running one is its runner's to finish.
+		await collections.chatWakes.deleteOne({
+			_id: row._id,
+			state: "queued",
+			sessions: { $size: 0 },
+			"tasks.0": { $exists: false },
+		});
+	}
+	return async () => {
+		for (const row of rows) {
+			try {
+				await collections.agentSessionChats.insertOne(row);
+			} catch (err) {
+				// Remembered again meanwhile: the newer row stands.
+				if ((err as { code?: number }).code !== 11000) throw err;
+			}
+		}
+		for (const { conversationId, sessions } of taken) {
+			await addToQueue(userId, conversationId, sessions, new Date());
+		}
+	};
+}
+
 // -- hear the end ------------------------------------------------------------------------------
 
 /** One chat's queued row gets this session; the row is made when there is none. */

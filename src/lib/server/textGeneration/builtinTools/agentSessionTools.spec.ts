@@ -25,10 +25,12 @@ import {
 	AGENT_SEND_TOOL_NAME,
 	AGENT_SESSIONS_TOOL_NAME,
 	AGENT_START_TOOL_NAME,
+	AGENT_STOP_TOOL_NAME,
 	AGENTS_REFUSED_MESSAGE,
 	AGENTS_UNREACHABLE_MESSAGE,
 	MAX_LAST_ANSWER_CHARS,
 	MAX_TRANSCRIPT_CHARS,
+	NOT_THIS_CHATS_SESSION,
 	agentSessionsFor,
 	createAgentSessionBuiltins,
 	runAgentSessionTool,
@@ -1035,5 +1037,242 @@ describe("the approval click (resume)", () => {
 		expect(outcome.updates.find((u) => "subtype" in u && u.subtype === "error")).toMatchObject({
 			message: expect.stringContaining("sign in again"),
 		});
+	});
+});
+
+describe("agent_stop", () => {
+	/** A cancel ends the turn, as galopin's does once opencode reports the interrupt. */
+	function cancelEndsTurns(m: FakeMachine = machine) {
+		m.onOp<{ sessionId: string }>("session.cancel", ({ sessionId }) => {
+			const session = m.model.sessions.find((x) => x.id === sessionId);
+			if (session) session.status = "idle";
+			return {};
+		});
+		m.onOp<{ sessionId: string; requestId: string }>("permission.reply", (a) => {
+			const t = m.model.transcripts.get(a.sessionId);
+			if (t) t.permissions = t.permissions.filter((p) => p.id !== a.requestId);
+			const session = m.model.sessions.find((x) => x.id === a.sessionId);
+			if (session) session.pendingPermissions = 0;
+			return {};
+		});
+		m.onOp<{ sessionId: string; requestId: string }>("question.reply", (a) => {
+			const t = m.model.transcripts.get(a.sessionId);
+			if (t) t.questions = (t.questions ?? []).filter((q) => q.id !== a.requestId);
+			return {};
+		});
+	}
+
+	/** A session this chat started, then put into the state a case needs. */
+	async function started(over: Partial<Session> = {}): Promise<Session> {
+		const out = parse(
+			await run(AGENT_START_TOOL_NAME, { deviceId, workspaceId: "ws1", prompt: "Long job" })
+		);
+		const session = machine.model.sessions.find((x) => x.id === out.sessionId) as Session;
+		Object.assign(session, { status: "busy" }, over);
+		return session;
+	}
+	const stop = (session: Session, more: Record<string, unknown> = {}) =>
+		run(AGENT_STOP_TOOL_NAME, { deviceId, sessionId: session.id, ...more });
+	const cancelled = () =>
+		ops("session.cancel").map((o) => (o.args as { sessionId: string }).sessionId);
+	const rows = () => collections.agentSessionChats.find({ deviceId }).toArray();
+	const waitingWake = async (sessionId: string) =>
+		collections.chatWakes.insertOne({
+			_id: new ObjectId(),
+			userId: await writeOwnerKey(person.user._id),
+			conversationId,
+			sessions: [
+				{
+					deviceId,
+					workspaceId: "ws1",
+					sessionId,
+					title: "Long job",
+					machine: "build box",
+					workspace: "repo",
+					outcome: "ended",
+				},
+			],
+			tasks: [],
+			state: "queued",
+			dueAt: new Date(Date.now() + 60_000),
+			attempts: 0,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+
+	beforeEach(() => cancelEndsTurns());
+	afterEach(async () => {
+		await collections.agentSessionChats.deleteMany({});
+		await collections.chatWakes.deleteMany({});
+	});
+
+	it("stops a running session of this chat, forgets the chat and the queued end, and records it", async () => {
+		const session = await started();
+		await waitingWake(session.id);
+		const out = parse(await stop(session));
+		expect(out).toMatchObject({ stopped: true, wasRunning: true, sessionId: session.id });
+		expect(out.note).toBe(
+			"The session is stopped: it is not working and nothing in it waits for an answer."
+		);
+		expect(cancelled()).toEqual([session.id]);
+		expect(await rows()).toEqual([]);
+		expect(await collections.chatWakes.countDocuments({})).toBe(0);
+		expect((await auditRows()).at(-1)).toMatchObject({
+			action: "agent.stop",
+			outcome: "ok",
+			sessionId: session.id,
+			conversationId: conversationId.toString(),
+		});
+		expect(ops("session.archive")).toHaveLength(0);
+		expect(ops("session.delete")).toHaveLength(0);
+	});
+
+	it("allows a session this chat only prompted, known from the stored card", async () => {
+		const session = addSession(machine, { status: "busy" });
+		await collections.conversations.updateOne(
+			{ _id: conversationId },
+			{
+				$set: {
+					"messages.0.updates": [
+						{
+							type: MessageUpdateType.AgentSession,
+							action: "prompted",
+							deviceId,
+							workspaceId: "ws1",
+							sessionId: session.id,
+							title: session.title,
+							labels: { device: "build box", workspace: "repo" },
+						},
+					],
+				},
+			}
+		);
+		expect(parse(await stop(session))).toMatchObject({ stopped: true });
+	});
+
+	it("refuses any other session, another chat's included, and touches nothing", async () => {
+		const mine = await started();
+		const other = addSession(machine, { status: "busy" });
+		expect(errorOf(await stop(other))).toBe(NOT_THIS_CHATS_SESSION);
+		conversationId = new ObjectId();
+		expect(errorOf(await stop(mine))).toBe(NOT_THIS_CHATS_SESSION);
+		expect(ops("session.cancel")).toHaveLength(0);
+		expect(await rows()).toHaveLength(1);
+	});
+
+	it("refuses another user's machine, an offline one, a subagent and a stale sign-in", async () => {
+		const session = await started();
+		const theirs = await pairFor(await createTestUser());
+		expect(
+			errorOf(await run(AGENT_STOP_TOOL_NAME, { deviceId: theirs.deviceId, sessionId: session.id }))
+		).toContain("No such machine");
+
+		session.parentId = "p";
+		expect(errorOf(await stop(session))).toContain("No such session");
+		session.parentId = null;
+
+		await collections.sessions.updateOne(
+			{ sessionId: person.session.sessionId },
+			{ $set: { authTime: new Date(Date.now() - 8 * 24 * 3600 * 1000) } }
+		);
+		expect(errorOf(await stop(session))).toContain("sign in again");
+		await collections.sessions.updateOne(
+			{ sessionId: person.session.sessionId },
+			{ $set: { authTime: new Date() } }
+		);
+		flags.access = "refused";
+		expect(
+			errorOf(
+				await runAgentSessionTool(
+					AGENT_STOP_TOOL_NAME,
+					{ deviceId, sessionId: session.id },
+					{ ...ctx(), access: async () => "refused" }
+				)
+			)
+		).toBe(AGENTS_REFUSED_MESSAGE);
+		flags.access = "granted";
+
+		await machine.close();
+		await waitOffline(deviceId);
+		expect(errorOf(await stop(session))).toContain("offline");
+		expect(ops("session.cancel")).toHaveLength(0);
+		expect((await rows()).map((r) => r.conversationId)).toContainEqual(conversationId);
+	});
+
+	it("says an idle session was not running, cancels nothing, and drops its queued end", async () => {
+		const session = await started({ status: "idle" });
+		await waitingWake(session.id);
+		const out = parse(await stop(session, { archive: true }));
+		expect(out).toMatchObject({ stopped: false, wasRunning: false });
+		expect(out.note).toContain("was not running");
+		expect(out.note).toContain("It was not archived");
+		expect(ops("session.cancel")).toHaveLength(0);
+		expect(ops("session.archive")).toHaveLength(0);
+		expect(await collections.chatWakes.countDocuments({})).toBe(0);
+		expect((await auditRows()).at(-1)).toMatchObject({ outcome: "not-running" });
+	});
+
+	it("refuses the approval and the question a session waits on, before cancelling", async () => {
+		const session = await started({ pendingPermissions: 1 });
+		const transcript = machine.model.transcripts.get(session.id);
+		if (!transcript) throw new Error("no transcript");
+		transcript.permissions = [
+			{ id: "p1", sessionId: session.id, tool: "bash", title: "Run it", metadata: {} },
+		] as never;
+		transcript.questions = [{ id: "q1", sessionId: session.id, questions: [] }] as never;
+		expect(parse(await stop(session))).toMatchObject({ stopped: true });
+		expect(ops("permission.reply")[0].args).toMatchObject({ requestId: "p1", decision: "reject" });
+		expect(ops("question.reply")[0].args).toMatchObject({ requestId: "q1", decision: "reject" });
+		const order = machine.opLog
+			.map((o) => o.op)
+			.filter((op) => op === "permission.reply" || op === "session.cancel");
+		expect(order[0]).toBe("permission.reply");
+	});
+
+	it("cancels the subagents of an idle session, deepest first, then the session", async () => {
+		const session = await started({
+			status: "idle",
+			childSummary: { children: 1, running: 1, waiting: 0 },
+		});
+		const child = addSession(machine, { parentId: session.id, status: "busy" });
+		const grandchild = addSession(machine, { parentId: child.id, status: "busy" });
+		const out = parse(await stop(session));
+		expect(out).toMatchObject({ stopped: true, wasRunning: true });
+		expect(cancelled()).toEqual([grandchild.id, child.id, session.id]);
+	});
+
+	it("never says stopped while the session is still working", async () => {
+		const session = await started();
+		machine.onOp("session.cancel", () => ({}));
+		const out = parse(await stop(session));
+		expect(out).toMatchObject({ stopped: false, wasRunning: true });
+		expect(out.note).toContain("NOT stopped: its own turn is still running.");
+		expect((await auditRows()).at(-1)).toMatchObject({ outcome: "still-working" });
+		expect(await rows()).toEqual([]);
+	}, 15_000);
+
+	it("puts the chat's memory and the queued end back when the cancel fails", async () => {
+		const session = await started();
+		await waitingWake(session.id);
+		machine.onOp("session.cancel", () => {
+			throw new OpError("backend", "cannot interrupt");
+		});
+		const error = errorOf(await stop(session));
+		expect(error).toContain("cannot interrupt");
+		expect(error).toContain("NOT stopped");
+		expect(error).not.toContain("declined");
+		expect((await rows()).map((r) => r.conversationId)).toContainEqual(conversationId);
+		const wake = await collections.chatWakes.findOne({ conversationId });
+		expect(wake?.sessions.map((x) => x.sessionId)).toEqual([session.id]);
+		expect((await auditRows()).at(-1)).toMatchObject({ outcome: "failed:cancel" });
+	});
+
+	it("says when sessions it started on its own are still at work", async () => {
+		const session = await started();
+		addSession(machine, {
+			status: "busy",
+			spawnedBy: { sessionId: session.id, title: "Long job" },
+		});
+		expect(parse(await stop(session)).note).toContain("1 other session(s) it started");
 	});
 });

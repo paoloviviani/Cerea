@@ -2,12 +2,12 @@
 
 ## The chat drives agent sessions (ADR 0106)
 
-The chat can start, prompt and read coding sessions on the user's own machines; the decision record
+The chat can start, prompt, read and stop coding sessions on the user's own machines; the decision record
 is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the operator view is
 "Starting agents from the chat" in `docs/agent-delegation.md`. Where it lives:
 
-- `src/lib/server/textGeneration/builtinTools/agentSessionTools.ts`: the four builtins
-  (`agent_sessions`, `agent_start`, `agent_send`, `agent_read`) and `runAgentSessionTool`, the one body
+- `src/lib/server/textGeneration/builtinTools/agentSessionTools.ts`: the five builtins
+  (`agent_sessions`, `agent_start`, `agent_send`, `agent_read`, `agent_stop`) and `runAgentSessionTool`, the one body
   behind both the tool's `execute` and the approval click (`mcp/resumeElicitation.ts`, which re-runs
   an approved `agent_start`/`agent_send` as the person). Enablement is `agentSessionsFor`, resolved in
   `runMcpFlow`. Approval gating of the two acting tools is in `toolInvocation.ts`; `agent_read` is in
@@ -20,8 +20,11 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   (`sessionModel` starts nothing when the computer does not offer the default, and lists what it does offer).
   There is no per-project target.
 - The shapes both sides share: `src/lib/types/AgentSession.ts` and `MessageAgentSessionUpdate`.
+- `agent_stop` reaches only sessions the conversation started or prompted (its stored cards or audit rows), so
+  it is not approval gated. It refuses open asks, cancels subagents then the session, checks again, and makes
+  `chatWake.ts` forget the session (`forgetSession`). It has no archive: galopin's `session.archive` is its delete.
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day
-  sign-in refusal; `agent_send` never changes a session's permission word; every start and send
+  sign-in refusal; `agent_send` never changes a session's permission word; every start, send and stop
   writes an audit row with the conversation id.
 
 ## The /code Agents panel

@@ -116,7 +116,7 @@ the limits are in [Schedules](schedules.md#schedules-made-by-agents). They are l
 ## Starting agents from the chat
 
 With coding agents on and a computer paired, a chat can hand work to your computers. Ask it in words: it can
-list your computers, workspaces and sessions, start a session, send one a prompt and read the result.
+list your computers, workspaces and sessions, start a session, send one a prompt, read the result and stop one.
 
 - It picks the computer and workspace from the conversation and asks you if it cannot tell (with one online
   computer and one workspace it uses those).
@@ -126,9 +126,12 @@ list your computers, workspaces and sessions, start a session, send one a prompt
   session's permission step, and cannot choose yours.
 - If the computer does not offer your default model, nothing is started: the chat lists the models it does offer
   and asks which to use. A computer reads its model list again when galopin restarts.
+- Ask it to stop and it stops a session this chat started or prompted, with its subagents, and declines what
+  they are waiting for you to answer. It asks no approval. It cannot stop other sessions, and cannot archive or
+  delete any: use the Agents page. Sessions that session started on its own keep running.
 - Starting and sending follow the chat's tool approval setting; listing and reading never ask. A scheduled chat
   set to ask refuses to start or send.
-- It reaches only your computers, needs a sign-in from the last 7 days, and records each start and send.
+- It reaches only your computers, needs a sign-in from the last 7 days, and records each start, send and stop.
 
 **When a session ends**, the chat that started or last prompted it picks up by itself, shows the result and any
 approval it needs, and sends you a notification. Waiting for an approval does not count as ending. Sessions that
