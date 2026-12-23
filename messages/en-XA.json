@@ -1622,6 +1622,8 @@
 	"chat.approval.details_show": "[Śȟóŵ ďéťáíľś]",
 	"chat.approval.details_hide": "[Ȟíďé ďéťáíľś]",
 	"chat.approval.always_confirm": "[Áľŵáýś áľľóŵ ťȟíś?]",
+	"chat.approval.always_covers": "[Ýóúŕ ćóḿþúťéŕ ḿáý ťȟéń śťóþ áśķíńǧ áƀóúť ťȟíś íń ťȟíś śéśśíóń áńď íťś śúƀáǧéńťś: {list}. Ŵȟéń íť ćáńńóť ńáḿé áń éẋáćť ćóḿḿáńď óŕ ƒíľé, íť áľľóŵś ťȟíś óńćé óńľý.]",
+	"chat.approval.always_covers_tool": "[éǚéŕý úśé óƒ {tool}]",
 	"chat.approval.always_confirm_yes": "[Ýéś, áľŵáýś áľľóŵ]",
 	"chat.approval.always_confirm_no": "[Ćáńćéľ]",
 	"chat.approval.reviewing": "[Ćȟéćķíńǧ ŵíťȟ ťȟé ŕéǚíéŵéŕ…]",
