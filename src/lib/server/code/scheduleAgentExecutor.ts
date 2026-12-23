@@ -288,6 +288,7 @@ registerExecutor({
 		let session: Session;
 		try {
 			session = await createOrReuseSession(link, {
+				owner: { userId, deviceId: target.deviceId },
 				workspaceId: target.workspaceId,
 				title: sessionTitle(schedule, now),
 				modeId: target.modeId,

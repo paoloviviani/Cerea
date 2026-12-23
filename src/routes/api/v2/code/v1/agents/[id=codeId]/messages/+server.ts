@@ -24,7 +24,12 @@ export const POST = codeRoute(agentsMessages, async (ctx) => {
 	await recordPromptOrigin(
 		{ userId: ctx.device.userId, deviceId: ctx.deviceId, sessionId },
 		clientMessageId,
-		{ origin: "typed", files: unseenFiles(attachments) }
+		{
+			origin: "typed",
+			files: unseenFiles(attachments),
+			pictures: attachments.length - unseenFiles(attachments),
+			...(body.pasted === undefined ? {} : { pasted: body.pasted }),
+		}
 	);
 	await callOp(() =>
 		ctx.link.sessionPrompt({

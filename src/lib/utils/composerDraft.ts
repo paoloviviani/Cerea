@@ -65,11 +65,28 @@ export function writeComposerDraft(key: string, text: string): void {
 	}
 }
 
+/** Beside a draft's key: the draft holds pasted or quoted text. Removed with the draft. */
+const PASTED_SUFFIX = "#pasted";
+
+export function writeDraftPasted(key: string): void {
+	try {
+		if (typeof localStorage === "undefined") return;
+		localStorage.setItem(`${key}${PASTED_SUFFIX}`, "1");
+	} catch {
+		// As for the draft itself.
+	}
+}
+
+export function readDraftPasted(key: string): boolean {
+	return readComposerDraft(`${key}${PASTED_SUFFIX}`) !== null;
+}
+
 /** Drops the stored draft, e.g. after a send landed. Never throws. */
 export function clearComposerDraft(key: string): void {
 	try {
 		if (typeof localStorage === "undefined") return;
 		localStorage.removeItem(key);
+		localStorage.removeItem(`${key}${PASTED_SUFFIX}`);
 	} catch {
 		// Unavailable storage: nothing stored, nothing to clear.
 	}

@@ -1564,7 +1564,17 @@ describe("the forwarder over a live machine link", () => {
 });
 
 /** The origin records of this test's user (ADR 0156). */
-const originRows = () => collections.codeMessageOrigins.find({ userId: user.user._id }).toArray();
+/** The prompts' records: the rows that say Cerea created a session are asked for on their own. */
+const originRows = () =>
+	collections.codeMessageOrigins
+		.find({ userId: user.user._id, origin: { $ne: "created" } })
+		.toArray();
+const createdRows = async () =>
+	(
+		await collections.codeMessageOrigins
+			.find({ userId: user.user._id, origin: "created" })
+			.toArray()
+	).map((r) => r.sessionId);
 
 describe("who wrote the prompt (ADR 0156)", () => {
 	it("the composer's message is recorded as typed, under the id the machine got, never its text", async () => {
@@ -1649,6 +1659,7 @@ describe("who wrote the prompt (ADR 0156)", () => {
 			{ sessionId: agent.id, clientMessageId: prompts[0].clientMessageId, origin: "typed" },
 		]);
 		expect((await originRows())[0]).not.toHaveProperty("files");
+		expect(await createdRows()).toHaveLength(2);
 		machine.close();
 	});
 
@@ -1680,6 +1691,48 @@ describe("who wrote the prompt (ADR 0156)", () => {
 			}
 		);
 		expect(await originRows()).toMatchObject([{ origin: "typed", files: 1 }]);
+		machine.close();
+	});
+
+	it("records a session the panel creates, and one a handoff creates, but no native fork", async () => {
+		const machine = await connectAndPair();
+		const deviceId = machine.deviceId as string;
+		const { workspace } = await createWorkspace(machine, deviceId);
+		const { agent } = await createSession(machine, deviceId, workspace.id);
+		expect(await createdRows()).toEqual([agent.id]);
+		machine.close();
+	});
+
+	it("marks a prompt it withdrew from the queue, and none when the machine did not answer so", async () => {
+		const machine = await connectAndPair();
+		const deviceId = machine.deviceId as string;
+		const { workspace } = await createWorkspace(machine, deviceId);
+		const { agent } = await createSession(machine, deviceId, workspace.id);
+		machine.onOp("session.prompt", () => ({}));
+		let fail = false;
+		machine.onOp("session.dequeue", () => {
+			if (fail) throw new OpError("not_found", "already sent");
+			return {};
+		});
+		const post = (path: string, body: Record<string, unknown>) =>
+			forwarder(forwarderPOST, `/api/v2/code/v1/agents/${agent.id}/${path}?device=${deviceId}`, {
+				method: "POST",
+				body: JSON.stringify(body),
+				locals: user.locals,
+			});
+		await post("messages", { text: "a", messageId: "q1" });
+		await post("messages", { text: "b", messageId: "q2" });
+		expect((await post("dequeue", { id: "q1" })).status).toBe(200);
+		fail = true;
+		expect((await post("dequeue", { id: "q2" })).status).toBe(404);
+		// Never a row of its own for an id that was not recorded.
+		fail = false;
+		await post("dequeue", { id: "nobody" });
+		const rows = await originRows();
+		expect(Object.fromEntries(rows.map((r) => [r.clientMessageId, r.withdrawn]))).toEqual({
+			q1: true,
+			q2: undefined,
+		});
 		machine.close();
 	});
 
@@ -1839,6 +1892,8 @@ describe("the handoff route (parity plan §4.2(a))", () => {
 		expect(res.status).toBe(200);
 		const { agent } = await parse<{ agent: { id: string } }>(res);
 		expect(agent.id).toBe("forked-1");
+		// The fork is not one Cerea created from nothing.
+		expect(await createdRows()).not.toContain("forked-1");
 		expect(forks).toEqual([
 			{ sessionId: source.id, messageId: "msg_9", title: "Fork: New session" },
 		]);
@@ -2425,6 +2480,59 @@ describe("the slash commands' forwarder rows", () => {
 		// confirmation sheet's accept): the machine answers conflict on a
 		// hash it disagrees with, and this run confirmed nothing.
 		expect(commandArgs[0].templateHash).toBeUndefined();
+		machine.close();
+	});
+
+	it("records what the composer saw of pasted text, and its pictures, with a message and a command", async () => {
+		const { machine, deviceId, agentId } = await machineWithCommands();
+		machine.onOp("session.prompt", () => ({}));
+		machine.onOp("session.command", () => ({}));
+		const post = (path: string, body: Record<string, unknown>) =>
+			forwarder(forwarderPOST, `/api/v2/code/v1/agents/${agentId}/${path}?device=${deviceId}`, {
+				method: "POST",
+				body: JSON.stringify(body),
+				locals: user.locals,
+			});
+		await post("messages", { text: "a", messageId: "p1", pasted: true });
+		await post("messages", { text: "b", messageId: "p2", pasted: false });
+		await post("messages", { text: "c", messageId: "p3" });
+		await post("command", { name: "deploy", arguments: "", messageId: "p4", pasted: true });
+		const rows = await originRows();
+		expect(Object.fromEntries(rows.map((r) => [r.clientMessageId, r.pasted]))).toEqual({
+			p1: true,
+			p2: false,
+			p3: undefined,
+			p4: true,
+		});
+		const bad = await post("messages", { text: "d", pasted: "yes" });
+		expect(bad.status).toBe(400);
+		machine.close();
+	});
+
+	it("marks a slash command the machine refused, not one that may have gone through", async () => {
+		const { machine, deviceId, agentId } = await machineWithCommands();
+		let code: "conflict" | "forbidden" | "not_found" | "backend" = "conflict";
+		machine.onOp("session.command", () => {
+			throw new OpError(code, "no");
+		});
+		for (code of ["conflict", "forbidden", "not_found", "backend"] as const) {
+			await forwarder(
+				forwarderPOST,
+				`/api/v2/code/v1/agents/${agentId}/command?device=${deviceId}`,
+				{
+					method: "POST",
+					body: JSON.stringify({ name: "deploy", arguments: "", messageId: `r-${code}` }),
+					locals: user.locals,
+				}
+			);
+		}
+		const rows = await originRows();
+		expect(Object.fromEntries(rows.map((r) => [r.clientMessageId, r.withdrawn]))).toEqual({
+			"r-conflict": true,
+			"r-forbidden": true,
+			"r-not_found": true,
+			"r-backend": undefined,
+		});
 		machine.close();
 	});
 

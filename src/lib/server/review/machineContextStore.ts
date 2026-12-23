@@ -7,6 +7,7 @@ import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import {
 	hasUserRecordBesides,
+	hasWithdrawn,
 	lastChatOf,
 	sessionOrigins,
 } from "#lib/server/code/messageOrigins.ts";
@@ -15,7 +16,7 @@ import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import { ASK_USER_QUESTION_TOOL_NAME } from "#lib/server/askUserQuestion.ts";
-import { isUnseenFile, withAttachedLine } from "./context";
+import { isUnseenFile, mayBePasted, withAttachedLine, withPictureLine } from "./context";
 import type { BranchMessages, ContextStore } from "./machineContext";
 import { userMessagesOf } from "./runHistory";
 
@@ -71,9 +72,14 @@ export async function branchMessagesOf(
 	const files = path
 		.filter((m) => m.from === "user")
 		.map((m) => (m.files ?? []).filter((f) => isUnseenFile(f.mime ?? "")).length);
+	const pictures = path
+		.filter((m) => m.from === "user")
+		.map((m, i) => (m.files ?? []).length - files[i]);
+	// Nothing tracks what was pasted into a chat message, so one of more than one line may hold it.
 	const out: BranchMessages = userMessagesOf(path).map((m, i) => ({
 		...m,
-		text: withAttachedLine(m.text, files[i]),
+		...(mayBePasted(undefined, m.text) || (pictures[i] && !m.text.trim()) ? { unsure: true } : {}),
+		text: withPictureLine(withAttachedLine(m.text, files[i]), pictures[i]),
 	}));
 	const read = new Set(path.map((m) => m.id));
 	out.userIds = all.filter((m) => m.from === "user").map((m) => m.id);
@@ -90,8 +96,10 @@ export async function branchMessagesOf(
 
 export const realContextStore: ContextStore = {
 	records: sessionOrigins,
-	newerUserWords: async (userId, { deviceId, sessionIds, records, chat }) => {
+	newerUserWords: async (userId, { deviceId, sessionIds, records, waiting, chat }) => {
 		if (await hasUserRecordBesides(userId, deviceId, sessionIds, records)) return true;
+		// A waiting prompt the request showed was taken back since.
+		if (await hasWithdrawn(userId, deviceId, sessionIds, waiting ?? [])) return true;
 		if (!chat) return false;
 		const newer = await collections.conversations.findOne(
 			{

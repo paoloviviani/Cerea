@@ -1163,8 +1163,9 @@
 		await revertAgent(deviceId, agentId, userMessageId);
 		rollback = null;
 		restartStream();
-		// A refused resend is already on the banner; nothing else to keep here.
-		await handleSend(text).catch(() => undefined);
+		// A refused resend is already on the banner; nothing else to keep here. Its text is quoted
+		// from the transcript, whoever wrote it first (ADR 0156).
+		await handleSend(text, [], true).catch(() => undefined);
 	}
 
 	let loading = $derived(isConversationGenerationActive(messages));
@@ -1487,7 +1488,7 @@
 	// strip simply carries the pills.
 	let workspaceName = $derived(workspace?.name ?? "");
 
-	async function handleSend(text: string, files: File[] = []) {
+	async function handleSend(text: string, files: File[] = [], pasted?: boolean) {
 		// The composer already refuses to submit on a known-expired
 		// enrollment; this is the backstop for a send that raced ahead of
 		// the probe's answer (Enter fired before `enrollmentExpired` landed).
@@ -1506,7 +1507,7 @@
 			// renders them from the store after the machine echoes the id back.
 			const messageId = crypto.randomUUID();
 			if (files.length) await uploadComposerFiles(attachmentsUrl, messageId, files);
-			await sendFollowUp(deviceId, agentId, text, messageId);
+			await sendFollowUp(deviceId, agentId, text, messageId, pasted);
 		} catch (err) {
 			pending = false;
 			// A 401 here is the forwarder's own word that the daemon's

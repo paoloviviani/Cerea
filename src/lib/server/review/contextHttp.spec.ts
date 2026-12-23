@@ -278,6 +278,7 @@ describe("sets, arms and policies", () => {
 	});
 	it("takes the arms in order with their policy files", () => {
 		expect(parseArms(undefined, undefined, read)).toEqual({ arms: ["old", "new"], policies: {} });
+		expect(parseArms("new,strict", undefined, read).arms).toEqual(["new", "strict"]);
 		expect(parseArms("new,a", "a=a.txt", read)).toEqual({
 			arms: ["new", "a"],
 			policies: { a: "Policy A." },
@@ -291,6 +292,7 @@ describe("sets, arms and policies", () => {
 		["new,new", undefined, /twice/],
 		["new,a", "a=a.txt,a=a.txt", /twice/],
 		["new", "new=a.txt", /redefine/],
+		["strict", "strict=a.txt", /redefine/],
 		["new,a", "a", /NAME=FILE/],
 		["new,a|b", undefined, /Bad arm name/],
 	])("refuses --arms %s --policy %s", (arms, policy, message) => {

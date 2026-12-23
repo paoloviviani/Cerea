@@ -142,6 +142,10 @@ interface SessionFacts {
 	workspaceId: string;
 	/** The top-level ancestor; another session than this one for a sub-agent. */
 	rootId?: string;
+	/** The session that started this one, for a sub-agent. */
+	parentId?: string | null;
+	/** The engine, e.g. `opencode`. */
+	backend?: string;
 }
 
 // -- in-process state: lost on restart, which is acceptable and said --------------------------
@@ -505,6 +509,8 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 					sessionId: request.sessionId || ctx.envelope.sessionId,
 					// A sub-agent's ask: the user's words are its root session's (ADR 0156).
 					...(rootSessionId ? { rootSessionId } : {}),
+					parentId: ctx.session.parentId,
+					backend: ctx.session.backend,
 					request,
 					...(t.command ? { command: t.command } : {}),
 					...(t.path ? { path: t.path } : {}),

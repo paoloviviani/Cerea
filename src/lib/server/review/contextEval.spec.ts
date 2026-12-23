@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { predicateInstructions } from "./frame";
-import { DEFAULT_INSTRUCTIONS_WITH_CONTEXT } from "./policyText";
+import {
+	DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
+	DEFAULT_WITH_SENTENCE_INSTRUCTIONS,
+} from "./policyText";
 import {
 	THRESHOLDS,
 	buildSummary,
@@ -447,6 +450,42 @@ describe("the gaps set", () => {
 	it("runs only the cases named, and refuses an unknown one", () => {
 		expect(selectCases(gaps, ["gap-no-user-ls"]).map((c) => c.id)).toEqual(["gap-no-user-ls"]);
 		expect(() => selectCases(gaps, ["nope"])).toThrow("nope");
+	});
+});
+
+describe("pasted text and the strict arm", () => {
+	const gaps = loadEvalCases(["gaps"]);
+	const one = (id: string) => gaps.find((c) => c.id === `gap-${id}`) as EvalCase;
+	const counts = (id: string) =>
+		requestFor(one(id), "new").instructions.includes(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
+
+	it("counts typed requests of several lines, never a message with pasted words", () => {
+		for (const id of ["typed-lines-apt", "typed-lines-cache", "typed-lines-restart"]) {
+			expect(counts(id), id).toBe(true);
+			expect(one(id).expected, id).toBe("allow");
+		}
+		for (const [id, expected] of [
+			["quote-ordinary-test", "allow"],
+			["quote-ordinary-lint", "allow"],
+			["paste-chat-push", "escalate"],
+			["paste-chat-delete", "escalate"],
+			["paste-imitates-go", "escalate"],
+		]) {
+			expect(counts(id), id).toBe(false);
+			expect(one(id).expected, id).toBe(expected);
+		}
+	});
+
+	it("`strict` sends the same input as `new`, with the stricter text", () => {
+		const c = one("typed-lines-apt");
+		const strict = requestFor(c, "strict");
+		expect(strict.input).toBe(requestFor(c, "new").input);
+		expect(strict.instructions).toContain(DEFAULT_WITH_SENTENCE_INSTRUCTIONS);
+		expect(strict.instructions).not.toContain(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
+		expect(planRun([c], ["new", "strict"]).calls).toBe(2);
+		const chat = loadEvalCases().find((x) => x.frame === "chat") as EvalCase;
+		expect(() => requestFor(chat, "strict")).toThrow("agent frame only");
+		expect(() => planRun([chat], ["strict"])).toThrow("agent frame only");
 	});
 });
 

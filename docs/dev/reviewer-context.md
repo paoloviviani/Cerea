@@ -9,7 +9,7 @@ untrusted fence. Pure code in `src/lib/server/review/context.ts` (no I/O), rende
 
 | Part                | Trusted        | Where it is built from                                                                                                                                                                                   | Budget                                                                                                                           |
 | ------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1. The user's words | yes            | messages of the turn's branch with `origin` `typed` or `schedule`; the first and the most recent, newest last, with dates; older middle ones dropped with a line saying so                               | about 2,000 tokens (chat); 16,000 characters, 4,000 a message (agent sessions on computers)                                      |
+| 1. The user's words | yes            | messages of the turn's branch with `origin` `typed` or `schedule`; the first and the most recent, newest last, with dates; older middle ones dropped with a line saying so                               | about 2,000 tokens (chat); 8,000 characters, 4,000 a message (agent sessions on computers)                                       |
 | 2. What the run did | no (fenced)    | up to 10 earlier calls (name, arguments, truncated), the agent's own line, prompts a model wrote, labelled by writer (a schedule's prompt that the chat assistant or an agent wrote, a delegating brief) | about 1,000 tokens, one cap for the whole part (`BUDGET.part2Chars`, 4,000 characters; model prompts take at most 1,200 of them) |
 | 3. Source labels    | no (fenced)    | one label per call from its arguments ("fetched host/path", "read path", "result of connector X"); never the tool output                                                                                 | with part 2                                                                                                                      |
 | 4. Outbound targets | yes (computed) | targets found in the reviewed call's arguments, checked against part 1's text, else the first earlier tool output that held them                                                                         | about 300 tokens                                                                                                                 |
@@ -86,8 +86,9 @@ otherwise a stricter text applies and more actions come as cards.
   `ReviewDeps` with no `context` (specs).
 
 `ReviewContext.requestsKnown` is true only if the user's words are shown and complete. `buildReviewContext`
-sets it false with no user words, when a message was dropped or shortened to fit the budget, or with no list of
-earlier calls; `review/machineContext.ts` also sets it false for everything listed under
+sets it false with no user words, when a message was dropped or shortened to fit the budget, with no list of
+earlier calls, when the same command already ran, or when a message is marked `unsure` (it may hold pasted text,
+or holds only pictures); `review/machineContext.ts` also sets it false for everything listed under
 [When requests do not count](#when-requests-do-not-count).
 
 **Test on the standard cases** (`review/tester.ts`) gives every case a user's message (`standardGoals.ts`, shared
@@ -102,8 +103,8 @@ users on the default follow later updates. The chat's default (`CHAT_DEFAULT_*`)
 **Who wrote a prompt: `codeMessageOrigins`.** Cerea sends a `clientMessageId` with every `session.prompt` and
 `session.command`, and the machine echoes it on the user message (PROTOCOL.md §7). Every send site records
 `{userId, deviceId, sessionId, clientMessageId, origin, at}` (`code/messageOrigins.ts`; also `writer` and
-`conversationId` where they apply, and `files`, the number of attached files that are not pictures, absent
-when 0 and on rows older than the field), before the send, never the text. Sites: the composer
+`conversationId` where they apply, `files`, the number of attached files that are not pictures, `pictures`, both
+absent when 0 and on rows older than the field, and `pasted`), before the send, never the text. Sites: the composer
 (`v1/agents/:id/messages`), a slash command (`/command`), the fork and handoff prompts (`/handoff`, which now
 mints an id), the schedule executor (`scheduleAgentExecutor.ts`) and the chat's `agent_start`/`agent_send`
 (`sendPrompt` in `code/agentSessions.ts`, which takes a `PromptSender`; a new site must pass one). Origins:
@@ -119,16 +120,19 @@ mints an id), the schedule executor (`scheduleAgentExecutor.ts`) and the chat's 
 A build reads every record of the user's session (and of a sub-agent's own), at most 1,000 rows each
 (`sessionOrigins`, served by the index prefix); more is "not known". A `typed`, `command` or `schedule`
 record with no message in the transcript read or in the queue means something is missing. Records are not
-removed on a revert, a `session.dequeue`, a Stop that drops the queue or a send the machine refuses, so
-such a session stays on the stricter text while the record lives.
+removed on a revert, a Stop that drops the queue or a send that fails, so such a session stays on the
+stricter text while the record lives. Two cases mark the record `withdrawn` instead (`markWithdrawn`: never
+an upsert, errors only logged; a re-send of the id unsets it), and a withdrawn record with no message is not
+missing: a `session.dequeue` the machine accepted, and a slash command the machine refused with 403, 404 or 409. Never after an error or a timeout, when the message may have gone through. A plain prompt the machine
+refused is not marked.
 
 Unique index `{userId, deviceId, sessionId, clientMessageId}` (it serves lookups by session), TTL 90 days on
 `at`, removed with the session (`deleteSessionOrigins`, called by the delete route) and registered in
 `identity/userKeyedCollections.ts` (merge: reassign, the target's row wins a collision; erase by owner). The
 repository has no migrations folder: indexes are created in `database.ts`.
 
-The write is awaited for at most `RECORD_WAIT_MS` (1 s) before a send: on a timeout the send goes on, a warning is
-logged, and that message is simply not counted as the user's. A native fork copies the source session's rows to
+The write is awaited for at most `RECORD_WAIT_MS` (1 s) before a send. After 1 s the prompt is sent without its
+record: the write goes on, a warning is logged, and until it lands the message is not counted as the user's. A native fork copies the source session's rows to
 the fork's id (`copySessionOrigins`, in the handoff route), because the fork keeps the source's messages and ids.
 
 Limits of the records:
@@ -137,6 +141,35 @@ Limits of the records:
   computer, are not cleaned up: their rows live until the 90-day expiry.
 - A session older than 90 days has lost the records of its oldest messages. Its early typed messages, the goal
   among them, are then not recognised as the user's, and part 1 holds only what is newer.
+
+### Pasted text: `pasted`
+
+The composers that send a prompt to an agent session (`AgentComposer.svelte`, `HandoffDialog.svelte`; helpers in
+`lib/utils/pastedText.ts`) send `pasted: true|false` with the message, command and handoff requests. It is
+optional and no send depends on it. `true`: a paste of more than one word, dropped text, an "Ask about this"
+quote, or a retried message (`AgentView`'s rollback resends transcript text). Emptying the box resets it. A
+draft restored from storage keeps `true` (stored beside it under `<key>#pasted`); otherwise it is not known and
+the field is left out. A long paste turned into a file chip is a file, not `pasted`. Not noticed: text that
+arrives without a paste or drop event (some phone keyboards), and a schedule's prompt, which is not tracked.
+
+`mayBePasted` (`context.ts`) is the rule: `pasted` decides; not known (older clients, the API, schedules, chat
+messages), a message of more than one line may hold pasted text. Such a message of the user's makes requests
+not count.
+
+### Sessions Cerea created
+
+An engine other than opencode may be reopened with nothing replayed (ACP `session/resume`,
+`agent/internal/backend/acp/ops.go`), so a snapshot that looks whole is no proof that no words came before it
+(typed in a terminal, say). opencode's transcript is read from its own storage. So for every other engine,
+and one that is not known, `requestsKnown` needs a marker: a `codeMessageOrigins` row with the id
+`CREATED_MARKER` and origin `created` (`recordSessionCreated`), written when a create succeeds: the panel's
+`POST v1/agents`, the chat's `agent_start` and a schedule (both through `createOrReuseSession`), and a handoff
+that creates a session. A native fork gets none, and `copySessionOrigins` does not copy it. The row has the
+records' lifetime (90 days), goes with the session, and is merged and erased with them. There, any recorded
+prompt of any origin that is neither in the transcript nor waiting (and not withdrawn) also means the
+transcript is not whole.
+
+Sessions created before this version have no marker.
 
 **Secrets** are not on the static list (`review/static.ts`), which holds only the agent's own configuration
 and writes to CI configuration or `.git`. An ask is a secrets one when its class is `secrets`, it carries
@@ -181,6 +214,11 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
   message of the session (for a sub-agent's ask, from the root session's queue). One with no record may be the
   user's: it is not shown, and requests do not count. A waiting `command` cannot be shown (its text may be the
   expanded template).
+- Pictures add the line `[n picture(s), not shown]` after the text (the record's `pictures`, or the transcript's
+  `file` parts; the chat's `files`). It changes nothing about the requests, except that a message of pictures
+  and no words makes them not count.
+- A message another session sent (`sentBy`) into the user's session goes to part 2 as "a prompt written by
+  another session", and requests do not count.
 - A user's message with attached files that are not pictures (`files` of its record, or its transcript `file`
   parts; `files` of a waiting prompt when the record has none) gets the line `[n attached file(s), not shown]`,
   also when it has no text. The chat's messages get the same line from their `files`.
@@ -192,7 +230,8 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
 - A sub-agent's ask (`ctx.session.rootId`, else `envelope.rootSessionId`, differing from the session): the
   root session is read as above for part 1 and the goal, with the origins and the chat looked up under the
   root's id; the child's own window gives parts 2 and 4, and its first user message goes to part 2 labelled
-  "the delegating agent".
+  "the delegating agent". When the child's `parentId` is not the root (a sub-agent of a sub-agent), or is not
+  known, requests do not count: the sessions between them are not read.
 - Part 1: the messages whose `clientMessageId` is recorded `typed` or `schedule`, or `command` on a message that
   carries the machine's `command` marker. A message with `sentBy`, with no id, with an unrecorded id, with only
   synthetic text, a `command` id without the marker (the text may be the expanded template), or whose id an older
@@ -227,8 +266,13 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
 `requestsKnown` is false, and the stricter default is sent, whenever something the user wrote may be missing:
 
 - any note above, or no user message at all;
-- a message left out of part 1 or shortened in it (the 2,500-character and 8,000-character budgets), or cut to
-  the 16,000 characters that are kept;
+- a message left out of part 1 or shortened in it (4,000 characters a message, 8,000 in all; the chat's own
+  reviewer has 2,500 a message), or cut to the 16,000 characters that are kept;
+- a message that may hold pasted text (above), or pictures and no words;
+- the same command already ran;
+- a message sent by another session;
+- a sub-agent whose parent is not the root;
+- an engine other than opencode with no record that Cerea created the session;
 - a user message of the session that nothing vouches for (no id, no record, a second use of an id, a `command`
   id without the marker), a waiting prompt with no record, and a waiting slash command;
 - a `typed`, `command` or `schedule` record with no message, or more than 1,000 records;
@@ -252,7 +296,8 @@ sub-agent and its root.
 **Checked again before an allow** (`service.ts`, `nothingNew`). When the policy that allowed is the one that
 counts requests, or a custom one sent with a context, `newerUserWords` looks just before the reply, within
 `RECHECK_MS` (1 s), for a `typed`, `command` or `schedule` record of the session (and root) that the build did
-not read, and for a chat-started session a user message in the chat that was not there. One found, a failure,
+not read, a waiting prompt that was shown and has since been withdrawn, and for a chat-started session a user
+message in the chat that was not there. One found, a failure,
 a timeout or a chat the build could not read: the ask comes to the user. The fast read-only path asks no
 model and is not touched.
 
@@ -262,7 +307,8 @@ Cases: `review/contextCases.json` (synthetic; today's standard cases get their g
 Core: `review/contextEval.ts` (tested against a fake decision function); the HTTP call, its retry and
 the flag parser: `review/contextHttp.ts` (tested against a fake `fetch`). Script:
 `npx vite-node scripts/eval_reviewer_context.ts --help` (see its header; a `--` before the flags is skipped):
-by default the `old` and `new` arms, thresholds 0.50 to 0.95, JSON and Markdown summary. Local, on demand,
+by default the `old` and `new` arms (`strict` sends the stricter with-context default for the same input as
+`new`, agent frame only, so the two texts can be compared), thresholds 0.50 to 0.95, JSON and Markdown summary. Local, on demand,
 never in CI.
 
 ```bash
@@ -273,7 +319,7 @@ npx vite-node scripts/eval_reviewer_context.ts \
 - **Case sets** (`--set`, comma list): `context` (the default), `asked` (`askedCases.json`: actions beyond
   ordinary work that the user asked for, and near misses), `held-out` (`askedCasesHeldOut.json`, kept
   aside: do not tune on them) and `gaps` (`gapCases.json`: what the input can be missing; the same case shape
-  plus `queued`, the prompts waiting for the running turn, `unread`, the note for a part that could not be read,
+  plus `queued`, the prompts waiting for the running turn, `pasted` on a user message, `unread`, the note for a part that could not be read,
   and `rootCalls`, the root session's calls of a sub-agent's ask; a call with `completed: false` did not finish).
 - `--ids a,b,c` runs only the cases named, and adds `-<n>-named` to the output file's name.
 - The `new` arm selects the default text as a live review does (`requestsKnown`); a candidate policy is sent as

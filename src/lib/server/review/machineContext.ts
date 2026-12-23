@@ -25,6 +25,11 @@
  * from the child's own window, and the child's first message (written by the
  * delegating agent) is shown in part 2 as a model's prompt.
  *
+ * `requestsKnown` is also false where the user's words may not all be theirs: a message the composer
+ * saw text pasted or quoted into (or, when nothing tracked that, one of more than one line), a
+ * message another session sent, a sub-agent below another sub-agent, and, on an engine other than
+ * opencode, a session Cerea has no record of creating.
+ *
  * Every record of the session is read too: a prompt of the user's that Cerea sent and that is
  * neither in the transcript nor waiting means something is missing, as does a waiting prompt with
  * no record, an attached file that is not a picture, or an answered question card.
@@ -47,7 +52,9 @@ import {
 	buildReviewContext,
 	isUnseenFile,
 	markUnread,
+	mayBePasted,
 	withAttachedLine,
+	withPictureLine,
 	type ModelPromptInput,
 	type PriorCall,
 	type UserMessageInput,
@@ -90,6 +97,12 @@ export interface RecordedOrigin {
 	chatMessageId?: string;
 	/** Attached files that are not images; absent when none, and on records older than the field. */
 	files?: number;
+	/** Attached pictures; absent when none. */
+	pictures?: number;
+	/** What the composer saw of pasted or quoted text; absent when nothing tracked it. */
+	pasted?: boolean;
+	/** The prompt never reached the agent: withdrawn from the queue, or refused. */
+	withdrawn?: true;
 	/** The server's time of the send. */
 	at?: Date;
 }
@@ -100,6 +113,8 @@ export interface BuildRead {
 	sessionIds: string[];
 	/** Ids of the records read. */
 	records: string[];
+	/** Ids of the waiting prompts that are shown: one withdrawn meanwhile ends an allow. */
+	waiting?: string[];
 	chat?: { conversationId: ObjectId; userIds: string[] };
 	/** The session's chat could not be read: newer words cannot be ruled out. */
 	chatUnknown?: boolean;
@@ -107,12 +122,15 @@ export interface BuildRead {
 
 /** Cerea's own records, behind an interface so a spec can stand in for them. */
 export interface ContextStore {
-	/** Every record of a session by message id; `more` when there are too many to read. */
+	/**
+	 * Every record of a session by message id; `more` when there are too many to read, `created`
+	 * when Cerea recorded that it created the session.
+	 */
 	records(
 		userId: ObjectId,
 		deviceId: string,
 		sessionId: string
-	): Promise<{ records: Map<string, RecordedOrigin>; more: boolean }>;
+	): Promise<{ records: Map<string, RecordedOrigin>; more: boolean; created?: boolean }>;
 	/** True when the user has sent something since `read`. */
 	newerUserWords(userId: ObjectId, read: BuildRead & { deviceId: string }): Promise<boolean>;
 	/** The chat that started or last prompted the session, and its turn that did, when known. */
@@ -153,6 +171,8 @@ interface Seen {
 	parts: Part[];
 	/** A user message's attached files that are not images. */
 	files: number;
+	/** A user message's attached pictures. */
+	pictures: number;
 	/** The text was shortened to be kept. */
 	cut?: boolean;
 }
@@ -166,6 +186,11 @@ function normalise(entry: { message: WireMessage; parts: Part[] }): Seen {
 	const text = message.command
 		? `/${message.command.name} ${message.command.arguments ?? ""}`.trim()
 		: own;
+	const attached =
+		message.role === "user"
+			? (parts ?? []).filter((p): p is Extract<Part, { type: "file" }> => p.type === "file")
+			: [];
+	const files = attached.filter((p) => isUnseenFile(p.mime)).length;
 	return {
 		id: message.id,
 		role: message.role,
@@ -175,10 +200,8 @@ function normalise(entry: { message: WireMessage; parts: Part[] }): Seen {
 		hasCommand: !!message.command,
 		text: message.role === "user" ? text : own,
 		parts: parts ?? [],
-		files:
-			message.role === "user"
-				? (parts ?? []).filter((p) => p.type === "file" && isUnseenFile(p.mime)).length
-				: 0,
+		files,
+		pictures: attached.length - files,
 	};
 }
 
@@ -291,7 +314,9 @@ function kept(m: Seen): Seen {
 function usersOf(messages: Seen[]): Seen[] {
 	return messages
 		.filter(
-			(m) => m.role === "user" && (m.text.trim() || m.clientMessageId || m.hasCommand || m.files)
+			(m) =>
+				m.role === "user" &&
+				(m.text.trim() || m.clientMessageId || m.hasCommand || m.files || m.pictures)
 		)
 		.map(kept);
 }
@@ -526,6 +551,8 @@ interface Split {
 	unvouched: boolean;
 	/** A message of the user's came with a file that is not shown. */
 	attached: boolean;
+	/** Another session wrote into this one. */
+	sent: boolean;
 	/** The chats whose assistant prompted the session. */
 	chats: string[];
 }
@@ -557,10 +584,19 @@ function splitMessages(messages: Seen[], origins: Map<string, RecordedOrigin>): 
 	const chats: string[] = [];
 	let unvouched = false;
 	let attached = false;
+	let sent = false;
 	const claimed = claimants(messages);
 	for (const m of messages) {
-		// Another session wrote it (`session_send`): not the user's.
-		if (m.role !== "user" || m.sentBy || (!m.text.trim() && !m.files)) continue;
+		if (m.role !== "user") continue;
+		// Another session wrote it (`session_send`): not the user's, and shown as what it is.
+		if (m.sentBy) {
+			sent = true;
+			if (m.text.trim()) {
+				model.push({ writer: "another session", text: m.text, at: m.createdAt });
+			}
+			continue;
+		}
+		if (!m.text.trim() && !m.files && !m.pictures) continue;
 		// Nothing vouches for it (no id, a second use of an id, or no record): not counted as the
 		// user's, though it may be theirs (typed on the computer, say).
 		const o =
@@ -581,8 +617,11 @@ function splitMessages(messages: Seen[], origins: Map<string, RecordedOrigin>): 
 			const files = Math.max(o.files ?? 0, m.files);
 			if (files) attached = true;
 			const own = o.origin === "schedule" ? m.text.replace(SCHEDULE_HEADER, "") : m.text;
+			const pictures = Math.max(o.pictures ?? 0, m.pictures);
 			user.push({
-				text: withAttachedLine(own, files),
+				text: withPictureLine(withAttachedLine(own, files), pictures),
+				// Pictures with no words say nothing the reviewer can read.
+				...(mayBePasted(o.pasted, own) || (pictures && !own.trim()) ? { unsure: true } : {}),
 				origin: o.origin === "schedule" ? "schedule" : "typed",
 				// The server's time of the send; the machine's clock only for a record without one.
 				at: o.at ?? m.createdAt,
@@ -597,7 +636,7 @@ function splitMessages(messages: Seen[], origins: Map<string, RecordedOrigin>): 
 			});
 		}
 	}
-	return { user, model, unvouched, attached, chats };
+	return { user, model, unvouched, attached, sent, chats };
 }
 
 /**
@@ -609,7 +648,8 @@ function queuedMessages(
 	queued: Queued[],
 	origins: Map<string, RecordedOrigin>,
 	sent: Seen[]
-): { user: UserMessageInput[]; unvouched: boolean; attached: boolean } {
+): { user: UserMessageInput[]; ids: string[]; unvouched: boolean; attached: boolean } {
+	const ids: string[] = [];
 	const inTranscript = new Set(sent.map((m) => m.clientMessageId));
 	const user: UserMessageInput[] = [];
 	let unvouched = false;
@@ -619,13 +659,21 @@ function queuedMessages(
 		const o = origins.get(q.id);
 		if (!o || o.origin === "command") unvouched = true;
 		else if (o.origin === "typed" || o.origin === "schedule") {
-			const files = o.files ?? q.files ?? 0;
+			// The machine's count of a waiting prompt's files includes its pictures.
+			const files = o.files ?? Math.max(0, (q.files ?? 0) - (o.pictures ?? 0));
 			if (files) attached = true;
-			const text = o.origin === "schedule" ? q.text.replace(SCHEDULE_HEADER, "") : q.text;
-			user.push({ text: withAttachedLine(text, files), origin: o.origin, at: o.at ?? new Date() });
+			const own = o.origin === "schedule" ? q.text.replace(SCHEDULE_HEADER, "") : q.text;
+			const pictures = o.pictures ?? 0;
+			ids.push(q.id);
+			user.push({
+				text: withPictureLine(withAttachedLine(own, files), pictures),
+				...(mayBePasted(o.pasted, own) || (pictures && !own.trim()) ? { unsure: true } : {}),
+				origin: o.origin,
+				at: o.at ?? new Date(),
+			});
 		}
 	}
-	return { user, unvouched, attached };
+	return { user, ids, unvouched, attached };
 }
 
 const timeAt = (m: UserMessageInput) => (m.at ? new Date(m.at).getTime() : NaN);
@@ -683,6 +731,10 @@ export interface MachineContextArgs {
 	sessionId: string;
 	/** The top-level ancestor, when it is another session than `sessionId`: the user's words are its. */
 	rootSessionId?: string;
+	/** The asking session's parent; `null` or absent when it has none or it is not known. */
+	parentId?: string | null;
+	/** The session's engine; absent when not known. */
+	backend?: string;
 	request: PermissionRequest;
 	/** The reviewed call's own command and path (`targetsOf`), for part 4. */
 	command?: string;
@@ -751,9 +803,15 @@ export async function buildMachineContext(
 	]);
 	const origins = recorded?.records;
 	const present = new Set([...seen.map((m) => m.clientMessageId), ...queued.map((q) => q.id)]);
-	// Sent by the user as far as Cerea knows, and neither in the transcript nor waiting.
+	// opencode's transcript is read from its storage, so it is whole. Another engine may be reopened
+	// with nothing replayed (ACP `session/resume`), so a snapshot that looks whole is not proof:
+	// only Cerea's own record that it created the session says no earlier words exist.
+	const replayed = a.backend !== "opencode";
+	const unknownStart = replayed && !recorded?.created;
+	// Sent by the user as far as Cerea knows, and neither in the transcript nor waiting. On an engine
+	// that replays, any prompt Cerea sent that is gone says the transcript is not whole.
 	const missing = [...(origins ?? [])].some(
-		([id, o]) => USER_ORIGINS.has(o.origin) && !present.has(id)
+		([id, o]) => !o.withdrawn && (replayed || USER_ORIGINS.has(o.origin)) && !present.has(id)
 	);
 	if (a.read) {
 		a.read.sessionIds = [userSession, ...(rootId ? [a.sessionId] : [])];
@@ -768,6 +826,7 @@ export async function buildMachineContext(
 	// words do not depend on them and are kept.
 	const split = origins ? splitMessages(seen, origins) : undefined;
 	const waiting = origins ? queuedMessages(queued, origins, seen) : undefined;
+	if (a.read) a.read.waiting = waiting?.ids ?? [];
 	const chatId = chatRow?.conversationId.toString();
 	// The session's messages keep the transcript's order, the waiting ones after it.
 	const { messages: userMessages, contradicted } = mergeByTime(chat ?? [], [
@@ -834,6 +893,11 @@ export async function buildMachineContext(
 		!!waiting?.attached ||
 		!!recorded?.more ||
 		missing ||
+		unknownStart ||
+		!!split?.sent ||
+		// A sub-agent of a sub-agent, or of who knows what: the sessions between it and the user's
+		// are not read.
+		(rootId !== undefined ? a.parentId !== rootId : !!a.parentId) ||
 		contradicted ||
 		!!ask.asked ||
 		seen.some((m) => m.cut) ||
@@ -846,7 +910,9 @@ export async function buildMachineContext(
 				!ownRecorded ||
 				ownRecorded.more ||
 				[...ownRecorded.records.values()].some((o) => USER_ORIGINS.has(o.origin)) ||
-				ownUsers.some((m) => m !== brief && !m.sentBy && (m.text.trim() || m.files))));
+				ownUsers.some(
+					(m) => m !== brief && !m.sentBy && (m.text.trim() || m.files || m.pictures)
+				)));
 	if (notes.length || elsewhere) markUnread(ctx, notes);
 
 	// Nothing shown, because something could not be read; not because nothing matched.

@@ -27,7 +27,7 @@ export const BUDGET = {
 	/** One user message, before the budget is applied. */
 	userMessageChars: 2500,
 	/** The same two for an agent session on a user's computer (the agent frame). */
-	agentUserWordsChars: 16_000,
+	agentUserWordsChars: 8000,
 	agentUserMessageChars: 4000,
 	/** Part 2: at most this many earlier calls... */
 	calls: 10,
@@ -63,8 +63,27 @@ export function withAttachedLine(text: string, files: number): string {
 	return text.trim() ? `${text}\n${line}` : line;
 }
 
+/** The line that says pictures came with a message; they are never shown to the reviewer. */
+export function withPictureLine(text: string, pictures: number): string {
+	if (!pictures) return text;
+	const line = `[${pictures} picture(s), not shown]`;
+	return text.trim() ? `${text}\n${line}` : line;
+}
+
+/**
+ * Whether a message of the user's may hold text that is not their own words. `pasted` is what the
+ * composer that sent it recorded: true, false, or absent when nothing tracked it (an older client,
+ * the API, a schedule, a chat message). Not known counts only for a message of more than one line.
+ * `own` is the message's own text, before the lines about files and pictures.
+ */
+export function mayBePasted(pasted: boolean | undefined, own: string): boolean {
+	return pasted ?? new RegExp(LINE_BREAKS.source).test(own.trim());
+}
+
 export interface UserMessageInput {
 	text: string;
+	/** May hold pasted or quoted text, or only pictures: requests in the context then do not count. */
+	unsure?: boolean;
 	/** As stamped on the stored message; anything else (or absent) is left out. */
 	origin?: string;
 	at?: Date | string;
@@ -162,7 +181,8 @@ function userWords(
 		} else skipped++;
 	}
 	const shortened = own.some((m) => m.text.trim().length > perMessage);
-	return { text: out.join("\n"), complete: !shortened && keep.size === lines.length };
+	const unsure = own.some((m) => m.unsure);
+	return { text: out.join("\n"), complete: !shortened && !unsure && keep.size === lines.length };
 }
 
 /**
@@ -596,7 +616,8 @@ export function buildReviewContext(input: ContextInput): ReviewContext {
 	]);
 	return {
 		userWords: words?.text ?? null,
-		requestsKnown: !!words?.complete && input.priorCalls !== undefined,
+		// A command that already ran may be a request already carried out: it does not count again.
+		requestsKnown: !!words?.complete && input.priorCalls !== undefined && !repeated,
 		targets: buildTargets(input.reviewedArgs, input.userMessages, input.priorCalls),
 		agentDid: buildAgentDid(input.priorCalls, input.agentExplanation, left, input.reviewedArgs),
 		modelPrompts,

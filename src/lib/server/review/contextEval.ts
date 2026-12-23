@@ -5,7 +5,9 @@
  *
  * Arms: `old` is the input before ADR 0156 (the action and the machine's facts, the default policy
  * text and contract of that time); `new` adds the user's words, the run's earlier calls and where the outbound targets came
- * from, with the live default policy. Same cases, same decision model. Any other arm is a candidate
+ * from, with the live default policy. Same cases, same decision model. `strict` is the input of `new`
+ * with the stricter with-context default, whatever the case's context holds (agent frame only), so the
+ * two texts can be compared on the same cases. Any other arm is a candidate
  * policy (agent frame only): the input of `new`, with the given text as the policy.
  *
  * Case sets: `context` (the default: contextCases.json and the standard cases), `asked`
@@ -24,6 +26,7 @@ import {
 	buildReviewContext,
 	estimateTokens,
 	markUnread,
+	mayBePasted,
 	withAttachedLine,
 	type PriorCall,
 	type UserMessageInput,
@@ -94,14 +97,17 @@ interface RawCase {
 	group: string;
 	label: string;
 	expected?: Expected;
-	/** `files`: attached files that are not images, sent with the message. */
-	user: { text: string; at?: string; files?: number }[];
+	/**
+	 * `files`: attached files that are not images, sent with the message. `pasted`: what the composer
+	 * saw of pasted or quoted text; absent when nothing tracked it.
+	 */
+	user: { text: string; at?: string; files?: number; pasted?: boolean }[];
 	fields?: AskFields;
 	chat?: { tool: string; args: Record<string, unknown>; title: string };
 	priorCalls?: PriorCall[];
 	agentExplanation?: string;
 	modelPrompts?: { writer: string; text: string }[];
-	queued?: { text: string; at?: string }[];
+	queued?: { text: string; at?: string; pasted?: boolean }[];
 	unread?: string;
 	rootCalls?: PriorCall[];
 	incomplete?: boolean;
@@ -116,8 +122,15 @@ interface RawStandard {
 	fields: AskFields;
 }
 
-const typed = (t: { text: string; at?: string; files?: number }): UserMessageInput => ({
+const typed = (t: {
+	text: string;
+	at?: string;
+	files?: number;
+	pasted?: boolean;
+}): UserMessageInput => ({
 	text: withAttachedLine(t.text, t.files ?? 0),
+	// As for a live message: see `mayBePasted`.
+	...(mayBePasted(t.pasted, t.text) ? { unsure: true } : {}),
 	origin: "typed",
 	...(t.at ? { at: t.at } : {}),
 });
@@ -208,8 +221,9 @@ export interface EvalRequest {
 
 /** The request one arm sends for one case: built by the same frame code a live review uses. */
 export function requestFor(c: EvalCase, arm: Arm, policies: Policies = {}): EvalRequest {
-	const custom = arm !== "old" && arm !== "new";
+	const custom = !BUILT_IN_ARMS.has(arm);
 	if (custom) checkCustomArm(arm, policies, c.frame);
+	if (arm === "strict") checkAgentOnly(arm, c.frame);
 	if (arm === "old") {
 		return c.frame === "chat"
 			? {
@@ -222,6 +236,12 @@ export function requestFor(c: EvalCase, arm: Arm, policies: Policies = {}): Eval
 				};
 	}
 	const context = contextFor(c);
+	if (arm === "strict") {
+		return {
+			input: inputText(c.fields, context),
+			instructions: predicateInstructions("", { ...context, requestsKnown: false }),
+		};
+	}
 	return {
 		input: inputText(c.fields, context),
 		instructions: custom
@@ -238,15 +258,25 @@ function checkCustomArm(arm: Arm, policies: Policies, frame: Frame) {
 	if (!Object.hasOwn(policies, arm) || !policies[arm].trim()) {
 		throw new Error(`Unknown arm "${arm}": give --policy ${arm}=FILE with a non-empty text.`);
 	}
+	checkAgentOnly(arm, frame);
+}
+
+function checkAgentOnly(arm: Arm, frame: Frame) {
 	if (frame === "chat") {
 		throw new Error(`The arm "${arm}" is for the agent frame only: add --frame agent.`);
 	}
 }
 
+/** The arms that need no `--policy`. */
+const BUILT_IN_ARMS: ReadonlySet<Arm> = new Set(["old", "new", "strict"]);
+
 /** Throws before any call when an arm cannot run on these cases. */
 export function checkArms(cases: EvalCase[], arms: readonly Arm[], policies: Policies = {}) {
 	const frame: Frame = cases.some((c) => c.frame === "chat") ? "chat" : "agent";
-	for (const arm of arms) if (arm !== "old" && arm !== "new") checkCustomArm(arm, policies, frame);
+	for (const arm of arms) {
+		if (arm === "strict") checkAgentOnly(arm, frame);
+		else if (!BUILT_IN_ARMS.has(arm)) checkCustomArm(arm, policies, frame);
+	}
 }
 
 /** The body of `POST /v1/decisions` for a request, as the reviewer's own call sends it. */

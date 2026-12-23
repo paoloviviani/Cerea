@@ -13,7 +13,14 @@ import type { OwnerKey } from "./OwnerKey";
  * - `schedule-model`: a schedule's run whose prompt the chat assistant or an agent wrote (`writer`).
  * - `chat`: the chat model, through `agent_start` or `agent_send` (`conversationId` when known).
  */
-export type PromptOrigin = "typed" | "command" | "schedule" | "schedule-model" | "chat";
+export type PromptOrigin =
+	| "typed"
+	| "command"
+	| "schedule"
+	| "schedule-model"
+	| "chat"
+	/** Not a prompt: Cerea created the session (the row's id is `CREATED_MARKER`). */
+	| "created";
 
 export interface CodeMessageOriginRow {
 	_id: ObjectId;
@@ -30,5 +37,11 @@ export interface CodeMessageOriginRow {
 	chatMessageId?: string;
 	/** Attached files that are not images, sent with the prompt; absent when none. */
 	files?: number;
+	/** Attached pictures; absent when none. */
+	pictures?: number;
+	/** Whether the composer saw pasted or quoted text; absent when nothing tracked it. */
+	pasted?: boolean;
+	/** The prompt never reached the agent (withdrawn from the queue, or refused). */
+	withdrawn?: true;
 	at: Date;
 }

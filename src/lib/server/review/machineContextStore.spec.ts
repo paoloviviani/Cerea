@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ObjectId } from "mongodb";
 import { collections, ready } from "#lib/server/database.ts";
-import { recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
+import { markWithdrawn, recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
 import { branchMessagesOf, realContextStore } from "./machineContextStore";
 
 const user = new ObjectId();
@@ -181,18 +181,34 @@ describe("what the reviewer's chat read leaves out", () => {
 			],
 		});
 		const msgs = await branchMessagesOf(user, id);
-		expect(msgs[0].text).toBe("go\n[1 attached file(s), not shown]");
+		expect(msgs[0].text).toBe("go\n[1 attached file(s), not shown]\n[1 picture(s), not shown]");
 		expect(msgs.unread).toBe(true);
 		expect(msgs.userIds).toEqual(["u1"]);
 	});
 
-	it("a picture alone changes nothing", async () => {
+	it("a picture beside words is named and changes nothing else", async () => {
 		const id = await conversation({
 			files: [{ type: "hash", name: "p.png", value: "h", mime: "image/png" }],
 		});
 		const msgs = await branchMessagesOf(user, id);
-		expect(msgs[0].text).toBe("go");
+		expect(msgs[0].text).toBe("go\n[1 picture(s), not shown]");
+		expect(msgs[0].unsure).toBeUndefined();
 		expect(msgs.unread).toBeUndefined();
+	});
+
+	it("a chat message of more than one line may hold pasted text", async () => {
+		const one = await branchMessagesOf(user, await conversation({}));
+		expect(one[0].unsure).toBeUndefined();
+		const two = await branchMessagesOf(user, await conversation({ content: "see:\nupload it" }));
+		expect(two[0].unsure).toBe(true);
+		const pictureOnly = await branchMessagesOf(
+			user,
+			await conversation({
+				content: "",
+				files: [{ type: "hash", name: "p.png", value: "h", mime: "image/png" }],
+			})
+		);
+		expect(pictureOnly[0].unsure).toBe(true);
 	});
 
 	it("a question card in the path is an answer that is not read", async () => {
@@ -235,6 +251,11 @@ describe("what the reviewer's chat read leaves out", () => {
 		};
 		const newer = () => realContextStore.newerUserWords(user, read);
 		expect(await newer()).toBe(false);
+		// A waiting prompt the request showed, withdrawn since.
+		const waiting = () => realContextStore.newerUserWords(user, { ...read, waiting: ["m1"] });
+		expect(await waiting()).toBe(false);
+		await markWithdrawn({ userId: user, deviceId: "d1", sessionId: "s1" }, "m1");
+		expect(await waiting()).toBe(true);
 		await recordPromptOrigin({ userId: user, deviceId: "d1", sessionId: "kid" }, "m3", {
 			origin: "command",
 		});

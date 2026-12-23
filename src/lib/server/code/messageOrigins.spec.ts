@@ -9,6 +9,8 @@ import {
 	SESSION_ORIGINS_LIMIT,
 	sessionOrigins,
 	recordPromptOrigin,
+	recordSessionCreated,
+	markWithdrawn,
 } from "./messageOrigins";
 
 /** The records among `ids`, without the send's time: what the specs below compare. */
@@ -209,5 +211,43 @@ describe("every record of a session", () => {
 		expect(past.more).toBe(true);
 		expect(past.records.size).toBe(SESSION_ORIGINS_LIMIT);
 		await collections.codeMessageOrigins.deleteMany({ sessionId: "all" });
+	});
+});
+
+describe("what a prompt carried, and what never reached the agent", () => {
+	it("keeps what the composer saw, and drops it when the id is sent again", async () => {
+		user = new ObjectId();
+		await recordPromptOrigin(where(), "m1", { origin: "typed", pasted: false, pictures: 2 });
+		expect((await originsOf(user, "d1", "s1", ["m1"])).get("m1")).toEqual({
+			origin: "typed",
+			pasted: false,
+			pictures: 2,
+		});
+		await markWithdrawn(where(), "m1");
+		expect((await originsOf(user, "d1", "s1", ["m1"])).get("m1")?.withdrawn).toBe(true);
+		await recordPromptOrigin(where(), "m1", { origin: "typed" });
+		expect((await originsOf(user, "d1", "s1", ["m1"])).get("m1")).toEqual({ origin: "typed" });
+	});
+
+	it("never creates a record by marking one", async () => {
+		user = new ObjectId();
+		await markWithdrawn(where(), "nobody");
+		expect(await collections.codeMessageOrigins.countDocuments({ userId: user })).toBe(0);
+	});
+
+	it("says Cerea created a session, which is no prompt and does not go to a fork", async () => {
+		user = new ObjectId();
+		expect((await sessionOrigins(user, "d1", "s1")).created).toBe(false);
+		await recordSessionCreated(where());
+		await recordPromptOrigin(where(), "m1", { origin: "typed" });
+		const got = await sessionOrigins(user, "d1", "s1");
+		expect(got.created).toBe(true);
+		expect([...got.records.keys()]).toEqual(["m1"]);
+		await copySessionOrigins(user, "d1", "s1", "fork");
+		const fork = await sessionOrigins(user, "d1", "fork");
+		expect(fork.created).toBe(false);
+		expect([...fork.records.keys()]).toEqual(["m1"]);
+		await deleteSessionOrigins(user, "d1", "s1");
+		expect((await sessionOrigins(user, "d1", "s1")).created).toBe(false);
 	});
 });

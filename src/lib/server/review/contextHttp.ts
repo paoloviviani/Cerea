@@ -286,12 +286,14 @@ export function parseArms(
 		pairs.map(([name]) => name)
 	);
 	for (const [name] of pairs) {
-		if (name === "old" || name === "new") {
+		if (name === "old" || name === "new" || name === "strict") {
 			throw new Error(`--policy cannot redefine the arm "${name}".`);
 		}
 		if (!arms.includes(name)) throw new Error(`--policy ${name} is not used by --arms.`);
 	}
-	const unknown = arms.find((a) => a !== "old" && a !== "new" && !pairs.some(([n]) => n === a));
+	const unknown = arms.find(
+		(a) => a !== "old" && a !== "new" && a !== "strict" && !pairs.some(([n]) => n === a)
+	);
 	if (unknown !== undefined) {
 		throw new Error(`Unknown arm "${unknown}": give --policy ${unknown}=FILE.`);
 	}

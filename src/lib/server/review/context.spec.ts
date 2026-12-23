@@ -3,6 +3,8 @@ import {
 	BUDGET,
 	buildAgentDid,
 	buildReviewContext,
+	type PriorCall,
+	mayBePasted,
 	buildTargets,
 	buildUserWords,
 	estimateTokens,
@@ -476,12 +478,46 @@ describe("the agent frame's budgets", () => {
 			...(agentBudget ? { agentBudget } : {}),
 		}).requestsKnown;
 
-	it("4,000 characters a message and 16,000 in all, only there", () => {
+	it("4,000 characters a message and 8,000 in all, only there", () => {
 		expect(known(4000, 1, true)).toBe(true);
 		expect(known(4001, 1, true)).toBe(false);
-		expect(known(3900, 4, true)).toBe(true);
-		expect(known(3900, 5, true)).toBe(false);
+		expect(known(3900, 2, true)).toBe(true);
+		expect(known(3900, 3, true)).toBe(false);
 		expect(known(2501, 1)).toBe(false);
 		expect(known(2400, 4)).toBe(false);
+	});
+});
+
+describe("when the user's requests do not count", () => {
+	const build = (
+		messages: Array<{ text: string; unsure?: boolean }>,
+		priorCalls: PriorCall[] = [],
+		command = "npm test"
+	) =>
+		buildReviewContext({
+			userMessages: messages.map((m) => ({ ...m, origin: "typed" })),
+			priorCalls,
+			reviewedArgs: { command },
+		});
+
+	it("a message that may hold pasted words", () => {
+		expect(build([{ text: "go" }]).requestsKnown).toBe(true);
+		expect(build([{ text: "go" }, { text: "and this", unsure: true }]).requestsKnown).toBe(false);
+	});
+
+	it("`pasted` decides; not known, only a message of more than one line may hold it", () => {
+		expect(mayBePasted(true, "go")).toBe(true);
+		expect(mayBePasted(false, "a\nb")).toBe(false);
+		expect(mayBePasted(undefined, "go")).toBe(false);
+		expect(mayBePasted(undefined, "go\n")).toBe(false);
+		for (const br of ["\n", "\r", "\r\n", "\u2028", "\u2029"]) {
+			expect(mayBePasted(undefined, `a${br}b`), JSON.stringify(br)).toBe(true);
+		}
+	});
+
+	it("the same command already ran", () => {
+		const ran = [{ name: "bash", args: { command: "npm  publish" } }];
+		expect(build([{ text: "publish" }], ran, "npm publish").requestsKnown).toBe(false);
+		expect(build([{ text: "publish" }], ran, "npm test").requestsKnown).toBe(true);
 	});
 });

@@ -4,7 +4,11 @@ import { agentsHandoff } from "#lib/codeContract.ts";
 import { modelDrivable, modelRefusalMessage } from "#lib/server/code/agentSessions.ts";
 import { buildHandoffHistory } from "#lib/server/code/handoff.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
-import { copySessionOrigins, recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
+import {
+	copySessionOrigins,
+	recordPromptOrigin,
+	recordSessionCreated,
+} from "#lib/server/code/messageOrigins.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { unseenFiles } from "#lib/server/code/promptAttachments.ts";
 import { toSession } from "#lib/server/code/panel/mappers.ts";
@@ -82,7 +86,7 @@ export const POST = codeRoute(agentsHandoff, async (ctx) => {
 				await recordPromptOrigin(
 					{ userId: device.userId, deviceId: ctx.deviceId, sessionId: fork.id },
 					forkMessageId,
-					{ origin: "typed" }
+					{ origin: "typed", ...(body.pasted === undefined ? {} : { pasted: body.pasted }) }
 				);
 				await callOp(() =>
 					link.sessionPrompt({
@@ -128,11 +132,23 @@ export const POST = codeRoute(agentsHandoff, async (ctx) => {
 		})
 	);
 
+	// A session of its own, created here. A native fork above gets no such mark: it starts with
+	// words Cerea may never have seen.
+	await recordSessionCreated({
+		userId: targetDevice.userId,
+		deviceId: targetDevice._id.toString(),
+		sessionId: session.id,
+	});
+
 	const handoffMessageId = randomUUID();
 	await recordPromptOrigin(
 		{ userId: targetDevice.userId, deviceId: targetDevice._id.toString(), sessionId: session.id },
 		handoffMessageId,
-		{ origin: "typed", files: unseenFiles(attachments) }
+		{
+			origin: "typed",
+			files: unseenFiles(attachments),
+			...(body.pasted === undefined ? {} : { pasted: body.pasted }),
+		}
 	);
 	await callOp(() =>
 		targetLink.sessionPrompt({

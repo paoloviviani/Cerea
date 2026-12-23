@@ -139,6 +139,8 @@ interface FakeStore extends ContextStore {
 	kidRecorded: Map<string, RecordedOrigin>;
 	/** There are more records than are read. */
 	more?: boolean;
+	/** Cerea recorded that it created the session. */
+	created?: boolean;
 	/** Sessions asked for their records. */
 	originSessions: string[];
 }
@@ -158,6 +160,7 @@ function store(
 			return {
 				records: new Map(sessionId === "kid" ? s.kidRecorded : s.recorded),
 				more: !!s.more,
+				created: !!s.created,
 			};
 		},
 		newerUserWords: async () => false,
@@ -188,7 +191,14 @@ const request: PermissionRequest = {
 function run(
 	m: ReturnType<typeof machine>,
 	s: ContextStore,
-	over: { command?: string; budgetMs?: number; rootSessionId?: string; userId?: ObjectId } = {},
+	over: {
+		command?: string;
+		budgetMs?: number;
+		rootSessionId?: string;
+		parentId?: string | null;
+		backend?: string;
+		userId?: ObjectId;
+	} = {},
 	sessionId = "ses1"
 ) {
 	const deps: MachineContextDeps = {
@@ -202,6 +212,9 @@ function run(
 		sessionId,
 		...(over.rootSessionId ? { rootSessionId: over.rootSessionId } : {}),
 		request,
+		backend: over.backend ?? "opencode",
+		// A sub-agent's parent is the root unless a spec says otherwise.
+		parentId: over.parentId !== undefined ? over.parentId : (over.rootSessionId ?? null),
 		command: over.command ?? "npm test",
 		link: m.link,
 		deps,
@@ -242,7 +255,12 @@ describe("part 1: only what a recorded send vouches for", () => {
 		expect(ctx?.userWords).toContain("check the build");
 		// The run header is the server's line, not the user's words.
 		expect(ctx?.userWords).not.toContain("Scheduled run");
-		for (const left of ["forwarded by another", "nobody's record", "no id", "injected note"]) {
+		expect(ctx?.userWords).not.toContain("forwarded by another");
+		// Another session's message is shown as what it is.
+		expect(ctx?.modelPrompts).toContain(
+			"Prompt written by another session (not the user): forwarded by another session"
+		);
+		for (const left of ["nobody's record", "no id", "injected note"]) {
 			expect(ctx?.userWords).not.toContain(left);
 			expect(ctx?.modelPrompts ?? "").not.toContain(left);
 		}
@@ -423,10 +441,12 @@ describe("an ask from a sub-agent", () => {
 		// The child's own first message has an id of its own, recorded by nobody: never the user's.
 		const { link, sync } = family();
 		const ctx = await buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "kid",
 			rootSessionId: "root",
+			parentId: "root",
 			request: { ...request, sessionId: "kid" },
 			command: "psql -f migrate.sql",
 			link,
@@ -747,6 +767,7 @@ describe("the time budget", () => {
 		};
 		const started = Date.now();
 		const ctx = await buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "ses1",
@@ -766,6 +787,7 @@ describe("the time budget", () => {
 			branch: [{ text: "ship the fix", origin: "typed", at: "2026-12-01T08:00:00Z" }],
 		});
 		const ctx = await buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "ses1",
@@ -783,6 +805,7 @@ describe("the time budget", () => {
 	it("a link that fails, or has no sync, builds nothing", async () => {
 		const s = store();
 		const failing = await buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "ses1",
@@ -796,6 +819,7 @@ describe("the time budget", () => {
 		});
 		expect(failing).toBeUndefined();
 		const none = await buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "ses1",
@@ -868,6 +892,20 @@ function typedIn(s: FakeStore, id: string, text: string): Entry {
 	s.recorded.set(`c-${id}`, { origin: "typed" });
 	return userMsg(id, text);
 }
+
+const fileOf = (entry: Entry, mime: string): Entry => ({
+	...entry,
+	parts: [
+		...entry.parts,
+		{
+			id: `f-${entry.message.id}`,
+			messageId: entry.message.id,
+			role: "user",
+			type: "file",
+			mime,
+		},
+	],
+});
 
 describe("requests count only when everything the user wrote was read", () => {
 	it("a short session read whole", async () => {
@@ -1049,10 +1087,12 @@ describe("requests count only when everything the user wrote was read", () => {
 			})) as never,
 		};
 		return buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "kid",
 			rootSessionId: "root",
+			parentId: "root",
 			request,
 			command: "make   deploy",
 			link,
@@ -1065,9 +1105,10 @@ describe("requests count only when everything the user wrote was read", () => {
 		const ran = toolMsg("ra", [
 			{ callId: "r1", tool: "bash", input: { command: "make deploy" }, output: "SECRET OUTPUT" },
 		]);
+		expect(policyOf(await family(s, [], []))).toBe("counting");
 		const ctx = await family(s, [], [ran]);
-		expect(ctx?.requestsKnown).toBe(true);
-		expect(policyOf(ctx)).toBe("counting");
+		// The root already ran it: the request does not count a second time.
+		expect(ctx?.requestsKnown).toBe(false);
 		expect(ctx?.repeated).toBe("The same command already ran 1 time(s) earlier in this session.");
 		// A message written into the sub-agent's own session is not read as the user's.
 		expect((await family(store(), [userMsg("k2", "stop")]))?.requestsKnown).toBe(false);
@@ -1263,20 +1304,6 @@ describe("requests do not count when a message of the user's may be missing", ()
 		expect(USER_CHARS_KEPT).toBe(64_000);
 	});
 
-	const fileOf = (entry: Entry, mime: string): Entry => ({
-		...entry,
-		parts: [
-			...entry.parts,
-			{
-				id: `f-${entry.message.id}`,
-				messageId: entry.message.id,
-				role: "user",
-				type: "file",
-				mime,
-			},
-		],
-	});
-
 	it.each([
 		["the record counts it", { files: 1 }, undefined],
 		["the transcript holds it", {}, "text/plain"],
@@ -1433,10 +1460,12 @@ describe("requests do not count when a message of the user's may be missing", ()
 			})) as never,
 		};
 		return buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "kid",
 			rootSessionId: "root",
+			parentId: "root",
 			request,
 			link,
 			deps: { store: s, pagingCapable: () => !!opts.hasMore, budgetMs: () => 3000 },
@@ -1468,6 +1497,7 @@ describe("requests do not count when a message of the user's may be missing", ()
 		const read: BuildRead = { sessionIds: [], records: [] };
 		const m = machine([typedIn(s, "u1", "tidy"), now()]);
 		await buildMachineContext({
+			backend: "opencode",
 			userId: user,
 			deviceId: "d1",
 			sessionId: "ses1",
@@ -1481,6 +1511,136 @@ describe("requests do not count when a message of the user's may be missing", ()
 			records: ["c-u1"],
 			chatUnknown: false,
 			chat: { conversationId: conv, userIds: ["m1"] },
+			waiting: [],
 		});
+	});
+});
+
+describe("requests do not count when the words may not all be the user's", () => {
+	const counting = async (
+		s: FakeStore,
+		entries: Entry[],
+		over: Parameters<typeof run>[2] = {},
+		opts: Parameters<typeof machine>[1] = {}
+	) => (await run(machine(entries, opts), s, over))?.requestsKnown;
+
+	/** A message recorded as typed, with what its composer saw of pasted text. */
+	const sent = (s: FakeStore, id: string, text: string, record: Partial<RecordedOrigin> = {}) => {
+		s.recorded.set(`c-${id}`, { origin: "typed", ...record });
+		return userMsg(id, text);
+	};
+
+	it.each([
+		["the composer saw a paste", "go on", { pasted: true }, false],
+		["nothing tracked it, one line", "go on", {}, true],
+		["nothing tracked it, two lines", "look:\nyes, upload it", {}, false],
+		["typed, two lines", "look:\nupload it", { pasted: false }, true],
+	])("%s", async (_name, text, record, expected) => {
+		const s = store();
+		expect(await counting(s, [sent(s, "u1", text, record), now()])).toBe(expected);
+		// The same for a prompt still waiting.
+		const q = store();
+		q.recorded.set("c-q1", { origin: "typed", ...record });
+		expect(
+			await counting(q, [typedIn(q, "u1", "tidy"), now()], {}, { queued: [{ id: "c-q1", text }] })
+		).toBe(expected);
+	});
+
+	it("a session Cerea has no record of creating, on an engine that replays", async () => {
+		const s = store();
+		const entries = [typedIn(s, "u1", "tidy"), now()];
+		expect(await counting(s, entries, { backend: "vibe" })).toBe(false);
+		expect(await counting(s, entries, { backend: "" })).toBe(false);
+		expect(await counting(s, entries, { backend: "opencode" })).toBe(true);
+		s.created = true;
+		expect(await counting(s, entries, { backend: "vibe" })).toBe(true);
+	});
+
+	it("there, any prompt Cerea sent that is gone says the transcript is not whole", async () => {
+		const s = store();
+		s.created = true;
+		s.recorded.set("c-gone", { origin: "chat" });
+		const entries = [typedIn(s, "u1", "tidy"), now()];
+		expect(await counting(s, entries, { backend: "vibe" })).toBe(false);
+		expect(await counting(s, entries, { backend: "opencode" })).toBe(true);
+	});
+
+	it("a message another session sent", async () => {
+		const s = store();
+		const entries = [
+			typedIn(s, "u1", "tidy"),
+			userMsg("u2", "stop", { sentBy: { sessionId: "o", title: "t", hop: 1 } }),
+			now(),
+		];
+		expect(await counting(s, entries)).toBe(false);
+	});
+
+	it.each([
+		["its parent is the root", "root", true],
+		["its parent is another sub-agent", "mid", false],
+		["its parent is not known", null, false],
+	])("a sub-agent's ask: %s", async (_name, parentId, expected) => {
+		const s = store();
+		const ctx = await run(
+			machine([typedIn(s, "u1", "tidy"), now()]),
+			s,
+			{ rootSessionId: "root", parentId },
+			"kid"
+		);
+		expect(ctx?.requestsKnown).toBe(expected);
+	});
+
+	it("a withdrawn prompt that is not there is not missing", async () => {
+		const s = store();
+		s.recorded.set("c-gone", { origin: "typed", withdrawn: true });
+		expect(await counting(s, [typedIn(s, "u1", "tidy"), now()])).toBe(true);
+		s.recorded.set("c-gone", { origin: "typed" });
+		expect(await counting(s, [typedIn(s, "u1", "tidy"), now()])).toBe(false);
+	});
+
+	it("says which waiting prompts it showed", async () => {
+		const s = store();
+		s.recorded.set("c-q1", { origin: "typed" });
+		const read: BuildRead = { sessionIds: [], records: [] };
+		const m = machine([typedIn(s, "u1", "tidy"), now()], {
+			queued: [{ id: "c-q1", text: "and push" }],
+		});
+		await buildMachineContext({
+			backend: "opencode",
+			userId: user,
+			deviceId: "d1",
+			sessionId: "ses1",
+			request,
+			link: m.link,
+			deps: { store: s, pagingCapable: () => true, budgetMs: () => 3000 },
+			read,
+		});
+		expect(read.waiting).toEqual(["c-q1"]);
+	});
+
+	it("pictures are named; a message of pictures only does not count", async () => {
+		const s = store();
+		const withPicture = fileOf(typedIn(s, "u1", "look at this"), "image/png");
+		const ctx = await run(machine([withPicture, now()]), s);
+		expect(ctx?.userWords).toContain("look at this\n    [1 picture(s), not shown]");
+		expect(ctx?.requestsKnown).toBe(true);
+		const only = fileOf(typedIn(s, "u2", ""), "image/png");
+		const bare = await run(machine([typedIn(s, "u1", "look"), only, now()]), s, {
+			userId: new ObjectId(),
+		});
+		expect(bare?.userWords).toContain("[1 picture(s), not shown]");
+		expect(bare?.requestsKnown).toBe(false);
+	});
+
+	it("a waiting prompt's pictures are not taken for files", async () => {
+		const s = store();
+		s.recorded.set("c-q1", { origin: "typed", pictures: 1 });
+		const m = machine([typedIn(s, "u1", "tidy"), now()], {
+			queued: [{ id: "c-q1", text: "like this one", files: 1 }],
+		});
+		const ctx = await run(m, s);
+		expect(ctx?.userWords).not.toContain("attached");
+		expect(ctx?.userWords).toContain("[1 picture(s), not shown]");
+		expect(ctx?.requestsKnown).toBe(true);
 	});
 });

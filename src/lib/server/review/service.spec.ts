@@ -4,7 +4,8 @@ import { ObjectId } from "mongodb";
 import type { Envelope, PermissionClass } from "#lib/types/machineProtocol.ts";
 import { defaultSettings } from "#lib/server/agentReview.ts";
 import type { AgentReviewSettings } from "#lib/types/AgentReview.ts";
-import type { DecisionResult } from "./call";
+import { askDecisionModel, type DecisionResult } from "./call";
+import { gateway, GatewayCallFailed } from "#lib/server/gatewayServer.ts";
 import { _resetReviewState, reviewPermissionAsk, type ReviewDeps } from "./service";
 import { holdAsk, isAskHeld, reviewNoteFor } from "./wording";
 import { reviewerDegraded } from "./health";
@@ -123,6 +124,7 @@ function harness(overSettings: Partial<AgentReviewSettings> = {}): Harness {
 						...(state.autoClasses ? { autoClasses: state.autoClasses } : {}),
 						title: "Fix tests",
 						workspaceId: "w1",
+						backend: "opencode",
 					},
 				};
 			},
@@ -994,6 +996,40 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		expect(h.call.mock.calls[0][0]).not.toHaveProperty("context");
 		expect(h.reply).toHaveBeenCalled();
 		expect(h.push).not.toHaveBeenCalled();
+	});
+
+	describe("a session Cerea has no record of creating, on an engine that replays", () => {
+		it.each([
+			["opencode", 1],
+			["vibe", 0],
+		])("%s: requests count %i", async (backend, looked) => {
+			const h = harness();
+			withContext(h);
+			const base = h.deps.link("d1");
+			h.deps.link = () => ({
+				...base,
+				sessionGet: async (a: { sessionId: string }) => ({
+					session: { ...(await base.sessionGet(a)).session, backend },
+				}),
+			});
+			await run(h);
+			expect(h.call.mock.calls[0][0].context.requestsKnown).toBe(looked === 1);
+		});
+	});
+
+	it("a gateway that refuses the input as too large (413): the action comes to the user", async () => {
+		const h = harness();
+		withContext(h);
+		const post = vi
+			.spyOn(gateway, "post")
+			.mockRejectedValue(new GatewayCallFailed(413, "Payload Too Large"));
+		h.deps.call = askDecisionModel;
+		await run(h);
+		expect(post).toHaveBeenCalled();
+		expect(h.reply).not.toHaveBeenCalled();
+		expect(h.push).toHaveBeenCalled();
+		expect(reviewNoteFor("per_1")?.allowed).toBe(false);
+		post.mockRestore();
 	});
 
 	describe("a message sent while the model judged", () => {

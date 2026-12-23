@@ -7,6 +7,8 @@
  *
  * Every site that sends a prompt or a command to a session records here, before the send: the
  * machine's echo can then never get ahead of the record. The wait is bounded (`RECORD_WAIT_MS`).
+ * The same collection holds, per session Cerea created, one row under `CREATED_MARKER`.
+ *
  * Deleted with the session, merged and erased with the account
  * (identity/userKeyedCollections), expired after 90 days.
  */
@@ -36,14 +38,25 @@ export type PromptSource = (
 ) & {
 	/** Attached files that are not images: the reviewer cannot read them. */
 	files?: number;
+	/** Attached pictures. */
+	pictures?: number;
+	/** What the composer saw: pasted or quoted text in the message. Absent: not known. */
+	pasted?: boolean;
 };
 
+/** The id of the row that says Cerea created a session; no message carries it. */
+export const CREATED_MARKER = "cerea:session-created";
+
 export interface RecordedOrigin {
-	origin: PromptOrigin;
+	origin: Exclude<PromptOrigin, "created">;
 	writer?: "chat" | "agent";
 	conversationId?: ObjectId;
 	chatMessageId?: string;
 	files?: number;
+	pictures?: number;
+	pasted?: boolean;
+	/** The prompt never reached the agent: withdrawn from the queue, or refused. */
+	withdrawn?: true;
 	/** The server's time of the send. */
 	at?: Date;
 }
@@ -60,6 +73,9 @@ const recordedOf = (r: RecordedOrigin): RecordedOrigin => ({
 	...(r.conversationId ? { conversationId: r.conversationId } : {}),
 	...(r.chatMessageId ? { chatMessageId: r.chatMessageId } : {}),
 	...(r.files ? { files: r.files } : {}),
+	...(r.pictures ? { pictures: r.pictures } : {}),
+	...(r.pasted === undefined ? {} : { pasted: r.pasted }),
+	...(r.withdrawn ? { withdrawn: r.withdrawn } : {}),
 	...(r.at ? { at: r.at } : {}),
 });
 
@@ -126,6 +142,56 @@ export async function recordPromptOrigin(
 	else unset.chatMessageId = "";
 	if (source.files) set.files = source.files;
 	else unset.files = "";
+	if (source.pictures) set.pictures = source.pictures;
+	else unset.pictures = "";
+	if (source.pasted !== undefined) set.pasted = source.pasted;
+	else unset.pasted = "";
+	// A re-sent id is on its way again.
+	unset.withdrawn = "";
+	await writeRecord(where, clientMessageId, { $set: set, $unset: unset }, waitMs);
+}
+
+/**
+ * Records that Cerea created this session: the positive evidence that no words reached it before
+ * the ones Cerea sent. Best effort, like a prompt's record; without it the reviewer of an agent
+ * other than opencode counts no requests.
+ */
+export async function recordSessionCreated(
+	where: { userId: OwnerKey; deviceId: string; sessionId: string },
+	waitMs: number = RECORD_WAIT_MS
+): Promise<void> {
+	await writeRecord(
+		where,
+		CREATED_MARKER,
+		{ $set: { origin: "created", at: new Date() }, $unset: { withdrawn: "" } },
+		waitMs
+	);
+}
+
+/**
+ * Marks a recorded prompt that never reached the agent, so that its absence from the transcript
+ * means nothing is missing. Never creates a record; a failure is only logged.
+ */
+export async function markWithdrawn(
+	where: { userId: OwnerKey; deviceId: string; sessionId: string },
+	clientMessageId: string
+): Promise<void> {
+	try {
+		await collections.codeMessageOrigins.updateMany(
+			{ ...where, userId: await ownerFilterValue(where.userId), clientMessageId },
+			{ $set: { withdrawn: true } }
+		);
+	} catch (err) {
+		logger.warn({ err: String(err) }, "code: could not mark a withdrawn prompt");
+	}
+}
+
+async function writeRecord(
+	where: { userId: OwnerKey; deviceId: string; sessionId: string },
+	clientMessageId: string,
+	{ $set: set, $unset: unset }: OriginUpdate,
+	waitMs: number
+): Promise<void> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		// A re-sent id replaces what was there; `$unset` is never empty here.
@@ -164,7 +230,7 @@ export async function sessionOrigins(
 	userId: OwnerKey,
 	deviceId: string,
 	sessionId: string
-): Promise<{ records: Map<string, RecordedOrigin>; more: boolean }> {
+): Promise<{ records: Map<string, RecordedOrigin>; more: boolean; created: boolean }> {
 	const rows = await collections.codeMessageOrigins
 		.find(
 			{ userId: await ownerFilterValue(userId), deviceId, sessionId },
@@ -177,6 +243,9 @@ export async function sessionOrigins(
 					conversationId: 1,
 					chatMessageId: 1,
 					files: 1,
+					pictures: 1,
+					pasted: 1,
+					withdrawn: 1,
 					at: 1,
 				},
 			}
@@ -186,9 +255,34 @@ export async function sessionOrigins(
 		.toArray();
 	const records = new Map<string, RecordedOrigin>();
 	for (const r of byAge(rows.slice(0, SESSION_ORIGINS_LIMIT))) {
-		records.set(r.clientMessageId, recordedOf(r));
+		if (r.clientMessageId !== CREATED_MARKER)
+			records.set(r.clientMessageId, recordedOf(r as RecordedOrigin));
 	}
-	return { records, more: rows.length > SESSION_ORIGINS_LIMIT };
+	// Past the limit the marker, the oldest row, may be cut: then it counts as absent.
+	const more = rows.length > SESSION_ORIGINS_LIMIT;
+	const created = rows.some((r) => r.clientMessageId === CREATED_MARKER);
+	return { records, more, created };
+}
+
+/** True when one of these prompts of the sessions was withdrawn. */
+export async function hasWithdrawn(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionIds: string[],
+	ids: string[]
+): Promise<boolean> {
+	if (!ids.length) return false;
+	const row = await collections.codeMessageOrigins.findOne(
+		{
+			userId: await ownerFilterValue(userId),
+			deviceId,
+			sessionId: { $in: sessionIds },
+			clientMessageId: { $in: ids },
+			withdrawn: true,
+		},
+		{ projection: { _id: 1 } }
+	);
+	return !!row;
 }
 
 /** True when one of the sessions has a record of the user's own words whose id is not in `known`. */
@@ -252,7 +346,13 @@ export async function copySessionOrigins(
 		const keys = await ownerKeysFor(userId);
 		const owner = await ownerToStore(userId);
 		const found = await collections.codeMessageOrigins
-			.find({ userId: ownerMatch(keys), deviceId, sessionId: fromSessionId })
+			// Not the marker: a fork starts with words Cerea may never have seen.
+			.find({
+				userId: ownerMatch(keys),
+				deviceId,
+				sessionId: fromSessionId,
+				clientMessageId: { $ne: CREATED_MARKER },
+			})
 			.toArray();
 		if (found.length === 0) return 0;
 		// One per message id, the newest: the fork gets one row for it.
