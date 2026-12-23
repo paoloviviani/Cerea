@@ -1000,6 +1000,51 @@ export function seedThinking(transcript: Transcript, state: ThinkingState): void
 	state.openPart = trailingReasoning(transcript);
 }
 
+/** The session as a resuming client holds it, from the session as it is now
+ * and the events it has yet to be sent (PROTOCOL.md §7): what those announce
+ * is left out, so that replaying them adds it once. Null when they replace
+ * text the client already holds, which a replay cannot express. */
+export function transcriptAtCursor(current: Transcript, gap: NormalizedEvent[]): Transcript | null {
+	const announced = new Set<string>();
+	const unseen = new Set<string>();
+	const tools = new Set<string>();
+	let firstStatus: SessionStatus | undefined;
+	let newPrompt = false;
+	for (const event of gap) {
+		if (event.kind === "message") {
+			announced.add(event.message.id);
+			if (event.message.role === "user") newPrompt = true;
+		} else if (event.kind === "status") {
+			firstStatus ??= event.status;
+		} else if (event.kind === "part" && event.part.role !== "user") {
+			const part = event.part;
+			if (part.type === "tool") {
+				if (!tools.has(part.id) && part.status === "pending") unseen.add(part.id);
+				tools.add(part.id);
+			} else if ((part.type === "text" && !part.synthetic) || part.type === "reasoning") {
+				// Text on a part's event is either its first, or a replacement.
+				if (part.text && (unseen.has(part.id) || !announced.has(part.messageId))) return null;
+				unseen.add(part.id);
+			}
+		}
+	}
+	// A turn's first `busy` follows its prompt; any other first status means
+	// the session was already running.
+	const status =
+		firstStatus === undefined
+			? current.status
+			: firstStatus === "busy" && newPrompt
+				? "idle"
+				: "busy";
+	const messages = (current.messages ?? [])
+		.map(({ message, parts }) => ({
+			message,
+			parts: (parts ?? []).filter((part) => !unseen.has(part.id)),
+		}))
+		.filter(({ message, parts }) => parts.length > 0 || !announced.has(message.id));
+	return { ...current, status, messages };
+}
+
 /** A transcript's messages → the panel's message frames, in order — the one
  * per-message code path `snapshotToUpdates` and the history route (§6
  * `session.history`'s older pages) share, so a page renders exactly as the
