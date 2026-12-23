@@ -17,6 +17,9 @@
 	import type { CodeDeviceView } from "#lib/codeApi.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 
+	/** On a phone the machine tree is in the drawer: given, a button opens it. */
+	let { onopenpanel }: { onopenpanel?: () => void } = $props();
+
 	let pairing = $state(false);
 
 	onMount(() => useCloudPoll());
@@ -43,6 +46,15 @@
 		{m["code.first_run.connect"]()}
 	</button>
 	<CloudCreateButton variant="empty" />
+	{#if onopenpanel}
+		<button
+			type="button"
+			class="mt-3 text-sm text-ink-muted underline md:hidden"
+			onclick={onopenpanel}
+		>
+			{m["code.panel.open_agents"]()}
+		</button>
+	{/if}
 </div>
 
 {#if pairing}

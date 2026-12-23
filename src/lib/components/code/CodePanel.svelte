@@ -157,7 +157,7 @@
 				<AgentsStart onopenpanel={openAgentsPanel} />
 			{:else}
 				<div class="pointer-events-auto scrollbar-custom flex min-h-0 flex-1 overflow-y-auto">
-					<AgentsFirstRun />
+					<AgentsFirstRun onopenpanel={openAgentsPanel} />
 				</div>
 			{/if}
 		{/key}
