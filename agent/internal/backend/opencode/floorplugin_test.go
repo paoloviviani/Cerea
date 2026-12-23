@@ -119,7 +119,7 @@ func TestNothingIsSentUnlessTheFolderListsThePlugin(t *testing.T) {
 		"not listed":           {`{"data":[]}`, errFloorLoading},
 		"failed":               {entry(ours, "failed"), errFloorUnconfirmed},
 		"another of that name": {entry(state+"/elsewhere", "active"), errFloorUnconfirmed},
-		"unreadable":           {"", errFloorUnconfirmed},
+		"unreadable":           {"", errFloorUnreachable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sent := false

@@ -567,7 +567,29 @@ func (b *Backend) Dequeue(ctx context.Context, _ string, sessionID, id string) e
 var _ backend.Dequeuer = (*Backend)(nil)
 
 func (b *Backend) Cancel(ctx context.Context, _ string, sessionID string) error {
-	return b.doJSON(ctx, http.MethodPost, "/api/session/"+url.PathEscape(sessionID)+"/interrupt", nil, nil)
+	base := "/api/session/" + url.PathEscape(sessionID)
+	if err := b.doJSON(ctx, http.MethodPost, base+"/interrupt", nil, nil); err != nil {
+		return err
+	}
+	b.rejectPending(ctx, base)
+	return nil
+}
+
+// rejectPending rejects what an interrupted session is still asking: the ask of
+// a tool that opencode does not ask for itself outlives the interrupt. With no
+// message, so that nothing carries on.
+func (b *Backend) rejectPending(ctx context.Context, base string) {
+	var pending []any
+	if err := b.doData(ctx, http.MethodGet, base+"/permission", nil, &pending); err != nil {
+		b.cfg.Logf("opencode: could not list what a stopped session still asks: %v", err)
+		return
+	}
+	for _, p := range asMaps(pending) {
+		err := b.doJSON(ctx, http.MethodPost, base+"/permission/"+url.PathEscape(getStr(p, "id"))+"/reply", map[string]any{"decision": "reject"}, nil)
+		if err != nil && !strings.Contains(err.Error(), "PermissionNotFoundError") {
+			b.cfg.Logf("opencode: could not withdraw an ask of a stopped session: %v", err)
+		}
+	}
 }
 
 func (b *Backend) SetMode(ctx context.Context, workspaceDir, sessionID, modeID string) (backend.Session, error) {

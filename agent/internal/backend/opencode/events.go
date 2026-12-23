@@ -109,6 +109,10 @@ func (b *Backend) streamOnce(ctx context.Context, out chan<- backend.BackendEven
 	// A reconnect (opencode restarted, or the stream broke) may have missed events: every
 	// session galopin knows is asked to re-read its transcript and state.
 	b.resyncKnownSessions(out)
+	// A change of plugins may be among them: folders with running turns are checked again.
+	for _, dir := range b.asm.sessionDirs() {
+		b.recheckFloor(dir)
+	}
 
 	// Lines are read with a bounded reader, not bufio.Scanner: a tool part
 	// carries its images inline as data: URLs, so one message.part.updated

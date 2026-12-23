@@ -208,6 +208,12 @@ async function relay(def, input, context) {
   return { content: last.output || "" };
 }
 
+// The permission plugin knows these tools by their input schemas, kept in a set
+// that whichever of the two plugins loads first makes.
+const inputs = new Map(defs.map((def) => [def, { type: "object", properties: def.args, additionalProperties: true }]));
+const own = (globalThis[Symbol.for("galopin.tools")] ??= new Set());
+for (const input of inputs.values()) own.add(input);
+
 export default {
   id: "galopin-tools",
   async setup(ctx) {
@@ -217,7 +223,7 @@ export default {
           name: def.name,
           description: def.description,
           // unknown keys are passed through: galopin refuses them by name
-          input: { type: "object", properties: def.args, additionalProperties: true },
+          input: inputs.get(def),
           options: { codemode: false },
           execute: (input, context) => relay(def, input, context),
         });

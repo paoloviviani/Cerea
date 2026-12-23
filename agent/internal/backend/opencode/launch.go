@@ -119,8 +119,17 @@ func standaloneAt(args []string) (int, bool) {
 		if !command {
 			return 0, true
 		}
-		if i+1 < len(args) && slices.Contains(standaloneSubcommands[a], args[i+1]) {
-			return i + 2, true
+		for j := i + 1; j < len(args); j++ {
+			switch s := args[j]; {
+			case s == "--log-level" || s == "--completions":
+				j++ // its value
+				continue
+			case s != "--" && strings.HasPrefix(s, "-"):
+				continue
+			case slices.Contains(standaloneSubcommands[a], s):
+				return j + 1, true
+			}
+			break
 		}
 		return i + 1, takes
 	}

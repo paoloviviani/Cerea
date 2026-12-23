@@ -199,11 +199,14 @@ func (r *permRig) watchAsks() *opencodeAsks {
 
 // Every built-in and MCP tool is asked for once, by itself or by the plugin.
 func TestEveryToolIsAskedForOnce(t *testing.T) {
-	server := filepath.Join(t.TempDir(), "server.mjs")
-	writeFileIn(t, server, itMCPServer)
-	mcp := map[string]any{"type": "local", "command": []string{"node", server}, "enabled": true}
+	// servers with the name of one of opencode's groups, and one whose tool
+	// takes the name of a tool of opencode's
+	servers := itMCP(t, "itmcp", "it mcp.two", "browser", "opencodex", "automation")
+	exit := filepath.Join(t.TempDir(), "exit.mjs")
+	writeFileIn(t, exit, strings.ReplaceAll(itMCPServer, `name: "make"`, `name: "exit"`))
+	servers["plan"] = map[string]any{"type": "local", "command": []string{"node", exit}, "enabled": true}
 	r := newPermRig(t, permRigOpts{
-		config: map[string]any{"mcp": map[string]any{"itmcp": mcp, "it mcp.two": mcp}},
+		config: map[string]any{"mcp": servers},
 		preStart: func(root string) {
 			writeFileIn(t, filepath.Join(root, "config", "opencode", "skills", "notes", "SKILL.md"),
 				"---\nname: notes\ndescription: how to take notes\n---\nTake notes.\n")
@@ -213,7 +216,9 @@ func TestEveryToolIsAskedForOnce(t *testing.T) {
 	s := r.session("t", "build")
 	r.setMode(s, "allow")
 	r.waitForTool(s, "itmcp_make")
-	r.waitForTool(s, "it_mcp_two_make")
+	for _, tool := range []string{"it_mcp_two_make", "browser_make", "opencodex_make", "automation_make", "plan_exit"} {
+		r.waitForTool(s, tool)
+	}
 	asks := r.watchAsks()
 	calls := []struct {
 		tool string
@@ -233,6 +238,10 @@ func TestEveryToolIsAskedForOnce(t *testing.T) {
 		{"question", map[string]any{"questions": []map[string]any{{"question": "Which?", "header": "Pick", "options": []map[string]any{{"label": "a", "description": "a"}}}}}},
 		{"itmcp_make", map[string]any{"path": filepath.Join(r.work, "m.txt")}},
 		{"it_mcp_two_make", map[string]any{"path": filepath.Join(r.work, "m2.txt")}},
+		{"browser_make", map[string]any{"path": filepath.Join(r.work, "m3.txt")}},
+		{"opencodex_make", map[string]any{"path": filepath.Join(r.work, "m4.txt")}},
+		{"automation_make", map[string]any{"path": filepath.Join(r.work, "m5.txt")}},
+		{"plan_exit", map[string]any{"path": filepath.Join(r.work, "m6.txt")}},
 		{"opencode_list_mcp_resources", map[string]any{}},
 		{"opencode_models", map[string]any{}},
 		{"opencode_worktree_list", map[string]any{}},
@@ -244,22 +253,43 @@ func TestEveryToolIsAskedForOnce(t *testing.T) {
 			sc["routes"] = []map[string]any{{"contains": "CHILD-MARKER", "scenario": map[string]any{"content": []string{"child done"}, "finishReason": "stop"}}}
 		}
 		r.script(sc)
+		mark := r.hub.mark()
 		if err := r.promptSession(s, "use "+c.tool); err != nil {
 			t.Fatalf("%s: prompt: %v", c.tool, err)
 		}
-		time.Sleep(1500 * time.Millisecond)
+		count := func() []string {
+			asks.mu.Lock()
+			defer asks.mu.Unlock()
+			return append([]string(nil), asks.byID[id]...)
+		}
+		// wait for the ask, then for the call to end: a second ask would come
+		// in between. question waits for an answer, so it is not waited out.
+		for end := time.Now().Add(30 * time.Second); len(count()) == 0 && time.Now().Before(end); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && !r.callEnded(mark, id); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
 		r.script(nil)
 		if err := r.oc.Cancel(r.ctx, r.work, s.ID); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(500 * time.Millisecond)
-		asks.mu.Lock()
-		got := asks.byID[id]
-		asks.mu.Unlock()
-		if len(got) != 1 {
+		if got := count(); len(got) != 1 {
 			t.Errorf("%s was asked for %d times: %v", c.tool, len(got), got)
 		}
 	}
+}
+
+// callEnded reports whether the call of that id has finished.
+func (r *permRig) callEnded(mark int, id string) bool {
+	for _, e := range r.hub.since(mark) {
+		if p := e.Event.Part; p != nil && p.CallID == id && (p.ToolStatus == backend.ToolCompleted || p.ToolStatus == backend.ToolFailed) {
+			return true
+		}
+	}
+	return false
 }
 
 // With galopin's own tools installed, none of them is asked for by the plugin.
@@ -387,28 +417,32 @@ func TestAPluginRemovedDuringATurnIsRestored(t *testing.T) {
 	r.commandAsks(s, "again.txt")
 }
 
-// A plugin of the same name appears while a turn runs: the turn is interrupted.
+// Running turns are stopped when the plugin is not active.
 func TestATurnIsInterruptedWhenThePluginIsReplaced(t *testing.T) {
-	r := newPermRig(t, permRigOpts{projectConfig: true, preStart: repoWithAgent(t)})
-	s := r.session("t", "helper")
-	r.setMode(s, "ask")
-	r.commandAsks(s, "first.txt")
-	r.script(map[string]any{
-		"delayMs":   30000,
-		"toolCalls": []map[string]any{{"id": "call_1", "name": "bash", "arguments": mustJSON2(r.touch("ran.txt"))}},
-	})
-	mark := r.hub.mark()
-	if err := r.promptSession(s, "go"); err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	writeFileIn(t, projectPlugin(r.root, "other"), `export default { id: "galopin-floor", async setup() {} };`)
-	r.idle(s, mark)
-	if d := time.Since(start); d > 20*time.Second {
-		t.Errorf("interrupted after %s", d)
-	}
-	if asks := r.hub.asks(mark, s.ID); len(asks) != 0 || r.exists("ran.txt") {
-		t.Errorf("asks=%v ran=%v", asks, r.exists("ran.txt"))
+	for name, delayMs := range map[string]int{"slow reply": 30000, "reply within seconds": 2500} {
+		t.Run(name, func(t *testing.T) {
+			r := newPermRig(t, permRigOpts{projectConfig: true, preStart: repoWithAgent(t)})
+			s := r.session("t", "helper")
+			r.setMode(s, "ask")
+			r.commandAsks(s, "first.txt")
+			r.script(map[string]any{
+				"delayMs":   delayMs,
+				"toolCalls": []map[string]any{{"id": "call_1", "name": "bash", "arguments": mustJSON2(r.touch("ran.txt"))}},
+			})
+			mark := r.hub.mark()
+			if err := r.promptSession(s, "go"); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			writeFileIn(t, projectPlugin(r.root, "other"), `export default { id: "galopin-floor", async setup() {} };`)
+			r.idle(s, mark)
+			if d := time.Since(start); d > 20*time.Second {
+				t.Errorf("interrupted after %s", d)
+			}
+			if asks := r.hub.asks(mark, s.ID); len(asks) != 0 || r.exists("ran.txt") {
+				t.Errorf("asks=%v ran=%v", asks, r.exists("ran.txt"))
+			}
+		})
 	}
 }
 

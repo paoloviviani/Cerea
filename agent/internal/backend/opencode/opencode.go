@@ -742,6 +742,8 @@ func (b *Backend) Stop() error {
 	cmd, exited := b.cmd, b.exited
 	b.mu.Unlock()
 
+	b.stopWatching()
+
 	if stopCh != nil {
 		close(stopCh)
 	}

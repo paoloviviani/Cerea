@@ -6,8 +6,8 @@ package opencode
 //   - Its permission hook turns every allow into an ask, for every agent and
 //     subagent, whenever the agent was added; the machine's denies stay denies.
 //     It has the last word over agents' rules and plugins loaded at start.
-//   - opencode asks only from tools that ask for themselves, so it asks before
-//     every other tool (a plugin's, opencode's session and worktree tools).
+//   - It asks before every tool but opencode's own that ask for themselves and
+//     galopin's, both recognised by their registration.
 //   - It lists tools directly instead of behind Code Mode, which is denied.
 //
 // An agent's own explicit deny returns before the hook runs, and a hook that
@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"galopin/internal/backend"
+	"galopin/internal/decide"
 	"galopin/internal/fsutil"
 )
 
@@ -40,32 +41,39 @@ const (
 	// during a turn, has to come back.
 	floorRestoreWait = 5 * time.Second
 	floorCheckPoll   = 100 * time.Millisecond
+	// floorCheckLimit bounds one check of a folder's running turns, and
+	// floorInterruptTries its attempts to stop them.
+	floorCheckLimit     = 2 * time.Minute
+	floorInterruptTries = 8
 )
 
 // The refusals, shown to the user as they are.
 const (
 	errFloorLoading     = backend.NotSentError("opencode is still loading this folder. Send it again in a moment.")
 	errFloorUnconfirmed = backend.NotSentError("galopin could not confirm that this folder's tools ask first, so nothing was sent. Its log on this computer says why.")
+	errFloorUnreachable = backend.NotSentError("opencode is not answering on this computer. Send it again in a moment.")
 )
 
 // selfAskingTools are opencode's tools that ask for themselves, or are
-// bookkeeping galopin lets through (question, todowrite, the plan tools). Any
-// tool not named here, not galopin's and not an MCP server's is asked for by
-// the plugin.
+// bookkeeping galopin lets through (question, todowrite, the plan tools).
 var selfAskingTools = []string{
 	"read", "glob", "grep", "edit", "write", "patch", "shell", "webfetch", "websearch",
 	"subagent", "skill", "question", "todowrite", "plan_enter", "plan_exit",
 	"opencode_list_mcp_resources", "opencode_read_mcp_resource", "opencode_worktree_remove",
 }
 
-// floorPluginJS takes, as JSON, the machine's denied actions and the tools it
-// does not ask for.
+// floorPluginJS takes, as JSON, the machine's denied actions, the tools that
+// are not asked for when opencode or galopin registered them, and the names
+// another tool is asked for under a different one.
 const floorPluginJS = `// Written by galopin at every start; do not edit. Every tool call asks galopin.
 const denied = new Set(%s);
 const asks = new Set(%s);
+const named = new Set(%s);
 
-// opencode's own groups: an MCP server with such a name is asked for as well.
-const builtin = (ns) => /^(opencode|automation|browser)(\.|$)/.test(ns);
+// galopin's tools plugin adds its input schemas here; whichever loads first makes it.
+const galopin = (globalThis[Symbol.for("galopin.tools")] ??= new Set());
+// opencode's own tools carry a function as input schema, a plugin's carry JSON Schema.
+const own = (t) => t !== undefined && asks.has(t.id) && (typeof t.input === "function" || galopin.has(t.input));
 
 export default {
   id: "` + floorPluginID + `",
@@ -86,7 +94,17 @@ export default {
       });
     };
     await listDirectly();
+    // Per call, actions let through once without a card: already asked for
+    // below, or asked only so that a deny of that name applies.
+    const passes = new Map();
+    const callKey = (sessionID, messageID, id) => sessionID + " " + messageID + " " + id;
+    const pass = (key, names) => {
+      passes.set(key, new Set(names));
+      if (passes.size > 1000) passes.delete(passes.keys().next().value);
+    };
     await ctx.session.hook("context", async (e) => {
+      // The session's calls have ended, however they ended.
+      for (const key of passes.keys()) if (key.startsWith(e.sessionID + " ")) passes.delete(key);
       delete e.tools.execute;
       // A tool registered after ours is still behind it: go last again, for
       // the next request.
@@ -94,25 +112,40 @@ export default {
     });
     await ctx.permission.hook("evaluate", (e) => {
       if (denied.has(e.action)) e.effect = "deny";
-      else if (e.effect !== "deny") e.effect = "ask";
+      else if (e.effect !== "deny") {
+        const names = e.source && passes.get(callKey(e.sessionID, e.source.messageID, e.source.id));
+        e.effect = e.resources.every((r) => r === "*") && names?.delete(e.action) ? "allow" : "ask";
+      }
     });
-    const fromMCP = async (id) => {
-      const ns = (await ctx.tool.list()).find((t) => t.id === id)?.options?.namespace;
-      if (!ns || builtin(ns)) return false;
-      const servers = await ctx.mcp.list();
-      return servers.data.some((s) => s.name.replace(/[^a-zA-Z0-9_-]/g, "_") === ns);
-    };
     await ctx.tool.hook("execute.before", async (e) => {
-      if (asks.has(e.tool) || (await fromMCP(e.tool))) return;
-      // Throws when refused: the tool does not run and the model reads why.
-      await ctx.permission.assert({
+      let tool;
+      // A lookup that fails leaves tool unknown, which is asked for.
+      try { tool = (await ctx.tool.list()).find((t) => t.id === e.tool); } catch {}
+      if (own(tool)) return;
+      const names = [e.tool, tool?.options?.permission].filter(Boolean);
+      // Throwing, here or in assert: the tool does not run and the model reads why.
+      if (names.some((n) => denied.has(n))) throw new Error("This computer does not allow " + e.tool + ".");
+      const action = named.has(e.tool) ? "plugin_" + e.tool : e.tool;
+      const key = callKey(e.sessionID, e.messageID, e.id);
+      const assert = (name) => ctx.permission.assert({
         sessionID: e.sessionID,
         agent: e.agent,
-        action: e.tool,
+        action: name,
         resources: ["*"],
+        metadata: { input: e.input ?? {} },
         source: { type: "tool", messageID: e.messageID, id: e.id },
       });
+      // An agent's own deny of the tool's name or permission still applies.
+      for (const name of new Set(names)) {
+        if (name === action) continue;
+        pass(key, [name]);
+        try { await assert(name); } finally { passes.delete(key); }
+      }
+      await assert(action);
+      // A tool that also asks for itself (an MCP server's) shows one card.
+      pass(key, names);
     });
+    await ctx.tool.hook("execute.after", (e) => { passes.delete(callKey(e.sessionID, e.messageID, e.id)); });
   },
 };
 `
@@ -163,16 +196,18 @@ func writeFloorPlugin(cfg Config) (string, error) {
 		denied[i] = v2Action(k)
 	}
 	asks := append([]string{}, selfAskingTools...)
-	if cfg.ToolsDir != "" {
-		// galopin asks for its own tools itself (tools.go)
-		for _, t := range galopinTools {
-			asks = append(asks, t.name)
+	named := append(append([]string{}, selfAskingTools...), decide.NamedKeys...)
+	for _, t := range galopinTools {
+		named = append(named, t.name)
+		if cfg.ToolsDir != "" {
+			asks = append(asks, t.name) // galopin asks for its own tools itself (tools.go)
 		}
 	}
 	deniedJSON, _ := json.Marshal(denied)
 	asksJSON, _ := json.Marshal(asks)
+	namedJSON, _ := json.Marshal(named)
 	path := filepath.Join(dir, "index.js")
-	body := []byte(fmt.Sprintf(floorPluginJS, deniedJSON, asksJSON))
+	body := []byte(fmt.Sprintf(floorPluginJS, deniedJSON, asksJSON, namedJSON))
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, body) {
 		return dir, os.Chmod(path, 0o600)
 	}
@@ -197,15 +232,16 @@ func joinPlugins(lists ...any) []any {
 type floorState int
 
 const (
-	floorActive  floorState = iota
-	floorLoading            // not listed (yet)
-	floorWrong              // failed, listed from another path, or unreadable
+	floorActive      floorState = iota
+	floorLoading                // not listed (yet)
+	floorWrong                  // listed as failed, or from another path
+	floorUnreachable            // the list could not be read
 )
 
 func (b *Backend) floorState(ctx context.Context, dir, want string) (floorState, string) {
 	var raw []any
 	if err := b.doData(ctx, http.MethodGet, withLoc("/api/plugin", dir), nil, &raw); err != nil {
-		return floorWrong, err.Error()
+		return floorUnreachable, err.Error()
 	}
 	state, seen := floorLoading, "it is not listed"
 	for _, p := range asMaps(raw) {
@@ -221,26 +257,36 @@ func (b *Backend) floorState(ctx context.Context, dir, want string) (floorState,
 	return state, seen
 }
 
-// awaitFloor reads dir's plugins until galopin's is active, loading or listed
-// wrong for too long. On the first miss the file is written again, which brings
+// awaitFloor reads dir's plugins until galopin's is active, or for too long:
+// loading while it is not listed, wrong while it is listed wrong or the list
+// cannot be read. On the first miss the file is written again, which brings
 // back a plugin whose file was removed or changed (an unchanged one is left be).
-func (b *Backend) awaitFloor(ctx context.Context, dir, want string, loading, wrong time.Duration) (floorState, string) {
-	now := time.Now()
-	until, wrongUntil := now.Add(loading), time.Time{}
+// onWrong, when given, is called the first time it is listed wrong.
+func (b *Backend) awaitFloor(ctx context.Context, dir, want string, loading, wrong time.Duration, onWrong func(seen string)) (floorState, string) {
+	until, wrongUntil := time.Now().Add(loading), time.Time{}
 	restored := false
+	last, lastSeen := floorUnreachable, ""
 	for {
 		state, seen := b.floorState(ctx, dir, want)
 		if state == floorActive {
 			return state, ""
 		}
+		if ctx.Err() != nil && lastSeen != "" {
+			return last, lastSeen // the read was cut short: it says nothing new
+		}
+		last, lastSeen = state, seen
 		if !restored {
 			restored = true
 			if _, err := writeFloorPlugin(b.cfg); err != nil {
 				b.cfg.Logf("opencode: could not restore galopin's permission plugin: %v", err)
 			}
 		}
+		if state == floorWrong && onWrong != nil {
+			onWrong(seen)
+			onWrong = nil
+		}
 		limit := until
-		if state == floorWrong {
+		if state != floorLoading {
 			if wrongUntil.IsZero() {
 				wrongUntil = time.Now().Add(wrong)
 			}
@@ -283,15 +329,36 @@ func (b *Backend) confirmFloor(ctx context.Context, workspaceDir, sessionID stri
 	if d, ok := ctx.Deadline(); ok {
 		wait = min(wait, time.Until(d)-floorSendMargin)
 	}
-	state, seen := b.awaitFloor(ctx, dir, want, wait, floorRestoreWait)
-	if state == floorActive {
+	state, seen := b.awaitFloor(ctx, dir, want, wait, floorRestoreWait, nil)
+	b.logRefusal(dir, seen)
+	switch state {
+	case floorActive:
 		return nil
-	}
-	b.cfg.Logf("opencode: not sending in %s: galopin's permission plugin is not confirmed: %s", dir, seen)
-	if state == floorLoading {
+	case floorLoading:
 		return errFloorLoading
+	case floorUnreachable:
+		return errFloorUnreachable
 	}
 	return errFloorUnconfirmed
+}
+
+// logRefusal logs why nothing is sent in dir when the reason changes; "" clears it.
+func (b *Backend) logRefusal(dir, seen string) {
+	b.perm.floorMu.Lock()
+	defer b.perm.floorMu.Unlock()
+	if b.perm.refusals[dir] == seen {
+		return
+	}
+	if seen == "" {
+		delete(b.perm.refusals, dir)
+		b.cfg.Logf("opencode: galopin's permission plugin is confirmed again in %s", dir)
+		return
+	}
+	if b.perm.refusals == nil {
+		b.perm.refusals = map[string]string{}
+	}
+	b.perm.refusals[dir] = seen
+	b.cfg.Logf("opencode: not sending in %s: galopin's permission plugin is not confirmed: %s", dir, seen)
 }
 
 // CheckSend implements backend.SendChecker: asked before a session is created
@@ -308,6 +375,9 @@ func (b *Backend) recheckFloor(dir string) {
 	}
 	b.perm.floorMu.Lock()
 	defer b.perm.floorMu.Unlock()
+	if b.perm.watchClosed {
+		return
+	}
 	if _, running := b.perm.rechecks[dir]; running {
 		b.perm.rechecks[dir] = true // once more when it is done
 		return
@@ -316,9 +386,15 @@ func (b *Backend) recheckFloor(dir string) {
 		b.perm.rechecks = map[string]bool{}
 	}
 	b.perm.rechecks[dir] = false
+	if b.perm.watch == nil {
+		b.perm.watch, b.perm.unwatch = context.WithCancel(context.Background())
+	}
+	watch := b.perm.watch
+	b.perm.watching.Add(1)
 	go func() {
+		defer b.perm.watching.Done()
 		for {
-			b.checkRunningSessions(dir)
+			b.checkRunningSessions(watch, dir)
 			b.perm.floorMu.Lock()
 			again := b.perm.rechecks[dir]
 			if !again {
@@ -332,41 +408,90 @@ func (b *Backend) recheckFloor(dir string) {
 	}()
 }
 
+// stopWatching ends the checks and waits for them: none runs, or logs, after it.
+func (b *Backend) stopWatching() {
+	b.perm.floorMu.Lock()
+	b.perm.watchClosed = true
+	if b.perm.unwatch != nil {
+		b.perm.unwatch()
+	}
+	b.perm.floorMu.Unlock()
+	b.perm.watching.Wait()
+}
+
 // checkRunningSessions interrupts the turns running in dir when galopin's
-// plugin is gone there and does not come back.
-func (b *Backend) checkRunningSessions(dir string) {
-	ctx, cancel := context.WithTimeout(context.Background(), floorRestoreWait+doJSONTimeout)
+// plugin is not active there: at once when it is listed wrong, and after a
+// wait when it is not listed or the list cannot be read.
+func (b *Backend) checkRunningSessions(ctx context.Context, dir string) {
+	ctx, cancel := context.WithTimeout(ctx, floorCheckLimit)
 	defer cancel()
 	want, err := floorPluginDir(b.cfg)
-	if err != nil || len(b.runningIn(ctx, dir)) == 0 {
+	if err != nil {
 		return
 	}
-	state, seen := b.awaitFloor(ctx, dir, want, floorRestoreWait, floorRestoreWait)
-	if state == floorActive {
+	if ids, err := b.runningIn(ctx, dir); err == nil && len(ids) == 0 {
 		return
 	}
-	for _, id := range b.runningIn(ctx, dir) {
-		b.cfg.Logf("opencode: interrupting %s: galopin's permission plugin is no longer active in %s: %s", id, dir, seen)
-		if err := b.Cancel(ctx, dir, id); err != nil {
-			b.cfg.Logf("opencode: could not interrupt %s: %v", id, err)
-		}
+	stop := func(seen string) { b.interruptRunning(ctx, dir, seen) }
+	if state, seen := b.awaitFloor(ctx, dir, want, floorRestoreWait, floorRestoreWait, stop); state != floorActive {
+		stop(seen)
 	}
 }
 
-// runningIn lists the sessions with a turn running in dir.
-func (b *Backend) runningIn(ctx context.Context, dir string) []string {
+// interruptRunning stops the turns running in dir, trying again when they
+// cannot be listed or one cannot be stopped.
+func (b *Backend) interruptRunning(ctx context.Context, dir, why string) {
+	delay := floorCheckPoll
+	for range floorInterruptTries {
+		ids, err := b.runningIn(ctx, dir)
+		if ctx.Err() != nil {
+			return
+		}
+		done := err == nil
+		if err != nil {
+			b.cfg.Logf("opencode: could not list the running sessions: %v", err)
+		}
+		for _, id := range ids {
+			b.cfg.Logf("opencode: interrupting %s: galopin's permission plugin is not active in %s: %s", id, dir, why)
+			if err := b.Cancel(ctx, dir, id); err != nil && ctx.Err() == nil {
+				b.cfg.Logf("opencode: could not interrupt %s: %v", id, err)
+				done = false
+			}
+		}
+		if done {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(2*delay, floorRestoreWait)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	b.cfg.Logf("opencode: gave up interrupting the turns in %s", dir)
+}
+
+// runningIn lists the sessions with a turn running in dir. An error means the
+// list is not complete.
+func (b *Backend) runningIn(ctx context.Context, dir string) ([]string, error) {
 	var active map[string]any
 	if err := b.doData(ctx, http.MethodGet, "/api/session/active", nil, &active); err != nil {
-		b.cfg.Logf("opencode: could not list the running sessions: %v", err)
-		return nil
+		return nil, err
 	}
 	var out []string
+	var unread error
 	for id := range active {
-		if sameDir(b.sessionDir(id), dir) {
+		switch d := b.sessionDir(id); {
+		case d == "":
+			unread = fmt.Errorf("could not read the folder of session %s", id)
+		case sameDir(d, dir):
 			out = append(out, id)
 		}
 	}
-	return out
+	return out, unread
 }
 
 // sameDir compares two directories, symlinks resolved.

@@ -77,6 +77,13 @@ type permState struct {
 	floorMu       sync.Mutex
 	floorBreaches []string
 	rechecks      map[string]bool
+	// refusals: why nothing was last sent in a folder, to log each reason once.
+	refusals map[string]string
+	// The checks running (floorplugin.go), ended and waited for by Stop.
+	watch       context.Context
+	unwatch     context.CancelFunc
+	watching    sync.WaitGroup
+	watchClosed bool
 
 	// childAgent remembers which agent a subagent session runs, once the
 	// materializer has read it from the parent's task call.

@@ -28,10 +28,15 @@ const (
 	holdWindow = 10 * time.Second
 	// maxDeliveryTries before an undeliverable item is dropped.
 	maxDeliveryTries = 3
-	// refusedRetryFactor times retryBase is the wait before a delivery that
-	// was not sent (backend.ErrNotSent) is tried again.
+	// A delivery that was not sent (backend.ErrNotSent) is tried again after
+	// refusedRetryFactor times retryBase, doubling up to refusedRetryMax times.
 	refusedRetryFactor = 30
+	refusedRetryMax    = 300
 )
+
+func refusedWait(base time.Duration, tried int) time.Duration {
+	return min(base*refusedRetryFactor<<min(tried, 8), base*refusedRetryMax)
+}
 
 // delegateRec is what galopin remembers about one delegate. The exported
 // fields persist.
@@ -64,6 +69,19 @@ type hold struct {
 	sawBusy bool
 }
 
+// refusal is a spawner whose delivery is not being sent.
+type refusal struct {
+	why   string // as last logged
+	tried int    // timed retries so far
+	armed bool   // one is waiting
+}
+
+// flushLock is one spawner's delivery lock, dropped when no one holds or wants it.
+type flushLock struct {
+	sync.Mutex
+	users int
+}
+
 type reportState struct {
 	mu        sync.Mutex
 	path      string
@@ -87,15 +105,15 @@ type reportState struct {
 	cancelling map[string][]cancelledTask
 	holds      map[string]*hold
 	retries    map[string]int
-	// waiting: spawners with a retry of a refused delivery armed.
-	waiting map[string]bool
+	// refused: spawners whose delivery was not sent.
+	refused map[string]*refusal
 	// flushing: one lock per spawner, so a slow delivery holds up no other's.
-	flushing map[string]*sync.Mutex
+	flushing map[string]*flushLock
 }
 
 func newReportState() *reportState {
 	return &reportState{Delegates: map[string]*delegateRec{}, Queue: map[string][]reportItem{}, holds: map[string]*hold{}, retries: map[string]int{},
-		waiting: map[string]bool{}, flushing: map[string]*sync.Mutex{},
+		refused: map[string]*refusal{}, flushing: map[string]*flushLock{},
 		CancelNoted: map[string]string{}, Groups: map[string]*groupRec{}, RemoteKids: map[string][]remoteKid{}, Held: map[string][]string{}, cancelling: map[string][]cancelledTask{}}
 }
 
@@ -358,12 +376,20 @@ func (at *agentTools) flush(spawner string) {
 	rs.mu.Lock()
 	one := rs.flushing[spawner]
 	if one == nil {
-		one = &sync.Mutex{}
+		one = &flushLock{}
 		rs.flushing[spawner] = one
 	}
+	one.users++
 	rs.mu.Unlock()
 	one.Lock()
-	defer one.Unlock()
+	defer func() {
+		one.Unlock()
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		if one.users--; one.users == 0 {
+			delete(rs.flushing, spawner)
+		}
+	}()
 	rs.mu.Lock()
 	items := append([]reportItem(nil), rs.Queue[spawner]...)
 	rs.mu.Unlock()
@@ -413,19 +439,30 @@ func (at *agentTools) flush(spawner string) {
 	body := strings.Join(texts, "\n\n---\n\n")
 	sender := &backend.MessageSender{SessionID: last.Delegate, Title: last.Title, Hop: 0}
 	preface := prefaceFor(items)
+	// Whether it can be sent is asked first, which may take a while: the mark
+	// below must not stand meanwhile, over a turn whose report is still due.
+	if sc, ok := at.mc.back.(backend.SendChecker); ok {
+		if err := sc.CheckSend(ctx, dir); errors.Is(err, backend.ErrNotSent) {
+			at.retryRefused(spawner, err)
+			return
+		}
+		if st, ok := at.mc.mat.Status(spawner); ok && st != backend.StatusIdle {
+			return
+		}
+	}
 	// A turn galopin starts by delivering to a session that is itself a
 	// delegate is part of its spawner's work (A→B→C: B's follow-up on C's
 	// report is what A is waiting for), so it is reported too. Set before the
 	// Prompt: the busy event can arrive before it returns.
 	wasPending := at.markDeliveryTurn(spawner)
 	if err := at.mc.back.Prompt(ctx, dir, spawner, backend.Prompt{Text: body, SentBy: sender, Preface: preface}); err != nil {
-		logf("reports: delivery to %s failed: %v", spawner, err)
 		at.unmarkDeliveryTurn(spawner, wasPending)
 		if errors.Is(err, backend.ErrNotSent) {
 			// not a try: it stays queued, for later and the next idle
-			at.retryRefused(spawner)
+			at.retryRefused(spawner, err)
 			return
 		}
+		logf("reports: delivery to %s failed: %v", spawner, err)
 		rs.mu.Lock()
 		kept := rs.Queue[spawner][:0]
 		for _, it := range rs.Queue[spawner] {
@@ -450,6 +487,10 @@ func (at *agentTools) flush(spawner string) {
 	}
 	rs.holds[spawner] = &hold{at: at.now()}
 	delete(rs.retries, spawner)
+	if rs.refused[spawner] != nil {
+		delete(rs.refused, spawner)
+		logf("reports: delivery to %s sent after waiting", spawner)
+	}
 	rs.saveLocked()
 	rs.mu.Unlock()
 }
@@ -461,6 +502,7 @@ func (at *agentTools) dropSpawner(spawner, why string) {
 	defer rs.mu.Unlock()
 	n := len(rs.Queue[spawner])
 	delete(rs.Queue, spawner)
+	delete(rs.refused, spawner)
 	for id, rec := range rs.Delegates {
 		if rec.Spawner == spawner {
 			delete(rs.Delegates, id)
@@ -583,6 +625,7 @@ func (at *agentTools) prune(all []listed) {
 	for sp := range rs.Queue {
 		if !live[sp] {
 			delete(rs.Queue, sp)
+			delete(rs.refused, sp)
 			changed = true
 		}
 	}
@@ -614,18 +657,30 @@ func (at *agentTools) scheduleRetry(spawner string) {
 	time.AfterFunc(at.retryBase<<n, func() { at.flush(spawner) })
 }
 
-// retryRefused arms one later try of a delivery that was not sent.
-func (at *agentTools) retryRefused(spawner string) {
+// retryRefused arms one later try of a delivery that was not sent, waiting
+// longer each time, and logs when the reason changes.
+func (at *agentTools) retryRefused(spawner string, why error) {
 	rs := at.reports
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	if rs.waiting[spawner] {
+	r := rs.refused[spawner]
+	if r == nil {
+		r = &refusal{}
+		rs.refused[spawner] = r
+	}
+	if r.why != why.Error() {
+		r.why = why.Error()
+		logf("reports: delivery to %s is waiting: %v", spawner, why)
+	}
+	if r.armed {
 		return
 	}
-	rs.waiting[spawner] = true
-	time.AfterFunc(at.retryBase*refusedRetryFactor, func() {
+	r.armed = true
+	wait := refusedWait(at.retryBase, r.tried)
+	r.tried++
+	time.AfterFunc(wait, func() {
 		rs.mu.Lock()
-		delete(rs.waiting, spawner)
+		r.armed = false
 		rs.mu.Unlock()
 		at.flush(spawner)
 	})

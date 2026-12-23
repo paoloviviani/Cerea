@@ -178,6 +178,14 @@ func Classify(p Policy, r Request) (cat Category, sensitive bool) {
 	return MCP, false
 }
 
+// NamedKeys are the permission names Classify reads as something other than an
+// MCP tool.
+var NamedKeys = []string{
+	"read", "glob", "grep", "list", "lsp", "skill", "edit", "bash", "webfetch", "websearch", "codesearch",
+	"external_directory", "task", "todowrite", "todoread", "question", "plan_enter", "plan_exit", "doom_loop",
+	"session_list", "session_read", "session_send", "session_spawn", "session_cleanup", "schedule",
+}
+
 // Known reports whether key is a permission name the function classifies on
 // purpose, as opposed to the cautious default every other name gets (MCP: an
 // effectful tool). The live canary fails when opencode adds a name that is not
