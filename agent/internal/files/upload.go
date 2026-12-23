@@ -46,6 +46,20 @@ func cleanUploadPath(rel string) ([]string, error) {
 	return segs, nil
 }
 
+// ChunkOffsetError is a chunk that does not start where the upload stands.
+// Received goes on the wire as details; the sentence is also read by servers
+// that predate them, so it stays.
+type ChunkOffsetError struct {
+	Offset, Received int64
+}
+
+func (e *ChunkOffsetError) Error() string {
+	return fmt.Sprintf("invalid: chunk offset %d, expected %d", e.Offset, e.Received)
+}
+
+// Is makes errors.Is(err, ErrInvalid) hold.
+func (e *ChunkOffsetError) Is(target error) bool { return target == ErrInvalid }
+
 // upload is one in-flight chunked upload: a hidden temp file next to the
 // target, kept open until the commit renames it into place.
 type upload struct {
@@ -162,7 +176,7 @@ func (s *Service) UploadBegin(root, dir, rel string, size int64, overwrite, mkdi
 		}
 	}()
 	// The open folder itself must exist; the folders below it are made on
-	// demand, one os.Root step at a time (a symlink is never followed).
+	// demand, one step at a time (a symlink is never followed below it).
 	if dir != "." {
 		if info, err := r.Lstat(dir); err != nil {
 			return "", mapFSErr(err)
@@ -170,16 +184,32 @@ func (s *Service) UploadBegin(root, dir, rel string, size int64, overwrite, mkdi
 			return "", fmt.Errorf("%w: not a folder", ErrInvalid)
 		}
 	}
+	dirRoot, real, err := s.openDir(r, dir)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if !ok {
+			dirRoot.Close()
+		}
+	}()
 	for _, f := range folders {
-		info, err := r.Lstat(f)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
+		name := path.Base(f)
+		real = path.Join(real, name)
+		if err := s.allowed(real); err != nil {
+			return "", err
+		}
+		info, err := dirRoot.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
 			if !mkdirs {
 				return "", fmt.Errorf("%w: no such folder", ErrNotFound)
 			}
-			if err := r.Mkdir(f, 0o777); err != nil {
+			if err := dirRoot.Mkdir(name, 0o777); err != nil && !errors.Is(err, fs.ErrExist) {
 				return "", mapFSErr(err)
 			}
+			info, err = dirRoot.Lstat(name)
+		}
+		switch {
 		case err != nil:
 			return "", mapFSErr(err)
 		case info.Mode()&fs.ModeSymlink != 0:
@@ -187,16 +217,16 @@ func (s *Service) UploadBegin(root, dir, rel string, size int64, overwrite, mkdi
 		case !info.IsDir():
 			return "", fmt.Errorf("%w: %s is not a folder", ErrInvalid, f)
 		}
-	}
-	dirRoot, err := r.OpenRoot(dirRel)
-	if err != nil {
-		return "", mapFSErr(err)
-	}
-	defer func() {
-		if !ok {
-			dirRoot.Close()
+		sub, err := enter(dirRoot, name, info)
+		if err != nil {
+			return "", err
 		}
-	}()
+		dirRoot.Close()
+		dirRoot = sub
+	}
+	if err := s.allowed(path.Join(real, base)); err != nil {
+		return "", err
+	}
 	var baseRev *string
 	info, err := dirRoot.Lstat(base)
 	switch {
@@ -282,7 +312,7 @@ func (s *Service) UploadChunk(id string, offset int64, content string) (int64, e
 		return 0, fmt.Errorf("%w: no such upload (it may have timed out)", ErrNotFound)
 	}
 	if offset != u.received {
-		return u.received, fmt.Errorf("%w: chunk offset %d, expected %d", ErrInvalid, offset, u.received)
+		return u.received, &ChunkOffsetError{Offset: offset, Received: u.received}
 	}
 	if u.received+int64(len(body)) > u.size {
 		delete(s.up.byID, id)
@@ -317,6 +347,10 @@ func (s *Service) UploadCommit(id string) (Entry, error) {
 
 	if u.received != u.size {
 		return Entry{}, fmt.Errorf("%w: %d of %d bytes received", ErrInvalid, u.received, u.size)
+	}
+	// The folder must still be where the upload was allowed to write.
+	if err := s.sameFolder(u); err != nil {
+		return Entry{}, err
 	}
 	var mode fs.FileMode
 	info, err := u.dirRoot.Lstat(u.base)
@@ -365,6 +399,31 @@ func (s *Service) UploadCommit(id string) (Entry, error) {
 		return Entry{}, mapFSErr(err)
 	}
 	return s.entryFor(u.r, u.root, u.rel, written), nil
+}
+
+// sameFolder checks that the upload's path still leads, under the same rules, to
+// the folder it holds open.
+func (s *Service) sameFolder(u *upload) error {
+	now, real, err := s.openDir(u.r, u.dirRel)
+	if err != nil {
+		return err
+	}
+	defer now.Close()
+	if err := s.allowed(path.Join(real, u.base)); err != nil {
+		return err
+	}
+	a, err := now.Stat(".")
+	if err != nil {
+		return mapFSErr(err)
+	}
+	b, err := u.dirRoot.Stat(".")
+	if err != nil {
+		return mapFSErr(err)
+	}
+	if !os.SameFile(a, b) {
+		return &ConflictError{}
+	}
+	return nil
 }
 
 // UploadAbort drops an upload and deletes its partial file. Unknown ids are
