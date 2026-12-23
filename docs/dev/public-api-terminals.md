@@ -21,8 +21,9 @@ open (below), 503 when the server could not check the connection, 403 for everyt
 
 ## Limits
 
-A user may hold 32 terminal connections, the web interface's included, and one app sign-in 16 of
-them, to one terminal or to many. They are counted apart from the streams of
+A user may hold 32 terminal connections, the web interface's included. Of those, one app sign-in
+may hold 16, and all the user's app sign-ins together 24, so the web interface always has room. A
+connection may be to one terminal or to many. They are counted apart from the streams of
 [public-api-feed.md](public-api-feed.md), per server process. A connection over the limit is
 answered 429 with `Retry-After`; its ticket is used up. A computer limits how many terminals it
 runs.
@@ -133,6 +134,7 @@ How long an open connection can last after a loss:
   gateway could not be reached in between.
 
 The server pings every 20 seconds and drops a connection that has not answered for 60; WebSocket
-libraries answer by themselves. It also drops one with more than 1 MiB waiting to be read, and
+libraries answer by themselves. The limit is checked at each ping, so a silent connection is dropped
+within about 80 seconds, and it keeps its place under the limits until then. It also drops one with more than 1 MiB waiting to be read, and
 passes on no acknowledgement past what it has sent. Closing the socket leaves the shell running:
 `DELETE /api/v3/terminals` ends it.

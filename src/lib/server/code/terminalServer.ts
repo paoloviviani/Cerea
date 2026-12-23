@@ -87,7 +87,7 @@ export function _setRecheckIntervalMsForTests(ms: number): void {
 }
 /** How long an app's socket lives. The re-check only knows what this process last heard about the
  * right to agents; the next ticket asks the gateway. */
-const APP_SOCKET_LIFETIME_MS = 30 * 60_000;
+export const APP_SOCKET_LIFETIME_MS = 30 * 60_000;
 let appSocketLifetimeMs = APP_SOCKET_LIFETIME_MS;
 /** Test-only, as above. */
 export function _setAppSocketLifetimeMsForTests(ms: number | null): void {
@@ -97,6 +97,8 @@ export function _setAppSocketLifetimeMsForTests(ms: number | null): void {
 /** Open terminal connections at most, counted apart from the streams of `/api/v3`, per process. */
 export const MAX_TERMINALS_PER_USER = 32;
 export const MAX_TERMINALS_PER_SIGN_IN = 16;
+/** All of a user's app sign-ins together, under the user's limit so the web always has room. */
+export const MAX_APP_TERMINALS_PER_USER = 24;
 const openTerminals = new Map<string, number>();
 
 /** A place for one connection, or null. The function returned gives it back, once. */
@@ -104,6 +106,7 @@ function takeTerminalSlot(binding: TerminalTicketBinding): (() => void) | null {
 	const limits: [string, number][] = [[`u:${binding.userId}`, MAX_TERMINALS_PER_USER]];
 	if (isAppSessionId(binding.sessionId)) {
 		limits.push([binding.sessionId, MAX_TERMINALS_PER_SIGN_IN]);
+		limits.push([`a:${binding.userId}`, MAX_APP_TERMINALS_PER_USER]);
 	}
 	if (limits.some(([key, max]) => (openTerminals.get(key) ?? 0) >= max)) return null;
 	for (const [key] of limits) openTerminals.set(key, (openTerminals.get(key) ?? 0) + 1);

@@ -40,6 +40,8 @@ const {
 	_setRecheckIntervalMsForTests,
 	_setAppSocketLifetimeMsForTests,
 	MAX_TERMINALS_PER_SIGN_IN,
+	MAX_APP_TERMINALS_PER_USER,
+	APP_SOCKET_LIFETIME_MS,
 	MAX_TERMINALS_PER_USER,
 } = await import("#lib/server/code/terminalServer.ts");
 const { mintTerminalTicket } = await import("#lib/server/code/terminalTickets.ts");
@@ -568,6 +570,33 @@ describe("open connections", () => {
 		expect(await upgrade(connect(web(), { origin: ORIGIN, path: TERMINAL_PATH }))).toBe(429);
 	}, 60_000);
 
+	it("holds all of a user's apps to 24 together, leaving the web the rest", async () => {
+		expect(MAX_APP_TERMINALS_PER_USER).toBe(24);
+		const found = await withTerminal();
+		const [first] = await fill(await appTickets(found), 16);
+		const second = await appTickets(found);
+		await fill(second, 8);
+		expect(await upgrade(connect(second(), {}))).toBe(429);
+		const third = await appTickets(found);
+		expect(await upgrade(connect(third(), {}))).toBe(429);
+		await db().sessions.updateOne(
+			{ sessionId: owner.session.sessionId },
+			{ $set: { authTime: new Date() } }
+		);
+		const web = () =>
+			mintTerminalTicket({
+				userId: owner.user._id.toString(),
+				sessionId: owner.session.sessionId,
+				deviceId: found.computerId,
+				terminalId: found.terminalId,
+			});
+		for (let i = 0; i < 8; i++) {
+			expect(await upgrade(connect(web(), { origin: ORIGIN, path: TERMINAL_PATH }))).toBe(101);
+		}
+		first.close();
+		await opensAgain(third);
+	}, 60_000);
+
 	it("takes no place for a connection that is refused or fails", async () => {
 		const found = await withTerminal();
 		const ticket = await appTickets(found);
@@ -612,6 +641,7 @@ describe("open connections", () => {
 	}, 60_000);
 
 	it("gives an app's socket 30 minutes, not a web one", async () => {
+		expect(APP_SOCKET_LIFETIME_MS).toBe(30 * 60_000);
 		_setAppSocketLifetimeMsForTests(500);
 		const found = await withTerminal();
 		await db().sessions.updateOne(
