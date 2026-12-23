@@ -21,12 +21,11 @@ import { checkUserKey, storeUserKey } from "#lib/server/mcp/userKeys.ts";
 import { clearPolicy, connectorKey } from "#lib/server/mcp/deploymentModes.ts";
 import { findNameClash } from "#lib/server/mcp/connectorNames.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
-import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import { isInternalMcpHttpUrl } from "#lib/server/urlSafety.ts";
 import { connectorNameTaken } from "#lib/utils/connectorName.ts";
 import { ringConnectors } from "#lib/server/bus/channels.ts";
 import { listTools } from "#lib/server/mcp/health.ts";
-import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
+import { signInAt } from "#lib/server/mcp/signInRow.ts";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 
 /**
@@ -416,7 +415,10 @@ async function writeEdit(
 		}
 	);
 	if (!written.matchedCount) return false;
-	if (dropTokens) await collections.mcpTokens.deleteMany({ connectorId: connector._id });
+	if (dropTokens) {
+		await collections.mcpTokens.deleteMany({ connectorId: connector._id });
+		await collections.mcpOauthPending.deleteMany({ connectorId: connector._id });
+	}
 	// A new address or credential means the stored tools describe something else.
 	if (relist) {
 		const changed = await collections.mcpConnectors.findOne({ _id: connector._id });
@@ -471,9 +473,9 @@ export async function reprobeConnector(
 		update.oauth = result.oauth;
 		update.lastError = undefined;
 	} else if (result.auth === "none" && connector.auth === "oauth") {
-		// One answer without a challenge does not unmake a sign-in. A list of tools given to a
-		// user who holds none does: nothing of theirs is lost by taking the sign-in away.
-		const tools = await toolsWithoutSignIn(connector, userId);
+		// One answer without a challenge does not unmake a sign-in. A list of tools given without
+		// one does, while nobody is signed in: then nothing is lost by taking the sign-in away.
+		const tools = await toolsWithoutSignIn(connector);
 		if (tools) {
 			update.auth = "none";
 			update.tools = tools;
@@ -498,10 +500,13 @@ export async function reprobeConnector(
 	ringConnectors(userId);
 }
 
-/** What the server lists to a user who holds no sign-in, or nothing. */
-async function toolsWithoutSignIn(connector: McpConnector, userId: ObjectId) {
-	const held = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
-	if (held && signInIsFor(held, connector)) return undefined;
+/** What the server lists with no credential while nobody holds a sign-in, or nothing. */
+async function toolsWithoutSignIn(connector: McpConnector) {
+	const held = await collections.mcpTokens.countDocuments(
+		{ connectorId: connector._id, ...signInAt(connector.url) },
+		{ limit: 1 }
+	);
+	if (held) return undefined;
 	const listed = await listTools(connector.url, {}, AUTO_CHECK_MS, null).catch(() => null);
 	return listed?.ok
 		? listed.tools.map(({ name, description }) => ({ name, description }))

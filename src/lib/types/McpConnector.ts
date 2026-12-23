@@ -364,6 +364,8 @@ export interface McpOauthPending {
 	/** The `state` parameter: single-use, deleted when consumed. */
 	state: string;
 	connectorId: McpConnector["_id"];
+	/** The connector's address when the flow began. A row from before this was kept has none. */
+	url?: McpConnector["url"];
 	userId: OwnerKey;
 	sessionId: string;
 	verifier: string;

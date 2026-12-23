@@ -1145,3 +1145,144 @@ it("indexes the sign-ins by user", async () => {
 	const indexes = await collections.mcpTokens.indexes();
 	expect(indexes.map((index) => index.key)).toContainEqual({ userId: 1 });
 });
+
+/** A token endpoint that does something first, then issues a full set of the old server's tokens. */
+const issuingAfter = (meanwhile: () => Promise<unknown>) =>
+	serve((_req, res) => {
+		void meanwhile().then(() => {
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(
+				JSON.stringify({
+					access_token: "old-access",
+					refresh_token: "old-refresh",
+					expires_in: 9999,
+					scope: "old-scope",
+					token_type: "Bearer",
+				})
+			);
+		});
+	});
+
+/** Starts a sign-in and answers the path the browser comes back to. */
+async function consented(who: Caller, id: string) {
+	const { authorizeUrl } = await (await post(who.app, signIn, "/sign-in", { id })).json();
+	const consent = await fetch(authorizeUrl.replace("https://mock.test", mock.origin), {
+		redirect: "manual",
+	});
+	const back = new URL(consent.headers.get("location") as string);
+	return `${back.pathname}${back.search}`;
+}
+/** Ready to be refreshed by the next call. */
+const expire = () =>
+	collections.mcpTokens.updateOne(
+		{},
+		{ $set: { expiresAt: new Date(0), refreshTokenSealed: seal("r") } }
+	);
+const tokenRequests = () => mockAt.requests.filter((url) => url.endsWith("/token"));
+/** Under the same OAuth resource, so the mock signs users in for it too. */
+const MOVED_URL = "https://mock.test/mcp/moved";
+
+describe("what is left of a sign-in that an edit or a sign-out overtook", () => {
+	it("gives a sign-in at a new address nothing of a late one at the old", async () => {
+		const who = await testCaller();
+		const id = await signedIn(who);
+		await expire();
+		const before = (await row(id)) as McpConnector;
+		const path = await consented(who, id);
+
+		mockAt.origin = await issuingAfter(() => moveTo(id, MOVED_URL));
+		await bearerFor({ connector: before, userId: who.user._id });
+		await collections.mcpConnectors.updateOne({ _id: oid(id) }, { $set: { url: before.url } });
+		await who.web(callback.GET, path);
+		expect((await collections.mcpTokens.findOne({}))?.url).toBe(before.url);
+
+		mockAt.origin = mock.origin;
+		await signInAgain(who, id);
+		const stored = await collections.mcpTokens.find({}).toArray();
+		expect(stored.map((t) => t.url)).toEqual([MOVED_URL]);
+		expect(stored[0].refreshTokenSealed).toBeUndefined();
+		expect(stored[0].scope).not.toBe("old-scope");
+	});
+
+	it.each([
+		["a sign-out", (who: Caller, id: string) => post(who.app, signOut, "/sign-out", { id })],
+		["a change of scopes", (who: Caller, id: string) => patch(who.app, { id, scopes: ["other"] })],
+	])("is not brought back by a refresh under way during %s", async (_name, meanwhile) => {
+		const who = await testCaller();
+		const id = await signedIn(who);
+		await expire();
+		let status = 0;
+		mockAt.origin = await issuingAfter(async () => {
+			status = (await meanwhile(who, id)).status;
+		});
+		expect(
+			await bearerFor({ connector: (await row(id)) as McpConnector, userId: who.user._id })
+		).toBeNull();
+		expect(status).toBe(200);
+		expect(await collections.mcpTokens.countDocuments()).toBe(0);
+	});
+
+	const pendingSignIn = async () => {
+		const who = await testCaller();
+		const added = await add(who.app, { name: "OAuth", url: "https://mock.test/mcp" });
+		const { id } = await added.json();
+		const path = await consented(who, id);
+		// A client of one's own stays through an edit, so nothing else stops the old callback.
+		await collections.mcpConnectors.updateOne(
+			{ _id: oid(id) },
+			{ $set: { "registration.source": "static" } }
+		);
+		mockAt.requests.length = 0;
+		return { who, id: id as string, path };
+	};
+
+	it("drops a pending sign-in with the tokens when the address changes", async () => {
+		const { who, id } = await pendingSignIn();
+		const res = await patch(who.app, {
+			id,
+			url: MOVED_URL,
+			auth: { type: "oauth_client", clientId: "mine" },
+		});
+		expect(res.status).toBe(200);
+		expect(await collections.mcpOauthPending.countDocuments()).toBe(0);
+	});
+
+	it("sends nothing for a callback made for another address", async () => {
+		const { who, id, path } = await pendingSignIn();
+		// As a sign-in started while the edit was writing: its row outlives the edit.
+		await collections.mcpConnectors.updateOne({ _id: oid(id) }, { $set: { url: MOVED_URL } });
+		const done = await who.web(callback.GET, path);
+		expect(done.headers.get("location")).toContain("mcp=failed");
+		expect(mockAt.requests).toEqual([]);
+		expect(await collections.mcpTokens.countDocuments()).toBe(0);
+	});
+
+	it("stores nothing for a callback from before a change of scopes", async () => {
+		const { who, id, path } = await pendingSignIn();
+		expect((await patch(who.app, { id, scopes: ["other"] })).status).toBe(200);
+		const done = await who.web(callback.GET, path);
+		expect(done.headers.get("location")).toContain("mcp=failed");
+		expect(tokenRequests()).toEqual([]);
+		expect(await collections.mcpTokens.countDocuments()).toBe(0);
+	});
+
+	it("is kept by a Re-check while another user is signed in", async () => {
+		const admin = await testCaller();
+		const other = await testCaller();
+		const id = await seed(admin, {
+			scope: "deployment",
+			auth: "oauth",
+			oauth: {
+				issuer: "https://mock.test",
+				authorizationEndpoint: "https://mock.test/authorize",
+				tokenEndpoint: "https://mock.test/token",
+				resource: "https://mock.test/mcp",
+				supportsS256: true,
+			},
+		});
+		await tokenFor(other, id, { url: "https://mock.test/mcp" });
+		mockAt.origin = await openServer();
+		await reprobeConnector((await row(id)) as McpConnector, admin.user._id);
+		expect(await row(id)).toMatchObject({ auth: "oauth", oauth: expect.anything() });
+	});
+});

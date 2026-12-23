@@ -217,6 +217,8 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	authorizationUrl?: URL;
 	private issuedState?: string;
 	private verifierRead = false;
+	/** The sign-in last read, which is the only one a refresh may write. */
+	private heldRow?: ObjectId;
 
 	constructor(
 		private readonly connector: McpConnector,
@@ -296,6 +298,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 			connectorId: this.connector._id,
 		});
 		if (!row || !signInIsFor(row, this.connector)) return undefined;
+		this.heldRow = row._id;
 		return {
 			access_token: open(row.accessTokenSealed),
 			token_type: "Bearer",
@@ -314,6 +317,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 			userId: this.userId,
 			body: tokens as unknown as Record<string, unknown>,
 			signedIn: this.mode.kind === "complete",
+			heldRow: this.heldRow,
 		});
 	}
 
@@ -324,6 +328,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 			_id: new ObjectId(),
 			state: this.issuedState,
 			connectorId: this.connector._id,
+			url: this.connector.url,
 			userId: await writeOwnerKey(this.userId),
 			// The session that started it, kept for the log only. The callback binds to
 			// `userId`: the desktop app finishes a flow in the system browser, which is
@@ -566,6 +571,10 @@ export async function completeAuthorization(options: {
 		throw new Error("that connector is gone, or is no longer configured for OAuth");
 	}
 
+	// Before any request: the code and the verifier go to no server but the one that was asked.
+	if (!signInIsFor(pending, connector)) {
+		throw new Error("the connector's address changed; sign in again");
+	}
 	const provider = new ConnectorOAuthProvider(connector, userId, {
 		kind: "complete",
 		verifier: pending.verifier,
@@ -596,6 +605,8 @@ async function storeTokens(options: {
 	body: Record<string, unknown>;
 	/** From a code exchange, not a refresh. */
 	signedIn: boolean;
+	/** For a refresh: the row whose refresh token was used. */
+	heldRow?: ObjectId;
 }): Promise<void> {
 	const { connector, userId, body, signedIn } = options;
 	const connectorId = connector._id;
@@ -619,6 +630,22 @@ async function storeTokens(options: {
 		},
 		$setOnInsert: { _id: new ObjectId(), connectorId, userId, createdAt: now },
 	};
+	if (!signedIn) {
+		// No upsert: a sign-in removed while the refresh was under way stays removed.
+		if (!options.heldRow) return;
+		await collections.mcpTokens.updateOne(
+			{ _id: options.heldRow, ...signInAt(connector.url) },
+			{ $set: update.$set }
+		);
+		ringConnectors(userId);
+		return;
+	}
+	// A sign-in at another address would lend this one its refresh token, expiry and scope.
+	await collections.mcpTokens.deleteMany({
+		connectorId,
+		userId: await ownerFilterValue(userId),
+		url: { $exists: true, $ne: connector.url },
+	});
 	await writeOwnedRow(collections.mcpTokens, userId, { connectorId }, (filter, set) =>
 		collections.mcpTokens.updateOne(filter, withOwnerSet(update, set), { upsert: true })
 	);
