@@ -352,8 +352,14 @@ function decisionOf(item: AgentApprovalItem, { action, content = {} }: Answer) {
 	const listed = item.actions.find(
 		(offered) => offered.action === action && offered.content?.scope === scope
 	);
-	// An accept of a listed card that is not offered any more: the ask has changed.
-	if (!listed) throw action === "accept" ? changed() : notListed();
+	if (!listed) {
+		// With what is shown now, a scope that is not offered was never offered: the request is
+		// wrong. Without it, the card the user saw is not the one that waits.
+		const current = item.actions.some(
+			(offered) => offered.action === "accept" && offered.content?.shown === shown
+		);
+		throw action === "accept" && !current ? changed() : notListed();
+	}
 	if (listed.content?.ticket !== ticket || listed.content?.shown !== shown) throw changed();
 	return {
 		decision:

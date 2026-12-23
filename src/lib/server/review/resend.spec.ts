@@ -14,6 +14,7 @@ beforeAll(async () => {
 	await ready;
 });
 afterEach(async () => {
+	sessions[0] = { id: "auto", permissionMode: "ask", autoClasses: OLD };
 	await collections.agentReviewUserSettings.deleteMany({});
 });
 
@@ -83,5 +84,71 @@ describe("resendAutoMap", () => {
 				}) as never,
 		};
 		expect(await resendAutoMap(user, broken)).toBe(0);
+	});
+
+	it("does not wait for one computer before visiting the next", async () => {
+		const user = new ObjectId();
+		await saveUserReviewSettings(user, { perClass: { edit: "run" } });
+		const { d, sent } = deps({ stuck: true, on: true });
+		let release: () => void = () => undefined;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const link = d.link;
+		d.link = (id) =>
+			id === "stuck"
+				? ({ sessionList: () => held.then(() => ({ sessions: [] })) } as never)
+				: link(id);
+		const done = resendAutoMap(user, d);
+		await vi.waitFor(() => expect(sent.map((s) => s.device)).toEqual(["on"]));
+		release();
+		expect(await done).toBe(1);
+	});
+
+	it("runs one visit of a computer at a time, and one more for every save made meanwhile", async () => {
+		const user = new ObjectId();
+		await saveUserReviewSettings(user, { perClass: { edit: "run" } });
+		const { d } = deps({ on: true });
+		const releases: Array<() => void> = [];
+		let lists = 0;
+		d.link = () =>
+			({
+				sessionList: async () => {
+					lists += 1;
+					await new Promise<void>((resolve) => releases.push(resolve));
+					return { sessions: [] };
+				},
+			}) as never;
+		const first = resendAutoMap(user, d);
+		await vi.waitFor(() => expect(lists).toBe(1));
+		const later = [resendAutoMap(user, d), resendAutoMap(user, d), resendAutoMap(user, d)];
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(lists).toBe(1);
+		releases[0]();
+		await vi.waitFor(() => expect(lists).toBe(2));
+		releases[1]();
+		await Promise.all([first, ...later]);
+		expect(lists).toBe(2);
+	});
+
+	it("reads the map again for each session", async () => {
+		const user = new ObjectId();
+		await saveUserReviewSettings(user, { perClass: { command: "run" } });
+		const sent: unknown[] = [];
+		const d: ResendDeps = {
+			devices: async () => ["on"],
+			online: () => true,
+			link: () =>
+				({
+					sessionList: async () => ({
+						sessions: ["a", "b"].map((id) => ({ id, permissionMode: "ask", autoClasses: OLD })),
+					}),
+					sessionSetPermissionMode: async (args: { autoClasses: { command: string } }) => {
+						sent.push(args.autoClasses.command);
+						await saveUserReviewSettings(user, { perClass: { command: "you" } });
+						return {};
+					},
+				}) as never,
+		};
+		await resendAutoMap(user, d);
+		expect(sent).toEqual(["run", "ask"]);
 	});
 });

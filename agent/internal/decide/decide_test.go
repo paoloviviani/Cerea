@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"path/filepath"
 	"testing"
 
 	"galopin/internal/permrules"
@@ -444,4 +445,28 @@ func autoAll() State {
 func autoRules() State {
 	return State{Mode: permrules.Ask, Auto: true, SecretRules: true, AutoRun: AutoRunSet(map[string]string{
 		"edit": "run", "command": "run", "web": "run", "outside": "rules", "agents": "run", "tools": "run"})}
+}
+
+// Where file names ignore case, a path under the workspace is one however either is spelt.
+func TestCIHitFoldsTheWorkspaceToo(t *testing.T) {
+	pr := Protected{fold: true, WorkspaceGlobs: CIGlobs}
+	r := Request{Key: "edit", Workspace: filepath.FromSlash("/W/Proj"),
+		Patterns: []string{filepath.FromSlash("/w/proj/.github/workflows/ci.yml")}}
+	if _, hit := pr.CIHit(r); !hit {
+		t.Error("CIHit missed a CI file under the workspace in another case")
+	}
+}
+
+// Where file names ignore case, the CI files and .git are matched ignoring it too.
+func TestCIHitFoldsCaseWhereTheFilesystemDoes(t *testing.T) {
+	ws := filepath.FromSlash("/w")
+	edit := func(p string) Request { return Request{Key: "edit", Workspace: ws, Patterns: []string{p}} }
+	for _, fold := range []bool{true, false} {
+		pr := Protected{fold: fold, WorkspaceGlobs: CIGlobs}
+		for _, p := range []string{".GitHub/Workflows/ci.yml", "jenkinsfile", ".GIT/config"} {
+			if _, hit := pr.CIHit(edit(p)); hit != fold {
+				t.Errorf("fold=%v: CIHit(%q) = %v", fold, p, hit)
+			}
+		}
+	}
 }

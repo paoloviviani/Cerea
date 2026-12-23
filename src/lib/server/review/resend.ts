@@ -3,6 +3,10 @@
  * sessions that are on Auto right now, on the machines that are connected, so the new rows take
  * effect without re-selecting Auto. An offline machine's sessions keep the old map until Auto is
  * next applied to them (the map is the session's, held by galopin).
+ *
+ * Computers are visited side by side, so one that does not answer delays no other. On one computer
+ * only one visit of a user's runs at a time, with at most one more waiting that every later save
+ * shares: it starts after the running one has ended, so an older map never arrives after a newer.
  */
 import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
 import type { ObjectId } from "mongodb";
@@ -29,42 +33,72 @@ const realDeps: ResendDeps = {
 	link: (id) => new MachineLink(id),
 };
 
+interface Visits {
+	/** The visit to start after. */
+	last: Promise<number>;
+	/** The one not started yet. */
+	waiting: Promise<number> | null;
+}
+const visits = new Map<string, Visits>();
+
+/** `run` after the visit under `key` that is running; callers until it starts share it. */
+function coalesced(key: string, run: () => Promise<number>): Promise<number> {
+	const slot = visits.get(key) ?? { last: Promise.resolve(0), waiting: null };
+	if (slot.waiting) return slot.waiting;
+	visits.set(key, slot);
+	const next = slot.last.then(() => {
+		slot.waiting = null;
+		return run();
+	});
+	slot.last = slot.waiting = next;
+	void next.then(() => {
+		if (slot.last === next) visits.delete(key);
+	});
+	return next;
+}
+
+/** One computer's sessions on Auto. Never throws. */
+async function visit(userId: ObjectId, deviceId: string, deps: ResendDeps): Promise<number> {
+	let updated = 0;
+	try {
+		if (!deps.online(deviceId)) return 0;
+		const link = deps.link(deviceId);
+		const { sessions } = await link.sessionList();
+		for (const s of sessions) {
+			// Roots only (a subagent follows its root); only sessions on Auto now.
+			if (s.parentId || s.permissionMode !== "ask" || !s.autoClasses) continue;
+			// Read for each session: the user may have saved again since the visit began.
+			const map = await autoClassesFor(userId);
+			// "rules" (Secret rules) only reaches a galopin that reads it (autoClassesForMachine).
+			const deviceMap = autoClassesForMachine(deviceId, map) ?? map;
+			if (JSON.stringify(s.autoClasses) === JSON.stringify(deviceMap)) continue;
+			await link.sessionSetPermissionMode({
+				sessionId: s.id,
+				mode: "ask",
+				autoClasses: deviceMap,
+			});
+			updated += 1;
+		}
+	} catch (err) {
+		logger.warn({ err: String(err), deviceId }, "review: could not refresh Auto rows on a machine");
+	}
+	return updated;
+}
+
 /** Returns how many sessions were updated. Never throws: the save has already happened. */
 export async function resendAutoMap(
 	userId: ObjectId,
 	deps: ResendDeps = realDeps
 ): Promise<number> {
-	let updated = 0;
 	try {
-		const map = await autoClassesFor(userId);
-		for (const deviceId of await deps.devices(userId)) {
-			if (!deps.online(deviceId)) continue;
-			// "rules" (Secret rules) only reaches a galopin that reads it (autoClassesForMachine).
-			const deviceMap = autoClassesForMachine(deviceId, map) ?? map;
-			const wanted = JSON.stringify(deviceMap);
-			try {
-				const link = deps.link(deviceId);
-				const { sessions } = await link.sessionList();
-				for (const s of sessions) {
-					// Roots only (a subagent follows its root); only sessions on Auto now.
-					if (s.parentId || s.permissionMode !== "ask" || !s.autoClasses) continue;
-					if (JSON.stringify(s.autoClasses) === wanted) continue;
-					await link.sessionSetPermissionMode({
-						sessionId: s.id,
-						mode: "ask",
-						autoClasses: deviceMap,
-					});
-					updated += 1;
-				}
-			} catch (err) {
-				logger.warn(
-					{ err: String(err), deviceId },
-					"review: could not refresh Auto rows on a machine"
-				);
-			}
-		}
+		const counts = await Promise.all(
+			(await deps.devices(userId)).map((deviceId) =>
+				coalesced(`${userId.toHexString()}:${deviceId}`, () => visit(userId, deviceId, deps))
+			)
+		);
+		return counts.reduce((sum, n) => sum + n, 0);
 	} catch (err) {
 		logger.warn({ err: String(err) }, "review: could not refresh Auto rows");
+		return 0;
 	}
-	return updated;
 }

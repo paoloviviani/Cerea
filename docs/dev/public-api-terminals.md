@@ -110,6 +110,10 @@ connect with `&from=<that offset>`:
 - If the computer still holds the output from there, it arrives from that byte, with no `reset`.
 - If it no longer does, you get `reset` first, then what it still holds.
 
+A gap in the offsets, on a connection or after resuming, means output you never saw, which may have
+changed the screen's modes: what you show can be wrong until the program redraws. Connecting
+without `from` gives a clean state.
+
 Without `from` you get `reset` and then all it holds, which is how to open a terminal for the first
 time. A restart of galopin ends its terminals: you get `exit`.
 
