@@ -135,6 +135,7 @@ export async function rememberChat(
 		title: string;
 		machine: string;
 		workspace: string;
+		appSession?: string;
 	}
 ): Promise<void> {
 	const now = new Date();
@@ -145,14 +146,20 @@ export async function rememberChat(
 		const rekey = personKeyMigrationEnabled();
 		const owner = await ownerToStore(userId);
 		const where = { deviceId: input.deviceId, sessionId: input.sessionId };
-		// The latest prompt's chat is the one picked up.
-		const touch = { conversationId: input.conversationId, updatedAt: now };
+		// The latest prompt's chat is the one picked up, under that prompt's app or none.
+		const { appSession } = input;
+		const touch = {
+			conversationId: input.conversationId,
+			updatedAt: now,
+			...(appSession ? { appSession } : {}),
+		};
+		const unheld = appSession ? {} : { $unset: { appSession: "" as const } };
 		if (rekey) {
 			// Prefer the row already under the person key: re-keying an old-key row beside it would
 			// raise E11000 on the unique (owner, device, session).
 			const mine = await collections.agentSessionChats.updateOne(
 				{ userId: owner, ...where },
-				{ $set: touch }
+				{ $set: touch, ...unheld }
 			);
 			if (mine.matchedCount > 0) return;
 		}
@@ -161,6 +168,7 @@ export async function rememberChat(
 				{ userId: ownerMatch(keys), ...where },
 				{
 					$set: { ...touch, ...(rekey ? { userId: owner } : {}) },
+					...unheld,
 					// The name the chat knew the session by; a rename on the machine (the agent's own words) never gets in.
 					$setOnInsert: {
 						...(rekey ? {} : { userId: owner }),
@@ -179,7 +187,10 @@ export async function rememberChat(
 			if ((err as { code?: number })?.code !== 11000) throw err;
 			// A row under the person key appeared (or the old-key one would collide with it): fold
 			// into that one.
-			await collections.agentSessionChats.updateOne({ userId: owner, ...where }, { $set: touch });
+			await collections.agentSessionChats.updateOne(
+				{ userId: owner, ...where },
+				{ $set: touch, ...unheld }
+			);
 		}
 	} catch (err) {
 		// A wake that cannot be remembered must not fail the session the user asked for.
@@ -302,6 +313,7 @@ export async function onAgentSessionEnded(
 				machine: remembered.machine,
 				workspace: remembered.workspace,
 				outcome,
+				...(remembered.appSession ? { appSession: remembered.appSession } : {}),
 			},
 		],
 		now
@@ -627,12 +639,15 @@ async function stillEndedTasks(userId: OwnerKey, tasks: WakeTask[]): Promise<Wak
 	return kept;
 }
 
-/** The tasks no app started, and those whose app is still signed in. */
-async function stillSignedIn(userId: ObjectId, tasks: WakeTask[]): Promise<WakeTask[]> {
+/** Those of no app, and those whose app is still signed in. */
+async function stillSignedIn<T extends { appSession?: string }>(
+	userId: ObjectId,
+	ends: T[]
+): Promise<T[]> {
 	const kept = await Promise.all(
-		tasks.map(async (t) => !t.appSession || Boolean(await runSignIn(userId, t.appSession)))
+		ends.map(async (e) => !e.appSession || Boolean(await runSignIn(userId, e.appSession)))
 	);
-	return tasks.filter((_, index) => kept[index]);
+	return ends.filter((_, index) => kept[index]);
 }
 
 /** The message a wake continues: the leaf of the branch holding the task's origin, else the last one. */
@@ -673,14 +688,15 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 	if (!userId || !user || !conv) return finish(row, "gone");
 	if (!rowAvailable(row)) return finish(row, "switched-off");
 
-	const sessions = await stillEnded(row.sessions);
-	const ended = await stillEndedTasks(rowOwner, row.tasks ?? []);
-	if (sessions.length === 0 && ended.length === 0) return finish(row, "nothing");
-	// A task an app started gets a turn only while that app is signed in.
-	const tasks = await stillSignedIn(userId, ended);
+	const endedSessions = await stillEnded(row.sessions);
+	const endedTasks = await stillEndedTasks(rowOwner, row.tasks ?? []);
+	if (endedSessions.length === 0 && endedTasks.length === 0) return finish(row, "nothing");
+	// What an app started or prompted gets a turn only while that app is signed in.
+	const sessions = await stillSignedIn(userId, endedSessions);
+	const tasks = await stillSignedIn(userId, endedTasks);
 	if (sessions.length === 0 && tasks.length === 0) {
 		await markUnread(conversationId);
-		await pushEnded(userId, conversationId, sessions, ended);
+		await pushEnded(userId, conversationId, endedSessions, endedTasks);
 		return finish(row, "no-access");
 	}
 
@@ -702,9 +718,9 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 		return finish(row, "capped");
 	}
 
-	// With nothing else to report, the turn is the app's own: held to its sign-in throughout.
-	const appSession =
-		sessions.length === 0 && tasks.every((t) => t.appSession) ? tasks[0]?.appSession : undefined;
+	// With nothing of the web's to report, the turn is the app's own: held to its sign-in throughout.
+	const ends = [...sessions, ...tasks];
+	const appSession = ends.every((e) => e.appSession) ? ends[0]?.appSession : undefined;
 	const access = await backgroundToken(userId, appSession);
 	if (!access.ok) {
 		await markUnread(conversationId);
