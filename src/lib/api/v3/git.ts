@@ -3,6 +3,7 @@ import { z } from "zod";
 import { GIT_LIMITS } from "#lib/codeContract.ts";
 import { COMPUTER_CALL_ERRORS, computerId } from "./agentCommon.ts";
 import { defineEndpoint, type Endpoint } from "./define.ts";
+import { NOT_AN_OPTION, notAnOption } from "./gitValue.ts";
 import { openEnum } from "./schema.ts";
 import { workspaceId } from "./workspaces.ts";
 
@@ -29,7 +30,10 @@ const CHANGES = [
 const change = z
 	.object({
 		path: z.string(),
-		origPath: z.string().optional().describe("Where a renamed or copied file was."),
+		origPath: z
+			.string()
+			.optional()
+			.describe("Where a renamed or copied file was. To unstage a rename, send it too."),
 		staged: openEnum(CHANGES, "What the next commit holds. Absent when nothing.").optional(),
 		unstaged: openEnum(
 			[...CHANGES, "untracked"],
@@ -60,11 +64,23 @@ const diff = z
 		comparedWith: openEnum(["index", "head"], "What `before` is taken from.").describe(
 			"Staged: the current commit against what is staged. Otherwise: what is staged against the file."
 		),
-		before: z.string().describe("Empty for a new file, and when `binary` or `large`."),
-		after: z.string().describe("Empty for a deleted file, and when `binary` or `large`."),
+		before: z
+			.string()
+			.describe("Empty when there is nothing to compare from, and when `binary` or `large`."),
+		after: z
+			.string()
+			.describe("Empty when there is nothing to compare with, and when `binary` or `large`."),
 		binary: z.boolean(),
-		newFile: z.boolean(),
-		deleted: z.boolean(),
+		newFile: z
+			.boolean()
+			.describe(
+				"`before` found no file at this path, which does not say the file is new: see the summary of the call."
+			),
+		deleted: z
+			.boolean()
+			.describe(
+				"`after` found no file at this path, which does not say the file is deleted: see the summary of the call."
+			),
 		large: z
 			.boolean()
 			.describe(
@@ -105,7 +121,7 @@ const flag = z
 const where = { computerId, workspaceId };
 
 const RETRY =
-	" After `computer_did_not_answer` it may have been done: read the status again before trying again.";
+	" After `computer_did_not_answer` it may still be running, or be done: read the status again before trying again.";
 
 const common = {
 	area: "agents",
@@ -130,7 +146,8 @@ export const getGitDiffEndpoint = defineEndpoint({
 	name: "getGitDiff",
 	method: "GET",
 	path: "/api/v3/workspaces/git/diff",
-	summary: "Both sides of one changed file, as text.",
+	summary:
+		"Both sides of one changed file, as text. What happened to the file is in `GET /workspaces/git`: rely on that, not on `newFile` and `deleted`, which mean nothing when `binary` or `large` (both false) or when the status says `conflicted` (with `staged` false, `after` is the file with its conflict marks). The new path of a staged rename or copy reads as `newFile`. A path with no file on either side is `not_found`, but with `staged` true it answers 200 with `newFile` and `deleted` both true.",
 	query: z.object({
 		...where,
 		path: filePath,
@@ -154,7 +171,9 @@ export const stageGitFilesEndpoint = defineEndpoint({
 	name: "stageGitFiles",
 	method: "POST",
 	path: "/api/v3/workspaces/git/stage",
-	summary: "Stage files, or take them out of the next commit. Nothing on disk changes." + RETRY,
+	summary:
+		"Stage files, or take them out of the next commit. Nothing on disk changes. Name files: a folder is refused with `invalid_request` (an older galopin takes everything in it). To unstage a renamed file, send its `path` and its `origPath`; to stage further changes to it, send `path` only." +
+		RETRY,
 	status: 204,
 	body: z.object({
 		...where,
@@ -188,7 +207,7 @@ export const changeGitBranchEndpoint = defineEndpoint({
 	body: z.object({
 		...where,
 		action: z.enum(["create", "switch"]),
-		name: z.string().min(1).max(GIT_LIMITS.name),
+		name: z.string().min(1).max(GIT_LIMITS.name).refine(notAnOption, NOT_AN_OPTION),
 	}),
 	response: branches,
 });

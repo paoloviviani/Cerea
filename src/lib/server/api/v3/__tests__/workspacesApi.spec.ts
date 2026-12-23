@@ -314,10 +314,33 @@ describe("workspaces", () => {
 		const res = await call(folders.GET, await app(), {
 			query: q({ computerId, prefix: "/home" }),
 		});
-		expect(res.body).toEqual({
-			items: [{ path: "/home/a", name: "a", isGitRepo: true }],
-			nextCursor: null,
-		});
+		expect(res.body).toEqual({ items: [{ path: "/home/a", name: "a", isGitRepo: true }] });
+	});
+
+	it("refuses a title for a worktree and values git would read as options", async () => {
+		const { m, computerId, workspaceId } = await withWorkspace();
+		let asked = 0;
+		for (const op of ["workspace.create", "git.branch"]) m.onOp(op, () => (asked += 1));
+		const from = workspaceId;
+		for (const [body, field] of [
+			[{ worktree: { from, branch: "b" }, title: "t" }, "body.title"],
+			[{ worktree: { from, branch: "b", base: " --force" } }, "body.worktree.base"],
+			[{ worktree: { from, branch: "-b" } }, "body.worktree.branch"],
+		] as const) {
+			const res = await call(workspaces.POST, await app(), { body: { computerId, ...body } });
+			expect([res.status, res.body.code, res.body.fields], field).toEqual([
+				400,
+				"invalid_request",
+				[field],
+			]);
+		}
+		for (const action of ["create", "switch"]) {
+			const res = await call(gitBranchesRoute.POST, await app(), {
+				body: { computerId, workspaceId, action, name: "-f" },
+			});
+			expect([res.body.code, res.body.fields], action).toEqual(["invalid_request", ["body.name"]]);
+		}
+		expect(asked).toBe(0);
 	});
 
 	const DIRTY =

@@ -11161,7 +11161,7 @@
 			},
 			"post": {
 				"operationId": "openWorkspace",
-				"summary": "Open a folder (`path`), or make a git worktree of a workspace and open it (`worktree`): send exactly one. `refused_by_computer`: the computer will not open it, or git would not make the worktree; `detail` says why. After `computer_did_not_answer` it may have been done: list the workspaces before trying again.",
+				"summary": "Open a folder (`path`), or make a git worktree of a workspace and open it (`worktree`): send exactly one. `refused_by_computer`: the computer will not open it, or git would not make the worktree; `detail` says why. After `computer_did_not_answer` it may still be running, or be done: list the workspaces before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -11218,7 +11218,7 @@
 										]
 									},
 									"title": {
-										"description": "The name shown; the folder's or the branch's when absent.",
+										"description": "With `path` only: the name shown, the folder's when absent. A worktree is named after its branch.",
 										"type": "string",
 										"maxLength": 120
 									}
@@ -11371,7 +11371,7 @@
 			},
 			"patch": {
 				"operationId": "updateWorkspace",
-				"summary": "Rename a workspace. The folder on the computer keeps its name. After `computer_did_not_answer` it may have been done: list the workspaces before trying again.",
+				"summary": "Rename a workspace. The folder on the computer keeps its name. After `computer_did_not_answer` it may still be running, or be done: list the workspaces before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -11555,7 +11555,7 @@
 			},
 			"delete": {
 				"operationId": "archiveWorkspace",
-				"summary": "Archive a workspace: it leaves the list, and its folder stays unless `removeWorktree` is true. After `computer_did_not_answer` it may have been done: list the workspaces before trying again.",
+				"summary": "Archive a workspace: it leaves the list, and its folder stays unless `removeWorktree` is true. Removing a worktree deletes the files git ignores in it (a `.env`, build output) without asking and without `force`: `worktree_has_changes` is only about changes and new files that git does not ignore. A worktree with submodules is not removed without `force`: git refuses, which arrives as `upstream_error` with its own words in `detail`; `force` also deletes the submodules' folders and the commits in them that were never pushed, so ask the user first. After `computer_did_not_answer` it may still be running, or be done: list the workspaces before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -11592,7 +11592,7 @@
 						"in": "query",
 						"required": false,
 						"schema": {
-							"description": "For a worktree: also delete its folder. The branch stays.",
+							"description": "For a worktree: also delete its folder, with the files git ignores in it (such as `.env`), which are lost without a warning. The branch stays.",
 							"type": "string",
 							"enum": [
 								"true",
@@ -11740,7 +11740,7 @@
 		"/api/v3/workspaces/folders": {
 			"get": {
 				"operationId": "suggestWorkspaceFolders",
-				"summary": "Folders on a computer that start with what was typed, to choose one to open.",
+				"summary": "Folders on a computer that start with what was typed, to choose one to open. At most 20, with no further pages: type more of the name to narrow them.",
 				"tags": [
 					"agents"
 				],
@@ -11771,27 +11771,6 @@
 							"type": "string",
 							"maxLength": 1024
 						}
-					},
-					{
-						"name": "cursor",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 2048
-						}
-					},
-					{
-						"name": "limit",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"default": 100,
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 200
-						}
 					}
 				],
 				"responses": {
@@ -11806,19 +11785,12 @@
 											"type": "array",
 											"items": {
 												"$ref": "#/components/schemas/WorkspaceFolder"
-											}
-										},
-										"nextCursor": {
-											"description": "Null on the last page.",
-											"type": [
-												"string",
-												"null"
-											]
+											},
+											"description": "At most 20."
 										}
 									},
 									"required": [
-										"items",
-										"nextCursor"
+										"items"
 									]
 								}
 							}
@@ -12276,7 +12248,7 @@
 			},
 			"post": {
 				"operationId": "changeGitBranch",
-				"summary": "Make a branch from the current commit and switch to it, or switch to one. A switch that would overwrite changes is refused. After `computer_did_not_answer` it may have been done: read the status again before trying again.",
+				"summary": "Make a branch from the current commit and switch to it, or switch to one. A switch that would overwrite changes is refused. After `computer_did_not_answer` it may still be running, or be done: read the status again before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -12470,7 +12442,7 @@
 		"/api/v3/workspaces/git/commit": {
 			"post": {
 				"operationId": "commitGit",
-				"summary": "Commit what is staged, as the git user of the computer; its hooks run, for up to 2 minutes. `commit_failed`: `details.output` is what they printed, `details.reason` is `failed` or `timeout`. After `computer_did_not_answer` it may have been done: read the status again before trying again.",
+				"summary": "Commit what is staged, as the git user of the computer; its hooks run, for up to 2 minutes. `commit_failed`: `details.output` is what they printed, `details.reason` is `failed` or `timeout`. After `computer_did_not_answer` it may still be running, or be done: read the status again before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -12656,7 +12628,7 @@
 		"/api/v3/workspaces/git/diff": {
 			"get": {
 				"operationId": "getGitDiff",
-				"summary": "Both sides of one changed file, as text.",
+				"summary": "Both sides of one changed file, as text. What happened to the file is in `GET /workspaces/git`: rely on that, not on `newFile` and `deleted`, which mean nothing when `binary` or `large` (both false) or when the status says `conflicted` (with `staged` false, `after` is the file with its conflict marks). The new path of a staged rename or copy reads as `newFile`. A path with no file on either side is `not_found`, but with `staged` true it answers 200 with `newFile` and `deleted` both true.",
 				"tags": [
 					"agents"
 				],
@@ -12846,7 +12818,7 @@
 		"/api/v3/workspaces/git/stage": {
 			"post": {
 				"operationId": "stageGitFiles",
-				"summary": "Stage files, or take them out of the next commit. Nothing on disk changes. After `computer_did_not_answer` it may have been done: read the status again before trying again.",
+				"summary": "Stage files, or take them out of the next commit. Nothing on disk changes. Name files: a folder is refused with `invalid_request` (an older galopin takes everything in it). To unstage a renamed file, send its `path` and its `origPath`; to stage further changes to it, send `path` only. After `computer_did_not_answer` it may still be running, or be done: read the status again before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -16416,7 +16388,7 @@
 						"type": "string"
 					},
 					"origPath": {
-						"description": "Where a renamed or copied file was.",
+						"description": "Where a renamed or copied file was. To unstage a rename, send it too.",
 						"type": "string"
 					},
 					"staged": {
@@ -16494,20 +16466,22 @@
 					},
 					"before": {
 						"type": "string",
-						"description": "Empty for a new file, and when `binary` or `large`."
+						"description": "Empty when there is nothing to compare from, and when `binary` or `large`."
 					},
 					"after": {
 						"type": "string",
-						"description": "Empty for a deleted file, and when `binary` or `large`."
+						"description": "Empty when there is nothing to compare with, and when `binary` or `large`."
 					},
 					"binary": {
 						"type": "boolean"
 					},
 					"newFile": {
-						"type": "boolean"
+						"type": "boolean",
+						"description": "`before` found no file at this path, which does not say the file is new: see the summary of the call."
 					},
 					"deleted": {
-						"type": "boolean"
+						"type": "boolean",
+						"description": "`after` found no file at this path, which does not say the file is deleted: see the summary of the call."
 					},
 					"large": {
 						"type": "boolean",
