@@ -429,10 +429,14 @@ async function startSession(
 		({ deviceId, workspaceId } = only);
 	}
 	if (!deviceId || !workspaceId) return { error: NO_TARGET_ERROR };
-	const modeId = input.modeId;
-	// Begin in: the user's own default (Ask unless they chose another); the model never picks it.
+	// Begin in: the user's own default (Ask unless they chose another). The model can only ask for
+	// Plan, which is stricter than any of them.
 	const defaults = await sessionStartDefaultsFor(userId);
-	const permissionMode: PermissionStep = defaults.step;
+	const permissionMode: PermissionStep = input.modeId === "plan" ? "deny" : defaults.step;
+	// The step names the agent that runs (PROTOCOL.md "The selector"): Plan is `plan`, every other
+	// step `build`. An agent of the user's own is kept.
+	const ownAgent = input.modeId && !["plan", "build"].includes(input.modeId);
+	const modeId = ownAgent ? input.modeId : permissionMode === "deny" ? "plan" : "build";
 
 	const found = await deviceFor(userId, deviceId, input.modelId, workspaceId);
 	if ("error" in found) return found;
@@ -1588,7 +1592,11 @@ export function createAgentSessionBuiltins(
 							deviceId: { type: "string", description: "Machine id from agent_sessions." },
 							workspaceId: { type: "string", description: "Workspace id on that machine." },
 							title: { type: "string", description: "A short session title." },
-							modeId: { type: "string", description: "Agent mode; omit for the default." },
+							modeId: {
+								type: "string",
+								description:
+									'Omit it: the user\'s own setting decides how the session begins. "plan" only when the user asks for a session that plans and changes nothing, or the id of an agent the user names.',
+							},
 							modelId: { type: "string", description: "Model id; omit to use the user's default." },
 						},
 						required: ["prompt"],

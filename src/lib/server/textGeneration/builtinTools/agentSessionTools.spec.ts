@@ -331,6 +331,33 @@ describe("agent_start", () => {
 		});
 	});
 
+	it.each([
+		{ step: "deny", asked: undefined, modeId: "plan", word: "Plan" },
+		{ step: "ask", asked: undefined, modeId: "build", word: "Ask" },
+		{ step: "auto", asked: undefined, modeId: "build", word: "Auto" },
+		{ step: "allow", asked: undefined, modeId: "build", word: "Allow" },
+		// The model can ask for Plan, and never for more than the user's own step.
+		{ step: "allow", asked: "plan", modeId: "plan", word: "Plan" },
+		{ step: "deny", asked: "build", modeId: "plan", word: "Plan" },
+		{ step: "deny", asked: "my-agent", modeId: "my-agent", word: "Plan" },
+		{ step: "allow", asked: "my-agent", modeId: "my-agent", word: "Allow" },
+	] as const)(
+		"runs the agent the step names: Begin in $step, asked for $asked",
+		async ({ step, asked, modeId, word }) => {
+			await saveUserReviewSettings(person.user._id, { sessionStartStep: step });
+			const out = parse(
+				await run(AGENT_START_TOOL_NAME, {
+					deviceId,
+					workspaceId: "ws1",
+					prompt: "x",
+					...(asked ? { modeId: asked } : {}),
+				})
+			);
+			expect(out.permissionMode).toBe(word);
+			expect(ops("session.create")[0].args).toMatchObject({ modeId });
+		}
+	);
+
 	it("never reads an old project agent profile", async () => {
 		const projectId = await projectWithConversation();
 		const db = (await Database.getInstance()).getClient().db(collections.conversations.dbName);

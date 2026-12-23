@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A coding session started from the chat now begins as its step says.** Whatever **Begin in** was set to, the session ran the plan agent, which does not change files, while the chat said Ask, Auto or Allow. No action needed on update.
 - **A coding session is said to be deleted only when the computer's engine confirmed it.** On computers running goose, Mistral Vibe or another agent added by command, a delete that failed, or that the engine could not do, was reported as done, and the session could come back. Vibe sessions are now really deleted. An agent that cannot delete sessions, or refuses, says so and the session stays. Update galopin on those computers: until then the Agents page and the chat say the delete could not be confirmed, and remove nothing at that point; copies of files the session showed can still be removed after 7 days if the computer no longer lists it. No other action needed on update.
 - **Archiving a coding-agent session on the Agents page now also removes what was kept for it,** its attached files and review marks, as Delete does. No action needed on update.
 - **Deleting or stopping a coding session no longer mistakes it for gone, or for still there.** A session already deleted on the computer is now recognised as gone, and one the computer has lost track of is looked for again before anything is deleted; when that cannot be checked, nothing is deleted. No action needed on update.
