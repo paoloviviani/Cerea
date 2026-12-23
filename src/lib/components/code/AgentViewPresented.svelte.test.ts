@@ -928,6 +928,9 @@ describe("editing a copy and writing it back to the computer (ADR 0150 item 4)",
 		);
 	}
 	const open = async (screen: Awaited<ReturnType<typeof mountEditable>>, title = "Stock") => {
+		// The composer takes the focus two frames after it mounts: before that, it would take it from
+		// a cell being filled, and the text with it.
+		await expect.element(screen.getByRole("combobox")).toHaveFocus();
 		await arrive(
 			presentedFrames({
 				path: "data/t.csv",

@@ -403,6 +403,12 @@ export const ENV_KEYS = {
 
 	// --- Chat features ---
 	CHAT_CODE_MODE: on(CHAT, "Code mode for the chat; the administrator's saved choice wins."),
+	CHAT_COMPACTION_PERCENT: num(
+		CHAT,
+		"Share of the model's context window (30 to 90) at which a long chat is summarised; the administrator's saved choice wins.",
+		"80 (outside the range is clamped; unreadable reads as 80)",
+		{ parsedBy: "compactionPercent.ts" }
+	),
 	CHAT_DELEGATION: on(
 		CHAT,
 		"Delegating work to sub-agents; the administrator's saved choice wins."

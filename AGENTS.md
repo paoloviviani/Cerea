@@ -713,6 +713,15 @@ compatible; CI compares it with the last release's.
 
 Full reference: [docs/dev/public-api.md](docs/dev/public-api.md).
 
+### Compaction of long chats (ADR 0171)
+
+Near the model's context window the oldest messages are replaced, for the model only, by a summary
+the same model writes (`src/lib/server/textGeneration/compaction/`). The stored history is never
+rewritten: `Message.compaction` marks the boundary and `prepareMessagesWithFiles` applies it, so
+anything that reads the history for the model goes through it. Only the percentage is a setting.
+
+Full reference: [docs/dev/chat-compaction.md](docs/dev/chat-compaction.md).
+
 ### Configuration
 
 Every environment variable is declared once in `src/lib/server/env/schema.ts`

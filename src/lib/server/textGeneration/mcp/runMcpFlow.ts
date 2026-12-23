@@ -122,6 +122,8 @@ export async function* runMcpFlow(
 }
 
 type RunMcpFlowInnerArgs = RunMcpFlowContext & {
+	/** The provider measured the history as fitting (compaction): replay all of it, unflattened. */
+	historyFits?: boolean;
 	preprompt?: string;
 	/** What was retrieved for this turn's question: sent on the latest user message, not in the system prompt. */
 	turnContext?: string;
@@ -165,6 +167,7 @@ async function* runMcpFlowInner({
 	resumeSubAgentsOnly,
 	promptedAt,
 	reviewMessages,
+	historyFits,
 }: RunMcpFlowInnerArgs): AsyncGenerator<MessageUpdate, McpFlowResult, undefined> {
 	// Helper to check if generation should be aborted via DB polling
 	// Also triggers the abort controller to cancel active streams/requests
@@ -738,12 +741,15 @@ async function* runMcpFlowInner({
 		const targetContextLength = model.contextLength;
 
 		const userTimezone = locals?.timezone;
+		const historyStats = { flattened: false };
 		let messagesOpenAI: ChatCompletionMessageParam[] = await prepareMessagesWithFiles(
 			messages,
 			imageProcessor,
 			mmEnabled,
 			{
 				imageBudget: { bytes: imageTotalBytes, historyProcessor, stats: imageStats },
+				historyStats,
+				historyFits,
 				replayToolHistory: true,
 				attachReasoning: mayEchoReasoning,
 				// The model serving THIS turn: gates reasoning_content to only
@@ -771,6 +777,8 @@ async function* runMcpFlowInner({
 					: {}),
 			}
 		);
+		// The provider's count of this turn says how large the whole conversation is (compaction).
+		if (!historyStats.flattened) turnStats.trackContext();
 		const toolPreprompt = buildToolPreprompt(oaTools, userTimezone, builtinTools, {
 			artifacts: artifactsEnabled && artifactsMode === "tags",
 			artifactsMode,
@@ -950,6 +958,7 @@ async function* runMcpFlowInner({
 					conversationId: conv._id,
 					messageId,
 					generationId,
+					sessionId: locals?.sessionId,
 					tools: builtinTools,
 					abortSignal,
 				});

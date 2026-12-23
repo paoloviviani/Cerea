@@ -169,6 +169,20 @@ work does not count against either time.
 steps written so far stay on screen. **Retry** answers again from scratch. **Continue** keeps them and
 goes on from there.
 
+## Long chats
+
+When a chat gets close to what the model can read at once (its context window), the assistant
+writes a summary of the oldest messages and, from then on, is sent that summary instead of them. The
+answer where it happened says **Earlier messages were summarized for the assistant**, and you can
+open the summary there.
+
+Your chat is unchanged: you still see every message. The assistant no longer does. A summary can
+lose details, so if one matters, attach the file again or say it again. The summary is written by
+the same model, on your usage, like any other reply. Your administrator sets how full the window
+gets first.
+
+This needs a model whose context window is known.
+
 ## Tool approvals
 
 ![An approval card in a chat: what the tool wants to do, with Deny on the left and Allow for this chat and Allow once on the right.](assets/screenshots/chat-approval-card.webp)
