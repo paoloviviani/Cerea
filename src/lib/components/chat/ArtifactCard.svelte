@@ -30,7 +30,9 @@
 	let missing = $derived(!ctx || !version || fileGone);
 	// The owner deleted this version (C122): the card says so and points at the current one.
 	let deleted = $derived(version?.deleted === true && !!artifact);
-	let streaming = $derived(!!version && !version.complete);
+	// A file the coding agent showed is finished: one not complete only has its text unread, which
+	// for an older one happens when it is opened.
+	let streaming = $derived(!!version && !version.complete && !version.presented);
 	// Highlight only the card whose version the panel is currently displaying
 	let isActive = $derived.by(() => {
 		if (!ctx || !version || !artifact) return false;

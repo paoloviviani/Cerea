@@ -2305,6 +2305,10 @@ func filesErr(err error) *link.OpError {
 		}
 		return &link.OpError{Code: "invalid", Message: hook.Message, Details: map[string]any{"reason": reason, "output": hook.Output}}
 	}
+	var offset *files.ChunkOffsetError
+	if errors.As(err, &offset) {
+		return &link.OpError{Code: "invalid", Message: strings.TrimPrefix(offset.Error(), "invalid: "), Details: map[string]any{"received": offset.Received}}
+	}
 	var conflict *files.ConflictError
 	if errors.As(err, &conflict) {
 		return &link.OpError{

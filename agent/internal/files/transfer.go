@@ -51,21 +51,9 @@ func (s *Service) openForPush(root, rel string) (*os.File, string, int64, error)
 		return nil, "", 0, err
 	}
 	defer r.Close()
-	if s.redactedThroughLink(root, rel) {
-		return nil, "", 0, fmt.Errorf("%w: hidden by this machine's policy", ErrForbidden)
-	}
-	f, err := r.Open(rel)
+	f, info, _, err := s.openFile(r, rel)
 	if err != nil {
-		return nil, "", 0, mapFSErr(err)
-	}
-	info, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, "", 0, mapFSErr(err)
-	}
-	if !info.Mode().IsRegular() {
-		f.Close()
-		return nil, "", 0, fmt.Errorf("%w: not a regular file", ErrInvalid)
+		return nil, "", 0, err
 	}
 	if info.Size() > MaxTransferBytes {
 		f.Close()
