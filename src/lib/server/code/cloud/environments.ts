@@ -15,7 +15,12 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { cloudSettings } from "#lib/server/sandbox/cloudBoot.ts";
-import { SandboxClient, SandboxError, type SandboxMachine } from "#lib/server/sandbox/client.ts";
+import {
+	CREATE_MACHINE_TIMEOUT_MS,
+	SandboxClient,
+	SandboxError,
+	type SandboxMachine,
+} from "#lib/server/sandbox/client.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { dropMachineConnection, isMachineOnline } from "#lib/server/code/machines.ts";
 import { machineClientId, machineIssuer } from "#lib/server/code/machineAuth.ts";
@@ -244,7 +249,7 @@ function viewOf(
 	// The manager lists a machine it is still making as stopped (it has no running container yet):
 	// a create it has not answered is on its way up. Bounded, so a create cut short by a restart
 	// of Cerea does not hide what the manager says for good.
-	const beingMade = env.status === "creating" && sinceStart < ENROLMENT_TTL_MS;
+	const beingMade = env.status === "creating" && sinceStart < CREATE_MACHINE_TIMEOUT_MS;
 	const state: EnvironmentView["state"] = adminOff
 		? env.status === "failed"
 			? "failed"
@@ -268,14 +273,14 @@ function viewOf(
 		creating: machine?.creating === true || (state === "starting" && sinceStart < ENROLMENT_TTL_MS),
 		note: off,
 		// The user's Stop is remembered as the row's status; a machine the manager reports stopped
-		// while Cerea last asked for it to run was stopped by the idle timer, unless it has not been
-		// up for that long: then it ended by itself, and nothing here knows why.
+		// while Cerea last asked for it to run was stopped by the idle timer, unless the manager
+		// says its container ended by itself (one before 0.97 does not say).
 		stopped:
 			state !== "stopped"
 				? null
 				: env.status === "stopped"
 					? "user"
-					: machine?.state === "stopped" && sinceStart >= (machine.idle_stop_minutes ?? 0) * 60_000
+					: machine?.state === "stopped" && machine.exited !== true
 						? "idle"
 						: null,
 		deviceId: device ? device._id.toHexString() : null,

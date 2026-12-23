@@ -835,6 +835,9 @@ export class MachineManager {
 			// Stop and delete are refused (409 environment_busy) while this is true, so Cerea can say
 			// so before it takes anything away.
 			creating: env.settling ? true : this.isCreating(env),
+			// A stop (the user's or the idle timer's) removes the container; one that ended by itself
+			// (a crash, a failed enrolment, a host reboot) is still there until the next start.
+			exited: env.state === "stopped" && env.containerId !== null && !env.busy,
 			idle_stop_minutes: m.idleMinutes,
 			idle_seconds: age === null ? null : Math.round(age),
 			limits: { memory_mb: m.memoryMb, cpus: m.cpus, pids: m.pids, disk_mb: m.diskMb },

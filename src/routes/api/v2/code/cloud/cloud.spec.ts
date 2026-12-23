@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
 	gateway: false,
 	manager: {
 		/** keyed "owner/environment id", like the real manager's table */
-		machines: new Map<string, { state: "running" | "stopped" }>(),
+		machines: new Map<string, { state: "running" | "stopped"; exited?: boolean }>(),
 		/** Whether the stub refuses past the per-user limit as the real manager does (off: Cerea's own guard is what is tested). */
 		enforcePerUser: false,
 		/** The manager's own per-user limit, which can differ from Cerea's setting (the operator set them apart). */
@@ -103,6 +103,7 @@ import {
 	redeemEnrolment,
 	tokenForCredential,
 } from "#lib/server/code/cloud/environments.ts";
+import { CREATE_MACHINE_TIMEOUT_MS } from "#lib/server/sandbox/client.ts";
 import { runCloudRemovals } from "#lib/server/code/cloud/removals.ts";
 import { USER_KEYED_COLLECTIONS } from "#lib/server/identity/userKeyedCollections.ts";
 import { mergeChatUsers } from "#lib/server/identity/mergeChatUsers.ts";
@@ -135,6 +136,7 @@ function stubManager() {
 			runtime: "runsc",
 			limits: { memory_mb: 4096, cpus: 2, pids: 1024, disk_mb: 10240 },
 			usage: { disk_mb: 12 },
+			exited: state.manager.machines.get(`${o}/${id}`)?.exited,
 			idle_stop_minutes: 60,
 			...(state.manager.reportCreating ? { creating: state.manager.creating } : {}),
 		});
@@ -939,7 +941,10 @@ describe("what a stopped environment says about who stopped it", () => {
 				stopped: null,
 			});
 			// a create cut short (Cerea restarted meanwhile) does not stay "starting" for good
-			await pastCreation(env.id);
+			await collections.cloudEnvironments.updateOne(
+				{ _id: new ObjectId(env.id) },
+				{ $set: { startedAt: new Date(Date.now() - CREATE_MACHINE_TIMEOUT_MS - 1000) } }
+			);
 			expect((await a.status(env.id)).data.environment).toMatchObject({
 				state: "stopped",
 				creating: false,
@@ -961,17 +966,17 @@ describe("what a stopped environment says about who stopped it", () => {
 			state: "stopped",
 			stopped: "user",
 		});
-		// B's container ended minutes after its start: stopped, but not by the idle timer
-		state.manager.machines.set(`${p.user._id.toHexString()}/${idB}`, { state: "stopped" });
+		// B's container ended by itself: stopped, but not by the idle timer
+		state.manager.machines.set(`${p.user._id.toHexString()}/${idB}`, {
+			state: "stopped",
+			exited: true,
+		});
 		expect((await a.status(idB)).data.environment).toMatchObject({
 			state: "stopped",
 			stopped: null,
 		});
-		// the manager's idle reaper stopped B behind Cerea's back, an hour after its start
-		await collections.cloudEnvironments.updateOne(
-			{ _id: new ObjectId(idB) },
-			{ $set: { startedAt: new Date(Date.now() - 61 * 60_000) } }
-		);
+		// the manager's idle reaper stopped B behind Cerea's back
+		state.manager.machines.set(`${p.user._id.toHexString()}/${idB}`, { state: "stopped" });
 		const list = (await a.list()).data.environments;
 		expect(list.find((e: any) => e.id === idB)).toMatchObject({
 			state: "stopped",

@@ -101,10 +101,7 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 		await expect(page.getByTestId("cloud-state")).not.toHaveText("Stopped", { timeout: 15_000 });
 		expect((await managerState()).machines[0].state).toBe("running");
 
-		// the idle timer stops it behind Cerea's back, an hour after its start: the row says so
-		await db
-			.collection("cloudEnvironments")
-			.updateOne({ _id: first._id }, { $set: { startedAt: new Date(Date.now() - 61 * 60_000) } });
+		// the idle timer stops it behind Cerea's back: the row says so
 		await control("idle", { owner: userId.toHexString(), id: firstId });
 		await expect(page.getByTestId("cloud-state")).toHaveText("Stopped after 60 minutes idle", {
 			timeout: 20_000,

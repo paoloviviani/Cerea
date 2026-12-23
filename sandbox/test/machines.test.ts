@@ -234,10 +234,16 @@ describe("class P: lifecycle", () => {
 		await s.machines.create({ owner: "u1", environment: E1 });
 		const id = [...s.docker.containers.keys()][0];
 		s.docker.containers.get(id)!.State = { Running: false, OOMKilled: true };
-		assert.equal((await s.machines.view("u1", E1, false)).state, "stopped");
+		const ended = await s.machines.view("u1", E1, false);
+		assert.equal(ended.state, "stopped");
+		assert.equal(ended.exited, true);
 		assert.ok(actions(s.audit).includes("machine.exited:success"));
+		await s.machines.adopt(); // a manager restart still knows
+		assert.equal((await s.machines.view("u1", E1, false)).exited, true);
 		await s.machines.start("u1", E1);
-		assert.equal((await s.machines.view("u1", E1, false)).state, "running");
+		const again = await s.machines.view("u1", E1, false);
+		assert.equal(again.state, "running");
+		assert.equal(again.exited, false);
 		assert.ok(s.docker.removed.includes(id));
 		assert.equal(s.docker.containers.size, 1);
 	});
@@ -428,6 +434,7 @@ describe("class P: idle stop", () => {
 		assert.deepEqual(await s.machines.reap(), { settled: 0, stopped: 0 });
 		t += 25 * 60_000; // the file is now 36 minutes old
 		assert.deepEqual(await s.machines.reap(), { settled: 0, stopped: 1 });
+		assert.equal((await s.machines.view("u1", E1, false)).exited, false);
 		assert.equal(s.docker.containers.size, 0);
 		assert.equal(s.docker.volumes.size, 1);
 		const rec = s.audit.records.find((r) => r.action === "machine.stop");
