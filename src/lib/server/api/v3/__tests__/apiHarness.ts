@@ -7,7 +7,7 @@ import { createTestUser, type TestUser } from "#lib/server/api/__tests__/testHel
 import { signIn } from "#lib/server/appSignIn/testSignIn.ts";
 import { apiRouteEntry } from "../route.ts";
 
-export type Caller = "signedOut" | TestUser | { token: string };
+export type Caller = "signedOut" | TestUser | { cookie: string } | { token: string };
 
 export async function appToken(user: TestUser): Promise<{ token: string }> {
 	// Bounded: made without a background grant, so no gateway is asked.

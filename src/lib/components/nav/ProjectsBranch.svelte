@@ -32,6 +32,7 @@
 	every toggle.
 -->
 <script lang="ts">
+	import { changeChat, deleteChat } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
 	import { goto } from "$app/navigation";
@@ -43,7 +44,6 @@
 	import RowMenu from "./RowMenu.svelte";
 	import NavConversationItem from "../NavConversationItem.svelte";
 	import { regenerateChatTitle } from "#lib/utils/regenerateTitle.ts";
-	import { handleResponse, useAPIClient } from "#lib/APIClient.ts";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
 	import { projectsRevision } from "#lib/stores/projectsRevision.ts";
 	import {
@@ -67,7 +67,6 @@
 	import { readProjectsTreeOpen, writeProjectsTreeOpen } from "#lib/utils/projectsTreeOpen.ts";
 
 	const settings = useSettingsStore();
-	const client = useAPIClient();
 	// A chat named by its first generation gets the title here too, live.
 	const convsStore = useConversationsStore();
 	const moveConversation = useMoveConversation();
@@ -317,7 +316,7 @@
 			),
 		};
 		try {
-			await client.conversations({ id: conversationId }).patch({ title }).then(handleResponse);
+			await changeChat(conversationId, { title });
 		} catch (err) {
 			console.error(err);
 			alert(m["nav.projects.rename_failed"]());
@@ -359,7 +358,7 @@
 				: entry
 		);
 		try {
-			await client.conversations({ id: conversationId }).delete().then(handleResponse);
+			await deleteChat(conversationId);
 		} catch (err) {
 			console.error(err);
 			// The server kept the chat (it is not the caller's, or the request

@@ -68,9 +68,11 @@ function stubApi(
 				return Response.json({ data: list });
 			}
 			seen.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-			if (url.includes("/api/v2/mcp/switches")) {
+			if (url.includes("/api/v3/connectors")) {
 				return Response.json(
-					switchStatus === 200 ? {} : { message: "Your administrator keeps this on." },
+					switchStatus === 200
+						? {}
+						: { code: "conflict", detail: "Your administrator keeps this on." },
 					{ status: switchStatus }
 				);
 			}
@@ -528,8 +530,8 @@ describe("ConnectorsSection: switching connectors on and off (ADR 0104)", () => 
 		await vi.waitFor(() =>
 			expect(seen).toContainEqual(
 				expect.objectContaining({
-					method: "PUT",
-					body: { key: "connector:maps", enabled: false },
+					method: "PATCH",
+					body: { id: "connector:maps", enabled: false },
 				})
 			)
 		);

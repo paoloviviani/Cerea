@@ -130,16 +130,18 @@ function stubFetch(listed: unknown, existingChats: unknown, createStatus = 200, 
 			if (href.includes("/projects/") && href.endsWith("/conversations") && method === "GET") {
 				return new Response(JSON.stringify({ data: existingChats, othersCount }), { status: 200 });
 			}
-			if (href.match(/\/api\/v2\/conversations\/(conv-1|conv-42)$/) && method !== "GET") {
+			if (href.match(/\/api\/v3\/conversations\/(conv-1|conv-42)$/) && method !== "GET") {
 				posts.push({
 					url: href.replace(/^https?:\/\/[^/]+/, ""),
 					body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {},
 				});
 				if (method === "DELETE" && deleteStatus !== 200) {
-					return new Response(JSON.stringify({ message: "Conversation not found" }), {
-						status: deleteStatus,
-					});
+					return Response.json(
+						{ code: "not_found", detail: "Conversation not found." },
+						{ status: deleteStatus }
+					);
 				}
+				if (method === "DELETE") return new Response(null, { status: 204 });
 				return new Response(JSON.stringify({ success: true }), { status: 200 });
 			}
 			throw new Error(`unexpected fetch: ${method} ${href}`);
@@ -188,7 +190,7 @@ describe("ProjectsBranch: dropping a sidebar chat on a project", () => {
 
 		await vi.waitFor(() =>
 			expect(posts).toEqual([
-				{ url: "/api/v2/conversations/conv-42", body: { projectId: project.id } },
+				{ url: "/api/v3/conversations/conv-42", body: { projectId: project.id } },
 			])
 		);
 		await vi.waitFor(() => expect(container.textContent).toContain("First chat"));
@@ -428,7 +430,7 @@ describe("ProjectsBranch: starting a chat from the row", () => {
 		await vi.waitFor(() =>
 			expect(posts).toEqual([
 				{
-					url: "/api/v2/conversations/conv-1",
+					url: "/api/v3/conversations/conv-1",
 					body: { title: "Renamed chat" },
 				},
 			])
@@ -464,7 +466,7 @@ describe("ProjectsBranch: starting a chat from the row", () => {
 		confirm.click();
 
 		await vi.waitFor(() =>
-			expect(posts).toEqual([{ url: "/api/v2/conversations/conv-1", body: {} }])
+			expect(posts).toEqual([{ url: "/api/v3/conversations/conv-1", body: {} }])
 		);
 		// gone from the folder; the count follows
 		await vi.waitFor(() => expect(container.textContent).not.toContain("First chat"));

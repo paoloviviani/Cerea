@@ -4,12 +4,12 @@
  * One function for the menu, the picker and the drag, so each of them updates
  * the same things afterwards: the sidebar's flat list (a project chat is left
  * out of it), the Projects tree (`projectsChanged`) and a toast. The rules
- * themselves are the server's (`PATCH /api/v2/conversations/[id]`).
+ * themselves are the server's (`PATCH /api/v3/conversations/{id}`).
  *
  * Call it during component initialisation: it reads two stores from context.
  */
 
-import { base } from "#lib/utils/base.ts";
+import { changeChat, refusalMessage } from "#lib/utils/chatApi.ts";
 import { m } from "#lib/paraglide/messages.js";
 import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
@@ -43,25 +43,9 @@ export function useMoveConversation() {
 		fromName?: string
 	): Promise<boolean> {
 		try {
-			const response = await fetch(`${base}/api/v2/conversations/${chat.id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ projectId: to ? to.id : null }),
-			});
-			if (!response.ok) {
-				let message: string = m["projects.move.failed"]();
-				try {
-					message = ((await response.json()) as { message?: string }).message ?? message;
-				} catch {
-					// An HTML error page says the same thing less usefully.
-				}
-				throw new Error(message);
-			}
+			await changeChat(chat.id, { projectId: to ? to.id : null });
 		} catch (err) {
-			toasts?.pushMessage(
-				err instanceof Error ? err.message : m["projects.move.failed"](),
-				"error"
-			);
+			toasts?.pushMessage(refusalMessage(err, m["projects.move.failed"]()), "error");
 			return false;
 		}
 

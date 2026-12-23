@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changeChat, deleteChat, refusalMessage, renameRefusal } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import "../styles/main.css";
 
@@ -37,7 +38,6 @@
 	import ExpandNavigation from "#lib/components/ExpandNavigation.svelte";
 	import DynamicBackground from "#lib/components/DynamicBackground.svelte";
 	import { setContext } from "svelte";
-	import { handleResponse, useAPIClient } from "#lib/APIClient.ts";
 	import { isAborted } from "#lib/stores/isAborted.ts";
 	import { codeNav } from "#lib/stores/codeNav.svelte.ts";
 	import { requireAuthUser } from "#lib/utils/auth.ts";
@@ -57,7 +57,6 @@
 	setContext("publicConfig", data.publicConfig);
 
 	const publicConfig = data.publicConfig;
-	const client = useAPIClient();
 
 	const convsStore = createConversationsStore();
 	// Cross-conversation generation liveness: the watcher (mounted below) feeds both.
@@ -97,10 +96,7 @@
 	}
 
 	async function deleteConversation(id: string) {
-		client
-			.conversations({ id })
-			.delete()
-			.then(handleResponse)
+		deleteChat(id)
 			.then(async () => {
 				convsStore.remove(id);
 
@@ -110,21 +106,18 @@
 			})
 			.catch((err) => {
 				console.error(err);
-				$error = String(err);
+				$error = refusalMessage(err, String(err));
 			});
 	}
 
 	async function editConversationTitle(id: string, title: string) {
-		client
-			.conversations({ id })
-			.patch({ title })
-			.then(handleResponse)
+		changeChat(id, { title })
 			.then(async () => {
 				convsStore.update(id, { title, titleByUser: true });
 			})
 			.catch((err) => {
 				console.error(err);
-				$error = String(err);
+				$error = renameRefusal(err, String(err));
 			});
 	}
 
