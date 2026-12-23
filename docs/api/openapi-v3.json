@@ -988,7 +988,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/Conversation"
+									"$ref": "#/components/schemas/CreatedConversation"
 								}
 							}
 						}
@@ -9360,6 +9360,139 @@
 					"projectId",
 					"unread",
 					"archivedAt",
+					"updatedAt",
+					"lastActivityAt"
+				]
+			},
+			"CreatedConversation": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"titleByUser": {
+						"type": "boolean"
+					},
+					"model": {
+						"type": "string",
+						"description": "A model id, or a custom model's `custom:` id."
+					},
+					"projectId": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"projectName": {
+						"description": "Null when there is no project or the user can no longer read it.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"knowledgeBases": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"id",
+								"name"
+							]
+						}
+					},
+					"webSearch": {
+						"description": "Null when the user's setting applies.",
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"toolApproval": {
+						"description": "This conversation's own choice; absent when the user's setting applies.",
+						"type": "string",
+						"x-extensible-enum": [
+							"always-allow",
+							"manual"
+						]
+					},
+					"reasoningEffort": {
+						"description": "Absent when the user's setting applies.",
+						"type": "string",
+						"x-extensible-enum": [
+							"off",
+							"none",
+							"minimal",
+							"low",
+							"medium",
+							"high",
+							"xhigh",
+							"max"
+						]
+					},
+					"unread": {
+						"type": "boolean"
+					},
+					"archivedAt": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"leftProject": {
+						"description": "Only in the answer to a change with `archived: true`: the conversation was in a project and has been taken out of it.",
+						"type": "boolean"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string"
+					},
+					"lastActivityAt": {
+						"type": "string"
+					},
+					"reply": {
+						"description": "The last reply's state, when it has one.",
+						"$ref": "#/components/schemas/ReplyState"
+					},
+					"messages": {
+						"description": "The messages it starts with, so that the first can be sent without reading them. Left out when a repeat answers an earlier conversation.",
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Message"
+						}
+					},
+					"replaced": {
+						"description": "Conversations deleted to make this one: first sends of the last day that failed without a word of reply. Drop them from a list you hold.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"id",
+					"title",
+					"titleByUser",
+					"model",
+					"projectId",
+					"projectName",
+					"knowledgeBases",
+					"webSearch",
+					"unread",
+					"archivedAt",
+					"createdAt",
 					"updatedAt",
 					"lastActivityAt"
 				]

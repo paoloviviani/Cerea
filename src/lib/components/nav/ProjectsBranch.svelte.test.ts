@@ -113,17 +113,18 @@ function stubFetch(listed: unknown, existingChats: unknown, createStatus = 200, 
 			if (href.endsWith("/api/v2/projects") && method === "GET") {
 				return new Response(JSON.stringify({ data: [project] }), { status: 200 });
 			}
-			if (href.endsWith("/conversation") && method === "POST") {
+			if (href.endsWith("/api/v3/conversations") && method === "POST") {
 				posts.push({
 					url: href.replace(/^https?:\/\/[^/]+/, ""),
 					body: JSON.parse(String(init?.body)) as Record<string, unknown>,
 				});
-				return new Response(
-					JSON.stringify(
-						createStatus === 200
-							? { conversationId: "conv-42" }
-							: { message: "You have reached the maximum number of conversations." }
-					),
+				return Response.json(
+					createStatus === 200
+						? { id: "conv-42" }
+						: {
+								code: "limit_reached",
+								detail: "You have reached the maximum number of conversations.",
+							},
 					{ status: createStatus }
 				);
 			}
@@ -297,7 +298,7 @@ describe("ProjectsBranch: starting a chat from the row", () => {
 		await vi.waitFor(() => expect(appNavigation().goto).toHaveBeenCalled());
 
 		expect(posts).toEqual([
-			{ url: "/conversation", body: { model: "model-b", projectId: project.id } },
+			{ url: "/api/v3/conversations", body: { model: "model-b", projectId: project.id } },
 		]);
 		expect(appNavigation().goto).toHaveBeenCalledWith("/conversation/conv-42");
 		// No project page was opened: the point of the row's own +.
@@ -347,13 +348,13 @@ describe("ProjectsBranch: starting a chat from the row", () => {
 		await vi.waitFor(() => expect(appNavigation().goto).toHaveBeenCalled());
 
 		expect(posts).toEqual([
-			{ url: "/conversation", body: { model: "model-a", projectId: project.id } },
+			{ url: "/api/v3/conversations", body: { model: "model-a", projectId: project.id } },
 		]);
 		expect(appNavigation().goto).not.toHaveBeenCalledWith(expect.stringContaining("/projects/"));
 	});
 
 	it("a failed create says why and does not navigate", async () => {
-		stubFetch(undefined, undefined, 429);
+		stubFetch(undefined, undefined, 409);
 		const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
 		const { container } = await renderBranch("model-a");
 		await openBranch(container);

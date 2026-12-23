@@ -164,7 +164,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 | Route                                                    | Methods                   | For                                         | Place                      |
 | -------------------------------------------------------- | ------------------------- | ------------------------------------------- | -------------------------- |
-| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects)             | 1                          |
+| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects) †           | 1                          |
 | `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue (the rest: †)         | 1                          |
 | `/conversation/[id]/stream`                              | GET, stream               | follow a running reply                      | 1                          |
 | `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                | 1                          |

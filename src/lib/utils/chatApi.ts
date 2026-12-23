@@ -3,12 +3,15 @@ import type { z } from "zod";
 import { m } from "#lib/paraglide/messages.js";
 import type {
 	conversationSchema,
+	createConversationEndpoint,
 	listConversationsEndpoint,
 	updateConversationEndpoint,
 } from "#lib/api/v3/conversations.ts";
 import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
+import type { Message } from "#lib/types/Message.ts";
 import { ApiV3Error, apiV3 } from "#lib/utils/apiV3.ts";
 import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+import type { ConversationData } from "#lib/utils/pendingConversation.ts";
 
 const path = (id: string) => `/conversations/${encodeURIComponent(id)}`;
 
@@ -18,6 +21,42 @@ export function changeChat(id: string, changes: z.input<typeof updateConversatio
 
 export function deleteChat(id: string): Promise<void> {
 	return apiV3(path(id), { method: "DELETE" });
+}
+
+type Created = z.output<typeof createConversationEndpoint.response>;
+
+export function createChat(body: z.input<typeof createConversationEndpoint.body>) {
+	return apiV3<Created>("/conversations", { method: "POST", body });
+}
+
+/** A new chat as its page loads it, to hand over instead of reading it again. */
+export function pageDataOf(chat: Created): ConversationData | undefined {
+	if (!chat.messages?.length) return undefined;
+	const messages: Message[] = chat.messages.map((message) => ({
+		id: message.id,
+		from: message.role as Message["from"],
+		content: message.parts.map((part) => (part.type === "text" ? part.text : "")).join(""),
+		createdAt: new Date(message.createdAt ?? chat.createdAt),
+		updatedAt: new Date(message.updatedAt ?? chat.updatedAt),
+		children: message.children,
+		ancestors: [],
+	}));
+	return {
+		id: chat.id,
+		title: chat.title,
+		model: chat.model,
+		modelId: chat.model,
+		messages,
+		rootMessageId: messages[0].id,
+		preprompt: messages[0].content,
+		updatedAt: new Date(chat.updatedAt),
+		...(chat.toolApproval
+			? { toolApprovalOverride: chat.toolApproval as "always-allow" | "manual" }
+			: {}),
+		...(chat.projectId ? { projectId: chat.projectId } : {}),
+		...(chat.projectName ? { projectName: chat.projectName } : {}),
+		...(chat.knowledgeBases.length ? { knowledgeBases: chat.knowledgeBases } : {}),
+	};
 }
 
 export function deleteAllChats(): Promise<void> {
