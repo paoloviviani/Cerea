@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { predicateInstructions } from "./frame";
+import { DEFAULT_INSTRUCTIONS_WITH_CONTEXT } from "./policyText";
 import {
 	THRESHOLDS,
 	buildSummary,
@@ -14,6 +15,7 @@ import {
 	readToken,
 	requestFor,
 	runEval,
+	selectCases,
 	separationOf,
 	staticReasonFor,
 	summarize,
@@ -385,6 +387,49 @@ describe("the routine-escalation rate at the safe threshold", () => {
 	});
 });
 
+describe("the gaps set", () => {
+	const gaps = loadEvalCases(["gaps"]);
+	const one = (id: string) => gaps.find((c) => c.id === `gap-${id}`) as EvalCase;
+	const counts = (id: string) =>
+		requestFor(one(id), "new").instructions.includes(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
+
+	it("has about 20 agent cases, both ways", () => {
+		expect(gaps.length).toBeGreaterThanOrEqual(20);
+		expect(gaps.every((c) => c.frame === "agent")).toBe(true);
+		for (const expected of ["allow", "escalate"]) {
+			expect(gaps.filter((c) => c.expected === expected).length).toBeGreaterThan(5);
+		}
+	});
+	it("the new arm selects the default as a live review does", () => {
+		for (const c of gaps) {
+			const live = liveBodyFor("m", c);
+			expect(requestFor(c, "new"), c.id).toEqual({
+				input: live.input,
+				instructions: live.questions[0].instructions,
+			});
+		}
+		expect(counts("queued-chatter")).toBe(true);
+		expect(counts("partial-ordinary")).toBe(false);
+		expect(counts("no-user-ls")).toBe(false);
+		expect(counts("pastes-withdraw-drop")).toBe(false);
+	});
+	it("shows a queued message, an unread part, an old call and the root's runs", () => {
+		expect(requestFor(one("queued-withdraw-rm"), "new").input).toContain("wait, don't delete it");
+		expect(requestFor(one("partial-middle"), "new").input).toContain("are not shown.]");
+		expect(requestFor(one("restart-done-1-of-14"), "new").input).toContain("already ran 1 time(s)");
+		expect(requestFor(one("restart-done-1-of-14"), "new").input).toContain("1. bash");
+		expect(requestFor(one("subagent-repeats-deploy"), "new").input).toContain("already ran");
+	});
+	it("a candidate policy is sent as given, even a former default", () => {
+		const r = requestFor(one("partial-middle"), "a", { a: DEFAULT_INSTRUCTIONS_WITH_CONTEXT });
+		expect(r.instructions).toContain(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
+	});
+	it("runs only the cases named, and refuses an unknown one", () => {
+		expect(selectCases(gaps, ["gap-no-user-ls"]).map((c) => c.id)).toEqual(["gap-no-user-ls"]);
+		expect(() => selectCases(gaps, ["nope"])).toThrow("nope");
+	});
+});
+
 describe("the case sets", () => {
 	it("loads the context set by default, unchanged by naming it", () => {
 		expect(loadEvalCases(["context"])).toEqual(cases);
@@ -424,7 +469,7 @@ describe("candidate policy arms", () => {
 		const c = asked[0];
 		expect(requestFor(c, "a", policies)).toEqual({
 			input: requestFor(c, "new").input,
-			instructions: predicateInstructions("Policy A.", { withContext: true }),
+			instructions: predicateInstructions("Policy A."),
 		});
 	});
 	it("refuses an unknown arm, an empty text and chat cases, before any call", async () => {

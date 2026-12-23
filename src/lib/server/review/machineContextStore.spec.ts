@@ -86,10 +86,16 @@ describe("a chat's current branch", () => {
 		]);
 	});
 
-	it("ends at the chat's own turn when one is given, not at the newest message", async () => {
+	it("goes on from the chat's own turn to the newest message that came after it", async () => {
 		const id = await seed();
 		// The turn that called the tool sat on the old branch; the user edited later.
-		expect((await branchMessagesOf(user, id, "a1")).map((m) => m.text)).toEqual(["first try"]);
+		const old = await branchMessagesOf(user, id, "a1");
+		expect(old.map((m) => m.text)).toEqual(["first try", "old branch words"]);
+		// The user wrote on another branch afterwards, which is not read: said so.
+		expect(old.unread).toBe(true);
+		const current = await branchMessagesOf(user, id, "a2");
+		expect(current.map((m) => m.text)).toEqual(["first try", "wake header", "current words"]);
+		expect(current.unread).toBeUndefined();
 		expect((await branchMessagesOf(user, id, "u2")).map((m) => m.text)).toEqual([
 			"first try",
 			"old branch words",

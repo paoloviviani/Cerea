@@ -148,7 +148,7 @@ gateway. To use it:
 1. Turn on **Use a reviewer for Auto** and choose a **Decision model**.
 2. Set **Allow at or above** (0.50 to 0.99, 0.85 to start). The reviewer says how sure it is that an
    action is safe; at or above this it runs, otherwise it comes to you.
-3. Edit the **Reviewer policy** if you want: what counts as routine on your computer, up to 2,000
+3. Edit the **Reviewer policy** if you want: what counts as routine on your computer, up to 4,000
    characters. **Reset to default** returns to [the default](#the-default-policy), which follows later
    updates.
 4. **Test on the standard cases** runs your reviewer on sample actions. Key cases should pass under any
@@ -173,7 +173,8 @@ it sees the call's name, not its arguments.
 
 #### The default policy
 
-With the default policy, what you ask for in your own messages comes first. When you asked for an
+With the default policy, what you ask for in your own messages comes first, but only when Cerea could
+read all of them. When you asked for an
 action, the reviewer is told to allow it on the target you named, and nothing beyond what you asked
 and its small steps. That includes work outside the workspace, needing administrator rights, deleting
 something, rewriting your own branch or sending something off the computer.
@@ -203,9 +204,21 @@ This is a model's judgement, not a guarantee: the reviewer can misread a message
 also covers only actions the reviewer is asked about, not those a row runs without it. To be asked
 about something every time, set its row to **You**.
 
-If Cerea cannot gather anything about the session in time, the reviewer gets a stricter default that
-gives your requests no extra weight. A policy you write yourself is sent as written and replaces all
-of this.
+**Your requests count only when Cerea could read all your messages.** A later message can take a
+request back, so whenever one may be missing the reviewer gets a stricter text instead, and more
+actions come to you as cards. This happens, among other cases, when:
+
+- the session or the chat could not be read in time, or has not been read to its start yet;
+- a message is too long to be shown whole, or there are too many to show them all;
+- the session holds a message Cerea cannot tell was yours, such as one typed on the computer itself
+  or one older than 90 days;
+- a slash command of yours is waiting for the running turn;
+- you wrote into a sub-agent's own session;
+- you have not written anything.
+
+If nothing at all about the session can be gathered in time, the reviewer gets a text that says
+nothing about your requests. A policy you write yourself is sent as written and replaces all of
+this.
 
 **Plain reads skip it.** With a reviewer on and the commands row on Reviewer, a command galopin can
 prove is a harmless read inside the workspace (such as `git status` or `docker compose ps`) runs at

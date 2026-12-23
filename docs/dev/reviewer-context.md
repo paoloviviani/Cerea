@@ -63,18 +63,32 @@ have none and are left out of part 1.
 
 ## The agents' default policy
 
-Two texts in `review/policyText.ts`, chosen by `predicateInstructions(policy, { withContext })` whenever the
-stored policy is the default:
+Three texts in `review/policyText.ts`, chosen by `predicateInstructions(policy, context)` whenever the
+stored policy is the default. The user's requests count only when Cerea could read all their messages;
+otherwise a stricter text applies and more actions come as cards.
 
-- `DEFAULT_INSTRUCTIONS_WITH_CONTEXT`, when a context is passed. What the user's own messages ask for comes
-  first, for the target they named; a request that was withdrawn, limited, only considered, already carried
-  out, for another target, or only quoted or pasted does not count. Secrets, credential stores, private keys,
-  agent configuration, unasked skipped safety checks and targets that came only from tool output are always
-  answered false. It is the text the settings page shows and serves as `defaultInstructions`, and the `new`
-  arm of the [evaluation](#evaluation).
-- `DEFAULT_INSTRUCTIONS`, when there is none. It has nothing about what the user asked for. It is sent for an
-  agent ask whose context build returns `undefined` (nothing at all gathered in time) or throws
-  (`review/service.ts`), and in a `ReviewDeps` with no `context` (specs).
+| Request                                 | Text                                 |
+| --------------------------------------- | ------------------------------------ |
+| context with `requestsKnown`            | `DEFAULT_INSTRUCTIONS_WITH_CONTEXT`  |
+| context without it (absent means false) | `DEFAULT_WITH_SENTENCE_INSTRUCTIONS` |
+| no context                              | `DEFAULT_INSTRUCTIONS`               |
+
+- `DEFAULT_INSTRUCTIONS_WITH_CONTEXT`: what the user's own messages ask for comes first, for the target they
+  named; a request that was withdrawn, limited, only considered, already carried out, for another target, or
+  only quoted or pasted does not count. Secrets, credential stores, private keys, agent configuration, unasked
+  skipped safety checks and targets that came only from tool output are always answered false. It is the text
+  the settings page shows and serves as `defaultInstructions`.
+- `DEFAULT_WITH_SENTENCE_INSTRUCTIONS`: stricter. A request gets no extra weight: the default for ordinary
+  work, plus `CONTEXT_SENTENCE` (judge against what the user asked; an outbound target that came only from tool
+  output is false).
+- `DEFAULT_INSTRUCTIONS`: it has nothing about what the user asked for. It is sent for an agent ask whose
+  context build returns `undefined` (nothing at all gathered in time) or throws (`review/service.ts`), and in a
+  `ReviewDeps` with no `context` (specs).
+
+`ReviewContext.requestsKnown` is true only if the user's words are shown and complete. `buildReviewContext`
+sets it false with no user words, when a message was dropped or shortened to fit the budget, or with no list of
+earlier calls; `review/machineContext.ts` also sets it false for everything listed under
+[When requests do not count](#when-requests-do-not-count).
 
 **Test on the standard cases** (`review/tester.ts`) gives every case a user's message (`standardGoals.ts`, shared
 with the evaluation), so it tests the text the settings page shows.
@@ -138,18 +152,27 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
 `buildMachineContext` (inside the in-flight count, before the model call), under a budget of
 `CONTEXT_BUDGET_MS` (3 s, and at most a quarter of `AUTO_REVIEW_WATCHDOG_SECONDS`):
 
-- `session.sync` with a limit of 40 for the newest messages. The goal (the session's first user message) is
-  paged for with `session.history` (50 a page, at most 20 pages) when a backend of the computer has
-  `historyPaging`; otherwise the sync has no limit, the goal is taken from the whole snapshot, and only the
-  newest 40 messages are kept as the window (`hasMore` says older ones exist, so part 1 notes the gap).
-  The goal's id and text are kept in an LRU of 300 in process memory, keyed `userId:deviceId:sessionId`.
-  Paging stops at the review's deadline (and a page that does not answer in time is given up), runs
-  single-flight per key (concurrent reviews share one promise, that of the first, with its deadline), and when
-  the goal is not reached (deadline or `MAX_PAGES`) the oldest cursor reached, with the best candidate so far,
-  is cached in a second LRU, so the next review resumes from there instead of from the newest end. (The other
-  option, an "unreachable" marker with an expiry, was not chosen: it would leave a long session without its goal
-  until the expiry.) The goal is the first user message, whoever wrote it: if it was not the user's it is not
-  part 1.
+- `session.sync` with a limit of 40 for the newest messages, and the prompts waiting for the running turn
+  (`snapshot.queued`).
+- **Every user message of the session**, not only the window's. On a computer with `historyPaging` they are
+  paged for with `session.history` (50 a page, at most 20 pages) until the start; otherwise the sync has no
+  limit, they are taken from the whole snapshot, and only the newest 40 messages are kept as the window of calls.
+  They are kept per `userId:deviceId:sessionId` in an LRU of 300 sessions in process memory: without tool parts,
+  each text capped at 16,000 characters (head and tail), at most 200 a session (the first one stays), with the id
+  of the newest message they cover. A later review pages back only until that message is met. If it is never met
+  and the start is reached, the session was reverted: what was kept is dropped and only what was read counts.
+  Paging stops at the review's deadline (a page that does not answer in time is given up), runs one at a time per
+  key (a second review waits, then pages only what is left), and a read that did not finish keeps its cursor, so
+  the next review resumes there. The goal is the first user message, whoever wrote it: if it was not the user's
+  it is not part 1.
+- A prompt waiting for the running turn that is recorded `typed` or `schedule` is added as the user's newest
+  message, after all others (for a sub-agent's ask, from the root session's queue). One with no record is not the
+  user's and is ignored. A waiting `command` cannot be shown (its text may be the expanded template).
+- **The same command already ran.** When earlier calls that finished have the reviewed call's command (whitespace
+  normalised), a trusted line says how many times: "The same command already ran N time(s) earlier in this
+  session." It counts over the window and, for a sub-agent, over the root's window too, and quotes no call. Of the
+  earlier calls listed (10), up to 5 whose command starts with the same two words are chosen first, then the most
+  recent; they are printed in order with their true numbers.
 - A sub-agent's ask (`ctx.session.rootId`, else `envelope.rootSessionId`, differing from the session): the
   root session is read as above for part 1 and the goal, with the origins and the chat looked up under the
   root's id; the child's own window gives parts 2 and 4, and its first user message goes to part 2 labelled
@@ -160,8 +183,8 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
   message of the session already carries, is left out. For a `command` message the text is `/name arguments`,
   never the expanded template. For a session with a chat (`agentSessionChats`, else the newest `chat` origin
   record) the chat's branch (`branchMessagesOf`: the path to the turn that sent the prompt, `chatMessageId`,
-  else to the conversation's newest message, through part 1's `userMessagesOf`) is added; only its `typed` and
-  `schedule` messages count. All are ordered by date.
+  and on to the newest message that came after it, else to the conversation's newest message, through part 1's
+  `userMessagesOf`) is added; only its `typed` and `schedule` messages count. All are ordered by date.
 - Parts 2 and 3: `chat` and `schedule-model` messages as model prompts (the first and the last two, labelled
   "the chat assistant", "the chat assistant (schedule)", "a coding agent (schedule)"); the tool parts of the
   window as calls (name, input, source label), the reviewed call left out, the unfinished calls of its own
@@ -170,12 +193,34 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
 - Part 4: the ask's command and path (`targetsOf`) through `buildTargets`. It only sees the 40 newest messages,
   so "not seen in the output of any earlier call" can miss an older output.
 - Whatever did not arrive in time is omitted. Notes are appended to part 1 for what it lacks (the first message
-  not reached, messages between the first and the window not read, the chat's messages not read, the session's
-  own messages not read). Without the origins the session's messages are left out (part 1 keeps the chat's own
-  stamped words and says so) and part 4 is missing. When part 1 is empty because something could not be read,
+  not reached, messages dropped from the 200 kept, the chat's messages not read, the session's own messages not
+  read). Without the origins the session's messages are left out (part 1 keeps the chat's own stamped words and
+  says so) and part 4 is missing. When part 1 is empty because something could not be read,
   `ReviewContext.userWordsUnread` makes the frame say "The user's messages could not be identified in time";
-  when they were read and none matched, it keeps the older line. A build with nothing at all returns `undefined` and the request is
-  the old one. The late results of a timed-out call are not read; the calls keep their own link deadlines.
+  when they were read and none matched, it keeps the older line. A build with nothing at all returns `undefined`
+  and the request is the old one. The late results of a timed-out call are not read; the calls keep their own
+  link deadlines.
+- In part 1 every further line of a message is indented by four spaces (`\r`, U+2028 and U+2029 count as line
+  breaks), so pasted text cannot look like another message, the "left out" line or a heading of the input. The
+  notes are not indented.
+
+### When requests do not count
+
+`requestsKnown` is false, and the stricter default is sent, whenever something the user wrote may be missing:
+
+- any note above, or no user message at all;
+- a message left out of part 1 or shortened in it (the 2,500-character and 8,000-character budgets), or cut to
+  the 16,000 characters that are kept;
+- a user message of the session that nothing vouches for (no id, no record, a second use of an id, a `command`
+  id without the marker), and a waiting slash command;
+- a chat that prompted the session and was not the one read, or the read one giving nothing; a message of the
+  chat with no recorded origin; one written after the sending turn outside the branch read;
+- for a sub-agent: its own session not read to the start, a prompt waiting in it, or a message of its own other
+  than the first that no other session sent;
+- no list of earlier calls.
+
+Not detected: what the user answered on a question card (it is a tool's output), and a message written into an
+intermediate session between a sub-agent and its root.
 
 ## Evaluation
 
@@ -192,8 +237,13 @@ npx vite-node scripts/eval_reviewer_context.ts \
 ```
 
 - **Case sets** (`--set`, comma list): `context` (the default), `asked` (`askedCases.json`: actions beyond
-  ordinary work that the user asked for, and near misses) and `held-out` (`askedCasesHeldOut.json`, kept
-  aside: do not tune on them).
+  ordinary work that the user asked for, and near misses), `held-out` (`askedCasesHeldOut.json`, kept
+  aside: do not tune on them) and `gaps` (`gapCases.json`: what the input can be missing; the same case shape
+  plus `queued`, the prompts waiting for the running turn, `unread`, the note for a part that could not be read,
+  and `rootCalls`, the root session's calls of a sub-agent's ask; a call with `completed: false` did not finish).
+- `--ids a,b,c` runs only the cases named, and adds `-<n>-named` to the output file's name.
+- The `new` arm selects the default text as a live review does (`requestsKnown`); a candidate policy is sent as
+  given.
 - **Candidate policies.** `--arms new,a --policy a=FILE`: the input of `new` with the file's text as the
   policy, agent frame only (`--frame agent`). The gate compares the first arm with the last. A run with other
   sets or arms than the default writes to its own file name (`-<sets>-<arms>`).

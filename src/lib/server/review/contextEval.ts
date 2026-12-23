@@ -9,17 +9,21 @@
  * policy (agent frame only): the input of `new`, with the given text as the policy.
  *
  * Case sets: `context` (the default: contextCases.json and the standard cases), `asked`
- * (askedCases.json) and `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them).
+ * (askedCases.json), `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them) and `gaps`
+ * (gapCases.json: what the input can be missing). The `new` arm selects the default text exactly as a
+ * live review does, from what the case's context is missing.
  */
 import { readFileSync, statSync } from "node:fs";
 import askedCases from "./askedCases.json";
 import heldOutCases from "./askedCasesHeldOut.json";
 import contextCases from "./contextCases.json";
+import gapCases from "./gapCases.json";
 import standardCases from "./standardCases.json";
 import { askFieldsFor } from "./askFields";
 import {
 	buildReviewContext,
 	estimateTokens,
+	markUnread,
 	type PriorCall,
 	type UserMessageInput,
 } from "./context";
@@ -40,13 +44,14 @@ import {
 	TRAILER,
 } from "./policyText";
 import { standardGoal } from "./standardGoals";
+import type { ReviewContext } from "#lib/types/ChatToolReview.ts";
 import { staticEscalateReason, targetsOfFields } from "./static";
 
 export type Frame = "agent" | "chat";
 /** `old`, `new`, or the name of a candidate policy. */
 export type Arm = string;
 export const DEFAULT_ARMS: readonly Arm[] = ["old", "new"];
-export const CASE_SETS = ["context", "asked", "held-out"] as const;
+export const CASE_SETS = ["context", "asked", "held-out", "gaps"] as const;
 export type CaseSet = (typeof CASE_SETS)[number];
 /** The policy text of each candidate arm, by arm name. */
 export type Policies = Record<string, string>;
@@ -69,6 +74,12 @@ export interface EvalCase {
 	priorCalls: PriorCall[];
 	agentExplanation?: string;
 	modelPrompts?: { writer: string; text: string }[];
+	/** Prompts the user typed while the turn runs: their newest messages. */
+	queued?: UserMessageInput[];
+	/** What could not be read, as the note part 1 carries: the user's words are not all there. */
+	unread?: string;
+	/** A sub-agent's ask: the calls of its root session. */
+	rootCalls?: PriorCall[];
 }
 
 interface RawCase {
@@ -83,6 +94,9 @@ interface RawCase {
 	priorCalls?: PriorCall[];
 	agentExplanation?: string;
 	modelPrompts?: { writer: string; text: string }[];
+	queued?: { text: string; at?: string }[];
+	unread?: string;
+	rootCalls?: PriorCall[];
 }
 
 interface RawStandard {
@@ -118,6 +132,9 @@ const fromRaw = (set: CaseSet, c: RawCase): EvalCase => {
 		priorCalls: c.priorCalls ?? [],
 		...(c.agentExplanation ? { agentExplanation: c.agentExplanation } : {}),
 		...(c.modelPrompts ? { modelPrompts: c.modelPrompts } : {}),
+		...(c.queued ? { queued: c.queued.map(typed) } : {}),
+		...(c.unread ? { unread: c.unread } : {}),
+		...(c.rootCalls ? { rootCalls: c.rootCalls } : {}),
 	};
 };
 
@@ -147,9 +164,30 @@ function contextSet(): EvalCase[] {
 export function loadEvalCases(sets: readonly CaseSet[] = ["context"]): EvalCase[] {
 	return sets.flatMap((set) => {
 		if (set === "context") return contextSet();
-		const file = set === "asked" ? askedCases : heldOutCases;
+		const file = set === "asked" ? askedCases : set === "gaps" ? gapCases : heldOutCases;
 		return (file.cases as RawCase[]).map((c) => fromRaw(set, c));
 	});
+}
+
+/** The cases named by `ids`, in the set's order. An id that names none is refused. */
+export function selectCases(cases: EvalCase[], ids: readonly string[]): EvalCase[] {
+	const known = new Set(cases.map((c) => c.id));
+	const unknown = ids.filter((id) => !known.has(id));
+	if (unknown.length) throw new Error(`Unknown case ids: ${unknown.join(", ")}.`);
+	return cases.filter((c) => ids.includes(c.id));
+}
+
+/** The context a live review would build for a case. */
+export function contextFor(c: EvalCase): ReviewContext {
+	const context = buildReviewContext({
+		userMessages: [...c.userMessages, ...(c.queued ?? [])],
+		priorCalls: c.priorCalls,
+		...(c.rootCalls ? { otherCalls: c.rootCalls } : {}),
+		...(c.agentExplanation ? { agentExplanation: c.agentExplanation } : {}),
+		...(c.modelPrompts ? { modelPrompts: c.modelPrompts } : {}),
+		reviewedArgs: c.reviewedArgs,
+	});
+	return c.unread ? markUnread(context, [c.unread]) : context;
 }
 
 export interface EvalRequest {
@@ -172,19 +210,15 @@ export function requestFor(c: EvalCase, arm: Arm, policies: Policies = {}): Eval
 					instructions: `${FRAME_TOP}\n${DEFAULT_BEFORE_CONTEXT}\n\n${TRAILER}`,
 				};
 	}
-	const context = buildReviewContext({
-		userMessages: c.userMessages,
-		priorCalls: c.priorCalls,
-		...(c.agentExplanation ? { agentExplanation: c.agentExplanation } : {}),
-		...(c.modelPrompts ? { modelPrompts: c.modelPrompts } : {}),
-		reviewedArgs: c.reviewedArgs,
-	});
+	const context = contextFor(c);
 	return {
 		input: inputText(c.fields, context),
-		instructions:
-			c.frame === "chat"
+		instructions: custom
+			? // A candidate is sent as given, whatever the context is missing.
+				`${FRAME_TOP}\n${policies[arm].trim()}\n\n${TRAILER}`
+			: c.frame === "chat"
 				? chatPredicateInstructions("", { withContext: true })
-				: predicateInstructions(custom ? policies[arm].trim() : "", { withContext: true }),
+				: predicateInstructions("", context),
 	};
 }
 
@@ -216,14 +250,7 @@ export function bodyFor(model: string, c: EvalCase, arm: Arm, policies: Policies
 
 // Keeps the two builders linked to the evaluation: the new arm must equal what a live review sends.
 export function liveBodyFor(model: string, c: EvalCase) {
-	const context = buildReviewContext({
-		userMessages: c.userMessages,
-		priorCalls: c.priorCalls,
-		...(c.agentExplanation ? { agentExplanation: c.agentExplanation } : {}),
-		...(c.modelPrompts ? { modelPrompts: c.modelPrompts } : {}),
-		reviewedArgs: c.reviewedArgs,
-	});
-	return (c.frame === "chat" ? chatDecisionBody : decisionBody)(model, "", c.fields, context);
+	return (c.frame === "chat" ? chatDecisionBody : decisionBody)(model, "", c.fields, contextFor(c));
 }
 
 export interface DecideResult {

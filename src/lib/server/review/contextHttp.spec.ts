@@ -6,6 +6,7 @@ import {
 	makeHttpDecide,
 	normalizeBaseUrl,
 	outputStem,
+	parseIds,
 	parseArms,
 	parseCliArgs,
 	parseSets,
@@ -268,6 +269,10 @@ describe("sets, arms and policies", () => {
 	it("takes a comma list of known sets, context by default", () => {
 		expect(parseSets(undefined)).toEqual(["context"]);
 		expect(parseSets("context,asked")).toEqual(["context", "asked"]);
+		expect(parseSets("gaps")).toEqual(["gaps"]);
+		expect(parseIds(undefined)).toBeUndefined();
+		expect(parseIds("a,b")).toEqual(["a", "b"]);
+		expect(parseCliArgs(["--ids", "a,b"]).values.ids).toBe("a,b");
 		expect(() => parseSets("nope")).toThrow(/Unknown case set/);
 		expect(() => parseSets("asked,asked")).toThrow(/twice/);
 	});
@@ -293,6 +298,9 @@ describe("sets, arms and policies", () => {
 	});
 	it("names the output after the sets and arms unless they are the default", () => {
 		expect(outputStem("a/b", ["context"], ["old", "new"])).toBe("reviewer-context-a_b");
+		expect(outputStem("m", ["context"], ["old", "new"], ["x", "y"])).toBe(
+			"reviewer-context-m-2-named"
+		);
 		expect(outputStem("m", ["asked", "held-out"], ["new", "a"])).toBe(
 			"reviewer-context-m-asked+held-out-new+a"
 		);

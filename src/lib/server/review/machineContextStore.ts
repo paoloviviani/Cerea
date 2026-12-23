@@ -9,21 +9,22 @@ import { lastChatOf, originsOf } from "#lib/server/code/messageOrigins.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import type { Message } from "#lib/types/Message.ts";
-import type { UserMessageInput } from "./context";
-import type { ContextStore } from "./machineContext";
+import type { BranchMessages, ContextStore } from "./machineContext";
 import { userMessagesOf } from "./runHistory";
 
 /**
  * The user messages on a conversation's current branch: the path from the root to its newest
  * message, as `buildSubtree` builds the prompt. Only the fields part 1 reads are fetched.
- * `leafId` is the chat's own turn (the message that called `agent_start` or `agent_send`); when it
- * is absent, or no longer in the conversation, the newest message is the leaf.
+ * `leafId` is the chat's own turn (the message that called `agent_start` or `agent_send`): the path
+ * goes on to the newest message that came after it, so a later "don't" is read. When it is absent,
+ * or no longer in the conversation, the newest message is the leaf. `unread` is set when the user
+ * wrote after that turn outside the path read (an edit of an earlier message, say).
  */
 export async function branchMessagesOf(
 	userId: ObjectId,
 	conversationId: ObjectId,
 	leafId?: string
-): Promise<UserMessageInput[]> {
+): Promise<BranchMessages> {
 	const conv = await collections.conversations.findOne(
 		{ _id: conversationId, userId: await ownerFilterValue(userId) },
 		{
@@ -38,12 +39,18 @@ export async function branchMessagesOf(
 			},
 		}
 	);
+	const all = conv?.messages ?? [];
+	const turn = leafId ? all.findIndex((m) => m.id === leafId) : -1;
 	const leaf =
-		(leafId ? conv?.messages?.find((m) => m.id === leafId) : undefined) ?? conv?.messages?.at(-1);
+		turn < 0 ? all.at(-1) : (all.findLast((m) => m.ancestors?.includes(all[turn].id)) ?? all[turn]);
 	if (!conv || !leaf) return [];
-	return userMessagesOf(
-		buildSubtree(conv as { messages: Message[]; rootMessageId?: string }, leaf.id)
-	);
+	const path = buildSubtree(conv as { messages: Message[]; rootMessageId?: string }, leaf.id);
+	const out: BranchMessages = userMessagesOf(path);
+	const read = new Set(path.map((m) => m.id));
+	if (turn >= 0 && all.slice(turn + 1).some((m) => m.from === "user" && !read.has(m.id))) {
+		out.unread = true;
+	}
+	return out;
 }
 
 export const realContextStore: ContextStore = {

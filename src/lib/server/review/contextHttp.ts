@@ -184,6 +184,7 @@ const VALUE_FLAGS = [
 	"frame",
 	"rps",
 	"set",
+	"ids",
 	"arms",
 	"policy",
 	"max-tokens",
@@ -255,6 +256,11 @@ export function parseSets(raw: string | undefined): CaseSet[] {
 	return unique("set", names as CaseSet[]);
 }
 
+/** `--ids a,b`: the cases to run, or `undefined` for all. */
+export function parseIds(raw: string | undefined): string[] | undefined {
+	return raw === undefined ? undefined : unique("ids", commaList(raw));
+}
+
 /**
  * `--arms new,a` with `--policy a=FILE`: the arms in order and the text of each candidate policy.
  * `read` returns a file's content and may throw.
@@ -304,9 +310,16 @@ export function parseArms(
 	return { arms, policies };
 }
 
-/** The output file's name without extension; a non-default run adds its sets and arms. */
-export function outputStem(model: string, sets: readonly CaseSet[], arms: readonly Arm[]): string {
+/** The output file's name without extension; a non-default run adds its sets and arms, and a run of
+ * named cases says how many, so it never takes the name of a full one. */
+export function outputStem(
+	model: string,
+	sets: readonly CaseSet[],
+	arms: readonly Arm[],
+	ids?: readonly string[]
+): string {
 	const base = `reviewer-context-${model.replace(/[^\w.-]+/g, "_")}`;
 	const usual = sets.join() === "context" && arms.join() === DEFAULT_ARMS.join();
-	return usual ? base : `${base}-${sets.join("+")}-${arms.join("+")}`;
+	const stem = usual ? base : `${base}-${sets.join("+")}-${arms.join("+")}`;
+	return ids ? `${stem}-${ids.length}-named` : stem;
 }

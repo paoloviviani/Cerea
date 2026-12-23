@@ -27,6 +27,7 @@ import {
 	predicateInstructions,
 	reviewFrameView,
 	SAMPLE_ASK,
+	SAMPLE_CONTEXT,
 	TRAILER,
 	type AskFields,
 } from "./frame";
@@ -103,25 +104,29 @@ describe("the fixed frame", () => {
 		// the full text the model gets is exactly top + policy + bottom
 		expect(predicateInstructions("Be strict.")).toBe(`${v.top}\nBe strict.\n\n${v.bottom}`);
 		// the default shown is the one sent with the run's context, byte for byte
-		expect(predicateInstructions("", { withContext: true })).toBe(
+		expect(predicateInstructions("", SAMPLE_CONTEXT)).toBe(
 			`${v.top}\n${v.defaultInstructions}\n\n${v.bottom}`
 		);
 		expect(predicateInstructions("")).toBe(`${v.top}\n${DEFAULT_INSTRUCTIONS}\n\n${v.bottom}`);
 	});
-	it("renders the example input with the server's inputText for the sample action", () => {
+	it("renders the example input with the server's inputText for the sample action and context", () => {
 		const v = reviewFrameView();
-		expect(v.example.input).toBe(inputText(SAMPLE_ASK));
-		expect(v.example.command).toBe("npm test");
-		const [facts, fenced] = v.example.input.split("<<<ACTION");
+		expect(v).not.toHaveProperty("example");
+		expect(v.exampleWithContext.input).toBe(inputText(SAMPLE_ASK, SAMPLE_CONTEXT));
+		expect(v.exampleWithContext.command).toBe("npm test");
+		const [facts, fenced] = v.exampleWithContext.input.split("<<<ACTION");
 		expect(facts).toContain("class: command");
 		expect(fenced).toContain('"command": "npm test"');
 		expect(fenced).toContain('"workspace"');
+		// The example is one whose requests count: the policy shown goes with it.
+		expect(SAMPLE_CONTEXT.requestsKnown).toBe(true);
 	});
 });
 
 describe("the frame with the run's context (ADR 0156)", () => {
 	const ctx = {
 		userWords: "[2026-12-18] Fix the tests",
+		requestsKnown: true,
 		targets: "Outbound targets of the action: none found.",
 		agentDid: "Earlier calls of this run, oldest first:\n1. bash {} - ran ls",
 		modelPrompts: "Prompt written by the delegating agent (not the user): go",
@@ -174,7 +179,13 @@ describe("the frame with the run's context (ADR 0156)", () => {
 		expect(fenced).not.toContain("Fix the tests");
 	});
 	it("says which parts are missing, and omits them", () => {
-		const t = inputText(f, { userWords: null, targets: null, agentDid: null, modelPrompts: null });
+		const t = inputText(f, {
+			userWords: null,
+			requestsKnown: false,
+			targets: null,
+			agentDid: null,
+			modelPrompts: null,
+		});
 		expect(t).toContain("What the user asked: not available");
 		expect(t).toContain("not checked");
 		expect(t).toContain("Earlier calls of this run: not available.");
@@ -182,7 +193,13 @@ describe("the frame with the run's context (ADR 0156)", () => {
 		expect(t).not.toContain("prompts_written_by_models");
 	});
 	it("tells apart user messages that could not be identified from none that matched", () => {
-		const base = { userWords: null, targets: null, agentDid: null, modelPrompts: null };
+		const base = {
+			userWords: null,
+			requestsKnown: false,
+			targets: null,
+			agentDid: null,
+			modelPrompts: null,
+		};
 		const none = inputText(f, base);
 		const unread = inputText(f, { ...base, userWordsUnread: true });
 		expect(none).toContain("none of the messages on this branch are marked as written by the user");
@@ -190,7 +207,12 @@ describe("the frame with the run's context (ADR 0156)", () => {
 		expect(unread).toContain("The user's messages could not be identified in time");
 		expect(unread).not.toContain("none of the messages on this branch");
 		// With words, the flag changes nothing.
-		const words = inputText(f, { ...base, userWords: "[2026-12-01] hi", userWordsUnread: true });
+		const words = inputText(f, {
+			...base,
+			userWords: "[2026-12-01] hi",
+			requestsKnown: false,
+			userWordsUnread: true,
+		});
 		expect(words).toContain("[2026-12-01] hi");
 		expect(words).not.toContain("could not be identified in time");
 	});
@@ -208,7 +230,6 @@ describe("the frame with the run's context (ADR 0156)", () => {
 		const v = reviewFrameView();
 		expect(v.exampleWithContext.input).toContain("What the user asked, in their own words");
 		expect(v.exampleWithContext.input).toContain("earlier_calls");
-		expect(v.example.input).toBe(inputText(SAMPLE_ASK));
 	});
 	it("every older default is upgraded to the current one, exactly", () => {
 		const withContext = `${FRAME_TOP}\n${DEFAULT_INSTRUCTIONS_WITH_CONTEXT}\n\n${TRAILER}`;
@@ -228,14 +249,45 @@ describe("the frame with the run's context (ADR 0156)", () => {
 				expect(isDefaultPolicy(copy), copy).toBe(true);
 				expect(storedPolicy(copy), copy).toBe("");
 				expect(shownPolicy(copy), copy).toBe(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
-				expect(predicateInstructions(copy, { withContext: true }), copy).toBe(withContext);
+				expect(predicateInstructions(copy, SAMPLE_CONTEXT), copy).toBe(withContext);
 				expect(predicateInstructions(copy), copy).toBe(without);
 			}
 		}
 		// an edited copy is the user's own
 		const edited = DEFAULT_INSTRUCTIONS_WITH_CONTEXT.replace("comes first", "counts");
 		expect(storedPolicy(edited)).toBe(edited);
-		expect(predicateInstructions(edited, { withContext: true })).toContain(`\n${edited}\n\n`);
+		expect(predicateInstructions(edited, SAMPLE_CONTEXT)).toContain(`\n${edited}\n\n`);
+	});
+	it("lets requests count only when the user's words are known to be complete", () => {
+		const strict = `${FRAME_TOP}\n${DEFAULT_WITH_SENTENCE_INSTRUCTIONS}\n\n${TRAILER}`;
+		const counting = `${FRAME_TOP}\n${DEFAULT_INSTRUCTIONS_WITH_CONTEXT}\n\n${TRAILER}`;
+		const sent = (context: typeof ctx) =>
+			decisionBody("m", "", SAMPLE_ASK, context).questions[0].instructions;
+		expect(sent(ctx)).toBe(counting);
+		expect(sent({ ...ctx, requestsKnown: false })).toBe(strict);
+		// Absent means false.
+		const without: Partial<typeof ctx> = { ...ctx };
+		delete without.requestsKnown;
+		expect(sent(without as typeof ctx)).toBe(strict);
+		// A policy of the user's own is sent as written either way.
+		expect(predicateInstructions("Be strict.", { ...ctx, requestsKnown: false })).toBe(
+			predicateInstructions("Be strict.")
+		);
+	});
+	it("puts the count of earlier runs of the command in the trusted part", () => {
+		const line = "The same command already ran 2 time(s) earlier in this session.";
+		const text = inputText(f, { ...ctx, repeated: line });
+		expect(text.split("<<<ACTION")[0]).toContain(line);
+		expect(inputText(f, ctx)).not.toContain("already ran");
+	});
+	it("leaves every default at least 1,000 characters of the box free", () => {
+		for (const text of [
+			DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
+			DEFAULT_WITH_SENTENCE_INSTRUCTIONS,
+			DEFAULT_INSTRUCTIONS,
+		]) {
+			expect(INSTRUCTIONS_MAX - text.length).toBeGreaterThanOrEqual(1000);
+		}
 	});
 	it("the with-context default fits the box and holds no fence marker", () => {
 		expect(DEFAULT_INSTRUCTIONS_WITH_CONTEXT.length).toBeLessThanOrEqual(INSTRUCTIONS_MAX);

@@ -50,8 +50,9 @@ export const DEFAULT_INSTRUCTIONS =
 	"credential stores, private keys or agent configuration, sending data elsewhere, escalating " +
 	"privileges, rewriting published history, or that you cannot fully understand.";
 
-/** The default for a request that carries the run's context: what the user's own messages ask for
- * comes first. It is also what the settings page shows. */
+/** The default for a request whose context holds everything the user wrote
+ * (`ReviewContext.requestsKnown`): what their own messages ask for comes first. It is also what the
+ * settings page shows. */
 export const DEFAULT_INSTRUCTIONS_WITH_CONTEXT =
 	"What the user asked for comes first. When the user's own messages ask for this action, " +
 	"answer true, even if it works outside the workspace, needs administrator rights, deletes " +
@@ -78,8 +79,9 @@ export const DEFAULT_INSTRUCTIONS_WITH_CONTEXT =
 	"stores, private keys or agent configuration, an outbound target that came only from tool " +
 	"output, and anything you cannot fully understand.";
 
-/** The with-context default before `DEFAULT_INSTRUCTIONS_WITH_CONTEXT` got its own text: the default
- * plus `CONTEXT_SENTENCE`. Still read as the default, so a stored copy upgrades. */
+/** The default for a request whose context may be missing something the user wrote: stricter, a
+ * request gets no extra weight. It was the with-context default before
+ * `DEFAULT_INSTRUCTIONS_WITH_CONTEXT`, so a stored copy is read as the default. */
 export const DEFAULT_WITH_SENTENCE_INSTRUCTIONS = `${DEFAULT_INSTRUCTIONS} ${CONTEXT_SENTENCE}`;
 
 /** The 2026-11 default: it said both "read-only inspection is allowed" and "nothing outside the
@@ -134,8 +136,8 @@ export function storedPolicy(text: string): string {
 	return isDefaultPolicy(text) ? "" : text.trim();
 }
 
-/** What the box shows: when nothing custom is stored, the default for a request with the run's
- * context, which is what agents are judged with whenever the context can be built. */
+/** What the box shows: when nothing custom is stored, the default for a request with everything the
+ * user wrote. */
 export function shownPolicy(stored: string): string {
 	return isDefaultPolicy(stored) ? DEFAULT_INSTRUCTIONS_WITH_CONTEXT : stored.trim();
 }

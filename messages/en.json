@@ -4985,7 +4985,7 @@
 	"workspace.agents.instructions_reset": "Reset to default",
 	"workspace.agents.instructions_follows": "You are on the default policy: it follows future updates of the default.",
 	"workspace.agents.instructions_empty": "The box is empty, so the default policy is used. Reset to default to see and edit it.",
-	"workspace.agents.frame_intro": "The reviewer receives exactly this text, with your policy in the middle.",
+	"workspace.agents.frame_intro": "The reviewer receives this text with your policy in the middle. With the default policy, when Cerea could not read all your messages, a stricter text takes its place and more actions come to you.",
 	"workspace.agents.sees_title": "What the reviewer sees for each action",
 	"workspace.agents.sees_detail": "The computer works out the kind of action and its scope. Everything in the fenced block is untrusted text from the agent, which the reviewer treats as data.",
 	"workspace.agents.sees_example": "Example, for {command} in a workspace:",

@@ -78,7 +78,13 @@ describe("withRunContext", () => {
 		}));
 		await r.review({ tool: "t", args: {} });
 		expect(review.mock.calls[0][0].context?.userWords).toContain("deploy it");
-		const own = { userWords: "mine", targets: null, agentDid: null, modelPrompts: null };
+		const own = {
+			userWords: "mine",
+			requestsKnown: false,
+			targets: null,
+			agentDid: null,
+			modelPrompts: null,
+		};
 		await r.review({ tool: "t", args: {}, context: own });
 		expect(review.mock.calls[1][0].context).toBe(own);
 	});
@@ -90,6 +96,7 @@ describe("withRunContext", () => {
 		await expect(r.review({ tool: "t", args: {} })).resolves.toEqual({ allow: true, reason: "ok" });
 		expect(review.mock.calls[0][0].context).toEqual({
 			userWords: null,
+			requestsKnown: false,
 			targets: null,
 			agentDid: null,
 			modelPrompts: null,

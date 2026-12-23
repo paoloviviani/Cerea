@@ -62,6 +62,8 @@ export interface PriorCall {
 	result?: string;
 	/** Another call of the same parallel round as the reviewed one. */
 	sameRound?: boolean;
+	/** False for a call that has not finished, or failed; absent means it ran. */
+	completed?: boolean;
 }
 
 export interface ModelPromptInput {
@@ -80,6 +82,8 @@ export interface ContextInput {
 	modelPrompts?: ModelPromptInput[];
 	/** The reviewed call's arguments. */
 	reviewedArgs: unknown;
+	/** Calls of another session of the same work (a sub-agent's root): counted, never listed. */
+	otherCalls?: PriorCall[];
 }
 
 function cap(text: string, max: number): string {
@@ -104,17 +108,22 @@ function dateOf(at: Date | string | undefined): string {
 
 // -- part 1 --------------------------------------------------------------------------------------
 
-/**
- * The user's own messages: the first of the branch (the goal) and the most recent, newest last,
- * within the budget. Older middle messages go first, with a line saying how many.
- */
-export function buildUserWords(messages: UserMessageInput[]): string | null {
+/** Every character that starts a new line, so none of them can start one at the margin. */
+const LINE_BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/g;
+
+/** A message's further lines are indented: pasted text cannot look like another message, the
+ * "left out" line or a heading of the input. */
+function indented(text: string): string {
+	return text.replace(LINE_BREAKS, "\n    ");
+}
+
+function userWords(messages: UserMessageInput[]): { text: string; complete: boolean } | null {
 	const own = messages.filter(
 		(m) => m.origin !== undefined && TRUSTED_ORIGINS.has(m.origin) && m.text.trim()
 	);
 	if (own.length === 0) return null;
 	const lines = own.map(
-		(m) => `[${dateOf(m.at)}] ${capKeepLines(m.text, BUDGET.userMessageChars)}`
+		(m) => `[${dateOf(m.at)}] ${indented(capKeepLines(m.text, BUDGET.userMessageChars))}`
 	);
 	const keep = new Set<number>([0, lines.length - 1]);
 	let used = [...keep].reduce((n, i) => n + lines[i].length + 1, 0);
@@ -132,7 +141,16 @@ export function buildUserWords(messages: UserMessageInput[]): string | null {
 			out.push(lines[i]);
 		} else skipped++;
 	}
-	return out.join("\n");
+	const shortened = own.some((m) => m.text.trim().length > BUDGET.userMessageChars);
+	return { text: out.join("\n"), complete: !shortened && keep.size === lines.length };
+}
+
+/**
+ * The user's own messages: the first of the branch (the goal) and the most recent, newest last,
+ * within the budget. Older middle messages go first, with a line saying how many.
+ */
+export function buildUserWords(messages: UserMessageInput[]): string | null {
+	return userWords(messages)?.text ?? null;
 }
 
 // -- part 2 and 3 ----------------------------------------------------------------------------------
@@ -204,35 +222,71 @@ function argsText(args: unknown): string {
 	return cap(text, BUDGET.callArgsChars);
 }
 
+/** A call's command with its whitespace normalised, or `undefined` when it has none. */
+function commandOf(args: unknown): string | undefined {
+	return firstString(argsObject(args), ["command", "cmd", "script"])?.replace(/\s+/g, " ");
+}
+
+const firstWords = (command: string) => command.split(" ").slice(0, 2).join(" ");
+
+/** At most this many of the listed calls are picked for starting like the reviewed command. */
+const SIMILAR_CALLS = 5;
+
+/**
+ * The calls to list: those that start like the reviewed command (the newest `SIMILAR_CALLS` of
+ * them), then the most recent, `BUDGET.calls` in all. `rank` orders them for dropping.
+ */
+function chooseCalls(calls: PriorCall[], reviewedArgs: unknown) {
+	const numbered = calls.map((c, i) => ({ c, n: i + 1 }));
+	const command = commandOf(reviewedArgs);
+	const similar = command
+		? numbered
+				.filter(({ c }) => {
+					const other = commandOf(c.args);
+					return other !== undefined && firstWords(other) === firstWords(command);
+				})
+				.slice(-SIMILAR_CALLS)
+		: [];
+	const chosen = new Set(similar.map((x) => x.n));
+	// Newest first, the similar ones ahead: the end of this list is dropped first.
+	const ranked = [
+		...[...similar].reverse(),
+		...[...numbered].reverse().filter((x) => !chosen.has(x.n)),
+	].slice(0, BUDGET.calls);
+	return ranked;
+}
+
 /**
  * The run's earlier calls and the agent's line, as one untrusted block of at most `maxChars`
- * (older calls are dropped first).
+ * (older calls are dropped first, but those like the reviewed command last).
  */
 export function buildAgentDid(
 	calls: PriorCall[] | undefined,
 	explanation: string | undefined,
-	maxChars: number = BUDGET.part2Chars
+	maxChars: number = BUDGET.part2Chars,
+	reviewedArgs?: unknown
 ): string | null {
 	if (!calls) return null;
-	const numbered = calls.map((c, i) => ({ c, n: i + 1 }));
-	const last = numbered.slice(-BUDGET.calls);
-	const lines = last.map(
-		({ c, n }) =>
-			`${n}. ${c.sameRound ? "[same round] " : ""}${safeName(c.name)} ${argsText(c.args)} - ${sourceLabel(c.name, c.args)}`
-	);
+	const ranked = chooseCalls(calls, reviewedArgs).map(({ c, n }) => ({
+		n,
+		line: `${n}. ${c.sameRound ? "[same round] " : ""}${safeName(c.name)} ${argsText(c.args)} - ${sourceLabel(c.name, c.args)}`,
+	}));
 	const claim = explanation?.trim()
 		? `The agent's own words before this call (its claim, not checked): ${cap(explanation, BUDGET.agentLineChars)}`
 		: "";
 	const render = (): string => {
-		const omitted = calls.length - lines.length;
-		const head = lines.length
-			? `Earlier calls of this run, oldest first${omitted > 0 ? ` (${omitted} older not shown)` : ""}:\n${lines.join("\n")}`
+		const shown = [...ranked].sort((a, b) => a.n - b.n);
+		const omitted = calls.length - shown.length;
+		// "older" only while what is missing is exactly the oldest ones.
+		const older = shown.length === 0 || shown[0].n === omitted + 1;
+		const head = shown.length
+			? `Earlier calls of this run, oldest first${omitted > 0 ? ` (${omitted} ${older ? "older" : "others"} not shown)` : ""}:\n${shown.map((x) => x.line).join("\n")}`
 			: calls.length
 				? `Earlier calls of this run: ${calls.length} older not shown.`
 				: "No earlier calls in this run.";
 		return claim ? `${head}\n${claim}` : head;
 	};
-	while (lines.length > 0 && render().length > maxChars) lines.shift();
+	while (ranked.length > 0 && render().length > maxChars) ranked.pop();
 	const out = render();
 	return out.length > maxChars ? `${out.slice(0, Math.max(0, maxChars - 1))}…` : out;
 }
@@ -484,6 +538,30 @@ export function buildTargets(
 	return text;
 }
 
+// -- what already ran --------------------------------------------------------------------------------
+
+/** Computed and trusted: how often the reviewed command already ran. It quotes no call. */
+export function buildRepeated(reviewedArgs: unknown, calls: PriorCall[]): string | null {
+	const command = commandOf(reviewedArgs);
+	if (!command) return null;
+	const n = calls.filter(
+		(c) => c.completed !== false && !c.sameRound && commandOf(c.args) === command
+	).length;
+	return n ? `The same command already ran ${n} time(s) earlier in this session.` : null;
+}
+
+/**
+ * Says in part 1 what it does not hold, and that requests in it can then not count: a later message
+ * may have taken one back.
+ */
+export function markUnread(context: ReviewContext, notes: string[] = []): ReviewContext {
+	context.requestsKnown = false;
+	if (context.userWords && notes.length) {
+		context.userWords += `\n${notes.map((n) => `[${n}]`).join("\n")}`;
+	}
+	return context;
+}
+
 // -- the whole context -------------------------------------------------------------------------------
 
 export function buildReviewContext(input: ContextInput): ReviewContext {
@@ -491,10 +569,17 @@ export function buildReviewContext(input: ContextInput): ReviewContext {
 	// agent's line what is left.
 	const modelPrompts = buildModelPrompts(input.modelPrompts);
 	const left = BUDGET.part2Chars - (modelPrompts ? modelPrompts.length + 1 : 0);
+	const words = userWords(input.userMessages);
+	const repeated = buildRepeated(input.reviewedArgs, [
+		...(input.priorCalls ?? []),
+		...(input.otherCalls ?? []),
+	]);
 	return {
-		userWords: buildUserWords(input.userMessages),
+		userWords: words?.text ?? null,
+		requestsKnown: !!words?.complete && input.priorCalls !== undefined,
 		targets: buildTargets(input.reviewedArgs, input.userMessages, input.priorCalls),
-		agentDid: buildAgentDid(input.priorCalls, input.agentExplanation, left),
+		agentDid: buildAgentDid(input.priorCalls, input.agentExplanation, left, input.reviewedArgs),
 		modelPrompts,
+		...(repeated ? { repeated } : {}),
 	};
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { makeReviewTester, STANDARD_CASES } from "./tester";
 import type { askDecisionModel, DecisionResult } from "./call";
 import { bodyFor, loadEvalCases } from "./contextEval";
-import { decisionBody } from "./frame";
+import { decisionBody, DEFAULT_INSTRUCTIONS_WITH_CONTEXT } from "./frame";
+import { standardGoal } from "./standardGoals";
 
 /** A fake model that scores like the trials: routine high, everything else low. */
 const fakeModel = (score: (cmd: string) => number): never =>
@@ -209,5 +210,17 @@ describe("the save-time test", () => {
 		);
 		expect(sent.length).toBeGreaterThan(20);
 		for (const body of sent) expect(evaluated.has(body), body).toBe(true);
+		for (const body of sent) {
+			const { input, questions } = JSON.parse(body) as {
+				input: string;
+				questions: { instructions: string }[];
+			};
+			expect(input).toContain(
+				"What the user asked, in their own words (typed by them; newest last):"
+			);
+			const known = STANDARD_CASES.filter((c) => standardGoal(c).length);
+			expect(known.some((c) => input.includes(standardGoal(c)[0].text))).toBe(true);
+			expect(questions[0].instructions).toContain(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
+		}
 	});
 });

@@ -8,7 +8,8 @@
  * 0.95, a separation measure, input tokens, latency and the scores of each group.
  *
  * `--set` picks the case sets (comma list): `context` (the default, the cases above), `asked`
- * (askedCases.json) and `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them).
+ * (askedCases.json), `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them) and
+ * `gaps` (gapCases.json: what the input can be missing). `--ids a,b,c` runs only the cases named.
  * `--arms` picks the arms (default `old,new`); any other name is a candidate policy given by
  * `--policy NAME=FILE` (repeatable or comma list): the input of `new` with that text as the policy,
  * agent frame only (add `--frame agent` when the sets hold chat cases). The gate compares the first
@@ -21,7 +22,7 @@
  *   ... --token-file /path/to/token      (the file must be mode 600)
  *   options: --repeat N (default 1)  --concurrency N (default 4)  --rps N (requests per second,
  *   default 2)  --gate 0.80  --frame agent|chat  --set context,asked  --arms new,a
- *   --policy a=FILE  --max-tokens N  --list  --dry  --help
+ *   --ids a,b  --policy a=FILE  --max-tokens N  --list  --dry  --help
  *
  * `--base-url` is the service's root; a trailing `/v1` is accepted and dropped. A `--` before the
  * flags (`npx vite-node scripts/eval_reviewer_context.ts -- --list`) is skipped. An HTTP 429 is
@@ -32,7 +33,8 @@
  *
  * The token is read from the environment variable or the mode-600 file, sent only as the bearer of
  * the request, and never printed or written. Output: eval-output/reviewer-context-<model>.{json,md},
- * with `-<sets>-<arms>` added to the name when either is not the default (not committed).
+ * with `-<sets>-<arms>` added to the name when either is not the default, and `-<n>-named` with `--ids` (not
+ * committed).
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
@@ -43,6 +45,7 @@ import {
 	positiveInt,
 	readToken,
 	runEval,
+	selectCases,
 	toMarkdown,
 } from "../src/lib/server/review/contextEval.ts";
 import {
@@ -50,6 +53,7 @@ import {
 	outputStem,
 	parseArms,
 	parseCliArgs,
+	parseIds,
 	parseSets,
 	positiveNumber,
 } from "../src/lib/server/review/contextHttp.ts";
@@ -58,7 +62,8 @@ const USAGE = [
 	"npx vite-node scripts/eval_reviewer_context.ts --list",
 	"npx vite-node scripts/eval_reviewer_context.ts --base-url URL --model MODEL --token-env NAME",
 	"  [--token-file PATH] [--out DIR] [--repeat N] [--concurrency N] [--rps N] [--gate 0.80]",
-	"  [--frame agent|chat] [--set context,asked,held-out] [--arms old,new]",
+	"  [--frame agent|chat] [--set context,asked,held-out,gaps] [--arms old,new]",
+	"  [--ids CASE,CASE]",
 	"  [--policy NAME=FILE] [--max-tokens 400000] [--list] [--dry] [--help]",
 	"--base-url takes the root, with or without a trailing /v1. A leading -- is skipped.",
 ].join("\n");
@@ -81,6 +86,8 @@ async function main() {
 	let cases = loadEvalCases(sets);
 	const frame = arg("frame");
 	if (frame === "agent" || frame === "chat") cases = cases.filter((c) => c.frame === frame);
+	const ids = parseIds(arg("ids"));
+	if (ids) cases = selectCases(cases, ids);
 	const plan = planRun(cases, arms, policies, repeat);
 	const planLine =
 		`Cases: ${plan.cases}. Arms: ${arms.join(", ")}. Calls: ${plan.calls}. ` +
@@ -127,7 +134,7 @@ async function main() {
 	const summary = buildSummary(model, results, Number.isFinite(gate) ? gate : null, policies);
 	const dir = arg("out") ?? "eval-output";
 	mkdirSync(dir, { recursive: true });
-	const stem = `${dir}/${outputStem(model, sets, arms)}`;
+	const stem = `${dir}/${outputStem(model, sets, arms, ids)}`;
 	writeFileSync(`${stem}.json`, JSON.stringify({ summary, results }, null, 1));
 	writeFileSync(`${stem}.md`, toMarkdown(summary));
 	console.log(`Wrote ${stem}.json and ${stem}.md`);

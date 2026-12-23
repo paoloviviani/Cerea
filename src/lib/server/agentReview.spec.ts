@@ -25,7 +25,7 @@ import {
 	shownPolicy,
 	storedPolicy,
 } from "#lib/server/review/policyText.ts";
-import { PER_CLASS_DEFAULTS, SUMMARY_MAX } from "#lib/types/AgentReview.ts";
+import { INSTRUCTIONS_MAX, PER_CLASS_DEFAULTS, SUMMARY_MAX } from "#lib/types/AgentReview.ts";
 import {
 	appendReviewLog,
 	autoApprovalAvailability,
@@ -227,7 +227,7 @@ describe("a user's settings", () => {
 
 	it("refuse over-long instructions, fence markers, and enabling without a model", async () => {
 		await expect(
-			saveUserReviewSettings(user, { instructions: "x".repeat(2001) })
+			saveUserReviewSettings(user, { instructions: "x".repeat(INSTRUCTIONS_MAX + 1) })
 		).rejects.toBeInstanceOf(SettingsInvalid);
 		await expect(
 			saveUserReviewSettings(user, { instructions: "ok ``` then" })
@@ -238,7 +238,7 @@ describe("a user's settings", () => {
 		await expect(
 			saveUserReviewSettings(user, { enabled: true, decisionModelId: null })
 		).rejects.toBeInstanceOf(SettingsInvalid);
-		await saveUserReviewSettings(user, { instructions: "x".repeat(2000) });
+		await saveUserReviewSettings(user, { instructions: "x".repeat(INSTRUCTIONS_MAX) });
 	});
 });
 
