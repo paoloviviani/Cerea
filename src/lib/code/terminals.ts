@@ -43,7 +43,8 @@ export async function listWorkspaceTerminals(
 		cursor = page.nextCursor;
 	} while (cursor);
 	// The pages are by id; the tabs have always been in the order the terminals were opened.
-	terminals.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	// By instant: a computer may write its own offset and cut a fraction, so the text does not sort.
+	terminals.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 	return { terminals };
 }
 

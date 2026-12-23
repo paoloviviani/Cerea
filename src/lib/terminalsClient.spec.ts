@@ -63,6 +63,18 @@ describe("terminals", () => {
 		]);
 	});
 
+	it("orders by instant, whatever offset and fraction a computer writes", async () => {
+		// In order as instants; as text they sort differently.
+		const items = [
+			item("first", "2026-01-01T11:00:00+02:00"),
+			item("second", "2026-01-01T09:30:00Z"),
+			item("third", "2026-01-01T09:30:00.5Z"),
+		];
+		api(() => Response.json({ items: [...items].reverse(), nextCursor: null }));
+		const { terminals } = await listWorkspaceTerminals("d", "w");
+		expect(terminals.map((t) => t.id)).toEqual(["first", "second", "third"]);
+	});
+
 	it("opens, renames and closes with the contract's names", async () => {
 		const sent = api(({ method }) =>
 			method === "DELETE"
