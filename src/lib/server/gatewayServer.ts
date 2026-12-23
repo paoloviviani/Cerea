@@ -54,6 +54,12 @@ export interface CallOptions {
 	signal?: AbortSignal;
 }
 
+/** A successful non-JSON gateway response, kept as bytes for audio and files. */
+export interface GatewayBinary {
+	bytes: ArrayBuffer;
+	contentType: string;
+}
+
 function base(): string {
 	if (!appConfig.OPENAI_BASE_URL) {
 		throw new GatewayCallFailed(503, "The service behind this is not set up.");
@@ -69,6 +75,8 @@ async function call<T>(
 		body?: unknown;
 		/** A multipart body (audio upload); the runtime sets the boundary header. */
 		form?: FormData;
+		/** Read the successful body as bytes instead of JSON. */
+		responseType?: "arrayBuffer";
 		headers?: Record<string, string>;
 	},
 	options: CallOptions = {}
@@ -124,6 +132,20 @@ async function call<T>(
 			pystinoRequestIdOf(response).requestIdSent
 		);
 	}
+	if (init.responseType === "arrayBuffer") {
+		try {
+			const bytes = await response.arrayBuffer();
+			return {
+				bytes,
+				contentType: response.headers.get("content-type") ?? "application/octet-stream",
+			} as T;
+		} catch (err) {
+			if (options.timeoutMs && err instanceof Error && err.name === "TimeoutError") {
+				throw new GatewayTimeout(Date.now() - started, options.timeoutMs);
+			}
+			throw err;
+		}
+	}
 	try {
 		return (await response.json()) as T;
 	} catch (err) {
@@ -153,6 +175,19 @@ export const gateway = {
 		form: FormData,
 		options?: CallOptions & { headers?: Record<string, string> }
 	) => call<T>(token, path, { method: "POST", form, headers: options?.headers }, options),
+	/** A JSON POST whose successful response is an audio file or another binary body. */
+	postBinary: <T>(
+		token: string,
+		path: string,
+		body?: unknown,
+		options?: CallOptions & { headers?: Record<string, string> }
+	) =>
+		call<T>(
+			token,
+			path,
+			{ method: "POST", body: body ?? {}, responseType: "arrayBuffer", headers: options?.headers },
+			options
+		),
 	del: <T>(token: string, path: string) => call<T>(token, path, { method: "DELETE" }),
 };
 
