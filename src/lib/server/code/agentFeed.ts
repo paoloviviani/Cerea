@@ -59,6 +59,11 @@ function put<V>(c: Computer, map: Map<string, V>, key: string, value: V) {
 	map.set(key, value);
 }
 
+function markRemoved(c: Computer, root: string) {
+	if (c.removed.size >= MAX_REMOVED) c.removed.delete(c.removed.values().next().value as string);
+	c.removed.add(root);
+}
+
 function setStatus(c: Computer, sessionId: string, root: string, status: SessionStatus) {
 	const before = c.sessions.get(sessionId);
 	// A sub-agent's error is its parent's to deal with: only a root's is a state to show.
@@ -115,8 +120,7 @@ export function agentFeedForget(deviceId: string, sessionId: string): void {
 		for (const [key, ask] of c.asks) {
 			if (ask.sessionId === sessionId || ask.root === sessionId) left = c.asks.delete(key);
 		}
-		if (c.removed.size >= MAX_REMOVED) c.removed.delete(c.removed.values().next().value as string);
-		c.removed.add(sessionId);
+		markRemoved(c, sessionId);
 		return left;
 	});
 }
@@ -139,7 +143,7 @@ async function ask(deviceId: string, c: Computer, attempt: number): Promise<void
 		if (complete !== false) {
 			const there = new Set(sessions.map((s) => s.id));
 			for (const [id, { root }] of c.sessions) {
-				if (!there.has(root) && c.removed.size < MAX_REMOVED) c.removed.add(root);
+				if (!there.has(root)) markRemoved(c, root);
 				c.sessions.delete(id);
 			}
 		}
