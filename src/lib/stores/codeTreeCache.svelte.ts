@@ -15,6 +15,8 @@ export interface DeviceSubtree {
 	/** The last read of the daemon behind this pairing failed. Any rows are
 	 * the last good ones, kept rather than blanked. */
 	off: boolean;
+	/** The computer could not list all its sessions: one missing here is not known to be gone. */
+	partial?: boolean;
 }
 
 /**
@@ -74,13 +76,14 @@ async function readDeviceTree(deviceId: string): Promise<void> {
 	const seq = (seqs.get(deviceId) ?? 0) + 1;
 	seqs.set(deviceId, seq);
 	const gen = generation;
-	let fresh: { workspaces: CodeWorkspace[]; agents: CodeAgentSession[] } | null = null;
+	let fresh: { workspaces: CodeWorkspace[]; agents: CodeAgentSession[]; partial: boolean } | null =
+		null;
 	try {
-		const [{ workspaces }, { agents }] = await Promise.all([
+		const [{ workspaces }, { agents, complete }] = await Promise.all([
 			listWorkspaces(deviceId),
 			listAgents(deviceId),
 		]);
-		fresh = { workspaces, agents };
+		fresh = { workspaces, agents, partial: complete === false };
 	} catch {
 		fresh = null;
 	}
@@ -101,6 +104,7 @@ async function readDeviceTree(deviceId: string): Promise<void> {
 	if (workspaces !== prev.workspaces) prev.workspaces = workspaces;
 	if (agents !== prev.agents) prev.agents = agents;
 	if (prev.off) prev.off = false;
+	if (!!prev.partial !== fresh.partial) prev.partial = fresh.partial;
 }
 
 /** One interval for every mounted consumer (the nav tree, the Recent list, each

@@ -6,8 +6,8 @@ import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 import { error } from "@sveltejs/kit";
 
 export const GET = codeRoute(agentsList, async ({ link }) => {
-	const { sessions } = await callOp(() => link.sessionList());
-	return { agents: sessions.map(toSession) };
+	const { sessions, complete } = await callOp(() => link.sessionList());
+	return { agents: sessions.map(toSession), ...(complete === false ? { complete } : {}) };
 });
 
 export const POST = codeRoute(agentsCreate, async (ctx) => {

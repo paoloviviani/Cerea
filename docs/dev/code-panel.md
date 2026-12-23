@@ -30,14 +30,19 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   is its delete.
 - `agent_delete` (owner decision: no approval) reaches only sessions the conversation **started** (a `started`
   card or an `agent.start` row), and refuses one another conversation prompted (`agent.send` rows and `prompted`
-  cards), checked again as the last thing before the delete. One deadline covers the reads, the stop and
-  the delete. Work running is stopped by `agent_stop`'s own `stopWork`; anything short
+  cards), checked again as the last thing before the delete, right after a last look that the session is
+  still idle. One deadline covers the reads, the stop and the delete. Work running is stopped by `agent_stop`'s own `stopWork`; anything short
   of stopped deletes nothing. The delete itself is `code/deleteSession.ts`, shared with the panel's delete and
   archive routes (run tokens, attachments, review marks, origins, file copies). It emits a `deleted` `agentSession` update, which
   the chat's earlier cards read and the side pane's lists drop, and writes an `agent.delete` row.
 - Whether a session is there is asked with `lookUpSession` (`code/sessionRemoval.ts`): galopin goes on
   tracking a deleted session, so "gone" arrives as the engine's own refusal; `not_found` means only
-  that galopin does not track the id, so the sessions are listed again before it counts as gone.
+  that galopin does not track the id, so the sessions are listed again before it counts as gone. A listing
+  that is not whole (`complete: false`, or `unavailable` with `reason: listing_incomplete`) makes it unknown.
+- "Deleted" is said only when the engine confirmed it: `session.delete` answers `{confirmed: true}`
+  (PROTOCOL.md §6). An older galopin answers `{}`, which counts on opencode only; elsewhere the delete is
+  reported as unconfirmed and nothing Cerea holds is removed. galopin deletes on ACP engines with
+  `session/delete`, on Vibe with its `_session/delete` extension, and otherwise answers `unsupported`.
 - A saved default model is matched to a computer's list with `findOfferedModel` (`utils/activeModel.ts`).
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day
   sign-in refusal; `agent_send` never changes a session's permission word; every start, send, stop
@@ -439,7 +444,9 @@ Checked against the source and a live `vibe-acp`; re-check on a bump.
   (shared with goose), which waits 270 s, under Vibe's 300 s tool timeout.
 - `rewind` and `rewind/preview` extension methods exist; `session/fork` takes a `messageId`.
 - Not advertised: `mcpCapabilities` (HTTP MCP works anyway), `sessionCapabilities.resume`/`delete`,
-  `session/set_model`. Per-session instructions have no field: galopin writes a workspace's
+  `session/set_model`. It deletes through the extension method `_session/delete` `{sessionId}`, which
+  closes a live session itself, so galopin sends no `session/close` first; an id it does not have is
+  answered -32603 with `data.details` "Session not found: <id>". Per-session instructions have no field: galopin writes a workspace's
   `AGENTS.md`/`CLAUDE.md` into Vibe's home just before a session opens, then removes it.
 
 ## Agent message attachments
