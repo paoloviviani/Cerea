@@ -296,6 +296,31 @@ describe("remembering the chat", () => {
 		expect(await row()).toMatchObject({ stopped: true });
 	});
 
+	it("never flags a prompt that lands while the stop is being recorded", async () => {
+		const a = await seedConversation();
+		const session = await startFrom(a);
+		const row = () => collections.agentSessionChats.findOne({ sessionId: session.id });
+		const find = collections.chatWakes.find.bind(collections.chatWakes);
+		// Between the read of the row and its flag, the same chat prompts the session again.
+		const spy = vi.spyOn(collections.chatWakes, "find").mockImplementationOnce(((
+			...args: Parameters<typeof find>
+		) => {
+			const cursor = find(...args);
+			const toArray = cursor.toArray.bind(cursor);
+			cursor.toArray = async () => {
+				await collections.agentSessionChats.updateOne(
+					{ sessionId: session.id },
+					{ $set: { updatedAt: new Date(Date.now() + 1000) } }
+				);
+				return toArray();
+			};
+			return cursor;
+		}) as typeof collections.chatWakes.find);
+		await forgetSession(person.user._id, deviceId, session.id, a);
+		spy.mockRestore();
+		expect((await row())?.stopped).toBeUndefined();
+	});
+
 	it("removes the row of a deleted session", async () => {
 		const a = await seedConversation();
 		const session = await startFrom(a);

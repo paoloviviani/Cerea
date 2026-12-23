@@ -289,7 +289,15 @@ export async function forgetSession(
 	};
 	try {
 		if (deleted) await collections.agentSessionChats.deleteMany(where);
-		else await collections.agentSessionChats.updateMany(where, { $set: { stopped: true } });
+		else {
+			// Each row only as it was read: a prompt that lands meanwhile is never flagged.
+			for (const row of rows) {
+				await collections.agentSessionChats.updateOne(
+					{ _id: row._id, updatedAt: row.updatedAt },
+					{ $set: { stopped: true } }
+				);
+			}
+		}
 		for (const row of waiting) {
 			await collections.chatWakes.updateOne(
 				{ _id: row._id, ...notStarted },
