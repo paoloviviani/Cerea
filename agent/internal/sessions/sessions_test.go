@@ -589,6 +589,30 @@ func TestForgetAsksOfADeletedSessionAndItsSubagents(t *testing.T) {
 	}
 }
 
+// A process that restarted says nothing of the turns it was running.
+func TestWithdrawPendingEndsRunningTurns(t *testing.T) {
+	m := New(newFakeBackend(), policy.Default())
+	m.Track("/ws", backend.Session{ID: "busy", Status: backend.StatusBusy})
+	m.Track("/ws", backend.Session{ID: "waiting", Status: backend.StatusRetry})
+	m.Track("/ws", backend.Session{ID: "quiet", Status: backend.StatusIdle})
+	m.WithdrawPending()
+	said := map[string]backend.SessionStatus{}
+	for len(m.Events()) > 0 {
+		env := <-m.Events()
+		if env.Event.Kind == backend.EventStatus {
+			said[env.SessionID] = env.Event.Status
+		}
+	}
+	if len(said) != 2 || said["busy"] != backend.StatusIdle || said["waiting"] != backend.StatusIdle {
+		t.Errorf("announced = %v, want idle for the two that were running", said)
+	}
+	for _, id := range []string{"busy", "waiting"} {
+		if got, _ := m.Status(id); got != backend.StatusIdle {
+			t.Errorf("%s status = %q, want idle", id, got)
+		}
+	}
+}
+
 func TestWithdrawPendingClosesEveryAsk(t *testing.T) {
 	m := New(newFakeBackend(), policy.Default())
 	m.Track("/ws", backend.Session{ID: "s1"})

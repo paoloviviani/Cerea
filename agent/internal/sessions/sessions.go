@@ -1690,9 +1690,10 @@ func (m *Materializer) withdrawLocked(st *sessionState) []Envelope {
 
 // WithdrawPending closes every permission and question ask the materializer
 // still holds, announcing each as rejected/resolved so no client keeps a card
-// for it. It is for the moment the backend process was restarted on purpose
-// (a tightened ceiling): its asks lived in its memory and are gone, and a card
-// for one would answer into nothing.
+// for it, and ends every running turn as idle. It is for the start of a new
+// backend process: the old one's asks and turns lived in its memory and are
+// gone, a card for one would answer into nothing, and a session would be
+// listed as busy for good.
 func (m *Materializer) WithdrawPending() {
 	m.mu.Lock()
 	for _, h := range m.held {
@@ -1701,6 +1702,12 @@ func (m *Materializer) WithdrawPending() {
 	var envs []Envelope
 	for _, st := range m.sessions {
 		envs = append(envs, m.withdrawLocked(st)...)
+		// its turn died with the process, which will never say so itself
+		if st.status == backend.StatusBusy || st.status == backend.StatusRetry {
+			st.status = backend.StatusIdle
+			st.retry = nil
+			envs = append(envs, m.appendRingLocked(st, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle}))
+		}
 	}
 	m.mu.Unlock()
 	for _, env := range envs {
