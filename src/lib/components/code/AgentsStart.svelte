@@ -13,11 +13,16 @@
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
 	import { agentDisplayTitle } from "#lib/utils/codeAgentTitle.ts";
-	import { groupSessions, type StartMachine, type StartRow } from "#lib/utils/agentsStart.ts";
+	import {
+		groupSessions,
+		pendingSessions,
+		type StartMachine,
+		type StartRow,
+	} from "#lib/utils/agentsStart.ts";
 	import { formatRelativeTime } from "#lib/utils/relativeTime.ts";
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
-	import { codeNeedsYou, sessionKey } from "#lib/stores/codeNeedsYou.svelte.ts";
+	import { codeNeedsYou } from "#lib/stores/codeNeedsYou.svelte.ts";
 	import {
 		bindCodeCacheOwner,
 		codeTreeCache,
@@ -83,9 +88,7 @@
 				: [];
 		})
 	);
-	const groups = $derived(
-		groupSessions(machines, new Set(codeNeedsYou.pending.map((ref) => sessionKey(ref))))
-	);
+	const groups = $derived(groupSessions(machines, pendingSessions(codeNeedsYou.pending)));
 	const count = $derived(groups.waiting.length + groups.working.length + groups.recent.length);
 	const loading = $derived(online.some((d) => !(d.id in codeTreeCache.trees)));
 	// Every online computer was asked and none answered.

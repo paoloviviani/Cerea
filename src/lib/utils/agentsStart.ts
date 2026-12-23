@@ -22,6 +22,18 @@ export interface StartGroups {
 
 const time = (row: StartRow): number => new Date(row.session.updatedAt).getTime() || 0;
 
+/** The sessions the pending asks belong to, as `${machineId}:${sessionId}`: the one that asks and,
+ * for a subagent's ask, the top-level session the page lists. */
+export function pendingSessions(
+	refs: { deviceId: string; sessionId: string; rootId?: string }[]
+): Set<string> {
+	return new Set(
+		refs.flatMap(({ deviceId, sessionId, rootId }) =>
+			[sessionId, rootId].filter(Boolean).map((id) => `${deviceId}:${id}`)
+		)
+	);
+}
+
 /**
  * The sessions of every machine, newest first, by what they need: waiting for
  * an answer, running, and the latest of the rest. A session waits when its state

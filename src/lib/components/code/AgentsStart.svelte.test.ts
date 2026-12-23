@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPending, publishPending } from "#lib/stores/codeNeedsYou.svelte.ts";
 import { page } from "vitest/browser";
 import { renderWithApp, unmountRendered } from "#lib/components/__tests__/renderWithApp.ts";
 import { codeDeviceList, type CodeDeviceView } from "#lib/stores/codeDeviceList.svelte.ts";
@@ -81,6 +82,14 @@ describe("the Agents start page", () => {
 		expect(api.agents).not.toHaveBeenCalledWith("d1");
 	});
 
+	it("lists a session under Waiting for you when its subagent asks", async () => {
+		publishPending([{ deviceId: "d1", sessionId: "child", rootId: "a3" }]);
+		const screen = await mount();
+		await expect
+			.element(screen.getByTestId("agents-start-waiting"))
+			.toMatchTextContent("Older one");
+		clearPending();
+	});
 	it("shows a placeholder until the first read answers", async () => {
 		api.agents.mockReturnValue(new Promise(() => {}));
 		api.workspaces.mockReturnValue(new Promise(() => {}));

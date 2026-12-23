@@ -141,7 +141,7 @@
 
 	$effect(() => {
 		if (!publish) return;
-		publishPending(codeAsks.items.map((i) => ({ deviceId: i.deviceId, sessionId: i.sessionId })));
+		publishPending(codeAsks.items);
 	});
 	$effect(() => {
 		if (!publish) return;

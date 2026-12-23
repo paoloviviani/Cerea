@@ -51,7 +51,8 @@ permission step, preset from your defaults), a model and an optional title. Set 
 offer your default model, the session uses the computer's own and says so.
 
 An open session shows its own title at the top, with its workspace beside it where there is room.
-Each step the agent takes is named in words ("Read cart.py", "Ran a command"); open a step to see the
+Each step the agent takes is named in words ("Read cart.py", "Ran a command: npm test"), a command
+with the start of what was actually run; open a step to see the
 tool's own name, what it was given and what came back.
 
 A session reads like a chat. A long one opens on its newest messages and loads earlier ones as you
@@ -82,7 +83,7 @@ above the box as **Waiting for the agent to finish**, and you can cancel it unti
 
 A chat that started or prompted a session shows a card for it. **Follow here** opens the session beside
 the chat (over it on a phone): its transcript, what it asks, **Stop**, and a message box that writes to the
-agent. The chat stays where it was. Files, changes and the terminal are on the Agents page, with
+agent. The chat stays where it was; **Close panel** on the card closes it again. Files, changes and the terminal are on the Agents page, with
 **Open in Agents**. An approval or question is answered on the newest card of the session, or in the side
 panel while it is open.
 

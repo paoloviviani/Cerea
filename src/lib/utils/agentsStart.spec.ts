@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupSessions, START_RECENT_MAX, type StartMachine } from "./agentsStart";
+import { groupSessions, pendingSessions, START_RECENT_MAX, type StartMachine } from "./agentsStart";
 import type { CodeAgentSession } from "#lib/types/CodeAgent.ts";
 
 const session = (id: string, minute: number, extra: Partial<CodeAgentSession> = {}) =>
@@ -56,5 +56,16 @@ describe("groupSessions", () => {
 	it("caps the recent group only", () => {
 		const many = Array.from({ length: 25 }, (_, i) => session(`s${i}`, i));
 		expect(groupSessions([machine(many)], new Set()).recent).toHaveLength(START_RECENT_MAX);
+	});
+});
+
+describe("pendingSessions", () => {
+	it("lists a session as waiting when its subagent asks", () => {
+		const pending = pendingSessions([{ deviceId: "d1", sessionId: "child", rootId: "root" }]);
+		const groups = groupSessions(
+			[machine([session("root", 1), session("child", 2, { parentId: "root" })])],
+			pending
+		);
+		expect(ids(groups.waiting)).toEqual(["root"]);
 	});
 });
