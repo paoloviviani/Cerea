@@ -634,7 +634,10 @@ export function buildReviewContext(input: ContextInput): ReviewContext {
 	return {
 		userWords: words?.text ?? null,
 		// A command that already ran may be a request already carried out: it does not count again.
-		requestsKnown: !!words?.complete && input.priorCalls !== undefined && !repeated,
+		// Only the agents' reviewer has a policy that asks; the chat's context does not carry it.
+		...(input.agentBudget
+			? { requestsKnown: !!words?.complete && input.priorCalls !== undefined && !repeated }
+			: {}),
 		targets: buildTargets(input.reviewedArgs, input.userMessages, input.priorCalls),
 		agentDid: buildAgentDid(
 			input.priorCalls,

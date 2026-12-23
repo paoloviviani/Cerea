@@ -158,6 +158,7 @@ export const SAMPLE_CONTEXT: ReviewContext = buildReviewContext({
 	],
 	agentExplanation: "Running the tests after the rounding fix.",
 	reviewedArgs: { command: SAMPLE_ASK.command },
+	agentBudget: true,
 });
 
 /** The fixed parts of the prompt and one rendered input, served to the settings page: generated here

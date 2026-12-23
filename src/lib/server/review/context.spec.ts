@@ -357,14 +357,16 @@ describe("whether the user's words are complete", () => {
 			userMessages: texts.map((t) => typed(t)),
 			...(priorCalls ? { priorCalls } : {}),
 			reviewedArgs: {},
+			agentBudget: true,
 		}).requestsKnown;
 	it("is false with no words, a shortened or left-out message, or unread calls", () => {
 		expect(build(["go"])).toBe(true);
 		expect(build([])).toBe(false);
-		expect(build(["u".repeat(BUDGET.userMessageChars + 1)])).toBe(false);
+		expect(build(["u".repeat(4001)])).toBe(false);
 		expect(build(Array.from({ length: 8 }, () => "u".repeat(2000)))).toBe(false);
 		expect(
-			buildReviewContext({ userMessages: [typed("go")], reviewedArgs: {} }).requestsKnown
+			buildReviewContext({ agentBudget: true, userMessages: [typed("go")], reviewedArgs: {} })
+				.requestsKnown
 		).toBe(false);
 	});
 });
@@ -417,10 +419,11 @@ describe("the whole context", () => {
 		expect(c.targets).toContain("none found");
 	});
 	it("marks parts it could not build as null", () => {
+		// The chat's context says nothing about whether requests count: its policy does not ask.
 		const c = buildReviewContext({ userMessages: [], reviewedArgs: {} });
+		expect(c).not.toHaveProperty("requestsKnown");
 		expect(c).toEqual({
 			userWords: null,
-			requestsKnown: false,
 			targets: null,
 			agentDid: null,
 			modelPrompts: null,
@@ -472,21 +475,24 @@ describe("the whole context", () => {
 
 describe("the agent frame's budgets", () => {
 	const msg = (n: number) => ({ text: "z".repeat(n), origin: "typed" });
-	const known = (n: number, count: number, agentBudget?: boolean) =>
+	const built = (n: number, count: number, agentBudget?: boolean) =>
 		buildReviewContext({
 			userMessages: Array.from({ length: count }, () => msg(n)),
 			priorCalls: [],
 			reviewedArgs: {},
 			...(agentBudget ? { agentBudget } : {}),
-		}).requestsKnown;
+		});
+	const known = (n: number, count: number) => built(n, count, true).requestsKnown;
 
 	it("4,000 characters a message and 8,000 in all, only there", () => {
-		expect(known(4000, 1, true)).toBe(true);
-		expect(known(4001, 1, true)).toBe(false);
-		expect(known(3900, 2, true)).toBe(true);
-		expect(known(3900, 3, true)).toBe(false);
-		expect(known(2501, 1)).toBe(false);
-		expect(known(2400, 4)).toBe(false);
+		expect(known(4000, 1)).toBe(true);
+		expect(known(4001, 1)).toBe(false);
+		expect(known(3900, 2)).toBe(true);
+		expect(known(3900, 3)).toBe(false);
+		expect(built(2500, 1).userWords).not.toContain("…");
+		expect(built(2501, 1).userWords).toContain("…");
+		expect(built(2400, 3).userWords).not.toContain("left out");
+		expect(built(2400, 4).userWords).toContain("left out");
 	});
 });
 

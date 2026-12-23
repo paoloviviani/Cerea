@@ -132,7 +132,6 @@ export function withRunContext(inner: ToolReviewer, sources: () => RunSources): 
 				// A context that cannot be built never blocks a review: the input says it is missing.
 				context = {
 					userWords: null,
-					requestsKnown: false,
 					targets: null,
 					agentDid: null,
 					modelPrompts: null,

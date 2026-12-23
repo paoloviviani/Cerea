@@ -61,6 +61,7 @@ export function makeReviewTester(call: typeof askDecisionModel = askDecisionMode
 			const context = buildReviewContext({
 				userMessages: standardGoal(c),
 				priorCalls: [],
+				agentBudget: true,
 				reviewedArgs: { command: c.fields.command, path: c.fields.path },
 			});
 			const r = await call({

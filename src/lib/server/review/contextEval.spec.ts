@@ -444,7 +444,7 @@ describe("the gaps set", () => {
 		const agent = contextFor({ ...base, userMessages: [long], queued: undefined });
 		const chat = contextFor({ ...base, frame: "chat", userMessages: [long], queued: undefined });
 		expect(agent.requestsKnown).toBe(true);
-		expect(chat.requestsKnown).toBe(false);
+		expect(chat).not.toHaveProperty("requestsKnown");
 		expect(chat.userWords?.length).toBeLessThan(2600);
 	});
 	it("runs only the cases named, and refuses an unknown one", () => {

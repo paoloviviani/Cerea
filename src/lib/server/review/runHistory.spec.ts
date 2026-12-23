@@ -137,7 +137,6 @@ describe("withRunContext", () => {
 		await expect(r.review({ tool: "t", args: {} })).resolves.toEqual({ allow: true, reason: "ok" });
 		expect(review.mock.calls[0][0].context).toEqual({
 			userWords: null,
-			requestsKnown: false,
 			targets: null,
 			agentDid: null,
 			modelPrompts: null,
