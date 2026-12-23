@@ -283,27 +283,40 @@ export async function createPdfViewer(
 	// The place to go back to waits for every page of the file, which can take a while: a user
 	// who has moved in the meantime stays where they went.
 	let restoring: PdfViewState | undefined;
+	/** Where the last zoom left the page area: elsewhere since, something else scrolled it. */
+	let rested: { top: number; left: number } | undefined;
+	const rest = () => (rested = { top: container.scrollTop, left: container.scrollLeft });
+	const pending = () =>
+		!rested || (rested.top === container.scrollTop && rested.left === container.scrollLeft)
+			? restoring
+			: undefined;
 	const moved = () => (restoring = undefined);
-	for (const type of ["wheel", "pointerdown", "keydown"]) {
-		container.addEventListener(type, moved, {
-			capture: true,
-			passive: true,
-			signal: events.signal,
-		});
-	}
+	const listening = { capture: true, passive: true, signal: events.signal };
+	container.addEventListener("wheel", moved, listening);
+	container.addEventListener("pointerdown", moved, listening);
+	// A key that scrolls shows in the position; one typed into a field may not scroll at all.
+	container.addEventListener(
+		"keydown",
+		({ target }) => {
+			const field = target as HTMLElement;
+			if (field.isContentEditable || field.matches("input, textarea, select")) moved();
+		},
+		listening
+	);
 	/** The zoom needs no other page, so it does not wait. */
 	function rescale(): void {
 		const scale = restoring?.scale;
 		if (scale && scale !== FIT_WIDTH) viewer.currentScaleValue = scale;
 		else fitWidth();
+		rest();
 	}
 	function applyRestore(): void {
 		if (!restoring || !viewer.pagesCount) return;
 		// Read in the frame itself: the user may move before it, and a busy machine draws it late.
 		requestAnimationFrame(() => {
-			const state = restoring;
-			if (!state) return;
+			const state = pending();
 			restoring = undefined;
+			if (!state) return;
 			container.scrollTop = state.top;
 			container.scrollLeft = state.left;
 		});
@@ -369,7 +382,12 @@ export async function createPdfViewer(
 		refit = setTimeout(() => {
 			if (container.clientWidth !== width) {
 				width = container.clientWidth;
-				if (viewer.pagesCount && fitting()) fitWidth();
+				if (viewer.pagesCount && fitting()) {
+					// The refit scrolls too, which is not the user moving.
+					restoring = pending();
+					fitWidth();
+					rest();
+				}
 			}
 			viewer.update();
 		}, 100);
@@ -390,13 +408,16 @@ export async function createPdfViewer(
 	return {
 		doc,
 		editor,
-		viewState: () => ({
-			scale: viewer.currentScaleValue ?? FIT_WIDTH,
-			top: container.scrollTop,
-			left: container.scrollLeft,
-		}),
+		// Rebuilt again before the last place was reached: that place is still the user's.
+		viewState: () =>
+			pending() ?? {
+				scale: viewer.currentScaleValue ?? FIT_WIDTH,
+				top: container.scrollTop,
+				left: container.scrollLeft,
+			},
 		restore(state) {
 			restoring = state;
+			rested = undefined;
 			if (!viewer.pagesCount) return;
 			rescale();
 			void viewer.pagesPromise?.then(applyRestore);
@@ -460,6 +481,8 @@ export async function createPdfViewer(
 			return open.length > 0;
 		},
 		destroy() {
+			// The next viewer has the same page area: a frame still to come must not scroll it.
+			moved();
 			clearTimeout(refit);
 			resized.disconnect();
 			added.disconnect();

@@ -785,6 +785,11 @@ describe("the place in the file across Edit", { timeout: 90_000 }, () => {
 		numberInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 	}
 
+	const stopEditing = () =>
+		userEvent.click(all("button").find((b) => b.textContent?.trim() === "Stop editing") as Element);
+	const pageWidth = () =>
+		Math.round((q('.page[data-page-number="1"]') as HTMLElement).getBoundingClientRect().width);
+
 	/** Edit pressed on page 3, with a page of the editor's file still on its way. */
 	async function editFromPageThree() {
 		let arrive = () => {};
@@ -806,6 +811,69 @@ describe("the place in the file across Edit", { timeout: 90_000 }, () => {
 		expect(scroll().scrollTop).toBeLessThan(500);
 		arrive();
 		await expect.poll(() => scroll().scrollTop, slow).toBe(left);
+	});
+
+	it("is gone back to after editing is stopped before every page is there", async () => {
+		const { arrive, left } = await editFromPageThree();
+		await stopEditing();
+		await expect.poll(() => q('[data-testid="pdf-edit"]'), slow).not.toBeNull();
+		await expect.poll(() => q('.page[data-page-number="1"] .textLayer'), slow).not.toBeNull();
+		expect(scroll().scrollTop).toBeLessThan(500);
+		arrive();
+		await expect.poll(() => scroll().scrollTop, slow).toBe(left);
+	});
+
+	it.each(["Shift", "Control", "Escape"])("is gone back to although %s is pressed", async (key) => {
+		const { arrive, left } = await editFromPageThree();
+		scroll().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+		arrive();
+		await expect.poll(() => scroll().scrollTop, slow).toBe(left);
+	});
+
+	it("is left alone when the user presses on the page first", async () => {
+		const { arrive } = await editFromPageThree();
+		const there = scroll().scrollTop;
+		scroll().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+		arrive();
+		await settled();
+		expect(scroll().scrollTop).toBe(there);
+	});
+
+	it("is left alone when a key scrolls first", async () => {
+		const { arrive } = await editFromPageThree();
+		const before = scroll().scrollTop;
+		scroll().focus();
+		await userEvent.keyboard("{PageDown}");
+		await expect.poll(() => scroll().scrollTop, slow).toBeGreaterThan(before);
+		// The browser scrolls smoothly: let it end.
+		await settled();
+		const there = scroll().scrollTop;
+		arrive();
+		await settled();
+		expect(scroll().scrollTop).toBe(there);
+	});
+
+	// Assistive technology and the browser's own search scroll with no event to tell them by.
+	it("is left alone when a script scrolls first", async () => {
+		const { arrive } = await editFromPageThree();
+		scroll().scrollTop = 900;
+		arrive();
+		await settled();
+		expect(scroll().scrollTop).toBe(900);
+	});
+
+	it("keeps a custom zoom", async () => {
+		let zoomed = 0;
+		await edit(minimalPdf(12), "r.pdf", {}, async () => {
+			await expect.poll(() => q('.page[data-page-number="12"]'), slow).not.toBeNull();
+			const fitted = pageWidth();
+			await userEvent.click(button("Zoom out"));
+			await expect.poll(pageWidth).toBeLessThan(fitted);
+			zoomed = pageWidth();
+		});
+		await expect.poll(() => drawn(1), slow).not.toBeNull();
+		await settled();
+		expect(pageWidth()).toBe(zoomed);
 	});
 
 	it.each([
