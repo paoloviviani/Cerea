@@ -6,6 +6,7 @@ import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { isMachineOnline } from "#lib/server/code/machines.ts";
 import { machineIssuer } from "#lib/server/code/machineAuth.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { refuse } from "#lib/server/code/panel/refusal.ts";
 import {
 	upgradeRunView,
 	type GalopinUpgradeCapability,
@@ -40,13 +41,13 @@ export async function requireCodeAgents(locals: App.Locals): Promise<void> {
 		error(401, "Login required");
 	}
 	if (!codeAgentsEnabled()) {
-		error(404, "Coding agents are not turned on here.");
+		refuse(404, "not_found", "Coding agents are not turned on here.");
 	}
 	// ADR 0096: the person's own answer, cached with the session's /v1/me —
 	// no gateway call per request. A 404 like the switch-off above, so the
 	// panel reads as hidden rather than as a refusal to argue with.
 	if (!(await codeAgentsAllowedFor(locals))) {
-		error(404, "Coding agents are not available for your account.");
+		refuse(404, "not_found", "Coding agents are not available for your account.");
 	}
 }
 
@@ -168,17 +169,19 @@ export async function getOwnedDevice(
 ): Promise<CodeDevice> {
 	if (!locals.user) error(401, "Login required");
 	if (!deviceId) error(400, "A paired device is required: pass ?device=.");
+	// To an app an id that cannot be one is a computer that does not exist.
+	const unknown = { detail: "No such computer." };
 	let objectId: ObjectId;
 	try {
 		objectId = new ObjectId(deviceId);
 	} catch {
-		error(400, "Not a valid device id.");
+		refuse(400, "not_found", "Not a valid device id.", unknown);
 	}
 	const device = await collections.codeDevices.findOne({
 		_id: objectId,
 		userId: await ownerFilterValue(locals.user._id),
 	});
-	if (!device) error(404, "No such paired device.");
+	if (!device) refuse(404, "not_found", "No such paired device.", unknown);
 	return device;
 }
 
@@ -188,11 +191,20 @@ export async function getPairedDevice(
 	deviceId: string | null | undefined
 ): Promise<CodeDevice> {
 	const device = await getOwnedDevice(locals, deviceId);
-	if (device.status !== "paired") error(409, "That device is not paired yet.");
+	if (device.status !== "paired") {
+		refuse(409, "computer_not_confirmed", "That device is not paired yet.", {
+			detail: "That computer is not confirmed yet.",
+		});
+	}
 	// Nothing of the Agents panel's reaches a connectors machine: it answers every non-mcp op
 	// `unsupported` (PROTOCOL.md §10.2), so the panel does not poll it at all.
-	if (machineMode(device.machine) === "connectors") error(404, "No such paired device.");
+	if (machineMode(device.machine) === "connectors") noAgentDevice();
 	return device;
+}
+
+/** A connectors machine, to whatever asks for one that runs agents. */
+function noAgentDevice(): never {
+	refuse(404, "not_found", "No such paired device.", { detail: "No such computer." });
 }
 
 /** One of the caller's own devices that can run coding agents: a connectors machine is a 404 (as in `getPairedDevice`), paired or not. */
@@ -201,6 +213,6 @@ export async function getAgentDevice(
 	deviceId: string | null | undefined
 ): Promise<CodeDevice> {
 	const device = await getOwnedDevice(locals, deviceId);
-	if (machineMode(device.machine) === "connectors") error(404, "No such paired device.");
+	if (machineMode(device.machine) === "connectors") noAgentDevice();
 	return device;
 }

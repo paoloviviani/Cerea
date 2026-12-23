@@ -3,7 +3,6 @@
  * chunks, up to 200 MiB, any type. The audit row (path, size, outcome) is written at the commit or
  * at a refusal, never the content.
  */
-import { error } from "@sveltejs/kit";
 import type {
 	filesUploadAbort,
 	filesUploadBegin,
@@ -15,6 +14,7 @@ import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import { callOp } from "./errors.ts";
 import { requireFileWriteAllowed } from "./gates.ts";
+import { refuse } from "./refusal.ts";
 import type { CodeContext } from "./route.ts";
 
 type UploadEndpoint =
@@ -33,7 +33,11 @@ export async function uploadGate<E extends UploadEndpoint>(ctx: CodeContext<E>):
 			deviceId: ctx.deviceId,
 			workspaceId,
 		});
-		error(403, "galopin on this computer cannot take uploads yet: update it to upload files here.");
+		refuse(
+			403,
+			"not_supported_by_computer",
+			"galopin on this computer cannot take uploads yet: update it to upload files here."
+		);
 	}
 }
 

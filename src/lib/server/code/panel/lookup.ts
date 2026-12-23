@@ -1,15 +1,15 @@
 /**
  * Looks a workspace or a reply target up on the machine a route is already scoped to.
  */
-import { error } from "@sveltejs/kit";
 import type { MachineLink } from "#lib/server/code/machines.ts";
 import type { Workspace } from "#lib/types/machineProtocol.ts";
 import { callOp } from "./errors.ts";
+import { refuse } from "./refusal.ts";
 
 export async function resolveWorkspace(link: MachineLink, workspaceId: string): Promise<Workspace> {
 	const { workspaces } = await callOp(() => link.workspaceList());
 	const found = workspaces.find((workspace) => workspace.id === workspaceId);
-	if (!found) error(404, "No such workspace on this computer.");
+	if (!found) refuse(404, "not_found", "No such workspace on this computer.");
 	return found;
 }
 
@@ -32,6 +32,6 @@ export async function resolveReplyTarget(
 		const { session } = await link.sessionGet({ sessionId: childSessionId });
 		return session.id;
 	} catch {
-		error(404, "No such session on this computer.");
+		refuse(404, "not_found", "No such session on this computer.");
 	}
 }
