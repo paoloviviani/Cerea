@@ -309,6 +309,10 @@ export interface ThinkingState {
 	routed: Map<string, string>;
 	/** The part whose think block is open on the client, if any. */
 	openPart: string | null;
+	/** That part's message. */
+	openMessage?: string;
+	/** For the published messages: only the text's own order ends a block (`apart`). */
+	published?: boolean;
 	/** The last todo list this stream sent, per session (content, status,
 	 * priority): opencode re-publishes `todo.updated` with an unchanged list,
 	 * and a repeat must not make a new card. Per stream, never per server:
@@ -317,8 +321,15 @@ export interface ThinkingState {
 	todos?: Map<string, string>;
 }
 
-export function newThinkingState(): ThinkingState {
-	return { kinds: new Map(), held: new Map(), routed: new Map(), openPart: null, todos: new Map() };
+export function newThinkingState(published = false): ThinkingState {
+	return {
+		kinds: new Map(),
+		held: new Map(),
+		routed: new Map(),
+		openPart: null,
+		todos: new Map(),
+		published,
+	};
 }
 
 const streamToken = (token: string, partId?: string): AgentStreamUpdate => ({
@@ -373,6 +384,21 @@ const isSideChannel = (update: AgentStreamUpdate) =>
 	update.type === "queued";
 
 /**
+ * Whether a frame arrives apart from the text: at a time of its own, saying nothing of where the
+ * thinking ends. The panel's stream closes its block for these, a published part goes on, as it
+ * does in the message once loaded.
+ */
+const apart = (state: ThinkingState, update: AgentStreamUpdate) =>
+	isSideChannel(update) ||
+	update.type === MessageUpdateType.Elicitation ||
+	update.type === MessageUpdateType.Plan ||
+	update.type === MessageUpdateType.BackgroundTask ||
+	update.type === "user" ||
+	(update.type === MessageUpdateType.TurnState && update.state === "running") ||
+	(update.type === "messageBoundary" &&
+		(update.role === "user" || update.messageId === state.openMessage));
+
+/**
  * Whether a live `part` event replaces text the client already holds rather
  * than extending it. galopin turns a growing text part into deltas, so a
  * `part` event for a part already routed only arrives when its text is not an
@@ -418,17 +444,22 @@ function applyThinking(
 			state.held.delete(part.id);
 			out.push(...routeText(state, part.id, kind, waiting));
 		}
+		if (state.openPart === part.id) state.openMessage = part.messageId;
 		return out;
 	}
 	if (event.kind === "delta") {
 		if (event.field !== "text") return [];
 		const kind = state.kinds.get(event.partId);
-		if (kind) return routeText(state, event.partId, kind, event.delta);
+		if (kind) {
+			const out = routeText(state, event.partId, kind, event.delta);
+			if (state.openPart === event.partId) state.openMessage = event.messageId;
+			return out;
+		}
 		state.held.set(event.partId, (state.held.get(event.partId) ?? "") + event.delta);
 		return [];
 	}
 	const out = frames();
-	if (out.every(isSideChannel)) return out;
+	if (out.every(state.published ? (update) => apart(state, update) : isSideChannel)) return out;
 	// The turn moved on (a tool, a boundary, a status): thinking is over, and
 	// what never found its part is the answer after all.
 	return [...closeThinking(state), ...releaseHeld(state), ...out];
@@ -976,10 +1007,16 @@ function answeredQuestionFromPart(part: Part): AgentStreamUpdate[] {
 /** The reasoning part a snapshot leaves open: the last part of the last
  * message, when the session is busy, so the deltas that follow continue its
  * block. */
-function trailingReasoning(transcript: Transcript): string | null {
+function trailingReasoning(transcript: Transcript, published = false): string | null {
 	if (transcript.status !== "busy" && transcript.status !== "retry") return null;
-	const last = (transcript.messages ?? []).at(-1);
-	const part = (last?.parts ?? []).at(-1);
+	const messages = transcript.messages ?? [];
+	// Published, the block goes on over what live does not end it for: a user's message after it,
+	// and a part that has no text yet.
+	const last = published
+		? messages.findLast(({ message }) => message.role === "assistant")
+		: messages.at(-1);
+	const parts = last?.parts ?? [];
+	const part = published ? parts.findLast((p) => !("text" in p) || p.text) : parts.at(-1);
 	return part?.type === "reasoning" && part.text ? part.id : null;
 }
 
@@ -992,9 +1029,10 @@ export function seedThinking(
 	state: ThinkingState,
 	openPart: string | null
 ): void {
-	for (const { parts } of transcript.messages ?? []) {
+	for (const { message, parts } of transcript.messages ?? []) {
 		for (const part of parts ?? []) {
 			if (part.role === "user") continue;
+			if (part.id === openPart) state.openMessage = message.id;
 			if (part.type !== "reasoning" && !(part.type === "text" && !part.synthetic)) continue;
 			state.kinds.set(part.id, part.type);
 			if (part.text) state.routed.set(part.id, part.text);
@@ -1135,6 +1173,31 @@ export function transcriptMessagesToUpdates(
 	return updates;
 }
 
+/** A block of thinking closed and reopened with nothing between, made one. */
+export function joinedThinking(updates: AgentStreamUpdate[]): AgentStreamUpdate[] {
+	const out: AgentStreamUpdate[] = [];
+	/** Where the block that just closed is, while only side-channel frames follow. */
+	let closed: number | undefined;
+	for (const update of updates) {
+		const whole =
+			update.type === MessageUpdateType.Stream && update.partId === undefined
+				? update.token
+				: undefined;
+		const before = closed === undefined ? undefined : out[closed];
+		if (whole?.startsWith(THINK_OPEN) && before?.type === MessageUpdateType.Stream) {
+			const joined =
+				before.token.slice(0, -THINK_CLOSE.length) + "\n\n" + whole.slice(THINK_OPEN.length);
+			out[closed as number] = streamToken(joined);
+			if (!joined.endsWith(THINK_CLOSE)) closed = undefined;
+			continue;
+		}
+		if (whole?.startsWith(THINK_OPEN) && whole.endsWith(THINK_CLOSE)) closed = out.length;
+		else if (!isSideChannel(update)) closed = undefined;
+		out.push(update);
+	}
+	return out;
+}
+
 /** A whole snapshot (`session.sync`'s `Transcript`, or an offline read) →
  * the panel frames a fresh mount replays.
  *
@@ -1146,7 +1209,9 @@ export function snapshotToUpdates(
 	transcript: Transcript,
 	imageUrl?: ToolImageUrl,
 	sessionId?: string,
-	thinking?: ThinkingState
+	thinking?: ThinkingState,
+	/** Thinking parts that follow one another are one block, as they are live. */
+	joinThinking = false
 ): AgentStreamUpdate[] {
 	const updates: AgentStreamUpdate[] = [];
 	let lastAssistantError: string | undefined;
@@ -1154,7 +1219,7 @@ export function snapshotToUpdates(
 		// What the snapshot below sends is every part's whole text, so that is
 		// what the client holds for it.
 		thinking.routed.clear();
-		seedThinking(transcript, thinking, trailingReasoning(transcript));
+		seedThinking(transcript, thinking, trailingReasoning(transcript, thinking.published));
 	}
 	const openPart = thinking?.openPart ?? null;
 	// The task plan goes where it last changed: right after the message that
@@ -1187,9 +1252,14 @@ export function snapshotToUpdates(
 	}
 	// The last assistant's ending is the snapshot's final frame below (it
 	// follows the live status); every earlier failed turn closes in place.
-	updates.push(
-		...transcriptMessagesToUpdates(transcript, imageUrl, openPart, planAfter, lastAssistantId)
+	const history = transcriptMessagesToUpdates(
+		transcript,
+		imageUrl,
+		openPart,
+		planAfter,
+		lastAssistantId
 	);
+	updates.push(...(joinThinking ? joinedThinking(history) : history));
 	// The follow-ups the machine holds for the running turn, always, empty included: every
 	// snapshot (a first connect, a reconnect, a reload) replaces what a client shows, so a
 	// stale waiting entry never survives it. Part of the snapshot, so before historyDone.

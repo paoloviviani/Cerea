@@ -33,6 +33,14 @@ const harness = await import("./agentStreamHarness.ts");
 
 const events = await import("../../../../../routes/api/v3/agents/events/+server.ts");
 const messages = await import("../../../../../routes/api/v3/agents/messages/+server.ts");
+const toolUpdates = await import("../../../../../routes/api/v3/agents/tool-updates/+server.ts");
+const revert = await import("../../../../../routes/api/v3/agents/revert/+server.ts");
+const oldRevert =
+	await import("../../../../../routes/api/v2/code/v1/agents/[id=codeId]/revert/+server.ts");
+const oldUnrevert =
+	await import("../../../../../routes/api/v2/code/v1/agents/[id=codeId]/unrevert/+server.ts");
+const { followTimings } = await import("../agentAccess.ts");
+const { setBusForTests } = await import("#lib/server/bus/index.ts");
 const subagents = await import("../../../../../routes/api/v3/agents/subagents/+server.ts");
 const content = await import("../../../../../routes/api/v3/agents/attachments/content/+server.ts");
 const images = await import("../../../../../routes/api/v3/agents/images/+server.ts");
@@ -201,17 +209,15 @@ describe.each(RECORDINGS)("a recording of %s", (_name, steps) => {
 		// Loaded afterwards: the same objects from the stream and from the pages.
 		const loaded = await load(s);
 		const page = await pages(s);
-		expect(harness.comparable(page.items)).toEqual(harness.comparable(loaded.messages));
-		// And what was followed live is that too, the asks apart (history keeps none).
-		expect(harness.comparable(client.messages, { approvals: false })).toEqual(
-			harness.comparable(page.items, { approvals: false })
-		);
+		expect(harness.view({ messages: page.items })).toEqual(harness.view(loaded));
+		// And what was followed live is that too.
+		expect(harness.view(client)).toEqual(harness.view({ messages: page.items }));
 	});
 
 	it("comes back whole wherever its stream is cut", async () => {
 		const first = await start();
 		const { client: whole, after } = await follow(first, steps);
-		const expected = harness.comparable(whole.messages, { approvals: false });
+		const expected = harness.view(whole);
 		const total = whole.seen.length - after;
 		let replayed = 0;
 		for (let cut = 0; cut < total; cut++) {
@@ -230,9 +236,7 @@ describe.each(RECORDINGS)("a recording of %s", (_name, steps) => {
 			await read(stream, client, ready);
 			stream.cancel();
 			if (client.state.resets === resets) replayed++;
-			expect(harness.comparable(client.messages, { approvals: false }), `cut ${cut}`).toEqual(
-				expected
-			);
+			expect(harness.view(client), `cut ${cut}`).toEqual(expected);
 		}
 		// Not only by starting over.
 		expect(replayed).toBeGreaterThan(0);
@@ -241,7 +245,7 @@ describe.each(RECORDINGS)("a recording of %s", (_name, steps) => {
 	it("goes on after a resume in the middle of the turn", async () => {
 		const first = await start();
 		const { client: whole } = await follow(first, steps);
-		const expected = harness.comparable(whole.messages, { approvals: false });
+		const expected = harness.view(whole);
 		let replayed = 0;
 		for (let half = 1; half < steps.length; half++) {
 			const s = first.another(`${first.agentId}-${half}`);
@@ -263,9 +267,7 @@ describe.each(RECORDINGS)("a recording of %s", (_name, steps) => {
 			mark(at);
 			await read(stream, client, marked as never);
 			stream.cancel();
-			expect(harness.comparable(client.messages, { approvals: false }), `after ${half}`).toEqual(
-				expected
-			);
+			expect(harness.view(client), `after ${half}`).toEqual(expected);
 		}
 		expect(replayed).toBeGreaterThan(0);
 	}, 120_000);
@@ -443,7 +445,9 @@ describe("pages", () => {
 			before = page.before;
 		}
 		expect(seen.map((m) => m.id)).toEqual(whole.map((m) => m.id));
-		expect(harness.comparable(seen as never)).toEqual(harness.comparable(whole as never));
+		expect(harness.view({ messages: seen as never })).toEqual(
+			harness.view({ messages: whole as never })
+		);
 	});
 
 	it("says ready with hasMore and before when the snapshot was a page", async () => {
@@ -623,6 +627,7 @@ describe("who gets through", () => {
 		["events", events.GET, {}],
 		["messages", messages.GET, {}],
 		["subagents", subagents.GET, {}],
+		["tool updates", toolUpdates.GET, { messageId: "a1", id: "c1" }],
 		["file", content.GET, { fileId }],
 		["image", images.GET, { sha256: fileId }],
 	];
@@ -657,5 +662,538 @@ describe("who gets through", () => {
 			query: query({ deviceId: new ObjectId().toHexString(), agentId: s.agentId }),
 		});
 		expect(res.body.code).toBe("not_found");
+	});
+});
+
+// -- faults the recordings do not reach ----------------------------------------------------------
+
+type Step = import("./agentStreamHarness.ts").Step;
+
+const msg = (id: string, role: "user" | "assistant" = "assistant"): Step => ({
+	kind: "message",
+	message: { id, role, createdAt: harness.AT },
+});
+const part = (messageId: string, id: string, type: "text" | "reasoning", text = ""): Step => ({
+	kind: "part",
+	part: { id, messageId, role: "assistant", type, text },
+});
+const delta = (messageId: string, partId: string, text: string): Step => ({
+	kind: "delta",
+	messageId,
+	partId,
+	role: "assistant",
+	field: "text",
+	delta: text,
+});
+const toolPart = (messageId: string, callId: string, over: object = {}): Step => ({
+	kind: "part",
+	part: {
+		id: callId,
+		messageId,
+		role: "assistant",
+		type: "tool",
+		callId,
+		tool: "bash",
+		status: "completed",
+		input: { command: "ls" },
+		output: "ok",
+		...over,
+	},
+});
+const busy: Step = { kind: "status", status: "busy" };
+const idle: Step = { kind: "status", status: "idle" };
+const ask = (id: string) => ({
+	id,
+	sessionId: "s",
+	tool: "bash",
+	title: "t",
+	patterns: [],
+	metadata: {},
+	always: [],
+});
+const asked = (id: string): Step => ({ kind: "permission.asked", request: ask(id) });
+const replied = (id: string): Step => ({
+	kind: "permission.replied",
+	requestId: id,
+	decision: "once",
+	by: "user",
+});
+const childAsked: Step = {
+	child: "child-9",
+	event: { kind: "permission.asked", request: ask("child-ask") },
+};
+const prompted = (id: string, text: string): Step[] => [
+	msg(id, "user"),
+	{ kind: "part", part: { id: `${id}-t`, messageId: id, role: "user", type: "text", text } },
+];
+
+const partsOf = (client: Client, id: string) =>
+	client.messages.find((m) => m.id === id)?.parts.map((p) => [p.id, p.type, p.text]);
+
+/** Follows: `before` happens, the client connects, then `after`. */
+async function joining(s: Session, before: Step[], after: Step[]) {
+	for (const step of before) s.emit(step);
+	const stream = await connect(s);
+	const client = harness.v3Client();
+	await read(stream, client, ready);
+	for (const step of after) s.emit(step);
+	mark(s);
+	await read(stream, client, marked as never);
+	stream.cancel();
+	return client;
+}
+
+describe("what arrives apart from the text", () => {
+	const opening: Step[] = [...prompted("u1", "Go"), busy, msg("a1")];
+	const thought: Step[] = [part("a1", "r1", "reasoning"), delta("a1", "r1", "One ")];
+	const rest: Step[] = [
+		delta("a1", "r1", "two."),
+		part("a1", "t1", "text"),
+		delta("a1", "t1", "Answer."),
+		idle,
+	];
+	const expected = [
+		["p0", "reasoning", "One two."],
+		["p1", "text", "Answer."],
+	];
+
+	async function same(s: Session, client: Client) {
+		expect(partsOf(client, "a1")?.map(([, type, text]) => [type, text])).toEqual(
+			expected.map(([, type, text]) => [type, text])
+		);
+		expect(JSON.stringify(client.messages)).not.toContain("think>");
+		expect(harness.view(client)).toEqual(harness.view(await load(s)));
+	}
+
+	it("leaves thinking open when a sub-agent asks during it", async () => {
+		const s = await start();
+		await same(s, await joining(s, [], [...opening, ...thought, childAsked, ...rest]));
+	});
+
+	it("leaves thinking open on a connect while a sub-agent's ask waits", async () => {
+		const s = await start();
+		await same(s, await joining(s, [...opening, ...thought, childAsked], rest));
+	});
+
+	it("leaves thinking open on a connect to a message that wrote a task plan", async () => {
+		const s = await start();
+		const plan: Step[] = [
+			toolPart("a1", "c1", { tool: "todowrite" }),
+			{ kind: "todo", todos: [{ id: "1", content: "Read", status: "pending" }] },
+		];
+		const client = await joining(s, [...opening, ...plan, ...thought], rest);
+		await same(s, client);
+	});
+
+	it("does not split thinking for what is not the text's own", async () => {
+		const s = await start();
+		const client = await joining(
+			s,
+			[],
+			[
+				...opening,
+				toolPart("a1", "c1", { tool: "todowrite" }),
+				asked("p1"),
+				...thought,
+				replied("p1"),
+				busy,
+				msg("a1"),
+				...prompted("u2", "Steer"),
+				{ kind: "todo", todos: [{ id: "1", content: "Read", status: "pending" }] },
+				...rest,
+			]
+		);
+		await same(s, client);
+	});
+
+	it("goes on thinking over a steer and a part that has no text yet", async () => {
+		const s = await start();
+		const before: Step[] = [
+			...opening,
+			...thought,
+			...prompted("u2", "Steer"),
+			part("a1", "r2", "reasoning"),
+		];
+		const client = await joining(s, before, [delta("a1", "r2", "Three."), idle]);
+		expect(partsOf(client, "a1")).toEqual([["p0", "reasoning", "One \n\nThree."]]);
+		expect(harness.view(client)).toEqual(harness.view(await load(s)));
+	});
+
+	it("does not split an answer, a code fence included", async () => {
+		const s = await start();
+		const client = await joining(
+			s,
+			[],
+			[
+				...opening,
+				part("a1", "t1", "text"),
+				delta("a1", "t1", "```js\nconst a = 1;\n"),
+				childAsked,
+				delta("a1", "t1", "const b = 2;\n```"),
+				idle,
+			]
+		);
+		expect(partsOf(client, "a1")).toEqual([
+			["p0", "text", "```js\nconst a = 1;\nconst b = 2;\n```"],
+		]);
+		expect(harness.view(client)).toEqual(harness.view(await load(s)));
+	});
+
+	it("gives consecutive thinking the same parts live and loaded", async () => {
+		const s = await start();
+		const client = await joining(
+			s,
+			[],
+			[
+				...opening,
+				...thought,
+				part("a1", "r2", "reasoning"),
+				delta("a1", "r2", "Three."),
+				part("a1", "t1", "text"),
+				delta("a1", "t1", "Answer."),
+				idle,
+			]
+		);
+		expect(partsOf(client, "a1")).toEqual([
+			["p0", "reasoning", "One \n\nThree."],
+			["p1", "text", "Answer."],
+		]);
+		expect(partsOf(await load(s), "a1")).toEqual(partsOf(client, "a1"));
+		expect((await pages(s)).items[1]).toMatchObject({ parts: [{ id: "p0" }, { id: "p1" }] });
+	});
+});
+
+describe("a resume while something is asked", () => {
+	async function resume(s: Session, before: Step[], away: Step[]) {
+		let stream = await connect(s);
+		const client = harness.v3Client();
+		await read(stream, client, ready);
+		for (const step of before) s.emit(step);
+		mark(s);
+		await read(stream, client, marked as never);
+		stream.cancel();
+		for (const step of away) s.emit(step);
+		const resets = client.state.resets;
+		stream = await connect(s, client.lastEventId);
+		await read(stream, client, ready);
+		stream.cancel();
+		expect(client.state.resets).toBe(resets + 1);
+		expect(harness.view(client)).toEqual(harness.view(await load(s)));
+		return client;
+	}
+	const answer = (id: string, text: string): Step[] => [
+		msg(id),
+		part(id, `${id}-t`, "text"),
+		delta(id, `${id}-t`, text),
+	];
+
+	it("holds one copy of an ask made on an earlier message", async () => {
+		const s = await start();
+		const client = await resume(
+			s,
+			[...prompted("u1", "Go"), busy, ...answer("a1", "One"), asked("p1")],
+			answer("a2", "Two")
+		);
+		expect(harness.openAsks(client.messages, client.loose)).toHaveLength(1);
+	});
+
+	it("holds one copy of an ask kept beside the messages", async () => {
+		const s = await start();
+		const client = await resume(
+			s,
+			[...prompted("u1", "Go"), busy, asked("p1")],
+			answer("a1", "One")
+		);
+		expect(harness.openAsks(client.messages, client.loose)).toHaveLength(1);
+	});
+
+	it("closes what was answered while it was away", async () => {
+		const s = await start();
+		const client = await resume(
+			s,
+			[...prompted("u1", "Go"), busy, ...answer("a1", "One"), asked("p1")],
+			[replied("p1"), delta("a1", "a1-t", " more")]
+		);
+		expect(harness.openAsks(client.messages, client.loose)).toEqual([]);
+	});
+
+	it("starts over while a question waits", async () => {
+		const s = await start();
+		const question: Step = {
+			kind: "question.asked",
+			request: {
+				id: "q1",
+				questions: [{ header: "h", question: "w?", options: [{ label: "A", description: "a" }] }],
+			},
+		};
+		const client = await resume(
+			s,
+			[...prompted("u1", "Go"), busy, ...answer("a1", "One"), question],
+			answer("a2", "Two")
+		);
+		expect(harness.openAsks(client.messages, client.loose)).toHaveLength(1);
+	});
+});
+
+describe("a revert", () => {
+	const turn = (n: number): Step[] => [
+		...prompted(`u${n}`, `Prompt ${n}`),
+		busy,
+		msg(`a${n}`),
+		part(`a${n}`, `t${n}`, "text"),
+		delta(`a${n}`, `t${n}`, `Answer ${n}.`),
+		idle,
+	];
+	const revertV3 = (s: Session, messageId: string | null) =>
+		call(revert.POST, token, { body: { computerId: s.deviceId, agentId: s.agentId, messageId } });
+	const revertOld = async (s: Session, handler: RequestHandler, body: object) =>
+		(
+			await testRequest(handler, {
+				path: `/api/v2/code/v1/agents/${s.agentId}/revert?device=${s.deviceId}`,
+				method: "POST",
+				params: { id: s.agentId },
+				headers: {
+					cookie: owner.cookie,
+					origin: "http://localhost:5173",
+					"content-type": "application/json",
+				},
+				body: JSON.stringify(body),
+			})
+		).status;
+
+	it.each(["v3", "panel"])("by the %s route reaches every open stream", async (api) => {
+		const s = await start();
+		for (const step of [...turn(1), ...turn(2)]) s.emit(step);
+		const streams = [await connect(s), await connect(s)];
+		const clients = [harness.v3Client(), harness.v3Client()];
+		for (const i of [0, 1]) await read(streams[i], clients[i], ready);
+		const cursor = clients[0].lastEventId;
+
+		if (api === "v3") expect((await revertV3(s, "u2")).status).toBeLessThan(300);
+		else expect(await revertOld(s, oldRevert.POST, { messageId: "u2" })).toBe(200);
+		for (const i of [0, 1]) {
+			await read(streams[i], clients[i], (e) => e.event === "reset");
+			await read(streams[i], clients[i], ready);
+			expect(clients[i].messages.map((m) => m.id)).toEqual(["u1", "a1"]);
+		}
+		for (const step of turn(3)) s.emit(step);
+		mark(s);
+		const fresh = await load(s);
+		for (const i of [0, 1]) {
+			await read(streams[i], clients[i], marked as never);
+			streams[i].cancel();
+			expect(harness.view(clients[i])).toEqual(harness.view(fresh));
+		}
+
+		// From a cursor of before the revert.
+		const stream = await connect(s, cursor);
+		const late = harness.v3Client();
+		late.apply({ event: "reset", data: {} });
+		await read(stream, late, ready);
+		stream.cancel();
+		expect(late.seen[0].event).toBe("reset");
+		expect(harness.view(late)).toEqual(harness.view(fresh));
+	});
+
+	it("and its undo are not resumed past, though the sequence has not moved", async () => {
+		const s = await start();
+		for (const step of [...turn(1), ...turn(2)]) s.emit(step);
+		const client = await load(s);
+		for (const undo of [false, true]) {
+			const cursor = client.lastEventId;
+			if (undo) expect(await revertOld(s, oldUnrevert.POST, {})).toBe(200);
+			else await revertV3(s, "u2");
+			const stream = await connect(s, cursor);
+			await read(stream, client, ready);
+			stream.cancel();
+			expect(client.messages.map((m) => m.id)).toEqual(
+				undo ? ["u1", "a1", "u2", "a2"] : ["u1", "a1"]
+			);
+		}
+	});
+
+	it("is heard over the bus from another process", async () => {
+		const { Bus } = await import("#lib/server/bus/index.ts");
+		let deliver: (channel: string, from: string) => void = () => undefined;
+		let channels = new Set<string>();
+		setBusForTests(
+			new Bus({
+				isUp: () => true,
+				publish: async () => undefined,
+				subscribe: async (channel) => void channels.add(channel),
+				unsubscribe: async () => undefined,
+				onMessage: (handler) => (deliver = handler),
+				onState: () => undefined,
+				close: () => undefined,
+				hashSet: async () => undefined,
+				hashGetAll: async () => ({}),
+				hashDelete: async () => undefined,
+			})
+		);
+		try {
+			const s = await start();
+			for (const step of turn(1)) s.emit(step);
+			const stream = await connect(s);
+			const client = harness.v3Client();
+			await read(stream, client, ready);
+			const channel = [...channels].find((c) => c.includes("agent-reverted"));
+			expect(channel).toBeDefined();
+			s.transcript.messages.length = 0;
+			deliver(channel as string, "another process");
+			await read(stream, client, (e) => e.event === "reset");
+			await read(stream, client, ready);
+			stream.cancel();
+			expect(client.messages).toEqual([]);
+			channels = new Set();
+		} finally {
+			setBusForTests(undefined);
+		}
+	});
+});
+
+describe("a stream ends", () => {
+	const drain = async (stream: Stream) => {
+		while (await stream.next());
+	};
+	const follow = async (s: Session, as?: Record<string, string>) => {
+		const stream = as
+			? await harness.openStream(events.GET, {
+					path: `/api/v3/agents/events?${query(s)}`,
+					routeId: "/api/v3/agents/events" as never,
+					headers: as,
+				})
+			: await connect(s);
+		await read(stream, harness.v3Client(), ready);
+		return stream;
+	};
+	beforeEach(() => void (followTimings.accessMs = 50));
+	afterEach(() => void (followTimings.accessMs = 30_000));
+
+	it.each([
+		["the right to coding agents goes", async () => void (flags.access = false)],
+		[
+			"the computer is removed",
+			async (s: Session) =>
+				void (await database.collections.codeDevices.deleteOne({
+					_id: new ObjectId(s.deviceId),
+				})),
+		],
+		["the computer's link goes", async (s: Session) => s.machine.close()],
+	])("when %s, and gives its place back", async (_name, lose) => {
+		const s = await start();
+		const streams = [];
+		for (let i = 0; i < 8; i++) streams.push(await follow(s));
+		await lose(s);
+		for (const stream of streams) await drain(stream);
+		flags.access = true;
+		const other = await start();
+		(await follow(other)).cancel();
+	});
+
+	it("when the web session is signed out, and not before", async () => {
+		const s = await start();
+		const stream = await follow(s, { cookie: owner.cookie });
+		await new Promise((r) => setTimeout(r, 200));
+		mark(s);
+		const client = harness.v3Client();
+		await read(stream, client, marked as never);
+		await database.collections.sessions.deleteMany({ userId: owner.user._id });
+		await drain(stream);
+	});
+
+	it("holds nothing for a HEAD", async () => {
+		const s = await start();
+		for (let i = 0; i < 9; i++) {
+			const res = await testRequest(events.GET, {
+				path: `/api/v3/agents/events?${query(s)}`,
+				routeId: "/api/v3/agents/events" as never,
+				method: "HEAD",
+				headers: { authorization: `Bearer ${token.token}` },
+			});
+			expect(res.status).toBe(200);
+		}
+		(await follow(s)).cancel();
+		expect(s.machine.opLog.filter((e) => e.op === "session.sync")).toHaveLength(1);
+	});
+});
+
+describe("what the computer gets wrong", () => {
+	it("costs that value, not the stream, and is logged once", async () => {
+		const { logger } = await import("#lib/server/logger.ts");
+		const warn = vi.spyOn(logger, "warn");
+		const s = await start();
+		const wrong: Step = {
+			kind: "status",
+			status: "retry",
+			retry: { attempt: 1, message: "Busy", next: null as never },
+		};
+		const client = await joining(s, [], [busy, msg("a1"), wrong, wrong]);
+		const states = client.seen.filter((e) => e.event === "state").map((e) => e.data);
+		expect(states.filter((d) => d.retry)).toEqual([
+			expect.objectContaining({ retry: { attempt: 1, message: "Busy" } }),
+			expect.objectContaining({ retry: { attempt: 1, message: "Busy" } }),
+		]);
+		const logged = warn.mock.calls.filter(([fields]) =>
+			JSON.stringify(fields).includes("event.state")
+		);
+		expect(logged).toHaveLength(1);
+		expect(JSON.stringify(logged)).not.toContain("Busy");
+		warn.mockRestore();
+	});
+
+	it("is a fault of the panel's stream, not an unreachable computer", async () => {
+		const s = await start();
+		s.machine.onOp("session.sync", () => ({ epoch: "e", seq: 0, snapshot: { messages: 5 } }));
+		const outcome = await connectOld(s).then(
+			(stream) => stream.res.status,
+			() => 500
+		);
+		expect(outcome).toBe(500);
+	});
+});
+
+describe("a tool call with nothing cut", () => {
+	const long = "x".repeat(40_000);
+	const whole = (s: Session, messageId: string, id: string) =>
+		call(toolUpdates.GET, token, { query: query(s, { messageId, id }) });
+
+	it("is read from the computer, from an older page too", async () => {
+		const s = await start({ backends: [paging(true)] });
+		for (const step of [msg("a0"), toolPart("a0", "c1", { output: long })]) s.emit(step);
+		for (let i = 0; i < 130; i++) s.emit(msg(`m${i}`));
+		const page = await pages(s, { limit: "100" });
+		const older = await pages(s, { limit: "100", before: page.before as string });
+		expect(JSON.stringify(older.items)).toContain('"truncated":true');
+		expect(JSON.stringify(older.items)).not.toContain(long);
+
+		const res = await whole(s, "a0", "c1");
+		expect(res.status).toBe(200);
+		const updates = res.body.updates as { subtype: string; truncated?: boolean }[];
+		expect(updates.map((u) => u.subtype)).toEqual(["call", "result"]);
+		expect(updates.some((u) => u.truncated)).toBe(false);
+		expect(JSON.stringify(updates)).toContain(long);
+		expect((await whole(s, "a0", "c2")).body.code).toBe("not_found");
+		expect((await whole(s, "nope", "c1")).body.code).toBe("not_found");
+	});
+
+	it("gives a background task's whole result", async () => {
+		const s = await start();
+		const done: Step = {
+			kind: "part",
+			part: {
+				id: "syn",
+				messageId: "u2",
+				role: "user",
+				type: "text",
+				synthetic: true,
+				text: `<task id="child-1" state="completed"><task_result>${long}</task_result></task>`,
+			},
+		};
+		for (const step of [msg("a1"), part("a1", "t", "text", "Hi"), msg("u2", "user"), done]) {
+			s.emit(step);
+		}
+		expect(JSON.stringify((await pages(s)).items)).not.toContain(long);
+		const res = await whole(s, "a1", "child-1");
+		expect(JSON.stringify(res.body.updates)).toContain(long);
 	});
 });

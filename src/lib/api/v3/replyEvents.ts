@@ -122,7 +122,9 @@ export const webOnly = z
 const truncated = z
 	.boolean()
 	.optional()
-	.describe("Long values here are cut or left out. The message's `tool-updates` has them whole.");
+	.describe(
+		"Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`."
+	);
 
 /** What an update of each kind carries, under the field named as its `type`. */
 export const payloadSchemas = {

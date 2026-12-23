@@ -109,10 +109,21 @@ export class AgentTranscript {
 
 	private readonly sessionId: string;
 	private readonly web: boolean;
+	/** Long tool values are left whole. */
+	private readonly full: boolean;
 
-	constructor({ sessionId, web = false }: { sessionId: string; web?: boolean }) {
+	constructor({
+		sessionId,
+		web = false,
+		full = false,
+	}: {
+		sessionId: string;
+		web?: boolean;
+		full?: boolean;
+	}) {
 		this.sessionId = sessionId;
 		this.web = web;
+		this.full = full;
 	}
 
 	/** Until `ready`: what is told now is not yet something to resume after. */
@@ -139,7 +150,8 @@ export class AgentTranscript {
 			{ ...held, messages, queued: [], usage: null, status: openPart ? "busy" : "idle" },
 			imageUrl,
 			this.sessionId,
-			newThinkingState()
+			newThinkingState(true),
+			true
 		);
 		for (const update of frames) {
 			if (update.type !== "queued") await this.take({ update });
@@ -205,7 +217,6 @@ export class AgentTranscript {
 			case MessageUpdateType.Plan: {
 				const entry = this.lastAssistant();
 				if (!entry) return;
-				this.mark(entry, update);
 				return this.upsert(entry, `plan:${update.uuid}`, update);
 			}
 			case MessageUpdateType.BackgroundTask: {
@@ -217,7 +228,6 @@ export class AgentTranscript {
 				const entry = running ?? this.lastAssistant() ?? this.current();
 				if (!entry) return;
 				const before = running?.updates.get(key)?.backgroundTask;
-				this.mark(entry, update);
 				return this.upsert(
 					entry,
 					key,
@@ -397,8 +407,11 @@ export class AgentTranscript {
 		}
 	}
 
-	/** What stands between two pieces of text ends the part before it, as in a chat's reply. */
-	private mark(entry: Entry, update: MessageUpdate): void {
+	/**
+	 * A tool call ends the part of text before it, as in a chat's reply. Nothing else does: a plan,
+	 * an ask and a background task arrive apart from the text, at a time of their own.
+	 */
+	private mark(entry: Entry, update: MessageToolCallUpdate): void {
 		entry.reply.apply(update, "agent");
 		if (entry.announced && !this.replaying) this.parts(entry);
 	}
@@ -501,6 +514,7 @@ export class AgentTranscript {
 	private async upsert(entry: Entry, key: string, update: MessageUpdate): Promise<void> {
 		const published = await publishUpdate(update, entry.reply.partCount, NO_FILES, {
 			web: this.web,
+			full: this.full,
 		});
 		if (published) this.put(entry, key, published);
 	}
@@ -559,10 +573,7 @@ export class AgentTranscript {
 			const newest = this.find((e) => e.role === "assistant" || e.texts.length > 0);
 			if (newest?.role === "assistant") entry = newest;
 			else if (update.request.childSessionId) entry = this.lastAssistant();
-			if (entry) {
-				published.afterPart = entry.reply.partCount;
-				this.mark(entry, update);
-			}
+			if (entry) published.afterPart = entry.reply.partCount;
 		}
 		if (entry) return this.put(entry, key, published);
 		if (this.seeding) return;

@@ -140,6 +140,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/agents/review-marks`                                            | GET PUT               | keep and revert marks                       | 3     |
 | `/api/v3/agents/events`                                                  | GET, stream           | follow a session's transcript               | 3     |
 | `/api/v3/agents/subagents`                                               | GET                   | a session's helpers                         | 3     |
+| `/api/v3/agents/tool-updates`                                            | GET                   | a tool call with nothing cut                | 3     |
 | `/api/v3/agents/attachments/content`                                     | GET                   | a file sent with a message                  | 3     |
 | `/api/v3/agents/images`                                                  | GET                   | a picture a tool made                       | 3     |
 | `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |

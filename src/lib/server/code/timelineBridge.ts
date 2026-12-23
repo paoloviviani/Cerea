@@ -14,7 +14,7 @@
  * content.
  *
  * SSE `id` is `<epoch>:<seq>:<newest message the client has>:<reasoning part
- * whose block is open on it, if any>`, and only a frame that leaves the client
+ * whose block is open on it, if any>:<revert mark, `reverted.ts`>`, and only a frame that leaves the client
  * whole up to that point carries one: the last frame of
  * each live or replayed envelope, and the `historyDone` that ends the history.
  * `EventSource` keeps the last id it saw, so a connection cut anywhere else
@@ -27,7 +27,9 @@
  * transcript over. Those also go out mid-stream when the machine
  * restarts, when the sequence skips an event the machine's link dropped, and
  * when a part's text is replaced. When the machine's link is made again the
- * stream is closed, and the client resumes from its cursor.
+ * stream is closed, and the client resumes from its cursor. A revert or an undo
+ * changes the history without an event (`reverted.ts`): every stream on the
+ * session then reads it again, and no cursor from before it is resumed.
  *
  * No per-frame `logger.info` (R6): the old bridge's "trace the SSE bridge"
  * commit left three of them running at token rate, thousands of lines per
@@ -74,6 +76,7 @@ import { primeRelayCards } from "#lib/server/code/relay/cards.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { findAttachments } from "#lib/server/files/attachmentStore.ts";
 import { freshUntil } from "#lib/server/code/stepUp.ts";
+import { onReverted, revertMark } from "#lib/server/code/reverted.ts";
 import type { MessageFile } from "#lib/types/Message.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 
@@ -117,6 +120,22 @@ export function userFiles(deviceId: string, sessionId: string) {
 	};
 }
 
+/** Whether an approval or a question waits, or one asked before the gap was answered in it. */
+function asksAtStake(snapshot: Transcript, gap: Envelope[]): boolean {
+	if (snapshot.permissions?.length || snapshot.questions?.length) return true;
+	const asked = new Set<string>();
+	return gap.some(({ event }) => {
+		if (event.kind === "permission.asked" || event.kind === "question.asked") {
+			asked.add(event.request.id);
+			return false;
+		}
+		return (
+			(event.kind === "permission.replied" || event.kind === "question.resolved") &&
+			!asked.has(event.requestId)
+		);
+	});
+}
+
 export interface TimelineRequest {
 	locals: App.Locals;
 	device: CodeDevice;
@@ -130,7 +149,13 @@ export interface TimelineRequest {
 	/** The messages of every snapshot read, before the frames made of them. */
 	onTranscript?: (messages: Transcript["messages"]) => void;
 	/** A resume is being replayed: the transcript the client holds, and its open thinking. */
-	onResume?: (held: Transcript, openPart: string | null) => void;
+	onResume?: (held: Transcript, openPart: string | null) => void | Promise<void>;
+	/**
+	 * The client gets the published messages (`/api/v3`). Its approvals stay where they were put,
+	 * so an ask waiting at a resume takes a reset, and thinking is joined in a loaded message as
+	 * it is while it arrives.
+	 */
+	published?: boolean;
 }
 
 /** Writes the frames to `sse`, which closes when the returned promise settles. */
@@ -145,17 +170,34 @@ export type Timeline = (
  * Subscribes to the session and syncs it, before anything is answered: a computer that cannot be
  * asked throws here (`OpError`).
  */
-export async function openTimeline({
-	locals,
-	device,
-	deviceId,
-	sessionId,
-	lastEventId,
-	imageUrl,
-	resetFirst,
-	onTranscript,
-	onResume,
-}: TimelineRequest): Promise<Timeline> {
+export async function openTimeline(request: TimelineRequest): Promise<Timeline> {
+	const teardown: (() => void)[] = [];
+	let opened = false;
+	try {
+		const timeline = await subscribeAndSync(request, teardown);
+		opened = true;
+		return timeline;
+	} finally {
+		if (!opened) teardown.forEach((off) => off());
+	}
+}
+
+async function subscribeAndSync(
+	{
+		locals,
+		device,
+		deviceId,
+		sessionId,
+		lastEventId,
+		imageUrl,
+		resetFirst,
+		onTranscript,
+		onResume,
+		published = false,
+	}: TimelineRequest,
+	/** Gets what undoes the subscriptions, for a caller whose opening fails. */
+	teardown: (() => void)[]
+): Promise<Timeline> {
 	const link = new MachineLink(deviceId);
 
 	// Subscribe first and buffer, so events fired while `session.sync` is in
@@ -194,10 +236,19 @@ export async function openTimeline({
 		relinked = true;
 		onRelink?.();
 	});
+	// The mark of the history this stream reads, taken before the read it belongs to.
+	let mark = revertMark(deviceId, sessionId);
+	let reverted = false;
+	const unwatchRevert = onReverted(deviceId, sessionId, () => {
+		reverted = true;
+		notify();
+	});
 	const unsubscribe = () => {
 		unsubscribeTree();
 		unwatchLink();
+		unwatchRevert();
 	};
+	teardown.push(unsubscribe);
 	try {
 		const { sessions } = await link.sessionChildren({ sessionId });
 		for (const child of sessions) childTitles.set(child.id, child.title);
@@ -210,9 +261,9 @@ export async function openTimeline({
 	let clientSeq = 0;
 	let clientLast = "";
 	let clientOpen = "";
-	const [epochPart, seqPart, lastPart, openPart] = (lastEventId ?? "").split(":");
-	// An id without all four fields says too little to resume from.
-	if (epochPart && Number.parseInt(seqPart, 10) >= 0 && openPart !== undefined) {
+	const [epochPart, seqPart, lastPart, openPart, markPart] = (lastEventId ?? "").split(":");
+	// An id without all its fields says too little to resume from.
+	if (epochPart && Number.parseInt(seqPart, 10) >= 0 && markPart === mark) {
 		clientEpoch = epochPart;
 		clientSeq = Number.parseInt(seqPart, 10);
 		clientLast = lastPart;
@@ -229,7 +280,7 @@ export async function openTimeline({
 	// Which part is thinking and which is the answer: a `delta` names only its
 	// part, so the type each `part` event announced is kept for the connection's
 	// life (machineTimeline's `ThinkingState`).
-	let thinking = newThinkingState();
+	let thinking = newThinkingState(published);
 	// The messages the client has, and the newest of them, for its cursor.
 	const known = new Set<string>();
 	let newest: string | undefined;
@@ -273,7 +324,7 @@ export async function openTimeline({
 		// out after it would be sent twice by a replay.
 		if (childCards.size > 0 || thinking.held.size > 0) return partialId(epoch);
 		const last = encodeURIComponent(newest ?? "");
-		return `${epoch}:${seq}:${last}:${encodeURIComponent(thinking.openPart ?? "")}`;
+		return `${epoch}:${seq}:${last}:${encodeURIComponent(thinking.openPart ?? "")}:${mark}`;
 	};
 
 	// A resume is replayed only when that is certain to show what a fresh load
@@ -307,18 +358,22 @@ export async function openTimeline({
 					current.epoch === epoch &&
 					gap.length === current.seq - clientSeq &&
 					gap.every((e, i) => e.seq === clientSeq + 1 + i);
-				const atCursor = whole
-					? transcriptAtCursor(
-							current.snapshot,
-							gap.map((e) => e.event),
-							clientLast,
-							clientOpen
-						)
-					: null;
+				// An ask waiting, or answered while the client was away, cannot be replayed onto
+				// what it holds.
+				const asks = published && asksAtStake(current.snapshot, gap);
+				const atCursor =
+					whole && !asks
+						? transcriptAtCursor(
+								current.snapshot,
+								gap.map((e) => e.event),
+								clientLast,
+								clientOpen
+							)
+						: null;
 				if (atCursor) {
 					resumed = current.snapshot;
 					onTranscript?.(current.snapshot.messages);
-					onResume?.(atCursor.transcript, atCursor.openPart);
+					await onResume?.(atCursor.transcript, atCursor.openPart);
 					seedThinking(atCursor.transcript, thinking, atCursor.openPart);
 					lastAssistantError = lastAssistantErrorOf(atCursor.transcript);
 					userMessageIds = userMessageIdsOf(current.snapshot);
@@ -330,7 +385,6 @@ export async function openTimeline({
 			}
 		}
 	} catch (err) {
-		unsubscribe();
 		// `unavailable` is the routine "this machine is not connected right
 		// now" case (R1): `EventSource` reconnects on its own timer, so an
 		// offline machine would otherwise warn-log on every single retry for
@@ -393,7 +447,7 @@ export async function openTimeline({
 		onTranscript?.(sync.snapshot.messages);
 		// The client holds a transcript already, or part of one.
 		const updates: AgentStreamUpdate[] = lastEventId || resetFirst ? [{ type: "reset" }] : [];
-		updates.push(...snapshotToUpdates(sync.snapshot, imageUrl, sessionId, thinking));
+		updates.push(...snapshotToUpdates(sync.snapshot, imageUrl, sessionId, thinking, published));
 		lastAssistantError = lastAssistantErrorOf(sync.snapshot);
 		userMessageIds = userMessageIdsOf(sync.snapshot);
 		commandMarkers = commandMarkersOf(sync.snapshot);
@@ -625,6 +679,8 @@ export async function openTimeline({
 			const resync = async (): Promise<boolean> => {
 				lastResetAt = Date.now();
 				resetDue = false;
+				reverted = false;
+				const read = revertMark(deviceId, sessionId);
 				let fresh;
 				try {
 					fresh = await link.sessionSync({ sessionId, ...page });
@@ -634,8 +690,14 @@ export async function openTimeline({
 				if (sse.closed || !("snapshot" in fresh)) return failed();
 				await primeRelayCards(deviceId, fresh.snapshot.permissions ?? []);
 				onTranscript?.(fresh.snapshot.messages);
-				const freshThinking = newThinkingState();
-				const updates = snapshotToUpdates(fresh.snapshot, imageUrl, sessionId, freshThinking);
+				const freshThinking = newThinkingState(published);
+				const updates = snapshotToUpdates(
+					fresh.snapshot,
+					imageUrl,
+					sessionId,
+					freshThinking,
+					published
+				);
 				if (fresh.snapshot.hasMore !== undefined) {
 					updates.push({
 						type: "historyMeta",
@@ -664,6 +726,7 @@ export async function openTimeline({
 				holed = false;
 				clearTimeout(resetTimer);
 				resetTimer = undefined;
+				mark = read;
 				lastAssistantError = lastAssistantErrorOf(fresh.snapshot);
 				userMessageIds = userMessageIdsOf(fresh.snapshot);
 				commandMarkers = commandMarkersOf(fresh.snapshot);
@@ -688,7 +751,11 @@ export async function openTimeline({
 			if (relinked) return sse.close();
 			for (;;) {
 				if (sse.closed) return;
-				if (resetDue) await resync();
+				if (reverted) {
+					// What the client holds is a history that is gone.
+					holed = true;
+					await resync();
+				} else if (resetDue) await resync();
 				if (sse.closed) return;
 				const next = buffered.shift();
 				if (next !== undefined) {

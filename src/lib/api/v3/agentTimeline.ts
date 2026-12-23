@@ -236,6 +236,23 @@ export const listAgentMessagesEndpoint = defineEndpoint({
 	errors: COMPUTER_CALL_ERRORS,
 });
 
+export const agentToolUpdatesEndpoint = defineEndpoint({
+	...common,
+	name: "getAgentToolUpdates",
+	method: "GET",
+	path: "/api/v3/agents/tool-updates",
+	summary:
+		"One tool call, or one background task, of a message with nothing cut, for an update marked `truncated`: its `tool` or `backgroundTask` updates, as the computer has them now.",
+	query: z.object({
+		computerId,
+		agentId,
+		messageId: z.string().min(1).max(200).describe("The `id` of the message that holds it."),
+		id: z.string().min(1).max(500).describe("The update's `id`."),
+	}),
+	response: z.object({ updates: z.array(agentUpdateSchema) }),
+	errors: COMPUTER_CALL_ERRORS,
+});
+
 export const listAgentSubagentsEndpoint = defineEndpoint({
 	...common,
 	name: "listAgentSubagents",
@@ -293,6 +310,7 @@ export const agentTimelineEndpoints: readonly Endpoint[] = [
 	agentEventsEndpoint,
 	listAgentMessagesEndpoint,
 	listAgentSubagentsEndpoint,
+	agentToolUpdatesEndpoint,
 	agentAttachmentContentEndpoint,
 	agentImageEndpoint,
 ];

@@ -234,6 +234,23 @@ export function recordedSession(machine: FakeMachine, agentId: string) {
 		};
 	});
 
+	// As galopin's `Reseed`: the history changes, the ring empties, the sequence goes on.
+	let undone: Transcript["messages"] = [];
+	const reseed = () => {
+		ring.length = 0;
+		return {};
+	};
+	machine.onOp("session.revert", (args) => {
+		const { messageId } = args as { messageId: string };
+		const at = transcript.messages.findIndex((m) => m.message.id === messageId);
+		undone = transcript.messages.splice(at);
+		return reseed();
+	});
+	machine.onOp("session.unrevert", () => {
+		transcript.messages.push(...undone.splice(0));
+		return reseed();
+	});
+
 	return { emit, transcript };
 }
 
@@ -746,21 +763,21 @@ export function turnsOfV3(messages: AgentMessage[]): Turn[] {
 }
 
 /**
- * What two ways of reading a transcript must agree on: not the clocks or the asks, nor where a
- * plan stands, which live is where it last changed and loaded is after its message.
+ * What two ways of reading a transcript must agree on: not the clocks, nor where a plan stands,
+ * which live is where it last changed and loaded is after its message. Asks are `openAsks`.
  */
-export const comparable = (messages: AgentMessage[], { approvals = true } = {}) =>
+export const comparable = (messages: AgentMessage[]) =>
 	JSON.parse(
 		JSON.stringify(
 			messages
-				.filter((m) => m.parts.length || m.updates.length || m.files.length)
 				.map((m) => ({
 					...m,
 					updates: [
-						...m.updates.filter((u) => u.type !== "plan" && (approvals || u.type !== "approval")),
+						...m.updates.filter((u) => u.type !== "plan" && u.type !== "approval"),
 						...m.updates.filter((u) => u.type === "plan"),
-					].map((u) => (u.type === "approval" || u.type === "plan" ? { ...u, afterPart: 0 } : u)),
-				})),
+					].map((u) => (u.type === "plan" ? { ...u, afterPart: 0 } : u)),
+				}))
+				.filter((m) => m.parts.length || m.updates.length || m.files.length),
 			(key, value) =>
 				key === "serverNow" || key === "version"
 					? undefined
@@ -769,5 +786,22 @@ export const comparable = (messages: AgentMessage[], { approvals = true } = {}) 
 						: value
 		)
 	) as AgentMessage[];
+
+/**
+ * The asks still to answer, wherever they stand: each as often as it is held, so that a second
+ * copy shows. An answered one is not history, so it is not compared. `checking` is the reviewer
+ * still looking, which ends at a time of its own.
+ */
+export const openAsks = (messages: AgentMessage[], loose: AgentUpdate[] = []) =>
+	[...messages.flatMap((m) => m.updates), ...loose]
+		.filter((u) => u.type === "approval" && u.approval?.state !== "closed")
+		.map((u) => `${u.id} ${u.approval?.agentId}`)
+		.sort();
+
+/** A transcript and its open asks. */
+export const view = ({ messages, loose }: { messages: AgentMessage[]; loose?: AgentUpdate[] }) => ({
+	messages: comparable(messages),
+	asks: openAsks(messages, loose),
+});
 
 export const wrapThinking = (text: string) => THINK_OPEN + text + THINK_CLOSE;

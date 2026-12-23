@@ -8,6 +8,7 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
 import { openTimeline } from "#lib/server/code/timelineBridge.ts";
+import { OpError } from "#lib/types/machineProtocol.ts";
 import { toolImageUrl } from "#lib/server/code/toolImages.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 import { padded } from "#lib/server/ssePad.ts";
@@ -36,7 +37,10 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		// Tool images ride the stream as URLs into the forwarder's attachment
 		// route (PROTOCOL.md §7), never as bytes.
 		imageUrl: (sha256: string) => toolImageUrl(deviceId, sessionId, sha256),
-	}).catch(() => error(502, "The paired computer could not be reached."));
+	}).catch((err: unknown) => {
+		if (err instanceof OpError) error(502, "The paired computer could not be reached.");
+		throw err;
+	});
 
 	return sseResponse(
 		request.signal,

@@ -97,6 +97,7 @@ import {
 } from "#lib/server/code/machineCalls.ts";
 import { codeAgentsEnabled, localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { ringComputers } from "#lib/server/bus/channels.ts";
+import { ringReverted } from "#lib/server/code/reverted.ts";
 import { every } from "#lib/server/jobs/index.ts";
 import { stopAgentWork, type StopOp } from "#lib/server/code/stopAgentWork.ts";
 
@@ -1163,11 +1164,16 @@ export class MachineLink {
 	}
 	/** Roll back to just before a user message (capability `revert`). */
 	sessionRevert(args: { sessionId: string; messageId: string }): Promise<Record<string, never>> {
-		return this.call("session.revert", args);
+		// Whatever the answer: a partial or unanswered revert may have rewritten the history.
+		return this.call<Record<string, never>>("session.revert", args).finally(() =>
+			ringReverted(this.deviceId, args.sessionId)
+		);
 	}
 	/** Undo the last rollback, before any new prompt. */
 	sessionUnrevert(args: { sessionId: string }): Promise<Record<string, never>> {
-		return this.call("session.unrevert", args);
+		return this.call<Record<string, never>>("session.unrevert", args).finally(() =>
+			ringReverted(this.deviceId, args.sessionId)
+		);
 	}
 	sessionCompact(args: { sessionId: string }): Promise<Record<string, never>> {
 		return this.call("session.compact", args);

@@ -4420,6 +4420,206 @@
 				}
 			}
 		},
+		"/api/v3/agents/tool-updates": {
+			"get": {
+				"operationId": "getAgentToolUpdates",
+				"summary": "One tool call, or one background task, of a message with nothing cut, for an update marked `truncated`: its `tool` or `backgroundTask` updates, as the computer has them now.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "agentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 200,
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
+						}
+					},
+					{
+						"name": "messageId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 200,
+							"description": "The `id` of the message that holds it."
+						}
+					},
+					{
+						"name": "id",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500,
+							"description": "The update's `id`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"updates": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/AgentUpdate"
+											}
+										}
+									},
+									"required": [
+										"updates"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/agents/usage": {
 			"get": {
 				"operationId": "getAgentUsage",
@@ -23770,7 +23970,7 @@
 						"type": "boolean"
 					},
 					"truncated": {
-						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`.",
 						"type": "boolean"
 					}
 				},
@@ -23875,7 +24075,7 @@
 						"type": "boolean"
 					},
 					"truncated": {
-						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`.",
 						"type": "boolean"
 					}
 				},
@@ -24256,7 +24456,7 @@
 						"type": "string"
 					},
 					"truncated": {
-						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`.",
 						"type": "boolean"
 					}
 				}
@@ -26242,7 +26442,7 @@
 						"additionalProperties": {}
 					},
 					"truncated": {
-						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`.",
 						"type": "boolean"
 					}
 				}
@@ -30190,7 +30390,7 @@
 						}
 					},
 					"truncated": {
-						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`.",
 						"type": "boolean"
 					}
 				},
@@ -30413,7 +30613,7 @@
 						"type": "number"
 					},
 					"truncated": {
-						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`.",
 						"type": "boolean"
 					}
 				},

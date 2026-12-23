@@ -8,6 +8,7 @@ Every route takes `computerId` and `agentId`, needs a sign-in from the last 7 da
 | `GET /agents/events`              | Follow the session (server-sent events)              |
 | `GET /agents/messages`            | A page of the transcript: the newest, or `before`    |
 | `GET /agents/subagents`           | The sessions this one started                        |
+| `GET /agents/tool-updates`        | One tool call of a message, nothing cut              |
 | `GET /agents/attachments/content` | A file the user sent (`files[].fileId`)              |
 | `GET /agents/images`              | A picture a tool made (the `url` in the tool result) |
 
@@ -29,7 +30,8 @@ renderer draws both. The differences:
   the session's is a sub-agent's, and may come without a `messageId`: show it last.
 - A user message has `messageId`, the one it was sent with. After `computer_did_not_answer`, look
   for it in the messages and in `queued` before sending again.
-- `tool` updates carry long values cut short, as a chat's do; there is no route for the rest.
+- `tool` and `backgroundTask` updates carry long values cut short (`truncated`), as a chat's do.
+  `/agents/tool-updates?messageId&id` asks the computer for that one with nothing cut.
 - A picture's `url` in a tool result is `/agents/images`; send the sign-in with it.
 
 ## Following a session
@@ -63,8 +65,13 @@ except `partDelta`, which is why an id is never given in the middle.
 
 A resume sends only what changed, as whole messages, when the server can tell that this gives what
 a fresh load would: since your `lastId` only text and thinking were added. After anything else (a
-tool call, a prompt, replaced text), or while a sub-agent's ask waits, it answers `reset` and the
-newest messages. Be ready for `reset` at any time: keep the scroll position by message id.
+tool call, a prompt, replaced text, a revert), while an approval or question waits (the session's or
+a sub-agent's), or after the server restarted, it answers `reset` and the newest messages. A revert
+or an undo also sends `reset` to every open stream of the session. Be ready for `reset` at any time:
+keep the scroll position by message id.
+
+A stream ends when the computer's link goes, when the computer is no longer yours, and when the
+right to coding agents is withdrawn (asked every 30 seconds).
 
 `usage`, `queued` and `state` come on the stream only.
 
@@ -78,7 +85,8 @@ of the new ones is not among what you held.
 A page is history. It has no waiting asks of sub-agents and no record of approvals that were
 answered (a question's answer stays, as a closed one); the stream shows those that happen while
 it is open. A task plan stands after the message that last wrote it, where live it stands at the
-place it changed.
+place it changed. An open approval stands on the newest answer of the time it was put there, so a
+loaded one may be on a later message than one followed live: find it by id.
 
 ## Older computers
 
@@ -95,3 +103,7 @@ same: show none.
 | `src/lib/server/api/v3/serialize/agentTimeline.ts` | The bridge's frames to messages and events        |
 
 The panel's stream and this one are one bridge: a change to when a replay is safe changes both.
+The messages take two things the panel's stream does not (`published`): only the text's own order
+ends a thinking block, in live frames and in a loaded message alike, and an approval or question
+waiting at a resume takes a reset. `agentTimelineFuzz.spec.ts` holds a followed transcript against
+a loaded one; raise its `SEEDS` after a change to either.

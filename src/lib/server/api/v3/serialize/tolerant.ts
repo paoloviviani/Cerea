@@ -20,7 +20,9 @@ const at = (value: unknown, path: PropertyKey[]): unknown =>
 export function tolerant<T extends z.ZodType>(
 	schema: T,
 	value: unknown,
-	what: string
+	what: string,
+	/** False where the same source has been logged already. */
+	log = true
 ): z.output<T> | undefined {
 	const dropped: string[] = [];
 	// Bounded: data broken all over is not worth repairing field by field.
@@ -28,7 +30,7 @@ export function tolerant<T extends z.ZodType>(
 		const parsed = schema.safeParse(value);
 		if (parsed.success) {
 			// Field paths only, never content.
-			if (dropped.length) logger.warn({ what, dropped }, "api: stored data left out");
+			if (dropped.length && log) logger.warn({ what, dropped }, "api: stored data left out");
 			return parsed.data;
 		}
 		const path = [...parsed.error.issues[0].path];
@@ -40,7 +42,7 @@ export function tolerant<T extends z.ZodType>(
 		else delete holder[key];
 		dropped.push([...path, key].map(String).join("."));
 	}
-	logger.warn({ what, dropped }, "api: stored data is off contract");
+	if (log) logger.warn({ what, dropped }, "api: stored data is off contract");
 	return undefined;
 }
 
