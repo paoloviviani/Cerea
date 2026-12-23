@@ -12,8 +12,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
-import type { NormalizedEvent, Session } from "#lib/types/machineProtocol.ts";
-import { acceptMachineConnection } from "#lib/server/code/machines.ts";
+import { OpError, type NormalizedEvent, type Session } from "#lib/types/machineProtocol.ts";
+import { acceptMachineConnection, MachineLink } from "#lib/server/code/machines.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { PATCH as devicesPATCH } from "../../../routes/api/v2/code/devices/+server";
 import { FakeMachine } from "../../../../tests/fake-machine";
@@ -31,6 +31,7 @@ import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { signIn } from "#lib/server/appSignIn/testSignIn.ts";
 import { useAccessToken } from "#lib/server/appSignIn/store.ts";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
+import { POST as messagesPOST } from "../../../routes/api/v2/code/v1/agents/[id=codeId]/messages/+server";
 
 const flags = vi.hoisted(() => ({
 	codeAgents: true,
@@ -752,6 +753,46 @@ describe("a session an app's reply prompted", () => {
 
 		await prompt(a, session, person.session.sessionId);
 		expect(await remembered(session)).toBeUndefined();
+	});
+
+	/** What the user types in the session's own page. */
+	const typed = (session: Session) =>
+		testRequest(messagesPOST, {
+			method: "POST",
+			path: `/api/v2/code/v1/agents/${session.id}/messages?device=${deviceId}`,
+			params: { id: session.id },
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ text: "and the docs" }),
+			locals: person.locals,
+		});
+
+	it("is let go by a prompt the user types in the session's page", async () => {
+		const a = await seedConversation();
+		const session = await startFrom(a);
+		await prompt(a, session, await app());
+		await remove();
+		session.status = "idle";
+
+		expect((await typed(session)).status).toBe(200);
+
+		expect(await remembered(session)).toBeUndefined();
+		await endTurn(machine, session.id);
+		await runDueWakes(later());
+		expect(turnCalls()[0].locals.sessionId).toBe(`wake:${a.toString()}`);
+	});
+
+	it("stays held when the typed prompt did not reach it", async () => {
+		const a = await seedConversation();
+		const session = await startFrom(a);
+		const appSession = await app();
+		await prompt(a, session, appSession);
+		vi.spyOn(MachineLink.prototype, "sessionPrompt").mockRejectedValueOnce(
+			new OpError("conflict", "busy")
+		);
+
+		expect((await typed(session)).status).not.toBe(200);
+
+		expect(await remembered(session)).toBe(appSession);
 	});
 
 	it("is held to the app whose call was approved", async () => {

@@ -22,7 +22,7 @@ export interface AgentSessionChat extends Timestamps {
 	machine: string;
 	workspaceId: string;
 	workspace: string;
-	/** The `sessionId` of the app whose reply last prompted it (ADR 0169). Absent when the web did. */
+	/** The `sessionId` of the app whose reply last prompted it (ADR 0169). Absent when the web did since. */
 	appSession?: string;
 }
 

@@ -198,6 +198,23 @@ export async function rememberChat(
 	}
 }
 
+/** The user typed a prompt into the session themselves: no app holds its end any more. */
+export async function releaseSession(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionId: string
+): Promise<void> {
+	try {
+		await collections.agentSessionChats.updateMany(
+			{ userId: await ownerFilterValue(userId), deviceId, sessionId },
+			{ $unset: { appSession: "" } }
+		);
+	} catch (err) {
+		// The prompt is sent already: it must not read as failed.
+		logger.warn({ err: String(err) }, "chat_wake_release_failed");
+	}
+}
+
 // -- hear the end ------------------------------------------------------------------------------
 
 /** One chat's queued row gets this session; the row is made when there is none. */
