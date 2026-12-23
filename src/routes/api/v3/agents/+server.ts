@@ -5,6 +5,7 @@ import {
 	UPDATE_FIELDS,
 	updateAgentEndpoint,
 } from "#lib/api/v3/agentSessions.ts";
+import { agentFeedState } from "#lib/server/code/agentFeed.ts";
 import { deleteCodeSessionForPanel } from "#lib/server/code/deleteSession.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { resolveWorkspace } from "#lib/server/code/panel/lookup.ts";
@@ -27,7 +28,10 @@ export const GET = agentRoute(
 		const { sessions, partial } = await listSessions(link, workspaceId);
 		const page = pageById(
 			`agents:${deviceId}:${workspaceId ?? ""}`,
-			sessions.map(toAgent),
+			sessions.map((session) => {
+				const treeState = agentFeedState(deviceId, session.id);
+				return { ...toAgent(session), ...(treeState ? { treeState } : {}) };
+			}),
 			(agent) => agent.id,
 			{ cursor, limit }
 		);

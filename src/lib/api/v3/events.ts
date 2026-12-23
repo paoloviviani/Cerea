@@ -17,10 +17,14 @@ const task = z.object({
 
 const agent = z.object({
 	computerId: z.string(),
-	agentId: z.string().describe("The top session; its sub-agents count towards it."),
+	agentId: z
+		.string()
+		.describe(
+			"The top session. Its sub-agents' work and asks, and open questions, count towards it, which they do not in `state` of `GET /agents` (see `treeState` there)."
+		),
 	state: openEnum(
 		["running", "waiting_approval", "error", "idle", "gone"],
-		"`waiting_approval`: it or a sub-agent asks for an approval or an answer. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected."
+		"`waiting_approval`: it or a sub-agent asks for an approval or an answer. `error`: its last turn failed, until it starts again. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected."
 	),
 });
 const agentApproval = z.object({
@@ -50,12 +54,12 @@ export const eventSchemas = {
 	approval: approval.extend({ state: openEnum(["open", "closed"]) }),
 	task,
 	agent: agent.describe(
-		"An agent session changed state. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these."
+		"An agent session changed state: it replaces what you held for this `computerId` and `agentId`. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these. When its connection drops and returns, sessions leave as `gone` and come back: that is not new work."
 	),
 	agent_approval: agentApproval
 		.extend({ state: openEnum(["open", "closed"]) })
 		.describe(
-			"An agent session asks, or no longer does: read `GET /agents/approvals`. An ask an automatic reviewer is deciding is not reported. Only for a sign-in from the last 7 days."
+			"An agent session asks, or no longer does: read `GET /agents/approvals`. When a computer's connection drops and returns, its asks are closed and then open again: know an ask by `computerId`, `agentId` and `id` together, and do not notify twice for one. An ask an automatic reviewer is deciding is not reported. Only for a sign-in from the last 7 days."
 		),
 	reauth_required: z
 		.object({ code: z.literal("reauth_required") })

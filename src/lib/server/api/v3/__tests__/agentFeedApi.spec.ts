@@ -214,6 +214,10 @@ describe("agent sessions in the event feed", () => {
 			{ computerId: c, agentId: s, state: "error" },
 		]);
 		status(m, s, "idle");
+		await quiet(stream);
+		status(m, s, "busy");
+		expect(await take(stream, 1)).toEqual([agent(c, s, "running")]);
+		status(m, s, "idle");
 		expect(await take(stream, 1)).toEqual([agent(c, s, "idle")]);
 	}, 30_000);
 
@@ -408,6 +412,51 @@ describe("agent sessions in the event feed", () => {
 		expect((await snapshotOf(stream)).agents).toHaveLength(1);
 		await endAppSignIn(new ObjectId(tokens.signInId), "removed");
 		expect(await next(stream)).toBe("closed");
+	}, 30_000);
+
+	it("says error for a failed turn, and on the agents list what the feed counts", async () => {
+		const sessions = [
+			fakeSession("root"),
+			fakeSession("kid", { parentId: "root", rootId: "root" }),
+		];
+		const { m, deviceId: c } = await computers.machine(owner, {}, going(sessions));
+		const stream = open(recent(owner));
+		await snapshotOf(stream);
+		status(m, "root", "busy");
+		expect(await take(stream, 1)).toEqual([agent(c, "root", "running")]);
+		// As galopin's engines report a failed turn: no status says `error`.
+		m.pushEvent("root", { kind: "error", message: "boom" }, "root");
+		status(m, "root", "idle");
+		expect(await take(stream, 1)).toEqual([agent(c, "root", "error")]);
+
+		status(m, "kid", "busy", "root");
+		expect(await take(stream, 1)).toEqual([agent(c, "root", "running")]);
+		await database.collections.sessions.updateMany(
+			{ userId: owner.user._id },
+			{ $set: { authTime: new Date() } }
+		);
+		const listed = await api(sessionsRoute.GET, { computerId: c }, await appToken(owner));
+		const states = listed.body.items.map((a: { id: string; state: string; treeState?: string }) => [
+			a.id,
+			a.state,
+			a.treeState,
+		]);
+		expect(states.sort()).toEqual([
+			["kid", "idle", undefined],
+			["root", "idle", "running"],
+		]);
+	}, 30_000);
+
+	it("asks a newly confirmed computer only after it has heard that it is", async () => {
+		const { m } = await computers.machine(owner, {}, (fake) => {
+			fake.onOp("session.list", () => ({ sessions: [fakeSession("a", { status: "busy" })] }));
+		});
+		await filled(owner, 1);
+		// `settled` forgets the two reads and nothing else.
+		m.opLog.push({ op: "session.list", args: {} }, { op: "session.abort", args: {} });
+		m.opLog.push({ op: "permissions.pending", args: {} });
+		await m.settled();
+		expect(m.opLog.map((sent) => sent.op)).toEqual(["session.abort"]);
 	}, 30_000);
 
 	it("does not wait for a computer that is slow to answer, and keeps what happened meanwhile", async () => {

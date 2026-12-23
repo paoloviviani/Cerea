@@ -130,11 +130,24 @@ No right is looked at, as for `computer`: these are ids of the user's own comput
 They are not records. `server/code/agentFeed.ts` holds in memory, for each confirmed computer on
 the link that runs agents, the sessions that are not idle and the asks not yet answered. It is
 filled with `session.list` and `permissions.pending` when the computer connects (nothing waits for
-that; a failed question is repeated, three times) and kept by the events of every session, which
-also ring `agents:{owner}`. What arrived while the computer was being asked is applied again to its
-answer. A deleted session or an archived folder sends no event, so the functions that do them
-(`deleteCodeSession`, `archiveWorkspace`) tell the table. A link that drops, for any reason, takes
-everything of the computer with it. At most 1000 sessions and asks are held for one user.
+that) and kept by the events of every session, which also ring `agents:{owner}`. What arrived while
+the computer was being asked is applied again to its answer.
+
+- A computer drops events when its buffer is full, so one that holds anything is asked again about
+  every 3 minutes, with jitter.
+- A question that failed, or a list that was not whole (`complete: false`), is asked again alone:
+  after 5 seconds, 30, then every 2 minutes for as long as it fails. A galopin too old for a
+  question (`unsupported`) is not asked it again.
+- 8 computers are asked at a time; those that had to wait start within a second of getting a place,
+  so a server restart does not ask everything at once.
+- A failed turn is an `error` event followed by `status: idle`: the root shows `error` until it is
+  busy again. An error first heard of from a list is old and is not reported.
+- A deleted session or an archived folder sends no event, so the functions that do them
+  (`deleteCodeSession`, `archiveWorkspace`) tell the table.
+- A link that drops, for any reason, takes everything of the computer with it. Nothing is held back:
+  apps know an ask by `computerId`, `agentId` and `id`, and do not notify twice for one.
+- At most 1000 sessions and asks are held for one user. At the limit a new ask takes the place of a
+  failed turn's row; anything else is left out, which is logged once.
 
 Agents are reported as they are now, not every step between two looks. An ask the reviewer is
 deciding, or has allowed, is left out, as in `GET /agents/approvals`; `id` and `agentId` are those

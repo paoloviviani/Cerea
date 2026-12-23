@@ -44,8 +44,12 @@ export const agentSchema = z
 		title: z.string(),
 		state: openEnum(
 			["idle", "running", "waiting_approval", "error"],
-			"`waiting_approval`: it asks for an approval or an answer."
+			"Of this session alone. `waiting_approval`: it asks for an approval. A sub-agent's work and asks, and open questions, are not counted here: see `treeState`."
 		),
+		treeState: openEnum(
+			["running", "waiting_approval", "error"],
+			"Of a top session and its sub-agents together, as the `agent` events of `GET /events` have it, open questions included. Absent when there is nothing to show, on a sub-agent, and while the computer has not said."
+		).optional(),
 		createdAt: z.string().describe("ISO 8601."),
 		updatedAt: z.string().describe("ISO 8601."),
 		modeId: z.string().nullable().describe("Null until the computer has said."),

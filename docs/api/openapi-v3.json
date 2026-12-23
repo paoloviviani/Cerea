@@ -26233,7 +26233,16 @@
 							"waiting_approval",
 							"error"
 						],
-						"description": "`waiting_approval`: it asks for an approval or an answer. Known values: idle, running, waiting_approval, error. More may be added."
+						"description": "Of this session alone. `waiting_approval`: it asks for an approval. A sub-agent's work and asks, and open questions, are not counted here: see `treeState`. Known values: idle, running, waiting_approval, error. More may be added."
+					},
+					"treeState": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"waiting_approval",
+							"error"
+						],
+						"description": "Of a top session and its sub-agents together, as the `agent` events of `GET /events` have it, open questions included. Absent when there is nothing to show, on a sub-agent, and while the computer has not said. Known values: running, waiting_approval, error. More may be added."
 					},
 					"createdAt": {
 						"type": "string",
@@ -31682,7 +31691,7 @@
 					},
 					"agentId": {
 						"type": "string",
-						"description": "The top session; its sub-agents count towards it."
+						"description": "The top session. Its sub-agents' work and asks, and open questions, count towards it, which they do not in `state` of `GET /agents` (see `treeState` there)."
 					},
 					"state": {
 						"type": "string",
@@ -31693,7 +31702,7 @@
 							"idle",
 							"gone"
 						],
-						"description": "`waiting_approval`: it or a sub-agent asks for an approval or an answer. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected. Known values: running, waiting_approval, error, idle, gone. More may be added."
+						"description": "`waiting_approval`: it or a sub-agent asks for an approval or an answer. `error`: its last turn failed, until it starts again. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected. Known values: running, waiting_approval, error, idle, gone. More may be added."
 					}
 				},
 				"required": [
@@ -31701,7 +31710,7 @@
 					"agentId",
 					"state"
 				],
-				"description": "An agent session changed state. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these."
+				"description": "An agent session changed state: it replaces what you held for this `computerId` and `agentId`. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these. When its connection drops and returns, sessions leave as `gone` and come back: that is not new work."
 			},
 			"Event_streamEvents_agent_approval": {
 				"type": "object",
@@ -31732,7 +31741,7 @@
 					"agentId",
 					"state"
 				],
-				"description": "An agent session asks, or no longer does: read `GET /agents/approvals`. An ask an automatic reviewer is deciding is not reported. Only for a sign-in from the last 7 days."
+				"description": "An agent session asks, or no longer does: read `GET /agents/approvals`. When a computer's connection drops and returns, its asks are closed and then open again: know an ask by `computerId`, `agentId` and `id` together, and do not notify twice for one. An ask an automatic reviewer is deciding is not reported. Only for a sign-in from the last 7 days."
 			},
 			"Event_streamEvents_approval": {
 				"type": "object",
@@ -31972,7 +31981,7 @@
 								},
 								"agentId": {
 									"type": "string",
-									"description": "The top session; its sub-agents count towards it."
+									"description": "The top session. Its sub-agents' work and asks, and open questions, count towards it, which they do not in `state` of `GET /agents` (see `treeState` there)."
 								},
 								"state": {
 									"type": "string",
@@ -31983,7 +31992,7 @@
 										"idle",
 										"gone"
 									],
-									"description": "`waiting_approval`: it or a sub-agent asks for an approval or an answer. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected. Known values: running, waiting_approval, error, idle, gone. More may be added."
+									"description": "`waiting_approval`: it or a sub-agent asks for an approval or an answer. `error`: its last turn failed, until it starts again. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected. Known values: running, waiting_approval, error, idle, gone. More may be added."
 								}
 							},
 							"required": [
