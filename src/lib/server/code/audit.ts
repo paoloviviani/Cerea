@@ -46,6 +46,8 @@ export interface CodeAuditInput {
 	targetSessionId?: string;
 	hop?: number;
 	relayId?: string;
+	/** The app sign-in that did it; absent means the web or a machine. */
+	appSignInId?: string;
 }
 
 /** The row-writing core, independent of a SvelteKit `RequestEvent`: the
@@ -84,6 +86,7 @@ export async function recordCodeAuditRow(
 			...(input.targetSessionId ? { targetSessionId: input.targetSessionId.slice(0, 200) } : {}),
 			...(input.hop !== undefined ? { hop: input.hop } : {}),
 			...(input.relayId ? { relayId: input.relayId.slice(0, 64) } : {}),
+			...(input.appSignInId ? { appSignInId: input.appSignInId } : {}),
 			...(context.ip ? { ip: context.ip } : {}),
 			...(context.userAgent ? { userAgent: context.userAgent.slice(0, 256) } : {}),
 			at: new Date(),

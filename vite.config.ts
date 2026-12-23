@@ -15,6 +15,7 @@ import { config } from "dotenv";
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { resolve } from "path";
+import { upgradeAddress } from "./src/lib/server/code/upgradeAddress.ts";
 
 config({ path: "./.env.local" });
 config({ path: "./.env" });
@@ -219,11 +220,16 @@ function machineLinkDevUpgrade() {
 		name: "machine-link-dev-upgrade",
 		configureServer(server) {
 			server.httpServer?.on("upgrade", (req, socket, head) => {
-				const pathname = new URL(req.url ?? "/", "http://internal").pathname;
+				const pathname = upgradeAddress(req.url)?.pathname;
+				if (pathname === undefined) {
+					socket.destroy();
+					return;
+				}
 				if (
 					pathname !== "/api/v2/code/machine" &&
 					pathname !== "/api/v2/code/browser" &&
 					pathname !== "/api/v2/code/terminal" &&
+					pathname !== "/api/v3/terminals/connect" &&
 					pathname !== "/api/transcribe/live"
 				)
 					return;

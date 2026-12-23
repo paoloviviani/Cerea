@@ -761,4 +761,53 @@ describe("the terminal WebSocket", () => {
 
 		reconnected.close();
 	});
+
+	const ackTo = (ws: WebSocket, offset: number) =>
+		ws.send(
+			encodeBinaryFrame({
+				kind: BIN_TERM_ACK,
+				channel: "x",
+				offset,
+				payload: Buffer.alloc(0),
+			})
+		);
+
+	const viewerOf = (machine: FakeMachine, terminalId: string) =>
+		[...(machine.model.terminals.get(terminalId)?.viewers.values() ?? [])][0];
+
+	it("never forwards an acknowledgement past what it has sent", async () => {
+		const { machine, deviceId, terminalId } = await terminalMachine();
+		const ws = connectTerminalSocket(await mintTicket(deviceId, terminalId), VALID_ORIGIN);
+		await waitOpen(ws);
+		await waitForReset(ws);
+		machine.pushTerminalOutput(terminalId, Buffer.from("ten bytes!"));
+		await nextMessage(ws);
+
+		ackTo(ws, Number.MAX_SAFE_INTEGER);
+		await vi.waitFor(() => expect(viewerOf(machine, terminalId)?.acked).toBe(10), {
+			timeout: 5000,
+		});
+	});
+
+	it("drops the connection of a client that acknowledges without reading", async () => {
+		const { machine, deviceId, terminalId } = await terminalMachine();
+		const ws = connectTerminalSocket(await mintTicket(deviceId, terminalId), VALID_ORIGIN);
+		await waitOpen(ws);
+		await waitForReset(ws);
+		const socket = (ws as unknown as { _socket: { pause(): void; resume(): void } })._socket;
+		socket.pause();
+		const ended = new Promise<number>((resolve) => ws.once("close", resolve));
+
+		// Far more than the kernel's own buffers and the 1 MiB hold between them.
+		const chunk = Buffer.alloc(256 * 1024, 0x41);
+		for (let i = 0; i < 200 && viewerOf(machine, terminalId); i++) {
+			machine.pushTerminalOutput(terminalId, chunk);
+			ackTo(ws, Number.MAX_SAFE_INTEGER);
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		// The viewer is given up: the server has ended this socket.
+		expect(viewerOf(machine, terminalId)).toBeUndefined();
+		socket.resume();
+		expect(await ended).toBe(1006);
+	}, 30_000);
 });

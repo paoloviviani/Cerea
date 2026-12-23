@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -136,9 +137,41 @@ type viewer struct {
 	channel  string
 	acked    uint64
 	sentUpTo uint64
+	// skipped are the ranges between acked and sentUpTo that were never sent.
+	skipped []span
 }
 
-func (v *viewer) hasCredit() bool { return v.sentUpTo-v.acked < CreditWindow }
+type span struct{ from, to uint64 }
+
+// unacked is how many bytes the viewer was sent and has not acknowledged.
+// What was skipped takes no credit: it will never be acknowledged by itself.
+func (v *viewer) unacked() int64 {
+	n := int64(v.sentUpTo) - int64(v.acked)
+	for _, s := range v.skipped {
+		n -= int64(s.to - max(s.from, v.acked))
+	}
+	return n
+}
+
+// skipTo moves the viewer past output the ring no longer holds.
+func (v *viewer) skipTo(to uint64) {
+	if last := len(v.skipped) - 1; last >= 0 && v.skipped[last].to == v.sentUpTo {
+		v.skipped[last].to = to
+	} else {
+		v.skipped = append(v.skipped, span{v.sentUpTo, to})
+	}
+	v.sentUpTo = to
+}
+
+func (v *viewer) ack(upTo uint64) {
+	if upTo <= v.acked {
+		return
+	}
+	v.acked = upTo
+	v.skipped = slices.DeleteFunc(v.skipped, func(s span) bool { return s.to <= upTo })
+}
+
+func (v *viewer) hasCredit() bool { return v.unacked() < CreditWindow }
 
 // OutputFunc delivers one term.output frame to Cerea for (terminalID,
 // channel), payload starting at the given absolute offset.
@@ -360,15 +393,15 @@ func (t *Terminal) ingest(chunk []byte) {
 // to MaxOutputFrame, starting from wherever v last left off.
 func (t *Terminal) flushViewer(v *viewer) {
 	for {
-		ringStart, ringTotal := t.ring.Bounds()
 		t.mu.Lock()
-		sentUpTo := v.sentUpTo
-		if sentUpTo < uint64(ringStart) {
-			sentUpTo = uint64(ringStart) // data fell out from under a slow viewer; skip ahead silently
+		// Read under mu, which ingest holds to write: the start cannot move before the Read.
+		ringStart, ringTotal := t.ring.Bounds()
+		if v.sentUpTo < uint64(ringStart) {
+			v.skipTo(uint64(ringStart)) // data fell out from under a slow viewer; skip ahead silently
 		}
-		avail := int64(v.acked) + CreditWindow - int64(sentUpTo)
+		sentUpTo := v.sentUpTo
+		avail := CreditWindow - v.unacked()
 		if avail <= 0 || int64(sentUpTo) >= ringTotal {
-			v.sentUpTo = sentUpTo
 			t.mu.Unlock()
 			return
 		}
@@ -451,9 +484,7 @@ func (t *Terminal) Ack(channel string, upTo uint64) error {
 		t.mu.Unlock()
 		return ErrUnknownChannel
 	}
-	if upTo > v.acked {
-		v.acked = upTo
-	}
+	v.ack(upTo)
 	t.mu.Unlock()
 	t.wake()
 	t.flushViewer(v)

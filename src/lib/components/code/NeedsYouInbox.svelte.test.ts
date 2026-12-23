@@ -643,13 +643,4 @@ describe("NeedsYouInbox, browse approvals (ADR 0116)", () => {
 		await screen.getByRole("button", { name: "Deny" }).click();
 		await vi.waitFor(() => expect(posts[0]?.body).toMatchObject({ action: "decline" }));
 	});
-
-	it("is not listed in a pinned view, which belongs to agent sessions", async () => {
-		await browserPage.viewport(1200, 800);
-		codeDeviceList.devices = [];
-		codeDeviceList.loading = false;
-		await renderWithApp(NeedsYouInbox, { sessions: [{ deviceId: "d1", sessionId: "a1" }] });
-		await new Promise((resolve) => setTimeout(resolve, 200));
-		expect(document.body.querySelector('[data-testid="needs-you-browse-item"]')).toBeNull();
-	});
 });

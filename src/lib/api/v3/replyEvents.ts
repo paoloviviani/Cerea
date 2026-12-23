@@ -142,6 +142,10 @@ export const payloadSchemas = {
 		.object({
 			uuid: z.string(),
 			call: toolCall.optional().describe("`call`."),
+			builtin: z
+				.boolean()
+				.optional()
+				.describe("`call`: the tool is Cerea's own, not a connector's."),
 			readOnlyNoAsk: z.boolean().optional(),
 			parentUuid: z.string().optional(),
 			result: z

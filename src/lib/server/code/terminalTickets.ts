@@ -19,7 +19,7 @@
  */
 import { randomBytes } from "node:crypto";
 
-const TICKET_TTL_MS = 30_000;
+export const TICKET_TTL_MS = 30_000;
 
 export interface TerminalTicketBinding {
 	userId: string;

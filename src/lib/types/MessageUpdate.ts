@@ -182,6 +182,11 @@ interface MessageToolUpdateBase<TSubtype extends MessageToolUpdateType> {
 export interface MessageToolCallUpdate extends MessageToolUpdateBase<MessageToolUpdateType.Call> {
 	call: ToolCall;
 	/**
+	 * The call went to one of Cerea's own tools, not a connector's of the same name: only then
+	 * may the card word it as Cerea's. Absent on calls stored before this field existed.
+	 */
+	builtin?: true;
+	/**
 	 * Reasoning that led to this round of calls (set on the round's first call
 	 * update). Lets history replay re-attach reasoning to the right assistant
 	 * message; absent on messages persisted before this field existed.

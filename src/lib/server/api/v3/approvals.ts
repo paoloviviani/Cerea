@@ -15,7 +15,11 @@ import { askedByLabel, browseReasonText, scheduleFactsOf } from "#lib/utils/appr
 import { CONFIRM_ALWAYS_TAGS, RISK_LABELS, summarizeApproval } from "#lib/utils/approvalSummary.ts";
 import { urlWarningsFor } from "#lib/utils/elicitationUrl.ts";
 import { isCatchAllLabel } from "#lib/utils/questionOptions.ts";
-import type { ElicitationField, McpElicitation } from "#lib/types/McpElicitation.ts";
+import type {
+	ElicitationField,
+	ElicitationRequestPayload,
+	McpElicitation,
+} from "#lib/types/McpElicitation.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
@@ -111,7 +115,7 @@ function fieldView(field: ElicitationField) {
 	};
 }
 
-function argumentsText(args: Record<string, unknown>): string {
+export function argumentsText(args: Record<string, unknown>): string {
 	try {
 		return JSON.stringify(args, null, 2);
 	} catch {
@@ -125,6 +129,25 @@ type Action = {
 	content?: Record<string, string>;
 	help?: string;
 };
+
+/** A question the assistant or an agent asks, as its card words it. */
+export function questionWords(request: Pick<ElicitationRequestPayload, "fields" | "message">) {
+	const first = request.fields?.[0];
+	const title = first?.description ?? first?.title ?? request.message;
+	// The ask's message is the question again when there is one, or all of them joined.
+	const asked = (request.fields ?? []).map((field) => field.description).join("\n\n");
+	const repeats = [title, asked].some((said) => said.trim() === request.message.trim());
+	return {
+		kind: "question" as const,
+		title,
+		message: repeats ? undefined : request.message,
+		fields: (request.fields ?? []).map(fieldView),
+		actions: [
+			{ label: m["chat.ask.skip"](), action: "decline" as const },
+			{ label: m["chat.ask.send"](), action: "accept" as const },
+		],
+	};
+}
 
 /** One ask as its card words it. Call inside the user's locale. */
 export function approvalView({ row, title: conversationTitle }: OpenAsk) {
@@ -247,21 +270,7 @@ export function approvalView({ row, title: conversationTitle }: OpenAsk) {
 
 	base.fields = (request.fields ?? []).map(fieldView);
 	if (request.source === "assistant") {
-		const first = request.fields?.[0];
-		const title = first?.description ?? first?.title ?? request.message;
-		// The ask's message is the question again when there is one, or all of them joined.
-		const asked = (request.fields ?? []).map((field) => field.description).join("\n\n");
-		const repeats = [title, asked].some((said) => said.trim() === request.message.trim());
-		return {
-			...base,
-			kind: "question" as const,
-			title,
-			message: repeats ? undefined : request.message,
-			actions: [
-				{ label: m["chat.ask.skip"](), action: "decline" as const },
-				{ label: m["chat.ask.send"](), action: "accept" as const },
-			],
-		};
+		return { ...base, ...questionWords(request) };
 	}
 	const link = request.mode === "url";
 	if (link && request.url) base.notes.push(...urlWarningsFor(request.url));

@@ -31,6 +31,7 @@ describe("the upgrade handlers", () => {
 	for (const [name, path] of [
 		["machine link", MACHINE_PATH],
 		["terminal", TERMINAL_PATH],
+		["terminal (v3)", "/api/v3/terminals/connect"],
 	] as const) {
 		it(`${name}: a socket error while the checks run is handled, not thrown`, async () => {
 			const socket = fakeSocket();

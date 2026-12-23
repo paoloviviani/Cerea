@@ -154,6 +154,12 @@ see:
   old routes ask. So with the switch on, a user granted neither still has the connectors rows,
   although `me.features.agents` and `me.features.localConnectors` are both false: `localConnectors`
   is the user's own grant, not whether `/computers` answers.
+- **An app that ships galopin** finds its own computer by `machineId`. Nothing starts a pairing over
+  the API, as the web starts none: galopin signs in at the identity provider by itself (`galopin
+enroll --cerea … --loopback`, with `GALOPIN_NO_BROWSER=1` to be handed the address), and the
+  computer appears once `galopin run` connects. A coding-agent computer then waits for
+  `POST /computers/confirm`; a connectors one does not, and starts with its shared folders and
+  browser off until the user turns them on (`PATCH /connectors`).
 - Without the right to coding agents, `PATCH` of `agents` or `neverReview` answers `forbidden`,
   upgrade answers `upgrade_unavailable`, and a computer the user does not see is `not_found`;
   `computer_not_for_agents` is about the computer. Switching agents off also needs the user's `local_connectors`, or the computer
@@ -264,6 +270,49 @@ export const GET = agentRoute(
   answered for this send.
 - **A prompt from an app** is recorded as typed by the user, with the app sign-in's id
   (`codeMessageOrigins.appSignInId`).
+
+## Terminals
+
+`/api/v3/terminals*` (`lib/api/v3/terminals.ts`) shares the gate and `server/code/panel/terminals.ts`
+with the old routes. The socket, both addresses, is `server/code/terminalServer.ts`; its messages and
+resuming are [public-api-terminals.md](public-api-terminals.md).
+
+- **The ticket** is bound to the sign-in that asked, an app's included. Only an app's ticket may
+  connect without an `Origin`, and only to the `/api/v3` address.
+- **An app's socket** closes when its sign-in is removed (the bus). The grant, the 7 days and the
+  computer are looked at every minute, and so is the right to agents, from what this process last
+  heard from the gateway. It lives 30 minutes: the next ticket asks the gateway (its answer is kept
+  for a minute). Nothing is relayed after the server decides to close.
+- **Connections** are limited to 32 per user and 16 per app sign-in, per process, apart from the
+  streams.
+
+## Approvals and agent settings
+
+`lib/api/v3/agentApprovals.ts` and `agentSettings.ts`. **An answer here runs commands on a computer.**
+
+- **One implementation.** `server/code/panel/approvals.ts` serves both interfaces. `replyPermission`
+  is the only place that mints a relay ticket (ADR 0121), in the order mint, forward, revoke.
+- **One item shape** for chats and agents (`approvalCardShape`). An agent's item is worded by what the
+  agent cards use (`codeInboxCards.ts`, `approvalSummary.ts`, `approvalText.ts`, `withReviewNote`).
+- **`POST /agents/approvals` reads the ask from the computer first** and forwards only a listed action
+  of a listed ask. An accept carries in `content` a digest of the ask as listed (the tool call's
+  tool, class, read-only flag, metadata, patterns, always, reviewer's note and secret fields, or the
+  questions), compared with the ask as it is when answered. An accept of a changed ask, or without
+  its digest, is `approval_changed`; a decline needs none. A relay ask also carries its
+  ticket hash, and is approvable only while Cerea holds that unanswered ticket. An ask a reviewer is
+  deciding is not listed, so it cannot be answered. Answers to one ask run one at a time. This is stricter than the web's route, which forwards
+  what it is given.
+- **`alwaysCovers`** is everything galopin could scope an "always" to (`agent/permissions.go`,
+  `alwaysPatterns`): never less than what is stored. A change there belongs in it.
+- **An app's answer** is recorded in the audit rows that exist (relay approvals, a removed exception,
+  saved profiles) with `appSignInId`. Other approvals leave no row in either interface.
+- **`PATCH /agents/auto-approval`** writes what is sent over the settings as stored when saving, not
+  as read before the gateway was asked. Saves of one user, the web's included, run one at a time.
+  A model is checked against the catalogue when it differs from the stored one, and when the reviewer
+  is turned on; turning it off and changing the kinds of request check nothing.
+- **A save re-sends the per-kind map** to the sessions on Auto, in a queue of the user's own, apart
+  from the one saves wait in: the computers end with the newest map, and no save waits on one to be
+  stored.
 
 ## Files of a workspace
 

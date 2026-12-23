@@ -20,9 +20,11 @@
 	let lastChange = $state(Date.now());
 	let now = $state(Date.now());
 
-	// Any new content restarts the count and clears the line.
+	// Any new content restarts the count and clears the line, and so does the turn moving again
+	// after it was held (`active` false while it waits for the user).
 	$effect(() => {
 		void signature;
+		void active;
 		lastChange = Date.now();
 		now = lastChange;
 	});

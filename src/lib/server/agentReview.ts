@@ -307,6 +307,9 @@ export interface ReviewLogFilters {
 	userId?: ObjectId;
 	/** Entries older than this (the `time` of the last row of the previous page). */
 	before?: Date;
+	/** Entries after this one in the list's order, the last row of a page: none is skipped when
+	 * several share a time. */
+	after?: { time: Date; id: ObjectId };
 	limit?: number;
 }
 
@@ -323,6 +326,10 @@ export async function listReviewLog(
 	if (filters.class) q.class = filters.class;
 	if (filters.userId) q.userId = await ownerFilterValue(filters.userId);
 	if (filters.before) q.time = { $lt: filters.before };
+	if (filters.after) {
+		const { time, id } = filters.after;
+		q.$and = [{ $or: [{ time: { $lt: time } }, { time, _id: { $lt: id } }] }];
+	}
 	const rows = await collections.agentReviewLog
 		.find(q)
 		.sort({ time: -1, _id: -1 })

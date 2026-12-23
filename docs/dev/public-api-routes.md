@@ -48,13 +48,11 @@ The ADR does not settle these.
 
 What an app needs by sections 7 to 12 that no route offers today.
 
-| Need                                                                                | Section | Step   |
-| ----------------------------------------------------------------------------------- | ------- | ------ |
-| Cursor pages and `problem+json` errors on the areas of these steps                  | 10      | 2 to 4 |
-| Save a new version of any chat file, `409 file_locked`                              | 11      | 4      |
-| Mermaid diagrams as pictures                                                        | 11      | 4      |
-| A terminal ticket for an app (no `Origin`), bound to its sign-in, closed on removal | 12      | 3      |
-| The terminal's messages written down with recorded examples                         | 12      | 3      |
+| Need                                                               | Section | Step   |
+| ------------------------------------------------------------------ | ------- | ------ |
+| Cursor pages and `problem+json` errors on the areas of these steps | 10      | 2 to 4 |
+| Save a new version of any chat file, `409 file_locked`             | 11      | 4      |
+| Mermaid diagrams as pictures                                       | 11      | 4      |
 
 ## Sockets
 
@@ -63,6 +61,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 - `/api/v2/code/machine`: the machine link. Outside: galopin.
 - `/api/v2/code/browser`: the browser extension's pipe. Outside: browser extension.
 - `/api/v2/code/terminal`: a terminal. Step 3.
+- `/api/v3/terminals/connect`: the same for apps and the web
+  ([public-api-terminals.md](public-api-terminals.md)). Step 3.
 - `/api/transcribe/live`: live dictation. Step 1 ([what it needs for an app](app-live-dictation.md)).
 
 ## Routes
@@ -143,6 +143,15 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/agents/tool-updates`                                            | GET                   | a tool call with nothing cut                | 3     |
 | `/api/v3/agents/attachments/content`                                     | GET                   | a file sent with a message                  | 3     |
 | `/api/v3/agents/images`                                                  | GET                   | a picture a tool made                       | 3     |
+| `/api/v3/agents/approvals`                                               | GET POST              | what waits to be allowed; answer it         | 3     |
+| `/api/v3/agents/rules`                                                   | GET DELETE            | rules in force; forget one                  | 3     |
+| `/api/v3/agents/connectors`                                              | GET PATCH             | connectors agents may use                   | 3     |
+| `/api/v3/agents/session-connectors`                                      | GET PUT               | connectors of one session                   | 3     |
+| `/api/v3/agents/auto-approval`                                           | GET PATCH             | auto-approval settings                      | 3     |
+| `/api/v3/agents/auto-approval/status`                                    | GET                   | what permissions show for Auto              | 3     |
+| `/api/v3/agents/auto-approval/test`                                      | POST                  | try the reviewer                            | 3     |
+| `/api/v3/agents/review-log`                                              | GET                   | the reviewer's decisions                    | 3     |
+| `/api/v3/agents/profiles`                                                | GET PUT               | a computer's delegate profiles              | 3     |
 | `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |
 | `/api/v3/workspaces/files/detail`                                        | GET                   | one file or folder                          | 3     |
 | `/api/v3/workspaces/files/status`                                        | GET                   | changed files                               | 3     |
@@ -159,6 +168,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/workspaces/git/branches`                                        | GET POST              | list, switch or create a branch             | 3     |
 | `/api/v3/workspaces/git/stage`                                           | POST                  | stage and unstage                           | 3     |
 | `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
+| `/api/v3/terminals`                                                      | GET POST PATCH DELETE | list, open, rename, close terminals         | 3     |
+| `/api/v3/terminals/ticket`                                               | POST                  | single-use ticket to connect                | 3     |
 
 ### Sign-in and account
 

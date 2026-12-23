@@ -71,11 +71,17 @@ The kit's proxy handles these. If you put your own in front:
 
 - Allow request bodies of up to 100 MB: attachments, and at least 51 MB on
   `/chat/conversation/<id>/pdf-edit` (saving an edited PDF).
+- Pass `/chat/api/v3/` with `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`, without buffering the
+  answers. The web interface uses it for chats, attachments, settings, connectors and computers.
+- Do not buffer `text/event-stream` answers on any other path either.
+- For native apps, also pass `/chat/app-sign-in` and `/chat/mcp/signed-in`, and the `Authorization`
+  and `Last-Event-ID` headers.
 - Pass `/chat/api/v2/browser-extension/config` and `/chat/api/v2/code/browser`, with WebSocket
   upgrades, and add no `X-Frame-Options` or framing policy of your own to them.
 - Set `PUBLIC_ORIGIN` to the address users type, or pass the original `Host`: writes from any other
   address are refused.
-- Pass `/chat/api/v3/` and `/chat/app-sign-in`, and do not buffer `text/event-stream` answers.
+- Pass the terminals' WebSockets, `/chat/api/v2/code/terminal` and `/chat/api/v3/terminals/connect`,
+  with WebSocket upgrades.
 - Pass `/chat/api/v2/runs/` and `/chat/api/v2/transfer/`, with `POST`, `HEAD`, `PATCH` and `Range`.
 
 Drop `/chat` from these paths if you serve the app at the root.

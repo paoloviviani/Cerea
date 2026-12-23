@@ -405,3 +405,66 @@ func TestFlowControlWaitIsEventDriven(t *testing.T) {
 		return received > before
 	}, 3*time.Second)
 }
+
+// A viewer whose position the ring has dropped by more than the window must
+// get output again as it acknowledges what it was sent, a part or all of it,
+// and never more than a window beyond that.
+func TestViewerOvertakenByRingResumesAfterAck(t *testing.T) {
+	var mu sync.Mutex
+	var sent, end uint64 // bytes received, and the offset after the last one
+	term, fp := newFakeTerminal(func(_, _ string, offset uint64, payload []byte) {
+		mu.Lock()
+		sent += uint64(len(payload))
+		end = offset + uint64(len(payload))
+		mu.Unlock()
+	})
+	defer func() { _ = fp.Close() }()
+
+	produced := 0
+	overrun := func() {
+		chunk := bytes.Repeat([]byte("s"), 8192)
+		for i := 0; i < 400; i++ { // 3.2 MiB, past the ring and the window
+			fp.produce(chunk)
+		}
+		produced += 400 * len(chunk)
+		waitFor(t, func() bool {
+			_, total := term.ring.Bounds()
+			return total == int64(produced)
+		}, 5*time.Second)
+	}
+	// ack acknowledges up to upTo and checks how much has been received by then.
+	ack := func(upTo, want uint64) {
+		t.Helper()
+		if err := term.Ack("v1", upTo); err != nil {
+			t.Fatalf("Ack: %v", err)
+		}
+		waitFor(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return sent >= want
+		}, 2*time.Second)
+		mu.Lock()
+		defer mu.Unlock()
+		if sent != want {
+			t.Fatalf("after Ack(%d): received %d bytes, want %d", upTo, sent, want)
+		}
+	}
+	lastEnd := func() uint64 {
+		mu.Lock()
+		defer mu.Unlock()
+		return end
+	}
+
+	term.Attach("v1", int64Ptr(0))
+	const part = 64 << 10
+	overrun()
+	ack(0, CreditWindow)
+	ack(part, CreditWindow+part)
+	start, _ := term.ring.Bounds()
+	if got := lastEnd(); got != uint64(start)+part {
+		t.Fatalf("output ends at %d, want %d bytes from the ring's start %d", got, part, start)
+	}
+	overrun() // overtaken again, with output unacknowledged on both sides of the first gap
+	ack(CreditWindow, 2*CreditWindow)
+	ack(lastEnd(), 3*CreditWindow)
+}
