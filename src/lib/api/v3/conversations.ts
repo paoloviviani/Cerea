@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { defineEndpoint } from "./define.ts";
+import { messageSchema } from "./messages.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
 
@@ -81,6 +82,23 @@ export const conversationSchema = z
 	})
 	.meta({ id: "Conversation" });
 
+const createdConversationSchema = conversationSchema
+	.extend({
+		messages: z
+			.array(messageSchema)
+			.optional()
+			.describe(
+				"The messages it starts with, so that the first can be sent without reading them. Left out when a repeat answers an earlier conversation."
+			),
+		replaced: z
+			.array(z.string())
+			.optional()
+			.describe(
+				"Conversations deleted to make this one: first sends of the last day that failed without a word of reply. Drop them from a list you hold."
+			),
+	})
+	.meta({ id: "CreatedConversation" });
+
 export const listConversationsEndpoint = defineEndpoint({
 	name: "listConversations",
 	method: "GET",
@@ -131,7 +149,7 @@ export const createConversationEndpoint = defineEndpoint({
 			.optional()
 			.describe("A random value of the client's, new for each conversation it means to start."),
 	}),
-	response: conversationSchema,
+	response: createdConversationSchema,
 });
 
 export const getConversationEndpoint = defineEndpoint({

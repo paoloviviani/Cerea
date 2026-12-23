@@ -658,11 +658,12 @@ async function handleInContext(
 			if (unsupported) return errorResponse(415, unsupported);
 
 			if (
-				event.request.method === "POST" ||
+				!isReadMethod(event.request.method) ||
 				event.url.pathname.startsWith(`${base}/login`) ||
 				event.url.pathname.startsWith(`${base}/login/callback`)
 			) {
-				// if the request is a POST request or login-related we refresh the cookie
+				// A write or a sign-in keeps the web's session, and gives a visitor theirs. An app's
+				// token never gets here.
 				refreshSessionCookie(event.cookies, auth.secretSessionId);
 
 				await collections.sessions.updateOne(

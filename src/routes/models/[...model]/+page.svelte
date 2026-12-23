@@ -6,6 +6,8 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
 
+	import { createChat } from "#lib/utils/chatApi.ts";
+	import { ApiV3Error } from "#lib/utils/apiV3.ts";
 	import ChatWindow from "#lib/components/chat/ChatWindow.svelte";
 	import { findCurrentModel } from "#lib/utils/models.ts";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
@@ -38,21 +40,15 @@
 		try {
 			loading = true;
 
-			const res = await fetch(`${base}/conversation`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ model: modelId }),
-			});
-
-			if (!res.ok) {
+			let conversationId: string;
+			try {
+				conversationId = (await createChat({ model: modelId })).id;
+			} catch (err) {
+				if (!(err instanceof ApiV3Error)) throw err;
 				error.set(m["models.chat.start_failed"]());
-				console.error("Error while creating conversation: " + (await res.text()));
+				console.error("Error while creating conversation: " + err.message);
 				return;
 			}
-
-			const { conversationId } = await res.json();
 
 			// Pass the first message text via SvelteKit history state (JSON-serializable).
 			// File objects are not serializable, so they are stored in a client-side Map

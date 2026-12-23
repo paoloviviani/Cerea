@@ -60,8 +60,13 @@ it: an app has none, even when its user is an administrator.
 - A model's `abilities` already include the user's own switches in the settings.
 - **`PATCH /settings`** changes the fields sent in one write. The per-model records change per
   model id (null removes one) and are written only if unchanged since they were read, so two
-  devices do not undo each other. The web interface still saves its whole copy through
-  `/settings`, which can overwrite a change made elsewhere since its page was loaded.
+  devices do not undo each other. The web interface sends the fields that changed, and only its
+  own settings go to `/settings`.
+- **`Prefer: return=minimal`** (RFC 7240) on `PATCH /settings` is answered 204 with
+  `Preference-Applied: return=minimal`. The answer asks the gateway for the user's models, which a
+  caller that drops it need not wait for. What is still asked of the gateway is a check of
+  `defaultModelId` or `billingAccountId` when one is sent; a switch asks nothing. An entry takes
+  the header with `preferMinimal: true`.
 - **A settings row has a size limit** in bytes (`settings_too_large`), well below what the web's
   save of the whole row accepts.
 - **A route's own refusals that need no body** (a feature off, a missing token, a rate limit) go
