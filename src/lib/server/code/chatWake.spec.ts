@@ -1,7 +1,7 @@
 /**
  * A chat picks up when an agent session it started ends (ADR 0106 amendment), end to end on the
  * server: the real `agent_*` tools and machine link over the fake machine the /code specs share,
- * the real queue and runner, and the conversation route replaced by a recorder (what is under test
+ * the real queue and runner, and the turn itself (`driveTurn`) replaced by a recorder (what is under test
  * is when a turn is run, for which chat and with what words, not the model).
  */
 import { createServer, type Server } from "node:http";
@@ -19,7 +19,8 @@ import { PATCH as devicesPATCH } from "../../../routes/api/v2/code/devices/+serv
 import { FakeMachine } from "../../../../tests/fake-machine";
 import { runAgentSessionTool } from "#lib/server/textGeneration/builtinTools/agentSessionTools.ts";
 import { saveGrant } from "#lib/server/schedules/grants.ts";
-import { chatRunConfig } from "#lib/server/schedules/chatTurn.ts";
+import { chatRunConfig, type driveTurn } from "#lib/server/schedules/chatTurn.ts";
+import { scriptedTurn } from "#lib/server/schedules/testTurn.ts";
 import {
 	onAgentSessionEnded,
 	runDueWakes,
@@ -54,8 +55,9 @@ vi.mock("#lib/server/identity/gatewayLogin.ts", async (original) => ({
 	isGatewayPreset: () => flags.gateway,
 }));
 vi.mock("#lib/server/push/notify.ts", () => ({ notifyUser: flags.notify }));
-vi.mock("../../../routes/conversation/[id]/+server", () => ({
-	POST: (event: unknown) => flags.turn(event),
+vi.mock("#lib/server/schedules/chatTurn.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/schedules/chatTurn.ts")>()),
+	driveTurn: async (input: unknown) => flags.turn(input),
 }));
 vi.mock("../../../routes/conversation/+server", () => ({ POST: vi.fn() }));
 
@@ -175,16 +177,7 @@ async function endTurn(m: FakeMachine, sessionId: string, opts: { fail?: boolean
 
 const later = (ms = wakeConfig.debounceMs + 1_000) => new Date(Date.now() + ms);
 
-function turnResponse(events: object[] = [{ type: "status", status: "finished" }]): Response {
-	return new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n");
-}
-
-const turnCalls = () =>
-	flags.turn.mock.calls.map(
-		(c) => c[0] as { locals: App.Locals; params: { id: string }; request: Request }
-	);
-const turnText = async (call: { request: Request }) =>
-	(JSON.parse(String((await call.request.formData()).get("data"))) as { inputs: string }).inputs;
+const turnCalls = () => flags.turn.mock.calls.map((c) => c[0] as Parameters<typeof driveTurn>[0]);
 
 async function giveGrant(owner = person) {
 	await saveGrant(owner.user._id, {
@@ -199,7 +192,7 @@ beforeEach(async () => {
 	flags.schedules = true;
 	// Pairing a machine must not meet a gateway's session checks; the grant tests turn it on after.
 	flags.gateway = false;
-	flags.turn.mockReset().mockImplementation(async () => turnResponse());
+	flags.turn.mockReset().mockImplementation(async () => scriptedTurn());
 	flags.notify.mockClear();
 	chatRunConfig.maxConcurrent = 4;
 	await cleanupTestData();
@@ -280,16 +273,16 @@ describe("waking on an end", () => {
 
 		const calls = turnCalls();
 		expect(calls).toHaveLength(1);
-		expect(calls[0].params.id).toBe(a.toString());
-		expect(calls[0].params.id).not.toBe(other.toString());
-		expect(calls[0].locals.user?._id.equals(person.user._id)).toBe(true);
-		expect(calls[0].locals.token).toBe("at-1");
-		expect(calls[0].locals.scheduledRun).toEqual({
+		expect(calls[0].conversationId.toString()).toBe(a.toString());
+		expect(calls[0].conversationId.toString()).not.toBe(other.toString());
+		expect(calls[0].user._id.equals(person.user._id)).toBe(true);
+		expect(calls[0].token).toBe("at-1");
+		expect(calls[0].scheduledRun).toEqual({
 			permissionMode: "allow",
 			parkApprovals: true,
 			turnKind: "wake",
 		});
-		const text = await turnText(calls[0]);
+		const text = calls[0].text;
 		expect(text).toContain('[Agent session "Fix the build" on build box finished]');
 		expect(text).toContain(`sessionId ${session.id}`);
 		expect(text).toContain("agent_read");
@@ -315,7 +308,7 @@ describe("waking on an end", () => {
 		const session = await startFrom(a);
 		await endTurn(machine, session.id, { fail: true });
 		await runDueWakes(later());
-		expect(await turnText(turnCalls()[0])).toContain("failed]");
+		expect(turnCalls()[0].text).toContain("failed]");
 		expect((await collections.chatWakes.findOne({}))?.sessions[0].outcome).toBe("failed");
 	});
 
@@ -404,7 +397,7 @@ describe("merging, waiting, the cap", () => {
 		expect(await collections.chatWakes.countDocuments({})).toBe(1);
 		await runDueWakes(later());
 		expect(turnCalls()).toHaveLength(1);
-		const text = await turnText(turnCalls()[0]);
+		const text = turnCalls()[0].text;
 		expect(text).toContain("[2 agent sessions ended]");
 		expect(text).toContain('"First"');
 		expect(text).toContain('"Second"');
@@ -580,7 +573,7 @@ describe("the background grant", () => {
 		await onAgentSessionEnded(person.user._id, deviceId, s1.id, "ended");
 		await runDueWakes(later());
 		expect(turnCalls()).toHaveLength(1);
-		expect(turnCalls()[0].locals.token).toBeUndefined();
+		expect(turnCalls()[0].token).toBeUndefined();
 	});
 });
 
@@ -599,12 +592,12 @@ describe("approvals in the woken turn", () => {
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			} as never);
-			return turnResponse();
+			return scriptedTurn();
 		});
 		await onAgentSessionEnded(person.user._id, deviceId, s1.id, "ended");
 		await runDueWakes(later());
 
-		const run = turnCalls()[0].locals.scheduledRun;
+		const run = turnCalls()[0].scheduledRun;
 		expect(run?.parkApprovals).toBe(true);
 		expect(flags.notify).toHaveBeenCalledWith(
 			person.user._id,
@@ -620,7 +613,7 @@ describe("approvals in the woken turn", () => {
 		const a = await seedConversation();
 		const s1 = await startFrom(a);
 		flags.turn.mockImplementation(async () =>
-			turnResponse([{ type: "status", status: "error", message: "nope" }])
+			scriptedTurn([{ type: "status", status: "error", message: "nope" }])
 		);
 		await onAgentSessionEnded(person.user._id, deviceId, s1.id, "ended");
 		await runDueWakes(later());
@@ -778,7 +771,7 @@ describe("a session an app's reply prompted", () => {
 		expect(await remembered(session)).toBeUndefined();
 		await endTurn(machine, session.id);
 		await runDueWakes(later());
-		expect(turnCalls()[0].locals.sessionId).toBe(`wake:${a.toString()}`);
+		expect(turnCalls()[0].sessionId).toBe(`wake:${a.toString()}`);
 	});
 
 	it("stays held when the typed prompt did not reach it", async () => {
@@ -836,7 +829,7 @@ describe("a session an app's reply prompted", () => {
 
 		await runDueWakes(later());
 
-		expect(turnCalls()[0].locals.sessionId).toBe(appSession);
+		expect(turnCalls()[0].sessionId).toBe(appSession);
 	});
 
 	it("gets no turn once the app was removed, only the mark and the push", async () => {
@@ -872,8 +865,8 @@ describe("a session an app's reply prompted", () => {
 
 		await runDueWakes(later());
 
-		expect(turnCalls()[0].locals.sessionId).toBe(`wake:${a.toString()}`);
-		const text = await turnText(turnCalls()[0]);
+		expect(turnCalls()[0].sessionId).toBe(`wake:${a.toString()}`);
+		const text = turnCalls()[0].text;
 		expect(text).toContain("From the web");
 		expect(text).not.toContain("From the app");
 	});

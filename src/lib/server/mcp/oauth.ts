@@ -211,6 +211,8 @@ type ProviderMode =
 	| {
 			/** Refresh only. A fresh sign-in cannot happen here, so it throws. */
 			kind: "refresh";
+			/** The user's rows for the connector as they were when the refresh began. */
+			read: ReadSignIn[];
 	  };
 
 /** The parts of a sign-in that a new one or another refresh changes. */
@@ -225,24 +227,17 @@ const unchanged = (row: ReadSignIn, url: string) => ({
 });
 
 /**
- * Delete a refused sign-in: the row that was read, while unchanged, and the one the user may still
- * have under their other key during the re-key (ADR 0161). A row written since `readAt` is a later
- * sign-in and stays.
+ * What a sign-in is made for. An edit of any of it drops the sign-ins, so an exchange that began
+ * before the edit must not store one after it. Not `revision`: a new name or description counts too.
  */
-async function dropRefused(
-	row: ReadSignIn,
-	readAt: Date,
-	connector: McpConnector,
-	userId: OwnerKey
-): Promise<void> {
-	await collections.mcpTokens.deleteOne(unchanged(row, connector.url));
-	await collections.mcpTokens.deleteMany({
-		_id: { $ne: row._id },
-		connectorId: connector._id,
-		userId: await ownerFilterValue(userId),
-		updatedAt: { $lt: readAt },
-		...signInAt(connector.url),
-	});
+const signInTerms = (c: McpConnector) =>
+	JSON.stringify([c.url, c.auth, c.registration?.clientId, c.scopes ?? []]);
+
+async function assertSameTerms(begun: McpConnector): Promise<void> {
+	const now = await collections.mcpConnectors.findOne({ _id: begun._id });
+	if (!now || signInTerms(now) !== signInTerms(begun)) {
+		throw new Error("the connector changed; sign in again");
+	}
 }
 
 /**
@@ -256,7 +251,6 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	private verifierRead = false;
 	/** The sign-in last read, which is the only one a refresh may write or delete. */
 	private heldRow?: ReadSignIn;
-	private heldAt = new Date();
 
 	constructor(
 		private readonly connector: McpConnector,
@@ -332,13 +326,11 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	saveDiscoveryState(): void {}
 
 	async tokens(): Promise<StoredOAuthTokens | undefined> {
-		const readAt = new Date();
 		const row = await findOwnedRow(collections.mcpTokens, this.userId, {
 			connectorId: this.connector._id,
 		});
 		if (!row || !signInIsFor(row, this.connector)) return undefined;
 		this.heldRow = row;
-		this.heldAt = readAt;
 		return {
 			access_token: open(row.accessTokenSealed),
 			token_type: "Bearer",
@@ -415,9 +407,14 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	async invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery") {
 		// The callback exchanges a code; it must not delete what the person
 		// already holds because that one exchange was refused.
-		if (this.mode.kind === "complete" || !this.heldRow) return;
+		if (this.mode.kind === "complete") return;
 		if (scope === "all" || scope === "tokens") {
-			await dropRefused(this.heldRow, this.heldAt, this.connector, this.userId);
+			// Also the row the user may hold under their other key during the re-key (ADR 0161),
+			// which would otherwise be used next. A row changed since it was read stays.
+			const read = this.mode.kind === "refresh" ? this.mode.read : [];
+			for (const row of [...(this.heldRow ? [this.heldRow] : []), ...read]) {
+				await collections.mcpTokens.deleteOne(unchanged(row, this.connector.url));
+			}
 		}
 	}
 }
@@ -681,6 +678,8 @@ async function storeTokens(options: {
 	for (let attempt = 0; ; attempt++) {
 		try {
 			await writeOwnedRow(collections.mcpTokens, userId, atThisAddress, async (filter, set) => {
+				// The server may have been slow to answer: not over a sign-in made since an edit.
+				await assertSameTerms(connector);
 				// A sign-in at another address would lend this one its refresh token, expiry and scope.
 				await collections.mcpTokens.deleteMany({
 					connectorId,
@@ -696,7 +695,19 @@ async function storeTokens(options: {
 			if (attempt >= 2 || !isDuplicateKey(err)) throw err;
 		}
 	}
-	ringConnectors(userId);
+	try {
+		// An edit between the check and the write has already dropped the sign-ins it found.
+		await assertSameTerms(connector);
+	} catch (err) {
+		// The sealed value is never the same twice, so this is the row only as written here.
+		await collections.mcpTokens.deleteOne({
+			connectorId,
+			accessTokenSealed: update.$set.accessTokenSealed,
+		});
+		throw err;
+	} finally {
+		ringConnectors(userId);
+	}
 }
 
 /**
@@ -718,7 +729,6 @@ export async function bearerFor(options: {
 		return connector.tokenSealed ? open(connector.tokenSealed) : null;
 	}
 
-	const readAt = new Date();
 	const row = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
 	if (!row || !signInIsFor(row, connector)) return null;
 	// A user's own key does not expire here; one the server refused is not sent again.
@@ -729,7 +739,7 @@ export async function bearerFor(options: {
 	if (stillGood) return open(row.accessTokenSealed);
 
 	if (!row.refreshTokenSealed || !connector.oauth || !connector.registration) {
-		await dropRefused(row, readAt, connector, userId);
+		await collections.mcpTokens.deleteOne(unchanged(row, connector.url));
 		return null;
 	}
 
@@ -738,7 +748,7 @@ export async function bearerFor(options: {
 	const flight = `${row._id}:${row.refreshTokenSealed}:${connector.url}`;
 	let refreshing = refreshes.get(flight);
 	if (!refreshing) {
-		refreshing = refresh(connector, userId, row, readAt).finally(() => refreshes.delete(flight));
+		refreshing = refresh(connector, userId, row).finally(() => refreshes.delete(flight));
 		refreshes.set(flight, refreshing);
 	}
 	return refreshing;
@@ -749,11 +759,25 @@ const refreshes = new Map<string, Promise<string | null>>();
 async function refresh(
 	connector: McpConnector,
 	userId: ObjectId,
-	row: McpToken,
-	readAt: Date
+	row: McpToken
 ): Promise<string | null> {
+	const others = await collections.mcpTokens
+		.find(
+			{
+				_id: { $ne: row._id },
+				connectorId: connector._id,
+				userId: await ownerFilterValue(userId),
+				...signInAt(connector.url),
+			},
+			{ projection: { refreshTokenSealed: 1, signedInAt: 1 } }
+		)
+		.toArray();
+	const provider = new ConnectorOAuthProvider(connector, userId, {
+		kind: "refresh",
+		read: [row, ...others],
+	});
 	try {
-		const result = await auth(new ConnectorOAuthProvider(connector, userId, { kind: "refresh" }), {
+		const result = await auth(provider, {
 			serverUrl: connector.url,
 			fetchFn: oauthFetch,
 		});
@@ -768,7 +792,7 @@ async function refresh(
 			{ ...oauthErrorFields(err), connector: connector.name },
 			"mcp_oauth_refresh_failed"
 		);
-		await dropRefused(row, readAt, connector, userId);
+		await collections.mcpTokens.deleteOne(unchanged(row, connector.url));
 		// What is stored now may be newer: another process's refresh, or a new sign-in.
 		const now = await findOwnedRow(collections.mcpTokens, userId, {
 			connectorId: connector._id,

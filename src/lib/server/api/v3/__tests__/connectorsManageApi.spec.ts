@@ -73,6 +73,7 @@ await database.ready;
 const { collections } = database;
 const { logger } = await import("#lib/server/logger.ts");
 const { open, seal } = await import("#lib/server/mcp/secretBox.ts");
+const { writeOwnerKey } = await import("#lib/server/identity/personKey.ts");
 const { ringConnectors } = await import("#lib/server/bus/channels.ts");
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
@@ -1194,9 +1195,12 @@ describe("what is left of a sign-in that an edit or a sign-out overtook", () => 
 		mockAt.origin = await issuingAfter(() => moveTo(id, MOVED_URL));
 		await bearerFor({ connector: before, userId: who.user._id });
 		await collections.mcpConnectors.updateOne({ _id: oid(id) }, { $set: { url: before.url } });
+		mockAt.origin = await issuingAfter(async () => {});
 		await who.web(callback.GET, path);
 		expect((await collections.mcpTokens.findOne({}))?.url).toBe(before.url);
 
+		// The address moves on, leaving that row behind.
+		await collections.mcpConnectors.updateOne({ _id: oid(id) }, { $set: { url: MOVED_URL } });
 		mockAt.origin = mock.origin;
 		await signInAgain(who, id);
 		const stored = await collections.mcpTokens.find({}).toArray();
@@ -1267,6 +1271,73 @@ describe("what is left of a sign-in that an edit or a sign-out overtook", () => 
 		expect(await collections.mcpTokens.countDocuments()).toBe(0);
 	});
 
+	const changed = "the connector changed; sign in again";
+
+	it("keeps the sign-in at a new address when the old address answers last", async () => {
+		const { who, id, path } = await pendingSignIn();
+		mockAt.origin = await tokenServerThat(async () => {
+			await moveTo(id, MOVED_URL);
+			await tokenFor(who, id, {
+				userId: await writeOwnerKey(who.user._id),
+				url: MOVED_URL,
+			});
+		});
+		const warn = vi.spyOn(logger, "warn");
+		const done = await who.web(callback.GET, path);
+		expect(done.headers.get("location")).toContain("mcp=failed");
+		expect(JSON.stringify(warn.mock.calls)).toContain(changed);
+		const stored = await collections.mcpTokens.find({}).toArray();
+		expect(stored.map((t) => [t.url, open(t.accessTokenSealed)])).toEqual([[MOVED_URL, "t"]]);
+	});
+
+	it.each([
+		["scopes", (who: Caller, id: string) => patch(who.app, { id, scopes: ["other"] })],
+		[
+			"client id",
+			(who: Caller, id: string) =>
+				patch(who.app, { id, auth: { type: "oauth_client", clientId: "other" } }),
+		],
+		["being there", (who: Caller, id: string) => remove(who.app, id)],
+	])("stores nothing when an exchange outlasts a change of the %s", async (_name, meanwhile) => {
+		const { who, id, path } = await pendingSignIn();
+		let status = 0;
+		mockAt.origin = await tokenServerThat(async () => {
+			status = (await meanwhile(who, id)).status;
+		});
+		const warn = vi.spyOn(logger, "warn");
+		const done = await who.web(callback.GET, path);
+		expect(status).toBeLessThan(300);
+		expect(done.headers.get("location")).toContain("mcp=failed");
+		expect(JSON.stringify(warn.mock.calls)).toContain(changed);
+		expect(await collections.mcpTokens.countDocuments()).toBe(0);
+	});
+
+	it("takes back what it wrote when an edit lands between the check and the write", async () => {
+		const { who, id, path } = await pendingSignIn();
+		const real = collections.mcpTokens.updateOne.bind(collections.mcpTokens);
+		vi.spyOn(collections.mcpTokens, "updateOne").mockImplementationOnce(async (...args) => {
+			await collections.mcpConnectors.updateOne({ _id: oid(id) }, { $set: { scopes: ["x"] } });
+			return real(...args);
+		});
+		mockAt.origin = await tokenServerThat(async () => {});
+		const done = await who.web(callback.GET, path);
+		vi.mocked(collections.mcpTokens.updateOne).mockRestore();
+		expect(done.headers.get("location")).toContain("mcp=failed");
+		expect(await collections.mcpTokens.countDocuments()).toBe(0);
+	});
+
+	it("signs in through a new name, and for a sign-in begun by the previous release", async () => {
+		const { who, id, path } = await pendingSignIn();
+		// 0.96.0 kept no address on a pending sign-in.
+		await collections.mcpOauthPending.updateOne({}, { $unset: { url: "" } });
+		mockAt.origin = await tokenServerThat(async () => {
+			expect((await patch(who.app, { id, name: "Renamed", description: "d" })).status).toBe(200);
+		});
+		const done = await who.web(callback.GET, path);
+		expect(done.headers.get("location")).toContain("mcp=connected");
+		expect(await collections.mcpTokens.countDocuments()).toBe(1);
+	});
+
 	it("is kept by a Re-check while another user is signed in", async () => {
 		const admin = await testCaller();
 		const other = await testCaller();
@@ -1296,7 +1367,11 @@ describe("what is left of a sign-in that an edit or a sign-out overtook", () => 
 		vi.spyOn(collections.mcpTokens, "deleteMany").mockImplementationOnce(async (...args) => {
 			const result = await real(...args);
 			// A late exchange for another address stores its row here.
-			await tokenFor(who, id, { url: MOVED_URL, refreshTokenSealed: seal("other-refresh") });
+			await tokenFor(who, id, {
+				userId: await writeOwnerKey(who.user._id),
+				url: MOVED_URL,
+				refreshTokenSealed: seal("other-refresh"),
+			});
 			return result;
 		});
 		mockAt.origin = await tokenServerThat(async () => {});

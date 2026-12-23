@@ -518,7 +518,7 @@ Full reference: [docs/dev/code-panel.md](docs/dev/code-panel.md).
 
 A kind-agnostic core (`src/lib/server/schedules/`) with one executor per kind
 (`chat`, agent). The executor contract is the header of `executors.ts`. A chat run
-is the conversation route's own turn, unattended, authenticated through the
+is a chat message's own turn (`generation/startTurn.ts`, `runTurn.ts`), unattended, authenticated through the
 user's background OIDC grant (`schedules/grants.ts`); permission mode is Ask or
 Allow, never looser than the user's setting. The `schedule` tool only proposes;
 a click on the approval card creates. Coordination between agents is the session's word and the Agents row; there are no coordination switches or grants.
