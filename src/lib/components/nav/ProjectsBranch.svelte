@@ -382,6 +382,18 @@
 	 */
 	let deleting = $state<ProjectView | null>(null);
 
+	/** Whether the chat on screen is one of this project's. */
+	function openChatIn(projectId: string): boolean {
+		const open = page.params.id;
+		if (!open || !page.route.id?.startsWith("/conversation/")) return false;
+		// The list's row is kept current by a move; the page's own data may be older.
+		const listed = convsStore?.list.find((conv) => String(conv.id) === open);
+		if (listed) return listed.projectId === projectId;
+		return (
+			page.data.projectId === projectId || !!cache.chats[projectId]?.some((c) => c.id === open)
+		);
+	}
+
 	async function destroy(project: ProjectView, keepChats: boolean) {
 		busy = true;
 		try {
@@ -390,9 +402,12 @@
 				{ method: "DELETE" }
 			);
 			if (!response.ok) throw new Error(String(response.status));
+			const leaving = !keepChats && openChatIn(project.id);
 			delete cache.expanded[project.id];
 			rememberOpen();
 			projectDeleted(convsStore, project.id, keepChats);
+			// The chat on screen went with it: leave it, as deleting the chat does.
+			if (leaving) await goto(`${base}/`, { refreshAll: true });
 			await loadProjects();
 		} catch {
 			throw new Error(m["projects.page.delete.failed"]());

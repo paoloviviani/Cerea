@@ -650,3 +650,68 @@ describe("ProjectsBranch: the header opens the list, the chevron opens the branc
 		await vi.waitFor(() => expect(appNavigation().goto).toHaveBeenCalledWith("/projects/new"));
 	});
 });
+
+describe("ProjectsBranch: deleting the project of the chat on screen", () => {
+	/** Delete the project from its row, with "keep chats" as asked, on the page of `open`. */
+	async function deleteProject(open: string, keepChats = false) {
+		stubFetch(undefined, [existingChat]);
+		const answer = globalThis.fetch;
+		vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) =>
+			init?.method === "DELETE" && String(url).includes("/api/v2/projects/")
+				? new Response("{}", { status: 200 })
+				: answer(url, init)
+		);
+		const host = document.createElement("div");
+		host.id = "app";
+		document.body.appendChild(host);
+		const { context } = settingsContext("model-a");
+		await renderWithApp(
+			ProjectsBranch,
+			{},
+			{
+				page: {
+					route: { id: "/conversation/[id]" },
+					params: { id: open },
+					data: { models: [{ id: "model-a" }] },
+				},
+				baseElement: host,
+				context,
+			}
+		);
+		convsStore.init([
+			{ id: "conv-1", title: "First chat", updatedAt: new Date(), projectId: project.id },
+			{ id: "loose", title: "Loose chat", updatedAt: new Date() },
+		]);
+		appNavigation().goto.mockClear();
+		await openBranch(host);
+		(await vi.waitFor(() => find(host, 'button[aria-haspopup="menu"]'))).click();
+		const item = await vi.waitFor(() => {
+			const el = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) =>
+				b.textContent?.includes("Delete")
+			);
+			if (!el) throw new Error("no delete item yet");
+			return el;
+		});
+		item.click();
+		const dialog = await vi.waitFor(() => find(document, '[role="dialog"]'));
+		if (keepChats) find(dialog, 'input[type="checkbox"]').click();
+		[...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete")?.click();
+		await vi.waitFor(() => expect(convsStore.list.find((c) => c.id === "loose")).toBeDefined());
+		await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+	}
+
+	it("leaves the chat, which went with its project", async () => {
+		await deleteProject("conv-1");
+		expect(appNavigation().goto).toHaveBeenCalledWith("/", { refreshAll: true });
+	});
+
+	it("stays when the chats are kept", async () => {
+		await deleteProject("conv-1", true);
+		expect(appNavigation().goto).not.toHaveBeenCalled();
+	});
+
+	it("stays on a chat of no project", async () => {
+		await deleteProject("loose");
+		expect(appNavigation().goto).not.toHaveBeenCalled();
+	});
+});
