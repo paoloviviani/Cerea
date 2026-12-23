@@ -44,11 +44,13 @@ vi.mock("#lib/server/backgroundTasks/limits.ts", () => ({
 	DEFAULT_MAX_RUNNING_TASKS_PER_USER: 3,
 }));
 vi.mock("#lib/server/push/notify.ts", () => ({ notifyUser: vi.fn(async () => ({})) }));
-vi.mock("../../../routes/conversation/[id]/+server", () => ({
-	POST: (event: unknown) => mocks.turn(event),
+vi.mock("#lib/server/schedules/chatTurn.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/schedules/chatTurn.ts")>()),
+	driveTurn: async (input: unknown) => mocks.turn(input),
 }));
 vi.mock("../../../routes/conversation/+server", () => ({ POST: vi.fn() }));
 
+const { scriptedTurn } = await import("#lib/server/schedules/testTurn.ts");
 const { createBackgroundTaskTools } =
 	await import("#lib/server/textGeneration/builtinTools/backgroundTaskTools.ts");
 const { abortRunsOf } = await import("./runner");
@@ -146,7 +148,7 @@ const queued = (count = 1) =>
 		expect(row?.tasks).toHaveLength(count);
 	});
 const wake = () => runDueWakes(new Date(Date.now() + 120_000));
-const turnSession = () => (mocks.turn.mock.calls[0][0] as { locals: App.Locals }).locals.sessionId;
+const turnSession = () => (mocks.turn.mock.calls[0][0] as { sessionId: string }).sessionId;
 
 beforeAll(async () => {
 	await ready;
@@ -168,11 +170,7 @@ beforeEach(async () => {
 		.mockReset()
 		.mockResolvedValue({ value: "grant-token", expiresAt: new Date(Date.now() + 3_600_000) });
 	mocks.refresh.mockReset();
-	mocks.turn
-		.mockReset()
-		.mockImplementation(
-			async () => new Response(JSON.stringify({ type: "status", status: "finished" }) + "\n")
-		);
+	mocks.turn.mockReset().mockImplementation(async () => scriptedTurn());
 	conversationId = new ObjectId();
 	await collections.conversations.insertOne({
 		_id: conversationId,

@@ -54,7 +54,6 @@ import {
 	conversationBusy,
 	driveTurn,
 	httpMessage,
-	readTurn,
 	releaseTurnSlot,
 	takeTurnSlot,
 	type TurnReport,
@@ -839,7 +838,7 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 	);
 	let report: TurnReport;
 	try {
-		const response = await driveTurn({
+		const turn = await driveTurn({
 			user,
 			token: access.token,
 			sessionId: appSession ?? `wake:${conversationId.toString()}`,
@@ -850,7 +849,7 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 			// The chat's own approval setting, as for any turn: on manual a tool that needs one is parked.
 			scheduledRun: { permissionMode: "allow", parkApprovals: true, turnKind: "wake" },
 		});
-		report = await readTurn(response);
+		report = await turn.ended;
 	} catch (err) {
 		report = { finished: false, error: { message: httpMessage(err).message } };
 	} finally {

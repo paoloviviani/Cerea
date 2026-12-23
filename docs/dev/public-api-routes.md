@@ -50,14 +50,7 @@ What an app needs by sections 7 to 12 that no route offers today.
 
 | Need                                                                                | Section | Step   |
 | ----------------------------------------------------------------------------------- | ------- | ------ |
-| Send that answers `202` with the ids, safe to repeat, `409 reply_running`           | 7       | 1      |
-| Reading a chat gives each unfinished message's event number                         | 7       | 1      |
-| Typed text parts, drafts, `events_expired` in the reply stream                      | 7       | 1      |
-| One feed per user: replies, approvals, agent sessions, tasks, schedules, renames    | 8       | 1      |
-| The user's notification choices outside web push                                    | 8       | 1      |
-| Saying on send what the client can run (`python`)                                   | 9       | 1      |
-| Cursor pages and `problem+json` errors on the areas above                           | 10      | 1 to 4 |
-| Sending a message that refers to an upload by id (`takeUploads` is ready)           | 11      | 1      |
+| Cursor pages and `problem+json` errors on the areas of these steps                  | 10      | 2 to 4 |
 | Save a new version of any chat file, `409 file_locked`                              | 11      | 4      |
 | Mermaid diagrams as pictures                                                        | 11      | 4      |
 | A terminal ticket for an app (no `Origin`), bound to its sign-in, closed on removal | 12      | 3      |
@@ -169,7 +162,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, edit, retry, continue †               | 1                          |
 | `/conversation/[id]/stream`                              | GET, stream               | follow a running reply †                    | 1                          |
 | `/conversation/[id]/stop-generating`                     | POST                      | stop a reply †                              | 1                          |
-| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now              | 1                          |
+| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now †            | 1                          |
 | `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question †          | 1                          |
 | `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from            | outside: debug information |
 | `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all †               | 1                          |

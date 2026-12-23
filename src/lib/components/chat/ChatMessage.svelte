@@ -45,7 +45,6 @@
 		turnStateOf,
 	} from "#lib/utils/generationState.ts";
 	import TurnStoppedNote from "./TurnStoppedNote.svelte";
-	import ToolAppView from "./ToolAppView.svelte";
 	import ToolCallsSummary from "./ToolCallsSummary.svelte";
 	import ArtifactCard from "./ArtifactCard.svelte";
 	import ElicitationForm from "./ElicitationForm.svelte";
@@ -1244,14 +1243,11 @@
 										bind:open={thinkingOpen[blockKeys[blockIndex]]}
 									/>
 								{:else}
-									{#if rowShown}
-										<ToolUpdate
-											tool={block.updates}
-											loading={isProcessStreaming && loading}
-											showApp={false}
-										/>
-									{/if}
-									<ToolAppView tool={block.updates} />
+									<ToolUpdate
+										tool={block.updates}
+										loading={isProcessStreaming && loading}
+										showRow={rowShown}
+									/>
 								{/if}
 							</div>
 						{/if}

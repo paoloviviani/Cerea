@@ -38,6 +38,7 @@ const { collections } = database;
 const { abandon, sweepParkedCalls, MAX_TOKEN_WAITS } = await import("./parkedSweeper.ts");
 const { sendMessage } = await import("#lib/server/api/v3/send.ts");
 const web = await import("../../../routes/conversation/[id]/+server.ts");
+const { driveTurn } = await import("#lib/server/schedules/chatTurn.ts");
 
 const userId = new ObjectId();
 const conversationId = new ObjectId();
@@ -125,34 +126,47 @@ async function ran(model: string) {
 }
 
 describe.each(models)("a fresh send on %s", (_, model) => {
-	const webSend = async (extra: Partial<App.Locals> = {}) => {
+	const webSend = async () => {
 		const form = new FormData();
 		form.append("data", JSON.stringify({ inputs: "hi", id: (await stored())[0].id }));
 		const id = conversationId.toString();
-		return web.POST({
-			locals: { ...locals(), ...extra },
+		const response = await web.POST({
+			locals: locals(),
 			params: { id },
 			getClientAddress: () => "127.0.0.1",
 			request: new Request(`http://localhost/conversation/${id}`, { method: "POST", body: form }),
 		} as never);
+		const reader = response.body?.getReader();
+		while (reader && !(await reader.read()).done);
+	};
+	const scheduled = async () => {
+		const { ended } = await driveTurn({
+			user: { _id: userId, username: "u" } as never,
+			token: "user-token",
+			sessionId: "schedule:1",
+			conversationId,
+			parentMessageId: (await stored())[0].id,
+			text: "hi",
+			timezone: "UTC",
+			scheduledRun: { permissionMode: "ask" },
+		});
+		await ended;
 	};
 
 	it.each([
-		["from the web", {}],
-		["by a schedule", { scheduledRun: { permissionMode: "ask" as const } }],
-	])("%s can be tried again", async (_, extra) => {
+		["from the web", webSend],
+		["by a schedule", scheduled],
+	])("%s can be tried again", async (_, send) => {
 		await chat(model);
 		gateway.failing = 1;
-		await expect(webSend(extra)).rejects.toMatchObject({
+		await expect(send()).rejects.toMatchObject({
 			status: 503,
 			body: { message: expect.stringContaining("could not check your model") },
 		});
 		expect(await stored()).toHaveLength(1);
 		expect(seen.models).toEqual([]);
 
-		const response = await webSend(extra);
-		const reader = response.body?.getReader();
-		while (reader && !(await reader.read()).done);
+		await send();
 		await ran("my/private");
 	});
 

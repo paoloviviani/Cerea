@@ -16,7 +16,6 @@ vi.mock("#lib/server/backgroundTasks/limits.ts", () => ({
 	DEFAULT_MAX_RUNNING_TASKS_PER_USER: 3,
 }));
 vi.mock("#lib/server/push/notify.ts", () => ({ notifyUser: vi.fn(async () => ({})) }));
-vi.mock("../../../routes/conversation/[id]/+server", () => ({ POST: vi.fn() }));
 vi.mock("../../../routes/conversation/+server", () => ({ POST: vi.fn() }));
 
 const { createDelegateTools } =
