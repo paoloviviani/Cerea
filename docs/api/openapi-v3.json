@@ -966,6 +966,840 @@
 				}
 			}
 		},
+		"/api/v3/cloud-environments": {
+			"get": {
+				"operationId": "listCloudEnvironments",
+				"summary": "The user's cloud environments, and whether more can be made. It answers also when the feature is off. To follow a create or a start, call it again every few seconds: the event feed says nothing about environments, only that their computer went online or offline (`computer`).",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironments"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "createCloudEnvironment",
+				"summary": "Create a cloud environment. The answer can take several minutes. Meanwhile it is listed with `creating`; then `starting` until it is `ready`. If the connection is lost, list again before creating another.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"maxLength": 200,
+										"description": "1 to 60 characters."
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"operationId": "renameCloudEnvironment",
+				"summary": "Rename a cloud environment and its computer.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"environmentId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /cloud-environments`."
+									},
+									"name": {
+										"type": "string",
+										"maxLength": 200,
+										"description": "1 to 60 characters."
+									}
+								},
+								"required": [
+									"environmentId",
+									"name"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteCloudEnvironment",
+				"summary": "Delete a cloud environment with its files. Its computer can no longer be used. After an error, list again: it may show `failed`, and can be deleted again.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "environmentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /cloud-environments`."
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/cloud-environments/start": {
+			"post": {
+				"operationId": "startCloudEnvironment",
+				"summary": "Start a stopped environment. The answer comes once it is asked to run; list again until it is `ready`.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"environmentId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /cloud-environments`."
+									}
+								},
+								"required": [
+									"environmentId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/cloud-environments/stop": {
+			"post": {
+				"operationId": "stopCloudEnvironment",
+				"summary": "Stop an environment. Its files are kept.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"environmentId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /cloud-environments`."
+									}
+								},
+								"required": [
+									"environmentId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/computers": {
 			"get": {
 				"operationId": "listComputers",
@@ -11635,6 +12469,260 @@
 					"current"
 				]
 			},
+			"CloudEnvironment": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"slot": {
+						"description": "Its place among the user's environments (1, 2, ...), used in default names. Null for an old one.",
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"starting",
+							"ready",
+							"stopped",
+							"failed"
+						],
+						"description": "`starting`: made, not connected yet. `ready`: its computer is connected. Known values: starting, ready, stopped, failed. More may be added."
+					},
+					"creating": {
+						"type": "boolean",
+						"description": "Still being made: stop and delete are refused with `conflict` until it ends."
+					},
+					"note": {
+						"description": "Why it cannot be started now.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"admin_off",
+							"not_deployed"
+						]
+					},
+					"stopped": {
+						"description": "Who stopped it: the user, or the idle timer. Null while it runs, or when it ended by itself.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"user",
+							"idle"
+						]
+					},
+					"computerId": {
+						"description": "Its computer in `GET /computers`, which is how its sessions and files are reached. Null until it has connected once.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"machine": {
+						"description": "What the server that hosts it says. Absent when it could not be asked.",
+						"$ref": "#/components/schemas/CloudEnvironmentMachine"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"error": {
+						"description": "What went wrong, when known.",
+						"type": [
+							"string",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"slot",
+					"state",
+					"creating",
+					"note",
+					"stopped",
+					"computerId",
+					"createdAt",
+					"error"
+				]
+			},
+			"CloudEnvironmentGatewayAccess": {
+				"type": "object",
+				"properties": {
+					"available": {
+						"type": "boolean"
+					},
+					"reason": {
+						"description": "`sign_in_again`: sign in to Cerea again before creating one.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"sign_in_again",
+							"no_gateway"
+						]
+					}
+				},
+				"required": [
+					"available",
+					"reason"
+				]
+			},
+			"CloudEnvironmentLimits": {
+				"type": "object",
+				"properties": {
+					"memoryMb": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"cpus": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"diskMb": {
+						"type": [
+							"number",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"memoryMb",
+					"cpus",
+					"diskMb"
+				]
+			},
+			"CloudEnvironmentMachine": {
+				"type": "object",
+				"properties": {
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"stopped"
+						],
+						"description": "Whether its container runs. Known values: running, stopped. More may be added."
+					},
+					"diskMb": {
+						"description": "Disk its files use, in MB.",
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"limits": {
+						"$ref": "#/components/schemas/CloudEnvironmentLimits"
+					},
+					"idleStopMinutes": {
+						"description": "It is stopped after this many minutes without use.",
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"restartImage": {
+						"$ref": "#/components/schemas/CloudEnvironmentRestartImage"
+					}
+				},
+				"required": [
+					"state",
+					"diskMb",
+					"limits",
+					"idleStopMinutes",
+					"restartImage"
+				]
+			},
+			"CloudEnvironmentRestartImage": {
+				"type": "object",
+				"properties": {
+					"galopinVersion": {
+						"description": "The galopin a restart would run. Null when not known.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"differsFromRunning": {
+						"description": "A restart would update it. Null when not known.",
+						"type": [
+							"boolean",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"galopinVersion",
+					"differsFromRunning"
+				]
+			},
+			"CloudEnvironments": {
+				"type": "object",
+				"properties": {
+					"enabled": {
+						"type": "boolean",
+						"description": "Environments can be created and started on this server."
+					},
+					"reason": {
+						"description": "Why not.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"not_deployed",
+							"admin_off"
+						]
+					},
+					"gatewayAccess": {
+						"description": "Whether an environment of this user would reach the models. Not available while `enabled` is false.",
+						"$ref": "#/components/schemas/CloudEnvironmentGatewayAccess"
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many the user may have."
+					},
+					"used": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many the user has."
+					},
+					"environments": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CloudEnvironment"
+						},
+						"description": "Oldest first. All of them: there are no pages."
+					}
+				},
+				"required": [
+					"enabled",
+					"reason",
+					"gatewayAccess",
+					"limit",
+					"used",
+					"environments"
+				]
+			},
 			"CodeExecutionUpdate": {
 				"type": "object",
 				"properties": {
@@ -15001,6 +16089,7 @@
 							"computer_not_pending",
 							"computer_not_for_agents",
 							"connectors_unavailable",
+							"cloud_environments_unavailable",
 							"computer_up_to_date",
 							"upgrade_unavailable",
 							"upgrade_running",
@@ -15041,7 +16130,7 @@
 						}
 					},
 					"details": {
-						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`.",
+						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `not_configured`, `runsc_unavailable` or `manager_unavailable`.",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"

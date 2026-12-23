@@ -61,10 +61,28 @@ export const ENROLMENT_TTL_MS = 10 * 60_000;
 const CODE_PREFIX = "cenrol_";
 const CREDENTIAL_PREFIX = "cenv_";
 
+/** What the old routes answer in `error.code`; `/api/v3` maps each to a code of its own. */
+export type CloudErrorCode =
+	| "login_required"
+	| "bad_name"
+	| "none"
+	| "not_available"
+	| "not_deployed"
+	| "limit"
+	| "environment_busy"
+	| "sign_in_again"
+	| "disk_full"
+	| "capacity"
+	| "not_configured"
+	| "runsc_unavailable"
+	| "manager_unavailable"
+	| "manager_error"
+	| "refused";
+
 export class CloudError extends Error {
 	constructor(
 		readonly status: number,
-		readonly code: string,
+		readonly code: CloudErrorCode,
 		message: string
 	) {
 		super(message);
@@ -199,7 +217,11 @@ async function managerHealth(): Promise<NonNullable<Availability["manager"]>> {
 	}
 }
 
-export async function availabilityFor(userId: ObjectId): Promise<Availability> {
+/** `live`: with the manager's view of each environment, one call more. */
+export async function availabilityFor(
+	userId: ObjectId,
+	{ live = false }: { live?: boolean } = {}
+): Promise<Availability> {
 	const enabled = cloudEnvironmentsEnabled();
 	const reason = cloudEnvironmentsOffReason();
 	const limit = cloudEnvironmentsPerUser();
@@ -219,7 +241,7 @@ export async function availabilityFor(userId: ObjectId): Promise<Availability> {
 	const [health, grant, environments] = await Promise.all([
 		managerHealth(),
 		hasGrant(userId),
-		listFor(userId, { live: false }),
+		listFor(userId, { live }),
 	]);
 	const gatewayAccess: Availability["gatewayAccess"] = !cloudGatewayUrl()
 		? { available: false, reason: "no_gateway" }
