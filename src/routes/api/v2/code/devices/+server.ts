@@ -12,30 +12,22 @@
  * row's `status` becomes `revoked` so a re-connect with the same
  * `machineId` is refused at `onHello`, and the live socket (if any) is
  * closed 4403.
- * The revoked machine's stored attachments (`codeAttachments.ts`) go with it.
+ * The removal itself (`code/removeDevice.ts`) is shared with Resources > Connectors.
  */
 
-import { onDeviceRemoved } from "#lib/server/transfer/deviceRemoval.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
-import {
-	MachineLink,
-	dropMachineConnection,
-	isMachineOnline,
-	notifyDevicePaired,
-} from "#lib/server/code/machines.ts";
+import { MachineLink, isMachineOnline, notifyDevicePaired } from "#lib/server/code/machines.ts";
 import { machineMode, OpError } from "#lib/types/machineProtocol.ts";
 import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
 import { GALOPIN_LAST_CHANGED } from "#lib/utils/appVersion.ts";
 import { servedGalopinVersion } from "#lib/server/galopinDist.ts";
 import { UPGRADE_TIMEOUT_MS, galopinNeedsUpgrade, type UpgradeRun } from "#lib/galopinUpgrade.ts";
 import { getOwnedDevice, listDevices, requireCodeAgents } from "#lib/server/codeDevices.ts";
-import { deleteCodeDeviceAttachments } from "#lib/server/codeAttachments.ts";
-import { disableSchedulesForDevice } from "#lib/server/code/scheduleAgentExecutor.ts";
-import { logger } from "#lib/server/logger.ts";
+import { removeOwnedDevice } from "#lib/server/code/removeDevice.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
@@ -175,35 +167,9 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
 	}
 
 	// Scoped to the caller's rows: revoking somebody else's id is a 404
-	// rather than a refusal, so ids stay unguessable either way. The row
-	// survives as a tombstone (spec §4) — deleting it would let the same
-	// machineId re-pair silently on its next connect.
-	// A row the gateway revoked (`revokedAt`) is listed with its re-enroll
-	// banner; removing it clears that mark, so it becomes the same hidden
-	// tombstone an owner's own revoke leaves, still refusing its machineId.
-	const result = await collections.codeDevices.updateOne(
-		{ _id: objectId, userId: locals.user && (await ownerFilterValue(locals.user._id)) },
-		{
-			$set: { status: "revoked", updatedAt: new Date() },
-			$unset: { revokedAt: "", revokedReason: "", browserDefault: "", browserDefaultAt: "" },
-		}
-	);
-	if (result.matchedCount === 0) error(404, "No such paired device.");
-	dropMachineConnection(id.data, 4403, "revoked by owner");
-	// What the device's sessions were sent goes with it: its owner key names
-	// a row that no longer exists, so nothing could ever authorize reading it
-	// again. A failure here is logged, not surfaced — the revocation itself
-	// has happened, and a retry would 404 on the missing row.
-	// Clean-up runs behind the response: the row is already tombstoned, and
-	// the person's click must not wait on GridFS or the scheduler.
-	void deleteCodeDeviceAttachments(objectId.toHexString()).catch((err) =>
-		logger.error({ err, deviceId: id.data }, "failed to delete a revoked device's attachments")
-	);
-	// Its transfer tickets stop working and the files kept for its sessions go (ADR 0152).
-	if (locals.user?._id) void onDeviceRemoved(locals.user._id, id.data);
-	// A schedule pointed at it would only fail at its next run: switch it off now.
-	void disableSchedulesForDevice(locals.user?._id, id.data).catch((err) =>
-		logger.error({ err, deviceId: id.data }, "failed to switch off a revoked device's schedules")
-	);
+	// rather than a refusal, so ids stay unguessable either way.
+	if (!locals.user || !(await removeOwnedDevice(locals.user._id, objectId))) {
+		error(404, "No such paired device.");
+	}
 	return json({ revoked: true });
 };

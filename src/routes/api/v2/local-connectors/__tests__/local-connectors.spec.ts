@@ -66,6 +66,7 @@ async function turnWith(keys: string[], userId: TurnUserId) {
 import { resetLocalListCache } from "#lib/server/mcp/local.ts";
 import { createLocalTransport } from "#lib/server/mcp/localTransport.ts";
 import { getPairedDevice, listDevices } from "#lib/server/codeDevices.ts";
+import { DELETE as devicesDELETE } from "../../code/devices/+server";
 import { GET as listGET } from "../+server";
 import { PATCH as machinePATCH, DELETE as machineDELETE } from "../machines/[id]/+server";
 import { POST as oauthStart } from "../oauth/start/+server";
@@ -620,6 +621,122 @@ describe("approving and revoking", () => {
 		expect(machines).toEqual([]);
 		const locals = await turnWith([`local:${deviceId}:notes`], user.user._id);
 		expect(locals.unavailable).toEqual([]);
+	});
+});
+
+describe("removing a computer that runs coding agents", () => {
+	/** A confirmed agent machine that also has an `mcp.json`, so both listings show it. */
+	async function pairedAgent() {
+		principal = principalFor(user, "coder");
+		const agent = new FakeMachine(
+			`ws://127.0.0.1:${port}/api/v2/code/machine`,
+			{},
+			{ machine: { mode: "agent", capabilities: { mcp: true } }, mcp: { servers: [notes] } }
+		);
+		openMachines.push(agent);
+		const { deviceId } = await agent.hello();
+		await collections.codeDevices.updateOne(
+			{ _id: new ObjectId(deviceId) },
+			{
+				$set: {
+					status: "paired",
+					browserDefault: true,
+					mcpServers: [{ name: "notes", transport: "stdio", state: "ready" }],
+					mcpServersAt: new Date(),
+				},
+			}
+		);
+		return { agent, deviceId };
+	}
+
+	const remove = (deviceId: string, locals: App.Locals = user.locals) =>
+		testRequest(machineDELETE, {
+			method: "DELETE",
+			path: `/api/v2/local-connectors/machines/${deviceId}`,
+			locals,
+			params: { id: deviceId },
+		});
+
+	const connectorIds = async () =>
+		(
+			await (
+				await testRequest(listGET, { path: "/api/v2/local-connectors", locals: user.locals })
+			).json()
+		).machines.map((m: { id: string }) => m.id);
+
+	const row = (deviceId: string) =>
+		collections.codeDevices.findOne({ _id: new ObjectId(deviceId) });
+
+	it("removes it through the connectors route, and from both listings", async () => {
+		const { agent, deviceId } = await pairedAgent();
+		expect(await connectorIds()).toContain(deviceId);
+		expect((await listDevices(user.locals)).map((d) => d.id)).toContain(deviceId);
+		const closed = new Promise<number>((resolve) => agent.ws.on("close", (code) => resolve(code)));
+
+		expect((await remove(deviceId)).status).toBe(200);
+
+		expect(await closed).toBe(4403);
+		expect(await connectorIds()).not.toContain(deviceId);
+		expect((await listDevices(user.locals)).map((d) => d.id)).not.toContain(deviceId);
+		const after = await row(deviceId);
+		expect(after?.status).toBe("revoked");
+		expect(after?.mcpServers).toBeUndefined();
+		expect(after?.browserDefault).toBeUndefined();
+	});
+
+	it("clears the same fields when removed from the Agents sidebar", async () => {
+		const { deviceId } = await pairedAgent();
+		const res = await testRequest(devicesDELETE, {
+			method: "DELETE",
+			path: `/api/v2/code/devices?id=${deviceId}`,
+			locals: user.locals,
+		});
+		expect(res.status).toBe(200);
+		const after = await row(deviceId);
+		expect(after?.status).toBe("revoked");
+		expect(after?.mcpServers).toBeUndefined();
+		expect(await connectorIds()).not.toContain(deviceId);
+	});
+
+	it("is a 404 for another person, who removes nothing", async () => {
+		const { deviceId } = await pairedAgent();
+		const stranger = await createTestUser();
+		expect((await remove(deviceId, stranger.locals)).status).toBe(404);
+		expect((await row(deviceId))?.status).toBe("paired");
+		expect(isMachineOnline(deviceId)).toBe(true);
+	});
+
+	it("refuses a cloud environment's computer, which is flagged in the list", async () => {
+		const { deviceId } = await pairedAgent();
+		await collections.codeDevices.updateOne(
+			{ _id: new ObjectId(deviceId) },
+			{ $set: { cloudEnvironmentId: new ObjectId() } }
+		);
+		const list = await (
+			await testRequest(listGET, { path: "/api/v2/local-connectors", locals: user.locals })
+		).json();
+		expect(list.machines).toMatchObject([{ id: deviceId, cloud: true }]);
+
+		const res = await remove(deviceId);
+		expect(res.status).toBe(409);
+		expect((await res.json()).message).toContain("Agents sidebar");
+		expect((await row(deviceId))?.status).toBe("paired");
+		expect(isMachineOnline(deviceId)).toBe(true);
+	});
+
+	it("still cannot be approved through the connectors route", async () => {
+		const { deviceId } = await pairedAgent();
+		await leavePending(deviceId);
+		const res = await testRequest(machinePATCH, {
+			method: "PATCH",
+			path: `/api/v2/local-connectors/machines/${deviceId}`,
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ action: "confirm" }),
+			locals: user.locals,
+			params: { id: deviceId },
+		});
+		expect(res.status).toBe(404);
+		expect((await row(deviceId))?.status).toBe("pending");
 	});
 });
 

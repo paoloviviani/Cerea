@@ -6,6 +6,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 
 import LocalConnectors from "./LocalConnectors.svelte";
+import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import type { LocalMachineView } from "#lib/types/LocalConnectors.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 import { renderWithApp, unmountRendered } from "../__tests__/renderWithApp";
@@ -333,23 +334,75 @@ describe("LocalConnectors", () => {
 		expect(body).toContain("${API_KEY} is not set");
 	});
 
-	it("revokes only after a confirmation, and never offers it for an agent machine", async () => {
+	it("revokes only after a confirmation", async () => {
 		const seen: Seen[] = [];
-		vi.stubGlobal("confirm", () => true);
-		stubApi(
-			() => [machine({ id: "m1" }), machine({ id: "m2", name: "coder", mode: "agent" })],
-			seen
-		);
+		const asked: string[] = [];
+		let answer = false;
+		vi.stubGlobal("confirm", (question: string) => {
+			asked.push(question);
+			return answer;
+		});
+		stubApi(() => [machine({ id: "m1" })], seen);
 		const screen = await mount();
-		await expect.element(screen.getByRole("heading", { name: "laptop" })).toBeInTheDocument();
-		const revokes = screen.getByRole("button", { name: "Revoke" });
-		await expect.element(revokes).toBeInTheDocument();
-		expect(screen.baseElement.querySelectorAll("button").length).toBeGreaterThan(0);
-		await revokes.click();
+		await screen.getByRole("button", { name: "Revoke" }).click();
+		await vi.waitFor(() => expect(asked).toHaveLength(1));
+		expect(asked[0]).not.toContain("coding agents");
+		expect(seen).toHaveLength(0);
+		answer = true;
+		await screen.getByRole("button", { name: "Revoke" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
 		expect(seen[0]).toMatchObject({ method: "DELETE" });
 		expect(seen[0].url).toContain("/machines/m1");
-		expect(text(screen)).toContain("Manage in Agents");
+		expect(screen.baseElement.querySelector('[data-testid="local-machine-managed"]')).toBeNull();
+	});
+
+	it("removes a computer that runs coding agents, saying that they end, and links to Agents", async () => {
+		const seen: Seen[] = [];
+		const asked: string[] = [];
+		vi.stubGlobal("confirm", (question: string) => {
+			asked.push(question);
+			return true;
+		});
+		let gone = false;
+		stubApi(
+			() => (gone ? [] : [machine({ id: "m2", name: "coder", mode: "agent" })]),
+			seen,
+			(call) => {
+				if (call.method === "DELETE") gone = true;
+				return undefined;
+			}
+		);
+		codeDeviceList.devices = [{ id: "m2" }, { id: "other" }] as typeof codeDeviceList.devices;
+		const screen = await mount();
+		await expect
+			.element(screen.getByRole("link", { name: "Manage in Agents" }))
+			.toHaveAttribute("href", expect.stringMatching(/\/code$/));
+		await screen.getByRole("button", { name: "Revoke" }).click();
+		await vi.waitFor(() => expect(seen).toHaveLength(1));
+		expect(seen[0]).toMatchObject({ method: "DELETE" });
+		expect(seen[0].url).toContain("/machines/m2");
+		expect(asked[0]).toContain("ends coding agents on that computer");
+		await vi.waitFor(() => expect(codeDeviceList.devices.map((d) => d.id)).toEqual(["other"]));
+		codeDeviceList.devices = [];
+	});
+
+	it("offers a cloud environment only the link to Agents", async () => {
+		stubApi(() => [machine({ id: "m1", name: "cloud", mode: "agent", cloud: true })]);
+		const screen = await mount();
+		await expect
+			.element(screen.getByRole("link", { name: "Manage in Agents" }))
+			.toBeInTheDocument();
+		expect(screen.baseElement.querySelector('[data-testid="local-machine-revoke"]')).toBeNull();
+	});
+
+	it("says when each computer was added, to tell two of one name apart", async () => {
+		stubApi(() => [
+			machine({ id: "m1", createdAt: "2026-12-22T12:00:00.000Z" }),
+			machine({ id: "m2", createdAt: "2026-11-03T12:00:00.000Z" }),
+		]);
+		const screen = await mount();
+		await expect.element(screen.getByText("Added Dec 22, 2026")).toBeInTheDocument();
+		await expect.element(screen.getByText("Added Nov 3, 2026")).toBeInTheDocument();
 	});
 
 	describe("browser actions on a computer's card", () => {
