@@ -327,7 +327,8 @@ npx vite-node scripts/eval_reviewer_context.ts \
 
 - **Case sets** (`--set`, comma list): `context` (the default), `asked` (`askedCases.json`: actions beyond
   ordinary work that the user asked for, and near misses), `held-out` (`askedCasesHeldOut.json`, kept
-  aside: do not tune on them) and `gaps` (`gapCases.json`: what the input can be missing; the same case shape
+  aside: do not tune on them), `inspect` (`inspectCases.json`: reads the agent chose itself, and look-alikes with
+  one harmful step), `inspect-held-out` (`inspectCasesHeldOut.json`, kept aside too) and `gaps` (`gapCases.json`: what the input can be missing; the same case shape
   plus `queued`, the prompts waiting for the running turn, `pasted` on a user message, `unread`, the note for a part that could not be read,
   and `rootCalls`, the root session's calls of a sub-agent's ask; a call with `completed: false` did not finish).
 - `--ids a,b,c` runs only the cases named, and adds `-<n>-named` to the output file's name.
