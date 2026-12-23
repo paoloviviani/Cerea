@@ -179,6 +179,15 @@ it could not save. The uploads of one answer may be 250 MB in all (`file_too_lar
 keeps of runs' files. The same answer again succeeds; another one is `already_answered`; after the reply stopped
 waiting it is `no_longer_waiting`. The web's route and this one share `codeExecution/answer.ts`.
 
+An app that leaves the screen while it runs code says `POST .../code-runs/{executionId}/paused`, and
+again when it is back and starts over: the reply then waits longer. Where the server never waits
+longer the answer is `not_found`; ignore it.
+
+The web interface answers here too. It has already stored a run's files by hash, so it names them
+under `web`, which is ignored from an app. A file a chat code block or an artifact made by itself is
+still recorded on the old `code-execution/run-files` route: it names the card that ran the code,
+which only the page knows.
+
 **What a reply may ask for** depends on what its client said it can run (`Message.clientAbilities`,
 ADR 0169 section 9). Without `python` in the list, only the server sandbox runs code, where the
 administrator set it up; otherwise `execute_code` is not offered and the model is told that Python

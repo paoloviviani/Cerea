@@ -29,7 +29,7 @@ and tool approvals of a reply that has ended.
 | `invalid_request`   | the content does not fit the fields                    |
 
 A reply that stopped to wait (a question, a connector's durable call) is carried on by the server
-once an app has answered; the app only watches the events. Sending the same answer again answers 200
+once an app or the web page has answered; either only watches the events. Sending the same answer again answers 200
 and queues the reply again, so a client whose first try was cut off just repeats it. The answer is
 marked on its row (`serverResume`), which is also how a restart finds one that was never queued.
 

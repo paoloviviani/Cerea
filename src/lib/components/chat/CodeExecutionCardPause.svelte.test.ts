@@ -57,7 +57,7 @@ const mount = (req: Awaited<ReturnType<typeof request>>, resolved?: unknown) =>
 
 const posts = () =>
 	(fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
-		String(url).endsWith("/code-execution")
+		/\/api\/v3\/conversations\/conv-1\/code-runs\/[\w-]+$/.test(String(url))
 	);
 
 beforeEach(() => {
@@ -98,7 +98,7 @@ describe("CodeExecutionCard pause and resume", () => {
 		await vi.waitFor(() => expect(posts()).toHaveLength(1));
 		expect(session.terminate).toHaveBeenCalledTimes(1);
 		expect(session.run).toHaveBeenCalledTimes(2);
-		expect(JSON.parse(posts()[0][1].body).executionId).toBe(req.executionId);
+		expect(String(posts()[0][0])).toContain(`/code-runs/${req.executionId}`);
 		await expect
 			.element(screen.getByText("Paused while the page was in the background — resumed."))
 			.toBeVisible();
@@ -119,7 +119,7 @@ describe("CodeExecutionCard pause and resume", () => {
 		expect(posts()).toHaveLength(0);
 		setVisibility("visible");
 		await vi.waitFor(() => expect(posts()).toHaveLength(1));
-		expect(JSON.parse(posts()[0][1].body).outcome.ok).toBe(true);
+		expect(JSON.parse(posts()[0][1].body).ok).toBe(true);
 	});
 
 	it("takes the wake lock while running and releases it when the run ends", async () => {
@@ -215,7 +215,7 @@ describe("CodeExecutionCard pause and resume", () => {
 		expect(session.run).toHaveBeenCalledTimes(1);
 		finish({ ok: true, stdout: "kept\n", stderr: "" });
 		await vi.waitFor(() => expect(posts()).toHaveLength(1));
-		expect(JSON.parse(posts()[0][1].body).outcome.stdout).toBe("kept\n");
+		expect(JSON.parse(posts()[0][1].body).stdout).toBe("kept\n");
 	});
 
 	it("restarts a sandbox failure that landed while the page was away, once", async () => {
@@ -235,7 +235,7 @@ describe("CodeExecutionCard pause and resume", () => {
 		await vi.waitFor(() => expect(posts()).toHaveLength(1));
 		expect(session.run).toHaveBeenCalledTimes(2);
 		expect(session.terminate).toHaveBeenCalledTimes(1);
-		expect(JSON.parse(posts()[0][1].body).outcome.ok).toBe(true);
+		expect(JSON.parse(posts()[0][1].body).ok).toBe(true);
 	});
 
 	it("posts the failure after the restart cap instead of waiting out the deadline", async () => {
@@ -259,7 +259,7 @@ describe("CodeExecutionCard pause and resume", () => {
 		// Past the cap nothing restarts it and nothing holds it back.
 		await vi.waitFor(() => expect(posts()).toHaveLength(1));
 		expect(session.run).toHaveBeenCalledTimes(4);
-		expect(JSON.parse(posts()[0][1].body).outcome.ok).toBe(false);
+		expect(JSON.parse(posts()[0][1].body).ok).toBe(false);
 	});
 });
 

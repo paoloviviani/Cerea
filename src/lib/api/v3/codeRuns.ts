@@ -3,7 +3,7 @@
  * update `request` of a reply's stream, without `runner`, names the run.
  */
 import { z } from "zod";
-import { outcomeFieldsSchema } from "../../utils/execution/outcomeSchema.ts";
+import { fileRefsSchema, outcomeFieldsSchema } from "../../utils/execution/outcomeSchema.ts";
 import { defineEndpoint } from "./define.ts";
 import { MAX_OPEN_UPLOADS } from "./uploads.ts";
 
@@ -30,6 +30,12 @@ export const answerCodeRunEndpoint = defineEndpoint({
 			.max(200 - MAX_OPEN_UPLOADS)
 			.default([])
 			.describe("Files the run saved that are not uploaded, too large for one say."),
+		web: z
+			.object({ files: outcomeFieldsSchema.shape.files, fileRefs: fileRefsSchema.default([]) })
+			.optional()
+			.describe(
+				"Only for the web interface's own session, ignored from an app: the run's files by their paths, and those it stored by hash. No part of the contract."
+			),
 	}),
 	maxBodyBytes: 15 * 1024 * 1024,
 	response: z.object({
@@ -44,4 +50,19 @@ export const answerCodeRunEndpoint = defineEndpoint({
 		"gone",
 		"unsupported_file_type",
 	],
+});
+
+/** The app holding a run goes to the background, or is back and starting the run again. */
+export const pauseCodeRunEndpoint = defineEndpoint({
+	name: "pauseCodeRun",
+	method: "POST",
+	path: "/api/v3/conversations/{id}/code-runs/{executionId}/paused",
+	area: "conversations",
+	access: "user",
+	recentSignIn: false,
+	summary:
+		"Say that the run this app was asked for is paused (the app left the screen) or starting again (it is back): the reply then waits longer for the answer, never shorter. `not_found` also where the server never waits longer.",
+	params: z.object({ id: z.string(), executionId: z.string() }),
+	response: z.object({ resumeAt: z.string().describe("Until when the reply now waits.") }),
+	errors: ["not_found", "conflict", "no_longer_waiting"],
 });
