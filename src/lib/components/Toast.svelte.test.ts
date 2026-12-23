@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 describe("Toast", () => {
 	it("keeps a notice with a long word inside a phone's screen", async () => {
 		await page.viewport(360, 640);
-		const path = `/home/ada/work/${"a-very-long-folder-name".repeat(4)}/report.html`;
+		const path = `/home/ada/work/${"a_very_long_folder_name".repeat(4)}/report.html`;
 		const screen = await render(Toast, { message: `Could not open ${path}` });
 		const alert = screen.getByRole("alert").element();
 		const box = alert.getBoundingClientRect();

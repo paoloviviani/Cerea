@@ -367,6 +367,15 @@ describe("an agent shows the user a page", () => {
 		await vi.waitFor(() => expect(frame.getAttribute("srcdoc") ?? "").toContain("Annual numbers"));
 	});
 
+	it("says so in the panel when the file is too large to read", async () => {
+		fake.files = { "out/report.html": { revision: "r1", text: PAGE, size: 50 << 20 } };
+		const screen = await mount();
+		await arrive(presentedFrames({ revision: "r1" }));
+		await press(screen.getByRole("button", { name: "Open file: Quarterly report" }));
+		await expect.element(screen.getByTestId("presented-unreadable")).toBeVisible();
+		expect(document.querySelector("aside")?.textContent).not.toContain("Generating");
+	});
+
 	it("says which files a page refers to were not loaded", async () => {
 		const withCss =
 			'<html><head><link rel="stylesheet" href="style.css"></head><body><img src="https://x.example/a.png"><img src="../up.png">x</body></html>';

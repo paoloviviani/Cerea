@@ -1635,6 +1635,8 @@
 	"code.present.changed_note": "Questo file è cambiato dopo che l'agente l'ha mostrato. Stai vedendo la versione attuale.",
 	"code.present.not_loaded": "Questa pagina rimanda a file che non sono stati caricati: {files}.",
 	"code.present.not_loaded_more": "Questa pagina rimanda a file che non sono stati caricati: {files} e {count} in più.",
+	"code.present.reading": "Lettura del file…",
+	"code.present.unreadable": "Non è stato possibile leggere questo file.",
 	"code.present.unavailable": "Questo file non è più sul computer.",
 	"code.present.author": "Agente su {computer}",
 	"code.present.not_kept": "Non è stata conservata una copia, quindi questo file si apre dal computer.",

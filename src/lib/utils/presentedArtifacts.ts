@@ -128,7 +128,11 @@ export function buildPresentedRegistry(
 				...(cv.author === "user" ? { author: "user" as const } : { agentOn: kept?.machine }),
 				presented: {
 					path,
-					...(cv.changedSinceShown ? { state: "changed" as const } : {}),
+					...(text?.failed
+						? { state: "error" as const }
+						: cv.changedSinceShown
+							? { state: "changed" as const }
+							: {}),
 					...(text?.notLoaded?.length ? { notLoaded: text.notLoaded.map((n) => n.ref) } : {}),
 				},
 			});

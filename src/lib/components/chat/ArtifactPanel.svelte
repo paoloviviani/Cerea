@@ -1621,6 +1621,14 @@
 	<!-- body -->
 	<div class="relative min-h-0 flex-1 bg-surface">
 		<!-- A file the coding agent showed (/code): what the preview can't tell by itself -->
+		{#if version?.presented?.state === "error"}
+			<p
+				class="absolute inset-x-0 top-0 z-10 p-4 text-sm text-ink-muted"
+				data-testid="presented-unreadable"
+			>
+				{m["code.present.unreadable"]()}
+			</p>
+		{/if}
 		{#if version?.presented && effectiveTab === "preview" && (version.presented.state === "changed" || version.presented.notKept || version.presented.notLoaded?.length)}
 			<div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1 p-2">
 				{#if version.presented.state === "changed"}
@@ -1963,7 +1971,11 @@
 				>
 			{:else if isStreamingVersion}
 				<span class="router-shimmer whitespace-nowrap">
-					{version?.op === "update" ? m["chat.panel.applying"]() : m["chat.panel.generating"]()}
+					{version?.presented
+						? m["code.present.reading"]()
+						: version?.op === "update"
+							? m["chat.panel.applying"]()
+							: m["chat.panel.generating"]()}
 				</span>
 			{:else if errors.length > 0 && onsend}
 				<button

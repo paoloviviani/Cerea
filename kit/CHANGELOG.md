@@ -7,6 +7,9 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A file a coding agent showed no longer says "Generating…" for ever.** Files not opened yet show their kind. An opened file says "Reading the file…" while it loads, and says so when it could not be read. No action needed on update.
+- **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
+
 ## v0.97.0 — 2026-12-23
 
 Pins: Cerea `0.97.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.47.0`, other images unchanged.

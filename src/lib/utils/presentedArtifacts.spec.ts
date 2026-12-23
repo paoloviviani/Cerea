@@ -119,6 +119,23 @@ describe("the registry of what an agent showed", () => {
 		expect(v.complete).toBe(false);
 	});
 
+	it("says a copy whose text could not be read back is unreadable", () => {
+		const artifact: AgentArtifact = {
+			id: "f1",
+			path: "out/a.md",
+			versions: [version("a1", { changedSinceShown: true })],
+		};
+		const reg = buildPresentedRegistry(
+			[shown({ revision: "r1" })],
+			{},
+			kept(artifact, {
+				texts: { [copyKey("f1", artifact.versions[0].sha256)]: { text: "", failed: true } },
+			})
+		);
+		const [v] = reg.artifacts.get(presentedIdentifier("out/a.md"))?.versions ?? [];
+		expect(v).toMatchObject({ complete: true, presented: { state: "error" } });
+	});
+
 	it("offers the computer's current file after the copies only when it is not what the latest copy read", () => {
 		const artifact: AgentArtifact = {
 			id: "f1",

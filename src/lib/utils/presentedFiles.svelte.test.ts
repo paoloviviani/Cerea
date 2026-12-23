@@ -96,6 +96,51 @@ describe("PresentedFilesStore", () => {
 		expect(signals.every((s) => s?.aborted === true)).toBe(true);
 	});
 
+	it("keeps the text of a file shown again with other content, with many files shown", async () => {
+		const entries: Record<string, Entry> = {};
+		const file = (path: string, revision = "r1", callId = path): PresentedFile => ({
+			callId,
+			path,
+			kind: "markdown",
+			size: 4,
+			revision,
+		});
+		const paths = Array.from({ length: 10 }, (_, i) => `n${i}.md`);
+		for (const path of paths) entries[path] = { type: "file", size: 4, revision: "r1" };
+		setup(entries, {}, "text");
+		const store = new PresentedFilesStore("d", "w");
+		const shown = paths.map((path) => file(path));
+		await store.sync(shown);
+		expect(store.live["n0.md"]).toMatchObject({ state: "ok", text: undefined });
+		// Opened, then changed on the computer.
+		await store.refresh(shown[0]);
+		expect(store.live["n0.md"]?.text).toBe("text");
+		entries["n0.md"].revision = "r2";
+		// The agent shows another file: the open one is not among the newest, but stays read.
+		await store.sync([
+			...shown,
+			file("n0.md", "r2", "again"),
+			...paths.slice(1).map((p) => file(p, "r1", `${p}2`)),
+		]);
+		expect(store.live["n0.md"]).toMatchObject({ revision: "r2", text: "text" });
+	});
+
+	it("counts a file shown again as one of the newest, whose text is read ahead", async () => {
+		const file = (path: string, callId: string): PresentedFile => ({
+			callId,
+			path,
+			kind: "markdown",
+			size: 4,
+			revision: "x",
+		});
+		setup({}, {}, "text");
+		const store = new PresentedFilesStore("d", "w");
+		const shown = Array.from({ length: 10 }, (_, i) => file(`n${i}.md`, `c${i}`));
+		await store.sync([...shown, file("n0.md", "again")]);
+		expect(store.live["n0.md"]?.text).toBe("text");
+		expect(store.live["n1.md"]?.text).toBeUndefined();
+	});
+
 	it("reads a shown link again on a forced refresh, since it has no revision", async () => {
 		setup(
 			{ "index.html": { type: "symlink", size: 0, symlink: { escapes: false, dangling: false } } },

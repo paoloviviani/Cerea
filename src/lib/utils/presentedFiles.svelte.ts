@@ -306,7 +306,11 @@ export class PresentedFilesStore {
 	async sync(shown: PresentedFile[]): Promise<void> {
 		void this.loadCopies();
 		const latest = new Map<string, PresentedFile>();
-		for (const p of shown) latest.set(p.path, p);
+		for (const p of shown) {
+			// A file shown again counts as recent.
+			latest.delete(p.path);
+			latest.set(p.path, p);
+		}
 		const paths = [...latest.values()];
 		const ahead = new Set(
 			paths
@@ -317,7 +321,8 @@ export class PresentedFilesStore {
 		await Promise.all(
 			paths.map((p) =>
 				this.#lookup(p, {
-					text: ahead.has(p.path),
+					// A file already read stays read when it is shown again with other content.
+					text: ahead.has(p.path) || this.live[p.path]?.text !== undefined,
 					// A page that was opened stays bundled when the file changes under it.
 					bundle: this.live[p.path]?.previewHtml !== undefined,
 					force: false,
