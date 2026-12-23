@@ -123,7 +123,8 @@ number had given. A reply that has ended is not touched.
 
 A stop may name a reply whose send is not answered yet (a claim still `starting`): it is kept on the
 claim and answered 200, and the run reads it before it asks the model. Before the send is claimed the
-reply does not exist: 404. The web sends it with `keepalive` when the page is closed or reloaded
+reply does not exist: 404. A stop kept this way ends with a send that fails, so do not repeat a send
+that was stopped. The web sends it with `keepalive` when the page is closed or reloaded
 while a stopped send is unanswered.
 
 ## Waking

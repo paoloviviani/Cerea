@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearSentComposerDraft, keepUnsentSendAsDraft, restoresSendText } from "./composerDraft";
+import {
+	clearSentComposerDraft,
+	COMPOSER_DRAFT_MAX_CHARS,
+	keepUnsentSendAsDraft,
+	restoresSendText,
+	writeComposerDraft,
+} from "./composerDraft";
 
 const KEY = "cerea:composer-draft:code:d:a";
 
@@ -38,6 +44,13 @@ describe("clearSentComposerDraft", () => {
 		store.set(KEY, "the next message");
 		clearSentComposerDraft(KEY, "hello");
 		expect(store.get(KEY)).toBe("the next message");
+	});
+
+	it("knows a sent text longer than what is kept", () => {
+		const sent = `${"a".repeat(COMPOSER_DRAFT_MAX_CHARS - 1)} and the rest`;
+		writeComposerDraft(KEY, sent);
+		clearSentComposerDraft(KEY, sent);
+		expect(store.has(KEY)).toBe(false);
 	});
 
 	it("is a no-op when nothing is stored", () => {

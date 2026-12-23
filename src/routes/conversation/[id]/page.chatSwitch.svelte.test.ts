@@ -724,6 +724,49 @@ describe("a posted send left before its response", () => {
 		await vi.waitFor(() => expect(readComposerDraft(chatDraftKey("c1"))).toBeNull());
 	});
 
+	it("is as it was when another guard keeps the user on the page", async () => {
+		const { type, leave, box } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		leave("c2", cancelled());
+		Object.assign(navigating, { to: null });
+		await settle();
+		expect(box().value).toBe("");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+
+		answer();
+
+		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(1));
+		expect(box().value).toBe("");
+	});
+
+	it("keeps its text when it failed before the cancelled navigation was known", async () => {
+		const { type, leave, box } = await mount();
+		let answer: () => void = () => {};
+		respond = () =>
+			new Promise<Response>(
+				(resolve) => (answer = () => resolve(problem(429, "rate_limited", "Too many requests")))
+			);
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		let cancel: () => void = () => {};
+		const complete = new Promise<void>(
+			(_, reject) => (cancel = () => reject(new Error("navigation cancelled")))
+		);
+		complete.catch(() => {});
+		leave("c2", complete);
+		answer();
+		await settle();
+
+		cancel();
+		Object.assign(navigating, { to: null });
+		await settle();
+
+		expect(box().value).toBe("two");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+
 	it("keeps what was typed after it", async () => {
 		const { type, write, leave, box } = await mount();
 		const answer = held();

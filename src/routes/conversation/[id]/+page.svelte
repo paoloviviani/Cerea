@@ -15,6 +15,7 @@
 	import {
 		chatDraftKey,
 		clearSentComposerDraft,
+		isSentDraft,
 		keepUnsentSendAsDraft,
 		readComposerDraft,
 		restoresSendText,
@@ -114,6 +115,10 @@
 		left: boolean;
 		/** Stop was pressed while it was on its way. */
 		stopped: boolean;
+		/** The server said no to the posted message: there is no reply to stop. */
+		refused: boolean;
+		/** `stored` is answered. */
+		settled: boolean;
 		/** Ends the uploads and the request. */
 		request: AbortController;
 		/** Whether the server has the message, once that is known. */
@@ -299,7 +304,7 @@
 			return;
 		}
 		clearSentComposerDraft(key, sent);
-		if (here && now.trim() === sent.trim()) draft = "";
+		if (here && isSentDraft(now, sent)) draft = "";
 	}
 
 	/**
@@ -402,6 +407,8 @@
 			posted: false,
 			left: false,
 			stopped: false,
+			refused: false,
+			settled: false,
 			request: new AbortController(),
 			stored,
 			settle,
@@ -629,6 +636,7 @@
 					{ signal, again: () => !send.stopped }
 				);
 			} catch (err) {
+				send.refused = send.posted && sendRefused(err);
 				const aborted =
 					send.request.signal.aborted || (err instanceof DOMException && err.name === "AbortError");
 				// A message the server does not hold: refresh below and send once more, quietly
@@ -670,6 +678,7 @@
 				files = files.filter((file) => !sendFiles.includes(file));
 			}
 			send.hasFiles = false;
+			send.settled = true;
 			send.settle(true);
 			// A Stop pressed on the way is being sent now; there is nothing to follow.
 			if (send.stopped) return release(send);
@@ -712,6 +721,7 @@
 			else if (!resyncAndResend) send.text = null;
 			if (owner === send) $loading = false;
 			release(send);
+			send.settled = true;
 			send.settle(false);
 			try {
 				// Only re-run the loads that actually need fresh data: the
@@ -1029,14 +1039,18 @@
 					{ method: "POST", body }
 				);
 			// A reply that is gone has nothing left to stop.
-			const stopOther = (id: string) =>
-				stop(id, {}).catch((err) => {
-					if (!(err instanceof ApiV3Error && err.status === 404)) throw err;
-				});
+			const gone = (err: unknown) => {
+				if (!(err instanceof ApiV3Error && err.status === 404)) throw err;
+			};
+			const stopOther = (id: string) => stop(id, {}).catch(gone);
 			const named = async () => {
 				const id = sending?.replyId ?? lastAssistant?.id;
-				if (!id || (sending && !(await sending.stored))) return;
-				await stop(id, lastEvent === undefined ? {} : { lastEvent });
+				if (!id) return;
+				const body = lastEvent === undefined ? {} : { lastEvent };
+				if (!sending || (await sending.stored)) return void (await stop(id, body));
+				// Posted and not refused: the server may have it, or yet get it, and run it.
+				if (!sending.posted || sending.refused) return;
+				await stop(id, body).catch(gone);
 			};
 			await Promise.all([named(), ...others.map((reply) => stopOther(reply.id))]);
 		};
@@ -1344,8 +1358,8 @@
 		);
 
 		const typed = draft;
-		const texts = unposted.map((send) => send.text);
-		const held = owner && !owner.posted ? owner : undefined;
+		const texts = here.map((send) => send.text);
+		const held = owner?.chat === chat ? owner : undefined;
 		// Decided here and not from `page.params`, which still names this chat while the next loads.
 		for (const send of here) {
 			send.left = !stays;
@@ -1361,19 +1375,21 @@
 		reattachController = undefined;
 		if (!owner) pending = false;
 
-		// Another guard kept the user here: what was not posted yet carries on. Not when the
+		// Another guard kept the user here: a send still on its way carries on. Not when the
 		// page unloads ("leave"): the browser's own prompt may still let the user go.
 		complete?.catch((err: Error) => {
-			if (type === "leave" || err.message !== "navigation cancelled" || !unposted.length) return;
-			unposted.forEach((send, i) =>
-				Object.assign(send, { left: false, text: texts[i], kept: undefined })
-			);
+			if (type === "leave" || err.message !== "navigation cancelled") return;
+			const open = here.filter((send) => !send.settled);
+			if (!open.length) return;
+			for (const send of open) {
+				Object.assign(send, { left: false, text: texts[here.indexOf(send)], kept: undefined });
+			}
 			draft = typed;
 			writeComposerDraft(chatDraftKey(chat), typed);
-			if (!held) return;
+			if (!held || held.settled) return;
 			owner = held;
-			$isAborted = false;
-			$loading = true;
+			$isAborted = held.stopped;
+			$loading = !held.stopped;
 			pending = true;
 		});
 	});

@@ -107,6 +107,7 @@ let stops: string[];
 /** Each stop call as it was made. */
 let stopCalls: { id: string; keepalive?: boolean; body: unknown }[];
 let requests: string[];
+let stopAnswer: () => Response;
 let respond: (post: SendRequest) => Response | ReplyScript | Promise<Response | ReplyScript>;
 let patch: (signal?: AbortSignal | null) => Response | Promise<Response>;
 
@@ -117,6 +118,7 @@ beforeEach(() => {
 	stops = [];
 	stopCalls = [];
 	requests = [];
+	stopAnswer = () => Response.json({});
 	respond = () => finished("ok");
 	patch = () => new Response(null, { status: 204 });
 	vi.stubGlobal("EventSource", fakeReplies());
@@ -134,11 +136,13 @@ beforeEach(() => {
 					keepalive: init?.keepalive,
 					body: JSON.parse(String(init?.body)),
 				});
-				return Response.json({});
+				return stopAnswer();
 			}
 			if (url.includes("/messages?leaf=u0")) {
 				return Response.json({ items: [{ files: [{ fileId: "f1", versionId: "v1" }] }] });
 			}
+			// No reply of a send is found by the lookup after it.
+			if (url.includes("/messages?leaf=")) return problem(404, "not_found");
 			if (url.endsWith("/conversations/c1/messages") && method === "POST") {
 				const body = JSON.parse(String(init?.body)) as SendRequest;
 				posts.push(body);
@@ -294,6 +298,47 @@ describe("Stop before the server has answered", () => {
 		expect(stops).toEqual([]);
 		expect(requests).toContain("DELETE /api/v3/uploads/up1");
 		expect(get(error)).toBeUndefined();
+	});
+});
+
+describe("Stop on a send that fails", () => {
+	/** A send whose answer is given when the returned function is called, with Stop pressed. */
+	async function stopped() {
+		let answer: (response: Response) => void = () => {};
+		respond = () => new Promise<Response>((resolve) => (answer = resolve));
+		const page = await mount();
+		page.type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await page.stop();
+		return { ...page, answer: (response: Response) => answer(response) };
+	}
+
+	it.each([
+		["said to be unavailable", () => problem(503, "unavailable")],
+		["lost at a proxy", () => new Response("", { status: 502 })],
+	])("is sent when the answer was %s: the server may yet run it", async (_, response) => {
+		stopAnswer = () => problem(404, "not_found");
+		const { answer, box } = await stopped();
+
+		answer(response());
+
+		await vi.waitFor(() => expect(stops).toEqual([posts[0].replyId]));
+		expect(stopCalls[0].body).toEqual({ lastEvent: 0 });
+		await vi.waitFor(() => expect(box().value).toBe("two"));
+		await settle(500);
+		// Nothing to stop is no failure: not tried again, and nothing said about it.
+		expect(stops).toHaveLength(1);
+		expect(get(error)).not.toBe(m["chat.page.stop_failed"]());
+	});
+
+	it("is not sent when the server refused the send", async () => {
+		const { answer, box } = await stopped();
+
+		answer(problem(429, "rate_limited"));
+
+		await vi.waitFor(() => expect(box().value).toBe("two"));
+		await settle(300);
+		expect(stops).toEqual([]);
 	});
 });
 
