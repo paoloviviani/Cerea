@@ -739,8 +739,8 @@ class ScriptedSocket {
 	addEventListener(type: string, listener: (event: unknown) => void): void {
 		this.listeners.set(type, listener);
 	}
-	emit(type: "open" | "close"): void {
-		this.listeners.get(type)?.({ code: 1006, reason: "" });
+	emit(type: "open" | "message" | "close"): void {
+		this.listeners.get(type)?.({ code: 1006, reason: "", data: "{}" });
 	}
 	send(): void {}
 	close(): void {}
@@ -780,10 +780,27 @@ describe("CodeTerminal reconnecting", () => {
 		for (const ms of [8_000, 16_000, 30_000, 30_000]) await closeAndExpectRetryAfter(ms);
 
 		last().emit("open");
+		last().emit("message");
 		await vi.advanceTimersByTimeAsync(0);
 		expect(shown()).not.toContain(NOTICE);
 		await closeAndExpectRetryAfter(1_000);
 		expect(shown()).not.toContain(NOTICE);
+	});
+
+	it("backs off too while connections open and drop at once, until one lasts", async () => {
+		ScriptedSocket.all = [];
+		vi.stubGlobal("WebSocket", ScriptedSocket);
+		await render(CodeTerminal, { deviceId: "d1", terminalId: "t1" });
+		await vi.waitFor(() => expect(ScriptedSocket.all.length).toBe(1));
+		vi.useFakeTimers();
+
+		for (const ms of [1_000, 2_000, 4_000]) {
+			last().emit("open");
+			await closeAndExpectRetryAfter(ms);
+		}
+		last().emit("open");
+		await vi.advanceTimersByTimeAsync(5_000);
+		await closeAndExpectRetryAfter(1_000);
 	});
 });
 
@@ -791,7 +808,9 @@ describe("CodeTerminal reconnecting", () => {
 describe("CodeTerminal's socket address", () => {
 	const older = () => vi.mocked(terminalSocketUrl).mock.calls.map((call) => call[2]);
 	const emit = (type: string) =>
-		FakeWebSocket.listeners[type]?.forEach((listener) => listener({ code: 1006, reason: "" }));
+		FakeWebSocket.listeners[type]?.forEach((listener) =>
+			listener({ code: 1006, reason: "", data: "{}" })
+		);
 	/** Drops the current socket and waits for the next one, past the retry delay. */
 	async function reconnect() {
 		const before = FakeWebSocket.constructed;
@@ -811,6 +830,7 @@ describe("CodeTerminal's socket address", () => {
 		await reconnect();
 		expect(older()).toEqual([false, true]);
 		emit("open");
+		emit("message");
 		await reconnect();
 		expect(older()).toEqual([false, true, true]);
 	}, 20_000);
@@ -818,6 +838,7 @@ describe("CodeTerminal's socket address", () => {
 	it("stays on the new one once it has opened", async () => {
 		await mountTerminal();
 		emit("open");
+		emit("message");
 		await reconnect();
 		expect(older()).toEqual([false, false]);
 	}, 20_000);
@@ -825,16 +846,25 @@ describe("CodeTerminal's socket address", () => {
 	it("tries the other one after any socket that never opened, one that once opened or not", async () => {
 		await mountTerminal();
 		emit("open");
+		emit("message");
 		await reconnect();
 		await reconnect();
 		await reconnect();
 		expect(older()).toEqual([false, false, true, false]);
 	}, 40_000);
 
+	it("tries the other one after a socket that opened and dropped at once", async () => {
+		await mountTerminal();
+		emit("open");
+		await reconnect();
+		expect(older()).toEqual([false, true]);
+	}, 20_000);
+
 	it("starts a later mount on the address that opened", async () => {
 		const first = await mountTerminal();
 		await reconnect();
 		emit("open");
+		emit("message");
 		await first.unmount();
 		vi.mocked(terminalSocketUrl).mockClear();
 		await render(CodeTerminal, { deviceId: "d1", terminalId: "t1" });
