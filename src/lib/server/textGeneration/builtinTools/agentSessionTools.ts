@@ -5,6 +5,11 @@ import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { codeAgentsAccessFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { deleteCodeSession } from "#lib/server/code/deleteSession.ts";
+import {
+	isSessionAlreadyGone,
+	isUntracked,
+	lookUpSession,
+} from "#lib/server/code/sessionRemoval.ts";
 import { logger } from "#lib/server/logger.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
@@ -114,6 +119,10 @@ export const NOT_STARTED_BY_THIS_CHAT =
 export const PROMPTED_BY_ANOTHER_CHAT =
 	"Another of the user's conversations has prompted that session since this one started it, so it was NOT deleted " +
 	"and nothing was changed. Tell the user they can delete it on the Agents page; do not retry.";
+
+export const PROMPTED_AFTER_STOP =
+	"Another of the user's conversations has prompted that session since this one started it. The session was " +
+	"stopped but NOT deleted. Tell the user they can delete it on the Agents page; do not retry.";
 
 export const SIGN_IN_REFUSAL =
 	"The user's sign-in is older than 7 days, so machines cannot be driven from the chat until they sign in again " +
@@ -922,7 +931,7 @@ const refusedByComputer = (err: unknown) => err instanceof OpError && !err.detai
  * The shape of `stopAgentWork`, held to one session and its subagents: look, cancel what is open,
  * and say stopped only after two quiet looks in a row, apart by longer than galopin takes to start
  * an idle parent again over a cancelled subagent. Records the `agent.stop` row. `refused` is the
- * computer's own no to the first cancel.
+ * computer's own no to the first cancel; `gone` is that no saying the session is not there.
  */
 async function stopWork(
 	link: MachineLink,
@@ -934,6 +943,7 @@ async function stopWork(
 	deadline: AbortSignal
 ): Promise<
 	| { refused: unknown }
+	| { gone: true }
 	| { stopped: boolean; attempted: boolean; sawWork: boolean; stillOpen: OpenWork | undefined }
 > {
 	const wait = within(deadline);
@@ -972,6 +982,13 @@ async function stopWork(
 			sent = true;
 		} catch (err) {
 			if (sent || deadline.aborted || !refusedByComputer(err)) continue;
+			if (
+				isSessionAlreadyGone(err) &&
+				(!isUntracked(err) || (await lookUpSession(link, sessionId, wait)).state === "gone")
+			) {
+				await recordCodeAuditRow(userId, { ...audit, outcome: "already-gone" });
+				return { gone: true };
+			}
 			await restore();
 			await recordCodeAuditRow(userId, { ...audit, outcome: "failed:cancel" });
 			return { refused: err };
@@ -1027,13 +1044,16 @@ async function stopSession(
 	const wait = within(deadline);
 	// A session that cannot be read is still stopped: only one that is not there is refused.
 	let session: Session | undefined;
-	try {
-		session = (await wait(link.sessionGet({ sessionId }))).session;
-	} catch (err) {
-		if (err instanceof OpError && err.code === "not_found") {
-			return { error: "No such session on that machine." };
-		}
+	const looked = await lookUpSession(link, sessionId, wait);
+	if (looked.state === "gone") return { error: "No such session on that machine." };
+	if (looked.state === "unknown") {
+		return {
+			error:
+				"It is not known whether that session is still on the computer, so it was NOT stopped. " +
+				"Tell the user to check the Agents page, or try again later.",
+		};
 	}
+	if (looked.state === "there") session = looked.session;
 	if (session?.parentId) return { error: "No such session on that machine." };
 
 	const result = await stopWork(
@@ -1050,6 +1070,18 @@ async function stopSession(
 			error:
 				`${opMessage(result.refused, "stopping the session")} The session is NOT stopped. ` +
 				"Tell the user, who can also stop it on the Agents page.",
+		};
+	}
+	if ("gone" in result) {
+		return {
+			text: JSON.stringify({
+				stopped: false,
+				alreadyGone: true,
+				deviceId,
+				sessionId,
+				machine: device.name,
+				note: "The session is not on the computer any more, so there was nothing to stop.",
+			}),
 		};
 	}
 	const { stopped, attempted, sawWork, stillOpen } = result;
@@ -1180,19 +1212,25 @@ async function deleteSession(
 	}
 	if (!isMachineOnline(deviceId)) return { error: offline(device) };
 	const link = new MachineLink(deviceId);
+	// One deadline for everything below: the reads, the stop and the delete.
 	const deadline = callDeadline(ctx);
 	const wait = within(deadline);
 
-	let session: Session | undefined;
-	try {
-		session = (await wait(link.sessionGet({ sessionId }))).session;
-	} catch (err) {
-		if (!(err instanceof OpError && err.code === "not_found")) {
-			return {
-				error: `${opMessage(err, "reading the session")} The session was NOT deleted. Tell the user, and try again later.`,
-			};
-		}
+	const looked = await lookUpSession(link, sessionId, wait);
+	if (looked.state === "unknown") {
+		return {
+			error:
+				"It is not known whether that session is still on the computer, so it was NOT deleted. " +
+				"Tell the user to check the Agents page, or try again later.",
+		};
 	}
+	if (looked.state === "error") {
+		return {
+			error: `${opMessage(looked.err, "reading the session")} The session was NOT deleted. Tell the user, and try again later.`,
+		};
+	}
+	const session = looked.state === "there" ? looked.session : undefined;
+	let wasGone = looked.state === "gone";
 	if (session?.parentId) return { error: "No such session on that machine." };
 
 	let stoppedFirst = false;
@@ -1215,32 +1253,43 @@ async function deleteSession(
 						"Tell the user.",
 				};
 			}
-			if (!result.stopped) {
+			if ("gone" in result) {
+				wasGone = true;
+			} else if (!result.stopped) {
 				const why = result.stillOpen
 					? `it could not be stopped: ${openText(result.stillOpen)}`
 					: "it could not be confirmed that it and its subagents stopped";
 				return {
 					error: `The session was NOT deleted: ${why}. Tell the user, who can check it on the Agents page. This chat will not be picked up when it ends.`,
 				};
+			} else {
+				stoppedFirst = result.attempted;
 			}
-			stoppedFirst = result.attempted;
-		}
-		// The stop takes a while: another chat may have prompted it meanwhile.
-		if (await promptedElsewhere(userId, conversationId, deviceId, sessionId)) {
-			return { error: PROMPTED_BY_ANOTHER_CHAT };
 		}
 	}
 
+	// Read before the delete: what it started, and the names for the card.
+	const others = await startedByIt(link, sessionId, wait);
 	const known = session
 		? {
 				workspaceId: session.workspaceId,
 				title: session.title,
 				labels: {
 					device: device.name,
-					workspace: await workspaceLabel(link, session.workspaceId),
+					workspace: await wait(workspaceLabel(link, session.workspaceId)).catch(
+						() => session.workspaceId
+					),
 				},
 			}
 		: await knownAs(userId, conversationId, deviceId, sessionId);
+	// The last thing before the delete: the calls above take a while, and another chat may have
+	// prompted it meanwhile.
+	if (await promptedElsewhere(userId, conversationId, deviceId, sessionId)) {
+		return { error: stoppedFirst ? PROMPTED_AFTER_STOP : PROMPTED_BY_ANOTHER_CHAT };
+	}
+	const kept = stoppedFirst
+		? "The session was stopped but NOT deleted"
+		: "The session was NOT deleted";
 	const audit = {
 		action: "agent.delete",
 		deviceId,
@@ -1248,10 +1297,14 @@ async function deleteSession(
 		sessionId,
 		conversationId: conversationId.toString(),
 	};
-	if (ctx.signal?.aborted) return { error: "The reply was stopped: the session was NOT deleted." };
+	// Past this point the delete is sent, and only its own outcome is reported.
+	if (ctx.signal?.aborted) return { error: `The reply was stopped. ${kept}.` };
+	if (deadline.aborted) {
+		return { error: `The computer did not answer in time. ${kept}. Tell the user.` };
+	}
 	let outcome: "deleted" | "gone";
 	try {
-		outcome = await deleteCodeSession(link, device, sessionId, within(callDeadline(ctx)));
+		outcome = await deleteCodeSession(link, device, sessionId, wait);
 	} catch (err) {
 		// The computer's own no is final; anything else may have arrived.
 		const refused = refusedByComputer(err);
@@ -1260,10 +1313,12 @@ async function deleteSession(
 			error:
 				`${opMessage(err, "deleting the session")} ` +
 				(refused
-					? "The session was NOT deleted. Tell the user."
+					? `${kept}. Tell the user.`
 					: "It is not known whether the session was deleted: do not say it was. Tell the user to check the Agents page, or call agent_delete again later."),
 		};
 	}
+	// Some engines answer a delete of a session they no longer have as done.
+	if (wasGone) outcome = "gone";
 	await recordCodeAuditRow(userId, {
 		...audit,
 		outcome: outcome === "gone" ? "already-gone" : "ok",
@@ -1281,10 +1336,16 @@ async function deleteSession(
 			sessionId,
 			...(known ? { title: clip(known.title, MAX_TITLE) } : {}),
 			machine: device.name,
-			note:
+			note: [
 				outcome === "gone"
 					? "The session was already gone from the computer. Files on the computer are untouched."
 					: "The session and its transcript are deleted for good. Files on the computer are untouched.",
+				...(others
+					? [
+							`${others} other session(s) it started are still at work. They were not stopped or deleted: tell the user to stop them on the Agents page.`,
+						]
+					: []),
+			].join(" "),
 		}),
 		...(known
 			? {

@@ -24,6 +24,7 @@ import {
 	AGENT_ACTING_TOOLS,
 	AGENT_DELETE_TOOL_NAME,
 	NOT_STARTED_BY_THIS_CHAT,
+	PROMPTED_AFTER_STOP,
 	PROMPTED_BY_ANOTHER_CHAT,
 	SIGN_IN_REFUSAL,
 	AGENT_READ_TOOL_NAME,
@@ -1769,6 +1770,131 @@ describe("agent_delete", () => {
 		]);
 		expect(await rows()).toEqual([]);
 		expect(await lastAudit()).toMatchObject({ outcome: "already-gone" });
+	});
+
+	/** As the real engines answer for a session deleted elsewhere, which galopin still tracks. */
+	const realGone = {
+		opencode: (op: "GET" | "DELETE" | "POST", id: string) =>
+			new OpError(
+				"backend",
+				`opencode ${op} /api/session/${id}: status 404: {"_tag":"SessionNotFoundError","sessionID":"${id}"}`
+			),
+		acp: (_op: string, id: string) => new OpError("backend", `acp: unknown session "${id}"`),
+	};
+
+	it.each(["opencode", "acp"] as const)(
+		"counts a session %s no longer has as gone, for delete and stop",
+		async (engine) => {
+			const session = await started();
+			machine.onOp("session.get", () => {
+				throw realGone[engine]("GET", session.id);
+			});
+			expect(errorOf(await run(AGENT_STOP_TOOL_NAME, { deviceId, sessionId: session.id }))).toBe(
+				"No such session on that machine."
+			);
+			// ACP answers a delete of a session it does not have as done.
+			machine.onOp("session.delete", () => {
+				if (engine === "acp") return {};
+				throw realGone.opencode("DELETE", session.id);
+			});
+			expect(parse(await del(session.id))).toMatchObject({ deleted: false, alreadyGone: true });
+			expect(await rows()).toEqual([]);
+		}
+	);
+
+	it.each(["opencode", "acp"] as const)(
+		"says there was nothing to stop when the cancel is refused because %s no longer has it",
+		async (engine) => {
+			const session = await started({ status: "busy" });
+			machine.onOp("session.get", () => {
+				throw new OpError("backend", "broken");
+			});
+			machine.onOp("session.cancel", () => {
+				throw realGone[engine]("POST", session.id);
+			});
+			const out = parse(await run(AGENT_STOP_TOOL_NAME, { deviceId, sessionId: session.id }));
+			expect(out).toMatchObject({ stopped: false, alreadyGone: true });
+		}
+	);
+
+	/** galopin after a start where listing a workspace failed: live sessions it does not track. */
+	function untracked(listing: "works" | "fails") {
+		let tracked = false;
+		const need = (id: string) => {
+			const session = machine.model.sessions.find((x) => x.id === id);
+			if (!tracked || !session) throw new OpError("not_found", "session not found");
+			return session;
+		};
+		machine.onOp<{ sessionId: string }>("session.get", ({ sessionId }) => ({
+			session: { ...need(sessionId) },
+		}));
+		machine.onOp<{ sessionId: string }>("session.delete", ({ sessionId }) => {
+			need(sessionId);
+			return {};
+		});
+		machine.onOp("session.list", () => {
+			if (listing === "fails") throw new OpError("backend", "opencode is not answering");
+			tracked = true;
+			return { sessions: machine.model.sessions };
+		});
+	}
+
+	it("lists again before taking not_found for gone, then deletes the session that is there", async () => {
+		const session = await started();
+		untracked("works");
+		const out = parse(await del(session.id));
+		expect(out).toMatchObject({ deleted: true });
+		expect(out.alreadyGone).toBeUndefined();
+		expect(deletes()).toEqual([session.id]);
+	});
+
+	it("deletes and stops nothing when the listing fails: it is not known", async () => {
+		const session = await started();
+		untracked("fails");
+		for (const tool of [AGENT_DELETE_TOOL_NAME, AGENT_STOP_TOOL_NAME]) {
+			expect(errorOf(await run(tool, { deviceId, sessionId: session.id }))).toContain("not known");
+		}
+		expect(deletes()).toEqual([]);
+		expect(ops("session.cancel")).toHaveLength(0);
+		expect(await rows()).toHaveLength(1);
+	});
+
+	it("says the session was stopped when another chat's prompt then keeps it", async () => {
+		const session = await started({ status: "busy" });
+		const elsewhere = new ObjectId();
+		machine.onOp<{ sessionId: string }>("session.cancel", async () => {
+			session.status = "idle";
+			await conversationWith(elsewhere, card("prompted", session.id));
+			return {};
+		});
+		expect(errorOf(await del(session.id))).toBe(PROMPTED_AFTER_STOP);
+		expect(deletes()).toEqual([]);
+	});
+
+	it("says when sessions the deleted one started are still at work", async () => {
+		const session = await started();
+		addSession(machine, { status: "busy", spawnedBy: { sessionId: session.id } as never });
+		const out = parse(await del(session.id));
+		expect(out).toMatchObject({ deleted: true });
+		expect(out.note).toContain("1 other session(s) it started are still at work");
+	});
+
+	it("sends no delete when the deadline passes while naming the workspace", async () => {
+		const session = await started();
+		stopToolTiming.deadlineMs = 500;
+		machine.onOp("workspace.list", () => new Promise(() => {}));
+		expect(errorOf(await del(session.id))).toContain("NOT deleted");
+		expect(deletes()).toEqual([]);
+	}, 30_000);
+
+	it("keeps the delete inside the one deadline, and says its outcome is not known", async () => {
+		const session = await started();
+		stopToolTiming.deadlineMs = 1_500;
+		const later = <T>(value: T) => new Promise<T>((r) => setTimeout(() => r(value), 1_000));
+		machine.onOp("session.list", () => later({ sessions: [] }));
+		machine.onOp("session.delete", () => later({}));
+		expect(errorOf(await del(session.id))).toContain("not known whether the session was deleted");
+		expect(deletes()).toEqual([session.id]);
 	});
 
 	it("is offered with the others and is not an acting tool", () => {

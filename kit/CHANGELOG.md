@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Archiving a coding-agent session on the Agents page now also removes what was kept for it,** its attached files and review marks, as Delete does. No action needed on update.
+- **Deleting or stopping a coding session no longer mistakes it for gone, or for still there.** A session already deleted on the computer is now recognised as gone, and one the computer has lost track of is looked for again before anything is deleted; when that cannot be checked, nothing is deleted. No action needed on update.
 - **Archiving a coding-agent session now says that it deletes it.** The confirmation said the transcript was archived, but the session was, and still is, deleted for good, as with Delete. Files on the computer are untouched. No action needed on update.
 - **Users can tell the chat to stop or delete a coding session.** Stop works on sessions that chat started or prompted, with their subagents, and declines what they were waiting to have answered. Delete works only on sessions that chat started, and not on one another chat has prompted since: it asks no approval and removes the session and its transcript for good, leaving files on the computer. A session still working is stopped first; the chat says stopped or deleted only when that is confirmed. Other sessions are stopped or deleted on the Agents page. No action needed on update.
 - **A computer that had the user's default model for new coding sessions was said not to have it.** Computers running opencode were affected: the chat reported the default as not available and used the computer's own, and the new session and schedule forms did not preselect it. No action needed on update.
