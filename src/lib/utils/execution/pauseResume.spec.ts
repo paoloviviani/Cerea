@@ -54,7 +54,7 @@ describe("reportPaused", () => {
 		});
 		expect(() => reportPaused("c1", "e1")).not.toThrow();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
-		expect(fetchMock.mock.calls[0][0]).toContain("/conversation/c1/code-execution/paused");
+		expect(fetchMock.mock.calls[0][0]).toContain("/api/v3/conversations/c1/code-runs/e1/paused");
 		vi.unstubAllGlobals();
 	});
 

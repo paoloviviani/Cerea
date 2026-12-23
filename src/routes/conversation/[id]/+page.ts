@@ -1,15 +1,13 @@
-import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
 import { UrlDependency } from "#lib/types/UrlDependency.ts";
 import { redirect } from "@sveltejs/kit";
 import { base } from "#lib/utils/base.ts";
 import { browser } from "$app/env";
 import type { PageLoad } from "./$types";
-import { takePendingConversation, type ConversationData } from "#lib/utils/pendingConversation.ts";
+import { takePendingConversation } from "#lib/utils/pendingConversation.ts";
+import { loadConversation } from "#lib/utils/loadConversation.ts";
 
 export const load: PageLoad = async ({ params, depends, fetch, url }) => {
 	depends(UrlDependency.Conversation);
-
-	const client = useAPIClient({ fetch, origin: url.origin });
 
 	// A conversation created by this tab hands its payload over via a one-shot
 	// seed (see pendingConversation.ts), consumed here so the first load after
@@ -23,10 +21,7 @@ export const load: PageLoad = async ({ params, depends, fetch, url }) => {
 	}
 
 	try {
-		return (await client
-			.conversations({ id: params.id })
-			.get()
-			.then(handleResponse)) as ConversationData;
+		return await loadConversation(params.id, { fetch, origin: url.origin });
 	} catch {
 		redirect(302, `${base}/`);
 	}

@@ -175,6 +175,70 @@ export function parseUpdatePairs(inner: string): ArtifactUpdatePair[] {
 	return pairs;
 }
 
+const PAIR_TAGS = ["old_str>", "new_str>", "/old_str>", "/new_str>"];
+
+/**
+ * `parseUpdatePairs` for a block still arriving: each call takes the next piece and gives the pairs
+ * it completed. A character is read once, and only the pair in progress is kept.
+ */
+export function updatePairReader(): (piece: string) => ArtifactUpdatePair[] {
+	/** The text from `from`, a position in the whole block. */
+	let text = "";
+	let from = 0;
+	let at = 0;
+	/** The last character that is not blank. */
+	let solid = -1;
+	let tag: { start: number; word: string; solidBefore: number } | undefined;
+	/** The end of the pair's opening tag, the tag before the one being read, and the halves. */
+	let openEnd: number | undefined;
+	let previous: { start: number; end: number; closes: boolean } | undefined;
+	let halves: { old: string; newStart: number } | undefined;
+	const slice = (start: number, end: number) => text.slice(start - from, end - from);
+	return (piece) => {
+		const done: ArtifactUpdatePair[] = [];
+		text += piece;
+		for (const char of piece) {
+			if (char === "<") {
+				if (!tag || tag.word) tag = { start: at, word: "", solidBefore: solid };
+			} else if (tag) {
+				const word = tag.word + char;
+				if (!PAIR_TAGS.some((known) => known.startsWith(word))) {
+					tag = undefined;
+				} else if (PAIR_TAGS.includes(word)) {
+					const { start, solidBefore } = tag;
+					const end = at + 1;
+					const closes = word.startsWith("/");
+					tag = undefined;
+					if (openEnd === undefined) {
+						if (word === "old_str>") {
+							openEnd = end;
+							previous = undefined;
+						}
+					} else if (halves) {
+						if (closes) {
+							done.push({ old: halves.old, new: slice(halves.newStart, start) });
+							openEnd = halves = undefined;
+						}
+					} else if (word === "new_str>" && previous?.closes && solidBefore < previous.end) {
+						halves = { old: slice(openEnd, previous.start), newStart: end };
+					} else {
+						previous = { start, end, closes };
+					}
+				} else {
+					tag.word = word;
+				}
+			}
+			if (!/\s/.test(char)) solid = at;
+			// In UTF-16, as the slices are.
+			at += char.length;
+		}
+		const keep = openEnd ?? at;
+		text = text.slice(keep - from);
+		from = keep;
+		return done;
+	};
+}
+
 export function buildOperation(attrs: Record<string, string>, inner: string, closed: boolean) {
 	const identifier = attrs.identifier || attrs.id || "untitled-artifact";
 	const rawType = (attrs.type ?? "").trim().toLowerCase();

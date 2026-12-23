@@ -149,7 +149,8 @@ export async function streamReply(
 	sse: SseWriter,
 	conversationId: ObjectId,
 	message: Message,
-	after: number
+	after: number,
+	{ web = false }: { web?: boolean } = {}
 ): Promise<void> {
 	const send = (name: Name, data: object, id?: number) => {
 		const parsed = streamEvents[name].parse(data);
@@ -217,7 +218,7 @@ export async function streamReply(
 			const update =
 				event.type === MessageUpdateType.ArtifactDraft || event.type === MessageUpdateType.ToolDraft
 					? null
-					: await publishUpdate(event, reply.partCount, files);
+					: await publishUpdate(event, reply.partCount, files, { web });
 			if (!update) {
 				gathered = seq;
 				return;

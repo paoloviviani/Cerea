@@ -35,10 +35,10 @@ export const freeClaim = (now = new Date()) => ({
  * The row, its staged chunks, and its bytes unless something else of the owner names them. False,
  * and nothing removed, when a message took it or is taking it: that is part of the delete itself.
  */
-export async function removeUpload(row: TransferTicket): Promise<boolean> {
+export async function removeUpload(row: TransferTicket, only: object = {}): Promise<boolean> {
 	const removed = await collections.transferTickets.findOneAndDelete({
 		_id: row._id,
-		...freeClaim(),
+		$and: [freeClaim(), only],
 	});
 	if (!removed) return false;
 	await collections.transferChunks.deleteMany({ uploadId: removed._id });

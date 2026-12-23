@@ -19,6 +19,11 @@ const partKind = openEnum(
 	"Show a kind you do not know by its text, or leave it out."
 );
 
+const separate = z
+	.boolean()
+	.optional()
+	.describe("Of reasoning: the model sent it beside its text, not inside it.");
+
 const artifactFields = {
 	identifier: z.string().optional().describe("Of an artifact: what this block writes to."),
 	operation: openEnum(
@@ -42,13 +47,16 @@ export const partSchema = z
 		edits: z
 			.array(edit)
 			.optional()
-			.describe("For an artifact update, the replacements to make, once the block has ended."),
+			.describe(
+				"For an artifact update, the replacements to make: while the block is still arriving, those completed so far."
+			),
 		deleted: z.boolean().optional().describe("The user deleted this version: no content."),
+		separate,
 	})
 	.meta({ id: "Part" });
 
 const partHeader = z
-	.object({ type: partKind, id: z.string(), ...artifactFields })
+	.object({ type: partKind, id: z.string(), separate, ...artifactFields })
 	.meta({ id: "PartStart" });
 
 export type Part = z.output<typeof partSchema>;
@@ -102,6 +110,14 @@ const elicitationRequest = z.object({
 });
 
 const step = z.object({ tool: z.string(), label: z.string(), outcome: z.string() });
+
+/** What the web interface's own session is given beside the contract's fields. Never to an app. */
+export const webOnly = z
+	.record(z.string(), z.unknown())
+	.optional()
+	.describe(
+		"Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract."
+	);
 
 const truncated = z
 	.boolean()
@@ -297,6 +313,15 @@ export const payloadSchemas = {
 			wake: openEnum(["needs-access", "paused"]).optional(),
 		})
 		.meta({ id: "AgentSessionUpdate" }),
+	compaction: z
+		.object({
+			status: openEnum(["running", "done", "failed"]),
+			summary: z.string().optional().describe("When `done`."),
+		})
+		.meta({ id: "CompactionUpdate" })
+		.describe(
+			"Earlier messages are being summarised for the model before this answer. They all stay in the chat."
+		),
 	// Previews of a call still being written: only in a stream's `draft` event, never listed.
 	artifactDraft: z
 		.object({
@@ -364,6 +389,7 @@ export const updateSchema = z
 			.int()
 			.describe("How many parts come before it: where it belongs among them."),
 		...payloadFields,
+		web: webOnly,
 	})
 	.meta({ id: "Update" });
 
@@ -377,6 +403,10 @@ export const turnStatsSchema = z
 		cachedInputTokens: z.number().optional(),
 		outputTokens: z.number().optional(),
 		reasoningTokens: z.number().optional(),
+		contextTokens: z
+			.number()
+			.optional()
+			.describe("How full the context window was at the end: the last request's tokens."),
 		subAgentCalls: z.number().optional(),
 		subAgentInputTokens: z.number().optional(),
 		subAgentOutputTokens: z.number().optional(),
@@ -437,6 +467,9 @@ export const streamEvents = {
 	}),
 	partStart: z.object({ index: z.number().int(), part: partHeader }),
 	partDelta: z.object({ id: z.string(), text: z.string() }),
+	partEdit: z
+		.object({ id: z.string(), edit })
+		.describe("One more replacement of an artifact update, as soon as it is complete."),
 	partEnd: z.object({
 		id: z.string(),
 		complete: z.boolean(),

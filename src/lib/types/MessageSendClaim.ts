@@ -30,5 +30,7 @@ export interface MessageSendClaim {
 	/** The run ids this claim gave the reply: what tells its own messages from another's. */
 	generationIds: string[];
 	answer?: SendAnswer;
+	/** A stop of the reply that came while it was still being stored. */
+	stopAt?: Date;
 	createdAt: Date;
 }

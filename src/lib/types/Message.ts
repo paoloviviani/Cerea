@@ -50,6 +50,12 @@ export type Message = Partial<Timestamps> & {
 	 */
 	clientAbilities?: string[];
 
+	/**
+	 * On an answer: the asking user's timezone, kept for a resumed turn like `clientAbilities`.
+	 * Never sent to a client.
+	 */
+	timezone?: string;
+
 	// Optional server or client-side reasoning content (inside the think tag)
 	reasoning?: string;
 	score?: -1 | 0 | 1;

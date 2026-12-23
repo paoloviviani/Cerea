@@ -7,7 +7,9 @@
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import type { SendBody } from "#lib/api/v3/send.ts";
+import { MAX_OPEN_UPLOADS } from "#lib/api/v3/uploads.ts";
 import { collections } from "#lib/server/database.ts";
+import { stopReply } from "#lib/server/generation/stopReply.ts";
 import { deleteMessageSubtree } from "#lib/server/conversation/messageStore.ts";
 import {
 	findVersionContent,
@@ -43,6 +45,7 @@ import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { noConversation, ownedConversationId } from "./owned.ts";
 import { ApiProblem } from "./problem.ts";
 import { liveReplies } from "./serialize/status.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 /** The abilities this server knows. */
 const ABILITIES = ["python"];
@@ -79,36 +82,50 @@ const invalid = (field: string, detail: string) =>
 
 const REFUSALS: Record<TurnRefusal, ErrorCode> = {
 	parent_missing: "invalid_request",
-	parent_gone: "not_found",
+	parent_gone: "message_not_found",
 	id_invalid: "invalid_request",
 	id_in_use: "id_in_use",
 	rate_limited: "rate_limited",
 	too_many_messages: "limit_reached",
-	model_gone: "gone",
+	model_gone: "model_gone",
+	model_unreachable: "gateway_unavailable",
 	no_parked_message: "not_found",
 	server_resumed: "conflict",
-	message_not_found: "not_found",
+	message_not_found: "message_not_found",
 	message_too_long: "invalid_request",
 	conversation_gone: "not_found",
 	failed: "internal",
 };
 
-const refuse: Refuse = (reason, _status, message) => {
-	throw new ApiProblem(
-		REFUSALS[reason],
-		reason === "parent_gone" ? "There is no such message." : message,
-		reason === "message_too_long" ? { fields: ["body.text"] } : {}
-	);
-};
+/** `web`: the web interface shows the sentence, so it keeps the one in the user's language. */
+const refusing =
+	(web: boolean): Refuse =>
+	(reason, _status, message) => {
+		throw new ApiProblem(
+			REFUSALS[reason],
+			// For an app's author, in English.
+			reason === "parent_gone"
+				? "There is no such message."
+				: reason === "model_unreachable" && !web
+					? "The model could not be checked just now. Try again."
+					: message,
+			reason === "message_too_long" ? { fields: ["body.text"] } : {}
+		);
+	};
 
 /** The request as it is claimed and run: the same content always reads the same. */
-function normalise(body: SendBody) {
+function normalise(body: SendBody, web: boolean) {
 	const { mode, replyId, messageId, targetId } = body;
 	const parentId = body.parentId ?? undefined;
 	const text = body.text?.replace(/\r\n/g, "\n") || undefined;
 	const uploads = body.uploads ?? [];
 	const files = (body.files ?? []).map(({ fileId, versionId }) => ({ fileId, versionId }));
 
+	for (const [field, list] of Object.entries({ uploads, files })) {
+		if (!web && list.length > MAX_OPEN_UPLOADS) {
+			throw invalid(field, `A message takes at most ${MAX_OPEN_UPLOADS} ${field}.`);
+		}
+	}
 	if (!isV4Uuid(replyId)) throw invalid("replyId", "replyId must be a version 4 UUID.");
 	if (mode === "retry") {
 		for (const [field, given] of Object.entries({ messageId, parentId, text })) {
@@ -123,7 +140,8 @@ function normalise(body: SendBody) {
 	}
 	if (mode === "send") {
 		if (targetId !== undefined) throw invalid("targetId", "A send takes no targetId.");
-		if (!text && !uploads.length && !files.length) {
+		// The web leaves out empty files, and a message of nothing else is still sent, as ever.
+		if (!web && !text && !uploads.length && !files.length) {
 			throw invalid("text", "A message needs text or a file.");
 		}
 	} else {
@@ -275,9 +293,9 @@ async function mustHold(claim: MessageSendClaim, generationId: string): Promise<
 }
 
 /** Where a `send`, `edit` or `retry` hangs in the chat, checked. */
-async function place(conv: Conversation, send: Send) {
+async function place(conv: Conversation, send: Send, web: boolean) {
 	const byId = (id: string) => conv.messages.find((message) => message.id === id);
-	const missing = () => new ApiProblem("not_found", "There is no such message.");
+	const missing = () => new ApiProblem("message_not_found", "There is no such message.");
 	if (send.mode === "send") {
 		let parentId = send.parentId;
 		// An empty chat holds at most its system message.
@@ -289,7 +307,8 @@ async function place(conv: Conversation, send: Send) {
 		}
 		const parent = parentId === undefined ? undefined : byId(parentId);
 		if (parentId !== undefined && !parent) throw missing();
-		if (parent) {
+		// The web never refused this: it sends under a reply that waits for an approval, say.
+		if (parent && !web) {
 			const live = await liveReplies(conv._id);
 			if ([...(parent.ancestors ?? []), parent.id].some((id) => live.has(id))) {
 				throw new ApiProblem(
@@ -445,7 +464,7 @@ async function resumeStored(
 	const fresh = await openTurnConversation(locals, conv._id);
 	const message = fresh.messages.find((m) => m.id === reply.id);
 	if (!message) throw noConversation();
-	const model = await resolveTurnModel(locals, fresh, send, refuse);
+	const model = await resolveTurnModel(locals, fresh, send, refusing(isWebSession(locals)));
 	return {
 		turn: {
 			conv: fresh,
@@ -472,7 +491,9 @@ async function prepare(
 	if (conv.messages.some((message) => ids.includes(message.id))) {
 		throw new ApiProblem("id_in_use", "Message id in use.");
 	}
-	const { parentId } = await place(conv, send);
+	const web = isWebSession(locals);
+	const { parentId } = await place(conv, send, web);
+	const refuse = refusing(web);
 	refuseTooLong(send.text, refuse);
 	const storedCount = conv.messages.length;
 	const turn = await prepareTurn({
@@ -653,22 +674,24 @@ async function start(
 		});
 		progress.run = run;
 		await run.begin();
-		if (stop) {
-			await collections.generations.updateOne(
-				{ generationId: turn.generationId },
-				{ $set: { stop: { at: new Date() } } }
-			);
-		}
 		const answer: SendAnswer = {
 			messageId: turn.message.ancestors?.at(-1) ?? "",
 			replyId: claim.replyId,
 			eventNumber: 0,
 		};
-		const { matchedCount } = await collections.messageSendClaims.updateOne(
+		// One step with reading `stopAt`: a later stop finds the claim started and the run there.
+		const started = await collections.messageSendClaims.findOneAndUpdate(
 			{ _id: claim._id, holder: claim.holder, state: "starting" },
-			{ $set: { state: "started", answer } }
+			{ $set: { state: "started", answer } },
+			{ returnDocument: "after" }
 		);
-		if (!matchedCount) throw busy();
+		if (!started) throw busy();
+		if (stop || started.stopAt) {
+			await collections.generations.updateOne(
+				{ generationId: turn.generationId, stop: { $exists: false } },
+				{ $set: { stop: { at: new Date() } } }
+			);
+		}
 		await sendHooks.reached("started");
 		void run.run().catch((err) => {
 			logger.error(
@@ -695,7 +718,7 @@ export async function sendMessage(
 	id: string,
 	body: SendBody
 ): Promise<SendAnswer> {
-	const send = normalise(body);
+	const send = normalise(body, isWebSession(locals));
 	const conversationId = await ownedConversationId(locals, id);
 	const claimed = await claimSend(conversationId, send.replyId, fingerprintOf(send));
 	if ("answer" in claimed) return claimed.answer;
@@ -714,4 +737,27 @@ export async function ownedReply(locals: App.Locals, id: string, messageId: stri
 		throw new ApiProblem("not_found", "There is no such reply.");
 	}
 	return { conversationId, message };
+}
+
+/**
+ * The stop of one reply. One whose send is not answered yet may not be there to stop: the claim
+ * keeps the stop, and the run reads it before it asks the model.
+ */
+export async function stopSentReply(
+	locals: App.Locals,
+	id: string,
+	messageId: string,
+	lastEvent?: number
+): Promise<void> {
+	const conversationId = await ownedConversationId(locals, id);
+	const { matchedCount } = await collections.messageSendClaims.updateOne(
+		{ conversationId, replyId: messageId, state: "starting" },
+		{ $set: { stopAt: new Date() } }
+	);
+	try {
+		const { message } = await ownedReply(locals, id, messageId);
+		await stopReply(conversationId, message, lastEvent);
+	} catch (err) {
+		if (!(matchedCount && err instanceof ApiProblem && err.code === "not_found")) throw err;
+	}
 }

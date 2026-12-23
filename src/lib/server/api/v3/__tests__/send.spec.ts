@@ -30,7 +30,7 @@ const { collections } = database;
 const { createTestUser, cleanupTestData } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
 const { call, appToken, eventReader } = await import("./apiHarness.ts");
-const { sendHooks, sendWait } = await import("../send.ts");
+const { sendHooks, sendMessage, sendWait } = await import("../send.ts");
 const { AbortRegistry } = await import("#lib/server/abortRegistry.ts");
 const { usageLimits } = await import("#lib/server/usageLimits.ts");
 const { createUpload, appendToUpload } = await import("#lib/server/uploads/userUploads.ts");
@@ -309,7 +309,7 @@ describe("sending", () => {
 		expect(none.body.code).toBe("invalid_request");
 		expect(none.body.fields).toEqual(["body.parentId"]);
 		const unknown = await send(id, newSend({ parentId: uuid() }));
-		expect([unknown.status, unknown.body.code]).toEqual([404, "not_found"]);
+		expect([unknown.status, unknown.body.code]).toEqual([404, "message_not_found"]);
 		expect((await conversation(id)).messages).toHaveLength(3);
 		expect(await collections.messageSendClaims.countDocuments()).toBe(1);
 	});
@@ -330,7 +330,7 @@ describe("sending", () => {
 	])("refuses %s", async (_name, extra) => {
 		const { id } = await chat();
 
-		const res = await send(id, newSend(extra));
+		const res = await send(id, newSend(extra), await appToken(owner));
 
 		expect([res.status, res.body.code]).toEqual([400, "invalid_request"]);
 		expect(await collections.messageSendClaims.countDocuments()).toBe(0);
@@ -372,13 +372,14 @@ describe("sending", () => {
 		releases.push(gate.release);
 		model.script = gate.script;
 		const { id, _id, root } = await chat();
+		const app = await appToken(owner);
 		const first = newSend();
-		await send(id, first);
+		await send(id, first, app);
 
-		const running = await send(id, newSend({ parentId: first.replyId }));
+		const running = await send(id, newSend({ parentId: first.replyId }), app);
 		expect([running.status, running.body.code]).toEqual([409, "reply_running"]);
 		// Another branch from the same parent is fine.
-		expect((await send(id, newSend({ parentId: root }))).status).toBe(202);
+		expect((await send(id, newSend({ parentId: root }), app)).status).toBe(202);
 		gate.release();
 		await ended(first.replyId);
 		for (const status of ["waiting", "awaiting_input"] as const) {
@@ -386,7 +387,7 @@ describe("sending", () => {
 				{ conversationId: _id, messageId: first.replyId },
 				{ $set: { status } }
 			);
-			expect((await send(id, newSend({ parentId: first.replyId }))).body.code).toBe(
+			expect((await send(id, newSend({ parentId: first.replyId }), app)).body.code).toBe(
 				"reply_running"
 			);
 		}
@@ -394,7 +395,43 @@ describe("sending", () => {
 			{ messageId: first.replyId },
 			{ $set: { status: "done" } }
 		);
+		expect((await send(id, newSend({ parentId: first.replyId }), app)).status).toBe(202);
+	});
+
+	it("takes the web's send under a reply that runs, waits or asks, as the web always did", async () => {
+		const gate = gated();
+		releases.push(gate.release);
+		model.script = gate.script;
+		const { id, _id } = await chat();
+		const first = newSend();
+		await send(id, first);
+
 		expect((await send(id, newSend({ parentId: first.replyId }))).status).toBe(202);
+		gate.release();
+		await ended(first.replyId);
+		await collections.turnStates.updateOne(
+			{ conversationId: _id, messageId: first.replyId },
+			{ $set: { status: "awaiting_input" } }
+		);
+		expect((await send(id, newSend({ parentId: first.replyId }))).status).toBe(202);
+	});
+
+	it("takes the web's send of nothing but the empty files it left out", async () => {
+		const { id } = await chat();
+		const body = newSend({ text: undefined });
+
+		expect((await send(id, body)).status).toBe(202);
+		await ended(body.replyId);
+		expect((await messageOf(id, body.messageId)).content).toBe("");
+	});
+
+	it("names a model that is gone apart from a reply that is gone", async () => {
+		const { id } = await chat(owner, { model: "test-org/gone" });
+
+		const res = await send(id, newSend());
+
+		expect([res.status, res.body.code]).toEqual([410, "model_gone"]);
+		expect(res.body.detail).toBe("Model not available anymore");
 	});
 
 	it("lets two sends at once on one parent both become branches", async () => {
@@ -1109,7 +1146,8 @@ describe("stopping a reply", () => {
 			return findSettings(...args);
 		});
 		const body = newSend();
-		await send(id, body);
+		// An app: the web's send reads the settings for its language, which are held here.
+		await send(id, body, await appToken(owner));
 
 		expect((await stopReply(id, body.replyId)).status).toBe(200);
 		free();
@@ -1271,7 +1309,7 @@ describe("waking a reply", () => {
 
 	it("ends the timer of a waiting reply, which goes on with its abilities", async () => {
 		const { id, _id } = await chat();
-		const body = newSend({ abilities: ["python"] });
+		const body = newSend({ abilities: ["python"], timezone: "Europe/Rome" });
 		await send(id, body);
 		await ended(body.replyId);
 		await collections.turnStates.updateOne(
@@ -1288,6 +1326,12 @@ describe("waking a reply", () => {
 		expect([res.status, res.body]).toEqual([200, {}]);
 		await vi.waitFor(() => expect(model.runs).toHaveLength(2));
 		expect(model.runs[1].clientAbilities).toEqual(["python"]);
+		expect(model.runs[1].locals?.timezone).toBe("Europe/Rome");
+		const listed = await call(messages.GET as RequestHandler, owner, {
+			params: { id },
+		});
+		expect(listed.status).toBe(200);
+		expect(JSON.stringify(listed.body)).not.toContain("Europe/Rome");
 		await ended(body.replyId);
 		await vi.waitFor(async () =>
 			expect((await collections.parkedCalls.findOne({}))?.status).toBe("resumed")
@@ -1331,4 +1375,76 @@ describe("waking a reply", () => {
 		expect((await wakeReply(id, body.replyId, stranger)).status).toBe(404);
 		expect((await wakeReply(id, body.replyId, "signedOut")).status).toBe(401);
 	});
+});
+
+describe("a stop that comes before the send is answered", () => {
+	it.each(["claimed", "stored"] as const)(
+		"is kept from when the send is %s, and the model is not asked",
+		async (step) => {
+			const { id } = await chat();
+			const body = newSend();
+			let stopped: Awaited<ReturnType<typeof stopReply>> | undefined;
+			sendHooks.reached = async (at) => {
+				if (at === step) stopped = await stopReply(id, body.replyId, { lastEvent: 0 });
+			};
+
+			expect((await send(id, body)).status).toBe(202);
+
+			expect(stopped?.status).toBe(200);
+			await ended(body.replyId);
+			expect(model.runs).toHaveLength(0);
+			expect((await messageOf(id, body.replyId)).interrupted).toBe(true);
+		}
+	);
+
+	it("is still a 404 for a reply no send has named, or in another's chat", async () => {
+		const { id } = await chat();
+		expect((await stopReply(id, uuid())).status).toBe(404);
+		const body = newSend();
+		let other: number | undefined;
+		sendHooks.reached = async (step) => {
+			if (step !== "claimed") return;
+			other = (await stopReply(id, body.replyId, {}, await createTestUser())).status;
+		};
+
+		await send(id, body);
+		await ended(body.replyId);
+
+		expect(other).toBe(404);
+		expect(model.runs).toHaveLength(1);
+	});
+});
+
+describe("how many files a message takes", () => {
+	it("is 50 for an app", async () => {
+		const { id } = await chat();
+		const uploads = Array.from({ length: 51 }, () => new ObjectId().toString());
+
+		await expect(
+			sendMessage({ ...owner.locals, webSession: false }, "::1", id, newSend({ uploads }) as never)
+		).rejects.toMatchObject({ code: "invalid_request" });
+	});
+
+	it("is more for the web interface, which sends them and edits the message", async () => {
+		const { id, _id } = await chat();
+		const uploads: string[] = [];
+		for (let i = 0; i < 51; i++) uploads.push(await upload(owner, `file ${i}`));
+		const body = newSend({ uploads });
+
+		const sent = await send(id, body);
+		expect([sent.status, sent.body.detail]).toEqual([202, undefined]);
+		await ended(body.replyId);
+		expect((await messageOf(id, body.messageId)).files).toHaveLength(51);
+
+		const { listConversationFiles } = await import("#lib/server/files/conversationFiles.ts");
+		const files = (await listConversationFiles({ _id })).flatMap((file) =>
+			file.versions.map((version) => ({ fileId: file.id, versionId: version.id }))
+		);
+		expect(files).toHaveLength(51);
+		const edit = newSend({ mode: "edit", targetId: body.messageId, files });
+		const res = await send(id, edit);
+		expect([res.status, res.body.detail]).toEqual([202, undefined]);
+		await ended(edit.replyId);
+		expect((await messageOf(id, edit.messageId)).files).toHaveLength(51);
+	}, 60000);
 });

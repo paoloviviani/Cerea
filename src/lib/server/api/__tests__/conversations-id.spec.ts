@@ -57,6 +57,29 @@ describe("GET /api/v2/conversations/[id]", { concurrent: false }, () => {
 		expect(data.id).toBe(conv._id.toString());
 	});
 
+	it("keeps a reply's stored timezone to the server", async () => {
+		const { locals } = await createTestUser();
+		const conv = await createTestConversation(locals);
+		await collections.conversations.updateOne(
+			{ _id: conv._id },
+			{
+				$set: {
+					messages: [{ id: "a", from: "assistant", content: "hi", timezone: "Europe/Rome" }],
+				} as never,
+			}
+		);
+
+		const res = await GET({
+			locals,
+			params: { id: conv._id.toString() },
+			url: mockUrl(),
+		} as never);
+
+		const data = await parseResponse<{ messages: object[] }>(res);
+		expect(JSON.stringify(data.messages)).toContain('"hi"');
+		expect(JSON.stringify(data.messages)).not.toContain("timezone");
+	});
+
 	it("throws 404 for non-existent conversation", async () => {
 		const { locals } = await createTestUser();
 		const fakeId = new ObjectId().toString();

@@ -137,6 +137,10 @@ export function findClosedFences(content: string): ClosedFence[] {
 }
 
 export function fallbackBlocks(content: string): BlockToken[] {
+	// Markdown draws no blank lines around a text. Kept here, they make the first paint taller
+	// than the rendered one (a reply's text after a tool starts with a paragraph break), and the
+	// chat moves when it is replaced.
+	const shown = content.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
 	// Static id: it is only used as the {#each} key for this single throwaway block and
 	// has no semantic meaning, so there is no need to hash the (potentially large) content.
 	return [
@@ -146,7 +150,7 @@ export function fallbackBlocks(content: string): BlockToken[] {
 			tokens: [
 				{
 					type: "text",
-					html: `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHTML(content)}</div>`,
+					html: `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHTML(shown)}</div>`,
 				},
 			],
 		},

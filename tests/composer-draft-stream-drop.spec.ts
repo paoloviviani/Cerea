@@ -18,44 +18,13 @@ test("a reply stream cut mid-way leaves the composer empty, not holding the sent
 		chunkDelayMs: 300,
 		finishReason: "stop" as const,
 	});
-	// The server gets the whole request; the browser loses the stream after its
-	// first chunk, as a network drop would.
-	await page.addInitScript(() => {
-		const realFetch = window.fetch.bind(window);
-		window.fetch = async (input, init) => {
-			const res = await realFetch(input, init);
-			const url = new URL(
-				typeof input === "string" ? input : (input as Request).url,
-				location.href
-			);
-			if (
-				init?.method === "POST" &&
-				/\/conversation\/[a-f0-9]{24}$/.test(url.pathname) &&
-				res.body
-			) {
-				const reader = res.body.getReader();
-				let sentFirst = false;
-				const body = new ReadableStream({
-					async pull(controller) {
-						if (sentFirst) {
-							reader.cancel().catch(() => {});
-							controller.error(new TypeError("network error"));
-							(window as unknown as { __cut?: boolean }).__cut = true;
-							return;
-						}
-						const chunk = await reader.read();
-						if (chunk.done) {
-							controller.close();
-							return;
-						}
-						sentFirst = true;
-						controller.enqueue(chunk.value);
-					},
-				});
-				return new Response(body, { status: res.status, headers: res.headers });
-			}
-			return res;
-		};
+	// The server gets the whole request; the browser loses the reply's events, as a
+	// network drop would.
+	let cut = false;
+	await page.route(/\/api\/v3\/conversations\/[^/]+\/messages\/[^/]+\/events/, (route) => {
+		if (cut) return route.continue();
+		cut = true;
+		return route.abort("connectionreset");
 	});
 
 	await page.goto(`${E2E_APP_BASE}/`);
@@ -65,8 +34,11 @@ test("a reply stream cut mid-way leaves the composer empty, not holding the sent
 	const conversationId = page.url().split("/").pop() ?? "";
 
 	await expect(page.getByLabel("Chat messages").getByText("this was sent")).toBeVisible();
-	// The cut really happened, and the turn's loading state ended after it.
-	await page.waitForFunction(() => (window as unknown as { __cut?: boolean }).__cut === true);
+	// The cut really happened, and the reply still arrives whole.
+	await expect.poll(() => cut).toBe(true);
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText("word39", {
+		timeout: 30_000,
+	});
 	await expect(page.getByRole("button", { name: "Stop generating" })).toBeHidden();
 	// The box and what a reload would restore both stay empty.
 	await expect.poll(() => page.getByPlaceholder("Ask anything").inputValue()).toBe("");
@@ -78,12 +50,12 @@ test("a reply stream cut mid-way leaves the composer empty, not holding the sent
 });
 
 test("a send the server rejects puts its text back in the composer", async ({ page }) => {
-	await page.route(/\/conversation\/[a-f0-9]{24}$/, async (route) => {
+	await page.route(/\/api\/v3\/conversations\/[a-f0-9]{24}\/messages$/, async (route) => {
 		if (route.request().method() !== "POST") return route.continue();
 		await route.fulfill({
 			status: 429,
-			contentType: "application/json",
-			body: JSON.stringify({ message: "Too many requests" }),
+			contentType: "application/problem+json",
+			body: JSON.stringify({ status: 429, code: "rate_limited", detail: "Too many requests" }),
 		});
 	});
 

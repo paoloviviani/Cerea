@@ -11,10 +11,10 @@ ADR 0169, section 7. Reading and following: [public-api-stream.md](public-api-st
 | `src/lib/server/generation/stopReply.ts` | The stop of one reply                            |
 | `src/lib/server/generation/replyStop.ts` | What a run reads to know it was stopped          |
 
-The web's send (`routes/conversation/[id]`) uses the same two modules: it parses its form and
-passes a sink that writes the run's updates as JSON lines. `/api/v3` passes a sink that does
-nothing, and the run goes on after the answer. A scheduled or woken turn (`schedules/chatTurn.ts`)
-passes a sink that only notes how the turn ended.
+The web's chat page sends here too, then follows the reply's events. The older
+`POST /conversation/{id}` uses the same two modules, with a sink that writes the run's updates as
+JSON lines; `/api/v3` passes a sink that does nothing, and the run goes on after the answer. A
+scheduled or woken turn (`schedules/chatTurn.ts`) passes a sink that only notes how the turn ended.
 
 ## Sending
 
@@ -35,6 +35,20 @@ A reply keeps the abilities of the client that asked for it (ADR 0169 section 9)
 client answers its approval: a reply asked for by an app without `python` runs no code in a browser
 because the web allowed the call.
 
+## Refusals
+
+A client reacts to some by their code:
+
+| `code`              | What it means                                  | What to do                        |
+| ------------------- | ---------------------------------------------- | --------------------------------- |
+| `message_not_found` | 404: `parentId` or `targetId` is not there     | Read the chat again, then send    |
+| `model_gone`        | 410: the chat's model is no longer there       | Change the chat's model           |
+| `gone`              | 410: this send's reply was stored, then erased | Do not repeat; new ids send again |
+
+The web's own session differs from an app in two ways: a `send` is not refused with
+`reply_running`, and one with neither text nor files is taken (its empty files are dropped). Both
+are what the page's older send did. Sentences come in the user's language.
+
 `reply_running` (409): the branch a `send` continues has a reply that is running, waiting or
 awaiting input. An `edit` and a `retry` make a new branch and are allowed. Two sends at once on one
 parent may both become branches.
@@ -46,6 +60,9 @@ turn state `running` and the log's first event. So a client can follow the reply
 soon as it has the answer. Any failure removes what was stored and frees the claim: a repeat starts
 over (but see "A call that was only slow" for a call that had taken over). A run of `/api/v3` never
 goes on without its log.
+
+A chat on the user's own model (or a custom model based on one) whose list cannot be read from the
+gateway is refused with 503 `gateway_unavailable` and nothing is stored: no other model stands in.
 
 ### Repeats
 
@@ -95,8 +112,8 @@ earlier call's messages are already there, the new send is 409 `id_in_use`: new 
 ## Stopping
 
 `POST .../messages/{messageId}/stop`, body `{}` or `{"lastEvent": n}`; 200, safe to repeat. It
-stops that reply only. The web's stop is for the whole conversation and works as before, on these
-replies too. A run that honoured a stop also removes the web's stop marker, unless its own reply was
+stops that reply only. The web's Stop calls it for each reply of the chat that runs or waits. The
+older `stop-generating` is for the whole conversation and works as before, on these replies too. A run that honoured a stop also removes the web's stop marker, unless its own reply was
 stopped and another run of the chat is going.
 
 The stop is written on the reply's running generation, which the run polls every 300 ms in whatever
@@ -104,6 +121,12 @@ process it is, and also before it first asks the model. A run in the same proces
 once. What the reply had parked (a timer, a code run, an approval, a helper, a question) is closed
 (`endRoundOnStop` with the message). With `lastEvent` the text is cut to what the events up to that
 number had given. A reply that has ended is not touched.
+
+A stop may name a reply whose send is not answered yet (a claim still `starting`): it is kept on the
+claim and answered 200, and the run reads it before it asks the model. Before the send is claimed the
+reply does not exist: 404. A stop kept this way ends with a send that fails, so do not repeat a send
+that was stopped. The web sends it with `keepalive` when the page is closed or reloaded
+while a stopped send is unanswered.
 
 ## Waking
 

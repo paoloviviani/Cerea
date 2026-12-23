@@ -262,4 +262,28 @@ describe("POST /api/v3/conversations/{id}/code-runs/{executionId}", { concurrent
 		const res = await call(POST, owner, { params, body: { ...answer, uploads } });
 		expect(res).toMatchObject({ status: 400, body: { code: "invalid_request" } });
 	});
+
+	it("takes the web's files by hash from its own session, and nothing of that from an app", async () => {
+		const web = {
+			files: [{ path: "/mnt/output/plot/a.png", size: 3 }],
+			fileRefs: [{ name: "plot/a.png", size: 3, sha256: "a".repeat(64), uploaded: true }],
+		};
+		const app = await parked();
+		const asApp = await call(POST, await appToken(app.owner), {
+			params: app.params,
+			body: { ...answer, web },
+		});
+		expect(asApp.status).toBe(200);
+		expect((await row())?.outcome).not.toHaveProperty("fileRefs");
+		await collections.parkedCalls.deleteMany({});
+
+		const page = await parked();
+		const res = await call(POST, page.owner, { params: page.params, body: { ...answer, web } });
+		expect(res.status).toBe(200);
+		// Nothing was uploaded under that hash, whatever the page said.
+		expect((await row())?.outcome).toMatchObject({
+			files: web.files,
+			fileRefs: [{ name: "plot/a.png", uploaded: false }],
+		});
+	});
 });

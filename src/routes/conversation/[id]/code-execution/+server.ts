@@ -6,25 +6,13 @@ import { findCodeRun, recordClientRun } from "#lib/server/codeExecution/answer.t
 import { error, json } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { outcomeFieldsSchema } from "#lib/utils/execution/outcomeSchema.ts";
+import { fileRefsSchema, outcomeFieldsSchema } from "#lib/utils/execution/outcomeSchema.ts";
 
 const bodySchema = z.object({
 	executionId: z.string().uuid(),
 	outcome: outcomeFieldsSchema.extend({
-		// Every file the run produced, named by the sha256 the browser computed, whether or not its
-		// upload (see `code-execution/output/+server.ts`) succeeded: the server marks which ones are
-		// really stored, so a failed save is recorded as such instead of leaving no trace.
-		fileRefs: z
-			.array(
-				z.object({
-					name: z.string().min(1).max(512),
-					size: z.number().int().nonnegative(),
-					sha256: z.string().regex(/^[0-9a-f]{64}$/),
-					uploaded: z.boolean().optional(),
-				})
-			)
-			.max(200)
-			.optional(),
+		// Every file the run produced (see `code-execution/output/+server.ts` for their bytes).
+		fileRefs: fileRefsSchema.optional(),
 	}),
 });
 

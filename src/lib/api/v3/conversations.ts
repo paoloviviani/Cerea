@@ -3,6 +3,7 @@ import { z } from "zod";
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { defineEndpoint } from "./define.ts";
 import { messageSchema } from "./messages.ts";
+import { webOnly } from "./replyEvents.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
 
@@ -45,6 +46,9 @@ const replyState = z
 		until: z.string().optional().describe("While `waiting`: when it goes on."),
 		reason: z.string().optional(),
 		error: z.string().optional(),
+		serverNow: z
+			.string()
+			.describe("The server's clock as this was read: count `until` down from it."),
 	})
 	.meta({ id: "ReplyState" });
 
@@ -79,6 +83,45 @@ export const conversationSchema = z
 		updatedAt: z.string(),
 		lastActivityAt: z.string(),
 		reply: replyState.optional().describe("The last reply's state, when it has one."),
+		systemPrompt: z
+			.string()
+			.optional()
+			.describe(
+				"The model's default instructions, as they were when the chat was started. Absent when it has none."
+			),
+		rootMessageId: z
+			.string()
+			.optional()
+			.describe("The first message of the tree. Absent on a chat from before branches."),
+		projectDefaults: z
+			.object({ defaultWebSearch: z.boolean().optional() })
+			.optional()
+			.describe("What the chat's project sets where the chat has no choice of its own."),
+		plan: z
+			.object({
+				goal: z.string(),
+				steps: z.array(
+					z.object({
+						step: z.string(),
+						status: openEnum(["pending", "in_progress", "completed", "skipped"]),
+						label: z.string().optional(),
+						priority: z.string().optional(),
+					})
+				),
+				version: z.number().int(),
+				updatedAt: z.string(),
+			})
+			.optional()
+			.describe("The model's current plan."),
+		archivedSubAgents: z
+			.array(z.string())
+			.optional()
+			.describe("Helpers the user archived, by the `uuid` of their `subAgent` update."),
+		deletedSubAgents: z
+			.array(z.string())
+			.optional()
+			.describe("Helpers the user deleted, by the same `uuid`."),
+		web: webOnly,
 	})
 	.meta({ id: "Conversation" });
 

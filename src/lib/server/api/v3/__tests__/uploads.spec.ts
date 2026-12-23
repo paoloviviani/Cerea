@@ -129,6 +129,12 @@ async function uploaded(user: User, content: string | Buffer, name?: string, typ
 
 const blobCount = () => collections.blobStore.count("files", { "metadata.cas": { $exists: true } });
 
+const small = { name: "a.txt", type: "text/plain", size: 1, metadata: "", appSignInId: "app" };
+
+const appAuth = async (user: User): Promise<Headers_> => ({
+	authorization: `Bearer ${(await appSignIn(user.user._id)).accessToken}`,
+});
+
 describe("tus for users", () => {
 	it("creates, resumes from the offset and finishes, for a session and for an app", async () => {
 		const user = await createTestUser();
@@ -274,13 +280,15 @@ describe("tus for users", () => {
 
 	it("limits the uploads and bytes a user has waiting", async () => {
 		const user = await createTestUser();
-		const auth = { cookie: user.cookie };
+		const auth = await appAuth(user);
 		for (let i = 0; i < MAX_OPEN_UPLOADS; i++) expect((await create(auth, 1)).status).toBe(201);
 		const refused = await create(auth, 1);
 		expect(refused.status).toBe(409);
 		expect(await code(refused)).toBe("too_many_uploads");
 		const other = await createTestUser();
 		expect((await create({ cookie: other.cookie }, 1)).status).toBe(201);
+		// What an app has waiting does not stand in the web interface's way, nor the reverse.
+		expect((await create({ cookie: user.cookie }, 1)).status).toBe(201);
 
 		await collections.transferTickets.deleteMany({});
 		for (let i = 0; i < 10; i++) {
@@ -301,8 +309,9 @@ describe("tus for users", () => {
 
 	it("keeps an unused upload for a day, then the sweep drops it", async () => {
 		const user = await createTestUser();
-		const auth = { cookie: user.cookie };
-		const id = await uploaded(user, "kept for a day");
+		const auth = await appAuth(user);
+		const id = idOf(await create(auth, 4));
+		expect((await patch(auth, id, 0, Buffer.from("abcd"))).status).toBe(204);
 		const hour = 60 * 60 * 1000;
 		await sweepTransfer(new Date(Date.now() + 3 * hour));
 		expect(await blobCount()).toBe(1);
@@ -688,17 +697,13 @@ describe("uploads at the edges", () => {
 	it("holds the limit for creates made at once, and the first ones win", async () => {
 		const user = await createTestUser();
 		const results = await Promise.allSettled(
-			Array.from({ length: 70 }, () =>
-				createUpload(user.user._id, { name: "a.txt", type: "text/plain", size: 1, metadata: "" })
-			)
+			Array.from({ length: 70 }, () => createUpload(user.user._id, small))
 		);
 		expect(results.map((r) => r.status === "fulfilled")).toEqual(
 			Array.from({ length: 70 }, (_, i) => i < MAX_OPEN_UPLOADS)
 		);
 		expect(await collections.transferTickets.countDocuments({})).toBe(MAX_OPEN_UPLOADS);
 	}, 60000);
-
-	const small = { name: "a.txt", type: "text/plain", size: 1, metadata: "" };
 
 	it("is not held up by a lock another process left behind", async () => {
 		const user = await createTestUser();
@@ -744,6 +749,147 @@ describe("uploads at the edges", () => {
 			expect((await patch(own, id, 0, Buffer.from("abcd"))).status).toBe(204);
 		}
 	);
+});
+
+describe("the web interface's uploads", () => {
+	const web = { name: "a.txt", type: "text/plain", size: 30 * 1024 * 1024, metadata: "" };
+	const ago = (id: string, minutes: number) =>
+		collections.transferTickets.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { "userUpload.activeAt": new Date(Date.now() - minutes * 60 * 1000) } }
+		);
+	const left = async (ids: string[]) =>
+		(await collections.transferTickets.find({}).toArray())
+			.map((row) => row._id.toHexString())
+			.filter((id) => ids.includes(id));
+
+	/** Ten of 30 MB: all that the byte limit holds. */
+	async function full(user: User) {
+		const ids: string[] = [];
+		for (let i = 0; i < 10; i++) ids.push((await createUpload(user.user._id, web)).id);
+		return ids;
+	}
+
+	it("expire after an hour, an app's after a day", async () => {
+		const user = await createTestUser();
+		const minutes = (at: Date) => Math.round((at.getTime() - Date.now()) / 60000);
+
+		expect(minutes((await createUpload(user.user._id, web)).expiresAt)).toBe(60);
+		expect(minutes((await createUpload(user.user._id, small)).expiresAt)).toBe(24 * 60);
+	});
+
+	it("make room for a new one by removing those left idle, oldest first", async () => {
+		const user = await createTestUser();
+		const ids = await full(user);
+		await ago(ids[3], 20);
+		await ago(ids[5], 10);
+
+		await expect(createUpload(user.user._id, web)).resolves.toBeTruthy();
+
+		expect(await left(ids)).toEqual(ids.filter((id) => id !== ids[3]));
+	});
+
+	it("never make room with one being sent, checked, or still taking bytes", async () => {
+		const user = await createTestUser();
+		const ids = await full(user);
+		for (const id of ids.slice(0, 2)) await ago(id, 20);
+		const busy = (id: string, set: object) =>
+			collections.transferTickets.updateOne({ _id: new ObjectId(id) }, { $set: set });
+		await busy(ids[0], {
+			"userUpload.claim": {
+				messageId: "m",
+				conversationId: new ObjectId(),
+				token: "t",
+				holders: ["t"],
+				at: new Date(),
+			},
+		});
+		await busy(ids[1], { "userUpload.checkingAt": new Date() });
+
+		// The rest were just made, as another tab's are.
+		await expect(createUpload(user.user._id, web)).rejects.toMatchObject({
+			code: "too_many_uploads",
+		});
+		expect(await left(ids)).toEqual(ids);
+	});
+
+	it("count as taking bytes while a request is still sending them", async () => {
+		const user = await createTestUser();
+		const { id } = await createUpload(user.user._id, { ...web, size: 8 });
+		await ago(id, 20);
+		let finish = () => {};
+		const held = new Promise<void>((resolve) => (finish = resolve));
+		let started = () => {};
+		const reading = new Promise<void>((resolve) => (started = resolve));
+		async function* body() {
+			yield Buffer.from("abcd");
+			started();
+			await held;
+		}
+
+		const sending = appendToUpload(user.user._id, id, 0, body(), null);
+		await reading;
+		const row = await collections.transferTickets.findOne({ _id: new ObjectId(id) });
+		finish();
+		await sending;
+
+		expect(Date.now() - (row?.userUpload?.activeAt?.getTime() ?? 0)).toBeLessThan(10_000);
+	});
+
+	it("of one message count as taking bytes while any of them does", async () => {
+		const user = await createTestUser();
+		const other = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const named = async (headers: Headers_, batch: string) =>
+			idOf(
+				await call(list.POST, "POST", null, {
+					...headers,
+					...TUS,
+					"upload-length": "4",
+					"upload-metadata": `${meta("a.txt", "text/plain")},batch ${Buffer.from(batch).toString("base64")}`,
+				})
+			);
+		const done = await named(auth, "one");
+		await patch(auth, done, 0, Buffer.from("abcd"));
+		const sending = await named(auth, "one");
+		const unrelated = await named(auth, "two");
+		const theirs = await named({ cookie: other.cookie }, "one");
+		const soon = new Date(Date.now() + 60_000);
+		for (const id of [done, sending, unrelated, theirs]) {
+			await ago(id, 20);
+			await collections.transferTickets.updateOne(
+				{ _id: new ObjectId(id) },
+				{ $set: { expiresAt: soon } }
+			);
+		}
+
+		await patch(auth, sending, 0, Buffer.from("ab"));
+
+		const row = async (id: string) =>
+			collections.transferTickets.findOne({ _id: new ObjectId(id) });
+		const touched = async (id: string) => {
+			const found = await row(id);
+			return (
+				Date.now() - (found?.userUpload?.activeAt?.getTime() ?? 0) < 60_000 &&
+				(found?.expiresAt.getTime() ?? 0) > soon.getTime()
+			);
+		};
+		expect(await touched(done)).toBe(true);
+		expect(await touched(unrelated)).toBe(false);
+		expect(await touched(theirs)).toBe(false);
+	});
+
+	it("leave an app's uploads alone", async () => {
+		const user = await createTestUser();
+		const app = await createUpload(user.user._id, small);
+		await ago(app.id, 60);
+		const ids = await full(user);
+		await ago(ids[0], 20);
+
+		await createUpload(user.user._id, web);
+
+		expect(await left([app.id, ids[0]])).toEqual([app.id]);
+	});
 });
 
 describe("a claim on an upload", () => {
@@ -830,8 +976,14 @@ describe("a claim on an upload", () => {
 		const { user, conv, id, auth } = await setup();
 		await take(user, id, conv, "m1");
 		await age(id);
-		for (let i = 1; i < MAX_OPEN_UPLOADS; i++) expect((await create(auth, 1)).status).toBe(201);
-		expect((await create(auth, 1)).status).toBe(409);
+		await collections.transferTickets.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { "userUpload.appSignInId": "app" } }
+		);
+		const app = await appAuth(user);
+		for (let i = 1; i < MAX_OPEN_UPLOADS; i++) expect((await create(app, 1)).status).toBe(201);
+		expect((await create(app, 1)).status).toBe(409);
+		expect((await create(auth, 1)).status).toBe(201);
 	}, 60000);
 
 	it("does not outlive the sign-in that uploaded once its holder is gone", async () => {

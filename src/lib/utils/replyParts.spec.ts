@@ -6,6 +6,8 @@ import { ReplyParser } from "./replyParts.ts";
 /** The parts as the web interface reads the whole text: think blocks first, then artifacts. */
 function wholeText(content: string) {
 	const out: unknown[] = [];
+	// A blank run between blocks is kept for the text that follows it, so that words stay apart.
+	let blank = "";
 	const think = (piece: string) => {
 		const closed = piece.endsWith(THINK_CLOSE);
 		const text = piece.slice(THINK_OPEN.length, closed ? -THINK_CLOSE.length : undefined);
@@ -19,8 +21,9 @@ function wholeText(content: string) {
 		for (const segment of splitArtifactSegments(piece)) {
 			if (segment.type === "text") {
 				if (segment.content.trim()) {
-					out.push({ kind: "text", text: segment.content, complete: true });
-				}
+					out.push({ kind: "text", text: blank + segment.content, complete: true });
+					blank = "";
+				} else blank += segment.content;
 				continue;
 			}
 			const op = segment.op;
@@ -200,6 +203,68 @@ describe("ReplyParser", () => {
 		parser.push("b</artifact>");
 		parser.finish();
 		expect(parser.parts.map((p) => p.text)).toEqual(["one", " two ", "ab"]);
+	});
+
+	it("ends a think block left open at a break, and reads what follows as text", () => {
+		const parser = new ReplyParser();
+		parser.push(`${THINK_OPEN}Looking${THINK_CLOSE.slice(0, 4)}`);
+		parser.break();
+		parser.push(`Found it.${THINK_CLOSE} Done.`);
+		parser.finish();
+		expect(parser.parts.map((p) => [p.kind, p.text, p.ended && p.complete])).toEqual([
+			["reasoning", `Looking${THINK_CLOSE.slice(0, 4)}`, false],
+			["text", `Found it.${THINK_CLOSE} Done.`, true],
+		]);
+	});
+
+	it("does not carry a tag cut off at a break into the text after it", () => {
+		const parser = new ReplyParser();
+		parser.push("See <artifact");
+		parser.break();
+		parser.push(" identifier>");
+		parser.break();
+		parser.push("then <thi");
+		parser.break();
+		parser.push("nk>.");
+		parser.finish();
+		expect(parser.parts.map((p) => [p.kind, p.text])).toEqual([
+			["text", "See "],
+			["text", " identifier>"],
+			["text", "then <thi"],
+			["text", "nk>."],
+		]);
+	});
+
+	it("keeps a blank run between parts for the next text", () => {
+		const parser = new ReplyParser();
+		parser.push("One.");
+		parser.reasoning("a");
+		parser.push("\n\n");
+		parser.reasoning("b");
+		parser.push(`${THINK_OPEN}\n${THINK_CLOSE}Two.`);
+		parser.finish();
+		expect(parser.parts.filter((p) => p.kind === "text").map((p) => p.text)).toEqual([
+			"One.",
+			"\n\nTwo.",
+		]);
+	});
+
+	it("gives an update's replacements as each is completed, as the whole text reads them", () => {
+		const tags = ["<old_str>", "</old_str>", "<new_str>", "</new_str>", "<<old_str>", "<", "<<"];
+		const fragments = [...tags, "a", " ", "\n", "/", "_str>", "old", "é 😀"];
+		for (let seed = 1; seed <= 20_000; seed++) {
+			const next = random(seed);
+			const inner = Array.from(
+				{ length: 1 + next(16) },
+				() => fragments[next(fragments.length)]
+			).join("");
+			const parser = new ReplyParser();
+			parser.push('<artifact identifier="a" type="update">');
+			for (const piece of cut(inner, next)) parser.push(piece);
+			const live = [...(parser.parts[0].artifact?.edits ?? [])];
+			// A last line break or tag still waiting adds no pair.
+			expect(live, JSON.stringify({ seed, inner })).toEqual(parseUpdatePairs(inner));
+		}
 	});
 
 	it("closes the open part of a cut reply as not complete", () => {
