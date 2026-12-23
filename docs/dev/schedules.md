@@ -104,7 +104,7 @@ caller's own, paired. Things that bite:
 - **A run is a chat message's own turn**: `driveTurn` (`chatTurn.ts`) calls
   `generation/startTurn.ts` and `runTurn.ts`, as the web's send and `/api/v3` do, with a
   `locals` whose `token` is the user's own and `scheduledRun` set; do not write a second
-  pipeline. (A new chat is still made by calling `routes/conversation` `POST`.) `locals.scheduledRun` is what the pipeline reads: the
+  pipeline. A new chat is made with `conversation/create.ts`. `locals.scheduledRun` is what the pipeline reads: the
   prompt says Python cannot run (`preprompt.executionAvailable`), `getEnabledBuiltinTools`
   drops every `mayPark` tool (the sandbox, questions) and the `schedule` tool, and
   `executeToolCalls({ toolApproval.unattended })` refuses what would open an approval card

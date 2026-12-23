@@ -206,8 +206,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			generationId,
 			timezone,
 			location,
-			// The browser runs Python in the page; a scheduled run has none.
-			...(locals.scheduledRun ? {} : { clientAbilities: ["python"] }),
+			// The browser runs Python in the page.
+			clientAbilities: ["python"],
 		},
 		attachments,
 		refuse: httpRefusal,
