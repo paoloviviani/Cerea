@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changeChat, refusalMessage } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	/**
 	 * Switch the model this conversation runs on.
@@ -30,7 +31,6 @@
 	 * The list, search and layout are `ModelPickerDialog` (shared with /code's
 	 * "More models"); this file is only the business logic behind a pick.
 	 */
-	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
 	import ModelPickerDialog from "#lib/components/ModelPickerDialog.svelte";
 	import { error } from "#lib/stores/errors.ts";
@@ -80,29 +80,14 @@
 				return;
 			}
 
-			const response = await fetch(`${base}/conversation/${conversationId}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ model: id }),
-			});
-			if (!response.ok) {
-				let message: string = m["chat.model_picker.failed"]();
-				try {
-					message = ((await response.json()) as { message?: string }).message ?? message;
-				} catch {
-					// The gateway can refuse with a non-JSON body — a model the
-					// caller may not use answers 404 from `/v1`. Keep the generic
-					// sentence rather than showing an HTML error page.
-				}
-				throw new Error(message);
-			}
+			await changeChat(conversationId, { model: id });
 			// Both, for the reason in the module comment: the conversation and
 			// the sidebar each hold the model.
 			await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
 			onclose();
 		} catch (err) {
 			console.error(err);
-			error.set((err as Error).message);
+			error.set(refusalMessage(err, m["chat.model_picker.failed"]()));
 			busy = null;
 		}
 	}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { deleteChat } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { goto } from "$app/navigation";
 	import { takeAbandonedFirstChat } from "#lib/stores/abandonedChat.ts";
@@ -71,7 +73,10 @@
 			const leftover = takeAbandonedFirstChat();
 			if (leftover) {
 				try {
-					await fetch(`${base}/conversation/${leftover}`, { method: "DELETE" });
+					// An answer of any kind means there is nothing left to show.
+					await deleteChat(leftover).catch((err) => {
+						if (!(err instanceof ApiV3Error)) throw err;
+					});
 					convsStore.remove(leftover);
 				} catch {
 					// Best effort: a stray empty chat is only clutter.

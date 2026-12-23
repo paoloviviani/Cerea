@@ -4,13 +4,13 @@
  * One function pair for the sidebar's `⋯`, the /chats rows and the Archived
  * tab, so each updates the same things afterwards: the sidebar's flat list, the
  * Projects tree (an archived project chat leaves its project) and a toast. The
- * rules are the server's (`PATCH /api/v2/conversations/[id]`, `{ archived }`).
+ * rules are the server's (`PATCH /api/v3/conversations/{id}`, `{ archived }`).
  * There is no undo toast: the Archived tab is the way back.
  *
  * Call it during component initialisation: it reads two stores from context.
  */
 
-import { base } from "#lib/utils/base.ts";
+import { changeChat } from "#lib/utils/chatApi.ts";
 import { m } from "#lib/paraglide/messages.js";
 import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
@@ -23,18 +23,8 @@ export function useArchiveConversation() {
 	/** The request alone, no toast: `null` when it failed. */
 	async function patch(id: string, archived: boolean): Promise<{ leftProject: boolean } | null> {
 		try {
-			const response = await fetch(`${base}/api/v2/conversations/${id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ archived }),
-			});
-			if (!response.ok) throw new Error("archive failed");
-			// superjson wraps the body: `{ json: {...} }`.
-			const body = (await response.json().catch(() => ({}))) as {
-				json?: { leftProject?: boolean };
-				leftProject?: boolean;
-			};
-			return { leftProject: (body.json ?? body).leftProject === true };
+			const chat = await changeChat(id, { archived });
+			return { leftProject: chat.leftProject === true };
 		} catch {
 			return null;
 		}

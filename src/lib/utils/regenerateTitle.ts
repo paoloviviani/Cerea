@@ -1,5 +1,6 @@
-import { base } from "#lib/utils/base.ts";
-import { handleResponse } from "#lib/APIClient.ts";
+import type { z } from "zod";
+import type { regenerateTitleEndpoint } from "#lib/api/v3/conversations.ts";
+import { apiV3 } from "#lib/utils/apiV3.ts";
 
 /**
  * Ask the server to write a chat's title again ("Regenerate title" in a chat's
@@ -7,15 +8,9 @@ import { handleResponse } from "#lib/APIClient.ts";
  * show (the server's own words: a title the user typed is never replaced).
  */
 export async function regenerateChatTitle(id: string): Promise<string> {
-	const res = await fetch(`${base}/api/v2/conversations/${encodeURIComponent(id)}/title`, {
-		method: "POST",
-	});
-	if (!res.ok) {
-		const body = (await res.json().catch(() => null)) as { message?: string } | null;
-		throw new Error(body?.message ?? res.statusText);
-	}
-	const { title } = handleResponse({ data: await res.text(), error: null, status: res.status }) as {
-		title: string;
-	};
+	const { title } = await apiV3<z.infer<typeof regenerateTitleEndpoint.response>>(
+		`/conversations/${encodeURIComponent(id)}/title`,
+		{ method: "POST" }
+	);
 	return title;
 }

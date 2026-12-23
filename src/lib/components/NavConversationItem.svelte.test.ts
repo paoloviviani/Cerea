@@ -80,7 +80,7 @@ describe("NavConversationItem Archive", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				calls.push({ url: String(input), body: String(init?.body) });
-				return new Response(JSON.stringify({ json: { success: true, leftProject: false } }));
+				return Response.json({ leftProject: false });
 			})
 		);
 		const store = newConversationsStore();
@@ -95,7 +95,7 @@ describe("NavConversationItem Archive", () => {
 		await screen.getByRole("button", { name: "Chat actions" }).click();
 		await screen.getByRole("menuitem", { name: "Archive" }).click();
 		await vi.waitFor(() => expect(calls).toHaveLength(1));
-		expect(calls[0].url).toMatch(/\/api\/v2\/conversations\/c1$/);
+		expect(calls[0].url).toMatch(/\/api\/v3\/conversations\/c1$/);
 		expect(JSON.parse(calls[0].body)).toEqual({ archived: true });
 		await vi.waitFor(() => expect(store.list).toHaveLength(0));
 		vi.unstubAllGlobals();

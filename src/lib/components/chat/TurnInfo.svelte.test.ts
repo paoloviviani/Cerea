@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import superjson from "superjson";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import ChatMessage from "./ChatMessage.svelte";
 import TurnInfo from "./TurnInfo.svelte";
@@ -264,7 +263,7 @@ describe("the cost, read lazily", () => {
 	const CONV = "0123456789abcdef01234567";
 	const { cost: _cost, ...NO_COST } = STATS;
 	void _cost;
-	const answer = (body: unknown) => new Response(superjson.stringify(body), { status: 200 });
+	const answer = (body: unknown) => Response.json(body);
 	afterEach(() => vi.unstubAllGlobals());
 
 	it("shows … while it is read, then the cost in the deployment's currency", async () => {
@@ -280,7 +279,7 @@ describe("the cost, read lazily", () => {
 		await screen.getByTestId("turn-info-dot").click();
 		await expect.element(screen.getByTestId("turn-info-cost")).toMatchTextContent("…");
 		expect(String(fetchMock.mock.calls[0][0])).toContain(
-			`/conversations/${CONV}/message/${msg(NO_COST).id}/cost`
+			`/api/v3/conversations/${CONV}/messages/${msg(NO_COST).id}/cost`
 		);
 		release(answer({ available: true, cost: "0.0042", currency: "EUR" }));
 		await expect.element(screen.getByTestId("turn-info-cost")).toMatchTextContent("€0.0042");

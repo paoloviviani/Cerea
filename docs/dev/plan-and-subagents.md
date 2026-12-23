@@ -92,9 +92,9 @@ erased with it (no TTL, like a background task's thread). It is not the log in
   flight is not in the row: the pane shows the card's activity line meanwhile. A row left
   `running` or `waiting` by a dead process or a Stop is read with the card's phase logic
   (`utils/subAgents.ts`), so it reads as stopped.
-- **Reading**: `GET /api/v2/conversations/:id/subagents/:uuid`, the conversation's owner only
-  (404 otherwise), never through a share link. With `?since=<updatedAt in ms>` it answers
-  `{ unchanged: true }` when there is nothing newer; the pane also retries a failed read
+- **Reading**: `GET /api/v3/conversations/:id/subagents/:uuid`, the conversation's owner only
+  (404 otherwise), never through a share link. With `?since=<updatedAt>` it answers
+  `unchanged: true` and no entries when there is nothing newer; the pane also retries a failed read
   three times. The list in **In this chat** and the pane's header
   come from the messages' `SubAgent` updates, so they work for older calls too; a call with no
   row shows its steps and answer and says the transcript was not kept. The card offers the

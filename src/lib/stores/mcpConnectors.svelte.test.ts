@@ -76,17 +76,41 @@ describe("setConnectorEnabled", () => {
 
 		expect(get(connectors)[0].enabled).toBe(false);
 		expect(get(allMcpServers)[0].enabled).toBe(false);
-		expect(calls.map((c) => c.body)).toEqual([
-			{ key: "connector:a", enabled: false },
-			{ key: "base:search", enabled: false },
+		expect(calls).toEqual([
+			{
+				method: "PATCH",
+				url: "/api/v3/connectors",
+				body: { id: "connector:a", enabled: false },
+			},
+			{ method: "PATCH", url: "/api/v3/connectors", body: { id: "base:search", enabled: false } },
 		]);
 	});
 
 	it("puts the switch back when the server refuses (a connector kept on by the administrator)", async () => {
 		connectors.set([view("a")]);
-		stub(() => Response.json({ message: "kept on" }, { status: 409 }));
+		stub(() => Response.json({ code: "conflict", detail: "kept on" }, { status: 409 }));
 
 		await expect(setConnectorEnabled("connector:a", false)).rejects.toThrow("kept on");
+
+		expect(get(connectors)[0].enabled).toBe(true);
+	});
+
+	it("words a lost sign-in itself, not in the server's English", async () => {
+		connectors.set([view("a")]);
+		stub(() =>
+			Response.json({ code: "unauthenticated", detail: "Sign in to continue." }, { status: 401 })
+		);
+
+		await expect(setConnectorEnabled("connector:a", false)).rejects.toThrow(
+			"The request failed (401)."
+		);
+	});
+
+	it("words a failure that is not Cerea's with its status", async () => {
+		connectors.set([view("a")]);
+		stub(() => new Response("<html></html>", { status: 502 }));
+
+		await expect(setConnectorEnabled("connector:a", false)).rejects.toThrow("502");
 
 		expect(get(connectors)[0].enabled).toBe(true);
 	});

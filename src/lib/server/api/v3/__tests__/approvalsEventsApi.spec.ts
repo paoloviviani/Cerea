@@ -122,6 +122,14 @@ describe("approvals", () => {
 		expect(await stored(await appToken(owner))).not.toHaveProperty("authTime");
 	});
 
+	it("lists an ask of a chat stored without a title", async () => {
+		const { owner } = await twoUsers();
+		const { _id } = await waiting(owner);
+		await collections.conversations.updateOne({ _id }, { $unset: { title: "" } });
+		const res = await call(approvals.GET, await appToken(owner));
+		expect([res.status, res.body.items?.[0]?.conversationTitle]).toEqual([200, ""]);
+	});
+
 	it("lists the caller's open asks with everything the card says", async () => {
 		const { owner, stranger } = await twoUsers();
 		const { id, approvalId } = await waiting(owner);

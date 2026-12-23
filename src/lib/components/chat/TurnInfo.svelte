@@ -13,6 +13,9 @@
 	when there is none).
 -->
 <script lang="ts">
+	import type { z } from "zod";
+	import type { messageCostEndpoint } from "#lib/api/v3/conversations.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDateTime } from "#lib/i18n/format.ts";
 	import { FULL_DATE_TIME } from "#lib/i18n/dateOptions.ts";
@@ -20,7 +23,6 @@
 	import LucideInfo from "~icons/lucide/info";
 	import LucideX from "~icons/lucide/x";
 	import { page } from "$app/state";
-	import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
 	import type { Message } from "#lib/types/Message.ts";
 	import type { RedactionEntity } from "#lib/types/TurnStats.ts";
 	import { REDACTIONS_CONSOLE_PATH } from "#lib/utils/redactionConsole.ts";
@@ -48,7 +50,6 @@
 	let open = $state(false);
 	let root: HTMLDivElement | undefined = $state();
 
-	const apiClient = useAPIClient();
 	// The cost is settled by the gateway after the answer, so it is read the
 	// first time the overlay opens (and stored by the server on the message).
 	let fetched = $state<{ cost: string; currency: string | null } | null>(null);
@@ -60,16 +61,10 @@
 		costAsked = true;
 		costLoading = true;
 		try {
-			const res = (await apiClient
-				.conversations({ id: conversationId })
-				.message({ messageId: message.id })
-				.cost.get()
-				.then(handleResponse)) as {
-				available?: boolean;
-				cost?: string | null;
-				currency?: string | null;
-			};
-			if (res?.available && res.cost) fetched = { cost: res.cost, currency: res.currency ?? null };
+			const res = await apiV3<z.infer<typeof messageCostEndpoint.response>>(
+				`/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(message.id)}/cost`
+			);
+			if (res.available && res.cost) fetched = { cost: res.cost, currency: res.currency ?? null };
 		} catch {
 			// a failed read is a gap, not an error to show
 		} finally {

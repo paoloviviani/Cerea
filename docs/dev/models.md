@@ -80,7 +80,7 @@ Two things a person writes, both on the **Custom models** tab
   the /code panel never reaches the pipeline that applies it, and title
   generation is a separate internal completion that does not.
 - **Custom models** (`customModels` collection, `types/CustomModel.ts`,
-  `server/customModels.ts`, routes `api/v2/custom-models`): a name (unique per
+  `server/customModels.ts`, routes `api/v3/custom-models`, which the web calls, and `api/v2/custom-models`): a name (unique per
   owner, case-insensitively), a **base** (a catalogue model the caller can see,
   never another custom model), a system prompt and an optional description.
   **Private**, owner-keyed exactly like `settings` (`userId`, or `sessionId` for
@@ -119,7 +119,7 @@ user's Retry goes out right; the chat shows `EffortRefusedCard` for it (the clie
 the learned levels for the browser session in `stores/learnedEfforts.ts`).
 
 **The client sees custom models as ordinary catalogue entries.** `+layout.ts`
-loads `GET /api/v2/custom-models` beside the catalogue and appends
+loads `GET /api/v3/custom-models` beside the catalogue and appends
 `customModelEntries()` (`utils/customModelEntries.ts`) to `data.models`: each
 copy of its base's entry with a new id, name and `customBase`, so vision, tools,
 reasoning and effort gating carry over with no second code path. They go

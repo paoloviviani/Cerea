@@ -143,13 +143,13 @@ function stubApi(
 					data: [projectView(), projectView({ id: "proj-2", name: "Annual report" })],
 				});
 			}
-			if (/\/api\/v2\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
+			if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
 				seen.push({ method, url, body });
 				return Response.json({ success: true });
 			}
-			if (/\/api\/v2\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
+			if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
 				seen.push({ method, url, body });
-				return Response.json({ success: true });
+				return new Response(null, { status: 204 });
 			}
 			if (/\/projects\/[^/]+\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
 				seen.push({ method, url, body });
@@ -544,7 +544,7 @@ describe("ProjectPage chats", () => {
 
 		(await menuItem("Budget questions", "Remove from project")).click();
 		await vi.waitFor(() => expect(seen.some((call) => call.method === "PATCH")).toBe(true));
-		expect(seen[0].url).toContain("/api/v2/conversations/c1");
+		expect(seen[0].url).toContain("/api/v3/conversations/c1");
 		expect(seen[0].body).toEqual({ projectId: null });
 		await vi.waitFor(() => expect(text()).toContain("Chats (1)"));
 		expect(text()).not.toContain("Budget questions");

@@ -4,6 +4,7 @@ import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { collections } from "#lib/server/database.ts";
 import { deleteSubAgent, setSubAgentArchived } from "#lib/server/subAgentTranscripts/marks.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
+import { transcriptUnchanged } from "#lib/server/subAgentTranscripts/unchanged.ts";
 
 /**
  * What one `delegate` or `research` call of the caller's own chat did. Anything else, and anyone
@@ -21,14 +22,9 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	);
 	if (!owned) error(404, "Transcript not found");
 	const row = { conversationId, uuid: params.uuid ?? "" };
-	// The pane asks again every few seconds and says what it has (`since`, its `updatedAt`):
-	// nothing newer is answered without reading the entries.
 	const since = Number(url.searchParams.get("since") ?? Number.NaN);
-	if (Number.isFinite(since)) {
-		const found = await collections.subAgentTranscripts.findOne(row, {
-			projection: { _id: 0, updatedAt: 1 },
-		});
-		if (found && found.updatedAt.getTime() === since) return superjsonResponse({ unchanged: true });
+	if (Number.isFinite(since) && (await transcriptUnchanged(row, since))) {
+		return superjsonResponse({ unchanged: true });
 	}
 	const transcript = await collections.subAgentTranscripts.findOne(row, {
 		projection: { _id: 0, conversationId: 0 },

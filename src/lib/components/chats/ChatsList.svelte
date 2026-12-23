@@ -19,6 +19,7 @@
 	server, where a relative fetch has no origin.
 -->
 <script lang="ts">
+	import { deleteChat as removeConversation } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { onMount, tick, untrack } from "svelte";
 	import { base } from "#lib/utils/base.ts";
@@ -106,10 +107,7 @@
 	 */
 	async function deleteChat(row: ChatRow) {
 		try {
-			await client
-				.conversations({ id: String(row.id) })
-				.delete()
-				.then(handleResponse);
+			await removeConversation(String(row.id));
 			rows = rows.filter((entry) => String(entry.id) !== String(row.id));
 			convsStore?.remove(String(row.id));
 			projectsChanged();
@@ -181,7 +179,7 @@
 		const failed: string[] = [];
 		for (const id of selectedIds) {
 			try {
-				await client.conversations({ id }).delete().then(handleResponse);
+				await removeConversation(id);
 				done.push(id);
 				convsStore?.remove(id);
 			} catch (err) {

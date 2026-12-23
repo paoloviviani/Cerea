@@ -5,6 +5,7 @@ import type { GETModelsResponse, FeatureFlags } from "#lib/server/api/types.ts";
 import { base } from "#lib/utils/base.ts";
 import type { CustomModelView } from "#lib/types/CustomModel.ts";
 import { customModelEntries } from "#lib/utils/customModelEntries.ts";
+import { listCustomModels } from "#lib/utils/customModelsApi.ts";
 
 interface ConversationListItem {
 	_id: { toString(): string };
@@ -74,10 +75,8 @@ export const load = async ({ fetch, url, data }) => {
 			.catch(() => []),
 		// Fetched apart from the catalogue, which the browser may cache for a
 		// minute: a custom model just saved must be in the very next load.
-		fetch(`${url.origin}${base}/api/v2/custom-models`)
-			.then((r) => (r.ok ? r.json() : { data: { models: [] } }))
-			.then((body) => (body?.data?.models ?? []) as CustomModelView[])
-			.catch(() => [] as CustomModelView[]),
+		// A signed-out visitor is refused: none.
+		listCustomModels({ fetch, origin: url.origin }).catch(() => [] as CustomModelView[]),
 	])) as [
 		GETModelsResponse,
 		UserInfo | null,

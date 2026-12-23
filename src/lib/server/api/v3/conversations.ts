@@ -41,7 +41,7 @@ const cursorSchema = z.union([
 	z.object({
 		f: z.string(),
 		l: z.iso.datetime().nullable(),
-		u: z.iso.datetime(),
+		u: z.iso.datetime().nullable(),
 		n: z.array(hexId),
 	}),
 ]);
@@ -53,7 +53,7 @@ function afterOf(position: Exclude<Position, { s: number }>): ListAfter {
 		? { archivedAt: new Date(position.a), id: new ObjectId(position.id) }
 		: {
 				lastActivityAt: position.l ? new Date(position.l) : null,
-				updatedAt: new Date(position.u),
+				updatedAt: position.u ? new Date(position.u) : null,
 				seen: position.n.map((id) => new ObjectId(id)),
 			};
 }
@@ -69,28 +69,43 @@ function positionAfter(
 		return { a: (last.archivedAt as Date).toISOString(), id: last._id.toString() };
 	}
 	const l = last.lastActivityAt?.toISOString() ?? null;
-	const u = last.updatedAt.toISOString();
+	const u = last.updatedAt?.toISOString() ?? null;
 	const tied = rows
 		.filter(
-			(r) => (r.lastActivityAt?.toISOString() ?? null) === l && r.updatedAt.toISOString() === u
+			(r) =>
+				(r.lastActivityAt?.toISOString() ?? null) === l &&
+				(r.updatedAt?.toISOString() ?? null) === u
 		)
 		.map((r) => r._id.toString());
 	const earlier = previous && "n" in previous && previous.l === l && previous.u === u;
 	return { l, u, n: earlier ? [...previous.n, ...tied] : tied };
 }
 
+/** A chat stored by an earlier version may lack any of these, or hold null. */
+function datesOf(conv: {
+	_id: ObjectId;
+	createdAt?: Date | null;
+	updatedAt?: Date | null;
+	lastActivityAt?: Date | null;
+}) {
+	const createdAt = conv.createdAt ?? conv._id.getTimestamp();
+	const updatedAt = conv.updatedAt ?? conv.lastActivityAt ?? createdAt;
+	return { createdAt, updatedAt, lastActivityAt: conv.lastActivityAt ?? updatedAt };
+}
+
 function summaryOf(conv: ConversationRow, q: string) {
 	const snippet = conv.messages ? buildSnippet(conv.messages, q) : undefined;
+	const { updatedAt, lastActivityAt } = datesOf(conv);
 	return {
 		id: conv._id.toString(),
-		title: conv.title,
+		title: conv.title ?? "",
 		titleByUser: conv.titleSource === "user",
-		model: conv.model,
+		model: conv.model ?? "",
 		projectId: conv.projectId?.toString() ?? null,
 		unread: Boolean(conv.scheduledUnread),
 		archivedAt: conv.archivedAt ?? null,
-		updatedAt: conv.updatedAt,
-		lastActivityAt: conv.lastActivityAt ?? conv.updatedAt,
+		updatedAt,
+		lastActivityAt,
 		...(snippet
 			? {
 					snippet: {
@@ -234,22 +249,23 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 		? await collections.turnStates.findOne({ conversationId: id, messageId: last.id })
 		: null;
 	const { projectName, projectDefaults } = await projectOfChat(locals, conv.projectId);
+	const { createdAt, updatedAt, lastActivityAt } = datesOf(conv);
 	return {
 		id: conv._id.toString(),
-		title: conv.title,
+		title: conv.title ?? "",
 		titleByUser: conv.titleSource === "user",
-		model: conv.model,
+		model: conv.model ?? "",
 		projectId: conv.projectId?.toString() ?? null,
 		projectName: projectName ?? null,
 		knowledgeBases: await knowledgeBaseViews(conv.knowledgeBaseIds),
 		webSearch: conv.webSearch ?? null,
-		toolApproval: conv.toolApprovalOverride,
-		reasoningEffort: conv.reasoningEffort,
+		toolApproval: conv.toolApprovalOverride ?? undefined,
+		reasoningEffort: conv.reasoningEffort ?? undefined,
 		unread: Boolean(conv.scheduledUnread),
 		archivedAt: conv.archivedAt ?? null,
-		createdAt: conv.createdAt,
-		updatedAt: conv.updatedAt,
-		lastActivityAt: conv.lastActivityAt ?? conv.updatedAt,
+		createdAt,
+		updatedAt,
+		lastActivityAt,
 		...(state
 			? {
 					reply: {
@@ -346,7 +362,7 @@ export async function changeConversation(
 			body.model !== current.model &&
 			!(await maySelectModel(locals, body.model, await conversationOwnerFilter(current)))
 		) {
-			throw new ApiProblem("invalid_request", "This model cannot be used.", {
+			throw new ApiProblem("invalid_request", "Invalid model ID", {
 				fields: ["body.model"],
 			});
 		}
@@ -357,8 +373,14 @@ export async function changeConversation(
 		await moveConversationToProject({ locals, conversationId: id, projectId: body.projectId });
 		ringChats(locals);
 	}
+	let leftProject: boolean | undefined;
 	if (body.archived !== undefined) {
-		await setConversationArchived({ locals, conversationId: id, archived: body.archived });
+		const result = await setConversationArchived({
+			locals,
+			conversationId: id,
+			archived: body.archived,
+		});
+		if (body.archived) leftProject = result.leftProject;
 	}
 	const settings = {
 		title: body.title,
@@ -376,5 +398,5 @@ export async function changeConversation(
 		}
 		if (body.title !== undefined) ringChats(locals);
 	}
-	return conversationView(locals, _id);
+	return { ...(await conversationView(locals, _id)), leftProject };
 }
