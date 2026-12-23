@@ -23,6 +23,9 @@ export interface ApiV3Options {
 	method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 	/** Sent as JSON. */
 	body?: unknown;
+	headers?: Record<string, string>;
+	/** The request goes on after the page is gone; its body may be at most 64 KB. */
+	keepalive?: boolean;
 	signal?: AbortSignal;
 	/** SvelteKit's own, in a `load`. */
 	fetch?: typeof fetch;
@@ -36,8 +39,14 @@ export async function apiV3<T = void>(path: string, options: ApiV3Options = {}):
 	const response = await (options.fetch ?? fetch)(`${origin}${base}/api/v3${path}`, {
 		method,
 		...(body === undefined
-			? {}
-			: { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+			? options.headers
+				? { headers: options.headers }
+				: {}
+			: {
+					headers: { "Content-Type": "application/json", ...options.headers },
+					body: JSON.stringify(body),
+				}),
+		...(options.keepalive ? { keepalive: true } : {}),
 		...(signal ? { signal } : {}),
 	});
 	const text = await response.text();

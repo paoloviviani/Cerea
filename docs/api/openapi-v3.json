@@ -988,7 +988,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/Conversation"
+									"$ref": "#/components/schemas/CreatedConversation"
 								}
 							}
 						}
@@ -7234,6 +7234,17 @@
 					}
 				],
 				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "Prefer",
+						"in": "header",
+						"required": false,
+						"description": "`return=minimal` (RFC 7240) asks for no body: the change is made and answered 204, without the wait for the answer to be built.",
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -7429,6 +7440,17 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Settings"
+								}
+							}
+						}
+					},
+					"204": {
+						"description": "Success, with no body: the request said `Prefer: return=minimal`.",
+						"headers": {
+							"Preference-Applied": {
+								"description": "`return=minimal`.",
+								"schema": {
+									"type": "string"
 								}
 							}
 						}
@@ -9684,6 +9706,232 @@
 					"projectId",
 					"unread",
 					"archivedAt",
+					"updatedAt",
+					"lastActivityAt"
+				]
+			},
+			"CreatedConversation": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"titleByUser": {
+						"type": "boolean"
+					},
+					"model": {
+						"type": "string",
+						"description": "A model id, or a custom model's `custom:` id."
+					},
+					"projectId": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"projectName": {
+						"description": "Null when there is no project or the user can no longer read it.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"knowledgeBases": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"id",
+								"name"
+							]
+						}
+					},
+					"webSearch": {
+						"description": "Null when the user's setting applies.",
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"toolApproval": {
+						"description": "This conversation's own choice; absent when the user's setting applies.",
+						"type": "string",
+						"x-extensible-enum": [
+							"always-allow",
+							"manual"
+						]
+					},
+					"reasoningEffort": {
+						"description": "Absent when the user's setting applies.",
+						"type": "string",
+						"x-extensible-enum": [
+							"off",
+							"none",
+							"minimal",
+							"low",
+							"medium",
+							"high",
+							"xhigh",
+							"max"
+						]
+					},
+					"unread": {
+						"type": "boolean"
+					},
+					"archivedAt": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"leftProject": {
+						"description": "Only in the answer to a change with `archived: true`: the conversation was in a project and has been taken out of it.",
+						"type": "boolean"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string"
+					},
+					"lastActivityAt": {
+						"type": "string"
+					},
+					"reply": {
+						"description": "The last reply's state, when it has one.",
+						"$ref": "#/components/schemas/ReplyState"
+					},
+					"systemPrompt": {
+						"description": "The model's default instructions, as they were when the chat was started. Absent when it has none.",
+						"type": "string"
+					},
+					"rootMessageId": {
+						"description": "The first message of the tree. Absent on a chat from before branches.",
+						"type": "string"
+					},
+					"projectDefaults": {
+						"description": "What the chat's project sets where the chat has no choice of its own.",
+						"type": "object",
+						"properties": {
+							"defaultWebSearch": {
+								"type": "boolean"
+							}
+						}
+					},
+					"plan": {
+						"description": "The model's current plan.",
+						"type": "object",
+						"properties": {
+							"goal": {
+								"type": "string"
+							},
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"step": {
+											"type": "string"
+										},
+										"status": {
+											"type": "string",
+											"x-extensible-enum": [
+												"pending",
+												"in_progress",
+												"completed",
+												"skipped"
+											],
+											"description": "Known values: pending, in_progress, completed, skipped. More may be added."
+										},
+										"label": {
+											"type": "string"
+										},
+										"priority": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"step",
+										"status"
+									]
+								}
+							},
+							"version": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"updatedAt": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"goal",
+							"steps",
+							"version",
+							"updatedAt"
+						]
+					},
+					"archivedSubAgents": {
+						"description": "Helpers the user archived, by the `uuid` of their `subAgent` update.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"deletedSubAgents": {
+						"description": "Helpers the user deleted, by the same `uuid`.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"messages": {
+						"description": "The messages it starts with, so that the first can be sent without reading them. Left out when a repeat answers an earlier conversation.",
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Message"
+						}
+					},
+					"replaced": {
+						"description": "Conversations deleted to make this one: first sends of the last day that failed without a word of reply. Drop them from a list you hold.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"id",
+					"title",
+					"titleByUser",
+					"model",
+					"projectId",
+					"projectName",
+					"knowledgeBases",
+					"webSearch",
+					"unread",
+					"archivedAt",
+					"createdAt",
 					"updatedAt",
 					"lastActivityAt"
 				]

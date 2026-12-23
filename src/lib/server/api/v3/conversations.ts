@@ -31,6 +31,8 @@ import { isWebSession } from "./serialize/web.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
 import { noConversation, objectIdFrom, ownedConversationId } from "./owned.ts";
+import { conversationFileRefs } from "./serialize/files.ts";
+import { publishMessage } from "./serialize/message.ts";
 
 const hexId = z.string().regex(/^[0-9a-f]{24}$/);
 // `f` is a digest of the filters the cursor was made with: a position means nothing under others.
@@ -315,7 +317,26 @@ export async function startConversation(
 	if (id && (await existing())) return conversationView(locals, id);
 	try {
 		const created = await createConversation(locals, values, { userAgent, id });
-		return await conversationView(locals, new ObjectId(created.conversationId));
+		const _id = new ObjectId(created.conversationId);
+		const files = conversationFileRefs({ _id });
+		const messages = await Promise.all(
+			created.messages.map((message) =>
+				publishMessage({
+					message,
+					parentId: undefined,
+					children: [],
+					status: undefined,
+					eventNumber: undefined,
+					files,
+					pruned: new Set(),
+				})
+			)
+		);
+		return {
+			...(await conversationView(locals, _id)),
+			messages: messages.filter((message) => message !== undefined),
+			replaced: created.replaced,
+		};
 	} catch (thrown) {
 		// The only 429 of a creation: a full account, which waiting does not clear.
 		if (isHttpError(thrown, 429)) throw new ApiProblem("limit_reached", thrown.body.message);

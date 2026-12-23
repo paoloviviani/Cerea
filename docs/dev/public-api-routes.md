@@ -133,7 +133,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/user/validate-token`       | POST           | grant admin with the server's admin token | outside: administration               |
 | `/api/v2/user`                   | GET            | signed-in user                            | 0                                     |
 | `/api/v2/user/settings`          | GET POST       | read and save settings                    | 1                                     |
-| `/settings/(nav)`                | POST           | save settings (the web's store)           | 1                                     |
+| `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                     |
 | `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                     |
 | `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                     |
 | `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats     | 3                                     |
@@ -165,14 +165,14 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 | Route                                                    | Methods                   | For                                         | Place                      |
 | -------------------------------------------------------- | ------------------------- | ------------------------------------------- | -------------------------- |
-| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects)             | 1                          |
+| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects) †           | 1                          |
 | `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue (the rest: †)         | 1                          |
 | `/conversation/[id]/stream`                              | GET, stream               | follow a running reply †                    | 1                          |
 | `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                | 1                          |
 | `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now              | 1                          |
 | `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question †          | 1                          |
 | `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from            | outside: debug information |
-| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all                 | 1                          |
+| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all †               | 1                          |
 | `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages †                        | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message †                          | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost †                         | 1                          |

@@ -70,6 +70,7 @@ const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
+const gatewayModule = await import("#lib/server/gatewayFetch.ts");
 const { testCaller } = await import("./appCaller.ts");
 const settings = await import("../../../../../routes/api/v3/settings/+server.ts");
 const webSettings = await import("../../../../../routes/settings/(nav)/+server.ts");
@@ -154,6 +155,46 @@ describe("PATCH /api/v3/settings", () => {
 		expect(row).not.toHaveProperty("globalSystemPrompt");
 		expect(row).not.toHaveProperty("locale");
 		expect(row?.memoryEnabled).toBe(true);
+	});
+
+	it("answers 204 with no body to `Prefer: return=minimal`, the change made", async () => {
+		const who = await testCaller();
+		for (const prefer of ["return=minimal", 'respond-async, Return="minimal"; x=1']) {
+			const res = await who.app(settings.PATCH, "/api/v3/settings", {
+				method: "PATCH",
+				body: { memoryEnabled: true },
+				headers: { prefer },
+			});
+			expect(res.status, prefer).toBe(204);
+			expect(res.headers.get("preference-applied")).toBe("return=minimal");
+			expect(await res.text()).toBe("");
+		}
+		expect((await rowOf(who))?.memoryEnabled).toBe(true);
+		const whole = await who.app(settings.PATCH, "/api/v3/settings", {
+			method: "PATCH",
+			body: { memoryEnabled: false },
+			headers: { prefer: "return=representation, return=minimal" },
+		});
+		expect(await whole.json()).toMatchObject({ memoryEnabled: false });
+	});
+
+	it("asks the gateway nothing for a switch whose answer is not wanted", async () => {
+		const who = await testCaller();
+		const spy = vi.spyOn(gatewayModule, "gatewayFetch");
+		const res = await who.app(settings.PATCH, "/api/v3/settings", {
+			method: "PATCH",
+			body: { webSearchEnabled: false, toolOverrides: { [BASE]: true } },
+			headers: { prefer: "return=minimal" },
+		});
+		expect(res.status).toBe(204);
+		expect(spy).not.toHaveBeenCalled();
+		// What does need checking is still asked.
+		await who.app(settings.PATCH, "/api/v3/settings", {
+			method: "PATCH",
+			body: { defaultModelId: TEXT },
+			headers: { prefer: "return=minimal" },
+		});
+		expect(spy).toHaveBeenCalledTimes(1);
 	});
 
 	it("changes per-model records one id at a time, ids with dots included", async () => {

@@ -269,7 +269,7 @@ export async function patchApiSettings(
 	locals: App.Locals,
 	patch: SettingsPatch,
 	getClientAddress: () => string
-): Promise<SettingsView> {
+): Promise<void> {
 	// Everything is checked before anything is written.
 	const changes = await fieldChanges(locals, patch);
 	const touched =
@@ -283,5 +283,4 @@ export async function patchApiSettings(
 			write(locals, patch, changes, getClientAddress)
 		);
 	}
-	return apiSettings(locals);
 }

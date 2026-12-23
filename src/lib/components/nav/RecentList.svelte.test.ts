@@ -7,7 +7,7 @@ import { codeTreeCache, clearCodePanelCache } from "#lib/stores/codeTreeCache.sv
 import { codeReauth, resetCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { projectsTreeCache } from "#lib/stores/projectsTreeCache.svelte.ts";
 import { ACTIVE_GENERATIONS_CONTEXT_KEY } from "#lib/stores/activeGenerations.svelte.ts";
-import superjson from "superjson";
+import { chatListBody } from "../__tests__/chatList.ts";
 import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
 
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
@@ -39,7 +39,7 @@ describe("NavMenu's Recent selector", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/projects")
 					? Response.json({ data: [] })
-					: Response.json({ conversations: [] })
+					: Response.json({ items: [], nextCursor: null })
 			)
 		);
 		host = document.createElement("div");
@@ -64,7 +64,7 @@ describe("NavMenu's Recent selector", () => {
 
 	async function mount(
 		conversations: ConvSidebar[],
-		opts: { agents?: boolean; data?: Record<string, unknown> } = {}
+		opts: { agents?: boolean; data?: Record<string, unknown>; nextCursor?: string } = {}
 	) {
 		const screen = await renderWithApp(
 			NavMenu,
@@ -73,6 +73,7 @@ describe("NavMenu's Recent selector", () => {
 				user: { username: "ada" },
 				gatewayIsAdmin: false,
 				codeAgentsEnabled: opts.agents ?? false,
+				nextCursor: opts.nextCursor,
 			} as never,
 			{
 				page: { route: { id: "/" }, data: { models: [], ...opts.data } },
@@ -243,22 +244,21 @@ describe("NavMenu's Recent selector", () => {
 				maxInFlight = Math.max(maxInFlight, inFlight);
 				await new Promise((resolve) => setTimeout(resolve, 40));
 				inFlight -= 1;
-				const page = Number(new URL(url, "http://x").searchParams.get("p") ?? 0);
+				const page = Number(new URL(url, "http://x").searchParams.get("cursor"));
 				// Endless, and always old: every page claims there is another.
-				return new Response(
-					superjson.stringify({
-						conversations: Array.from({ length: 30 }, (_, i) => ({
+				return Response.json(
+					chatListBody(
+						Array.from({ length: 30 }, (_, i) => ({
 							id: `old-${page}-${i}`,
 							title: `Old ${page}-${i}`,
 							updatedAt: ago(500 + page).toISOString(),
-							lastActivityAt: ago(500 + page).toISOString(),
 						})),
-						hasMore: true,
-					})
+						String(page + 1)
+					)
 				);
 			})
 		);
-		await mount([conv("a", 100), conv("b", 101)]);
+		await mount([conv("a", 100), conv("b", 101)], { nextCursor: "1" });
 		await new Promise((resolve) => setTimeout(resolve, 1500));
 		// One page fills the list past ten rows; nothing after that.
 		expect(pages).toBeLessThanOrEqual(1);
@@ -273,15 +273,12 @@ describe("NavMenu's Recent selector", () => {
 			vi.fn(async (input: RequestInfo | URL) => {
 				if (String(input).includes("/api/v2/projects")) return Response.json({ data: [] });
 				pages += 1;
-				return new Response(
-					superjson.stringify({
-						conversations: [{ id: "x", title: "X", updatedAt: ago(1) }],
-						hasMore: false,
-					})
+				return Response.json(
+					chatListBody([{ id: "x", title: "X", updatedAt: ago(1).toISOString() }])
 				);
 			})
 		);
-		await mount([conv("a", 1)]);
+		await mount([conv("a", 1)], { nextCursor: "1" });
 		await new Promise((resolve) => setTimeout(resolve, 1000));
 		expect(pages).toBe(1);
 	});
@@ -429,7 +426,7 @@ describe("NavMenu's Recent selector", () => {
 					projectReads += 1;
 					return Response.json({ data: [{ id: "p2", name: "Later" }] });
 				}
-				return Response.json({ conversations: [], hasMore: false });
+				return Response.json({ items: [], nextCursor: null });
 			})
 		);
 		const screen = await mount([conv("a", 1)]);
