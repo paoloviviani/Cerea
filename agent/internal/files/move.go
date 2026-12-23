@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"strings"
 )
@@ -34,24 +35,11 @@ func (s *Service) Mkdir(root, rel string) error {
 		return err
 	}
 	defer r.Close()
-	cur := ""
-	for _, seg := range strings.Split(rel, "/") {
-		cur = joinRel(orDot(cur), seg)
-		info, err := r.Stat(cur)
-		switch {
-		case err == nil:
-			if !info.IsDir() {
-				return fmt.Errorf("%w: %s is a file, not a folder", ErrInvalid, cur)
-			}
-			continue
-		case !errors.Is(err, fs.ErrNotExist):
-			return mapFSErr(err)
-		}
-		if err := r.Mkdir(cur, 0o777); err != nil && !errors.Is(err, fs.ErrExist) {
-			return mapFSErr(err)
-		}
+	loc, err := s.walk(r, rel, makeDir)
+	if err != nil {
+		return err
 	}
-	return nil
+	return loc.dir.Close()
 }
 
 func orDot(s string) string {
@@ -65,7 +53,8 @@ func orDot(s string) string {
 // toRel: where the system can, the rename itself refuses (renameat2 with
 // RENAME_NOREPLACE), so a file that appears meanwhile is not lost. A symlink is
 // moved as itself, never followed. The destination's folder must exist. Both
-// names are checked against the deny list and .git.
+// names are checked against the deny list and .git, and a folder that holds a
+// denied path stays where it is: a pattern may name the folders above a file.
 func (s *Service) Move(root, fromRel, toRel string) error {
 	fromRel, err := CleanRel(fromRel)
 	if err != nil {
@@ -100,20 +89,23 @@ func (s *Service) Move(root, fromRel, toRel string) error {
 	if _, err := r.Lstat(fromRel); err != nil {
 		return mapFSErr(err)
 	}
-	fromDir, err := r.OpenRoot(path.Dir(fromRel))
+	fromDir, fromReal, err := s.openParent(r, fromRel)
 	if err != nil {
-		return mapFSErr(err)
+		return err
 	}
 	defer fromDir.Close()
-	toDir, err := r.OpenRoot(path.Dir(toRel))
+	toDir, _, err := s.openParent(r, toRel)
 	if err != nil {
-		return mapFSErr(err)
+		return err
 	}
 	defer toDir.Close()
 	if _, err := toDir.Lstat(path.Base(toRel)); err == nil {
 		return fmt.Errorf("%w: %s already exists; a move never replaces it", ErrExists, toRel)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return mapFSErr(err)
+	}
+	if err := s.holdsNoDenied(fromDir, path.Base(fromRel), fromReal); err != nil {
+		return err
 	}
 	if err := renameNoReplace(fromDir, path.Base(fromRel), toDir, path.Base(toRel)); err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -123,6 +115,42 @@ func (s *Service) Move(root, fromRel, toRel string) error {
 			return mapFSErr(err)
 		}
 		return err
+	}
+	return nil
+}
+
+// holdsNoDenied refuses when name, at real, is a folder with a denied path
+// somewhere under it. Links are not followed: they move as themselves.
+func (s *Service) holdsNoDenied(parent *os.Root, name, real string) error {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return mapFSErr(err)
+	}
+	if !info.IsDir() || len(s.deny) == 0 {
+		return nil
+	}
+	dir, err := enter(parent, name, info)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return mapFSErr(err)
+	}
+	for _, e := range entries {
+		if isGitName(e.Name()) {
+			continue
+		}
+		child := path.Join(real, e.Name())
+		if s.Redacted(child) {
+			return fmt.Errorf("%w: the folder holds a file hidden by this machine's policy, so it cannot be moved", ErrForbidden)
+		}
+		if e.IsDir() {
+			if err := s.holdsNoDenied(dir, e.Name(), child); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

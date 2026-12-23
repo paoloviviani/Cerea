@@ -202,7 +202,7 @@ func (s *Service) walkFiles(ctx context.Context, r *os.Root) fileList {
 			if dir == "." {
 				rel = e.Name()
 			}
-			if e.Name() == ".git" || e.Type()&fs.ModeSymlink != 0 || s.Redacted(rel) {
+			if isGitName(e.Name()) || e.Type()&fs.ModeSymlink != 0 || s.Redacted(rel) {
 				continue
 			}
 			if ignoredBy(rules, rel, e.IsDir()) {
@@ -293,9 +293,11 @@ func (s *Service) Find(ctx context.Context, root, query string, limit int) (Find
 	for _, h := range hits {
 		// The list may be seconds old (and git lists deleted tracked files):
 		// only a regular file that is still there is returned.
-		if info, err := r.Lstat(h.path); err != nil || !info.Mode().IsRegular() {
+		f, _, err := s.openPlain(r, h.path)
+		if err != nil {
 			continue
 		}
+		f.Close()
 		if len(res.Paths) == limit {
 			truncated = true
 			break
@@ -407,7 +409,7 @@ func (s *Service) Grep(ctx context.Context, root string, o GrepOptions) (GrepRes
 		if glob != nil && !globMatchesPath(glob, o.Glob, p) {
 			continue
 		}
-		scanFile(ctx, r, p, re, limit-len(res.Matches)+1, &res.Matches)
+		s.scanFile(ctx, r, p, re, limit-len(res.Matches)+1, &res.Matches)
 		if len(res.Matches) > limit {
 			res.Matches = res.Matches[:limit]
 			res.Truncated = true
@@ -420,17 +422,13 @@ func (s *Service) Grep(ctx context.Context, root string, o GrepOptions) (GrepRes
 // scanFile appends the matching lines of one file (at most max). Binary
 // files, files over MaxGrepFileBytes and anything that is not a regular file
 // are skipped.
-func scanFile(ctx context.Context, r *os.Root, rel string, re *regexp.Regexp, max int, out *[]GrepMatch) bool {
-	if li, err := r.Lstat(rel); err != nil || !li.Mode().IsRegular() {
-		return false // a symlink is never followed, even inside the root
-	}
-	f, err := r.Open(rel)
+func (s *Service) scanFile(ctx context.Context, r *os.Root, rel string, re *regexp.Regexp, max int, out *[]GrepMatch) bool {
+	f, info, err := s.openPlain(r, rel) // no link is followed, not even a folder's
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxGrepFileBytes || info.Size() == 0 {
+	if info.Size() > MaxGrepFileBytes || info.Size() == 0 {
 		return false
 	}
 	br := bufio.NewReaderSize(f, 64<<10)

@@ -158,11 +158,30 @@ func joinRel(dir, name string) string {
 	return dir + "/" + name
 }
 
+// foldName is a name as a disk that ignores case compares it: every letter in
+// one case of its Unicode folding orbit, and invisible characters dropped.
+func foldName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			return -1
+		}
+		low := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			low = min(low, f)
+		}
+		return low
+	}, name)
+}
+
+// isGitName reports whether name is git's own folder. Folded, as many disks
+// open the same folder for ".GIT".
+func isGitName(name string) bool { return foldName(name) == foldName(".git") }
+
 // isGitDir reports whether any segment of rel is ".git": the repository's
 // own internals are never shown.
 func isGitDir(rel string) bool {
 	for _, seg := range strings.Split(rel, "/") {
-		if seg == ".git" {
+		if isGitName(seg) {
 			return true
 		}
 	}
@@ -170,7 +189,8 @@ func isGitDir(rel string) bool {
 }
 
 // Redacted reports whether rel matches the deny list. A pattern without "/"
-// matches the base name; one with "/" matches the path's tail.
+// matches the base name; one with "/" matches the path's tail. Names are
+// folded as foldName does, as many disks ignore case.
 func (s *Service) Redacted(rel string) bool {
 	return MatchDeny(s.deny, rel)
 }
@@ -178,11 +198,12 @@ func (s *Service) Redacted(rel string) bool {
 // MatchDeny is Redacted for an explicit list. A "!pattern" entry exempts
 // names the earlier entries matched (the default list's .env.example).
 func MatchDeny(deny []string, rel string) bool {
+	rel = foldName(rel)
 	base := path.Base(rel)
 	matched := false
 	for _, pattern := range deny {
 		negate := strings.HasPrefix(pattern, "!")
-		p := strings.TrimPrefix(pattern, "!")
+		p := foldName(strings.TrimPrefix(pattern, "!"))
 		var hit bool
 		if strings.Contains(p, "/") {
 			hit = rel == p || strings.HasSuffix(rel, "/"+p)
@@ -273,33 +294,33 @@ func (s *Service) List(ctx context.Context, root, rel string, withIgnored bool) 
 		return ListResult{}, err
 	}
 	defer r.Close()
-	dir, err := r.Open(rel)
+	dirRoot, real, err := s.openDir(r, rel)
+	if err != nil {
+		return ListResult{}, err
+	}
+	defer dirRoot.Close()
+	dir, err := dirRoot.Open(".")
 	if err != nil {
 		return ListResult{}, mapFSErr(err)
 	}
 	defer dir.Close()
-	info, err := dir.Stat()
-	if err != nil {
-		return ListResult{}, mapFSErr(err)
-	}
-	if !info.IsDir() {
-		return ListResult{}, fmt.Errorf("%w: not a directory", ErrInvalid)
-	}
 	dirents, err := dir.ReadDir(-1)
 	if err != nil {
 		return ListResult{}, mapFSErr(err)
 	}
 	out := ListResult{Path: rel, Entries: []Entry{}}
 	for _, d := range dirents {
-		if d.Name() == ".git" {
+		if isGitName(d.Name()) {
 			continue
 		}
 		childRel := joinRel(rel, d.Name())
-		childInfo, err := r.Lstat(childRel)
+		childInfo, err := dirRoot.Lstat(d.Name())
 		if err != nil {
 			continue
 		}
-		out.Entries = append(out.Entries, s.entryFor(r, root, childRel, childInfo))
+		e := s.entryFor(r, root, childRel, childInfo)
+		e.Redacted = e.Redacted || s.Redacted(path.Join(real, d.Name()))
+		out.Entries = append(out.Entries, e)
 	}
 	sort.SliceStable(out.Entries, func(i, j int) bool {
 		a, b := out.Entries[i], out.Entries[j]
@@ -332,11 +353,23 @@ func (s *Service) Stat(root, rel string) (Entry, error) {
 		return Entry{}, err
 	}
 	defer r.Close()
-	info, err := r.Lstat(rel)
+	// The last name is described, not followed; a denied one is still listed.
+	parent, real, err := s.openDir(r, path.Dir(rel))
+	if err != nil {
+		return Entry{}, err
+	}
+	defer parent.Close()
+	real = path.Join(real, path.Base(rel))
+	if isGitDir(real) {
+		return Entry{}, fmt.Errorf("%w: .git is not shown", ErrForbidden)
+	}
+	info, err := parent.Lstat(path.Base(rel))
 	if err != nil {
 		return Entry{}, mapFSErr(err)
 	}
-	return s.entryFor(r, root, rel, info), nil
+	e := s.entryFor(r, root, rel, info)
+	e.Redacted = e.Redacted || (real != "." && s.Redacted(real))
+	return e, nil
 }
 
 var imageExt = map[string]string{
@@ -411,21 +444,11 @@ func (s *Service) Read(root, rel string, offset, length int64, as string) (ReadR
 		return ReadResult{}, err
 	}
 	defer r.Close()
-	if s.redactedThroughLink(root, rel) {
-		return ReadResult{}, fmt.Errorf("%w: hidden by this machine's policy", ErrForbidden)
-	}
-	f, err := r.Open(rel)
+	f, info, _, err := s.openFile(r, rel)
 	if err != nil {
-		return ReadResult{}, mapFSErr(err)
+		return ReadResult{}, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return ReadResult{}, mapFSErr(err)
-	}
-	if !info.Mode().IsRegular() {
-		return ReadResult{}, fmt.Errorf("%w: not a regular file", ErrInvalid)
-	}
 	out := ReadResult{Path: rel, Revision: revisionOf(info), Size: info.Size(), Offset: offset}
 
 	if _, isImage := imageExt[strings.ToLower(path.Ext(rel))]; isImage {
@@ -502,8 +525,15 @@ func markIgnored(ctx context.Context, root string, entries []Entry) {
 		return
 	}
 	var in bytes.Buffer
+	// check-ignore reads a leading ":" as pathspec syntax; "./" keeps it a name.
+	asked := func(p string) string {
+		if strings.HasPrefix(p, ":") {
+			return "./" + p
+		}
+		return p
+	}
 	for _, e := range entries {
-		in.WriteString(e.Path)
+		in.WriteString(asked(e.Path))
 		in.WriteByte(0)
 	}
 	cmd := gitCmd(ctx, root, "check-ignore", "-z", "--stdin")
@@ -516,7 +546,7 @@ func markIgnored(ctx context.Context, root string, entries []Entry) {
 		}
 	}
 	for i := range entries {
-		entries[i].Ignored = ignored[entries[i].Path]
+		entries[i].Ignored = ignored[asked(entries[i].Path)]
 	}
 }
 
