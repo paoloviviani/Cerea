@@ -89,10 +89,11 @@ function toStored(server: McpServer): StoredServer {
 /**
  * One device's servers. Online: asked of the machine (bounded, cached) and remembered on the
  * row; anything else, or a machine that did not answer in time: what the row last held.
+ * `stored`: the machine is not asked, and what was last heard is answered.
  */
 export async function serversOf(
 	device: CodeDevice,
-	options: { fresh?: boolean } = {}
+	options: { fresh?: boolean; stored?: boolean } = {}
 ): Promise<{ servers: StoredServer[]; live: boolean }> {
 	const deviceId = device._id.toString();
 	const stored = device.mcpServers ?? [];
@@ -100,6 +101,7 @@ export async function serversOf(
 		return { servers: stored, live: false };
 	}
 	const cached = listCache.get(deviceId);
+	if (options.stored) return { servers: cached?.servers ?? stored, live: false };
 	if (cached && !options.fresh && Date.now() - cached.at < LIST_TTL_MS) {
 		return { servers: cached.servers, live: true };
 	}

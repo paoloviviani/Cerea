@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Editing a PDF in the side pane (ADR 0168 step 2), on the real build. The save endpoint is
  * answered here: the bytes the page sends are read back with pdf.js and stored as the next
@@ -986,10 +987,9 @@ async function agentAsks(page: Page) {
 	const pending: unknown[] = [];
 	const answer = (data: unknown) => (route: Route) =>
 		route.fulfill({ contentType: "application/json", body: superjson.stringify(data) });
-	await page.route(
-		"**/api/v2/code/devices",
-		answer({ devices: [{ id: "srv_e2e", name: "e2e box", status: "paired", online: true }] })
-	);
+	await routeComputers(page, () => [
+		{ id: "srv_e2e", name: "e2e box", status: "paired", online: true },
+	]);
 	await page.route("**/api/v2/code/v1/permissions/pending?*", (route) =>
 		answer({ permissions: pending, questions: [] })(route)
 	);

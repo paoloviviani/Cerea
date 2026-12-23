@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Background patterns (Settings → Appearance): answers have no surface of their own.
  *
@@ -56,9 +57,7 @@ async function openAgentSession(page: Page) {
 		contentType: "application/json",
 		body: superjson.stringify(data),
 	});
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill(json({ devices: [{ id: "dev", name: "e2e box", status: "paired" }] }))
-	);
+	await routeComputers(page, () => [{ id: "dev", name: "e2e box", status: "paired" }]);
 	await page.route("**/api/v2/code/v1/agents/agent1?*", (route) =>
 		route.fulfill(
 			json({

@@ -112,6 +112,16 @@ const agentDetail = z
 			.optional()
 			.describe("How galopin is kept running there, when it says."),
 		cloudEnvironmentId: z.string().optional(),
+		web: z
+			.object({
+				workspaceRoots: z.array(z.string()),
+				agentContainer: z.boolean().optional(),
+				agentUpgrade: z.object({ inPlace: z.boolean(), reason: z.string() }).optional(),
+				agentRunMode: z.string().optional(),
+				upgradedVersion: z.string().optional(),
+			})
+			.optional()
+			.describe("Only for the web interface's own session. No part of the contract."),
 	})
 	.meta({ id: "ComputerAgentDetail" });
 
@@ -233,7 +243,7 @@ export const listComputersEndpoint = defineEndpoint({
 			.enum(["agents"])
 			.optional()
 			.describe(
-				"`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days."
+				"`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days. The computers are not asked for their connectors: `connectors` is what each last said."
 			),
 	}),
 	errors: ["forbidden", "not_found", "invalid_cursor", "reauth_required"],

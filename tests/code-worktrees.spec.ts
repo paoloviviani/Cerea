@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Workspace directory suggestions and git worktrees (M8), hermetically: the
  * /code endpoints are stubbed at the network layer (the sidebar-restore/
@@ -21,12 +22,7 @@ const superjsonBody = (data: unknown) => superjson.stringify(data);
 let workspaceRows: Array<Record<string, unknown>> = [];
 
 async function stubCodePanel(page: Page) {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ devices: [{ id: DEVICE, name: "e2e box", status: "paired" }] }),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	await page.route("**/api/v3/workspaces?*", (route) => {
 		if (route.request().method() !== "GET") return route.fallback();
 		return route.fulfill({

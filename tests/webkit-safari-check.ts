@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * A real-WebKit check for the "New session" dialog, run outside `playwright test`
  * because this host has no local WebKit binary — only a remote Playwright
@@ -64,9 +65,7 @@ async function stubCodePanel(page: Page, opts: { createBehavior: "success" | "fa
 	const deviceRows: Array<Record<string, unknown>> = [
 		{ id: DEVICE, name: "e2e box", status: "paired" },
 	];
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ devices: deviceRows }) })
-	);
+	await routeComputers(page, deviceRows);
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",

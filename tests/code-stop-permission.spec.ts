@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The stop control and the permission selector, hermetically: the /code
  * endpoints are stubbed at the network layer, so the client code paths are
@@ -86,14 +87,7 @@ async function installStubs(
 		permissionMode: "ask",
 	};
 
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 		route.fulfill({
 			contentType: "application/json",

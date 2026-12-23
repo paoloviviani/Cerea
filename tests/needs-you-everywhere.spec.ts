@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Agent asks outside /code: the app-wide Needs-you bar, the ask answered on the session's card in
  * the chat that started it, the thin line above that chat's composer, and the sidebar badge.
@@ -36,12 +37,9 @@ test("asks show on every page, and on the card of the chat that started the sess
 }) => {
 	const pending = [ask(MINE, "perm-mine", "chat-started"), ask(OTHER, "perm-other", "elsewhere")];
 	const replies: string[] = [];
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: body({ devices: [{ id: DEVICE, name: "e2e box", status: "paired", online: true }] }),
-		})
-	);
+	await routeComputers(page, () => [
+		{ id: DEVICE, name: "e2e box", status: "paired", online: true },
+	]);
 	await page.route("**/api/v2/code/v1/permissions/pending?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",

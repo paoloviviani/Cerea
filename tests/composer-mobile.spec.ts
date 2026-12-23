@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The composer's one-row mobile toolbar (/code and chat), hermetically: the
  * /code endpoints are stubbed at the network layer (the pills/answer specs'
@@ -52,14 +53,9 @@ async function installStubs(
 		ceiling?: Record<string, "ask" | "deny">;
 	} = {}
 ) {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired", backends: [BACKEND] }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [
+		{ id: DEVICE, name: "e2e box", status: "paired", backends: [BACKEND] },
+	]);
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 		route.fulfill({
 			contentType: "application/json",

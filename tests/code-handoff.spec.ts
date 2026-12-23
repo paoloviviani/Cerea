@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The fork handoff (parity plan §4.2(a)), hermetically: the /code endpoints
  * are stubbed at the network layer, so the client code paths — the "Hand
@@ -29,14 +30,9 @@ let handoffBodies: unknown[] = [];
 test.beforeEach(async ({ page }) => {
 	handoffBodies = [];
 
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired", online: true }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [
+		{ id: DEVICE, name: "e2e box", status: "paired", online: true },
+	]);
 
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 		route.fulfill({

@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Reproduction harness for the vanishing answer: the daemon emits the turn
  * (turn_started → user echo → stream tokens → turn_completed, confirmed by
@@ -22,14 +23,7 @@ const superjsonBody = (data: unknown) => superjson.stringify(data);
 const frame = (payload: unknown) => `event: update\ndata: ${JSON.stringify(payload)}\n\n`;
 
 test.beforeEach(async ({ page }) => {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 		route.fulfill({
 			contentType: "application/json",

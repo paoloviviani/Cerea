@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import superjson from "superjson";
 import {
 	applyCodeStatus,
 	codeReauth,
@@ -11,6 +10,7 @@ import {
 	signOutRedirect,
 } from "./codeReauth.svelte";
 import { CodeApiError, loadCodeStatus, listDevices, mintTerminalTicket } from "#lib/codeApi.ts";
+import { meResponse, signedOutResponse } from "#lib/code/__tests__/me.ts";
 import { TerminalReauthRequired } from "#lib/codeApi.ts";
 import { codeDeviceList, refreshCodeDevices, useCodeDevicePoll } from "./codeDeviceList.svelte";
 import { resetAppResume } from "#lib/utils/appResume.ts";
@@ -24,17 +24,10 @@ import { resetAppResume } from "#lib/utils/appResume.ts";
 const REAUTH_PATH = "/login?reauth=1&next=/code";
 
 function reauthResponse(): Response {
-	return new Response(
-		superjson.stringify({ code: "reauth_required", message: "Your sign-in is older than 7 days." }),
-		{ status: 401, headers: { "content-type": "application/json" } }
+	return Response.json(
+		{ status: 401, code: "reauth_required", detail: "Sign in again." },
+		{ status: 401 }
 	);
-}
-
-function statusResponse(body: Record<string, unknown>): Response {
-	return new Response(superjson.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" },
-	});
 }
 
 beforeEach(() => {
@@ -164,23 +157,41 @@ describe("codeApi and the flag", () => {
 		expect(codeReauth.required).toBe(true);
 	});
 
-	it("asks /status once, and folds the answer in", async () => {
-		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) =>
-			statusResponse({
-				enabled: true,
-				fresh: false,
-				reauthPath: REAUTH_PATH,
-			})
-		);
+	it("asks /me once, and folds the answer in", async () => {
+		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => meResponse({ fresh: false }));
 		vi.stubGlobal("fetch", fetchSpy);
 		await loadCodeStatus(true);
 		await loadCodeStatus();
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		expect(String(fetchSpy.mock.calls[0][0])).toContain("/api/v2/code/status");
+		expect(String(fetchSpy.mock.calls[0][0])).toContain("/api/v3/me");
 		expect(codeReauth.required).toBe(true);
+		expect(codeReauth.signedOut).toBe(false);
+		expect(codeReauth.reauthPath).toBe(REAUTH_PATH);
 	});
 
-	it("proceeds, rather than blocking the panel, when /status cannot be asked", async () => {
+	it("takes a refused /me for no session at all", async () => {
+		vi.spyOn(signOutRedirect, "go").mockImplementation(() => {});
+		window.sessionStorage.clear();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => signedOutResponse())
+		);
+		await loadCodeStatus(true);
+		expect(codeReauth.signedOut).toBe(true);
+	});
+
+	it("takes a server without sign-in for no session, as before", async () => {
+		vi.spyOn(signOutRedirect, "go").mockImplementation(() => {});
+		window.sessionStorage.clear();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => meResponse({ signedIn: false }))
+		);
+		await loadCodeStatus(true);
+		expect(codeReauth.signedOut).toBe(true);
+	});
+
+	it("proceeds, rather than blocking the panel, when /me cannot be asked", async () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () => Promise.reject(new TypeError("offline")))
@@ -305,7 +316,7 @@ describe("signed out is not stale", () => {
 describe("what the machines told us is dropped", () => {
 	it("empties the device list on a stale sign-in, and the poll stops asking", async () => {
 		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) =>
-			Response.json({ json: { devices: [{ id: "d1", name: "Box" }] } })
+			Response.json({ items: [], nextCursor: null })
 		);
 		vi.stubGlobal("fetch", fetchSpy);
 		codeDeviceList.devices = [{ id: "d1", name: "Box" } as never];
@@ -324,23 +335,10 @@ describe("what the machines told us is dropped", () => {
 		expect(codeDeviceList.loading).toBe(false);
 	});
 
-	it("a plain 401 on the device poll (no session) goes to /status and the sign-in, not a frozen list", async () => {
+	it("a plain 401 on the device poll (no session) goes to /me and the sign-in, not a frozen list", async () => {
 		vi.spyOn(signOutRedirect, "go").mockImplementation(() => {});
 		window.sessionStorage.clear();
-		const fetchSpy = vi.fn(async (input: RequestInfo | URL) =>
-			String(input).endsWith("/status")
-				? new Response(
-						superjson.stringify({
-							enabled: true,
-							signedIn: false,
-							fresh: false,
-							reauthPath: REAUTH_PATH,
-							signInPath: "/login?next=/code",
-						}),
-						{ status: 200 }
-					)
-				: new Response("Login required", { status: 401 })
-		);
+		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => signedOutResponse());
 		vi.stubGlobal("fetch", fetchSpy);
 		codeDeviceList.devices = [{ id: "d1", name: "Box", online: true } as never];
 		await refreshCodeDevices();
@@ -359,9 +357,7 @@ describe("what the machines told us is dropped", () => {
 	});
 
 	it("re-reads the list the moment the app comes back", async () => {
-		const fetchSpy = vi.fn(
-			async () => new Response(superjson.stringify({ devices: [] }), { status: 200 })
-		);
+		const fetchSpy = vi.fn(async () => Response.json({ items: [], nextCursor: null }));
 		vi.stubGlobal("fetch", fetchSpy);
 		const stop = useCodeDevicePoll();
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));

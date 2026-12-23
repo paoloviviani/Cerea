@@ -9238,7 +9238,7 @@
 						"in": "query",
 						"required": false,
 						"schema": {
-							"description": "`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days.",
+							"description": "`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days. The computers are not asked for their connectors: `connectors` is what each last said.",
 							"type": "string",
 							"enum": [
 								"agents"
@@ -28701,6 +28701,45 @@
 					},
 					"cloudEnvironmentId": {
 						"type": "string"
+					},
+					"web": {
+						"description": "Only for the web interface's own session. No part of the contract.",
+						"type": "object",
+						"properties": {
+							"workspaceRoots": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"agentContainer": {
+								"type": "boolean"
+							},
+							"agentUpgrade": {
+								"type": "object",
+								"properties": {
+									"inPlace": {
+										"type": "boolean"
+									},
+									"reason": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"inPlace",
+									"reason"
+								]
+							},
+							"agentRunMode": {
+								"type": "string"
+							},
+							"upgradedVersion": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"workspaceRoots"
+						]
 					}
 				},
 				"required": [

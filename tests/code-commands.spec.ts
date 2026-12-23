@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The composer's `/` menu, hermetically: the /code endpoints are stubbed at
  * the network layer, so the client code paths are the real ones — the same
@@ -81,41 +82,34 @@ async function installStubs(page: Page): Promise<Harness> {
 		},
 	};
 
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [
-					{
-						id: DEVICE,
-						name: "e2e box",
-						status: "paired",
-						// The `/` menu's capability gates read these: compact and
-						// revert must be reported or their commands never list.
-						backends: [
-							{
-								id: "opencode",
-								version: "1.18.32",
-								capabilities: {
-									diff: true,
-									children: true,
-									usage: true,
-									compact: true,
-									images: true,
-									files: true,
-									worktrees: false,
-									questions: true,
-									revert: true,
-									revertFiles: true,
-									efforts: true,
-								},
-							},
-						],
+	await routeComputers(page, () => [
+		{
+			id: DEVICE,
+			name: "e2e box",
+			status: "paired",
+			// The `/` menu's capability gates read these: compact and
+			// revert must be reported or their commands never list.
+			backends: [
+				{
+					id: "opencode",
+					version: "1.18.32",
+					capabilities: {
+						diff: true,
+						children: true,
+						usage: true,
+						compact: true,
+						images: true,
+						files: true,
+						worktrees: false,
+						questions: true,
+						revert: true,
+						revertFiles: true,
+						efforts: true,
 					},
-				],
-			}),
-		})
-	);
+				},
+			],
+		},
+	]);
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) => {
 		route.fulfill({
 			contentType: "application/json",
@@ -226,7 +220,7 @@ const goto = async (page: Page) => {
 	// answers instantly — this only synchronizes the fetch.
 	const devices = page.waitForResponse(
 		(response) =>
-			response.url().includes("/api/v2/code/devices") && response.request().method() === "GET"
+			response.url().includes("/api/v3/computers") && response.request().method() === "GET"
 	);
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 	await devices;

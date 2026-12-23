@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import superjson from "superjson";
 import { codeAgentStream } from "./codeAgentStream";
+import { meResponse, signedOutResponse } from "#lib/code/__tests__/me.ts";
 import { resetAppResume } from "#lib/utils/appResume.ts";
 import { codeReauth, resetCodeReauth, signOutRedirect } from "#lib/stores/codeReauth.svelte.ts";
 
@@ -8,7 +8,7 @@ import { codeReauth, resetCodeReauth, signOutRedirect } from "#lib/stores/codeRe
  * The agent stream's two ways of learning the sign-in lapsed: the server's
  * closing `reauth_required` frame (scheduled at authTime + 7d), and a refusal
  * at open — which closes an EventSource silently, so the stream asks
- * `/status` and lets the shared flag say why.
+ * `/me` and lets the shared flag say why.
  */
 class FakeSource {
 	static last: FakeSource | null = null;
@@ -90,18 +90,8 @@ describe("codeAgentStream and the sign-in", () => {
 		expect(source.closed).toBe(true);
 	});
 
-	it("asks /status, and flips the flag, when the server refused the open", async () => {
-		const fetchSpy = vi.fn(
-			async (_input: RequestInfo | URL) =>
-				new Response(
-					superjson.stringify({
-						enabled: true,
-						fresh: false,
-						reauthPath: "/login?reauth=1&next=/code",
-					}),
-					{ status: 200 }
-				)
-		);
+	it("asks /me, and flips the flag, when the server refused the open", async () => {
+		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => meResponse({ fresh: false }));
 		vi.stubGlobal("fetch", fetchSpy);
 		const abort = new AbortController();
 		const done = (async () => {
@@ -112,26 +102,14 @@ describe("codeAgentStream and the sign-in", () => {
 		source.emit("error");
 		await done;
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		expect(String(fetchSpy.mock.calls[0][0])).toContain("/api/v2/code/status");
+		expect(String(fetchSpy.mock.calls[0][0])).toContain("/api/v3/me");
 		await vi.waitFor(() => expect(codeReauth.required).toBe(true));
 	});
 
 	it("a signed-out status at open hides the panel without the stale flag", async () => {
 		// The redirect is a page navigation: stay here and assert the state.
 		vi.spyOn(signOutRedirect, "go").mockImplementation(() => {});
-		const fetchSpy = vi.fn(
-			async (_input: RequestInfo | URL) =>
-				new Response(
-					superjson.stringify({
-						enabled: true,
-						signedIn: false,
-						fresh: false,
-						reauthPath: "/login?reauth=1&next=/code",
-						signInPath: "/login?next=/code",
-					}),
-					{ status: 200 }
-				)
-		);
+		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => signedOutResponse());
 		vi.stubGlobal("fetch", fetchSpy);
 		const abort = new AbortController();
 		const done = (async () => {
@@ -165,17 +143,11 @@ describe("codeAgentStream and the sign-in", () => {
 
 	it("reconnects with backoff after a refusal that is not the sign-in, and refolds", async () => {
 		{
-			// /status says the sign-in is fine: the server was only away (a 502
+			// /me says the sign-in is fine: the server was only away (a 502
 			// during a deploy closes an EventSource for good).
 			vi.stubGlobal(
 				"fetch",
-				vi.fn(
-					async () =>
-						new Response(
-							superjson.stringify({ enabled: true, fresh: true, reauthPath: "/login?reauth=1" }),
-							{ status: 200 }
-						)
-				)
+				vi.fn(async () => meResponse())
 			);
 			const abort = new AbortController();
 			const frames: unknown[] = [];
@@ -200,13 +172,7 @@ describe("codeAgentStream and the sign-in", () => {
 		{
 			vi.stubGlobal(
 				"fetch",
-				vi.fn(
-					async () =>
-						new Response(
-							superjson.stringify({ enabled: true, fresh: true, reauthPath: "/login?reauth=1" }),
-							{ status: 200 }
-						)
-				)
+				vi.fn(async () => meResponse())
 			);
 			const abort = new AbortController();
 			const done = (async () => {

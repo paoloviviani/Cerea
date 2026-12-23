@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Opening an agent view straight at an offline device — a bookmark, a stale
  * tab, or the machine going offline mid-session — must never ask the daemon
@@ -16,7 +17,6 @@ const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 async function openAgentsPanel(page: Page) {
 	await page.getByRole("button", { name: "Agents", exact: true }).click();
@@ -39,12 +39,7 @@ function deviceRow(overrides: Record<string, unknown> = {}) {
 test("@smoke an offline device's open agent shows a clean offline state and asks the daemon for nothing", async ({
 	page,
 }) => {
-	await page.route("**/api/v2/code/devices*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ devices: [deviceRow()] }),
-		})
-	);
+	await routeComputers(page, () => [deviceRow()]);
 
 	const machineCalls: string[] = [];
 	for (const pattern of [

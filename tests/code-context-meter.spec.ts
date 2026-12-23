@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The context/usage meter (M3), hermetically: the /code endpoints are
  * stubbed at the network layer, so the client fold and the forwarder route
@@ -44,14 +45,7 @@ const BACKEND_NO_USAGE = {
 
 function routeCommon(page: import("playwright/test").Page, backends: unknown[]) {
 	return Promise.all([
-		page.route("**/api/v2/code/devices", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({
-					devices: [{ id: DEVICE, name: "e2e box", status: "paired", backends }],
-				}),
-			})
-		),
+		routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired", backends }]),
 		page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 			route.fulfill({
 				contentType: "application/json",

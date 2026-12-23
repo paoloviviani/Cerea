@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The sidebar's Chats/Agents switch, hermetically: reloading on an agent
  * session URL must open the sidebar on Agents, not Chats — the /code
@@ -17,14 +18,7 @@ const AGENT_TITLE = "e2e-restore-agent";
 const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 test.beforeEach(async ({ page }) => {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 		route.fulfill({
 			contentType: "application/json",

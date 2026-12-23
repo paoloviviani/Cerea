@@ -54,6 +54,7 @@ const localCallback =
 	await import("../../../../../routes/api/v2/local-connectors/oauth/callback/+server.ts");
 const { load: signedInLoad } = await import("../../../../../routes/mcp/signed-in/+page.server.ts");
 const { resetLocalListCache } = await import("#lib/server/mcp/local.ts");
+const { MachineLink } = await import("#lib/server/code/machines.ts");
 const { removeOwnedDevice } = await import("#lib/server/code/removeDevice.ts");
 const { localMachineViews } = await import("#lib/server/localConnectors.ts");
 const { listLocalMachines } = await import("#lib/localConnectorsApi.ts");
@@ -324,6 +325,31 @@ describe("GET /computers?include=agents", () => {
 		}
 		const [plain] = await items();
 		expect(plain.agents).not.toHaveProperty("detail");
+	});
+
+	it("gives the web's own session what only its pages show", async () => {
+		await machine("agent", full);
+		await db().sessions.updateMany({ userId: owner.user._id }, { $set: { authTime: new Date() } });
+		const res = await call(computers.GET, owner, { query: "include=agents" });
+		const [computer] = res.body.items as ComputerItem[];
+		expect(computer.agents.detail?.web?.workspaceRoots).toEqual(["/srv/secret-root"]);
+		const [app] = await withAgents();
+		expect(app.agents.detail).not.toHaveProperty("web");
+	});
+
+	it("does not ask a computer for its connectors, which a session screen does not wait for", async () => {
+		const agent = await machine("agent with mcp", {
+			machine: { mode: "agent", capabilities: { mcp: true } },
+			mcp: { servers: [] },
+		});
+		expect((await post(confirm, agent.id)).status).toBe(200);
+		resetLocalListCache();
+		const asked = vi.spyOn(MachineLink.prototype, "mcpList");
+		await withAgents();
+		expect(asked).not.toHaveBeenCalled();
+		await items();
+		expect(asked).toHaveBeenCalled();
+		asked.mockRestore();
 	});
 
 	it("is absent for a computer without agents, and without the right to them", async () => {

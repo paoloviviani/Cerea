@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The Agents list's machine bands, hermetically (the /code endpoints are stubbed at the network
  * layer, as in code-kebab-layout.spec.ts): every machine kind — the cloud environment, a service
@@ -78,7 +79,7 @@ async function stub(page: Page) {
 		contentType: "application/json",
 		body: superjson.stringify(body),
 	});
-	await page.route("**/api/v2/code/devices", (r) => r.fulfill(ok({ devices: DEVICES })));
+	await routeComputers(page, DEVICES);
 	await page.route("**/api/v3/workspaces?*", (r) => {
 		const d = new URL(r.request().url()).searchParams.get("computerId") ?? "";
 		return r.fulfill({

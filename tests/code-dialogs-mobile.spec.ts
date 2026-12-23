@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The /code dialogs on the operator's phone, hermetically: the /code
  * endpoints are stubbed at the network layer, so the client code paths are
@@ -27,9 +28,7 @@ const superjsonBody = (data: unknown) => superjson.stringify(data);
 let deviceRows: Array<Record<string, unknown>> = [];
 
 async function stubCodePanel(page: Page) {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ devices: deviceRows }) })
-	);
+	await routeComputers(page, deviceRows);
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",

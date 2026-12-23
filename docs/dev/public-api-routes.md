@@ -312,7 +312,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 | Route                                                                         | Methods     | For                                | Place |
 | ----------------------------------------------------------------------------- | ----------- | ---------------------------------- | ----- |
-| `/api/v2/code/status`                                                         | GET         | may this user use agents now       | 3     |
+| `/api/v2/code/status`                                                         | GET         | may this user use agents now †     | 3     |
 | `/api/v2/code/[...path]`                                                      | any         | unknown agent paths                | 3     |
 | `/api/v2/code/local-agents`                                                   | GET PUT     | connectors agents may use          | 3     |
 | `/api/v2/code/connectors`                                                     | GET PUT     | connectors of one session          | 3     |

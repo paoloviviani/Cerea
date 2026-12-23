@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Idle energy measurement, not a pass/fail test: it only runs with `ENERGY=1`.
  *
@@ -45,9 +46,9 @@ const COUNTERS = `
 `;
 
 async function stubAgents(page: Page) {
-	await page.route("**/api/v2/code/devices", (r) =>
-		r.fulfill(json({ devices: [{ id: DEVICE, name: "e2e box", status: "paired", online: true }] }))
-	);
+	await routeComputers(page, () => [
+		{ id: DEVICE, name: "e2e box", status: "paired", online: true },
+	]);
 	const agent = {
 		id: AGENT,
 		title: "e2e agent",

@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Reproduction harness for subagent tracking: a turn whose provider spawns
  * a subagent (opencode's Task tool) must show the subagent anchored at its
@@ -37,14 +38,7 @@ const taskResult = {
 };
 
 test.beforeEach(async ({ page }) => {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 		route.fulfill({
 			contentType: "application/json",

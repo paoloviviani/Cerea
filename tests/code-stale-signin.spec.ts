@@ -39,9 +39,8 @@ test.describe("a stale /code sign-in", () => {
 				// Cerea's own timetable (the sidebar's Schedules badge, `/api/v3/schedules`) is not a
 				// machine's.
 				if (
-					(url.pathname.includes("/api/v2/code/") &&
-						!url.pathname.endsWith("/api/v2/code/status")) ||
-					/\/api\/v3\/(terminals|cloud-environments)\b/.test(url.pathname)
+					url.pathname.includes("/api/v2/code/") ||
+					/\/api\/v3\/(agents|computers|terminals|cloud-environments)\b/.test(url.pathname)
 				) {
 					machineRequests.push(`${request.method()} ${url.pathname}`);
 				}

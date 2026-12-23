@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Credential health and keeping the sidebar's device/agent lists live without
  * a reload.
@@ -111,12 +112,7 @@ async function installBaseStubs(page: Page, agentEnrollmentExpired = false) {
 test.describe("a machine reporting an expired credential", () => {
 	test.beforeEach(async ({ page }) => {
 		await installBaseStubs(page, true);
-		await page.route("**/api/v2/code/devices", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({ devices: [deviceRow({ credentialState: "expired" })] }),
-			})
-		);
+		await routeComputers(page, () => [deviceRow({ credentialState: "expired" })]);
 	});
 
 	test("shows a credential-expired pill and refuses the send before any message", async ({
@@ -149,12 +145,7 @@ test("an offline device never reads as a dead credential, and its tree is never 
 }) => {
 	let workspacesRequested = false;
 	await installBaseStubs(page);
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ devices: [deviceRow({ online: false })] }),
-		})
-	);
+	await routeComputers(page, () => [deviceRow({ online: false })]);
 	// Overrides installBaseStubs' handler: this scenario asserts the tree
 	// never calls it at all for an offline device (X4).
 	await page.route("**/api/v3/workspaces?*", (route) => {
@@ -181,12 +172,7 @@ test.describe("live lists", () => {
 		page,
 	}) => {
 		await installBaseStubs(page);
-		await page.route("**/api/v2/code/devices", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({ devices: [deviceRow()] }),
-			})
-		);
+		await routeComputers(page, () => [deviceRow()]);
 
 		let revealed = false;
 		await page.route("**/api/v2/code/v1/agents?*", (route) =>
@@ -215,17 +201,10 @@ test.describe("live lists", () => {
 		page,
 	}) => {
 		let paired = false;
-		await page.route("**/api/v2/code/devices", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({
-					devices: [
-						deviceRow(),
-						...(paired ? [deviceRow({ id: DEVICE2, name: "second box" })] : []),
-					],
-				}),
-			})
-		);
+		await routeComputers(page, () => [
+			deviceRow(),
+			...(paired ? [deviceRow({ id: DEVICE2, name: "second box" })] : []),
+		]);
 		await page.route("**/api/v3/workspaces?*", (route) =>
 			route.fulfill({
 				contentType: "application/json",

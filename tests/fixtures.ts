@@ -434,7 +434,7 @@ function apiHelpers(request: APIRequestContext): ApiHelpers {
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 /** `/code`'s open route: whether the sign-in is fresh enough to use it. */
-export const CODE_STATUS_GLOB = "**/api/v2/code/status";
+export const CODE_STATUS_GLOB = "**/api/v3/me";
 
 /**
  * Waits until a chat page's own code is running. The page is server-rendered, so an input or a
@@ -488,11 +488,10 @@ export async function stubCodeStatus(page: Page): Promise<void> {
 	await page.route(CODE_STATUS_GLOB, (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjson.stringify({
-				enabled: true,
-				fresh: true,
-				reauthPath: `${E2E_APP_BASE}/login?reauth=1&next=${E2E_APP_BASE}/code`,
-				freshUntil: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+			body: JSON.stringify({
+				user: { id: "e2e" },
+				recentSignInUntil: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+				features: { agents: true },
 			}),
 		})
 	);
@@ -570,7 +569,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 	// Overridden to force `session` to run first, and to answer `/code`'s
 	// stale-sign-in probe. A hermetic /code spec stubs every machine route by
 	// hand and signs in nobody (its session is anonymous), so the real
-	// `GET /api/v2/code/status` would say "stale" and the panel would show its
+	// `GET /api/v3/me` would say "stale" and the panel would show its
 	// one reauth card instead of the screen under test. Registered first, so a
 	// spec that wants the real answer (or a stale one) overrides it:
 	// `page.unroute(CODE_STATUS_GLOB)`, or its own `page.route` on top.

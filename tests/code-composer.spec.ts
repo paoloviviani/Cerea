@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * Reproduction harness for the agent screen's composer freeze: the operator
  * reported that after interacting with the transcript (posture toggle, tool
@@ -19,14 +20,7 @@ const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 test.beforeEach(async ({ page }) => {
 	// The devices list the sidebar asks for (paired, so the tree renders).
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	// The strip's pills and the pane's fallbacks.
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
 		route.fulfill({

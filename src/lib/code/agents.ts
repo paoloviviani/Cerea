@@ -7,7 +7,6 @@ import type {
 	PermissionRulesResult,
 	DelegateProfiles,
 } from "#lib/types/machineProtocol.ts";
-import superjson from "superjson";
 import { base } from "#lib/utils/base.ts";
 import { apiV3, ApiV3Error, type ApiV3Options } from "#lib/utils/apiV3.ts";
 import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
@@ -68,15 +67,19 @@ import type {
 	CodeSubagent,
 } from "#lib/types/CodeAgent.ts";
 import { type GatewayUsageResponse, type TurnSpan, turnQuery } from "#lib/utils/gatewayUsage.ts";
-import { CodeApiError, call, root, unwrap } from "#lib/code/client.ts";
+import { CodeApiError, STALE_SIGN_IN, call, root, unwrap } from "#lib/code/client.ts";
+import { allPages } from "#lib/code/pages.ts";
+import { deviceRow, runsAgents } from "#lib/code/deviceRow.ts";
+import type { ComputerItem } from "#lib/api/v3/computers.ts";
+import type { meEndpoint } from "#lib/api/v3/me.ts";
+import type { z } from "zod";
 
 export type { CodeCommand, CodeProviderMode, CodeProviderModel };
 
 export type { CodeDeviceView };
 
-/** `/status`: whether this page may use /code right now, and where to sign in
- * again if not. The one /code call a stale session may make. Folds the answer
- * into the shared `codeReauth` store; a failure to ask leaves the page
+/** Whether this page may use /code right now, from `/me`, which a stale session may still ask.
+ * Folds the answer into the shared `codeReauth` store; a failure to ask leaves the page
  * proceeding (the first real call will say if it is stale). */
 let statusInflight: Promise<void> | null = null;
 export function loadCodeStatus(force = false): Promise<void> {
@@ -84,38 +87,57 @@ export function loadCodeStatus(force = false): Promise<void> {
 	// share the answer, which `codeReauth.checked` records.
 	if (!force && codeReauth.checked) return Promise.resolve();
 	if (!force && statusInflight) return statusInflight;
-	statusInflight = (async () => {
-		try {
-			const response = await fetch(`${root()}/status`);
-			if (response.ok) {
-				applyCodeStatus(superjson.parse<CodeStatus>(await response.text()));
-				return;
-			}
-		} catch {
-			/* offline or a transient failure: proceed, a real call will say */
-		}
-		applyCodeStatus({ enabled: true, fresh: true, reauthPath: codeReauthPathFallback() });
-	})().finally(() => {
-		statusInflight = null;
-	});
+	statusInflight = askCodeStatus()
+		.then(applyCodeStatus)
+		.finally(() => {
+			statusInflight = null;
+		});
 	return statusInflight;
 }
 
-function codeReauthPathFallback(): string {
-	return `${base}/login?reauth=1&next=${base}/code`;
+async function askCodeStatus(): Promise<CodeStatus> {
+	const paths = {
+		reauthPath: `${base}/login?reauth=1&next=${base}/code`,
+		signInPath: `${base}/login?next=${base}/code`,
+	};
+	try {
+		const me = await apiV3<MeAnswer>("/me");
+		const until = me.recentSignInUntil;
+		return {
+			enabled: me.features.agents === true,
+			signedIn: me.user !== null,
+			fresh: me.user !== null && until !== null,
+			...paths,
+			...(until ? { freshUntil: until } : {}),
+		};
+	} catch (err) {
+		if (err instanceof ApiV3Error && err.code === "unauthenticated") {
+			return { enabled: true, signedIn: false, fresh: false, ...paths };
+		}
+		// Offline or a transient failure: proceed, a real call will say.
+		return { enabled: true, fresh: true, ...paths };
+	}
 }
+
+type MeAnswer = z.output<typeof meEndpoint.response>;
 
 /** Device calls give up after this long, so a hung request surfaces as an
  * error instead of leaving a button busy until the page is reloaded. */
 const DEVICE_TIMEOUT_MS = 20_000;
 
 export async function listDevices(): Promise<{ devices: CodeDeviceView[] }> {
-	return unwrap(
-		await fetch(`${root()}/devices`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
+	const signal = AbortSignal.timeout(DEVICE_TIMEOUT_MS);
+	const computers = await allPages<ComputerItem>(
+		"/computers",
+		new URLSearchParams({ include: "agents", limit: "100" }),
+		{ signal }
 	);
+	// The most recently heard of first, as the panel has always listed them.
+	const newest = [...computers]
+		.filter(runsAgents)
+		.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+	return { devices: newest.map(deviceRow) };
 }
-
-const STALE_SIGN_IN = "Your sign-in is older than 7 days. Sign in again.";
 
 /** A change to one computer, over `/api/v3/computers`. A refusal is thrown with the panel's
  * sentence for it; a stale sign-in also hides the panel, as on every other /code call. */

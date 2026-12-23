@@ -2,8 +2,8 @@ import NavMenu from "./NavMenu.svelte";
 import { chatListBody } from "./__tests__/chatList.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
+import { meResponse } from "#lib/code/__tests__/me.ts";
 import { page as browserPage } from "vitest/browser";
-import superjson from "superjson";
 import {
 	codeReauth,
 	resetCodeReauth,
@@ -311,8 +311,8 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) =>
-				String(input).includes("/api/v2/code/status")
-					? new Response(superjson.stringify(status), { status: 200 })
+				String(input).includes("/api/v3/me")
+					? meResponse(status)
 					: Response.json({ items: [], nextCursor: null })
 			)
 		);
@@ -552,8 +552,8 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		// panel exists: no Agents button, no tree, no /status request. The
 		// Chats | Recent switch stays: Recent lists chats only for them.
 		const fetchSpy = vi.fn(async (input: RequestInfo | URL) =>
-			String(input).includes("/api/v2/code/status")
-				? new Response(superjson.stringify({ enabled: true, fresh: true }), { status: 200 })
+			String(input).includes("/api/v3/me")
+				? meResponse()
 				: Response.json({ items: [], nextCursor: null })
 		);
 		vi.stubGlobal("fetch", fetchSpy);
@@ -572,9 +572,11 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		expect(host.querySelector('[data-testid="sidebar-view-chats"]')).not.toBeNull();
 		expect(host.querySelector('[data-testid="sidebar-view-recent"]')).not.toBeNull();
 		expect(host.querySelector("[data-testid='device-rail']")).toBeNull();
-		expect(fetchSpy.mock.calls.filter(([input]) => String(input).includes("/api/v2/code"))).toEqual(
-			[]
-		);
+		expect(
+			fetchSpy.mock.calls.filter(([input]) =>
+				/\/api\/v2\/code|\/api\/v3\/(me|computers|agents)/.test(String(input))
+			)
+		).toEqual([]);
 	});
 });
 

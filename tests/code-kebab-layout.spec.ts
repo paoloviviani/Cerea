@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The /code panel's kebabs, hermetically: the /code endpoints are stubbed at
  * the network layer, so the client code paths driving the sidebar tree are
@@ -26,12 +27,7 @@ const AGENT_TITLE = "e2e-agent-one";
 const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 async function stubCodePanel(page: Page) {
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ devices: [{ id: DEVICE, name: "e2e box", status: "paired" }] }),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",

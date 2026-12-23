@@ -1,3 +1,4 @@
+import { routeComputers } from "./computersStub";
 /**
  * The composer's mode and model pills, hermetically: the /code endpoints are
  * stubbed at the network layer, so the client code paths are the real ones.
@@ -41,14 +42,7 @@ test.beforeEach(async ({ page }) => {
 	modelBodies = [];
 
 	// The devices list the sidebar asks for (paired, so the tree renders).
-	await page.route("**/api/v2/code/devices", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				devices: [{ id: DEVICE, name: "e2e box", status: "paired" }],
-			}),
-		})
-	);
+	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
 
 	// The agent snapshot — mutable, so a switch's refetch answers with the
 	// state the daemon would report after applying it.
