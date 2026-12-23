@@ -265,6 +265,84 @@ describe("GET /computers", () => {
 	});
 });
 
+describe("GET /computers?include=agents", () => {
+	const full = {
+		policy: {
+			workspaceRoots: ["/srv/secret-root"],
+			allowFreeModels: false,
+			fileDeny: ["*.pem"],
+			terminal: "allowed" as const,
+			fileWrite: "allowed" as const,
+			permission: { max: { bash: "ask", edit: "allow" } },
+		},
+		machine: { capabilities: { files: true, git: true, runTools: true } },
+	};
+	const listed = async (user: User, query: string) =>
+		(await list(user, query)).body.items as ComputerItem[];
+	const withAgents = () => listed(owner, "include=agents");
+
+	it("adds what a session screen reads, and nothing the web does not show", async () => {
+		const agent = await machine("agent", full);
+		const [computer] = await withAgents();
+		expect(computer.agents.detail).toEqual({
+			machineId: agent.machineId,
+			engines: [
+				{
+					id: "opencode",
+					version: "1.18.31",
+					capabilities: {
+						files: true,
+						images: true,
+						usage: true,
+						compact: true,
+						revert: false,
+						revertFiles: false,
+						unrevert: false,
+						fork: false,
+						efforts: false,
+						steer: false,
+						queue: false,
+						showUser: false,
+					},
+				},
+			],
+			capabilities: expect.objectContaining({ files: true, git: true, terminal: false }),
+			policy: {
+				files: "read",
+				fileWrite: "allowed",
+				terminal: "allowed",
+				agentTools: "allowed",
+				permissionCeiling: { bash: "ask" },
+			},
+			credential: "ok",
+		});
+		const text = JSON.stringify(computer);
+		for (const internal of ["secret-root", "pem", "runTools", "fake-issuer"]) {
+			expect(text).not.toContain(internal);
+		}
+		const [plain] = await items();
+		expect(plain.agents).not.toHaveProperty("detail");
+	});
+
+	it("is absent for a computer without agents, and without the right to them", async () => {
+		await connectorsMachine("files");
+		const [files] = await withAgents();
+		expect(files.agents).not.toHaveProperty("detail");
+		flags.agents = false;
+		const rows = await withAgents();
+		expect(rows.some((row) => row.agents.detail)).toBe(false);
+	});
+
+	it("needs a recent sign-in, as the panel's own list of computers does", async () => {
+		await machine("agent", full);
+		const stale = await staleApp(owner);
+		const res = await call(computers.GET, stale, { query: "include=agents" });
+		expect(res.body.code).toBe("reauth_required");
+		expect((await call(computers.GET, "signedOut", { query: "include=agents" })).status).toBe(401);
+		expect(await listed(stranger, "include=agents")).toEqual([]);
+	});
+});
+
 describe("the two rights", () => {
 	async function world() {
 		const pendingAgent = await machine("agent waiting");

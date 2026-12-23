@@ -28,6 +28,7 @@ import { machineMode } from "#lib/types/machineProtocol.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { pageOfArray } from "./arrayPage.ts";
 import { ApiProblem, type ApiProblem as Problem } from "./problem.ts";
+import { agentDetail } from "./serialize/computerAgent.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
 
 const none = () => new ApiProblem("not_found", "No such computer.");
@@ -95,7 +96,7 @@ function galopinOf(device: CodeDevice, online: boolean): ComputerItem["galopin"]
 	};
 }
 
-async function item(device: CodeDevice, caller: Caller): Promise<ComputerItem> {
+async function item(device: CodeDevice, caller: Caller, detail = false): Promise<ComputerItem> {
 	const { rights } = caller;
 	const id = device._id.toString();
 	const online = isMachineOnline(id);
@@ -126,6 +127,7 @@ async function item(device: CodeDevice, caller: Caller): Promise<ComputerItem> {
 			switchable: reason === null,
 			reason,
 			neverReview: rights.agents && device.neverReview === true,
+			...(detail && agentsView && !isBrowser(device) ? { detail: agentDetail(device) } : {}),
 		},
 		connectors: {
 			servers: (local?.servers ?? []).map((server) => ({
@@ -147,7 +149,7 @@ async function item(device: CodeDevice, caller: Caller): Promise<ComputerItem> {
 
 export async function apiComputers(
 	locals: App.Locals,
-	page: { cursor?: string; limit: number }
+	page: { cursor?: string; limit: number; include?: "agents" }
 ): Promise<{ items: ComputerItem[]; nextCursor: string | null }> {
 	const caller = await computersCaller(locals);
 	const rows = (await visibleComputers(caller.userId, caller.rights)).sort(
@@ -155,7 +157,11 @@ export async function apiComputers(
 	);
 	// Only the page's computers are asked for their servers.
 	const { items, nextCursor } = pageOfArray("computers", rows, (d) => d._id.toString(), page);
-	return { items: await Promise.all(items.map((device) => item(device, caller))), nextCursor };
+	const detail = page.include === "agents";
+	return {
+		items: await Promise.all(items.map((device) => item(device, caller, detail))),
+		nextCursor,
+	};
 }
 
 async function owned(caller: Caller, id: string): Promise<CodeDevice> {

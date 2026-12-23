@@ -2,6 +2,7 @@ import { meEndpoint } from "#lib/api/v3/me.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { apiFeatures, apiLimits } from "#lib/server/api/v3/me.ts";
+import { authTimeFresh, freshUntil } from "#lib/server/code/stepUp.ts";
 import { APP_VERSION } from "#lib/utils/appVersion.ts";
 
 export const GET = apiRoute(meEndpoint, async ({ locals }) => {
@@ -17,6 +18,8 @@ export const GET = apiRoute(meEndpoint, async ({ locals }) => {
 					avatarUrl: user.avatarUrl ?? null,
 				}
 			: null,
+		recentSignInUntil:
+			locals.authTime && authTimeFresh(locals.authTime) ? freshUntil(locals.authTime) : null,
 		version: APP_VERSION,
 		client: {
 			kind: app ? ("app" as const) : ("web" as const),

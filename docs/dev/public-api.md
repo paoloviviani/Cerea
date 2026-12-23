@@ -30,7 +30,9 @@ Approvals, the event stream and the limits on streams: [public-api-feed.md](publ
 3. Return the value; the wrapper sends the fields the response schema names and no others. A `Date`
    is sent as ISO 8601. Only a stream (an entry with `events`) returns its own `Response`.
 4. Refuse with `throw new ApiProblem(code, detail)`. `detail` reaches the user's app. A new code
-   goes into `ERROR_CODES` (`problem.ts`), and into the entry's `errors`.
+   goes into `ERROR_CODES` (`problem.ts`), and into the entry's `errors`. Data a client needs with
+   it goes in `details` (`new ApiProblem(code, detail, { details })`), described per code in
+   `problemSchema`.
 5. Run `npm run api-schema` and commit `docs/api/openapi-v3.json`.
 6. Add the route file's row to [public-api-routes.md](public-api-routes.md), which gives every route
    of the app a step or a place outside the API. The same holds for any new, renamed or removed
@@ -78,6 +80,8 @@ it: an app has none, even when its user is an administrator.
 - **Left out of the settings**, as only the web page uses them: `accent`, `sidebar`, `background`,
   `streamingMode`, `directPaste`, `hapticsEnabled`, `hidePromptExamples` and
   `pyodidePyPiInstallEnabled` (Python in the browser).
+- **`me.recentSignInUntil`** is when what asks for a recent sign-in stops answering; with
+  `features.agents` it is what the web's `/api/v2/code/status` says.
 - **Left out of `me.features`**, of what the web reads: sign-in and administrator flags, the task
   model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
 - **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
@@ -160,6 +164,10 @@ see:
   `/api/v2/code/` asks it of every call, unchanged.
 - **Confirming from an app** has no browser click behind it: it is as safe as the app's token, held
   to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
+- **`GET /computers?include=agents`** adds `agents.detail`: what the web's session screens read of
+  `/api/v2/code/devices` (engines, capabilities, policy, credential, machine id, run mode, cloud
+  environment), mapped in `serialize/computerAgent.ts`. Each wire field is sent or named there as
+  left out. It needs a recent sign-in, as that route does.
 - **The web interface** draws Resources > Connectors from this list (`localConnectorsApi.ts`):
   the computers with `connectors.offered`, newest `updatedAt` first. Both its screens change a
   computer here. The Agents panel still lists from `/api/v2/code/devices`, whose rows carry what an
@@ -175,6 +183,51 @@ see:
 - The `computer` event is read from the rows and the machine registry, rung on `computers:{owner}`;
   one computer is reported at most every 5 seconds. Online is what this process's registry holds,
   as in the list.
+
+## Agents, workspaces, terminals, cloud environments, schedules
+
+Each group has its own files: `src/lib/api/v3/<group>.ts` (entries, in the array `registry.ts`
+already lists), `server/api/v3/<group>.ts` and `server/code/panel/<group>.ts`, plus its routes and
+specs.
+
+- **Entries** say `recentSignIn: true` (`agentGuards.spec.ts`; `/schedules/access` is the one
+  exception) and no route of theirs reads `isAdmin`.
+- **A computer** is named `computerId` (`agentCommon.ts`), in the query of a GET or DELETE and of
+  raw bytes, in the body otherwise. `codeId` is there for the other ids. Such a route is `agentRoute`: the handler gets `device`,
+  `deviceId` and `link`, the user's own computer, confirmed and running agents. One that names no
+  computer is `apiRoute` with `{ before: requireAgents }`. Schedules never ask for agents.
+- **Refusals come from the code both routes share** (`server/code/panel/`). Move an old route's
+  checks there and have them `refuse(status, code, message)`: the old route answers its `status`
+  and `message` as before, `/api/v3` answers `code`. `callOp` does this for what a computer
+  answers, and `opRefusal` for a caller that answers its own way, such as with a body. Never
+  `error()` in shared code: an app would get a code guessed from the status.
+- Call the computer through `callOp`, after the deployment's switches, the computer's policy and its
+  capabilities (`gates.ts`): that order is what an offline or refusing computer is answered by.
+- List in `errors` what it can answer: `COMPUTER_ERRORS` or `COMPUTER_CALL_ERRORS`, and its own.
+- **A repeated query parameter** (`path=a&path=b`) is a `z.array` in the entry's `query`.
+
+```ts
+export const getGitStatusEndpoint = defineEndpoint({
+	name: "getGitStatus",
+	method: "GET",
+	path: "/api/v3/workspaces/git",
+	area: "agents",
+	access: "user",
+	recentSignIn: true,
+	summary: "The git status of a workspace.",
+	query: z.object({ computerId, workspaceId: codeId }),
+	errors: COMPUTER_CALL_ERRORS,
+	response: gitStatus,
+});
+
+export const GET = agentRoute(
+	getGitStatusEndpoint,
+	async ({ event, device, deviceId, link, query: { workspaceId } }) => {
+		await requireGitAllowed(event, device, deviceId, workspaceId, false);
+		return toGitStatus(await callOp(() => link.gitStatus({ workspaceId })));
+	}
+);
+```
 
 ## Writing schemas
 

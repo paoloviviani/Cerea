@@ -26,6 +26,12 @@ export const meEndpoint = defineEndpoint({
 			})
 			.nullable()
 			.describe("Null for a web session on an instance without sign-in."),
+		recentSignInUntil: z.iso
+			.datetime()
+			.nullable()
+			.describe(
+				"Until when the sign-in is recent enough for what asks for one (agents, computers, terminals, schedules). Null: it is not; sign in again for those."
+			),
 		version: z.string().describe("The Cerea version."),
 		client: z.object({
 			kind: openEnum(["web", "app"]),
