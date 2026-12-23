@@ -7,13 +7,11 @@ import {
 } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { writable } from "svelte/store";
-import superjson from "superjson";
 import { page as browserPage } from "vitest/browser";
 import { navigating } from "$app/state";
 import { get } from "svelte/store";
 import { error } from "#lib/stores/errors.ts";
 import { pendingComposerPayload } from "#lib/stores/pendingComposerPayload.ts";
-import { elicitationToResume } from "#lib/stores/elicitationResume.ts";
 import {
 	newConversationsStore,
 	CONVERSATIONS_CONTEXT_KEY,
@@ -153,8 +151,8 @@ let posts: { chat: string; inputs?: string }[];
 let stops: string[];
 let polls: number;
 let respond: (signal?: AbortSignal | null) => Response | Promise<Response>;
-/** What each posted send named and carried. */
-let sent: { resumeElicitationId?: string; files: number; signal?: AbortSignal | null }[];
+/** What each posted send carried. */
+let sent: { files: number; signal?: AbortSignal | null }[];
 let stopAnswer: () => Response;
 /** What a poll of the conversation finds: a turn that never settles keeps the poll going. */
 let settled: boolean;
@@ -172,7 +170,6 @@ beforeEach(() => {
 	reading = undefined;
 	Object.assign(navigating, { to: null });
 	error.set(undefined);
-	elicitationToResume.set(null);
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -182,22 +179,16 @@ beforeEach(() => {
 				stops.push(stop[1]);
 				return stopAnswer();
 			}
-			if (url.endsWith("/conversations/c1")) {
+			if (url.includes("/conversations/c1/messages?leaf=")) {
 				polls++;
-				const tree = dataFor("c1").messages;
-				if (!settled) Object.assign(tree[1], { updates: [], generationId: "g" });
-				return new Response(superjson.stringify({ messages: tree }), { status: 200 });
+				return Response.json({ items: [{ status: settled ? "done" : "running" }] });
 			}
 			const chat = url.match(/\/conversation\/(\w+)$/)?.[1];
 			if (chat && init?.method === "POST") {
 				const form = init.body as FormData;
-				const post = JSON.parse(String(form.get("data"))) as {
-					inputs?: string;
-					resumeElicitationId?: string;
-				};
+				const post = JSON.parse(String(form.get("data"))) as { inputs?: string };
 				posts.push({ chat, inputs: post.inputs });
 				sent.push({
-					resumeElicitationId: post.resumeElicitationId,
 					files: form.getAll("files").length,
 					signal: init.signal,
 				});
@@ -376,17 +367,6 @@ describe("while the next chat is still loading", () => {
 		await settle();
 		expect(posts).toEqual([]);
 		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
-	});
-
-	it("an answered prompt is not resumed until its chat is back", async () => {
-		const { leave } = await mount();
-		respond = running;
-		leave("c2");
-		await settle(50);
-		elicitationToResume.set({ conversationId: "c1", elicitationId: "e" });
-		await settle(300);
-		expect(posts).toEqual([]);
-		expect(get(elicitationToResume)).not.toBeNull();
 	});
 });
 
@@ -715,15 +695,6 @@ describe("files attached for the next message", () => {
 		await vi.waitFor(() => expect(posts).toHaveLength(2));
 		await expectKept(page, 2);
 	});
-
-	it("stay there when a tool prompt is answered", async () => {
-		const page = await mount();
-		await page.attach("notes.txt");
-		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
-		await vi.waitFor(() => expect(posts).toHaveLength(1));
-		expect(sent[0].resumeElicitationId).toBe("e1");
-		await expectKept(page);
-	});
 });
 
 describe("a posted send left before its response", () => {
@@ -814,26 +785,6 @@ describe("the automatic Continue prompt", () => {
 		expect(posts).toHaveLength(1);
 		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
 		expect(box().value).toBe("");
-	});
-});
-
-describe("a tool prompt answered while a send waits", () => {
-	it("is resumed after that send, not dropped", async () => {
-		const { type } = await mount();
-		const release = holdRefresh();
-		type("two");
-		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(1));
-		type("three");
-		await settle();
-		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
-		await settle();
-		release();
-		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(2));
-		await settle();
-		release();
-		await vi.waitFor(() => expect(posts).toHaveLength(3));
-		expect(sent.map((post) => post.resumeElicitationId)).toEqual([undefined, undefined, "e1"]);
-		release();
 	});
 });
 

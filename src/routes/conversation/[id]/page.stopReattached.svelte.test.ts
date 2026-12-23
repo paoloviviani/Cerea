@@ -2,7 +2,7 @@ import ConversationPage from "./+page.svelte";
 import { renderWithApp, appNavigation, setPage } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { writable } from "svelte/store";
-import superjson from "superjson";
+import { FakeReplyStream } from "#lib/components/__tests__/fakeReplyStream.ts";
 import { page as browserPage, userEvent } from "vitest/browser";
 import {
 	newConversationsStore,
@@ -126,22 +126,14 @@ const dataFor = (messages: unknown[]) => ({
 	turnState: null,
 });
 
-/** The re-attach stream: open and silent, as while a card waits. */
-class SilentEventSource {
-	static opened = 0;
-	constructor() {
-		SilentEventSource.opened++;
-	}
-	addEventListener() {}
-	close() {}
-}
-
 /** What the server holds once the stopped turn is saved, and while it is not. */
 let saved = false;
 /** Set to hold the stop request open. */
 let stopHeld: Promise<void> | undefined;
 /** The status the stop request is answered with. */
 let stopStatus = 200;
+/** What each stop through the API named. */
+let stopBodies: unknown[];
 /** The reply stream of a send, fed by the test. */
 let reply: ReadableStreamDefaultController<Uint8Array> | undefined;
 
@@ -157,20 +149,19 @@ beforeEach(() => {
 	stopHeld = undefined;
 	stopStatus = 200;
 	reply = undefined;
-	vi.stubGlobal("EventSource", SilentEventSource);
+	stopBodies = [];
+	FakeReplyStream.reset();
+	vi.stubGlobal("EventSource", FakeReplyStream);
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			if (url.endsWith("/stop-generating")) {
+			if (url.endsWith("/messages/a0/stop")) {
+				stopBodies.push(JSON.parse(String(init?.body)));
 				await stopHeld;
 				return new Response("{}", { status: stopStatus });
-			} else if (url.endsWith("/conversations/c1")) {
-				const extra = saved ? { interrupted: true } : {};
-				return new Response(
-					superjson.stringify({ messages: treeWith([running, request], extra) }),
-					{ status: 200 }
-				);
+			} else if (url.endsWith("/conversations/c1/messages?leaf=a0&limit=1")) {
+				return Response.json({ items: [{ status: saved ? "stopped" : "running" }] });
 			} else if (url.endsWith("/conversation/c1") && init?.method === "POST") {
 				return new Response(new ReadableStream({ start: (c) => void (reply = c) }), {
 					status: 200,
@@ -231,7 +222,9 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 		});
 		await stop();
 		// Still running on the server: asked again, and not refreshed yet.
-		await vi.waitFor(() => expect(calls("/conversations/c1")).toBeGreaterThan(1));
+		await vi.waitFor(() =>
+			expect(calls("/conversations/c1/messages?leaf=a0&limit=1")).toBeGreaterThan(1)
+		);
 		expect(appNavigation().invalidate).not.toHaveBeenCalled();
 		saved = true;
 		await vi.waitFor(() => expect(allow()).toBeUndefined(), { timeout: 8000 });
@@ -246,10 +239,10 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 			await screen.rerender({ data: dataFor(treeWith([running, request])) } as never);
 		});
 		stopStatus = 500;
-		const followed = SilentEventSource.opened;
+		const followed = FakeReplyStream.opened.length;
 		await stop();
-		await vi.waitFor(() => expect(calls("/stop-generating")).toBe(4), { timeout: 8000 });
-		await vi.waitFor(() => expect(SilentEventSource.opened).toBe(followed + 1));
+		await vi.waitFor(() => expect(calls("/messages/a0/stop")).toBe(4), { timeout: 8000 });
+		await vi.waitFor(() => expect(FakeReplyStream.opened.length).toBe(followed + 1));
 		await vi.waitFor(() =>
 			expect(screen.container.querySelector(".stop-generating-btn")).not.toBeNull()
 		);
@@ -300,7 +293,7 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 		});
 		stopStatus = 500;
 		await stop();
-		await vi.waitFor(() => expect(calls("/stop-generating")).toBe(4), { timeout: 8000 });
+		await vi.waitFor(() => expect(calls("/messages/a0/stop")).toBe(4), { timeout: 8000 });
 		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
 		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
 		await userEvent.fill(box, "another question");
@@ -318,6 +311,115 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 		reply?.close();
 		await new Promise((ok) => setTimeout(ok, 300));
 		expect(appNavigation().invalidate).not.toHaveBeenCalled();
+		screen.unmount();
+	});
+});
+
+/** The stream the mounted page follows. */
+const followedStream = () =>
+	vi.waitFor(() => {
+		const stream = FakeReplyStream.opened.at(-1);
+		if (!stream) throw new Error("no stream yet");
+		return stream;
+	});
+
+/** The approval answered, the turn running again, and its first words. */
+function carryOn(stream: FakeReplyStream) {
+	stream.emit(
+		"elicitation",
+		{
+			type: "elicitation",
+			subtype: "resolved",
+			id: stopped.elicitationId,
+			afterPart: 0,
+			elicitation: {
+				elicitationId: stopped.elicitationId,
+				action: "accept",
+				resolution: "user",
+			},
+		},
+		1
+	);
+	stream.replay("");
+	sayNext(stream, "Saved it.", 2);
+}
+
+/** Text, and an event after it: in raw mode the next one is what shows the text. */
+function sayNext(stream: FakeReplyStream, text: string, id: number) {
+	stream.delta(text, id);
+	const keepAlive = {
+		type: "status",
+		id: "status",
+		afterPart: 1,
+		status: { status: "keepAlive" },
+	};
+	setTimeout(() => stream.emit("status", keepAlive), 150);
+}
+
+const posted = () =>
+	vi
+		.mocked(fetch)
+		.mock.calls.filter(([, init]) => init?.method === "POST")
+		.map(([url]) => String(url));
+
+describe("a followed reply", () => {
+	it("is stopped at the last event that was drawn", async () => {
+		const { screen, stop } = await mount();
+		saved = true;
+		const stream = await followedStream();
+		carryOn(stream);
+		await expect.element(screen.getByText("Saved it.")).toBeInTheDocument();
+		sayNext(stream, " And more.", 3);
+		await expect.element(screen.getByText("Saved it. And more.")).toBeInTheDocument();
+		await stop();
+		await vi.waitFor(() => expect(stopBodies).toEqual([{ lastEvent: 3 }]));
+		screen.unmount();
+	});
+
+	it("goes on here when the approval is answered elsewhere, with nothing posted", async () => {
+		const { screen, allow } = await mount();
+		carryOn(await followedStream());
+		await expect.element(screen.getByText("Saved it.")).toBeInTheDocument();
+		await vi.waitFor(() => expect(allow()).toBeUndefined());
+		expect(posted()).toEqual([]);
+		screen.unmount();
+	});
+
+	it("goes on after an answer given here, which only answers", async () => {
+		const { screen, allow } = await mount();
+		const stream = await followedStream();
+		allow()?.click();
+		await vi.waitFor(() =>
+			expect(posted()).toEqual([
+				expect.stringMatching(
+					new RegExp(`/api/v3/conversations/c1/approvals/${stopped.elicitationId}$`)
+				),
+			])
+		);
+		carryOn(stream);
+		await expect.element(screen.getByText("Saved it.")).toBeInTheDocument();
+		// The server resumes: no send from here, and no second stream.
+		expect(posted()).toHaveLength(1);
+		expect(FakeReplyStream.opened).toHaveLength(1);
+		screen.unmount();
+	});
+
+	it("is read again now and then when the stream is refused, then followed", async () => {
+		FakeReplyStream.onOpen = (stream) => {
+			if (FakeReplyStream.opened.length === 1) stream.fail("refused");
+		};
+		const { screen } = await mount();
+		appNavigation().invalidate.mockImplementation(async () => {
+			await screen.rerender({
+				data: dataFor(treeWith([running, request], { content: "Read again." })),
+			} as never);
+		});
+		await new Promise((ok) => setTimeout(ok, 1500));
+		// Not at once: a refusal would only be met again.
+		expect(FakeReplyStream.opened).toHaveLength(1);
+		expect(appNavigation().invalidate).not.toHaveBeenCalled();
+		await expect.element(screen.getByText("Read again."), { timeout: 8000 }).toBeInTheDocument();
+		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(2));
 		screen.unmount();
 	});
 });

@@ -32,6 +32,11 @@ export interface ConsumeContext {
 	 * the last event any of it came from. Undefined while some of it has no number yet.
 	 */
 	onDrawn?: (eventNumber: number | undefined) => void;
+	/**
+	 * After a Stop: text still buffered is not drawn. The reply is cut to what was on screen, so
+	 * drawing it now would show text that the next load takes away again.
+	 */
+	discardBuffered?: () => boolean;
 }
 
 /**
@@ -94,6 +99,7 @@ export async function consumeMessageUpdates(
 	};
 
 	const flushBuffer = (currentTime: Date) => {
+		if (ctx.discardBuffered?.()) return;
 		if (buffer.length === 0 && !updatesDirty && cutAt === undefined) return;
 		if (buffer.length > 0 || cutAt !== undefined) {
 			// In one assignment: a replaced text is never seen cut and not yet written again.

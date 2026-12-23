@@ -1,9 +1,9 @@
 import { m } from "#lib/paraglide/messages.js";
-import { base } from "#lib/utils/base.ts";
-import { elicitationToResume } from "#lib/stores/elicitationResume.ts";
+import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+import { answeredReply } from "#lib/stores/answeredReply.ts";
 import type { ElicitationAction, ElicitationValue } from "#lib/types/McpElicitation.ts";
 
-/** Shared, so neither answer path can forget to ask for the parked run to be continued. */
+/** Answer an approval, a question or a form. The server carries the reply on. */
 export async function sendElicitationAnswer({
 	conversationId,
 	elicitationId,
@@ -15,36 +15,22 @@ export async function sendElicitationAnswer({
 	action: ElicitationAction;
 	content?: Record<string, ElicitationValue>;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-	let res: Response;
+	let answered: { messageId?: string };
 	try {
-		res = await fetch(`${base}/conversation/${conversationId}/elicitation`, {
-			method: "POST",
-			// Without Accept, SvelteKit answers `error()` with an HTML page.
-			headers: { "Content-Type": "application/json", Accept: "application/json" },
-			body: JSON.stringify({ elicitationId, action, ...(content ? { content } : {}) }),
-		});
-	} catch {
-		return { ok: false, error: m["chat.errors.answer_not_sent"]() };
-	}
-
-	const body = await res.json().catch(() => null);
-	if (!res.ok) {
-		const message = (body as { message?: unknown } | null)?.message;
+		answered = await apiV3<{ messageId?: string }>(
+			`/conversations/${encodeURIComponent(conversationId)}/approvals/${encodeURIComponent(elicitationId)}`,
+			{ method: "POST", body: { action, ...(content ? { content } : {}) } }
+		);
+	} catch (err) {
+		// The server's own sentence is shown; a lost connection has none.
 		return {
 			ok: false,
-			error: typeof message === "string" ? message : m["chat.errors.answer_not_sent"](),
+			error: err instanceof ApiV3Error ? err.message : m["chat.errors.answer_not_sent"](),
 		};
 	}
 
-	// A parked call has nothing waiting on it, so answering only records the answer — the
-	// run that continues it has to be started.
-	const parsed = body as { resume?: boolean; messageId?: string } | null;
-	if (parsed?.resume) {
-		elicitationToResume.set({
-			conversationId,
-			elicitationId,
-			...(parsed.messageId ? { messageId: parsed.messageId } : {}),
-		});
+	if (answered.messageId) {
+		answeredReply.set({ conversationId, messageId: answered.messageId });
 	}
 	return { ok: true };
 }
