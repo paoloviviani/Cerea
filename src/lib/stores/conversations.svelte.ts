@@ -23,30 +23,28 @@
 import { browser } from "$app/env";
 import { getContext, setContext } from "svelte";
 import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
-import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
+import { listChats } from "#lib/utils/chatApi.ts";
 
 export const CONVERSATIONS_CONTEXT_KEY = "conversationsStore";
-
-interface ConversationListItem {
-	_id: { toString(): string };
-	title: string;
-	updatedAt: Date | string;
-	lastActivityAt?: Date | string;
-	model?: string;
-	projectId?: string;
-}
 
 class ConversationsStore {
 	#list = $state<ConvSidebar[]>([]);
 	#titles = $state<Record<string, string>>({});
+	#nextCursor = $state<string | null>();
 
 	get list(): ConvSidebar[] {
 		return this.#list;
 	}
 
+	/** Where the page after the listed one starts; null when there is none. */
+	get nextCursor(): string | null | undefined {
+		return this.#nextCursor;
+	}
+
 	/** Replace the entire list (called from layout when data.conversations changes). */
-	init(conversations: ConvSidebar[]): void {
+	init(conversations: ConvSidebar[], nextCursor?: string | null): void {
 		this.#list = conversations;
+		this.#nextCursor = nextCursor;
 	}
 
 	/**
@@ -90,31 +88,16 @@ class ConversationsStore {
 	}
 
 	/**
-	 * Re-fetch GET /api/v2/conversations?p=0 and reconcile with the local list.
+	 * Re-fetch the first page of chats and reconcile with the local list.
 	 * Performs a last-write-wins replace so updatedAt ordering reflects the server.
 	 * No-op on the server (browser guard).
 	 */
 	async refresh(): Promise<void> {
 		if (!browser) return;
 		try {
-			const client = useAPIClient();
-			const data = (await client.conversations.get({ query: { p: 0 } }).then(handleResponse)) as {
-				conversations: ConversationListItem[];
-				hasMore: boolean;
-			};
-
-			const defaultModel = undefined; // caller can patch model separately if needed
-			const freshList: ConvSidebar[] = data.conversations.map((conv) => ({
-				id: conv._id.toString(),
-				title: conv.title.trim(),
-				model: conv.model ?? defaultModel,
-				updatedAt: new Date(conv.updatedAt),
-				lastActivityAt: new Date(conv.lastActivityAt ?? conv.updatedAt),
-				// Without it the Chats branch, which leaves project chats out by
-				// this field, listed every project chat until a full reload.
-				...(conv.projectId ? { projectId: conv.projectId } : {}),
-			}));
-			this.#list = freshList;
+			const page = await listChats();
+			this.#list = page.chats;
+			this.#nextCursor = page.nextCursor;
 		} catch (err) {
 			// Non-fatal: keep the existing list rather than blanking the sidebar.
 			console.error("[conversationsStore] refresh failed", err);

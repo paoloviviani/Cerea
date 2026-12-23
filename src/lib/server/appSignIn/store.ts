@@ -13,6 +13,7 @@ import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { IDLE_MS, signInActive } from "./active.ts";
 import { ringAppSignInEnded } from "./ended.ts";
+import { endUploadsOfSignIn } from "#lib/server/uploads/endUploads.ts";
 import { appSessionId } from "./sessionId.ts";
 import {
 	familyOf,
@@ -98,6 +99,12 @@ export async function endAppSignIn(
 	);
 	forgetGatewaySession(appSessionId(id));
 	ringAppSignInEnded(id);
+	// Not for an old token or code that ends nothing: a renewed sign-in keeps its uploads.
+	if (
+		modifiedCount ||
+		!(await collections.appSignIns.countDocuments({ _id: id, ...signInActive() }))
+	)
+		await endUploadsOfSignIn(id);
 	if (modifiedCount) logger.info({ signInId: id.toString(), reason }, "app_sign_in_ended");
 	return modifiedCount > 0;
 }
@@ -122,6 +129,7 @@ export async function deleteAppSignInsOfUser(userId: ObjectId): Promise<number> 
 	for (const { _id } of rows) {
 		forgetGatewaySession(appSessionId(_id));
 		ringAppSignInEnded(_id);
+		await endUploadsOfSignIn(_id);
 	}
 	return deletedCount;
 }

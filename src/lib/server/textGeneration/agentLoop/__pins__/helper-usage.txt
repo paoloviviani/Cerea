@@ -254,6 +254,7 @@
     "subAgentCalls": 1,
     "subAgentInputTokens": 1000,
     "subAgentOutputTokens": 100,
+    "contextTokens": 11,
     "firstTokenMs": 0,
     "at": 1797854400000
   }

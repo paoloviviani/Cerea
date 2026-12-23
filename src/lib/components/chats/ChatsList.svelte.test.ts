@@ -5,7 +5,7 @@
  * the sidebar's store.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import superjson from "superjson";
+import { chatListBody } from "../__tests__/chatList.ts";
 
 import ChatsList from "./ChatsList.svelte";
 import { renderWithApp, setPage } from "../__tests__/renderWithApp";
@@ -66,14 +66,14 @@ describe("ChatsList delete", () => {
 				const url = String(input);
 				const method = init?.method ?? "GET";
 				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
-				if (/\/api\/v2\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
+				if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
 					seen.push({ method, url });
-					return new Response(superjson.stringify({ success: true }));
+					return new Response(null, { status: 204 });
 				}
-				if (/\/api\/v2\/conversations\/[^/]+$/.test(url)) {
+				if (/\/api\/v3\/conversations\/[^/]+$/.test(url)) {
 					return new Response("nope", { status: 404 });
 				}
-				return new Response(superjson.stringify({ conversations: ROWS, hasMore: false }));
+				return Response.json(chatListBody(ROWS));
 			})
 		);
 	});
@@ -107,7 +107,7 @@ describe("ChatsList delete", () => {
 		confirm.click();
 
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
-		expect(seen[0].url).toMatch(/\/api\/v2\/conversations\/a1$/);
+		expect(seen[0].url).toMatch(/\/api\/v3\/conversations\/a1$/);
 		await vi.waitFor(() => expect(text()).not.toContain("Budget talk"));
 		expect(text()).toContain("Trip plan");
 		expect(convsStore.list.some((conv) => String(conv.id) === "a1")).toBe(false);
@@ -125,7 +125,7 @@ describe("ChatsList delete", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/projects")
 					? Response.json({ data: [] })
-					: new Response(superjson.stringify({ conversations: many, hasMore: false }))
+					: Response.json(chatListBody(many))
 			)
 		);
 		await renderWithApp(ChatsList, {} as never);
@@ -172,7 +172,7 @@ describe("ChatsList tabs", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/projects")
 					? Response.json({ data: [] })
-					: new Response(superjson.stringify({ conversations: ROWS, hasMore: false }))
+					: Response.json(chatListBody(ROWS))
 			)
 		);
 		await renderWithApp(ChatsList, {} as never);
@@ -213,7 +213,7 @@ describe("ChatsList tabs", () => {
 					});
 				}
 				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
-				return new Response(superjson.stringify({ conversations: ROWS, hasMore: false }));
+				return Response.json(chatListBody(ROWS));
 			})
 		);
 		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=artifacts" } });
@@ -238,22 +238,21 @@ describe("ChatsList archive", () => {
 				const url = String(input);
 				const method = init?.method ?? "GET";
 				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
-				if (/\/api\/v2\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
+				if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
 					calls.push({ method, url, body: String(init?.body) });
-					return new Response(superjson.stringify({ success: true, leftProject: false }));
+					return Response.json({ leftProject: false });
 				}
-				if (/\/api\/v2\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
+				if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
 					calls.push({ method, url });
-					return new Response(superjson.stringify({ success: true }));
+					return new Response(null, { status: 204 });
 				}
 				listUrls.push(url);
-				return new Response(
-					superjson.stringify({
-						conversations: url.includes("archived=1")
+				return Response.json(
+					chatListBody(
+						url.includes("archived=true")
 							? [{ ...ROWS[0], archivedAt: new Date().toISOString() }]
-							: ROWS,
-						hasMore: false,
-					})
+							: ROWS
+					)
 				);
 			})
 		);
@@ -279,7 +278,7 @@ describe("ChatsList archive", () => {
 
 		(await menuItem("Budget talk", "Archive")).click();
 		await vi.waitFor(() => expect(calls).toHaveLength(1));
-		expect(calls[0].url).toMatch(/\/api\/v2\/conversations\/a1$/);
+		expect(calls[0].url).toMatch(/\/api\/v3\/conversations\/a1$/);
 		expect(JSON.parse(calls[0].body as string)).toEqual({ archived: true });
 		await vi.waitFor(() => expect(text()).not.toContain("Budget talk"));
 		expect(text()).toContain("Trip plan");
@@ -289,7 +288,7 @@ describe("ChatsList archive", () => {
 	it("?tab=archived lists archived chats with Unarchive and Delete, and no Archive", async () => {
 		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=archived" } });
 		await vi.waitFor(() => expect(text()).toContain("Budget talk"));
-		expect(listUrls[0]).toContain("archived=1");
+		expect(listUrls[0]).toContain("archived=true");
 		expect(text()).toContain("Archived chats");
 		const tabs = [...document.body.querySelectorAll('nav[aria-label="Chats sections"] a')];
 		expect(tabs[2].getAttribute("aria-current")).toBe("page");

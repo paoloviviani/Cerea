@@ -32,6 +32,8 @@
 	every toggle.
 -->
 <script lang="ts">
+	import { changeChat, createChat, deleteChat } from "#lib/utils/chatApi.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
 	import { goto } from "$app/navigation";
@@ -43,7 +45,6 @@
 	import RowMenu from "./RowMenu.svelte";
 	import NavConversationItem from "../NavConversationItem.svelte";
 	import { regenerateChatTitle } from "#lib/utils/regenerateTitle.ts";
-	import { handleResponse, useAPIClient } from "#lib/APIClient.ts";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
 	import { projectsRevision } from "#lib/stores/projectsRevision.ts";
 	import {
@@ -67,7 +68,6 @@
 	import { readProjectsTreeOpen, writeProjectsTreeOpen } from "#lib/utils/projectsTreeOpen.ts";
 
 	const settings = useSettingsStore();
-	const client = useAPIClient();
 	// A chat named by its first generation gets the title here too, live.
 	const convsStore = useConversationsStore();
 	const moveConversation = useMoveConversation();
@@ -233,7 +233,7 @@
 	 * The `+` beside a project means "chat with what this project knows", not
 	 * "change what this project is" — that stays with the `⋯` menu. The only
 	 * thing needed is creating the conversation *with the project attached*:
-	 * `/conversation` takes a projectId, and the project's instructions and
+	 * creation takes a projectId, and the project's instructions and
 	 * knowledge bases join every turn at generation time from `conv.projectId`
 	 * (ADR 0062), so there is nothing to copy in here. Which is why starting a
 	 * chat never needed the overlay at all — the overlay only created the
@@ -252,21 +252,7 @@
 			: models[0].id;
 		starting = project.id;
 		try {
-			const response = await fetch(`${base}/conversation`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ model, projectId: project.id }),
-			});
-			if (!response.ok) {
-				let message: string = m["nav.projects.start_failed"]();
-				try {
-					message = ((await response.json()) as { message?: string }).message ?? message;
-				} catch {
-					// An HTML error page says the same thing less usefully.
-				}
-				throw new Error(message);
-			}
-			const { conversationId } = (await response.json()) as { conversationId: string };
+			const { id: conversationId } = await createChat({ model, projectId: project.id });
 			// The branch keeps its own lists, so put the new chat where the row
 			// will show it when this comes back: opened, counted, first in the
 			// folder. No refetch — the title arrives when the generation names it.
@@ -295,7 +281,8 @@
 			}
 			await goto(`${base}/conversation/${conversationId}`);
 		} catch (err) {
-			alert(err instanceof Error ? err.message : m["nav.projects.start_failed"]());
+			const failed = m["nav.projects.start_failed"]();
+			alert(errorSentence(err, failed, () => failed));
 		} finally {
 			starting = null;
 		}
@@ -317,7 +304,7 @@
 			),
 		};
 		try {
-			await client.conversations({ id: conversationId }).patch({ title }).then(handleResponse);
+			await changeChat(conversationId, { title });
 		} catch (err) {
 			console.error(err);
 			alert(m["nav.projects.rename_failed"]());
@@ -359,7 +346,7 @@
 				: entry
 		);
 		try {
-			await client.conversations({ id: conversationId }).delete().then(handleResponse);
+			await deleteChat(conversationId);
 		} catch (err) {
 			console.error(err);
 			// The server kept the chat (it is not the caller's, or the request

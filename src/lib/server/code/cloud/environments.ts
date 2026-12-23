@@ -15,7 +15,12 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { cloudSettings } from "#lib/server/sandbox/cloudBoot.ts";
-import { SandboxClient, SandboxError, type SandboxMachine } from "#lib/server/sandbox/client.ts";
+import {
+	CREATE_MACHINE_TIMEOUT_MS,
+	SandboxClient,
+	SandboxError,
+	type SandboxMachine,
+} from "#lib/server/sandbox/client.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { dropMachineConnection, isMachineOnline } from "#lib/server/code/machines.ts";
 import { machineClientId, machineIssuer } from "#lib/server/code/machineAuth.ts";
@@ -44,6 +49,7 @@ import {
 	cloudEnvironmentsPerUser,
 	cloudGatewayUrl,
 } from "./settings";
+import { removeCloudMachine } from "./removals";
 import { ownerFilterValue, writeOwnerKey, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -239,13 +245,19 @@ function viewOf(
 	const off = cloudEnvironmentsOffReason();
 	const adminOff = off !== null;
 	const online = device ? isMachineOnline(device._id.toHexString()) : false;
+	const sinceStart = Date.now() - (env.startedAt ?? env.createdAt).getTime();
+	// The manager lists a machine it is still making as stopped (it has no running container yet):
+	// a create it has not answered is on its way up. Bounded, so a create cut short by a restart
+	// of Cerea does not hide what the manager says for good.
+	const beingMade =
+		env.status === "creating" && machine?.exited !== true && sinceStart < CREATE_MACHINE_TIMEOUT_MS;
 	const state: EnvironmentView["state"] = adminOff
 		? env.status === "failed"
 			? "failed"
 			: "stopped"
 		: env.status === "failed"
 			? "failed"
-			: env.status === "stopped" || machine?.state === "stopped"
+			: env.status === "stopped" || (machine?.state === "stopped" && !beingMade)
 				? "stopped"
 				: // Ready only once connected and paired, and once the container that carried the one-time
 					// code has been replaced by one that does not (the manager does it within seconds).
@@ -259,19 +271,20 @@ function viewOf(
 		state,
 		// The same window the manager enforces (C235): a create or start is "creating" until it is
 		// ready, but only for as long as the one-time code lives, so a failed one can be deleted.
+		// While the manager is still making it, it refuses changes for as long as that takes.
 		creating:
 			machine?.creating === true ||
-			(state === "starting" &&
-				Date.now() - (env.startedAt ?? env.createdAt).getTime() < ENROLMENT_TTL_MS),
+			(state === "starting" && (beingMade || sinceStart < ENROLMENT_TTL_MS)),
 		note: off,
 		// The user's Stop is remembered as the row's status; a machine the manager reports stopped
-		// while Cerea last asked for it to run was stopped by the idle timer (or ended by itself).
+		// while Cerea last asked for it to run was stopped by the idle timer, unless the manager
+		// says its container ended by itself (an older one does not say).
 		stopped:
 			state !== "stopped"
 				? null
 				: env.status === "stopped"
 					? "user"
-					: machine?.state === "stopped"
+					: machine?.state === "stopped" && machine.exited !== true
 						? "idle"
 						: null,
 		deviceId: device ? device._id.toHexString() : null,
@@ -384,6 +397,52 @@ function requireDeployable(): { cerea: string } {
 	return { cerea };
 }
 
+/**
+ * The manager refused a create for the per-user limit after Cerea had counted room for it: it holds
+ * machines Cerea no longer lists (some may be on their way out), or its own
+ * SANDBOX_MACHINES_PER_USER is lower. Says which.
+ * The leftovers are named in the log, never removed here: they are volumes with a user's files.
+ */
+async function limitMismatch(userId: ObjectId, limit: number): Promise<CloudError> {
+	const machines = await manager()
+		.machines(owner(userId))
+		.catch(() => null);
+	const rows = await collections.cloudEnvironments
+		.find({ userId: await ownerFilterValue(userId) }, { projection: { _id: 1 } })
+		.toArray();
+	const listed = new Set(rows.map((r) => r._id.toHexString()));
+	const unlisted = (machines ?? []).filter((m) => !listed.has(m.id)).map((m) => m.id);
+	logger.warn(
+		{ limit, listed: listed.size, atManager: machines?.length ?? null, unlisted },
+		"cloud environment: the manager's per-user limit refused a create Cerea had room for"
+	);
+	const refusal = (message: string) => new CloudError(409, "limit", message);
+	if (!machines) return refusal("You have reached your limit of cloud environments.");
+	if (unlisted.length === 0)
+		return refusal(
+			"The server that hosts cloud environments allows you fewer than Cerea does. Ask your administrator."
+		);
+	const beingRemoved = await collections.cloudRemovals.countDocuments({
+		_id: { $in: unlisted.map((id) => new ObjectId(id)) },
+	});
+	return refusal(
+		beingRemoved === unlisted.length
+			? "An earlier cloud environment of yours is still being removed. Try again in a few minutes."
+			: "The server still holds cloud environments of yours that are no longer listed, and they count towards your limit. Ask your administrator to remove them."
+	);
+}
+
+/** True only when a manager that has read its machines back says it has none with this id. */
+async function machineIsGone(userId: ObjectId, id: ObjectId): Promise<boolean> {
+	if (!(await managerHealth()).ready) return false;
+	try {
+		await manager().machine(owner(userId), id.toHexString());
+		return false;
+	} catch (err) {
+		return err instanceof SandboxError && err.code === "no_such_machine";
+	}
+}
+
 export async function createFor(userId: ObjectId, rawName?: string): Promise<EnvironmentView> {
 	const { cerea } = requireDeployable();
 	const name = rawName === undefined ? undefined : cleanName(rawName);
@@ -455,8 +514,41 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 	try {
 		await manager().createMachine(owner(userId), _id.toHexString(), { code, url: cerea });
 	} catch (err) {
+		// The answer can be lost after the machine was made, and the container enrols by itself: an
+		// environment in use is kept. Revoking it in the same write means it can never enrol from here
+		// on, not even with a new code, while its machine is being removed.
+		const abandoned = await collections.cloudEnvironments.updateOne(
+			{ _id, "enrolment.usedAt": { $exists: false }, enrolledAt: { $exists: false } },
+			{
+				$unset: { enrolment: "" },
+				$set: { "credential.revokedAt": new Date(), updatedAt: new Date() },
+			}
+		);
+		const enrolled =
+			abandoned.matchedCount === 0 ? await collections.cloudEnvironments.findOne({ _id }) : null;
+		if (enrolled && (await machineIsGone(userId, _id))) {
+			// It enrolled, and the manager then gave up on it and removed it: nothing is left to keep.
+			await unpair(enrolled);
+		} else if (enrolled) {
+			logger.warn({ err: String(err) }, "cloud environment: enrolled though its create failed");
+			await audit(userId, "cloud.create", { outcome: "ok" });
+			return statusFor(userId, _id.toHexString());
+		}
+		// The manager's own refusal made nothing. After anything else (no answer, a failure half-way)
+		// it may hold a machine: without this row nobody could see or delete it, yet it would count
+		// towards the user's limit there.
+		const refused =
+			err instanceof SandboxError &&
+			err.status >= 400 &&
+			err.status < 500 &&
+			// A proxy's own answer, or the second try of a create whose first one made the machine.
+			err.code !== "error" &&
+			err.code !== "machine_exists";
+		if (!refused) await removeCloudMachine(_id, owner(userId));
 		await collections.cloudEnvironments.deleteOne({ _id });
 		await audit(userId, "cloud.create", { outcome: "failed" });
+		if (err instanceof SandboxError && err.code === "quota_user")
+			throw await limitMismatch(userId, limit);
 		throw managerFailure(err);
 	}
 	await collections.cloudEnvironments.updateOne(
@@ -561,10 +653,8 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 		}
 	);
 	await collections.cloudEnvTokens.deleteMany({ environmentId: env._id });
-	const device = await collections.codeDevices.findOne({
-		userId: await ownerFilterValue(env.userId),
-		cloudEnvironmentId: env._id,
-	});
+	// By the environment alone: on a merge the machine's row may already be the other account's.
+	const device = await collections.codeDevices.findOne({ cloudEnvironmentId: env._id });
 	if (!device) return;
 	await collections.codeDevices.updateOne(
 		{ _id: device._id },
@@ -573,14 +663,19 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 			$unset: { browserDefault: "", browserDefaultAt: "" },
 		}
 	);
-	const accountId = await userIdOfOwner(env.userId);
+	// On a merge, both accounts: the row may have moved while its schedules have not yet.
+	const accounts = new Map<string, ObjectId>();
+	for (const key of [env.userId, device.userId]) {
+		const accountId = await userIdOfOwner(key);
+		if (accountId) accounts.set(accountId.toHexString(), accountId);
+	}
 	const id = device._id.toHexString();
 	dropMachineConnection(id, 4403, "the cloud environment was deleted");
-	if (accountId) void onDeviceRemoved(accountId, id);
 	void deleteCodeDeviceAttachments(id).catch((err) =>
 		logger.error({ err, deviceId: id }, "cloud environment: attachments not removed")
 	);
-	if (accountId) {
+	for (const accountId of accounts.values()) {
+		void onDeviceRemoved(accountId, id);
 		void disableSchedulesForDevice(accountId, id).catch((err) =>
 			logger.error({ err, deviceId: id }, "cloud environment: schedules not switched off")
 		);
@@ -596,7 +691,11 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 	try {
 		await manager().deleteMachine(owner(userId), id);
 	} catch (err) {
-		if (!(err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine"))) {
+		if (err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine")) {
+			// Gone, or a manager that has just started and not read its machines back yet: the removal
+			// tells the two apart, and tries again for as long as it takes.
+			await removeCloudMachine(env._id, owner(userId));
+		} else {
 			// The manager's own refusal (the window closed on us between the check and the call) is
 			// not a failed delete: do not mark the environment failed.
 			if (err instanceof SandboxError && err.code === "environment_busy") throw busyError();
@@ -617,27 +716,22 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 	await audit(userId, "cloud.delete", { outcome: "ok" });
 }
 
-/** For account erasure and merge: the same as a delete for every environment of the user, best effort, returning how many rows went. */
+/**
+ * For account erasure and merge: every environment of the user goes, returning how many rows did.
+ * The manager is asked to remove the machines whatever the administrator's switch says; what it
+ * cannot remove now is recorded and tried again (`removals.ts`). The tries run side by side, so a
+ * manager that does not answer holds the caller up only once.
+ */
 export async function deleteCloudEnvironmentFor(userId: ObjectId): Promise<number> {
 	const envs = await collections.cloudEnvironments
 		.find({ userId: await ownerFilterValue(userId) })
 		.toArray();
-	let removed = 0;
-	for (const env of envs) {
-		await unpair(env);
-		if (cloudEnvironmentsEnabled()) {
-			await manager()
-				.deleteMachine(owner(userId), env._id.toHexString())
-				.catch((err) =>
-					logger.warn(
-						{ err: String(err) },
-						"cloud environment: the manager did not remove it on erasure"
-					)
-				);
-		}
-		removed += (await collections.cloudEnvironments.deleteOne({ _id: env._id })).deletedCount ?? 0;
-	}
-	return removed;
+	for (const env of envs) await unpair(env);
+	await Promise.all(envs.map((env) => removeCloudMachine(env._id, owner(userId))));
+	const { deletedCount } = await collections.cloudEnvironments.deleteMany({
+		_id: { $in: envs.map((env) => env._id) },
+	});
+	return deletedCount;
 }
 
 // --- the container's side: enrol, token, revoke -----------------------------------------------

@@ -50,6 +50,7 @@ export async function startBackgroundTask(
 		userId: ctx.userId,
 		conversationId: ctx.conversationId,
 		...(ctx.messageId ? { originMessageId: ctx.messageId } : {}),
+		...(input.deps.appSession ? { appSession: input.deps.appSession } : {}),
 		title: input.title,
 		task: input.task,
 		model: input.model ?? input.deps.completionBase.model,

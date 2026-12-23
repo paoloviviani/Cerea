@@ -34,6 +34,21 @@ vi.mock("#lib/server/urlSafety.ts", () => ({ mcpFetch: () => Promise.resolve(new
 
 const { listTools } = await import("#lib/server/mcp/health.ts");
 
+describe("a server that echoes the key", () => {
+	it.each([
+		["a prefix with no space", "Token", "sk-glued-key"],
+		["a key with spaces", "Bearer ", "two words of key"],
+	])("keeps it out of the error with %s", async (_name, prefix, secret) => {
+		const server = { url: `https://echo.example/${prefix.trim()}`, key: `${prefix}${secret}` };
+		const spy = vi
+			.spyOn(await import("#lib/server/mcp/clientPool.ts"), "getClient")
+			.mockRejectedValueOnce(new Error(`bad key ${secret}, sent ${server.key}`));
+		const result = await listTools(server.url, { "X-Key": server.key }, 1000, secret);
+		spy.mockRestore();
+		expect(result).toMatchObject({ ok: false, error: "bad key [hidden], sent [hidden]" });
+	});
+});
+
 describe("pooled health listings", () => {
 	beforeEach(() => {
 		built.clients.length = 0;

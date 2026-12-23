@@ -5,11 +5,12 @@
  * The stored shape is unchanged: messages stay an array inside the conversation.
  * See docs/dev/message-writes.md.
  */
-import type { ObjectId } from "mongodb";
+import type { Filter, ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { setStorable } from "#lib/server/conversation/dollarKeys.ts";
 import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdates.ts";
 import { convertLegacyConversation } from "#lib/utils/tree/convertLegacyConversation.ts";
+import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 
 export type AppendResult = "appended" | "id-in-use" | "parent-gone" | "conversation-gone";
@@ -95,14 +96,20 @@ export async function appendTurnMessages(
 /**
  * Marks a parked answer as running again under `generationId`: the send that answers a prompt
  * creates no message. `scheduled` says whether a scheduled run resumes it, which a later resume
- * by the sweeper reads: a browser that continues the answer clears the mark. False when the
+ * by the sweeper reads: a browser that continues the answer clears the mark. `clientAbilities`
+ * and `timezone` are those of the client that answered, which runs what the turn does next.
+ * False when the
  * message or its conversation is gone.
  */
 export async function startResumedTurn(
 	conversationId: ObjectId,
 	messageId: Message["id"],
 	generationId: string,
-	scheduled: boolean
+	{
+		scheduled,
+		clientAbilities,
+		timezone,
+	}: { scheduled: boolean; clientAbilities?: string[]; timezone?: string }
 ): Promise<boolean> {
 	const now = new Date();
 	const result = await collections.conversations.updateOne(
@@ -111,10 +118,17 @@ export async function startResumedTurn(
 			$set: {
 				"messages.$.generationId": generationId,
 				...(scheduled ? { "messages.$.scheduledTurn": true } : {}),
+				...(clientAbilities ? { "messages.$.clientAbilities": clientAbilities } : {}),
+				...(timezone ? { "messages.$.timezone": timezone } : {}),
 				updatedAt: now,
 				lastActivityAt: now,
 			},
-			$unset: { archivedAt: "", ...(scheduled ? {} : { "messages.$.scheduledTurn": "" }) },
+			$unset: {
+				archivedAt: "",
+				...(scheduled ? {} : { "messages.$.scheduledTurn": "" }),
+				...(clientAbilities ? {} : { "messages.$.clientAbilities": "" }),
+				...(timezone ? {} : { "messages.$.timezone": "" }),
+			},
 		}
 	);
 	return result.matchedCount > 0;
@@ -171,15 +185,33 @@ export async function saveTurnMessage(
 }
 
 /**
+ * Stores a compaction summary on the last message it covers, by id. False when the message or its
+ * conversation was deleted. Not one of TURN_FIELDS: a turn saving its own answer leaves it alone.
+ */
+export async function saveCompaction(
+	conversationId: ObjectId,
+	messageId: Message["id"],
+	compaction: NonNullable<Message["compaction"]>
+): Promise<boolean> {
+	const result = await collections.conversations.updateOne(
+		{ _id: conversationId, "messages.id": messageId },
+		{ $set: { "messages.$.compaction": compaction, updatedAt: new Date() } }
+	);
+	return result.matchedCount > 0;
+}
+
+/**
  * Removes a message and everything under it, and its id from its parent's `children`, in one
  * update, so a send that lands at the same time is kept.
  */
 export async function deleteMessageSubtree(
 	conversationId: ObjectId,
-	messageId: Message["id"]
+	messageId: Message["id"],
+	/** Delete only while the conversation also matches this: checked in the same write. */
+	only: Filter<Conversation> = {}
 ): Promise<boolean> {
 	const result = await collections.conversations.updateOne(
-		{ _id: conversationId, "messages.id": messageId },
+		{ _id: conversationId, "messages.id": messageId, ...only },
 		[
 			{
 				$set: {

@@ -21,8 +21,12 @@
 	import type { PermissionClass } from "#lib/types/machineProtocol.ts";
 	import type { RelayCardView } from "#lib/types/CodeRelay.ts";
 	import { isDetailsOpen, setDetailsOpen } from "#lib/stores/approvalDetails.ts";
-	import { recurrenceText } from "#lib/utils/scheduleFormat.ts";
-	import type { Recurrence } from "#lib/types/Schedule.ts";
+	import {
+		askedByLabel,
+		browseReasonText,
+		scheduleFactsOf,
+		type ApprovalFact,
+	} from "#lib/utils/approvalText.ts";
 	import { ALWAYS_CAPPED, type AlwaysCapped } from "#lib/utils/alwaysCappedContext.ts";
 	import {
 		ALWAYS_ASKS_KEYS,
@@ -73,21 +77,7 @@
 	const toolApproval = $derived(request.toolApproval);
 	/** A browsing sub-agent's ask (ADR 0116): the sentence, the site, a picture of the element. */
 	const browse = $derived(onanswer === undefined ? request.browse : undefined);
-	const BROWSE_REASONS: Record<string, () => string> = {
-		submit: m["chat.approval.browse.reason.submit"],
-		verb: m["chat.approval.browse.reason.verb"],
-		download: m["chat.approval.browse.reason.download"],
-		"new-domain": m["chat.approval.browse.reason.new-domain"],
-		"unknown-element": m["chat.approval.browse.reason.unknown-element"],
-		"bad-url": m["chat.approval.browse.reason.bad-url"],
-		clipboard: m["chat.approval.browse.reason.clipboard"],
-		"user-tab": m["chat.approval.browse.reason.user-tab"],
-		upload: m["chat.approval.browse.reason.upload"],
-		script: m["chat.approval.browse.reason.script"],
-		dialog: m["chat.approval.browse.reason.dialog"],
-		drag: m["chat.approval.browse.reason.drag"],
-	};
-	const browseReason = $derived(browse?.reason ? BROWSE_REASONS[browse.reason]?.() : undefined);
+	const browseReason = $derived(browseReasonText(browse?.reason));
 
 	/**
 	 * The agent path's "always" for a file edit is scoped by the machine to the
@@ -138,21 +128,7 @@
 	 * ("Subagent ‹title›"), since the tool and its args alone do not say
 	 * which session is blocked on this click.
 	 */
-	let subagentLabel = $derived.by(() => {
-		// One of the chat's own helpers (ADR 0147): named, so it is plain the ask is not the assistant's.
-		const helper = request.helper;
-		if (helper) {
-			const title = helper.title.trim();
-			return helper.kind === "research"
-				? m["chat.approval.helper_research"]()
-				: title
-					? m["chat.approval.helper_named"]({ title })
-					: m["chat.approval.helper"]();
-		}
-		if (!request.childSessionId) return null;
-		const title = request.childTitle?.trim();
-		return title ? m["chat.approval.subagent_named"]({ title }) : m["chat.approval.subagent"]();
-	});
+	let subagentLabel = $derived(askedByLabel(request));
 
 	/** Set when the machine said the ask was already answered (by itself, for a
 	 * subagent its root allows, or by another client): not an error, and the
@@ -246,7 +222,7 @@
 	/** The loop brake is once-only: an "always" on "you are repeating yourself"
 	 * is meaningless, so the machine keeps it once and the card does not offer it. */
 	const onceOnly = $derived(toolApproval?.tool === "doom_loop");
-	type Fact = { label: string; value: string; long?: boolean };
+	type Fact = ApprovalFact;
 	const galopinFacts = $derived.by((): Fact[] => {
 		const args = toolApproval?.args;
 		if (!galopin || !args) return [];
@@ -351,43 +327,9 @@
 	 * no "for this conversation" button: a schedule is confirmed one at a time.
 	 */
 	const proposesSchedule = $derived(onanswer === undefined && toolApproval?.tool === "schedule");
-	const scheduleFacts = $derived.by((): Fact[] => {
-		const args = toolApproval?.args;
-		if (!proposesSchedule || !args) return [];
-		const text = (value: unknown) => (typeof value === "string" ? value : "");
-		const recurrence = args.recurrence as Recurrence | undefined;
-		const facts: Fact[] = [
-			{ label: m["chat.approval.schedule.name"](), value: text(args.name) },
-			{
-				label: m["chat.approval.schedule.repeats"](),
-				value: recurrence ? `${recurrenceText(recurrence)} (${text(args.timezone) || "UTC"})` : "",
-			},
-			{
-				label: m["chat.approval.schedule.where"](),
-				value:
-					args.mode === "new"
-						? m["chat.approval.schedule.where_new"]()
-						: args.mode === "dedicated"
-							? m["chat.approval.schedule.where_dedicated"]()
-							: m["chat.approval.schedule.where_continue"](),
-			},
-			{
-				label: m["chat.approval.schedule.permission"](),
-				value:
-					args.permissionMode === "allow"
-						? m["chat.approval.schedule.permission_allow"]()
-						: m["chat.approval.schedule.permission_ask"](),
-			},
-			{ label: m["chat.approval.schedule.prompt"](), value: text(args.prompt), long: true },
-		];
-		if (typeof args.maxOccurrences === "number") {
-			facts.push({
-				label: m["chat.approval.schedule.stops"](),
-				value: m["chat.approval.schedule.stops_value"]({ count: args.maxOccurrences }),
-			});
-		}
-		return facts.filter((fact) => fact.value !== "");
-	});
+	const scheduleFacts = $derived(
+		proposesSchedule && toolApproval?.args ? scheduleFactsOf(toolApproval.args) : []
+	);
 	const shownFacts = $derived(galopin ? galopinFacts : scheduleFacts);
 
 	/** Plain-words title and risk tags: only for an ordinary tool ask, never for
@@ -774,7 +716,7 @@
 							/>
 						</div>
 						<pre
-							class="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-ink-muted">{summary?.detail &&
+							class="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-ink-muted">{summary?.detail &&
 							toolApproval.tool.toLowerCase() === "bash"
 								? summary.detail
 								: argsJson}</pre>

@@ -32,5 +32,6 @@ export async function deleteTurnRecords(
 		collections.generationEvents.deleteMany(filter),
 		collections.turnStates.deleteMany(filter),
 		collections.parkedCalls.deleteMany(filter),
+		collections.messageSendClaims.deleteMany(filter),
 	]);
 }

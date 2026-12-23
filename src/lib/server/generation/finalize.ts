@@ -74,7 +74,17 @@ export async function markGenerationInterrupted(
 		await collections.mcpElicitations
 			.updateMany(
 				{ generationId, conversationId: run.conversationId, status: "pending" },
-				{ $set: { status: "resolved", action: "cancel", resolvedAt: now, updatedAt: now } }
+				{
+					$set: {
+						status: "resolved",
+						action: "cancel",
+						resolvedAt: now,
+						// Never applied: unconsumed, it would be backfilled as a refusal.
+						consumedAt: now,
+						stopped: true,
+						updatedAt: now,
+					},
+				}
 			)
 			.catch((err) =>
 				logger.error({ err, generationId }, "[generation] failed to close pending elicitations")

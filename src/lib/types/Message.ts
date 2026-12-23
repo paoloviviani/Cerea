@@ -44,6 +44,18 @@ export type Message = Partial<Timestamps> & {
 	 */
 	scheduledTurn?: true;
 
+	/**
+	 * On an answer: what the client that asked for it can run (ADR 0169, section 9), kept so a
+	 * resumed turn has the same. Absent on older answers and headless runs.
+	 */
+	clientAbilities?: string[];
+
+	/**
+	 * On an answer: the asking user's timezone, kept for a resumed turn like `clientAbilities`.
+	 * Never sent to a client.
+	 */
+	timezone?: string;
+
 	// Optional server or client-side reasoning content (inside the think tag)
 	reasoning?: string;
 	score?: -1 | 0 | 1;
@@ -114,6 +126,20 @@ export type Message = Partial<Timestamps> & {
 	 * existed. `redaction.values` is stripped from exports.
 	 */
 	stats?: TurnStats;
+
+	/**
+	 * Set on the last message a compaction summary covers (see `server/textGeneration/compaction`):
+	 * the summary stands, for the model only, for this message and all its ancestors. The user still
+	 * sees every message. Being on the message, it follows branches and goes with a deleted subtree.
+	 * Written only by `saveCompaction` (messageStore.ts).
+	 */
+	compaction?: {
+		summary: string;
+		/** Epoch milliseconds when the summary was made. */
+		at: number;
+		/** The files attached in the covered messages, as the summary's last line lists them. */
+		files?: string[];
+	};
 
 	/**
 	 * 2 on an answer created once the gateway usage tag named the conversation

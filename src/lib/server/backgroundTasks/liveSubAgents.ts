@@ -13,8 +13,11 @@ export interface LiveSubAgent {
 	uuid: string;
 	userId?: string;
 	conversationId?: string;
-	/** Ask the call to stop and become a background task. Resolves once it is on its way. */
-	handoff(): Promise<HandoffAnswer>;
+	/**
+	 * Ask the call to stop and become a background task. Resolves once it is on its way.
+	 * `appSession`: the app that asked, which then holds the task of a turn no app started.
+	 */
+	handoff(appSession?: string): Promise<HandoffAnswer>;
 }
 
 const live = new Map<string, LiveSubAgent>();
@@ -30,12 +33,12 @@ export function unregisterLiveSubAgent(uuid: string, agent: LiveSubAgent): void 
 /** Ask a working sub-agent of this user's chat to carry on in the background. */
 export async function requestHandoff(
 	uuid: string,
-	who: { userId: string; conversationId: string }
+	who: { userId: string; conversationId: string; appSession?: string }
 ): Promise<HandoffAnswer> {
 	const agent = live.get(uuid);
 	// Not this user's, not this chat's, or not working here: all read as gone.
 	if (!agent || agent.userId !== who.userId || agent.conversationId !== who.conversationId) {
 		return { ok: false, reason: "gone" };
 	}
-	return agent.handoff();
+	return agent.handoff(who.appSession);
 }

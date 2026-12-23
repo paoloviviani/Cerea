@@ -86,6 +86,9 @@ const PUBLIC_ROUTES = new Set([
 	"/galopin/[file]",
 	"/manifest.webmanifest",
 	"/api/v2/browser-extension/config",
+	// An app's sign-in to a connector ends in a browser that may not be signed in: these say so.
+	"/mcp/callback",
+	"/mcp/signed-in",
 ]);
 
 /**
@@ -114,6 +117,8 @@ const CLOUD_ENV_ROUTES = new Set([
  * stop a browser spending a signed-in session, has nothing to protect on them.
  */
 const OAUTH_FORM_ROUTES = new Set(["/api/v2/code/cloud/token", "/api/v2/code/cloud/revoke"]);
+
+const UPLOAD_ROUTES = new Set(["/api/v3/uploads", "/api/v3/uploads/[id]"]);
 
 const INTERNAL_SERVICE_ROUTES = new Set([
 	"/internal/erasure",
@@ -164,6 +169,8 @@ export function bodyTooLarge(options: {
 	const uploadRoute =
 		(options.method === "POST" && parts.length === 2 && parts[0] === "conversation") ||
 		rest === "/api/transcribe" ||
+		(options.method === "PATCH" && /^\/api\/v3\/uploads\/[^/]+$/.test(rest)) ||
+		rest === "/api/v3/transcriptions" ||
 		(options.method === "POST" &&
 			parts.length === 3 &&
 			parts[0] === "conversation" &&
@@ -186,6 +193,8 @@ export function bodyTooLarge(options: {
 export const SIGNED_OUT_GET_ROUTES: ReadonlyMap<string, string> = new Map([
 	// Pages and page-like endpoints.
 	["/", "landing page: renders the sign-in prompt and starts the sign-in redirect"],
+	["/mcp/callback", "exchanges nothing when signed out: sends the browser to sign in"],
+	["/mcp/signed-in", "where an app's connector sign-in ends: says to sign in"],
 	["/healthcheck", "liveness probe for the orchestrator and the e2e harness"],
 	["/manifest.webmanifest", "web app manifest, resolved by install prompts without a session"],
 	[
@@ -325,7 +334,11 @@ function unsupportedBody(event: RequestEvent): string | null {
 					type === "application/x-www-form-urlencoded") ||
 				(isUploadChunkPath &&
 					event.request.method === "POST" &&
-					type === "application/octet-stream");
+					type === "application/octet-stream") ||
+				// tus's bytes (`/api/v3/uploads`): not CORS-safelisted either, so as safe as above.
+				(event.route.id === "/api/v3/uploads/[id]" &&
+					event.request.method === "PATCH" &&
+					type === "application/offset+octet-stream");
 			if (!allowed) {
 				return "Unsupported Media Type: /api requests with a body need Content-Type: application/json (or multipart/form-data for uploads)";
 			}
@@ -345,6 +358,11 @@ function secureResponse(event: RequestEvent, response: Response): void {
 	);
 	if (frameAncestors) {
 		response.headers.append("Content-Security-Policy", frameAncestors);
+	}
+
+	// A connector sign-in's addresses carry what finishes it: never handed on as a referrer.
+	if (event.route.id === "/mcp/callback" || event.route.id === "/mcp/signed-in") {
+		response.headers.set("Referrer-Policy", "no-referrer");
 	}
 
 	if (event.url.pathname.startsWith(`${base}/api/`)) {
@@ -381,7 +399,9 @@ async function handleInContext(
 	return runWithRequestContext(
 		async () => {
 			await ready.then(() => {
-				config.checkForUpdates();
+				config.checkForUpdates().catch((err) => {
+					logger.warn({ err }, "Could not check for configuration changes");
+				});
 			});
 
 			logger.debug(
@@ -551,6 +571,7 @@ async function handleInContext(
 			event.locals.user = auth.user || undefined;
 			event.locals.token = auth.token;
 			event.locals.authTime = auth.authTime;
+			event.locals.webSession = Boolean(auth.user) || !loginEnabled;
 
 			if (
 				auth.user &&
@@ -613,20 +634,32 @@ async function handleInContext(
 				"text/plain",
 			];
 
+			const isOwnOrigin = (origin: string) =>
+				URL.canParse(origin) &&
+				[
+					new URL(event.request.url).host,
+					...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
+				].includes(new URL(origin).host);
+
+			// tus's methods and headers need a preflight, which is never granted. An upload from
+			// another origin is refused here as well, so that the cookie alone never carries one.
+			const origin = event.request.headers.get("origin");
+			if (
+				UPLOAD_ROUTES.has(event.route.id ?? "") &&
+				!["GET", "OPTIONS"].includes(event.request.method) &&
+				origin !== null &&
+				!isOwnOrigin(origin)
+			) {
+				return errorResponse(403, "Requests from another origin are refused");
+			}
+
 			if (event.request.method === "POST" && !OAUTH_FORM_ROUTES.has(event.route.id ?? "")) {
 				if (nativeFormContentTypes.includes(requestContentType)) {
-					const origin = event.request.headers.get("origin");
-
 					if (!origin) {
 						return errorResponse(403, "Non-JSON form requests need to have an origin");
 					}
 
-					const validOrigins = [
-						new URL(event.request.url).host,
-						...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
-					];
-
-					if (!validOrigins.includes(new URL(origin).host)) {
+					if (!isOwnOrigin(origin)) {
 						return errorResponse(403, "Invalid referer for POST request");
 					}
 				}
@@ -636,11 +669,12 @@ async function handleInContext(
 			if (unsupported) return errorResponse(415, unsupported);
 
 			if (
-				event.request.method === "POST" ||
+				!isReadMethod(event.request.method) ||
 				event.url.pathname.startsWith(`${base}/login`) ||
 				event.url.pathname.startsWith(`${base}/login/callback`)
 			) {
-				// if the request is a POST request or login-related we refresh the cookie
+				// A write or a sign-in keeps the web's session, and gives a visitor theirs. An app's
+				// token never gets here.
 				refreshSessionCookie(event.cookies, auth.secretSessionId);
 
 				await collections.sessions.updateOne(

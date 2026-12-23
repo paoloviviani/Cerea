@@ -90,7 +90,8 @@ import type { ProjectDocument } from "#lib/types/ProjectDocument.ts";
 import type { CodeAuditEntry, CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { CodeAppPairing } from "#lib/server/code/appPairing.ts";
 import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
-import type { CloudEnvironment, CloudEnvToken } from "#lib/types/CloudEnvironment.ts";
+import type { MessageSendClaim } from "#lib/types/MessageSendClaim.ts";
+import type { CloudEnvironment, CloudEnvToken, CloudRemoval } from "#lib/types/CloudEnvironment.ts";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "#lib/types/CodeRelay.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 
@@ -256,6 +257,7 @@ export class Database {
 		const nestedAgentCalls = db.collection<NestedAgentCall>("nestedAgentCalls");
 		const subAgentRuns = db.collection<SubAgentRun>("subAgentRuns");
 		const subAgentTranscripts = db.collection<SubAgentTranscript>("subAgentTranscripts");
+		const messageSendClaims = db.collection<MessageSendClaim>("messageSendClaims");
 		const semaphores = db.collection<Semaphore>("semaphores");
 		const configCollection = db.collection<ConfigKey>("config");
 		const migrationResults = db.collection<MigrationResult>("migrationResults");
@@ -358,6 +360,8 @@ export class Database {
 		// Hosted agent environments (ADR 0130): several per user, and the access tokens handed to them.
 		const cloudEnvironments = db.collection<CloudEnvironment>("cloudEnvironments");
 		const cloudEnvTokens = db.collection<CloudEnvToken>("cloudEnvTokens");
+		// Machines still to be removed for erased or merged accounts; no TTL, never erased with one.
+		const cloudRemovals = db.collection<CloudRemoval>("cloudRemovals");
 		const appSignIns = db.collection<AppSignIn>("appSignIns");
 		const appSignInRequests = db.collection<AppSignInRequest>("appSignInRequests");
 		// What people did through /code's machine powers (ADR 0090): the
@@ -463,6 +467,7 @@ export class Database {
 			codeAppPairings,
 			cloudEnvironments,
 			cloudEnvTokens,
+			cloudRemovals,
 			appSignIns,
 			appSignInRequests,
 			codeAudit,
@@ -488,6 +493,7 @@ export class Database {
 			nestedAgentCalls,
 			subAgentRuns,
 			subAgentTranscripts,
+			messageSendClaims,
 			settings,
 			users,
 			sessions,
@@ -568,6 +574,7 @@ export class Database {
 			nestedAgentCalls,
 			subAgentRuns,
 			subAgentTranscripts,
+			messageSendClaims,
 			settings,
 			users,
 			sessions,
@@ -648,6 +655,14 @@ export class Database {
 				{ partialFilterExpression: { archivedAt: { $type: "date" } } }
 			)
 			.catch((e) => logger.error(e, "Error creating index for conversations by archivedAt"));
+		// The event stream of `/api/v3` reads the ids, titles and archived dates of all of a user's
+		// conversations: this covers it, so no document, messages and all, is fetched.
+		conversations
+			.createIndex(
+				{ userId: 1, sessionId: 1, archivedAt: 1, title: 1, _id: 1 },
+				{ partialFilterExpression: { userId: { $exists: true } } }
+			)
+			.catch((e) => logger.error(e, "Error creating the covering index for conversation lists"));
 		// Message-content search on /chats (`$text`). Built once at startup, in
 		// the background (MongoDB 4.2+ builds without blocking reads and writes):
 		// minutes on a large install, and until it finishes the search answers
@@ -700,6 +715,10 @@ export class Database {
 		mcpTokens
 			.createIndex({ connectorId: 1, userId: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for mcpTokens"));
+		// Everything one user holds, which the event feed reads at each look.
+		mcpTokens
+			.createIndex({ userId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for mcpTokens by userId"));
 		mcpOauthPending
 			.createIndex({ state: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for mcpOauthPending by state"));
@@ -1026,6 +1045,14 @@ export class Database {
 			)
 			.catch((e) => logger.error(e, "Error creating index for turnStates by sessionId"));
 
+		// One claim per reply a client sends: the unique key is what makes a repeat safe.
+		messageSendClaims
+			.createIndex({ conversationId: 1, replyId: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating unique index for messageSendClaims"));
+		messageSendClaims
+			.createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for messageSendClaims"));
+
 		parkedCalls
 			.createIndex({ parkedCallId: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for parkedCalls by parkedCallId"));
@@ -1067,6 +1094,17 @@ export class Database {
 		mcpElicitations
 			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for mcpElicitations by expiresAt"));
+
+		// What is waiting in one user's conversations (`GET /api/v3/approvals` and its feed).
+		mcpElicitations
+			.createIndex({ conversationId: 1, status: 1 })
+			.catch((e) => logger.error(e, "Error creating index for mcpElicitations by conversationId"));
+
+		// Answers nothing has queued, newest first (`backfillApprovalResumes`): looked for across all
+		// conversations on every approval sweep.
+		mcpElicitations
+			.createIndex({ status: 1, resolvedAt: -1 })
+			.catch((e) => logger.error(e, "Error creating index for mcpElicitations by resolvedAt"));
 
 		// The Needs-you inbox's browse asks (ADR 0116): one user's pending rows, sparse because
 		// only the browse approver stores a `userId`.

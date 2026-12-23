@@ -33,7 +33,7 @@ first, a computed host, an encoding, or a target the user did name; and it check
 
 ## Who wrote a message: `origin`
 
-`Message.origin` (`typed` | `schedule` | `wake`) is stamped by the conversation route when it writes a user
+`Message.origin` (`typed` | `schedule` | `wake`) is stamped by `generation/startTurn.ts` when it writes a user
 message, from the kind of request: a browser request is `typed` (a new message and an edit); a headless call
 (`driveTurn`) says what it is through `locals.scheduledRun.turnKind`. The schedule executor passes `schedule`
 only when `promptIsPersons(schedule)`; otherwise it passes `scheduledRun.promptWriter` (`chat` | `agent`,
@@ -95,6 +95,22 @@ Limits of the records:
   computer, are not cleaned up: their rows live until the 90-day expiry.
 - A session older than 90 days has lost the records of its oldest messages. Its early typed messages, the goal
   among them, are then not recognised as the user's, and part 1 holds only what is newer.
+
+**Secrets** are not on the static list (`review/static.ts`), which holds only the agent's own configuration
+and writes to CI configuration or `.git`. An ask is a secrets one when its class is `secrets`, it carries
+galopin's `secretKey`, or it names a `.env` file or a credential store (`namesSecretFile`: words split at
+shell punctuation, the `.env` names matched as galopin's `isSensitive` does). `answererOfAsk` (`service.ts`)
+then needs the secrets row, the ask's class row and, for a command, the commands row to leave it to the
+reviewer, and it is never allowed as a plain read. galopin labels `secrets` ahead of every other class, so for
+that class the real rows are derived from the tool (`underlyingClasses`; a read or edit is inside the project
+only when every path is relative).
+
+With the outside row on Secret rules the ask is the user's when it has a `secretKey`, or is a command of class
+`secrets` (an older galopin stamps no `secretKey` for a credential store on an outbound line). Otherwise the
+reviewer is the only check on a secret leaving the computer. The input's computed part then has a
+`secret check:` line saying the kind of finding only; the key and file names are in the fenced block
+(`secret_key`, `secret_file`), and so is the command as written, a literal value included. galopin does not
+read inside `sh -c '…'` for file names, so a `.env` sent from there has no `secretKey`.
 
 **What `reviewPermissionAsk` builds.** After the fast read-only path, the opt-out, the Auto checks, the static
 rules, the length, cap, health and grant checks, and never for a relayed ask, `judge` calls

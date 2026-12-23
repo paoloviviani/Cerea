@@ -84,6 +84,9 @@ const healthSchema = z.object({
 });
 export type SandboxHealth = z.infer<typeof healthSchema>;
 
+/** How long a hosted machine's create may take: the first one on a host also downloads the image. */
+export const CREATE_MACHINE_TIMEOUT_MS = 900_000;
+
 const machineSchema = z.object({
 	id: z.string(),
 	kind: z.literal("machine"),
@@ -95,6 +98,8 @@ const machineSchema = z.object({
 	enrolment_in_env: z.boolean().nullish(),
 	/** The manager refuses stop and delete while this is true (C235); absent from an older manager. */
 	creating: z.boolean().nullish(),
+	/** Stopped because its container ended by itself, not by a stop or the idle timer; absent from an older manager. */
+	exited: z.boolean().nullish(),
 	idle_stop_minutes: z.number().nullish(),
 	idle_seconds: z.number().nullish(),
 	limits: z
@@ -285,7 +290,7 @@ export class SandboxClient {
 			await this.send("POST", "/v1/leases", {
 				json: { kind: "machine", owner, environment, ...(enrolment ? { enrolment } : {}) },
 				owner,
-				timeoutMs: 900_000,
+				timeoutMs: CREATE_MACHINE_TIMEOUT_MS,
 			}),
 			machineSchema
 		);
@@ -330,8 +335,8 @@ export class SandboxClient {
 	}
 
 	/** Removes the container and the volume. */
-	async deleteMachine(owner: string, id: string): Promise<void> {
-		await this.send("DELETE", `/v1/machines/${id}`, { owner, timeoutMs: 120_000 });
+	async deleteMachine(owner: string, id: string, o: { timeoutMs?: number } = {}): Promise<void> {
+		await this.send("DELETE", `/v1/machines/${id}`, { owner, timeoutMs: o.timeoutMs ?? 120_000 });
 	}
 
 	async lease(request: {

@@ -61,7 +61,7 @@ afterEach(async () => {
 	await dbm.collections.mcpOauthPending.deleteMany({});
 });
 
-const token = (userId: ObjectId | string, expiresAt?: Date) =>
+const token = (userId: ObjectId | string, expiresAt?: Date, fields: object = {}) =>
 	dbm.collections.mcpTokens.insertOne({
 		_id: new ObjectId(),
 		connectorId,
@@ -71,6 +71,7 @@ const token = (userId: ObjectId | string, expiresAt?: Date) =>
 		...(expiresAt ? { expiresAt } : {}),
 		createdAt: new Date(),
 		updatedAt: new Date(),
+		...fields,
 	} as never);
 
 const tokens = async () =>
@@ -143,6 +144,24 @@ describe("completing a sign-in", () => {
 		await oauth.completeAuthorization({ state: "st", code: "c", userId: a._id });
 		expect(await tokens()).toEqual([[a._id.toString(), "new"]]);
 	});
+
+	it("tries again when a row for another address is stored before the write (off)", async () => {
+		h.switchOffRekey();
+		exchange();
+		await pending(a._id);
+		const real = dbm.collections.mcpTokens.deleteMany.bind(dbm.collections.mcpTokens);
+		const spy = vi
+			.spyOn(dbm.collections.mcpTokens, "deleteMany")
+			.mockImplementationOnce(async (...args) => {
+				const result = await real(...args);
+				await token(a._id, undefined, { url: "https://elsewhere.test/mcp" });
+				return result;
+			});
+		await oauth.completeAuthorization({ state: "st", code: "c", userId: a._id });
+		expect(spy).toHaveBeenCalledTimes(2);
+		spy.mockRestore();
+		expect(await tokens()).toEqual([[a._id.toString(), "new"]]);
+	});
 });
 
 describe("a refused token", () => {
@@ -161,6 +180,58 @@ describe("a refused token", () => {
 			});
 			await oauth.bearerFor({ connector: connector() as never, userId: a._id });
 			expect(await tokens()).toEqual([[b._id.toString(), "old"]]);
+		}
+	);
+
+	/** The row a refresh uses is under the write key, the gateway id. */
+	const expired = () => new Date(Date.now() - 1000);
+	const run = () => oauth.bearerFor({ connector: connector() as never, userId: a._id });
+
+	it("leaves a sign-in made during the refresh, whatever clock dated it", async () => {
+		await h.enableRekey();
+		await token(a.gatewayUserId, expired());
+		sdk.auth.mockImplementation(async (provider: OAuthClientProvider) => {
+			// As written by a process whose clock is an hour behind.
+			const behind = new Date(Date.now() - 3_600_000);
+			await token(a._id, undefined, {
+				accessTokenSealed: seal("later"),
+				signedInAt: behind,
+				updatedAt: behind,
+			});
+			await provider.invalidateCredentials?.("tokens");
+			throw new Error("invalid_grant");
+		});
+		expect(await run()).toBe("later");
+		expect(await tokens()).toEqual([[a._id.toString(), "later"]]);
+	});
+
+	it.each(["running", "done"])(
+		"keeps the other row when the one used has no refresh token (%s)",
+		async (state) => {
+			await h.enableRekey();
+			if (state === "done") await h.finishRekey();
+			await token(a._id, undefined, { accessTokenSealed: seal("other") });
+			await token(a.gatewayUserId, expired());
+			await dbm.collections.mcpTokens.updateOne(
+				{ userId: a.gatewayUserId },
+				{ $unset: { refreshTokenSealed: "" } }
+			);
+			expect(await run()).toBeNull();
+			expect(await tokens()).toEqual([[a._id.toString(), "other"]]);
+		}
+	);
+
+	it.each(["running", "done"])(
+		"keeps the other row when no server refused anything (%s)",
+		async (state) => {
+			await h.enableRekey();
+			if (state === "done") await h.finishRekey();
+			await token(a._id, undefined, { accessTokenSealed: seal("other") });
+			await token(a.gatewayUserId, expired());
+			// A timeout or a 5xx: the SDK throws and refuses nothing.
+			sdk.auth.mockRejectedValue(new Error("timeout"));
+			expect(await run()).toBe("other");
+			expect(await tokens()).toEqual([[a._id.toString(), "other"]]);
 		}
 	);
 });

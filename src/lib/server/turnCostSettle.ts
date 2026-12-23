@@ -10,6 +10,7 @@
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 import { turnGatewayCost, type TurnCostResult } from "#lib/server/turnCost.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import type { SubAgentTime } from "#lib/server/generation/subAgentTime.ts";
@@ -43,6 +44,7 @@ export async function currentUserToken(
 	if (!held || !locals?.user?._id || !subAgentTime?.used) return held;
 	const refresh = createRefreshAuth(locals.user._id, {
 		forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
+		...(isAppSessionId(locals.sessionId ?? "") ? { appSession: locals.sessionId } : {}),
 	});
 	return tokenNow(held, freshTokenFrom(refresh));
 }

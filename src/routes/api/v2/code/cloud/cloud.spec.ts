@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
 	gateway: false,
 	manager: {
 		/** keyed "owner/environment id", like the real manager's table */
-		machines: new Map<string, { state: "running" | "stopped" }>(),
+		machines: new Map<string, { state: "running" | "stopped"; exited?: boolean }>(),
 		/** Whether the stub refuses past the per-user limit as the real manager does (off: Cerea's own guard is what is tested). */
 		enforcePerUser: false,
 		/** The manager's own per-user limit, which can differ from Cerea's setting (the operator set them apart). */
@@ -31,8 +31,15 @@ const state = vi.hoisted(() => ({
 		calls: [] as { method: string; path: string; owner: string | null; body: unknown }[],
 		runsc: true,
 		failCreate: false,
+		/** The machine is made, and the answer is lost. */
+		loseCreate: false,
+		onLostCreate: undefined as ((code: string) => Promise<unknown>) | undefined,
+		/** Set, a create waits here; the machine is listed as stopped meanwhile, as the real manager does. */
+		holdCreate: undefined as Promise<void> | undefined,
 		/** The manager still holds the machine as being created: it refuses stop and delete itself. */
 		creating: false,
+		/** The delete call fails: with an error, or with the 404 of a manager still reading its machines. */
+		failDelete: undefined as "error" | "not_ready" | "adopting" | undefined,
 		/** Whether the machine view says so (a manager from 0.72); off, only the refusal tells. */
 		reportCreating: false,
 	},
@@ -94,10 +101,15 @@ import {
 	ENROLMENT_TTL_MS,
 	cloudLinkPrincipal,
 	createFor,
+	deleteCloudEnvironmentFor,
 	deleteFor,
 	redeemEnrolment,
 	tokenForCredential,
 } from "#lib/server/code/cloud/environments.ts";
+import { CREATE_MACHINE_TIMEOUT_MS } from "#lib/server/sandbox/client.ts";
+import { runCloudRemovals } from "#lib/server/code/cloud/removals.ts";
+import { USER_KEYED_COLLECTIONS } from "#lib/server/identity/userKeyedCollections.ts";
+import { mergeChatUsers } from "#lib/server/identity/mergeChatUsers.ts";
 import {
 	disableRekey,
 	enableRekey,
@@ -127,6 +139,7 @@ function stubManager() {
 			runtime: "runsc",
 			limits: { memory_mb: 4096, cpus: 2, pids: 1024, disk_mb: 10240 },
 			usage: { disk_mb: 12 },
+			exited: state.manager.machines.get(`${o}/${id}`)?.exited,
 			idle_stop_minutes: 60,
 			...(state.manager.reportCreating ? { creating: state.manager.creating } : {}),
 		});
@@ -138,7 +151,7 @@ function stubManager() {
 					enabled: true,
 					runtime: "runsc",
 					runsc_registered: state.manager.runsc,
-					ready: true,
+					ready: !["not_ready", "adopting"].includes(state.manager.failDelete ?? ""),
 				},
 			});
 		}
@@ -152,7 +165,16 @@ function stubManager() {
 			const own = [...state.manager.machines.keys()].filter((k) => k.startsWith(`${owner}/`));
 			if (state.manager.enforcePerUser && own.length >= state.manager.limit)
 				return json(429, { error: { code: "quota_user", message: "x" } });
+			if (state.manager.holdCreate) {
+				state.manager.machines.set(`${owner}/${id}`, { state: "stopped" });
+				await state.manager.holdCreate;
+			}
 			state.manager.machines.set(`${owner}/${id}`, { state: "running" });
+			// Made, but Cerea never hears so (a proxy's timeout, a dropped connection).
+			if (state.manager.loseCreate) {
+				await state.manager.onLostCreate?.(body.enrolment.code);
+				return json(504, {});
+			}
 			return json(201, view(owner, id));
 		}
 		if (url.pathname === "/v1/machines" && method === "GET") {
@@ -164,6 +186,15 @@ function stubManager() {
 		const pm = /^\/v1\/machines\/([0-9a-f]{24})(?:\/(stop|start))?$/.exec(url.pathname);
 		if (!pm) return json(404, { error: { code: "not_found" } });
 		const [, id, action] = pm;
+		if (method === "DELETE" && state.manager.failDelete === "error")
+			return json(500, { error: { code: "docker_error", message: "no" } });
+		if (method === "DELETE" && state.manager.failDelete === "not_ready")
+			return json(404, { error: { code: "no_such_machine", message: "none" } });
+		if (method === "DELETE" && state.manager.failDelete === "adopting") {
+			// It finishes reading its machines right after this answer.
+			state.manager.failDelete = undefined;
+			return json(404, { error: { code: "no_such_machine", message: "none" } });
+		}
 		const m = state.manager.machines.get(`${owner}/${id}`);
 		if (!m) return json(404, { error: { code: "no_such_machine", message: "none" } });
 		if (!action && method === "GET") return json(200, view(owner, id));
@@ -303,8 +334,12 @@ beforeEach(() => {
 	state.manager.calls.length = 0;
 	state.manager.runsc = true;
 	state.manager.failCreate = false;
+	state.manager.loseCreate = false;
+	state.manager.onLostCreate = undefined;
+	state.manager.holdCreate = undefined;
 	state.manager.creating = false;
 	state.manager.reportCreating = false;
+	state.manager.failDelete = undefined;
 	stubManager();
 });
 afterEach(async () => {
@@ -312,6 +347,7 @@ afterEach(async () => {
 	await Promise.all([
 		collections.cloudEnvironments.deleteMany({}),
 		collections.cloudEnvTokens.deleteMany({}),
+		collections.cloudRemovals.deleteMany({}),
 		collections.scheduleGrants.deleteMany({}),
 		collections.codeDevices.deleteMany({}),
 		collections.codeAudit.deleteMany({}),
@@ -581,6 +617,104 @@ describe("the signed-in API: owner scoping", () => {
 		state.manager.failCreate = true;
 		expect((await a.create()).status).toBeGreaterThanOrEqual(500);
 		expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
+		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
+	});
+
+	it("removes a machine whose create was answered by a failure: it would count towards the limit, unseen", async () => {
+		const a = mine(await person());
+		state.manager.loseCreate = true;
+		expect((await a.create()).status).toBeGreaterThanOrEqual(500);
+		expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
+		expect(state.manager.machines.size).toBe(0);
+		// one the manager will not let go of yet is remembered, and removed later
+		state.manager.creating = true;
+		await a.create();
+		expect(state.manager.machines.size).toBe(1);
+		state.manager.loseCreate = false;
+		state.manager.enforcePerUser = true;
+		state.manager.limit = 1;
+		expect((await a.create()).data.error.message).toContain("still being removed");
+		state.manager.creating = false;
+		await runCloudRemovals(() => new Date(Date.now() + 60 * 60_000));
+		expect(state.manager.machines.size).toBe(0);
+		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
+	});
+
+	it("keeps an environment that enrolled though the answer to its create was lost: it may be in use", async () => {
+		const a = mine(await person());
+		state.manager.loseCreate = true;
+		state.manager.onLostCreate = async (code) => expect((await enrol(code)).status).toBe(200);
+		const created = await a.create();
+		expect(created.status).toBe(201);
+		expect(state.manager.machines.size).toBe(1);
+		expect((await a.list()).data.environments.map((e: any) => e.id)).toEqual([
+			created.data.environment.id,
+		]);
+		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
+	});
+
+	it("does not keep one that enrolled if the manager then gave up on it and removed it", async () => {
+		const a = mine(await person());
+		state.manager.loseCreate = true;
+		state.manager.onLostCreate = async (code) => {
+			await enrol(code);
+			state.manager.machines.clear();
+		};
+		expect((await a.create()).status).toBeGreaterThanOrEqual(500);
+		expect((await a.list()).data.environments).toEqual([]);
+	});
+
+	it("one being given up can never enrol again, not even with a new code from Start", async () => {
+		const p = await person();
+		const a = mine(p);
+		state.manager.loseCreate = true;
+		// Cerea stops after giving it up and before its row goes
+		const gone = vi
+			.spyOn(collections.cloudEnvironments, "deleteOne")
+			.mockRejectedValueOnce(new Error("stopped"));
+		await a.create().catch(() => {});
+		gone.mockRestore();
+		const row = await collections.cloudEnvironments.findOne({});
+		if (!row) throw new Error("the row is gone");
+		state.manager.machines.set(`${p.user._id.toHexString()}/${row._id.toHexString()}`, {
+			state: "stopped",
+		});
+		state.manager.calls.length = 0;
+		await a.start(row._id.toHexString());
+		const start = state.manager.calls.find((c) => c.path.endsWith("/start"));
+		const code = (start?.body as { enrolment: { code: string } }).enrolment.code;
+		expect((await enrol(code)).status).toBe(403);
+	});
+
+	it("a delete asked of a manager that is still reading its machines is finished later", async () => {
+		const a = mine(await person());
+		const id = (await a.create()).data.environment.id;
+		await pastCreation(id);
+		state.manager.failDelete = "not_ready";
+		await a.del(id);
+		expect((await a.list()).data.environments).toEqual([]);
+		expect(state.manager.machines.size).toBe(1);
+		state.manager.failDelete = undefined;
+		await runCloudRemovals(() => new Date(Date.now() + 60 * 60_000));
+		expect(state.manager.machines.size).toBe(0);
+	});
+
+	it("says why the manager's limit refused a create Cerea had room for, and removes nothing", async () => {
+		const p = await person();
+		const a = mine(p);
+		await a.create();
+		state.manager.enforcePerUser = true;
+		state.manager.limit = 1;
+		const lower = await a.create();
+		expect(lower.data.error).toMatchObject({ code: "limit" });
+		expect(lower.data.error.message).toContain("allows you fewer than Cerea does");
+		state.manager.limit = 2;
+		const leftover = `${p.user._id.toHexString()}/${new ObjectId().toHexString()}`;
+		state.manager.machines.set(leftover, { state: "stopped" });
+		const held = await a.create();
+		expect(held.data.error).toMatchObject({ code: "limit" });
+		expect(held.data.error.message).toContain("no longer listed");
+		expect(state.manager.machines.has(leftover)).toBe(true);
 	});
 });
 
@@ -764,14 +898,187 @@ describe("several environments of one user", () => {
 		const a = mine(p);
 		await a.create();
 		await a.create();
-		const { deleteCloudEnvironmentFor } = await import("#lib/server/code/cloud/environments.ts");
 		expect(await deleteCloudEnvironmentFor(p.user._id)).toBe(2);
 		expect(state.manager.machines.size).toBe(0);
 		expect(await collections.cloudEnvironments.countDocuments({ userId: p.user._id })).toBe(0);
 	});
 });
 
+describe("machines of an erased or merged account", () => {
+	const later = () => new Date(Date.now() + 2 * 60 * 60_000);
+	const deletes = () => state.manager.calls.filter((c) => c.method === "DELETE").length;
+	const removals = () => collections.cloudRemovals.find().toArray();
+
+	/** A user with two environments, to be erased or merged into another. */
+	async function withTwo() {
+		const p = await person();
+		await mine(p).create();
+		await mine(p).create();
+		return p;
+	}
+	const ways: [string, (userId: ObjectId) => Promise<unknown>][] = [
+		[
+			"erasure",
+			async (userId) => {
+				for (const entry of USER_KEYED_COLLECTIONS)
+					await entry.erase(userId, { conversationIds: [] });
+			},
+		],
+		["merge", async (userId) => mergeChatUsers(userId, (await person()).user._id)],
+	];
+
+	describe.each(ways)("by %s", (_name, run) => {
+		it("asks the manager even with the administrator's switch off, and records nothing", async () => {
+			const p = await withTwo();
+			state.adminSwitch = "false";
+			await run(p.user._id);
+			expect(state.manager.machines.size).toBe(0);
+			expect(await removals()).toEqual([]);
+		});
+
+		it("succeeds when the manager fails, and a later pass removes the machines and the records", async () => {
+			const p = await withTwo();
+			state.manager.failDelete = "error";
+			await run(p.user._id);
+			expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
+			const rows = await removals();
+			expect(rows.map((r) => r.owner)).toEqual([
+				p.user._id.toHexString(),
+				p.user._id.toHexString(),
+			]);
+			expect(Object.keys(rows[0]).sort()).toEqual(
+				["_id", "attempts", "createdAt", "lastTriedAt", "nextTryAt", "owner"].sort()
+			);
+
+			state.manager.failDelete = undefined;
+			// Not due yet: the manager is left alone.
+			const before = deletes();
+			await runCloudRemovals();
+			expect(deletes()).toBe(before);
+			await runCloudRemovals(later);
+			expect(state.manager.machines.size).toBe(0);
+			expect(await removals()).toEqual([]);
+		});
+
+		it("records the machines while nothing is deployed, and removes them once it is", async () => {
+			const p = await withTwo();
+			state.machines = "false";
+			await run(p.user._id);
+			await runCloudRemovals(later);
+			expect(deletes()).toBe(0);
+			expect(await removals()).toHaveLength(2);
+			state.machines = "true";
+			await runCloudRemovals(later);
+			expect(state.manager.machines.size).toBe(0);
+			expect(await removals()).toEqual([]);
+		});
+
+		it("records nothing for a machine the manager does not have", async () => {
+			const p = await withTwo();
+			state.manager.machines.clear();
+			await run(p.user._id);
+			expect(await removals()).toEqual([]);
+		});
+	});
+
+	it("keeps trying, waiting longer each time, while the manager still refuses", async () => {
+		const p = await withTwo();
+		state.manager.creating = true;
+		await deleteCloudEnvironmentFor(p.user._id);
+		await runCloudRemovals(later);
+		const [row] = await removals();
+		expect(row.attempts).toBe(2);
+		const wait = row.nextTryAt.getTime() - (row.lastTriedAt as Date).getTime();
+		expect(wait).toBeGreaterThanOrEqual(2 * 60_000);
+		expect(wait).toBeLessThan(2 * 60_000 + 10_000);
+	});
+
+	it("does not take a 404 from a manager that is still reading its machines as removed", async () => {
+		const p = await withTwo();
+		state.manager.failDelete = "not_ready";
+		await deleteCloudEnvironmentFor(p.user._id);
+		expect(await removals()).toHaveLength(2);
+	});
+
+	it("nor from one that finishes reading them right after answering", async () => {
+		const p = await person();
+		await mine(p).create();
+		state.manager.failDelete = "adopting";
+		await deleteCloudEnvironmentFor(p.user._id);
+		expect(state.manager.machines.size).toBe(1);
+		expect(await removals()).toHaveLength(1);
+		await runCloudRemovals(later);
+		expect(state.manager.machines.size).toBe(0);
+		expect(await removals()).toEqual([]);
+	});
+
+	it("revokes the environment's computer on a merge, though its row has moved by then", async () => {
+		const p = await person();
+		const id = (await mine(p).create()).data.environment.id;
+		await collections.codeDevices.insertOne({
+			_id: new ObjectId(),
+			userId: p.user._id,
+			cloudEnvironmentId: new ObjectId(id),
+			machineId: "cloud-merged",
+			name: "n",
+			status: "paired",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		await mergeChatUsers(p.user._id, (await person()).user._id);
+		expect(await collections.codeDevices.findOne({ machineId: "cloud-merged" })).toMatchObject({
+			status: "revoked",
+		});
+	});
+});
+
 describe("what a stopped environment says about who stopped it", () => {
+	it("an environment the manager is still making is on its way up, not stopped", async () => {
+		const p = await person();
+		const a = mine(p);
+		let release = () => {};
+		state.manager.holdCreate = new Promise<void>((r) => (release = r));
+		const creating = a.create();
+		try {
+			await vi.waitFor(() => expect(state.manager.machines.size).toBe(1));
+			const [env] = (await a.list()).data.environments;
+			expect(env).toMatchObject({
+				machine: { state: "stopped" },
+				state: "starting",
+				creating: true,
+				stopped: null,
+			});
+			// past the code's ten minutes the manager is still at it, and refuses a stop or a delete
+			await pastCreation(env.id);
+			expect((await a.status(env.id)).data.environment).toMatchObject({
+				state: "starting",
+				creating: true,
+			});
+			// its container ended: it is not being made any more
+			const key = `${p.user._id.toHexString()}/${env.id}`;
+			state.manager.machines.set(key, { state: "stopped", exited: true });
+			expect((await a.status(env.id)).data.environment).toMatchObject({
+				state: "stopped",
+				creating: false,
+				stopped: null,
+			});
+			state.manager.machines.set(key, { state: "stopped" });
+			// a create cut short (Cerea restarted meanwhile) does not stay "starting" for good
+			await collections.cloudEnvironments.updateOne(
+				{ _id: new ObjectId(env.id) },
+				{ $set: { startedAt: new Date(Date.now() - CREATE_MACHINE_TIMEOUT_MS - 1000) } }
+			);
+			expect((await a.status(env.id)).data.environment).toMatchObject({
+				state: "stopped",
+				creating: false,
+			});
+		} finally {
+			release();
+			await creating;
+		}
+		expect((await a.list()).data.environments).toMatchObject([{ state: "starting" }]);
+	});
+
 	it("tells the user's Stop from the idle timer's, and a device row carries its environment id", async () => {
 		const p = await person();
 		const a = mine(p);
@@ -781,6 +1088,15 @@ describe("what a stopped environment says about who stopped it", () => {
 		expect((await a.stop(idA)).data.environment).toMatchObject({
 			state: "stopped",
 			stopped: "user",
+		});
+		// B's container ended by itself: stopped, but not by the idle timer
+		state.manager.machines.set(`${p.user._id.toHexString()}/${idB}`, {
+			state: "stopped",
+			exited: true,
+		});
+		expect((await a.status(idB)).data.environment).toMatchObject({
+			state: "stopped",
+			stopped: null,
 		});
 		// the manager's idle reaper stopped B behind Cerea's back
 		state.manager.machines.set(`${p.user._id.toHexString()}/${idB}`, { state: "stopped" });
@@ -1187,11 +1503,7 @@ describe.each(process.env.PERSON_KEY_FORCE ? [] : ["running", "done"])(
 			} as never);
 			await pastCreation(env._id.toHexString());
 			await deleteFor(id, env._id.toHexString());
-			// `unpair` looks the device up by the environment's person key: a leftover row under the
-			// account id is not found once the run is done.
-			expect((await collections.codeDevices.findOne({}))?.status).toBe(
-				stage === "done" && key === "account id" ? "paired" : "revoked"
-			);
+			expect((await collections.codeDevices.findOne({}))?.status).toBe("revoked");
 		});
 	}
 );

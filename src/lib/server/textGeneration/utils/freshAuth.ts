@@ -5,7 +5,9 @@
  * The user's background grant (`schedules/grants.ts`) holds a current token; it is asked for only
  * when the one last read is close to expiry.
  */
-import type { ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
+import { signInActive } from "#lib/server/appSignIn/active.ts";
+import { APP_SESSION_PREFIX } from "#lib/server/appSignIn/sessionId.ts";
 import { logger } from "#lib/server/logger.ts";
 
 /** Refresh when less than this is left, as a session does. */
@@ -24,7 +26,8 @@ export type RefreshAuth = (headers: Record<string, string>) => Promise<Record<st
  */
 export function createRefreshAuth(
 	userId: ObjectId,
-	options: { forSchedule?: boolean } = {}
+	/** `appSession`: the `sessionId` of an app's run, held to that app's sign-in. */
+	options: { forSchedule?: boolean; appSession?: string } = {}
 ): RefreshAuth {
 	let current: { value: string; expiresAt: Date } | undefined;
 	let retryAt = 0;
@@ -32,11 +35,26 @@ export function createRefreshAuth(
 	let pending: Promise<void> | undefined;
 	const renew = async () => {
 		try {
+			// A removed app's run gets no new token, and no app's run one of a later grant.
+			let generation: { id: string | undefined } | undefined;
+			if (options.appSession) {
+				const { collections } = await import("#lib/server/database.ts");
+				const id = options.appSession.slice(APP_SESSION_PREFIX.length);
+				const signIn = ObjectId.isValid(id)
+					? await collections.appSignIns.findOne({ _id: new ObjectId(id), ...signInActive() })
+					: null;
+				if (!signIn || signIn.boundUntil) {
+					retryAt = Date.now() + AUTH_RETRY_MS;
+					return;
+				}
+				generation = { id: signIn.grantGeneration };
+			}
 			const grants = await import("#lib/server/schedules/grants.ts");
 			current = await grants.accessTokenFor(userId, {
 				leewayMs: AUTH_LEEWAY_MS,
 				lockWaitMs: grants.SESSION_LOCK_WAIT_MS,
 				...(options.forSchedule ? { forSchedule: true } : {}),
+				...(generation ? { generation } : {}),
 			});
 		} catch (err) {
 			const busy = (err as Error).name === "GrantBusyError";

@@ -75,6 +75,12 @@ export function clearComposerDraft(key: string): void {
 	}
 }
 
+/** Whether a draft is the sent text, which storage may have cut at the cap. */
+export function isSentDraft(draft: string, sent: string): boolean {
+	const whole = draft.trim();
+	return whole === sent.trim() || whole === sent.slice(0, COMPOSER_DRAFT_MAX_CHARS).trim();
+}
+
 /**
  * Drops the stored draft after a send of `sent` landed, but only while the
  * stored text is that same text. A composer that waits for the send (the agent
@@ -84,7 +90,7 @@ export function clearComposerDraft(key: string): void {
  */
 export function clearSentComposerDraft(key: string, sent: string): void {
 	const stored = readComposerDraft(key);
-	if (stored !== null && stored.trim() === sent.trim()) clearComposerDraft(key);
+	if (stored !== null && isSentDraft(stored, sent)) clearComposerDraft(key);
 }
 
 /**

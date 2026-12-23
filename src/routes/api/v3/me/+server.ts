@@ -1,4 +1,5 @@
 import { meEndpoint } from "#lib/api/v3/me.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { apiFeatures, apiLimits } from "#lib/server/api/v3/me.ts";
 import { APP_VERSION } from "#lib/utils/appVersion.ts";
@@ -23,6 +24,7 @@ export const GET = apiRoute(meEndpoint, async ({ locals }) => {
 			deviceName: app?.deviceName ?? null,
 		},
 		limits: apiLimits(),
+		caveat: appConfig.PUBLIC_CAVEAT || null,
 		features: await apiFeatures(locals),
 	};
 });

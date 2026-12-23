@@ -20,6 +20,7 @@ vi.mock("#lib/server/customModels.ts", () => ({
 vi.mock("#lib/server/visibleModels.ts", () => ({
 	isSelectableCatalogueId: () => true,
 	modelsFor: async () => [],
+	askedModelsFor: async () => [],
 }));
 
 import { collections, ready } from "#lib/server/database.ts";

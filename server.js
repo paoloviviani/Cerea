@@ -110,7 +110,10 @@ server.listen(listenOptions, () => {
 // are ready; before that (or for any other path) the socket is destroyed
 // rather than left to hang.
 const MACHINE_UPGRADE = Symbol.for("cerea.machineUpgrade");
+const upgradedSockets = new Set();
 server.server.on("upgrade", (req, socket, head) => {
+	upgradedSockets.add(socket);
+	socket.once("close", () => upgradedSockets.delete(socket));
 	const upgradeHandler = globalThis[MACHINE_UPGRADE];
 	if (typeof upgradeHandler === "function") {
 		upgradeHandler(req, socket, head);
@@ -131,8 +134,27 @@ function gracefulShutdown() {
 		if (shutdownTimeoutId) clearTimeout(shutdownTimeoutId);
 	});
 
-	shutdownTimeoutId = setTimeout(() => server.server.closeAllConnections(), shutdownTimeout * 1000);
+	shutdownTimeoutId = setTimeout(() => {
+		server.server.closeAllConnections();
+		closeUpgradedSockets();
+	}, shutdownTimeout * 1000);
 }
+
+// Node's `closeAllConnections` leaves out sockets that were upgraded (machine links,
+// terminals, live dictation), and `close` waits for them. The app says when its exit
+// handlers are done (`src/lib/server/exitHandler.ts`): the runs are finalized by then and the
+// database is closed, so what still goes on over one (a download from a computer) is cut.
+function closeUpgradedSockets() {
+	for (const socket of upgradedSockets) socket.destroy();
+}
+
+// Requests are of no use either once the database is closed, and a kept-alive connection would
+// take more of them: drop each as soon as its response is out.
+process.on("cerea:exitHandlersDone", () => {
+	closeUpgradedSockets();
+	server.server.closeIdleConnections();
+	setInterval(() => server.server.closeIdleConnections(), 100).unref();
+});
 
 process.on("SIGTERM", gracefulShutdown);
 process.on("SIGINT", gracefulShutdown);

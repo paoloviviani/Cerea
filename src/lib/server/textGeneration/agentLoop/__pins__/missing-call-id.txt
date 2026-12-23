@@ -71,6 +71,7 @@
     "model": "Test model",
     "inputTokens": 70,
     "outputTokens": 7,
+    "contextTokens": 77,
     "firstTokenMs": 0,
     "at": 1797854400000
   }

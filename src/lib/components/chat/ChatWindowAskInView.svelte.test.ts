@@ -115,12 +115,12 @@ const turn = (content: string, updates: unknown[]) => [
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
 
-async function mount(width = 360, height = 640) {
+async function mount(width = 360, height = 640, using = model) {
 	await (browserPage as unknown as { viewport: (w: number, h: number) => Promise<void> }).viewport(
 		width,
 		height
 	);
-	const props = { models: [model], currentModel: model };
+	const props = { models: [using], currentModel: using };
 	const screen = await renderWithApp(ChatWindow, { ...props, messages: earlier } as never, {
 		page: { route: { id: "/conversation/[id]" }, params: { id: "c1" }, data: {} },
 		context: new Map<unknown, unknown>([
@@ -186,6 +186,71 @@ describe("a card that waits for an answer, at 360 by 640", () => {
 		expect(scroller.scrollTop).toBe(at);
 		expect(hidden()).toBeGreaterThan(0);
 		screen.unmount();
+	});
+});
+
+describe("the composer beside an open side panel", () => {
+	it("keeps the model's name whole, with no room held for buttons that are not there", async () => {
+		const named = { id: "g", name: "g", displayName: "GPT-OSS 120B", providers: [] } as never;
+		const { screen } = await mount(1280, 800, named);
+		// The chat column a desktop window is left with beside a file.
+		screen.container.style.width = "340px";
+		const name = () =>
+			[...screen.container.querySelectorAll<HTMLElement>("button span.truncate")].find(
+				(span) => span.textContent === "GPT-OSS 120B"
+			) as HTMLElement;
+		await vi.waitFor(() => expect(name()).toBeTruthy());
+		await settle();
+		expect(name().scrollWidth).toBeLessThanOrEqual(name().clientWidth);
+		screen.unmount();
+	});
+});
+
+describe("the jump arrows and a waiting card, at 360 by 640", () => {
+	it("do not sit on the card's buttons", async () => {
+		const { screen, scroller, show } = await mount();
+		await show(turn("", []));
+		await show(turn(long.slice(0, 200), [asking]));
+		await settle();
+		// Far enough for both arrows: scrolled up, with the card's buttons still on screen.
+		const more = document.createElement("div");
+		more.style.height = "600px";
+		screen.container.querySelector("[data-ask-card]")?.closest("[data-message-id]")?.after(more);
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+		scroller.scrollTop -= 1;
+		await settle();
+		const arrows = () =>
+			[...screen.container.querySelectorAll<HTMLElement>("button")].filter((b) =>
+				/^Scroll/i.test(b.getAttribute("aria-label") ?? "")
+			);
+		await vi.waitFor(() => expect(arrows().length).toBeGreaterThan(0));
+		await vi.waitFor(() => {
+			for (const arrow of arrows()) expect(arrow.getClientRects()).toHaveLength(0);
+		});
+		// Once the card is off screen they are back.
+		scroller.scrollTop = 0;
+		await vi.waitFor(() => expect(arrows().some((a) => a.getClientRects().length > 0)).toBe(true));
+		screen.unmount();
+	});
+
+	it("counts buttons behind the composer as off screen, also when it is measured after the card", async () => {
+		const container = document.createElement("div");
+		container.style.cssText = "height: 400px; width: 360px; overflow-y: auto";
+		container.innerHTML =
+			'<div style="height: 340px"></div><div data-ask-card="x"><button style="height: 40px">Deny</button></div>';
+		document.body.append(container);
+		const scroll = new ChatScroll();
+		const attached = scroll.attach(container);
+		const stop = scroll.revealAsk(container.querySelector("button") as HTMLElement);
+		await vi.waitFor(() => expect(scroll.askOnScreen).toBe(true));
+		scroll.setComposerHeight(114);
+		await vi.waitFor(() => expect(scroll.askOnScreen).toBe(false));
+		scroll.setComposerHeight(10);
+		await vi.waitFor(() => expect(scroll.askOnScreen).toBe(true));
+		stop();
+		expect(scroll.askOnScreen).toBe(false);
+		attached.destroy();
+		container.remove();
 	});
 });
 

@@ -29,7 +29,7 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
 agent, `galopin`, which lives in this repository as `agent/`. Coding agents run on
 **the person's own machine**, supervised by one binary that dials **out** to
 this deployment over WSS with its own OIDC credential — no relay in between,
-nothing capability-bearing at rest in Cerea. `docs/code-panel.md`
+nothing at rest in Cerea can reach the machine. `docs/code-panel.md`
 is the operator guide, `docs/agent-machines.md` the user's getting-started page, `docs/agents-panel.md`,
 `docs/agent-permissions.md` and `docs/agent-delegation.md` the user's pages, `docs/galopin.md` installing and
 running `galopin`, and `docs/agent-engines.md` the engines; what matters when changing the code:
@@ -287,7 +287,10 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
   down, placeholders skipped; `dirLeakKey`); git is deliberately not a dir tool. The outbound list (`outboundRe`) covers
   every `gh`/`glab` command and the mail, sync and deploy tools; `python -c`/`node -e` text is not scanned (a documented limit). `Decide` makes any leak
   a `secret-value` card in every mode but Plan/deny/floor (which refuse first). The card's wording is the existing
-  "contains the value of {key} from {file}"; no UI change. A credential store in an outbound line is already a card
+  "contains the value of {key} from {file}"; no UI change. Who answers that card on Auto
+  is Cerea's choice, not galopin's: the user's rows, and always the user with the outside row on Secret rules
+  (`docs/dev/reviewer-context.md`). On a root on Secret rules the card is stamped with the class and leak `Decide`
+  found (`cardFinding`, `permissions.go`); otherwise with `ClassOf` and the value guard. A credential store in an outbound line is already a card
   through `SecretHit`. Known gap, stated in the user docs: a program that reads the file and sends it itself.
 - **Secret rules (C175, ADR 0107 amendment).** The outside-access row of the Auto map has a fourth word, `rules`
   (`decide.AutoRules`; `sanitizeAutoClasses` keeps it for the `outside` class only, any other word or class is `ask`;

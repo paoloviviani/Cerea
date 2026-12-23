@@ -208,6 +208,13 @@ An approval card left unanswered is denied after one hour (`MCP_ELICITATION_TIME
 [server sandbox](sandboxes.md)) lets the assistant's code call the chat's tools. Each call passes the
 same checks and approval cards. Variable: `CHAT_CODE_MODE`.
 
+### Long chats
+
+A long chat is summarized for the assistant when it reaches a share of the model's context window:
+80 per cent unless you set another number from 30 to 90. Users still see every message. It applies
+to every model whose context window is known; there is no off switch. Variable:
+`CHAT_COMPACTION_PERCENT`.
+
 ### Browser use
 
 **Allow browser use** (off by default) lets the assistant do tasks in a real browser on a user's own
@@ -284,9 +291,12 @@ policy and which actions run, under **Resources → Agents** ([Permissions](agen
 - **On:** each user who turned their own reviewer on has it answer for them.
 
 Reviews are made with the computer owner's background access and billed to them, so a user without it
-gets cards. They need a gateway. The provider sees command text and file paths from users' computers.
-Credential paths, writes to CI or `.git` and the agent's own configuration always go to the user. The
-**Review log** (90 days) is here for everyone and under **Settings → Review log** for each user.
+gets cards. They need a gateway. The provider sees command text and file paths from users' computers,
+a secret typed into a command included. The reviewer never judges edits to CI configuration or `.git`,
+repeated actions, calls to a user's other computers or anything naming the agent's own configuration.
+Whether it judges what touches credential stores, `.env` files or a secret leaving a computer is each
+user's choice ([Permissions](agent-permissions.md#auto)). The **Review log** (90 days) is here for
+everyone and under **Settings → Review log** for each user.
 
 `CHAT_AUTO_PERMISSIONS=false` turns the whole feature off. `AUTO_REVIEW_TIMEOUT_SECONDS` (default 20)
 bounds one review, and `AUTO_REVIEW_WATCHDOG_SECONDS` (default 60) is how long a held notification

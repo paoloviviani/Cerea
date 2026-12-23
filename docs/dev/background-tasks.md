@@ -42,7 +42,7 @@ read (`view.ts`, the builder described in
 arguments and result, redacted. A call moved to the background leaves its own transcript row
 behind with status `background`; the task's thread is what carries on.
 
-**Archive and delete.** `PATCH .../tasks/:taskId { archived }` sets `archivedAt` (the panel lists it
+**Archive and delete.** `PATCH /api/v3/conversations/:id/tasks/:taskId { archived }` sets `archivedAt` (the panel lists it
 under Archived; `claimResume` clears it) and `DELETE` removes the row. Both refuse a running task with 409. A task moved from a sub-agent's call names it in `movedFrom`, and deleting the task deletes the
 transcript that call left and marks its card (`deletedSubAgents`); older tasks match it by message and title. A queued wake for a deleted
 task is dropped (`stillEndedTasks`). A result the chat already read with `task_read` is part of the
@@ -71,7 +71,7 @@ result).
 **Continue in background.** `delegate` and `research` take a `background` argument (offered
 where tasks are): it starts a task at once (`handoff.ts`, `startBackgroundTask`). A call that is
 already working registers in `liveSubAgents.ts` under its card id; the card's button
-(`POST /api/v2/conversations/:id/subagents/:uuid/background`) asks it to move: the loop is
+(`POST /api/v3/conversations/:id/subagents/:uuid/background`) asks it to move: the loop is
 stopped (it runs on its own abort signal, which a Stop of the turn also ends, so a task never
 inherits a turn's stop), its thread so far plus a note that it was moved becomes the task's thread,
 the call returns a note to the model, and the card reads "Continues in background". Only a

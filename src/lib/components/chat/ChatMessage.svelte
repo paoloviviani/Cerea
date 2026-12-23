@@ -56,6 +56,7 @@
 	import SubAgentCard from "./SubAgentCard.svelte";
 	import BrowseCard from "./BrowseCard.svelte";
 	import MemoryCard from "./MemoryCard.svelte";
+	import CompactionNote from "./CompactionNote.svelte";
 	import BackgroundTaskCard from "./BackgroundTaskCard.svelte";
 	import AgentSessionCard from "./AgentSessionCard.svelte";
 	import ProducedFilesCard from "./ProducedFilesCard.svelte";
@@ -75,6 +76,7 @@
 		isMessageSubAgentUpdate,
 		isMessageBrowseUpdate,
 		isMessageMemoryUpdate,
+		isMessageCompactionUpdate,
 		isMessageBackgroundTaskUpdate,
 		isMessageAgentSessionUpdate,
 	} from "#lib/utils/messageUpdates.ts";
@@ -416,27 +418,6 @@
 		  };
 
 	type ToolBlock = Extract<Block, { type: "tool" }>;
-	type ProcessBlock = Extract<Block, { type: "think" } | { type: "tool" }>;
-
-	type RenderUnit =
-		| { kind: "text"; content: string }
-		| { kind: "group"; blocks: ProcessBlock[]; toolCount: number }
-		| { kind: "artifact"; op: ArtifactOperation; opIndex: number }
-		| ({ kind: "elicitation" } & Omit<ElicitationBlock, "type">)
-		| ({ kind: "codeExecution" } & Omit<CodeExecutionBlock, "type">)
-		| { kind: "plan"; update: MessagePlanUpdate }
-		| {
-				kind: "delegate";
-				uuid: string;
-				update: MessageSubAgentUpdate | MessageBrowseUpdate;
-				updates: MessageToolUpdate[];
-		  }
-		| { kind: "memory"; update: MessageMemoryUpdate }
-		| { kind: "backgroundTask"; update: MessageBackgroundTaskUpdate }
-		| { kind: "agentSession"; update: MessageAgentSessionUpdate }
-		| { kind: "files"; files: PersistedDeliverableRef[] }
-		| { kind: "subagent"; uuid: string; anchor: CodeSubagentAnchor; updates: MessageToolUpdate[] }
-		| { kind: "presented"; presented: PresentedFile; updates: MessageToolUpdate[] };
 
 	// Expand any text block containing a think block into dedicated think blocks
 	// so reasoning can be grouped/collapsed separately from the answer text.
@@ -559,6 +540,10 @@
 		}
 		return !anyAnswered && asks.some((u) => !settled.has(u.uuid));
 	});
+
+	// Not a block of the answer: it sits above it, so it never splits the text or folds into the
+	// tool summary.
+	let compaction = $derived(message.updates?.findLast(isMessageCompactionUpdate));
 
 	let blocks = $derived.by(() => {
 		const updates = message.updates ?? [];
@@ -876,106 +861,70 @@
 		return presentedCard ? presentedOfToolUpdates(block.updates) : undefined;
 	}
 
-	// Coalesce consecutive process blocks (thinking + tools) into groups so they can
-	// collapse into a single "Used N tools" / "Thought" summary. Text passes through.
-	let renderUnits = $derived.by(() => {
-		const units: RenderUnit[] = [];
-		let current: ProcessBlock[] | null = null;
-		const flush = () => {
-			if (current && current.length) {
-				const toolCount = current.filter((b) => b.type === "tool").length;
-				units.push({ kind: "group", blocks: current, toolCount });
-			}
-			current = null;
-		};
-		for (const block of blocks) {
-			const shown = block.type === "tool" ? toolPresented(block) : undefined;
-			if (block.type === "tool" && shown) {
-				// Never folded: what the agent chose to show the user is the answer.
-				flush();
-				units.push({ kind: "presented", presented: shown, updates: block.updates });
-			} else if (block.type === "tool" && toolShowsImages(block)) {
-				// Never folded either: a screenshot a tool took is something the
-				// person comes back to look for, and behind "Used N tools" it
-				// could only be found by opening every group. A lone tool card
-				// keeps its image strip even when collapsed.
-				flush();
-				units.push({ kind: "group", blocks: [block], toolCount: 1 });
-			} else if (block.type === "think" || block.type === "tool") {
-				(current ??= []).push(block);
-			} else if (block.type === "artifact") {
-				flush();
-				units.push({ kind: "artifact", op: block.op, opIndex: block.opIndex });
-			} else if (block.type === "elicitation") {
-				// Never folded into the collapsible summary: the user has to be able to act on it.
-				flush();
-				units.push({
-					kind: "elicitation",
-					request: block.request,
-					expiresAt: block.expiresAt,
-					resolved: block.resolved,
-				});
-			} else if (block.type === "codeExecution") {
-				// Never folded into the collapsible summary: the run happens here.
-				flush();
-				units.push({
-					kind: "codeExecution",
-					request: block.request,
-					resolved: block.resolved,
-					nested: block.nested,
-				});
-			} else if (block.type === "plan") {
-				// Never folded into the collapsible summary: the plan stays visible.
-				flush();
-				units.push({ kind: "plan", update: block.update });
-			} else if (block.type === "delegate") {
-				// Never folded either: what a sub-agent found is the content of
-				// the turn, and its card carries the live status line.
-				flush();
-				units.push({
-					kind: "delegate",
-					uuid: block.uuid,
-					update: block.update,
-					updates: block.updates,
-				});
-			} else if (block.type === "memory") {
-				// Never folded either: a write to something that outlives the
-				// conversation must not end up behind a "3 steps" disclosure, or
-				// the undo is only found by people who go looking for it.
-				flush();
-				units.push({ kind: "memory", update: block.update });
-			} else if (block.type === "backgroundTask") {
-				// Never folded either: a background child's status has to stay
-				// readable after the turn ends — that is the whole point of
-				// the marker.
-				flush();
-				units.push({ kind: "backgroundTask", update: block.update });
-			} else if (block.type === "agentSession") {
-				flush();
-				units.push({ kind: "agentSession", update: block.update });
-			} else if (block.type === "files") {
-				// Never folded either: the file is the answer to what was asked.
-				flush();
-				units.push({ kind: "files", files: block.files });
-			} else if (block.type === "subagent") {
-				// Never folded into the summary either: a subagent's status has
-				// to stay readable after the turn ends — that is the whole point
-				// of tracking it to a terminal state.
-				flush();
-				units.push({
-					kind: "subagent",
-					uuid: block.uuid,
-					anchor: block.anchor,
-					updates: block.updates,
-				});
-			} else {
-				flush();
-				units.push({ kind: "text", content: block.content });
-			}
-		}
-		flush();
-		return units;
+	/** What a block is called for its whole life: the id of its call or request, else its number among
+	 * the blocks of its type. Never its place in the message, which moves when a later update takes a
+	 * tool row out (a memory, a plan, a sub-agent): a card whose key changes mounts again. */
+	let blockKeys = $derived.by(() => {
+		const seen = new Map<string, number>();
+		return blocks.map((block) => {
+			const id =
+				block.type === "tool" || block.type === "delegate" || block.type === "subagent"
+					? `${block.type}-${block.uuid}`
+					: block.type === "elicitation"
+						? `elicitation-${block.request.elicitationId}`
+						: block.type === "plan"
+							? `plan-${block.update.version}`
+							: block.type === "backgroundTask"
+								? `background-${block.update.taskId}-${block.update.state}`
+								: block.type;
+			const nth = seen.get(id) ?? 0;
+			seen.set(id, nth + 1);
+			return `${id}#${nth}`;
+		});
 	});
+
+	// Consecutive process blocks (thinking + tools) fold into one "Used N tools" / "Thought" summary
+	// once the turn ends. This only says which rows a summary covers: the rows stay items of the
+	// message's one keyed list, because a card that moves to another parent mounts again.
+	type FoldedRun = { first: string; toolCount: number };
+	let openRuns = $state<Record<string, boolean>>({});
+	let foldedRuns = $derived.by(() => {
+		const runs = new Map<number, FoldedRun>();
+		if (isProcessStreaming) return runs;
+		let current: number[] = [];
+		const flush = () => {
+			// A lone process block stays standalone.
+			if (current.length > 1) {
+				const toolCount = current.filter((i) => blocks[i].type === "tool").length;
+				for (const i of current) runs.set(i, { first: blockKeys[current[0]], toolCount });
+			}
+			current = [];
+		};
+		blocks.forEach((block, i) => {
+			// Never folded: a file the agent chose to show the user is the answer, and a screenshot is
+			// something the user comes back to look for. A lone tool card keeps its image strip.
+			const folds =
+				block.type === "think" ||
+				(block.type === "tool" && !toolPresented(block) && !toolShowsImages(block));
+			if (folds) current.push(i);
+			else flush();
+		});
+		flush();
+		return runs;
+	});
+
+	const processRowClasses = "not-last:mb-1 has-[+.prose]:mb-2! [.prose+&]:mt-3";
+	let lastBlock = $derived(blocks.at(-1));
+
+	/** Whether a tool call's result has an app view (ADR 0132), which shows whatever its row does. */
+	function toolHasApp(block: ToolBlock): boolean {
+		return block.updates.some(
+			(update) =>
+				isMessageToolResultUpdate(update) &&
+				update.result.status === ToolResultStatus.Success &&
+				!!update.result.app
+		);
+	}
 
 	/** The turn is parked on a question or approval nobody has answered: nothing is
 	 * moving, so the ridge loader (which loops and fades, and reads as a stray dash
@@ -1031,7 +980,7 @@
 	// A streaming turn with process blocks renders them flat for its whole
 	// duration — mid-turn narration between tool rounds must not regroup the
 	// rows into the collapsed summary, or every new round visibly "re-expands"
-	// them. The nested summary takes over only once the turn is over.
+	// them. The run folds only once the turn is over.
 	// Nothing to show yet but the progress mark: no bubble around it.
 	let awaitingFirstContent = $derived(
 		isLast && loading && blocks.length === 0 && !message.files?.length
@@ -1046,15 +995,14 @@
 	let errorOnly = $derived(
 		!!streamError && !loading && blocks.length === 0 && !message.content && !message.files?.length
 	);
-	// Which Thinking blocks the reader has opened, by position in `blocks`. The
-	// streaming branch and the finished-turn branch mount separate blocks, so
-	// without this one an expanded block snapped shut when the turn ended.
-	let thinkingOpen = $state<Record<number, boolean>>({});
-	// A turn parked on an approval or a question stops streaming while its card is open. The nested
-	// summary mounts the card again, and a remount between a click's press and release drops that
-	// click (no `click` event fires), so the user's "Allow once" or option does nothing. A question
-	// is worse: its form registers the composer's card on mount and withdraws it on unmount, so a
-	// remount also tears the composer card down (C170). The card stays where it is until answered.
+	// Which Thinking blocks the reader has opened, by block key: a fold unmounts the
+	// rows, and a block somebody opened is still open when the run is.
+	let thinkingOpen = $state<Record<string, boolean>>({});
+	// A turn parked on an approval or a question stops streaming while its card is open. The rows
+	// around the card stay flat until it is answered, so nothing folds or moves under a click. The
+	// card itself must never mount again (see blockKeys): a remount
+	// between a click's press and release drops that click, and a question's form withdraws the
+	// composer's card on unmount (C170).
 	let hasOpenToolApproval = $derived(
 		blocks.some(
 			(block) =>
@@ -1091,7 +1039,7 @@
 	// Tailwind's `prose` resets font-size to 1rem while the app shell uses
 	// `text-smd` (1rem); re-applying it here keeps answer text — and every
 	// em-scaled child (code, pre, lists, tables, KaTeX) — in line with the rest
-	// of the UI. Single source for both the streaming and final render branches.
+	// of the UI. Single source for every text block.
 	const proseClasses =
 		"prose max-w-none text-smd dark:prose-invert prose-headings:font-semibold prose-headings:tracking-tight prose-h1:text-[1.25rem] prose-h2:text-[1.125rem] prose-h3:text-[1.0625rem] prose-pre:bg-gray-800 prose-img:my-0 prose-img:cursor-pointer prose-img:rounded-lg dark:prose-pre:bg-gray-900";
 
@@ -1160,111 +1108,131 @@
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div bind:this={contentEl} oncopy={handleCopy} onclick={handleContentClick}>
+				{#if compaction}
+					<div data-exclude-from-copy>
+						<CompactionNote update={compaction} loading={isLast && loading} />
+					</div>
+				{/if}
 				{#if isLast && loading && blocks.length === 0}
 					<MessageAvatar animating classNames="loading inline-block h-4 w-auto select-none" />
 				{/if}
-				{#if isProcessStreaming}
-					<!-- A streaming turn that used thinking / tools: every block renders flat
-					     and inline until the turn ends, then the nested summary takes over. -->
-					{#each blocks as block, blockIndex (block.type === "tool" ? `tool-${block.uuid}-${blockIndex}` : block.type === "plan" ? `plan-${block.update.version}` : block.type === "delegate" ? `delegate-${block.uuid}` : block.type === "subagent" ? `subagent-${block.uuid}` : block.type === "backgroundTask" ? `background-${block.update.taskId}-${block.update.state}` : `block-${blockIndex}`)}
-						{#if block.type === "text"}
-							{#if block.content.trim().length > 0}
-								<div class={proseClasses}>
-									<MarkdownRenderer
-										content={block.content}
-										loading={isLast && loading}
-										autorun={codeAutorun}
-									/>
-								</div>
-							{/if}
-						{:else if block.type === "artifact"}
-							<ArtifactCard op={block.op} messageId={message.id} opIndex={block.opIndex} />
-						{:else if block.type === "elicitation"}
-							<div data-exclude-from-copy>
-								{#if block.request.toolApproval}
-									<ToolApprovalCard
-										conversationId={convId}
-										request={block.request}
-										expiresAt={block.expiresAt}
-										resolved={block.resolved}
-										onanswer={onanswerElicitation
-											? (action, scope) => onanswerElicitation(block.request, action, scope)
-											: undefined}
-									/>
-								{:else}
-									<ElicitationForm
-										conversationId={convId}
-										request={block.request}
-										expiresAt={block.expiresAt}
-										resolved={block.resolved}
-									/>
-								{/if}
+				<!-- One list for the whole life of a turn, keyed by the block. Another branch for the
+				     finished turn, or keys that move when a result arrives, would mount cards again: an
+				     app's page reloads, and a click on an approval in progress is lost. -->
+				{#each blocks as block, blockIndex (blockKeys[blockIndex])}
+					{#if block.type === "text"}
+						{#if isLast && loading && block.content.length === 0}
+							<MessageAvatar
+								animating
+								classNames="loading inline-block h-3 md:h-4 w-auto select-none"
+							/>
+						{:else if block.content.trim().length > 0}
+							<div class={proseClasses}>
+								<MarkdownRenderer
+									content={block.content}
+									loading={isLast && loading}
+									autorun={codeAutorun}
+								/>
 							</div>
-						{:else if block.type === "codeExecution"}
-							<div data-exclude-from-copy>
-								<CodeExecutionCard
+						{/if}
+					{:else if block.type === "artifact"}
+						<ArtifactCard op={block.op} messageId={message.id} opIndex={block.opIndex} />
+					{:else if block.type === "elicitation"}
+						<div data-exclude-from-copy>
+							{#if block.request.toolApproval}
+								<ToolApprovalCard
 									conversationId={convId}
 									request={block.request}
+									expiresAt={block.expiresAt}
+									resolved={block.resolved}
+									onanswer={onanswerElicitation
+										? (action, scope) => onanswerElicitation(block.request, action, scope)
+										: undefined}
+								/>
+							{:else}
+								<ElicitationForm
+									conversationId={convId}
+									request={block.request}
+									expiresAt={block.expiresAt}
 									resolved={block.resolved}
 								/>
-								{#if block.nested?.length}
-									<NestedToolCalls calls={block.nested} loading={isLast && loading} />
-								{/if}
+							{/if}
+						</div>
+					{:else if block.type === "codeExecution"}
+						<div data-exclude-from-copy>
+							<CodeExecutionCard
+								conversationId={convId}
+								request={block.request}
+								resolved={block.resolved}
+							/>
+							{#if block.nested?.length}
+								<NestedToolCalls calls={block.nested} loading={isLast && loading} />
+							{/if}
+						</div>
+					{:else if block.type === "plan"}
+						<div data-exclude-from-copy>
+							<PlanCard update={block.update} />
+						</div>
+					{:else if block.type === "delegate"}
+						<div data-exclude-from-copy>
+							{#if block.update.type === MessageUpdateType.Browse}
+								<BrowseCard
+									update={block.update}
+									tool={block.updates}
+									loading={isLast && loading}
+								/>
+							{:else}
+								<SubAgentCard
+									update={block.update}
+									tool={block.updates}
+									loading={isLast && loading}
+								/>
+							{/if}
+						</div>
+					{:else if block.type === "memory"}
+						<div data-exclude-from-copy>
+							<MemoryCard update={block.update} />
+						</div>
+					{:else if block.type === "backgroundTask"}
+						<div data-exclude-from-copy>
+							<BackgroundTaskCard update={block.update} />
+						</div>
+					{:else if block.type === "agentSession"}
+						<div data-exclude-from-copy>
+							<AgentSessionCard update={block.update} />
+						</div>
+					{:else if block.type === "files"}
+						<div data-exclude-from-copy>
+							<ProducedFilesCard conversationId={convId} files={block.files} />
+						</div>
+					{:else if block.type === "tool" && presentedCard && toolPresented(block)}
+						{@const presented = toolPresented(block)}
+						<div data-exclude-from-copy>
+							{#if presented}{@render presentedCard(presented)}{/if}
+						</div>
+					{:else if block.type === "subagent"}
+						<div data-exclude-from-copy>
+							{#if subagentCard}
+								{@render subagentCard(block.anchor)}
+							{:else}
+								<!-- Defensive: a caller that claims subagents without
+								     supplying their card falls back to the generic
+								     row rather than losing the call. -->
+								<ToolUpdate tool={block.updates} {loading} />
+							{/if}
+						</div>
+					{:else}
+						{@const run = foldedRuns.get(blockIndex)}
+						{@const rowShown = !run || !!openRuns[run.first]}
+						{#if run?.first === blockKeys[blockIndex]}
+							<div data-exclude-from-copy class={processRowClasses}>
+								<ToolCallsSummary toolCount={run.toolCount} bind:open={openRuns[run.first]} />
 							</div>
-						{:else if block.type === "plan"}
-							<div data-exclude-from-copy>
-								<PlanCard update={block.update} />
-							</div>
-						{:else if block.type === "delegate"}
-							<div data-exclude-from-copy>
-								{#if block.update.type === MessageUpdateType.Browse}
-									<BrowseCard
-										update={block.update}
-										tool={block.updates}
-										loading={isLast && loading}
-									/>
-								{:else}
-									<SubAgentCard
-										update={block.update}
-										tool={block.updates}
-										loading={isLast && loading}
-									/>
-								{/if}
-							</div>
-						{:else if block.type === "memory"}
-							<div data-exclude-from-copy>
-								<MemoryCard update={block.update} />
-							</div>
-						{:else if block.type === "backgroundTask"}
-							<div data-exclude-from-copy>
-								<BackgroundTaskCard update={block.update} />
-							</div>
-						{:else if block.type === "agentSession"}
-							<div data-exclude-from-copy>
-								<AgentSessionCard update={block.update} />
-							</div>
-						{:else if block.type === "files"}
-							<div data-exclude-from-copy>
-								<ProducedFilesCard conversationId={convId} files={block.files} />
-							</div>
-						{:else if block.type === "tool" && presentedCard && toolPresented(block)}
-							{@const presented = toolPresented(block)}
-							<div data-exclude-from-copy>
-								{#if presented}{@render presentedCard(presented)}{/if}
-							</div>
-						{:else if block.type === "subagent"}
-							<div data-exclude-from-copy>
-								{#if subagentCard}
-									{@render subagentCard(block.anchor)}
-								{:else}
-									<!-- Defensive: a caller that claims subagents without
-									     supplying their card falls back to the generic
-									     row rather than losing the call. -->
-									<ToolUpdate tool={block.updates} {loading} />
-								{/if}
-							</div>
-						{:else}
-							<div data-exclude-from-copy class="not-last:mb-1 has-[+.prose]:mb-2! [.prose+&]:mt-3">
+						{/if}
+						<!-- An app view is the result, not call detail: it stays, in the same element, while
+						     its row folds and unfolds. Unmounting its iframe would reload the page. -->
+						{#if rowShown || (block.type === "tool" && toolHasApp(block))}
+							<div data-exclude-from-copy class="{processRowClasses} {run ? 'select-none' : ''}">
 								{#if block.type === "think"}
 									<!-- Only the trailing block can still be streaming: an earlier
 									     unclosed think is a stream artifact (e.g. a lost close marker)
@@ -1272,154 +1240,26 @@
 									<OpenReasoningResults
 										content={block.content}
 										loading={isLast && loading && !block.closed && blockIndex === blocks.length - 1}
-										bind:open={thinkingOpen[blockIndex]}
+										bind:open={thinkingOpen[blockKeys[blockIndex]]}
 									/>
 								{:else}
-									<ToolUpdate tool={block.updates} {loading} />
+									<ToolUpdate
+										tool={block.updates}
+										loading={isProcessStreaming && loading}
+										showRow={rowShown}
+									/>
 								{/if}
 							</div>
 						{/if}
-					{/each}
-					{#if !trailingBlockShowsProgress && !waitingOnUser}
-						<MessageAvatar
-							animating
-							classNames="loading mt-1 inline-block h-3 md:h-4 w-auto select-none"
-						/>
 					{/if}
-				{:else}
-					<!-- Answer started or generation finished: nest the process blocks. -->
-					{#each renderUnits as unit, unitIndex (unit.kind === "plan" ? `plan-${unit.update.version}` : unit.kind === "delegate" ? `delegate-${unit.uuid}` : unit.kind === "subagent" ? `subagent-${unit.uuid}` : unit.kind === "backgroundTask" ? `background-${unit.update.taskId}-${unit.update.state}` : `${unit.kind}-${unitIndex}`)}
-						{#if unit.kind === "text"}
-							{#if isLast && loading && unit.content.length === 0}
-								<MessageAvatar
-									animating
-									classNames="loading inline-block h-3 md:h-4 w-auto select-none"
-								/>
-							{:else if unit.content.trim().length > 0}
-								<div class={proseClasses}>
-									<MarkdownRenderer
-										content={unit.content}
-										loading={isLast && loading}
-										autorun={codeAutorun}
-									/>
-								</div>
-							{/if}
-						{:else if unit.kind === "artifact"}
-							<ArtifactCard op={unit.op} messageId={message.id} opIndex={unit.opIndex} />
-						{:else if unit.kind === "elicitation"}
-							<div data-exclude-from-copy>
-								{#if unit.request.toolApproval}
-									<ToolApprovalCard
-										conversationId={convId}
-										request={unit.request}
-										expiresAt={unit.expiresAt}
-										resolved={unit.resolved}
-										onanswer={onanswerElicitation
-											? (action, scope) => onanswerElicitation(unit.request, action, scope)
-											: undefined}
-									/>
-								{:else}
-									<ElicitationForm
-										conversationId={convId}
-										request={unit.request}
-										expiresAt={unit.expiresAt}
-										resolved={unit.resolved}
-									/>
-								{/if}
-							</div>
-						{:else if unit.kind === "codeExecution"}
-							<div data-exclude-from-copy>
-								<CodeExecutionCard
-									conversationId={convId}
-									request={unit.request}
-									resolved={unit.resolved}
-								/>
-								{#if unit.nested?.length}
-									<NestedToolCalls calls={unit.nested} loading={isLast && loading} />
-								{/if}
-							</div>
-						{:else if unit.kind === "plan"}
-							<div data-exclude-from-copy>
-								<PlanCard update={unit.update} />
-							</div>
-						{:else if unit.kind === "delegate"}
-							<div data-exclude-from-copy>
-								{#if unit.update.type === MessageUpdateType.Browse}
-									<BrowseCard
-										update={unit.update}
-										tool={unit.updates}
-										loading={isLast && loading}
-									/>
-								{:else}
-									<SubAgentCard
-										update={unit.update}
-										tool={unit.updates}
-										loading={isLast && loading}
-									/>
-								{/if}
-							</div>
-						{:else if unit.kind === "memory"}
-							<div data-exclude-from-copy>
-								<MemoryCard update={unit.update} />
-							</div>
-						{:else if unit.kind === "backgroundTask"}
-							<div data-exclude-from-copy>
-								<BackgroundTaskCard update={unit.update} />
-							</div>
-						{:else if unit.kind === "agentSession"}
-							<div data-exclude-from-copy>
-								<AgentSessionCard update={unit.update} />
-							</div>
-						{:else if unit.kind === "files"}
-							<div data-exclude-from-copy>
-								<ProducedFilesCard conversationId={convId} files={unit.files} />
-							</div>
-						{:else if unit.kind === "presented"}
-							<div data-exclude-from-copy>
-								{#if presentedCard}
-									{@render presentedCard(unit.presented)}
-								{:else}
-									<ToolUpdate tool={unit.updates} loading={false} />
-								{/if}
-							</div>
-						{:else if unit.kind === "subagent"}
-							<div data-exclude-from-copy>
-								{#if subagentCard}
-									{@render subagentCard(unit.anchor)}
-								{:else}
-									<!-- Defensive fallback, same as the flat branch's. -->
-									<ToolUpdate tool={unit.updates} loading={false} />
-								{/if}
-							</div>
-						{:else if unit.kind === "group"}
-							<div data-exclude-from-copy class="not-last:mb-1 has-[+.prose]:mb-2! [.prose+&]:mt-3">
-								{#if unit.blocks.length > 1}
-									<!-- Collapse the whole run into a single summary -->
-									<ToolCallsSummary blocks={unit.blocks} toolCount={unit.toolCount} />
-								{:else}
-									<!-- A lone process block stays standalone -->
-									{@const only = unit.blocks[0]}
-									{#if only.type === "think"}
-										<OpenReasoningResults
-											content={only.content}
-											loading={false}
-											bind:open={thinkingOpen[blocks.indexOf(only)]}
-										/>
-									{:else}
-										<ToolUpdate tool={only.updates} loading={false} />
-									{/if}
-								{/if}
-							</div>
-						{/if}
-					{/each}
-					<!-- Nested path (answer started): the ridge trails the last block while the turn runs,
-					     unless an empty text unit already draws it or a block shows progress. -->
-					{#if isLast && loading && blocks.length > 0 && !waitingOnUser && !trailingBlockShowsProgress && !(renderUnits.at(-1)?.kind === "text" && (renderUnits.at(-1) as { content: string }).content.length === 0)}
-						<MessageAvatar
-							animating
-							classNames="loading mt-1 inline-block h-3 md:h-4 w-auto select-none"
-						/>
-					{/if}
+				{/each}
+				<!-- The ridge trails the last block while the turn runs, unless an empty text block
+				     already draws it or a block shows progress. -->
+				{#if isLast && loading && blocks.length > 0 && !waitingOnUser && !trailingBlockShowsProgress && !(lastBlock?.type === "text" && lastBlock.content.length === 0)}
+					<MessageAvatar
+						animating
+						classNames="loading mt-1 inline-block h-3 md:h-4 w-auto select-none"
+					/>
 				{/if}
 				{#if isLast && loading}
 					<SilenceNotice

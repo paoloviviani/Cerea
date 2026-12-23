@@ -1,5 +1,6 @@
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { z } from "zod";
+import { SETTINGS_MAX_SAVE_BYTES } from "#lib/api/v3/settings.ts";
 import { locationSettingsFields } from "#lib/utils/location.ts";
 import { paletteFields, palettePatch } from "#lib/server/paletteSettings.ts";
 import { localeFields, localePatch, localeUnset } from "#lib/server/localeSettings.ts";
@@ -8,12 +9,11 @@ import { authCondition, loginEnabled } from "#lib/server/auth.ts";
 import { GLOBAL_SYSTEM_PROMPT_MAX } from "#lib/types/CustomModel.ts";
 import { DEFAULT_SETTINGS, type SettingsEditable } from "#lib/types/Settings.ts";
 import { resolveStreamingMode } from "#lib/utils/messageUpdates.ts";
-import { onRelaySwitchChanged, relayedCoordinationOn } from "#lib/server/code/relay/switch.ts";
+import { withRelaySwitch } from "#lib/server/code/relay/switch.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { updateSettings } from "#lib/server/settingsStore.ts";
 
-/** Settings are a handful of flags per model; nothing legitimate comes near these. */
-const SETTINGS_MAX_BODY_BYTES = 64 * 1024;
+/** Flags per model, and instructions; nothing legitimate comes near these. */
 const SETTINGS_RECORD_MAX_KEYS = 500;
 
 function boundedRecord<V extends z.ZodTypeAny>(value: V) {
@@ -31,10 +31,7 @@ const settingsSchema = z.object({
 	// search tier, and a missing search backend withholds the tool rather
 	// than failing.
 	webSearchEnabled: z.boolean().optional(),
-	// Absent means `manual` (every gated tool call asks). The v2 settings
-	// endpoint (`api/v2/user/settings`) carries this same field — the client
-	// store saves through THIS route, so a field added only there is
-	// silently stripped here and never persists.
+	// Absent means `manual` (every gated tool call asks).
 	toolApprovalPolicy: z.enum(["always-allow", "manual"]).optional(),
 	// Off by default and stored as absent: opt-in to the code sandbox's
 	// micropip reaching the public PyPI index, on top of the vendored
@@ -47,7 +44,7 @@ const settingsSchema = z.object({
 	memoryEnabled: z.boolean().optional(),
 	// On unless `false` (absent counts as on): the Resources, Agents switch "Let my agents talk to
 	// my other computers" (ADR 0121). The deployment's CODE_RELAYED_COORDINATION_ENABLED can
-	// withdraw it. The client store saves through THIS route.
+	// withdraw it.
 	relayedCoordinationEnabled: z.boolean().optional(),
 	// Off by default and stored as absent: asks the gateway to send the hidden
 	// values back with each answer, for the turn details.
@@ -71,7 +68,15 @@ const settingsSchema = z.object({
 	...localeFields,
 });
 
-export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
+/**
+ * `POST` saves the whole row, as pages open during an upgrade send it: a field left out takes its
+ * default. `PATCH` changes the fields sent and no others: the web's own settings, which the public
+ * API does not have.
+ */
+async function save(
+	{ request, locals, getClientAddress }: Parameters<RequestHandler>[0],
+	onlySent: boolean
+) {
 	// A settings row belongs to a signed-in user. Where sign-in is configured an
 	// anonymous write only mints orphan rows (audit M2), so it is refused. Where
 	// it is not (anonymous deployments) the row is keyed by the session cookie,
@@ -84,9 +89,9 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	}
 
 	const declared = Number(request.headers.get("content-length") ?? 0);
-	if (declared > SETTINGS_MAX_BODY_BYTES) error(413, "Settings body too large");
+	if (declared > SETTINGS_MAX_SAVE_BYTES) error(413, "Settings body too large");
 	const text = await request.text();
-	if (text.length > SETTINGS_MAX_BODY_BYTES) error(413, "Settings body too large");
+	if (Buffer.byteLength(text) > SETTINGS_MAX_SAVE_BYTES) error(413, "Settings body too large");
 	let body: unknown;
 	try {
 		body = JSON.parse(text);
@@ -97,40 +102,43 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	const { accent, sidebar, background, locale, ...parsedSettings } = settingsSchema.parse(body);
 	const streamingMode = resolveStreamingMode(parsedSettings);
 
-	const settings = {
+	const whole = {
 		...parsedSettings,
 		streamingMode,
 	} satisfies SettingsEditable;
+	const settings: Partial<SettingsEditable> = onlySent
+		? Object.fromEntries(
+				Object.entries(whole).filter(([field]) => Object.hasOwn(body as object, field))
+			)
+		: whole;
 
-	// The relayed-coordination switch: a change is audited, and turning it off deletes the user's
-	// open approval tickets (ADR 0121).
-	const userId = locals.user?._id;
-	const switchBefore =
-		userId && parsedSettings.relayedCoordinationEnabled !== undefined
-			? await relayedCoordinationOn(userId)
-			: undefined;
-	await updateSettings(
-		authCondition(locals),
-		{
-			$set: {
-				...settings,
-				...palettePatch({ accent, sidebar, background }),
-				...localePatch({ locale }),
-				updatedAt: new Date(),
+	await withRelaySwitch(locals.user?._id, parsedSettings.relayedCoordinationEnabled, () =>
+		updateSettings(
+			authCondition(locals),
+			{
+				$set: {
+					...settings,
+					...palettePatch({ accent, sidebar, background }),
+					...localePatch({ locale }),
+					updatedAt: new Date(),
+				},
+				$setOnInsert: {
+					createdAt: new Date(),
+					// A row holds a default model from the start.
+					...(settings.activeModel === undefined
+						? { activeModel: DEFAULT_SETTINGS.activeModel }
+						: {}),
+				},
+				...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
 			},
-			$setOnInsert: {
-				createdAt: new Date(),
-			},
-			...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
-		},
-		{
-			upsert: true,
-		}
+			{
+				upsert: true,
+			}
+		)
 	);
-	if (userId && switchBefore !== undefined) {
-		const switchAfter = parsedSettings.relayedCoordinationEnabled !== false;
-		if (switchAfter !== switchBefore) await onRelaySwitchChanged(userId, switchAfter);
-	}
 	// return ok response
 	return new Response();
-};
+}
+
+export const POST: RequestHandler = (event) => save(event, false);
+export const PATCH: RequestHandler = (event) => save(event, true);

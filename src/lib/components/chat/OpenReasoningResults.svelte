@@ -7,10 +7,8 @@
 	interface Props {
 		content: string;
 		loading?: boolean;
-		/** Whether the block is expanded. Bind it when the same reasoning is
-		 * drawn by more than one branch of its parent (a message renders flat
-		 * while it streams and nested once it ends, which mounts a new block):
-		 * the parent keeps the state, so a block somebody opened stays open. */
+		/** Whether the block is expanded. Bind it where the block can be unmounted and drawn
+		 * again (a folded run): the parent keeps the state, so a block somebody opened stays open. */
 		open?: boolean;
 	}
 

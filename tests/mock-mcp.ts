@@ -5,6 +5,7 @@
  * Reachable only because the app runs with `MCP_ALLOW_INSECURE_URLS=true`, set in
  * `playwright.config.ts`.
  */
+import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { pathToFileURL } from "node:url";
@@ -117,6 +118,13 @@ export interface MockMcpOptions {
 	 * can say whose key a call carried.
 	 */
 	header?: { name: string; prefix?: string; accepts: string[] };
+	/**
+	 * Guard `/mcp` with OAuth, as its own authorization server: the metadata documents, dynamic
+	 * registration, an authorize address that consents at once, and a token endpoint that checks
+	 * PKCE. `origin` is what the documents advertise, when a spec reaches this server under
+	 * another name.
+	 */
+	oauth?: { origin?: string };
 }
 
 export async function startMockMcp(
@@ -127,6 +135,65 @@ export async function startMockMcp(
 	const record = (call: RecordedToolCall) => {
 		recorded.push(call);
 	};
+
+	/** code -> PKCE challenge, and the tokens issued. */
+	const codes = new Map<string, string>();
+	const issued = new Set<string>();
+
+	const reply = (res: ServerResponse, status: number, body: unknown) => {
+		res.writeHead(status, { "content-type": "application/json" });
+		res.end(JSON.stringify(body));
+	};
+	const readBody = async (req: IncomingMessage) => {
+		let body = "";
+		for await (const chunk of req) body += chunk;
+		return body;
+	};
+
+	/** The authorization server's side. Returns false for any other path. */
+	async function oauth(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+		const origin = options.oauth?.origin ?? `http://127.0.0.1:${req.socket.localPort ?? port}`;
+		if (url.pathname === "/.well-known/oauth-protected-resource") {
+			reply(res, 200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
+		} else if (url.pathname === "/.well-known/oauth-authorization-server") {
+			reply(res, 200, {
+				issuer: origin,
+				authorization_endpoint: `${origin}/authorize`,
+				token_endpoint: `${origin}/token`,
+				registration_endpoint: `${origin}/register`,
+				response_types_supported: ["code"],
+				code_challenge_methods_supported: ["S256"],
+			});
+		} else if (url.pathname === "/register") {
+			const metadata = JSON.parse(await readBody(req)) as Record<string, unknown>;
+			reply(res, 201, { ...metadata, client_id: "mock-client" });
+		} else if (url.pathname === "/authorize") {
+			const code = randomUUID();
+			codes.set(code, url.searchParams.get("code_challenge") ?? "");
+			const back = new URL(url.searchParams.get("redirect_uri") as string);
+			back.searchParams.set("code", code);
+			back.searchParams.set("state", url.searchParams.get("state") ?? "");
+			res.writeHead(302, { location: back.toString() });
+			res.end();
+		} else if (url.pathname === "/token") {
+			const form = new URLSearchParams(await readBody(req));
+			const challenge = codes.get(form.get("code") ?? "");
+			codes.delete(form.get("code") ?? "");
+			const sent = createHash("sha256")
+				.update(form.get("code_verifier") ?? "")
+				.digest("base64url");
+			if (!challenge || sent !== challenge) {
+				reply(res, 400, { error: "invalid_grant" });
+				return true;
+			}
+			const token = `mock-access-${randomUUID()}`;
+			issued.add(token);
+			reply(res, 200, { access_token: token, token_type: "Bearer", expires_in: 3600 });
+		} else {
+			return false;
+		}
+		return true;
+	}
 
 	const httpServer: Server = createServer((req, res) => {
 		void handle(req, res).catch((err) => {
@@ -163,7 +230,14 @@ export async function startMockMcp(
 			return;
 		}
 
+		if (options.oauth && (await oauth(req, res, url))) return;
+
 		if (url.pathname === "/mcp") {
+			if (options.oauth && !issued.has(req.headers.authorization?.slice("Bearer ".length) ?? "")) {
+				res.writeHead(401, { "content-type": "text/html" });
+				res.end("<html><body><h1>401 Unauthorized</h1></body></html>");
+				return;
+			}
 			if (options.token && req.headers.authorization !== `Bearer ${options.token}`) {
 				res.writeHead(401, { "content-type": "text/html" });
 				res.end("<html><body><h1>401 Unauthorized</h1></body></html>");

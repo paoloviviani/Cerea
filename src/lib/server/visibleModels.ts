@@ -29,14 +29,15 @@ import { findSettings } from "#lib/server/settingsStore.ts";
  * What this token's `/v1/models` says (the parsed body), or null if we could
  * not find out.
  *
- * Null and empty are different answers and the caller below treats them
- * differently: empty means the gateway said this person has no models, null
- * means we failed to ask.
+ * Null, "refused" and empty are different answers: empty means the gateway said
+ * this person has no models, "refused" (a 403) that the account billed is not
+ * one they may use, so nothing is granted under it, and null means we failed
+ * to ask.
  */
 async function callerList(
 	bearer: string,
 	billingOrganization: string | undefined
-): Promise<{ data?: { id?: unknown }[] } | null> {
+): Promise<{ data?: { id?: unknown }[] } | "refused" | null> {
 	const base = appConfig.OPENAI_BASE_URL?.replace(/\/$/, "");
 	if (!base) return null;
 	try {
@@ -59,9 +60,9 @@ async function callerList(
 		if (!response.ok) {
 			logger.warn(
 				{ status: response.status, ...pystinoRequestIdOf(response) },
-				"[models] Per-caller catalogue fetch refused; showing the unfiltered list"
+				"[models] Per-caller catalogue fetch refused"
 			);
-			return null;
+			return response.status === 403 ? "refused" : null;
 		}
 		return (await response.json()) as { data?: { id?: unknown }[] };
 	} catch (error) {
@@ -95,10 +96,18 @@ async function billingOrganizationOf(locals: Pick<App.Locals, "isAdmin" | "sessi
 export async function callerByokModels(
 	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">
 ): Promise<ProcessedModel[] | null> {
+	const own = await askByokModels(locals);
+	// A refusal is "could not tell" here: a stored own-model choice is kept, and never selectable.
+	return own === "refused" ? null : own;
+}
+
+async function askByokModels(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">
+): Promise<ProcessedModel[] | "refused" | null> {
 	const bearer = locals.token;
 	if (!bearer) return [];
 	const json = await callerList(bearer, await billingOrganizationOf(locals));
-	return json ? buildByokModels(json) : null;
+	return json && json !== "refused" ? buildByokModels(json) : json;
 }
 
 /**
@@ -111,8 +120,21 @@ export async function modelsFor(
 	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
 	modelId: string | undefined
 ): Promise<ProcessedModel[]> {
+	return (await askedModelsFor(locals, modelId)) ?? sharedModels;
+}
+
+/**
+ * `modelsFor` for a turn: null when the id is a `my/` one and the gateway could not be asked, so
+ * that an outage is not read as "this model is gone". A refusal is an answer: no models of theirs.
+ */
+export async function askedModelsFor(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
+	modelId: string | undefined
+): Promise<ProcessedModel[] | null> {
 	if (!modelId?.startsWith("my/")) return sharedModels;
-	return [...sharedModels, ...((await callerByokModels(locals)) ?? [])];
+	const own = await askByokModels(locals);
+	if (own === null) return null;
+	return own === "refused" ? sharedModels : [...sharedModels, ...own];
 }
 
 /**
@@ -136,13 +158,39 @@ export async function isSelectableCatalogueId(
 	return ((await callerByokModels(locals)) ?? []).some((model) => model.id === id);
 }
 
+/** The models this caller is granted: none under a billing account the gateway refuses. */
 export async function visibleModels(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
+	/** To ask under another billing account than the stored one; null is no account. */
+	options: { billingOrganization?: string | null } = {}
+): Promise<ProcessedModel[]> {
+	const listed = await grantedModels(locals, await deploymentModels(), options);
+	return listed === "refused" ? [] : listed;
+}
+
+/**
+ * What the web's pages list. A refused billing account keeps the deployment's list there: the
+ * pages that show a chat need a model to draw, and the gateway still refuses the turn.
+ */
+export async function webModels(
 	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">
 ): Promise<ProcessedModel[]> {
-	const catalogue = (await ensureModelsFresh()).filter(
+	const catalogue = await deploymentModels();
+	const listed = await grantedModels(locals, catalogue);
+	return listed === "refused" ? catalogue : listed;
+}
+
+async function deploymentModels(): Promise<ProcessedModel[]> {
+	return (await ensureModelsFresh()).filter(
 		(model) => !isUnlistedForUsers(model, defaultModel?.id)
 	);
+}
 
+async function grantedModels(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
+	catalogue: ProcessedModel[],
+	{ billingOrganization }: { billingOrganization?: string | null } = {}
+): Promise<ProcessedModel[] | "refused"> {
 	// No OIDC token means there is nobody to filter *for* — an anonymous or
 	// development session. It sees the deployment's list.
 	const bearer = locals.token;
@@ -154,7 +202,13 @@ export async function visibleModels(
 	// but a models listing has no such setter. Reading it here (once) means
 	// every caller of `visibleModels` gets the same answer without each one
 	// loading settings itself.
-	const json = await callerList(bearer, await billingOrganizationOf(locals));
+	const json = await callerList(
+		bearer,
+		billingOrganization === undefined
+			? await billingOrganizationOf(locals)
+			: (billingOrganization ?? undefined)
+	);
+	if (json === "refused") return "refused";
 	// **Falling back to the unfiltered list is deliberate.** If the gateway
 	// could not be asked, showing everything is a slightly generous answer
 	// that the gateway itself still refuses at send time; showing nothing

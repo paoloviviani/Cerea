@@ -12,6 +12,7 @@ import { collections } from "#lib/server/database.ts";
 import type { McpConnector, McpConnectorView, McpToken } from "#lib/types/McpConnector.ts";
 import { stripAddress } from "#lib/utils/connectorUrl.ts";
 import { getMcpServers } from "./registry";
+import { signInAt, signInIsFor } from "./signInRow.ts";
 import { nameClashLosers, type NameCandidate } from "./nameClashes";
 import {
 	baseKey,
@@ -57,17 +58,17 @@ export async function view(
 		connected = Boolean(connector.tokenSealed);
 	} else if (connector.auth === "user-key") {
 		// This person's own key, and only theirs; usable until the server refuses it.
-		keyRow = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
+		const row = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
+		keyRow = row && signInIsFor(row, connector) ? row : null;
 		connected = Boolean(keyRow) && !keyRow?.refusedAt;
 	} else if (connector.auth === "oauth") {
-		connected = Boolean(
-			await findOwnedRow(
-				collections.mcpTokens,
-				userId,
-				{ connectorId: connector._id },
-				{ projection: { _id: 1 } }
-			)
+		const row = await findOwnedRow(
+			collections.mcpTokens,
+			userId,
+			{ connectorId: connector._id },
+			{ projection: { url: 1 } }
 		);
+		connected = row !== null && signInIsFor(row, connector);
 	} else {
 		// Nothing to authenticate with, so it is usable as it stands.
 		connected = true;
@@ -104,6 +105,7 @@ export async function view(
 						? {
 								keyCount: await collections.mcpTokens.countDocuments({
 									connectorId: connector._id,
+									...signInAt(connector.url),
 								}),
 							}
 						: {}),

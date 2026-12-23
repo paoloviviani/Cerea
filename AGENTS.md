@@ -308,6 +308,7 @@ Never write a conversation's `messages` array back from an earlier read: see
 - `conversations` - Chat sessions with nested messages
 - `projects` - Groups of conversations sharing standing context
 - `users` - User accounts (OIDC-backed)
+- `messageSendClaims` - Sends over `/api/v3` by the reply id the client chose, so that a repeat is safe; TTL 30 days ([docs/dev/public-api-send.md](docs/dev/public-api-send.md))
 - `appSignIns`, `appSignInRequests` - Native apps signed in as a user, and their one-time consent forms and codes; hashes only, TTL (ADR 0169)
 - `sessions` - Session data
 - `sharedArtifacts`, `shareSettings` - Public share links to an artifact or file (`src/lib/server/sharing/`, served at `/s/<token>`; user docs in [docs/artifacts.md](docs/artifacts.md))
@@ -317,10 +318,13 @@ Never write a conversation's `messages` array back from an earlier read: see
 - `connectorSwitches` - One row per person: the connectors they switched off (default-on) or on (default-off); owner-keyed (ADR 0104)
 - `customModels` - A person's own custom models: a base model plus a system prompt. Owner-keyed like `settings`
 - `cloudEnvironments`, `cloudEnvTokens` - A user's hosted agent environment (one per user: machine id, hashes of the one-time code and the credential, never the secrets) and the short-lived access tokens handed to it, by hash, TTL (ADR 0130)
+- `cloudRemovals` - Cloud machines still to be removed, of erased or merged accounts, failed creates and unconfirmed deletes (environment id
+  and the manager's owner string only); retried until gone, never erased with an account
 - `codeDevices` - Paired coding-agent machines. Pairing records
   only: name, the machine's own `machineId`, its OIDC `sub`/`iss`, one owner,
-  the backends/policy/credential health it last reported. Nothing
-  capability-bearing; a revoked machine stays as a tombstone. No agent state
+  the backends/policy/credential health it last reported. One secret: its
+  last access token, sealed, kept only so that removal can ask for its sign-in to be ended
+  (`code/endSignIn.ts`); a revoked machine stays as a tombstone. No agent state
 
 ## Environment Setup
 
@@ -381,6 +385,14 @@ be added to `EXTERNAL_BUILTIN_TOOLS`. Approvals are unchanged. A connector tool'
 "apps on my computers" switch for local MCP clients ([docs/agents-panel.md](docs/agents-panel.md)).
 
 Full reference: [docs/dev/mcp-connectors.md](docs/dev/mcp-connectors.md).
+
+### Long chats
+
+The chat mounts only its newest turns and draws older ones as the reader goes up,
+so a message's component may not exist. Don't depend on it for anything that must
+happen unseen.
+
+Full reference: [docs/dev/long-chats.md](docs/dev/long-chats.md).
 
 ### Sidebar and signing out
 
@@ -507,7 +519,7 @@ Full reference: [docs/dev/code-panel.md](docs/dev/code-panel.md).
 
 A kind-agnostic core (`src/lib/server/schedules/`) with one executor per kind
 (`chat`, agent). The executor contract is the header of `executors.ts`. A chat run
-is the conversation route's own turn, unattended, authenticated through the
+is a chat message's own turn (`generation/startTurn.ts`, `runTurn.ts`), unattended, authenticated through the
 user's background OIDC grant (`schedules/grants.ts`); permission mode is Ask or
 Allow, never looser than the user's setting. The `schedule` tool only proposes;
 a click on the approval card creates. Coordination between agents is the session's word and the Agents row; there are no coordination switches or grants.
@@ -709,7 +721,17 @@ Full reference: [docs/dev/app-sign-in.md](docs/dev/app-sign-in.md).
 problem documents, and a committed OpenAPI file (`npm run api-schema`). Changes to it must stay
 compatible; CI compares it with the last release's.
 
-Full reference: [docs/dev/public-api.md](docs/dev/public-api.md).
+Full reference: [docs/dev/public-api.md](docs/dev/public-api.md). Uploads for users (tus, then
+`takeUploads` at send): [docs/dev/uploads.md](docs/dev/uploads.md).
+
+### Compaction of long chats (ADR 0171)
+
+Near the model's context window the oldest messages are replaced, for the model only, by a summary
+the same model writes (`src/lib/server/textGeneration/compaction/`). The stored history is never
+rewritten: `Message.compaction` marks the boundary and `prepareMessagesWithFiles` applies it, so
+anything that reads the history for the model goes through it. Only the percentage is a setting.
+
+Full reference: [docs/dev/chat-compaction.md](docs/dev/chat-compaction.md).
 
 ### Configuration
 

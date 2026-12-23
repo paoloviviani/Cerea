@@ -214,6 +214,8 @@ export interface McpConnector extends Timestamps {
 	 * made from the tool names.
 	 */
 	description?: string;
+	/** How many times it was edited, so that two edits at once cannot both be written. */
+	revision?: number;
 }
 
 /**
@@ -238,6 +240,13 @@ export interface McpToken extends Timestamps {
 	 * the connector is not offered in their chats until they replace it (which clears this).
 	 */
 	refusedAt?: Date;
+	/**
+	 * The connector's address when this was made (`mcp/signInRow.ts`). Absent on a row from
+	 * before it was kept.
+	 */
+	url?: string;
+	/** When the user last signed in, or saved their key. A refresh leaves it alone. */
+	signedInAt?: Date;
 	/** When the access token stops working; refreshed shortly before. */
 	expiresAt?: Date;
 	scope?: string;
@@ -355,6 +364,8 @@ export interface McpOauthPending {
 	/** The `state` parameter: single-use, deleted when consumed. */
 	state: string;
 	connectorId: McpConnector["_id"];
+	/** The connector's address when the flow began. A row from before this was kept has none. */
+	url?: McpConnector["url"];
 	userId: OwnerKey;
 	sessionId: string;
 	verifier: string;

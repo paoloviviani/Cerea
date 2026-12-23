@@ -98,6 +98,8 @@ export interface ParkedCall extends Timestamps {
 	 * to fall back to a fence on.
 	 */
 	outcome?: CodeExecutionOutcome;
+	/** `kind: "code"`: a digest of the answer as the public API received it, to tell a repeat. */
+	answerHash?: string;
 	/**
 	 * `kind: "code"`: when the page first reported going to the background while
 	 * the run was pending. The extended deadline is capped relative to this, so
@@ -112,6 +114,13 @@ export interface ParkedCall extends Timestamps {
 	 */
 	userId?: OwnerKey;
 	sessionId?: string;
+	/** When the sign-in of `sessionId` was made, stored with the answer: it stands after the session. */
+	authTime?: Date;
+	/**
+	 * A row other than an approval's, parked by a turn held to a sign-in: its resume is held to the
+	 * same one. An approval's row always is.
+	 */
+	heldToSignIn?: boolean;
 
 	/**
 	 * Set when the user asked not to wait out the rest of the timer. The wake
@@ -135,6 +144,9 @@ export interface ParkedCall extends Timestamps {
 	runner?: "server";
 	/** `kind: "code"`: told to the model with the result, e.g. that the call ran in the browser as a fallback. */
 	notice?: string;
+
+	/** Times a resume was put off because the identity provider could not give the user's token. */
+	tokenWaits?: number;
 
 	/** Times a resume was put off because the turn's round was still open; drives the backoff. */
 	deferrals?: number;

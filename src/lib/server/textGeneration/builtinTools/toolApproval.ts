@@ -1,3 +1,4 @@
+import { heldSignIn } from "#lib/server/code/stepUp.ts";
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -152,6 +153,9 @@ export async function openToolApprovalPrompt({
 			...(subAgent ? { helper: { kind: subAgent.kind, title: subAgent.title } } : {}),
 		};
 		const now = new Date();
+		// A turn held to a sign-in asks as it, so that an ask nobody answers stays held to it.
+		const held = heldSignIn();
+		const askedIn = held ? held.sessionId : sessionId;
 
 		try {
 			await collections.mcpElicitations.insertOne({
@@ -174,7 +178,8 @@ export async function openToolApprovalPrompt({
 					...(codeRun ? { codeRun } : {}),
 					...(mcp ? { mcp } : {}),
 					...(userId ? { userId } : {}),
-					...(sessionId ? { sessionId } : {}),
+					...(askedIn ? { sessionId: askedIn } : {}),
+					...(held?.authTime ? { authTime: held.authTime } : {}),
 				},
 				createdAt: now,
 				updatedAt: now,

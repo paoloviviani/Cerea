@@ -176,6 +176,31 @@ describe("adding a token to a connector the probe could not work out", () => {
 	});
 });
 
+describe("a probe that is answered without a challenge", () => {
+	it("does not turn a held sign-in into none, on the web's Re-check either", async () => {
+		// The mock without a guard answers the anonymous request without a challenge.
+		const open = await startMockMcp(0);
+		const oauth = {
+			issuer: "https://issuer.test",
+			authorizationEndpoint: "https://issuer.test/authorize",
+			tokenEndpoint: "https://issuer.test/token",
+			resource: open.url,
+			supportsS256: true,
+		};
+		const id = await seed({ auth: "oauth", oauth, url: open.url });
+		await collections.mcpTokens.insertOne({
+			_id: new ObjectId(),
+			connectorId: new ObjectId(id),
+			userId: person.user._id,
+			accessTokenSealed: seal("held"),
+		} as never);
+		const view = await act(id, { action: "reprobe" });
+		await open.close();
+		expect(view.auth).toBe("oauth");
+		expect(view.lastError).toBeFalsy();
+	});
+});
+
 describe("a chat turn selecting a token connector", () => {
 	it("carries the token as the header the server wants", async () => {
 		const id = await seed({ auth: "token", tokenSealed: seal(TOKEN) });

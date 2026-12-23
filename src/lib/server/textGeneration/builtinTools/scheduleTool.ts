@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { isValidTimezone, validateRecurrence } from "#lib/server/schedules/recurrence.ts";
+import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { runStamp } from "#lib/server/schedules/runHeader.ts";
 import {
 	createSchedule,
@@ -12,7 +13,7 @@ import {
 	MAX_PROMPT_LENGTH,
 	ScheduleError,
 } from "#lib/server/schedules/store.ts";
-import { authTimeFresh } from "#lib/server/code/stepUp.ts";
+import { userSignInFresh } from "#lib/server/code/stepUp.ts";
 import { userApprovalPolicy } from "#lib/server/schedules/permission.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import type { Recurrence } from "#lib/types/Schedule.ts";
@@ -101,8 +102,9 @@ export function createScheduleTool(defaults: { timezone?: string }): BuiltinTool
 					"for example 'every Friday at 16:00 remind me to send the report'. The person sees " +
 					"the proposal on a card and the schedule exists only if they confirm it, so call " +
 					"it when they ask for something recurring, not to suggest one. The run is unattended: " +
-					"it can use web search, fetching and documents, but no Python sandbox, and any tool " +
-					"that needs approval is refused. Write `prompt` as the instruction to carry out at " +
+					"it can use web search, fetching and documents, but " +
+					(executionBackend().supportsUnattended ? "" : "no Python sandbox, and ") +
+					"any tool that needs approval is refused. Write `prompt` as the instruction to carry out at " +
 					"each run, self-contained. It posts into this conversation by default (`mode: " +
 					"continue`); `mode: new` starts a new conversation each run; `mode: dedicated` makes one conversation " +
 					"for the schedule, named after it, and every run posts into that.",
@@ -167,15 +169,14 @@ export async function createScheduleFromApproval(input: {
 	userId: ObjectId | undefined;
 	/** The approving person's own session token: the key a chat schedule runs with is made with it. */
 	token: string | undefined;
+	/** The approving session, whose sign-in is judged: an app's by its own, never a web one. */
+	sessionId?: string;
 }): Promise<{ text: string } | { error: string }> {
 	if (!input.userId) return { error: "Scheduling needs a signed-in account." };
 	// The same gates as the schedules API: the switch, and a sign-in within the 7-day window.
 	if (!schedulesEnabled()) return { error: "Scheduled actions are switched off here." };
-	const session = await collections.sessions
-		.find({ userId: await ownerFilterValue(input.userId) })
-		.sort({ updatedAt: -1 })
-		.next();
-	if (!authTimeFresh(session?.authTime)) {
+	const fresh = await userSignInFresh(input.userId, input.sessionId);
+	if (!fresh) {
 		return {
 			error:
 				"The person's sign-in is older than 7 days: they need to sign in again before a schedule can be made.",

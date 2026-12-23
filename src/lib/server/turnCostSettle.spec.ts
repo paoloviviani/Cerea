@@ -141,6 +141,14 @@ describe("the token the cost is read with", () => {
 		expect(await settlementToken(locals, worked(true))).toBe("turn");
 	});
 
+	it("is not renewed for an app that was removed", async () => {
+		accessTokenFor.mockResolvedValue({ value: "fresh", expiresAt: new Date(Date.now() + 3e6) });
+		accessTokenFor.mockClear();
+		const appLocals = { ...locals, sessionId: `app:${new ObjectId().toString()}` };
+		expect(await settlementToken(appLocals, worked(true))).toBe("turn");
+		expect(accessTokenFor).not.toHaveBeenCalled();
+	});
+
 	it("is asked for as background use on a resumed scheduled turn", async () => {
 		accessTokenFor.mockResolvedValue({ value: "fresh", expiresAt: new Date(Date.now() + 3e6) });
 		await settlementToken({ ...locals, forSchedule: true }, worked(true));

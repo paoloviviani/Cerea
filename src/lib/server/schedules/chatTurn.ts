@@ -3,19 +3,26 @@
  * a scheduled chat (`chatScheduleExecutor.ts`) and a chat picking up after a coding-agent session
  * it started has ended (`code/chatWake.ts`, ADR 0106 amendment).
  *
- * A turn is the conversation route's own (`routes/conversation/[id]`), driven by a request built
- * here: the same pipeline as a chat message, rate limits, persistence and resumable log included.
+ * A turn is a chat message's own pipeline (`generation/startTurn.ts` and `runTurn.ts`, which the
+ * web's send and `/api/v3` also use): rate limits, persistence and resumable log included.
  * Only the identity differs: the person's own access token (from their background grant,
  * `grants.ts`) stands in for the session token, and `locals.scheduledRun` tells the pipeline nobody
  * is watching.
  */
 
 import { ObjectId } from "mongodb";
+import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
+import { APP_SIGNED_OUT, runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { reapAfterMs } from "#lib/server/generation/reaper.ts";
-import { MessageUpdateStatus, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import {
+	MessageUpdateStatus,
+	MessageUpdateType,
+	type MessageUpdate,
+} from "#lib/types/MessageUpdate.ts";
+import { isMessageId } from "#lib/utils/tree/isMessageId.ts";
 import type { User } from "#lib/types/User.ts";
 import { accessTokenFor, GrantMissingError, GrantRefusedError } from "./grants";
 
@@ -63,15 +70,28 @@ export async function conversationBusy(conversationId: ObjectId, now: Date): Pro
  * The person's own access token for a background run, from their grant. Off a gateway preset there
  * is no per-person token: the deployment's own credential serves the turn (`token` undefined).
  * `missing` and `refused` are the person's to fix by signing in; `error` is anything else.
+ *
+ * `appSession` holds it to the app that started the work: `signed_out` once that sign-in has ended,
+ * with or without user tokens.
  */
 export type BackgroundToken =
 	| { ok: true; token: string | undefined }
-	| { ok: false; reason: "missing" | "refused" | "error"; message: string };
+	| { ok: false; reason: "missing" | "refused" | "signed_out" | "error"; message: string };
 
-export async function backgroundToken(userId: ObjectId): Promise<BackgroundToken> {
-	if (!isGatewayPreset()) return { ok: true, token: undefined };
+export async function backgroundToken(
+	userId: ObjectId,
+	appSession?: string
+): Promise<BackgroundToken> {
 	try {
-		return { ok: true, token: (await accessTokenFor(userId, { forSchedule: true })).value };
+		const signIn = appSession ? await runSignIn(userId, appSession) : undefined;
+		if (signIn === null) return { ok: false, reason: "signed_out", message: APP_SIGNED_OUT };
+		// A bounded sign-in was made without a grant, where no user token is needed.
+		if (!isGatewayPreset() || signIn?.boundUntil) return { ok: true, token: undefined };
+		const access = await accessTokenFor(userId, {
+			forSchedule: true,
+			...(signIn ? { generation: { id: signIn.grantGeneration } } : {}),
+		});
+		return { ok: true, token: access.value };
 	} catch (err) {
 		if (err instanceof GrantMissingError) {
 			return { ok: false, reason: "missing", message: err.message };
@@ -93,78 +113,39 @@ export interface TurnReport {
 	finished: boolean;
 }
 
-/** Read a turn's JSON-lines stream to its end. Never throws. */
-export async function readTurn(response: Response): Promise<TurnReport> {
-	const report: TurnReport = { finished: false };
-	if (!response.body) return report;
-	const reader = response.body.getReader();
-	const decoder = new TextDecoder();
-	let buffer = "";
-	const take = (line: string) => {
-		const text = line.trim();
-		if (!text) return;
-		try {
-			const event = JSON.parse(text) as {
-				type?: string;
-				status?: string;
-				message?: string;
-				statusCode?: number;
-			};
-			if (event.type !== MessageUpdateType.Status) return;
-			if (event.status === MessageUpdateStatus.Error) {
-				report.error = {
-					message: event.message ?? "The turn ended on an error.",
-					...(typeof event.statusCode === "number" ? { statusCode: event.statusCode } : {}),
-				};
-			} else if (event.status === MessageUpdateStatus.Finished) {
-				report.finished = true;
-			}
-		} catch {
-			// Padding and keep-alives are not events.
-		}
-	};
-	try {
-		for (;;) {
-			const { value, done } = await reader.read();
-			if (done) break;
-			// The route enqueues strings, not bytes: a body made of either reads the same here.
-			buffer += typeof value === "string" ? value : decoder.decode(value, { stream: true });
-			const lines = buffer.split("\n");
-			buffer = lines.pop() ?? "";
-			lines.forEach(take);
-		}
-		take(buffer);
-	} catch (err) {
-		logger.warn({ err }, "scheduled_chat_stream_failed");
-		report.error ??= {
-			message: `The turn's stream broke off${err instanceof Error ? `: ${err.message}` : "."}`,
+/** What one of a turn's updates says about how it went. */
+export function noteTurnEvent(report: TurnReport, event: MessageUpdate): void {
+	if (event.type !== MessageUpdateType.Status) return;
+	if (event.status === MessageUpdateStatus.Error) {
+		report.error = {
+			message: event.message ?? "The turn ended on an error.",
+			...(typeof event.statusCode === "number" ? { statusCode: event.statusCode } : {}),
 		};
+	} else if (event.status === MessageUpdateStatus.Finished) {
+		report.finished = true;
 	}
-	return report;
 }
 
-/** Drive the conversation route as the person, with nobody watching. */
+/**
+ * Run a turn as the person, with nobody watching. Rejects when the turn is refused before it
+ * starts. Once it has started, `ended` says how it went and never rejects.
+ */
 export async function driveTurn(input: {
 	user: User;
 	token: string | undefined;
-	/** The identity the request carries: `schedule:<id>` or `wake:<conversation>`. */
+	/** The identity the turn runs under: `schedule:<id>`, `wake:<conversation>` or an app's sign-in. */
 	sessionId: string;
 	conversationId: ObjectId;
 	parentMessageId: string | undefined;
 	text: string;
 	timezone: string;
 	scheduledRun: NonNullable<App.Locals["scheduledRun"]>;
-}): Promise<Response> {
-	const { POST } = await import("../../../routes/conversation/[id]/+server");
-	const form = new FormData();
-	form.set(
-		"data",
-		JSON.stringify({
-			inputs: input.text,
-			...(input.parentMessageId ? { id: input.parentMessageId } : {}),
-			timezone: input.timezone,
-		})
-	);
+}): Promise<{ ended: Promise<TurnReport> }> {
+	// Loaded here: the pipeline's own tools import this module.
+	const { httpRefusal, openTurnConversation, prepareTurn, refuseTooLong, storeTurn } =
+		await import("#lib/server/generation/startTurn.ts");
+	const { createTurnRun } = await import("#lib/server/generation/runTurn.ts");
+	const promptedAt = new Date();
 	const locals: App.Locals = {
 		sessionId: input.sessionId,
 		user: input.user,
@@ -173,17 +154,52 @@ export async function driveTurn(input: {
 		timezone: input.timezone,
 		scheduledRun: input.scheduledRun,
 	};
-	const request = new Request(`http://localhost/conversation/${input.conversationId}`, {
-		method: "POST",
-		body: form,
-	});
-	return POST({
-		request,
+	// Its own bucket: the per-address limit must not be shared with every other background turn.
+	const ip = `${input.sessionId.split(":")[0]}:${input.user._id.toString()}`;
+
+	const conv = await openTurnConversation(locals, input.conversationId);
+	const parentId = z
+		.string()
+		.uuid()
+		.refine(isMessageId)
+		.optional()
+		.parse(input.parentMessageId || undefined);
+	const prompt = input.text.replace(/\r\n/g, "\n");
+	const storedCount = conv.messages.length;
+	const turn = await prepareTurn({
 		locals,
-		params: { id: input.conversationId.toString() },
-		// Its own bucket: the per-address limit must not be shared with every other background turn.
-		getClientAddress: () => `${input.sessionId.split(":")[0]}:${input.user._id.toString()}`,
-	} as unknown as Parameters<typeof POST>[0]);
+		ip,
+		conv,
+		// No client abilities: there is no page to run Python in.
+		input: { parentId, prompt, timezone: input.timezone },
+		attachments: async () => {
+			refuseTooLong(prompt, httpRefusal);
+			return [];
+		},
+		refuse: httpRefusal,
+	});
+	await storeTurn(turn, storedCount, httpRefusal);
+
+	const report: TurnReport = { finished: false };
+	const run = createTurnRun(turn, {
+		locals,
+		ip,
+		promptedAt,
+		sink: { event: (event) => noteTurnEvent(report, event) },
+	});
+	const ended = (async () => {
+		try {
+			await run.begin();
+			await run.run();
+		} catch (err) {
+			logger.warn({ err }, "scheduled_chat_stream_failed");
+			report.error ??= {
+				message: `The turn's stream broke off${err instanceof Error ? `: ${err.message}` : "."}`,
+			};
+		}
+		return report;
+	})();
+	return { ended };
 }
 
 export function httpMessage(err: unknown): { status?: number; message: string } {

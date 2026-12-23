@@ -583,9 +583,9 @@ describe("NeedsYouInbox, browse approvals (ADR 0116)", () => {
 						headers: { "content-type": "application/json" },
 					});
 				}
-				if (url.includes("/elicitation")) {
+				if (url.includes("/approvals/")) {
 					posts.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
-					return new Response(JSON.stringify({ ok: true }), {
+					return new Response(JSON.stringify({}), {
 						headers: { "content-type": "application/json" },
 					});
 				}
@@ -610,11 +610,8 @@ describe("NeedsYouInbox, browse approvals (ADR 0116)", () => {
 
 		await screen.getByRole("button", { name: "Allow this action" }).click();
 		await vi.waitFor(() => expect(posts).toHaveLength(1));
-		expect(posts[0].url).toContain("/conversation/c1/elicitation");
-		expect(posts[0].body).toMatchObject({
-			elicitationId: approval.elicitationId,
-			action: "accept",
-		});
+		expect(posts[0].url).toContain(`/api/v3/conversations/c1/approvals/${approval.elicitationId}`);
+		expect(posts[0].body).toMatchObject({ action: "accept" });
 	});
 
 	it("works on a phone viewport and counts the ask", async () => {

@@ -240,6 +240,8 @@ export async function* resumeAnsweredSubAgents(input: {
 	conversationId: ObjectId;
 	messageId: string;
 	generationId?: string;
+	/** The session the turn now runs as: whoever answered, not necessarily who started the run. */
+	sessionId?: string;
 	tools: BuiltinTool[];
 	abortSignal?: AbortSignal;
 }): AsyncGenerator<MessageUpdate, void, undefined> {
@@ -285,7 +287,9 @@ export async function* resumeAnsweredSubAgents(input: {
 					messageId: input.messageId,
 					...(input.generationId ? { generationId: input.generationId } : {}),
 					...(accountId ? { userId: accountId } : {}),
-					...(run.sessionId ? { sessionId: run.sessionId } : {}),
+					...((input.sessionId ?? run.sessionId)
+						? { sessionId: input.sessionId ?? run.sessionId }
+						: {}),
 					elicitationSink: sink,
 					abortSignal: input.abortSignal,
 				});
@@ -383,13 +387,15 @@ export function stoppedCards(updates: readonly MessageUpdate[]): MessageSubAgent
  */
 export async function stopSubAgentRuns(
 	conversationId: ObjectId,
-	generationId?: string
+	generationId?: string,
+	messageId?: string
 ): Promise<Map<string, MessageUpdate[]>> {
 	const stopped = new Map<string, MessageUpdate[]>();
 	const rows = await collections.subAgentRuns
 		.find({
 			conversationId,
 			...(generationId ? { generationId } : {}),
+			...(messageId ? { messageId } : {}),
 			status: { $in: ["waiting", "answered", "running"] },
 		})
 		.toArray();

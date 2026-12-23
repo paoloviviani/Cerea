@@ -2,7 +2,8 @@
  * The event bus (ADR 0160): doorbells between chat processes.
  *
  * A doorbell says "look now": it carries nothing a reader needs for
- * correctness. Mongo stays the record and the replay source, and every reader
+ * correctness. What must be shared but never travel on the bus (a reply's drafts) is kept in
+ * short-lived keys beside it (`keys`). Mongo stays the record and the replay source, and every reader
  * keeps a safety poll, so a lost doorbell costs latency and never an event.
  *
  * Two modes behind one interface:
@@ -30,6 +31,11 @@ export interface Transport {
 	/** Idempotent. The bus repeats it for every channel each time the transport comes up. */
 	subscribe(channel: string): Promise<unknown>;
 	unsubscribe(channel: string): Promise<unknown>;
+	/** Short-lived values beside the doorbells: one hash per key, which `ttlMs` expires. */
+	hashSet(key: string, field: string, value: string, ttlMs: number): Promise<unknown>;
+	hashGetAll(key: string): Promise<Record<string, string>>;
+	/** Without fields, the whole key. */
+	hashDelete(key: string, fields?: string[]): Promise<unknown>;
 	onMessage(handler: (channel: string, message: string) => void): void;
 	/** The connection became usable (first connect or reconnect), or stopped being. */
 	onState(handler: (up: boolean) => void): void;
@@ -86,6 +92,11 @@ export class Bus {
 	/** Valkey is connected and the subscriptions are live. */
 	isUp(): boolean {
 		return this.up;
+	}
+
+	/** Where to keep short-lived shared values, or null while Valkey cannot be used. */
+	keys(): Pick<Transport, "hashSet" | "hashGetAll" | "hashDelete"> | null {
+		return this.up ? this.transport : null;
 	}
 
 	status(): BusStatus {

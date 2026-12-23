@@ -12,6 +12,8 @@ describe("loadedConnectorNames", () => {
 const LOADED = (name: string) => `Loaded ${name}. Its tools are available from now on: a.`;
 const LINES = {
 	unknown: "X: no connector with that name is available.",
+	suggested:
+		"X: no connector with that name is available. Close names: A, B. If you meant one of these, call load_tools again with its exact name.",
 	ambiguous:
 		"X: ambiguous, it could be A, B. Call load_tools again with the exact name of the one you mean.",
 	off: "X: the person has switched it off. Tell them they can turn it on under Resources, Connectors.",

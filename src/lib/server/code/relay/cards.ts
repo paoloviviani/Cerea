@@ -2,11 +2,11 @@ import type { ObjectId } from "mongodb";
 import { z } from "zod";
 import { logger } from "#lib/server/logger.ts";
 import { CallError } from "#lib/server/code/machineCallError.ts";
-import { holdAsk, releaseAsk } from "#lib/server/review/wording.ts";
+import { holdAsk, isAskHeld, releaseAsk } from "#lib/server/review/wording.ts";
 import type { Envelope, PermissionRequest } from "#lib/types/machineProtocol.ts";
 import type { RelayCardFacts, RelayCardView } from "#lib/types/CodeRelay.ts";
 import { callerFacts, cardFacts, targetFacts } from "./facts";
-import { notes, setView, viewKey, viewOf, views } from "./views";
+import { isRelayAsk, notes, setView, viewKey, viewOf, views } from "./views";
 import { ticketHash } from "./hash";
 import { askCapReason, noteAsk, serializedFor } from "./limits";
 import { findTicket, recordTicket, spoilTicket } from "./tickets";
@@ -181,6 +181,26 @@ export async function primeRelayCards(
 				: viewOf(ticket.facts, ticket.hash)
 		);
 	}
+}
+
+/** How long a read of the pending asks waits for the event of a relay ask it already lists. */
+const EVENT_LAG_MS = 1_000;
+
+/**
+ * Wait until every listed relay ask is held or has a view. galopin lists an ask a moment before it
+ * sends the ask's event, and Cerea's record starts with that event, so a read in between would show
+ * "cannot be approved from here" for an ask that is about to be recorded. Bounded: an ask whose
+ * event never comes (Cerea was down when it was sent) keeps that answer.
+ */
+export async function awaitRelayAsks(
+	requests: Array<{ id: string; sessionId?: string; metadata?: Record<string, unknown> }>
+): Promise<void> {
+	const unseen = () =>
+		requests.some(
+			(r) => isRelayAsk(r) && !isAskHeld(r.id) && !views.has(viewKey(r)) && !notes.has(viewKey(r))
+		);
+	const deadline = Date.now() + EVENT_LAG_MS;
+	while (unseen() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
 }
 
 // -- the observer ------------------------------------------------------------------------------

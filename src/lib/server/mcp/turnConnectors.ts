@@ -14,6 +14,7 @@
  * contacted only when the assistant loads it, or calls one of its tools.
  */
 
+import { signInIsFor } from "./signInRow.ts";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -190,9 +191,12 @@ export async function resolveConnectors(userId: ObjectId | undefined): Promise<R
 	if (!userId) return { connectors, blocked };
 
 	// The administrator's and the person's own connectors.
-	const oauthIds = rows
-		.filter((r) => r.auth === "oauth" || r.auth === "user-key")
-		.map((r) => r._id);
+	const withSignIn = new Map(
+		rows
+			.filter((r) => r.auth === "oauth" || r.auth === "user-key")
+			.map((r) => [r._id.toString(), r])
+	);
+	const oauthIds = [...withSignIn.values()].map((r) => r._id);
 	const signedIn = new Set(
 		oauthIds.length === 0
 			? []
@@ -204,10 +208,15 @@ export async function resolveConnectors(userId: ObjectId | undefined): Promise<R
 								connectorId: { $in: oauthIds },
 								refusedAt: { $exists: false },
 							},
-							{ projection: { connectorId: 1 } }
+							{ projection: { connectorId: 1, url: 1 } }
 						)
 						.toArray()
-				).map((t) => t.connectorId.toString())
+				)
+					.filter((t) => {
+						const row = withSignIn.get(t.connectorId.toString());
+						return row !== undefined && signInIsFor(t, row);
+					})
+					.map((t) => t.connectorId.toString())
 	);
 	const { credentialHeaders } = await import("./selection");
 	for (const row of rows) {

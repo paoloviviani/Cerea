@@ -1,21 +1,11 @@
-import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
 import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
 import { getConfigManager } from "#lib/utils/PublicConfig.svelte.ts";
 import type { GETModelsResponse, FeatureFlags } from "#lib/server/api/types.ts";
 import { base } from "#lib/utils/base.ts";
+import { listChats, type ChatPage } from "#lib/utils/chatApi.ts";
 import type { CustomModelView } from "#lib/types/CustomModel.ts";
 import { customModelEntries } from "#lib/utils/customModelEntries.ts";
-
-interface ConversationListItem {
-	_id: { toString(): string };
-	title: string;
-	updatedAt: Date | string;
-	lastActivityAt?: Date | string;
-	model?: string;
-	projectId?: string;
-	unread?: boolean;
-	titleByUser?: boolean;
-}
+import { listCustomModels } from "#lib/utils/customModelsApi.ts";
 
 interface UserInfo {
 	id: string;
@@ -53,66 +43,45 @@ export const load = async ({ fetch, url, data }) => {
 	// new group, so the new URL misses the cache and the fresh list is
 	// fetched immediately.
 	const settings = await client.user.settings.get().then(handleResponse);
-	const [
-		catalogue,
-		user,
-		publicConfig,
-		featureFlags,
-		conversationsData,
-		mcpBaseServers,
-		customModels,
-	] = (await Promise.all([
-		client.models
-			.get({ query: { "bill-to": settings.billingOrganization ?? "" } })
-			.then(handleResponse),
-		client.user.get().then(handleResponse),
-		client["public-config"].get().then(handleResponse),
-		client["feature-flags"].get().then(handleResponse),
-		client.conversations.get({ query: { p: 0 } }).then(handleResponse),
-		fetch(`${url.origin}${base}/api/mcp/servers`)
-			.then((r) => (r.ok ? r.json() : []))
-			.catch(() => []),
-		// Fetched apart from the catalogue, which the browser may cache for a
-		// minute: a custom model just saved must be in the very next load.
-		fetch(`${url.origin}${base}/api/v2/custom-models`)
-			.then((r) => (r.ok ? r.json() : { data: { models: [] } }))
-			.then((body) => (body?.data?.models ?? []) as CustomModelView[])
-			.catch(() => [] as CustomModelView[]),
-	])) as [
-		GETModelsResponse,
-		UserInfo | null,
-		Record<string, unknown>,
-		FeatureFlags,
-		{ conversations: ConversationListItem[]; hasMore: boolean },
-		import("#lib/types/Tool.ts").MCPServer[],
-		CustomModelView[],
-	];
+	const [catalogue, user, publicConfig, featureFlags, chatPage, mcpBaseServers, customModels] =
+		(await Promise.all([
+			client.models
+				.get({ query: { "bill-to": settings.billingOrganization ?? "" } })
+				.then(handleResponse),
+			client.user.get().then(handleResponse),
+			client["public-config"].get().then(handleResponse),
+			client["feature-flags"].get().then(handleResponse),
+			listChats({ fetch, origin: url.origin }),
+			fetch(`${url.origin}${base}/api/mcp/servers`)
+				.then((r) => (r.ok ? r.json() : []))
+				.catch(() => []),
+			// Fetched apart from the catalogue, which the browser may cache for a
+			// minute: a custom model just saved must be in the very next load.
+			// A signed-out visitor is refused: none.
+			listCustomModels({ fetch, origin: url.origin }).catch(() => [] as CustomModelView[]),
+		])) as [
+			GETModelsResponse,
+			UserInfo | null,
+			Record<string, unknown>,
+			FeatureFlags,
+			ChatPage,
+			import("#lib/types/Tool.ts").MCPServer[],
+			CustomModelView[],
+		];
 
 	// The person's custom models sit after the catalogue (so the first entry
 	// stays the deployment default), each carrying its base's capabilities.
 	const models = [...catalogue, ...customModelEntries(customModels, catalogue)];
 	const defaultModel = catalogue[0];
 
-	const { conversations: rawConversations } = conversationsData;
-	const conversations = rawConversations.map((conv: ConversationListItem) => {
-		const trimmedTitle = conv.title.trim();
-
-		conv.title = trimmedTitle;
-
-		return {
-			id: conv._id.toString(),
-			title: conv.title,
-			model: conv.model ?? defaultModel?.id,
-			updatedAt: new Date(conv.updatedAt),
-			lastActivityAt: new Date(conv.lastActivityAt ?? conv.updatedAt),
-			...(conv.projectId ? { projectId: conv.projectId } : {}),
-			...(conv.titleByUser ? { titleByUser: true as const } : {}),
-			...(conv.unread ? { unread: true as const } : {}),
-		} satisfies ConvSidebar;
-	});
+	const conversations = chatPage.chats.map((chat) => ({
+		...chat,
+		model: chat.model ?? defaultModel?.id,
+	}));
 
 	return {
 		conversations,
+		conversationsNextCursor: chatPage.nextCursor,
 		models,
 		customModels,
 		oldModels: [],

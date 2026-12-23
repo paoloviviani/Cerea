@@ -4211,6 +4211,98 @@ def _break_glass(args, root: Path, state: dict) -> int:
     return 0
 
 
+# --- variables nothing reads (`--set`) ----------------------------------------------
+
+#: The backup container takes the whole .env (tools/backup/compose.override.example.yaml), and
+#: restic and rclone read their backends' credentials from it under these names.
+BACKUP_PREFIXES = ("RESTIC_", "RCLONE_", "AWS_", "B2_", "AZURE_", "GOOGLE_", "OS_", "ST_")
+
+
+def compose_files(root: Path, values: dict) -> dict:
+    """The text of every compose file the deployment may use, comment lines dropped: the base and
+    override files, COMPOSE_FILE's, and whatever yaml they name in turn (include, extends)."""
+    queue = [root / f"{stem}{ext}" for stem in ("compose", "compose.override") for ext in (".yaml", ".yml")]
+    listed = os.environ.get("COMPOSE_FILE") or values.get("COMPOSE_FILE") or ""
+    separator = os.environ.get("COMPOSE_PATH_SEPARATOR") or values.get("COMPOSE_PATH_SEPARATOR") or os.pathsep
+    queue += [root / name for name in listed.split(separator) if name]
+    found: dict = {}
+    while queue:
+        path = queue.pop().resolve()
+        if path in found:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        found[path] = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+        queue += [path.parent / name for name in re.findall(r"[\w./-]+\.ya?ml\b", found[path])]
+    return found
+
+
+def env_file_services(text: str) -> set:
+    """The services of a compose file that take the whole .env through `env_file`."""
+    services, service, inside = set(), None, None
+    for line in text.splitlines():
+        indent = len(line) - len(line.lstrip())
+        header = re.match(r"  ([\w.-]+):", line)
+        if header:
+            service = header.group(1)
+        if inside is not None and line.strip() and indent <= inside and not line.lstrip().startswith("-"):
+            inside = None
+        if re.match(r"\s*env_file:", line):
+            inside = indent
+        if inside is not None and re.search(r"(^|[\s\[\"'/])\.env($|[\s\]\"',])", line):
+            services.add(service)
+    return services
+
+
+def unread_keys(root: Path, keys: list, values: dict) -> list:
+    """Those of `keys` that nothing in the deployment reads. Errs towards "read"."""
+    interpolated = r"(?<!\$)\$\{?([A-Z_][A-Z0-9_]*)"
+    read = set(re.findall(r"^#? ?([A-Z_][A-Z0-9_]*)=", (root / ".env.example").read_text(encoding="utf-8"), re.M))
+    takers: set = set()
+    for text in compose_files(root, values).values():
+        read.update(re.findall(interpolated, text))
+        # `- KEY` and `KEY:` with no value take it from .env too.
+        read.update(re.findall(
+            r"""^\s*(?:- *)?["']?([A-Z_][A-Z0-9_]*)["']?(?::(?:\s*(?:null|~))?)?\s*(?:\s#.*)?$""", text, re.M))
+        for listed in re.findall(r"environment:\s*\[([^\]]*)\]", text):
+            read.update(re.findall(r"""(?:^|,)\s*["']?([A-Z_][A-Z0-9_]*)["']?\s*(?=,|$)""", listed))
+        takers |= env_file_services(text)
+    if takers - {"backup"}:
+        return []  # a service takes all of .env: what it reads cannot be told from here
+    # What configure and the kit's own scripts read: a quoted name or a shell expansion.
+    scripts = [ROOT / "configure", ROOT / "get-kit.sh", *(ROOT / "dev").glob("*"), *(ROOT / "tools").rglob("*")]
+    named: set = set()
+    for path in scripts:
+        if not path.is_file() or path.suffix == ".md":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        named.update(re.findall(r"""["']([A-Z_][A-Z0-9_]*)["']""", text))
+        named.update(re.findall(interpolated, text))
+    read |= named - set(RETIRED)
+    prefixes = ("COMPOSE_", "DOCKER_") + (BACKUP_PREFIXES if takers else ())
+    return [key for key in keys if key not in read and not key.startswith(prefixes)]
+
+
+def warn_unread(root: Path, keys: list, values: dict) -> None:
+    """After `--set`: name what was written and will do nothing. Never the values."""
+    unread = unread_keys(root, keys, values)
+    if not unread:
+        return
+    print(f"configure: warning: nothing in this deployment reads {', '.join(unread)} from .env, so it has no "
+          "effect until compose.override.yaml (beside compose.yaml) passes it to the service that needs it. "
+          "For the chat:\n"
+          "  services:\n"
+          "    chat:\n"
+          "      environment:\n"
+          + "".join(f'        {key}: "${{{key}}}"\n' for key in unread)
+          + "then `docker compose up -d` (docs/configuration.md)", file=sys.stderr)
+
+
 def cmd_set(args, root: Path) -> int:
     env_path = root / ".env"
     if not env_path.exists():
@@ -4278,6 +4370,8 @@ def cmd_set(args, root: Path) -> int:
               "nothing was changed", file=sys.stderr)
         return 2
     print(f"updated {', '.join(changes)} in {env_path}; apply with `docker compose up -d`")
+    asked = {item.partition("=")[0] for item in args.set or []}
+    warn_unread(root, [key for key in changes if key in asked and key in values], values)
     return 0
 
 

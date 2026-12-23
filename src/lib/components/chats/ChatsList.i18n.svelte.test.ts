@@ -1,6 +1,6 @@
 /** The Chats list in the `en-XA` pseudo-locale: no word is spelled out in the template. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import superjson from "superjson";
+import { chatListBody } from "../__tests__/chatList.ts";
 
 import ChatsList from "./ChatsList.svelte";
 import { m } from "#lib/paraglide/messages.js";
@@ -23,7 +23,7 @@ describe("Chats list, in the pseudo-locale", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/projects")
 					? Response.json({ data: [] })
-					: new Response(superjson.stringify({ conversations: ROWS, hasMore: false }))
+					: Response.json(chatListBody(ROWS))
 			)
 		);
 		usePseudoLocale();

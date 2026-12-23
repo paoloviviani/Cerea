@@ -13,8 +13,9 @@ With the deploy kit, the variables in its `.env.example` are changed with
 
 !!! warning "The kit passes only the variables its `compose.yaml` names"
 
-    Any other variable on this page does nothing in the kit's `.env`, and nothing tells you. Give it
-    to the chat in `compose.override.yaml` beside `compose.yaml`, then run `docker compose up -d`:
+    Any other variable on this page does nothing in the kit's `.env`. `./configure --set` still
+    writes it and warns you; editing `.env` by hand says nothing. Give it to the chat in
+    `compose.override.yaml` beside `compose.yaml`, then run `docker compose up -d`:
 
     ```yaml
     services:
@@ -22,6 +23,8 @@ With the deploy kit, the variables in its `.env.example` are changed with
         environment:
           MCP_TOOL_TIMEOUT_MS: "300000"
     ```
+
+    To take the value from the kit's `.env`, write `"${MCP_TOOL_TIMEOUT_MS}"` instead.
 
     The kit's `.env` also has its own names for the endpoint and sign-in settings:
     `CHAT_OPENAI_BASE_URL`, `CHAT_OPENAI_API_KEY`, `CHAT_USE_USER_TOKEN` and `OIDC_*`.
@@ -98,10 +101,10 @@ personal tokens off; the other presets write no key.
 
 ## Secrets shared with the gateway
 
-| Variable             | Default | What it does                                                                                                                                                |
-| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_SECRET_KEY`    | none    | Encrypts stored connector credentials. Without it connectors do not work. **If you change it, stored credentials can no longer be read.**                   |
-| `CHAT_ERASURE_TOKEN` | empty   | Lets the gateway delete a user's data in the chat. `./configure` creates it. Internal routes are used over the compose network and refuse proxied requests. |
+| Variable             | Default | What it does                                                                                                                                                            |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHAT_SECRET_KEY`    | none    | Encrypts stored connector credentials and computers' sign-in tokens. Without it connectors do not work. **If you change it, stored credentials can no longer be read.** |
+| `CHAT_ERASURE_TOKEN` | empty   | Lets the gateway delete a user's data in the chat. `./configure` creates it. Internal routes are used over the compose network and refuse proxied requests.             |
 
 ## Notifications
 
@@ -151,6 +154,7 @@ personal tokens off; the other presets write no key.
 | `CODE_PAUSED_WAIT_MS`           | `900000`          | How long an answer waits for code while the user's page is in the background (2 to 60 minutes).                                          |
 | `CHAT_PYODIDE_PYPI_DISABLED`    | off               | `true` stops browser code installing packages from PyPI, for everyone. Built-in packages still work.                                     |
 | `CHAT_CODE_MODE`                | on                | `false` stops server sandbox code calling the chat's tools.                                                                              |
+| `CHAT_COMPACTION_PERCENT`       | `80`              | How full the model's context window gets (30 to 90) before a long chat is summarised for the model.                                      |
 
 ### Assistant
 

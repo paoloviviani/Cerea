@@ -22,6 +22,8 @@ export interface AgentSessionChat extends Timestamps {
 	machine: string;
 	workspaceId: string;
 	workspace: string;
+	/** The `sessionId` of the app whose reply last prompted it (ADR 0169). Absent when the web did since. */
+	appSession?: string;
 }
 
 export type WakeOutcome = "ended" | "failed";
@@ -35,6 +37,8 @@ export interface WakeSession {
 	machine: string;
 	workspace: string;
 	outcome: WakeOutcome;
+	/** As on `AgentSessionChat`: the app the turn is held to. */
+	appSession?: string;
 }
 
 /** One background task that ended (ADR 0143), as the woken turn's header names it. */
@@ -44,6 +48,8 @@ export interface WakeTask {
 	outcome: "done" | "failed" | "needs_user" | "interrupted";
 	/** The assistant message the task was started in: the wake goes to the branch that holds it. */
 	originMessageId?: string;
+	/** As on the task: the app the turn is held to. */
+	appSession?: string;
 }
 
 /**

@@ -3,7 +3,7 @@
  * checkboxes, Archive and Delete act on the ticked ones, and the rows leave.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import superjson from "superjson";
+import { chatListBody } from "../__tests__/chatList.ts";
 
 import ChatsList from "./ChatsList.svelte";
 import { renderWithApp } from "../__tests__/renderWithApp";
@@ -38,11 +38,13 @@ describe("ChatsList selection", () => {
 				const url = String(input);
 				const method = init?.method ?? "GET";
 				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
-				if (/\/api\/v2\/conversations\/[^/]+$/.test(url)) {
+				if (/\/api\/v3\/conversations\/[^/]+$/.test(url)) {
 					seen.push({ method, url, body: init?.body as string | undefined });
-					return new Response(superjson.stringify({ success: true }));
+					return method === "DELETE"
+						? new Response(null, { status: 204 })
+						: Response.json({ leftProject: false });
 				}
-				return new Response(superjson.stringify({ conversations: ROWS, hasMore: false }));
+				return Response.json(chatListBody(ROWS));
 			})
 		);
 	});

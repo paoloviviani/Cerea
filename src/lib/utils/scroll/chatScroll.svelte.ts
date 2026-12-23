@@ -82,6 +82,13 @@ export class ChatScroll {
 	showJumpToBottom = $derived(this.buttonsVisible);
 	showJumpToPrevious = $derived(this.buttonsVisible && this.state.scrolledUp);
 
+	/** A waiting card's buttons are on screen: in a phone-wide window the jump buttons would sit
+	 * on them. */
+	askOnScreen = $state(false);
+	private visibleAsks = new Set<HTMLElement>();
+	/** What watches each of those button rows. */
+	private askWatchers = new Map<HTMLElement, IntersectionObserver>();
+
 	/** Half of the measured scrollbar gutter, for the composer's alignment
 	 * padding (see measureContainer). Bound into a CSS variable by ChatWindow. */
 	gutterHalfPx = $state(0);
@@ -193,6 +200,30 @@ export class ChatScroll {
 		this.composerHeight = height;
 		this.bottomClearancePx = bottomClearance(height);
 		this.controller?.recompute();
+		// What the composer covers changed with it.
+		for (const actions of this.askWatchers.keys()) this.watchAsk(actions);
+	}
+
+	/** Keep `askOnScreen` true to this row of buttons. What the composer covers does not count. */
+	private watchAsk(actions: HTMLElement) {
+		this.askWatchers.get(actions)?.disconnect();
+		const watcher = new IntersectionObserver(
+			(entries) => {
+				if (entries.at(-1)?.isIntersecting) this.visibleAsks.add(actions);
+				else this.visibleAsks.delete(actions);
+				this.askOnScreen = this.visibleAsks.size > 0;
+			},
+			{ root: this.container, rootMargin: `0px 0px -${this.composerHeight ?? 0}px 0px` }
+		);
+		this.askWatchers.set(actions, watcher);
+		watcher.observe(actions);
+	}
+
+	private unwatchAsk(actions: HTMLElement) {
+		this.askWatchers.get(actions)?.disconnect();
+		this.askWatchers.delete(actions);
+		this.visibleAsks.delete(actions);
+		this.askOnScreen = this.visibleAsks.size > 0;
 	}
 
 	// --- cards that wait for an answer ------------------------------------------------
@@ -226,8 +257,10 @@ export class ChatScroll {
 			this.revealNextAsk();
 		});
 		observer.observe(card);
+		this.watchAsk(actions);
 		return () => {
 			observer.disconnect();
+			this.unwatchAsk(actions);
 			card.removeEventListener("focusin", this.noteAct);
 			card.removeEventListener("load", loaded, true);
 			this.asks.delete(actions);
@@ -342,7 +375,7 @@ export class ChatScroll {
 		this.lastStreamingTurnKey = streamingTurnKey;
 
 		if (streamingTurnKey) {
-			if (streamingTurnKey !== this.anchoredTurnKey) {
+			if (streamingTurnKey !== this.anchoredTurnKey || this.anchoredTurnIndex !== turnCount - 1) {
 				this.setAnchor(streamingTurnKey, turnCount - 1);
 			}
 			if (streamStarted && !resumedStream && this.state.pinned) {
@@ -367,11 +400,15 @@ export class ChatScroll {
 		}
 
 		if (this.anchoredTurnKey === null) return;
-		if (this.anchoredTurnIndex !== null && this.anchoredTurnIndex >= turnCount) {
+		if (lastTurnKey === this.anchoredTurnKey) {
+			// Still the trailing turn. Its position moves when turns above it are
+			// drawn or dropped.
+			this.anchoredTurnIndex = turnCount - 1;
+		} else if (this.anchoredTurnIndex !== null && this.anchoredTurnIndex >= turnCount) {
 			// The anchored position no longer exists (a branch switch onto a
 			// shorter path): nothing to reserve.
 			this.setAnchor(null, null);
-		} else if (lastTurnKey !== this.anchoredTurnKey) {
+		} else {
 			if (wasBranchSwitch) {
 				// Switched to a branch whose trailing turn is a different one:
 				// the reservation does not follow the user across branches.
@@ -476,6 +513,16 @@ export class ChatScroll {
 		this.controller?.scrollTo(top);
 	}
 
+	/** See StickToBottomController.suspendNativeAnchoring. */
+	holdAnchoring(held: boolean) {
+		this.controller?.suspendNativeAnchoring(held);
+	}
+
+	/** A finger or the scrollbar is held, or a scrolling input was just seen. */
+	get gestureActive(): boolean {
+		return this.controller?.gestureActive ?? false;
+	}
+
 	// --- buttons ----------------------------------------------------------------------
 
 	scrollToBottom() {
@@ -496,20 +543,31 @@ export class ChatScroll {
 			this.previousAbove(container, "[data-message-id]", containerTop);
 		if (previous === undefined) return;
 		this.controller?.setReaderScrolled(true);
-		this.controller?.animateTo(container.scrollTop + previous - PREVIOUS_TOP_OFFSET_PX);
+		// Read every frame: messages just drawn above are still taking their height.
+		let target = container.scrollTop;
+		this.controller?.animateTo(() => {
+			// A node replaced mid-glide keeps the last position it gave.
+			if (previous.isConnected) {
+				target =
+					container.scrollTop +
+					previous.getBoundingClientRect().top -
+					container.getBoundingClientRect().top -
+					PREVIOUS_TOP_OFFSET_PX;
+			}
+			return target;
+		});
 	}
 
-	/** Viewport-relative top of the last `selector` element above the viewport
-	 * top, or undefined when there is none. */
+	/** The last `selector` element above the viewport top, if any. */
 	private previousAbove(
 		container: HTMLElement,
 		selector: string,
 		containerTop: number
-	): number | undefined {
+	): Element | undefined {
 		const elements = container.querySelectorAll(selector);
 		for (let i = elements.length - 1; i >= 0; i--) {
 			const top = elements[i].getBoundingClientRect().top - containerTop;
-			if (top < -1) return top;
+			if (top < -1) return elements[i];
 		}
 		return undefined;
 	}

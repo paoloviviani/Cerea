@@ -143,13 +143,20 @@ function stubApi(
 					data: [projectView(), projectView({ id: "proj-2", name: "Annual report" })],
 				});
 			}
-			if (/\/api\/v2\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
+			if (url.endsWith("/api/v3/conversations") && method === "POST") {
+				seen.push({ method, url, body });
+				return Response.json(
+					{ code: "forbidden", detail: "That project is not available to you." },
+					{ status: 403 }
+				);
+			}
+			if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
 				seen.push({ method, url, body });
 				return Response.json({ success: true });
 			}
-			if (/\/api\/v2\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
+			if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
 				seen.push({ method, url, body });
-				return Response.json({ success: true });
+				return new Response(null, { status: 204 });
 			}
 			if (/\/projects\/[^/]+\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
 				seen.push({ method, url, body });
@@ -536,6 +543,18 @@ async function menuItem(rowTitle: string, name: string): Promise<HTMLElement> {
 }
 
 describe("ProjectPage chats", () => {
+	it("starts a chat in the project over the public API, and shows its refusal", async () => {
+		const seen = stubApi({ project: projectView({ conversationCount: 2 }), chats: CHATS });
+		await mountExisting();
+		await waitForText("Budget questions");
+
+		button("New chat")?.click();
+		await waitForText("That project is not available to you.");
+		expect(seen.map((call) => [call.method, call.body])).toEqual([
+			["POST", { model: "m", projectId: "proj-1" }],
+		]);
+	});
+
 	it("removes a chat from the project without a native confirm, and keeps the others", async () => {
 		const seen = stubApi({ project: projectView({ conversationCount: 2 }), chats: CHATS });
 		const confirmSpy = vi.spyOn(window, "confirm");
@@ -544,7 +563,7 @@ describe("ProjectPage chats", () => {
 
 		(await menuItem("Budget questions", "Remove from project")).click();
 		await vi.waitFor(() => expect(seen.some((call) => call.method === "PATCH")).toBe(true));
-		expect(seen[0].url).toContain("/api/v2/conversations/c1");
+		expect(seen[0].url).toContain("/api/v3/conversations/c1");
 		expect(seen[0].body).toEqual({ projectId: null });
 		await vi.waitFor(() => expect(text()).toContain("Chats (1)"));
 		expect(text()).not.toContain("Budget questions");

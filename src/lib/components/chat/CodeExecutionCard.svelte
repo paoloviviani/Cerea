@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatNumber } from "#lib/i18n/format.ts";
 	import { base } from "#lib/utils/base.ts";
@@ -235,32 +236,34 @@
 				messageRun?.messageId
 			);
 			if (messageRun?.messageId) noteLiveRunFiles(messageRun.messageId, runKey, fileRefs);
-			const response = await fetch(`${base}/conversation/${conversationId}/code-execution`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json", Accept: "application/json" },
-				body: JSON.stringify({
-					executionId: request.executionId,
-					outcome: {
+			const refused = await apiV3(
+				`/conversations/${encodeURIComponent(conversationId)}/code-runs/${encodeURIComponent(request.executionId)}`,
+				{
+					method: "POST",
+					body: {
 						ok: outcome.ok,
 						stdout: outcome.stdout,
 						stderr: outcome.stderr,
 						...(outcome.result ? { result: outcome.result } : {}),
 						...(outcome.error ? { error: outcome.error } : {}),
 						...(outcome.timeout ? { timeout: outcome.timeout } : {}),
-						files: (state.outputFiles ?? []).map((f) => ({ path: f.path, size: f.size })),
-						...(fileRefs.length ? { fileRefs } : {}),
+						web: {
+							files: (state.outputFiles ?? []).map((f) => ({ path: f.path, size: f.size })),
+							fileRefs,
+						},
 					},
-				}),
-			}).catch(() => {
+				}
+			).then(
+				() => undefined,
 				// Nothing is waiting on the POST response: the sweeper's deadline is
 				// the backstop, and a failed POST means the turn falls back the same
 				// way an absent browser would.
-				return undefined;
-			});
+				(err) => (err instanceof ApiV3Error ? err.status : undefined)
+			);
 			clearRunPause(request.executionId);
 			// Refused as already answered after the page was away: the deadline passed
 			// and the turn went on without this run.
-			if (response?.status === 409 && (resumedNote || reloadedFromPause)) deadlineMissed = true;
+			if (refused === 409 && (resumedNote || reloadedFromPause)) deadlineMissed = true;
 		})();
 	});
 

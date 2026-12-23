@@ -1,12 +1,28 @@
+import { clearDraft, publishDraft } from "#lib/server/generation/drafts.ts";
 import {
 	ownerFilterValue,
 	userIdOfOwner,
 	withUsableFormerIds,
 } from "#lib/server/identity/personKey.ts";
-import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
+import { conversationOwnerFilter } from "#lib/server/customModels.ts";
+import { turnModelFor, UNREACHABLE } from "#lib/server/turnModel.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { randomUUID } from "crypto";
+import { ObjectId } from "mongodb";
+import { m } from "#lib/paraglide/messages.js";
+import { resolveLocale } from "#lib/i18n/resolve.ts";
+import { pseudoLocaleEnabled, savedLocaleFor } from "#lib/server/localeSettings.ts";
+import { runWithLocale } from "#lib/server/requestLocale.ts";
+import { APP_SESSION_PREFIX, isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
+import { signInActive } from "#lib/server/appSignIn/active.ts";
+import {
+	accessTokenFor,
+	GrantMissingError,
+	GrantRefusedError,
+	SESSION_LOCK_WAIT_MS,
+} from "#lib/server/schedules/grants.ts";
 import { collections } from "#lib/server/database.ts";
+import { heldSignIn, withTurnSignIn } from "#lib/server/code/stepUp.ts";
 import { logger } from "#lib/server/logger.ts";
 import { mcpLocalsFor } from "#lib/server/mcp/selection.ts";
 import { claim, every, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
@@ -25,6 +41,11 @@ import {
 	codeResumeResultText,
 	EXECUTE_CODE_TOOL_NAME,
 } from "#lib/server/textGeneration/builtinTools/executeCodeTool.ts";
+import {
+	clampToReplyStop,
+	consumeStopMarker,
+	readReplyStop,
+} from "#lib/server/generation/replyStop.ts";
 import { ToolResultStatus } from "#lib/types/Tool.ts";
 import {
 	MessageToolUpdateType,
@@ -57,6 +78,10 @@ import { appConfig } from "#lib/server/appConfig.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
 
 const SWEEP_BATCH = 5;
+/** A web token with less than this left is not started a turn with. */
+const TOKEN_MARGIN_MS = 60_000;
+/** How many times a resume waits for a busy or silent identity provider: about ten minutes. */
+export const MAX_TOKEN_WAITS = 15;
 /** A row this many attempts deep is not going to resume; stop burning turns on it. */
 const MAX_ATTEMPTS = 3;
 
@@ -179,7 +204,8 @@ export async function wakeParkedCallEarly(
 	// atomic write that overwrites it — the resumed round needs both to say how
 	// much of the wait was skipped.
 	const result = await collections.parkedCalls.updateOne(
-		{ conversationId, messageId, status: "waiting" },
+		// A timer only: a wait for code or for the user ends with its answer.
+		{ conversationId, messageId, status: "waiting", kind: "timer" },
 		[{ $set: { plannedResumeAt: "$resumeAt", resumeAt: now, wokeEarlyAt: now, updatedAt: now } }]
 	);
 	if (result.matchedCount === 0) return false;
@@ -190,8 +216,32 @@ export async function wakeParkedCallEarly(
 	return true;
 }
 
-export async function abandon(park: ParkedCall, reason: string): Promise<void> {
+/** "Check now": ends a parked turn's timer. False when it is not waiting on one. */
+export async function wakeTurn(
+	conversationId: ParkedCall["conversationId"],
+	messageId: string
+): Promise<boolean> {
+	const woken = await wakeParkedCallEarly(conversationId, messageId);
+	// Not awaited: the sweep runs the resumed turn to completion — minutes of
+	// work, not a request's worth. The deadline move above is what makes the
+	// wake durable; this only spares the user the sweep interval.
+	if (woken) {
+		void sweepParkedCalls().catch((err) =>
+			logger.error({ err }, "[parked] the sweep kicked by an early wake failed")
+		);
+	}
+	return woken;
+}
+
+export async function abandon(
+	park: ParkedCall,
+	/** For the log; the user reads `text`. */
+	reason: string,
+	text: () => string = () => m["chat.errors.resume_failed"]()
+): Promise<void> {
 	logger.warn({ parkedCallId: park.parkedCallId, reason }, "[parked] abandoning a parked call");
+	// Before the row changes: if this fails, the row is still there to be claimed again.
+	const message = await inOwnersLocale(park, text);
 	await collections.parkedCalls.updateOne(
 		{ _id: park._id },
 		{ $set: { status: "abandoned", abandonedReason: reason, updatedAt: new Date() } }
@@ -200,15 +250,22 @@ export async function abandon(park: ParkedCall, reason: string): Promise<void> {
 	// would read alive forever (see turnAbandoned). Persisting the terminal
 	// state into the message is what lets the next snapshot clear the wait
 	// banner — and makes the failed turn eligible for the Resume affordance.
-	const failedUpdate = await turnAbandoned(
-		park.conversationId,
-		park.messageId,
-		`The turn was abandoned: ${reason}.`
-	);
+	// `awaiting_input` too: an answered approval's turn still reads as waiting for it.
+	const failedUpdate = await turnAbandoned(park.conversationId, park.messageId, message, [
+		"waiting",
+		"running",
+		"awaiting_input",
+	]);
 	if (failedUpdate) {
+		// The status carries the text the chat shows; the turn state alone shows nothing.
+		const error = {
+			type: MessageUpdateType.Status,
+			status: MessageUpdateStatus.Error,
+			message,
+		};
 		await collections.conversations
 			.updateOne({ _id: park.conversationId, "messages.id": park.messageId }, {
-				$push: { "messages.$.updates": failedUpdate },
+				$push: { "messages.$.updates": { $each: [error, failedUpdate] } },
 				$set: { "messages.$.updatedAt": new Date(), updatedAt: new Date() },
 			} as never)
 			.catch((err) =>
@@ -218,6 +275,30 @@ export async function abandon(park: ParkedCall, reason: string): Promise<void> {
 				)
 			);
 	}
+	// An approval nothing will apply no longer holds the round open.
+	if (park.kind === "approval") {
+		await collections.mcpElicitations
+			.updateOne(
+				{ elicitationId: park.parkedCallId, conversationId: park.conversationId },
+				{ $set: { consumedAt: new Date() } }
+			)
+			.catch((err) => logger.error({ err }, "[parked] failed to mark the approval consumed"));
+	}
+}
+
+/** `text` in the saved language of whoever the parked turn belongs to. */
+async function inOwnersLocale(park: ParkedCall, text: () => string): Promise<string> {
+	const accountId = park.userId ? await userIdOfOwner(park.userId) : null;
+	const locale = resolveLocale({
+		saved: await savedLocaleFor({
+			...(accountId ? { user: { _id: accountId } } : {}),
+			sessionId: park.sessionId ?? "",
+		} as App.Locals),
+		cookie: undefined,
+		acceptLanguage: null,
+		pseudo: pseudoLocaleEnabled(),
+	});
+	return runWithLocale(locale, appConfig.PUBLIC_ORIGIN || "http://localhost", text);
 }
 
 /**
@@ -225,43 +306,130 @@ export async function abandon(park: ParkedCall, reason: string): Promise<void> {
  * from, so it comes from the row and the stored session — which also means a
  * resume can only ever act as the user who parked it.
  *
- * An expired token is not a reason to drop the turn: the model is told, in the
+ * Where each user calls the gateway with their own token, the newest web session's is used while it
+ * lasts, and the background grant's after that, unless the user has no live web session and stopped
+ * background access. An app's turn uses the grant its sign-in was allowed over, and nothing else:
+ * no web session's token, and no turn once the sign-in is gone. `unavailable` says why there is no token: `sign_in`, the grant is missing or refused, or `later`,
+ * the identity provider cannot give one now.
+ *
+ * Elsewhere an expired token is not a reason to drop the turn: the model is told, in the
  * tool result, so it can say so rather than failing opaquely on the first call.
  */
-export async function rebuildIdentity(park: ParkedCall) {
+export async function rebuildIdentity(park: ParkedCall, options: { forSchedule?: boolean } = {}) {
 	// The row holds the owner's key; everything below acts as the account behind it.
 	const accountId = park.userId ? await userIdOfOwner(park.userId) : null;
 	const account = accountId ? await collections.users.findOne({ _id: accountId }) : null;
 	const user = account ? await withUsableFormerIds(account) : undefined;
 
-	const session = park.userId
-		? await collections.sessions
-				.find({ userId: await ownerFilterValue(park.userId) })
-				.sort({ updatedAt: -1 })
-				.next()
+	const owner = park.userId ? await ownerFilterValue(park.userId) : undefined;
+	const newest = park.userId
+		? await collections.sessions.find({ userId: owner }).sort({ updatedAt: -1 }).next()
 		: park.sessionId
 			? await collections.sessions.findOne({ sessionId: park.sessionId })
 			: null;
+	// A turn an app answered stays that app's: its sign-in, not a web session, says how recent it is.
+	const appSession = park.sessionId && isAppSessionId(park.sessionId) ? park.sessionId : undefined;
+	// Likewise the web session that answered or parked it, while it lasts.
+	const own =
+		park.userId && park.sessionId && !appSession
+			? await collections.sessions.findOne({ sessionId: park.sessionId, userId: owner })
+			: null;
+	const live = Boolean(newest?.expiresAt && newest.expiresAt.getTime() > Date.now());
 
-	const token = session?.oauth?.token;
-	const tokenExpired = Boolean(token?.expiresAt && token.expiresAt.getTime() <= Date.now());
+	let token: string | undefined;
+	let left = 0;
+	if (!appSession) {
+		const stored = newest?.oauth?.token;
+		left = stored?.expiresAt ? stored.expiresAt.getTime() - Date.now() : Infinity;
+		token = stored?.value && left > 0 ? stored.value : undefined;
+	}
+	let unavailable: "sign_in" | "later" | undefined;
+	const appId = appSession?.slice(APP_SESSION_PREFIX.length);
+	const signIn =
+		appId && ObjectId.isValid(appId)
+			? await collections.appSignIns.findOne({ _id: new ObjectId(appId), ...signInActive() })
+			: null;
+	if (appSession && !signIn) {
+		unavailable = "sign_in";
+	} else if (
+		accountId &&
+		(signIn
+			? // A bounded sign-in was made without a grant, where no user token is needed.
+				!signIn.boundUntil
+			: appConfig.USE_USER_TOKEN && (!token || left <= TOKEN_MARGIN_MS))
+	) {
+		try {
+			token = (
+				await accessTokenFor(accountId, {
+					unlockedRead: true,
+					lockWaitMs: SESSION_LOCK_WAIT_MS,
+					// A scheduled turn stays under the user's switch for background runs, and so does
+					// one with no web session left to speak for the user.
+					...(options.forSchedule || (!signIn && !live) ? { forSchedule: true } : {}),
+					...(signIn ? { generation: { id: signIn.grantGeneration } } : {}),
+				})
+			).value;
+		} catch (err) {
+			// What is left of the web session's token still serves.
+			if (!token) {
+				const over = err instanceof GrantMissingError || err instanceof GrantRefusedError;
+				if (over) unavailable = "sign_in";
+				// Without user tokens an app's turn needs none: only its grant's standing counted.
+				else if (appConfig.USE_USER_TOKEN) unavailable = "later";
+				if (!over) logger.warn({ err }, "[parked] no token for the user right now");
+			}
+		}
+	}
+
 	const settings = await findSettings(
 		park.userId ? { userId: park.userId } : { sessionId: park.sessionId ?? "" }
 	);
 
 	const locals: App.Locals = {
 		user,
-		sessionId: session?.sessionId ?? park.sessionId ?? "",
+		sessionId: appSession ?? own?.sessionId ?? newest?.sessionId ?? park.sessionId ?? "",
 		isAdmin: false,
-		...(token?.value && !tokenExpired ? { token: token.value } : {}),
+		...(token ? { token } : {}),
 		...(settings?.billingOrganization ? { billingOrganization: settings.billingOrganization } : {}),
 	};
 	return {
 		accountId: accountId ?? undefined,
 		locals,
 		settings,
-		tokenExpired: tokenExpired || !token?.value,
+		tokenExpired: !token,
+		unavailable,
 	};
+}
+
+/** End a turn that cannot be carried on for want of the user's token, saying what to do. */
+async function endWithoutToken(park: ParkedCall, why: "sign_in" | "later"): Promise<void> {
+	await abandon(park, `no token for the user (${why})`, () =>
+		why === "sign_in"
+			? m["chat.errors.resume_sign_in"]()
+			: m["chat.errors.resume_provider_unreachable"]()
+	);
+}
+
+/** Holds the round's other parked rows to the sign-in this approval's resume is held to. */
+async function holdSiblings(park: ParkedCall): Promise<void> {
+	const held = heldSignIn();
+	if (!held) return;
+	await collections.parkedCalls.updateMany(
+		{
+			conversationId: park.conversationId,
+			messageId: park.messageId,
+			status: "waiting",
+			kind: { $ne: "approval" },
+		},
+		{
+			$set: {
+				heldToSignIn: true,
+				...(held.sessionId ? { sessionId: held.sessionId } : {}),
+				...(held.authTime ? { authTime: held.authTime } : {}),
+			},
+			...(held.authTime ? {} : { $unset: { authTime: "" } }),
+		}
+	);
 }
 
 /** Wake one parked turn: inject the tool result it parked on, then let it continue. */
@@ -281,7 +449,13 @@ export async function resumeParkedCall(park: ParkedCall): Promise<void> {
 			status: "resuming",
 		});
 		if (stillClaimed === 0) return;
-		await resumeParkedCallInner(park);
+		// An approval's turn stays with whoever answered it, or with the asker when it expired: the
+		// user's newest session speaks only for a turn nobody had to answer.
+		const held =
+			(park.kind === "approval" || park.heldToSignIn) && (park.sessionId || park.authTime)
+				? { sessionId: park.sessionId, authTime: park.authTime }
+				: undefined;
+		await withTurnSignIn(held, () => resumeParkedCallInner(park));
 	} finally {
 		stopRenewing();
 	}
@@ -296,11 +470,6 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		return abandon(park, "no parked assistant message to resume");
 	}
 
-	// A custom model resumes on its base, like a fresh turn (`resolveConversationModel`).
-	const model = (await resolveConversationModel(conv.model, await conversationOwnerFilter(conv)))
-		?.model;
-	if (!model) return abandon(park, `model ${conv.model} is no longer available`);
-
 	// A turn that already ended (the user stopped it, or it failed) is never resumed by a late
 	// answer, an expiry or a sweep.
 	const ended = await collections.turnStates.findOne(
@@ -309,8 +478,31 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	);
 	if (ended) return abandon(park, "the turn already ended");
 
-	const { accountId, locals, settings, tokenExpired } = await rebuildIdentity(park);
+	const identity = await rebuildIdentity(park, { forSchedule: Boolean(message.scheduledTurn) });
+	const { accountId, locals, settings, tokenExpired, unavailable } = identity;
+	// Before anything runs: an approved call must not run for a turn that cannot go on.
+	if (unavailable === "later" && (park.tokenWaits ?? 0) < MAX_TOKEN_WAITS) {
+		return deferClaim(park, "tokenWaits");
+	}
+	if (unavailable) return endWithoutToken(park, unavailable);
 	if (message.scheduledTurn) locals.forSchedule = true;
+	// What a fresh turn takes from its request and its user's settings.
+	if (message.timezone) locals.timezone = message.timezone;
+	locals.showRedactionValues = settings?.showRedactionValues === true;
+	// After the identity: a user's own model is listed only for their token.
+	const model = await turnModelFor(locals, conv.model, await conversationOwnerFilter(conv));
+	if (model === UNREACHABLE) {
+		// Before anything runs, so an approval is still unused when the gateway answers again.
+		if ((park.tokenWaits ?? 0) < MAX_TOKEN_WAITS) return deferClaim(park, "tokenWaits");
+		return abandon(park, `could not check model ${conv.model}`, () =>
+			m["chat.errors.resume_model_check_failed"]()
+		);
+	}
+	if (!model) {
+		return abandon(park, `model ${conv.model} is no longer available`, () =>
+			m["chat.errors.resume_model_gone"]()
+		);
+	}
 	// One per resumed turn: its helpers, the model call after them and the cost read share it.
 	const subAgentTime = createSubAgentTime();
 
@@ -344,6 +536,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		conversationId: conv._id,
 		messageId: message.id,
 		continueFromSeq: message.materializedSeq,
+		initialContentLength: initialContent.length,
 		...(accountId ? { userId: accountId } : {}),
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 		snapshot: () => ({
@@ -367,6 +560,17 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		if (applied.skipped) return;
 		if (applied.titleChanged) titleChanged = true;
 		if (applied.finalAnswerReceived) finalAnswerReceived = true;
+		if (
+			event.type === MessageUpdateType.ArtifactDraft ||
+			event.type === MessageUpdateType.ToolDraft
+		) {
+			publishDraft(turnKey, event);
+		} else if (
+			event.type === MessageUpdateType.Tool &&
+			event.subtype === MessageToolUpdateType.Call
+		) {
+			clearDraft(turnKey);
+		}
 		writer.push(event);
 	};
 
@@ -419,6 +623,11 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			generationId,
 			marker,
 		});
+		message.content = clampToReplyStop(
+			message.content,
+			initialContent.length,
+			await readReplyStop(conv._id, message.id, generationId).catch(() => null)
+		);
 		apply({
 			type: MessageUpdateType.FinalAnswer,
 			text: message.content.slice(initialContent.length),
@@ -451,6 +660,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 				signal: abortController.signal,
 				token: locals.token,
 				viaServer: true,
+				sessionId: locals.sessionId || undefined,
 			});
 			for (const update of outcome.updates) apply(update);
 			if (outcome.grantedTools?.length) {
@@ -458,6 +668,8 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			}
 			skipModel =
 				outcome.parkedAgain === true || (await otherParkedRows(conv._id, message.id, park._id)) > 0;
+			// A sibling that carries the turn on also runs what was approved here for a helper.
+			if (skipModel) await holdSiblings(park);
 			if (skipModel && !(await stop.check())) apply(await turnAwaitingInput(turnKey));
 		}
 
@@ -478,7 +690,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			park.kind === "approval"
 				? ""
 				: park.kind === "code"
-					? codeResumeResultText(park, tokenExpired)
+					? codeResumeResultText(park, tokenExpired, message.clientAbilities)
 					: `Waited for: ${park.reason}. You are now resumed.` +
 						(tokenExpired
 							? " NOTE: the signed-in session expired while you waited, so tools that need " +
@@ -526,6 +738,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			subAgentTime,
 			generationId,
 			messageId: message.id,
+			clientAbilities: message.clientAbilities,
 		};
 
 		// Helpers (sub-agents) that paused on an approval carry on first, now that the round is
@@ -596,6 +809,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			hasError = true;
 			outcome = { failed: true, error: "The answer could not be saved." };
 		}
+		clearDraft(turnKey);
 		try {
 			const endedUpdate = await turnEnded(turnKey, outcome);
 			if (endedUpdate) {
@@ -619,9 +833,9 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			// The stop is honoured: its marker would stop the next message's answer too (the route
 			// does the same).
 			if (stopped) {
-				await collections.abortedGenerations
-					.deleteOne({ conversationId: conv._id })
-					.catch((err) => logger.warn({ err }, "[parked] failed to consume the stop marker"));
+				await consumeStopMarker(conv._id, message.id, generationId).catch((err) =>
+					logger.warn({ err }, "[parked] failed to consume the stop marker")
+				);
 			}
 		}
 		settleTurnCost({
@@ -655,11 +869,20 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	}
 }
 
-/** Cancel the unanswered tool approvals that match; the messages they belong to. */
-async function cancelOpenApprovals(filter: {
+/**
+ * Cancel the tool approvals that match and were not applied yet; the messages they belong to. An
+ * answered one counts: with its queue write lost, the backfill would still run the call.
+ */
+async function cancelOpenApprovals({
+	messageId,
+	...rest
+}: {
 	conversationId: ParkedCall["conversationId"];
 	generationId?: string;
+	/** Only those one reply asked. */
+	messageId?: string;
 }): Promise<string[]> {
+	const filter = { ...rest, ...(messageId ? { "pending.messageId": messageId } : {}) };
 	const now = new Date();
 	const messageIds: string[] = [];
 	const approvals = await collections.mcpElicitations
@@ -678,6 +901,25 @@ async function cancelOpenApprovals(filter: {
 					stopped: true,
 				},
 			}
+		);
+		if (closed.matchedCount > 0 && approval.pending) messageIds.push(approval.pending.messageId);
+	}
+	// Read after the pass above, so an answer that landed during it is closed too.
+	const answered = await collections.mcpElicitations
+		.find({
+			...filter,
+			status: "resolved",
+			consumedAt: { $exists: false },
+			$or: [
+				{ "pending.kind": "tool-approval" },
+				{ serverResume: { $exists: true }, pending: { $exists: true } },
+			],
+		})
+		.toArray();
+	for (const approval of answered) {
+		const closed = await collections.mcpElicitations.updateOne(
+			{ _id: approval._id, consumedAt: { $exists: false } },
+			{ $set: { consumedAt: now, updatedAt: now, stopped: true } }
 		);
 		if (closed.matchedCount > 0 && approval.pending) messageIds.push(approval.pending.messageId);
 	}
@@ -725,20 +967,17 @@ export async function closeOwnParks(key: {
  * no producer is running it (a running one ends the turn itself, as stopped).
  */
 export async function endRoundOnStop(
-	conversationId: ParkedCall["conversationId"]
+	conversationId: ParkedCall["conversationId"],
+	/** Only this reply's round (a stop of one reply); the whole conversation's otherwise. */
+	messageId?: string
 ): Promise<number> {
-	// `resuming` too: a claimed row whose run has not started must not start after the stop
-	// (a run that already started re-checks its claim, see resumeParkedCall).
-	const rows = await collections.parkedCalls
-		.find({ conversationId, status: { $in: ["waiting", "resuming"] } })
-		.toArray();
-	const messages = new Set<string>();
-	// An unanswered tool approval of the turn is closed with it: left pending, it would expire
-	// later (or be clicked) and queue a resume on a turn the user stopped. Cancelled and
-	// consumed, it cannot be answered and the deny sweeper never claims it.
-	for (const messageId of await cancelOpenApprovals({ conversationId })) messages.add(messageId);
+	const messages = new Set<string>(messageId ? [messageId] : []);
+	// A tool approval of the turn that was not applied is closed with it: left open, it would expire
+	// later, be clicked or be backfilled, and queue a resume on a turn the user stopped. Cancelled
+	// and consumed, it cannot be answered and the deny sweeper never claims it.
+	for (const id of await cancelOpenApprovals({ conversationId, messageId })) messages.add(id);
 	// Helpers paused on an approval: abandoned, and their cards say they were stopped.
-	const stoppedHelpers = await stopSubAgentRuns(conversationId);
+	const stoppedHelpers = await stopSubAgentRuns(conversationId, undefined, messageId);
 	for (const [messageId, updates] of stoppedHelpers) {
 		messages.add(messageId);
 		await collections.conversations
@@ -747,6 +986,16 @@ export async function endRoundOnStop(
 			} as never)
 			.catch((err) => logger.error({ err }, "[parked] failed to persist the stopped helpers"));
 	}
+	// Listed after the approvals are closed, so a resume queued meanwhile is among them.
+	// `resuming` too: a claimed row whose run has not started must not start after the stop
+	// (a run that already started re-checks its claim, see resumeParkedCall).
+	const rows = await collections.parkedCalls
+		.find({
+			conversationId,
+			...(messageId ? { messageId } : {}),
+			status: { $in: ["waiting", "resuming"] },
+		})
+		.toArray();
 	for (const row of rows) {
 		const claimed = await collections.parkedCalls.updateOne(
 			{ _id: row._id, status: { $in: ["waiting", "resuming"] } },
@@ -760,25 +1009,30 @@ export async function endRoundOnStop(
 		);
 		if (claimed.matchedCount > 0) messages.add(row.messageId);
 	}
-	for (const messageId of messages) {
+	for (const ended of messages) {
 		// A producer that was aborted ends its turn with a CAS on `running`, which a park
 		// (`awaiting_input`) already moved past; with nothing parked any more, close the turn
 		// as stopped here. A state a live run still holds as `running` is left to that run.
 		let stopped = await turnOrphaned(
 			conversationId,
-			messageId,
+			ended,
 			"awaiting_input",
 			"The turn was stopped."
 		);
-		stopped ??= await turnOrphaned(conversationId, messageId, "waiting", "The turn was stopped.");
-		if ((await liveProducerCount(conversationId, messageId)) === 0) {
-			stopped ??= await turnOrphaned(conversationId, messageId, "running", "The turn was stopped.");
+		stopped ??= await turnOrphaned(conversationId, ended, "waiting", "The turn was stopped.");
+		if ((await liveProducerCount(conversationId, ended)) === 0) {
+			stopped ??= await turnOrphaned(conversationId, ended, "running", "The turn was stopped.");
 		}
 		if (stopped) {
 			await collections.conversations
-				.updateOne({ _id: conversationId, "messages.id": messageId }, {
+				.updateOne({ _id: conversationId, "messages.id": ended }, {
 					$push: { "messages.$.updates": stopped },
-					$set: { "messages.$.updatedAt": new Date(), updatedAt: new Date() },
+					$set: {
+						// A stop of the reply reads as stopped, not as failed.
+						...(messageId ? { "messages.$.interrupted": true } : {}),
+						"messages.$.updatedAt": new Date(),
+						updatedAt: new Date(),
+					},
 				} as never)
 				.catch((err) => logger.error({ err }, "[parked] failed to persist the stopped turn state"));
 		}
@@ -791,7 +1045,11 @@ export async function endRoundOnStop(
  * roundJoin.ts). The claim counted an attempt; a deferral is not a failed one.
  * The answer the row may already carry stays on it.
  */
-async function deferClaim(park: ParkedCall): Promise<void> {
+async function deferClaim(
+	park: ParkedCall,
+	/** `tokenWaits` counts apart: it has a limit, and does not wake with the round's siblings. */
+	count: "deferrals" | "tokenWaits" = "deferrals"
+): Promise<void> {
 	const now = new Date();
 	await lease.release(
 		collections.parkedCalls,
@@ -800,10 +1058,10 @@ async function deferClaim(park: ParkedCall): Promise<void> {
 		{
 			set: {
 				status: "waiting",
-				resumeAt: new Date(now.getTime() + deferDelayMs(park.deferrals ?? 0)),
+				resumeAt: new Date(now.getTime() + deferDelayMs(park[count] ?? 0)),
 				updatedAt: now,
 			},
-			inc: { attempts: -1, deferrals: 1 },
+			inc: { attempts: -1, [count]: 1 },
 		}
 	);
 }

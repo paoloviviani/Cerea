@@ -61,6 +61,20 @@ describe("codeAgentStream and the sign-in", () => {
 		expect(frames).toEqual([queued, { type: "queued", queued: [] }]);
 	});
 
+	it("hands on each update without the frame's padding", async () => {
+		const abort = new AbortController();
+		const frames: unknown[] = [];
+		const done = (async () => {
+			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) frames.push(frame);
+		})();
+		const source = FakeSource.last as FakeSource;
+		const update = { type: "user", text: "hi", messageId: "m1" };
+		source.emit("update", JSON.stringify({ ...update, pad: "xxxx" }));
+		source.emit("end", "");
+		await done;
+		expect(frames).toStrictEqual([update]);
+	});
+
 	it("flips the flag on the closing reauth_required frame, and ends", async () => {
 		const abort = new AbortController();
 		const frames: unknown[] = [];

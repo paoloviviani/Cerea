@@ -1,3 +1,4 @@
+import type { MessageFile } from "./Message";
 import type { ObjectId } from "mongodb";
 
 import type { OwnerKey } from "./OwnerKey.ts";
@@ -168,6 +169,46 @@ export interface TransferTicket {
 		claimedSha256?: string;
 		/** Set at completion: what Cerea computed over the bytes it stored. */
 		sha256?: string;
+		/** Why the bytes were refused, so that every finalizer answers the same. */
+		failure?: "digest" | "size";
+	};
+	/** Set on a user's own upload (`uploads/userUploads.ts`): no ticket secret was given out. */
+	userUpload?: UserUpload;
+}
+
+export interface UserUpload {
+	name: string;
+	/** What the client said the file is; `mime` is what its bytes are. */
+	declaredType: string;
+	/** `Upload-Metadata` as sent, which tus gives back. */
+	metadata: string;
+	/** The app sign-in that made it: the upload ends with it. */
+	appSignInId?: string;
+	/** Uploads of one message, as the web names them. */
+	batch?: string;
+	/** When it, or one of its batch, was made or last took bytes. */
+	activeAt?: Date;
+	/** A file a code run made: any type, and only a code run takes it. Absent: for a message. */
+	purpose?: "code_output";
+	/** Set once the finished bytes passed the checks. */
+	mime?: string;
+	/** The request checking the finished bytes, so that only one does. */
+	checkingAt?: Date;
+	checkingBy?: string;
+	error?: { code: "unsupported_file_type" | "file_too_large" | "internal"; detail: string };
+	/** The one message the upload went to. `file` is set once it has become that message's file. */
+	claim?: {
+		messageId: string;
+		conversationId: ObjectId;
+		/** The call turning it into the file. */
+		token: string;
+		/** The calls that use the claim. It is given up when the last of them gives it back. */
+		holders: string[];
+		/** Last sign of life. Unconfirmed, the claim lapses two minutes after it. */
+		at: Date;
+		file?: MessageFile;
+		/** Set once the message is stored: the upload is used for good. */
+		sentAt?: Date;
 	};
 }
 

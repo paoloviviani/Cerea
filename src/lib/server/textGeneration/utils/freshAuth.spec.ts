@@ -10,6 +10,9 @@ vi.mock("#lib/server/logger.ts", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+const signIn = vi.fn();
+vi.mock("#lib/server/database.ts", () => ({ collections: { appSignIns: { findOne: signIn } } }));
+
 const {
 	createRefreshAuth,
 	freshTokenFrom,
@@ -103,6 +106,34 @@ describe("the token of a long run", () => {
 		const refresh = createRefreshAuth(userId);
 		const bare = { "ChatUI-Conversation-ID": "c" };
 		expect(await refresh(bare as Record<string, string>)).toBe(bare);
+		expect(accessTokenFor).not.toHaveBeenCalled();
+	});
+});
+
+describe("the token of an app's long run", () => {
+	const appSession = `app:${new ObjectId().toString()}`;
+
+	it("is asked of the grant the app was allowed over", async () => {
+		signIn.mockResolvedValue({ grantGeneration: "first" });
+		accessTokenFor.mockResolvedValue(grant("one", 20 * MIN));
+
+		const refresh = createRefreshAuth(userId, { appSession });
+
+		expect((await refresh(turn)).Authorization).toBe("Bearer one");
+		expect(accessTokenFor).toHaveBeenCalledWith(
+			userId,
+			expect.objectContaining({ generation: { id: "first" } })
+		);
+		expect(signIn).toHaveBeenCalledWith(expect.objectContaining({ revokedAt: { $exists: false } }));
+	});
+
+	it("is not renewed once the app is removed: the turn's own stands", async () => {
+		signIn.mockResolvedValue(null);
+		accessTokenFor.mockResolvedValue(grant("new", 20 * MIN));
+
+		const refresh = createRefreshAuth(userId, { appSession });
+
+		expect(await refresh(turn)).toEqual(turn);
 		expect(accessTokenFor).not.toHaveBeenCalled();
 	});
 });

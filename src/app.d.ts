@@ -24,6 +24,9 @@ declare global {
 			 * look for another sign-in of the same user.
 			 */
 			appSignIn?: { id: string; appName: string; deviceName: string };
+			/** The request is the web interface's: its cookie's session, or a visitor's where there is
+			 * no sign-in. Set by the hook alone. */
+			webSession?: boolean;
 			/** Organization to bill inference requests to (from settings) */
 			billingOrganization?: string;
 			/** The user's "Show hidden values" setting, read for the turn's gateway calls. */

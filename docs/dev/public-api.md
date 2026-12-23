@@ -12,6 +12,8 @@ from the same entries.
 | `docs/api/openapi-v3.json` | The generated OpenAPI 3.1 document, committed              |
 | `GET /api/v3/openapi.json` | The same document, served                                  |
 
+Approvals, the event stream and the limits on streams: [public-api-feed.md](public-api-feed.md).
+
 ## Adding an endpoint
 
 1. Write the entry with `defineEndpoint` in `src/lib/api/v3/` and add it to `registry.ts`. Shared
@@ -34,6 +36,10 @@ from the same entries.
    of the app a step or a place outside the API. The same holds for any new, renamed or removed
    route, in or outside `/api/v3`: `routeTable.spec.ts` fails until the table agrees.
 
+A `raw` entry is for a request or an answer that is not JSON (a file's bytes, tus): the handler
+reads the body and answers its own `Response` after the usual checks of the caller, path and query;
+`raw` describes the headers and media types for the OpenAPI file.
+
 `ownResponse: true` lets a handler answer its own `Response`, unparsed: only for a body built once
 from code, as `openapi.json` is, never for anything of a user's.
 
@@ -42,6 +48,81 @@ A handler that needs a web session refuses when `locals.appSignIn` is set (see `
 `locals.token` is the user's full gateway token, for an app's request as for the web's. A v3 route
 never forwards it to a gateway administration endpoint and never derives administrator rights from
 it: an app has none, even when its user is an administrator.
+
+## Models, settings and dictation
+
+- **Model and connector ids hold slashes** (`org/name`), so they never go in a path: many
+  proxies change an encoded slash. One model is `GET /models?id=`, and a connector is switched
+  with its id in the body of `PATCH /connectors`.
+- **A default the user may not use** is `defaultModelId: null`. A gateway 403 on the user's model
+  list means the billing account grants nothing, unlike an outage, which lists the whole catalogue.
+  The web's pages (`webModels`) list the whole catalogue for both, as a chat needs a model to draw.
+- A model's `abilities` already include the user's own switches in the settings.
+- **`PATCH /settings`** changes the fields sent in one write. The per-model records change per
+  model id (null removes one) and are written only if unchanged since they were read, so two
+  devices do not undo each other. The web interface sends the fields that changed, and only its
+  own settings go to `/settings`.
+- **`Prefer: return=minimal`** (RFC 7240) on `PATCH /settings` is answered 204 with
+  `Preference-Applied: return=minimal`. The answer asks the gateway for the user's models, which a
+  caller that drops it need not wait for. What is still asked of the gateway is a check of
+  `defaultModelId` or `billingAccountId` when one is sent; a switch asks nothing. An entry takes
+  the header with `preferMinimal: true`.
+- **A settings row has a size limit** in bytes (`settings_too_large`), well below what the web's
+  save of the whole row accepts.
+- **A route's own refusals that need no body** (a feature off, a missing token, a rate limit) go
+  in `apiRoute`'s `before`, which runs before the body is read.
+- **Connectors** are switched per user (ADR 0104): there is no switch per tool or per chat.
+  With an app's token, turning on a computer's connector asks for a recent sign-in; the web's
+  cookie session is not asked, as the web never did. Only some requests need it, so the entry
+  lists `reauth_required` and the route calls `requireRecentSignIn`.
+- **Left out of the settings**, as only the web page uses them: `accent`, `sidebar`, `background`,
+  `streamingMode`, `directPaste`, `hapticsEnabled`, `hidePromptExamples` and
+  `pyodidePyPiInstallEnabled` (Python in the browser).
+- **Left out of `me.features`**, of what the web reads: sign-in and administrator flags, the task
+  model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
+- **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
+
+## Connector settings and the choice of browser
+
+- **One implementation:** `server/mcp/manage.ts` serves the web's `/api/v2/mcp/connectors` and
+  `/api/v3/connectors`; it refuses with `ConnectorRefusal`, which each words its own way. The API
+  is never an administrator: a deployment's connector is read-only apart from the switch, the
+  user's sign-in and their own key.
+- **Secrets are never answered**, header prefixes included. A personal connector's address is
+  answered as the user typed it, as on the web. `health.ts` removes a credential a server echoes
+  from the error it records and logs.
+- **A change of address** (`PATCH` with a `url`) is refused unless `auth` comes with it for a
+  stored key moving to another origin (a new key or client, or `none`), and for a hand-entered
+  client moving anywhere.
+- **A sign-in or key is bound to the address it was made for** (`mcpTokens.url`,
+  `mcp/signInRow.ts`): a refresh, a code exchange or a saved key that was under way while the
+  address changed leaves a row that counts as none. A row from before this has no `url` and is
+  accepted; an edit of the address stamps the old one first. A check, a re-check and a client
+  registration likewise write only to the address they read.
+- **Replacing one's own key** sends the feed's `connector` event: it sets `signedInAt`.
+- **Two edits at once:** `editConnector` writes only the row it read, redoes the edit on the new
+  row, and after three misses answers `conflict`. Sign-ins are dropped after the write.
+- **Check** on an `oauth` connector with a usable sign-in only lists its tools. A probe alone never
+  turns `oauth` into `none`. A re-check does when the user holds no sign-in and the server lists its
+  tools without one; `PATCH` with `auth` `none` does when asked.
+- **A computer's connector** is listed and switched only; every other call answers `conflict`.
+- **Signing in** (`POST /connectors/sign-in`) returns the address to open in the system browser,
+  which must be signed in to Cerea as the same user. The callback ends on `/mcp/signed-in`
+  instead of the chat. That page and `/mcp/callback` are open to a signed-out browser: nothing is
+  exchanged or spent then, and the user is told to sign in and come back. A declined sign-in is
+  said to be declined, with no sign-in asked.
+- **An app's flow** is marked in its `state` (`app.` before the random part), so the small page is
+  chosen also once the state is spent or expired. A forged mark gets only that page.
+- **The way back after signing in:** the callback's query is kept in an HttpOnly, SameSite=Lax
+  cookie of its own per flow (10 minutes, cleared on use), and the addresses carry only its id, so
+  two flows open at once each finish their own. It is kept only while that `state` is pending, and
+  holds only `state`, `code`, `error` and `iss`. Both routes answer `Referrer-Policy: no-referrer`.
+  A query too long for a cookie is not kept: the user signs in and starts again.
+- **The outcome:** a successful sign-in shows in the connector's `status`, and the feed's
+  `connector` event says to read it. A declined or failed one changes nothing and sends nothing:
+  an app needs a time limit on its wait.
+- **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
+- **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the web's route.
 
 ## Writing schemas
 
@@ -55,6 +136,11 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
   published as `<id>Input` too.
 - **Unions of objects** are `z.discriminatedUnion`, and every member has `.meta({ id })`. A plain
   union of objects would lose fields when the response is parsed.
+- **No union of kinds that may grow in a response.** A generated client fails to decode the whole
+  answer at a member it does not know, and there is no fallback form that both
+  swift-openapi-generator (an `anyOf` around the `oneOf`) and openapi-generator (no `anyOf` in its
+  Swift and Kotlin generators) accept. Publish one object with an open `type` and one optional field
+  per kind, as `updateSchema` does (`events.ts`), and check the required ones on the server.
 
 - Lists use `pageQuery` and `pageOf` (`pagination.ts`), with `encodeCursor` and `decodeCursor` on
   the server.
@@ -73,6 +159,9 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
 - An app sends no token to a public address (discovery, `openapi.json`). One that is sent is checked
   all the same, so those entries publish its refusals too. The two OAuth routes skip the bearer
   check.
+
+Reading a chat's messages and following a reply: [public-api-stream.md](public-api-stream.md).
+Sending, stopping and waking: [public-api-send.md](public-api-send.md).
 
 ## Compatibility
 

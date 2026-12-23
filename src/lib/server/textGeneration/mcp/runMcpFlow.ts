@@ -66,6 +66,7 @@ import { userMessagesOf, withRunContext } from "#lib/server/review/runHistory.ts
 import { resumeAnsweredSubAgents } from "../builtinTools/subAgentApprovals";
 import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { createRefreshAuth } from "../utils/freshAuth";
+import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { agentSessionsOffer } from "../builtinTools/agentSessionTools";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -90,6 +91,7 @@ export type RunMcpFlowContext = Pick<
 	| "generationId"
 	| "subAgentTime"
 	| "messageId"
+	| "clientAbilities"
 > & { messages: EndpointMessage[] };
 
 // Only "not_applicable" means MCP never ran and the caller should generate normally.
@@ -122,6 +124,8 @@ export async function* runMcpFlow(
 }
 
 type RunMcpFlowInnerArgs = RunMcpFlowContext & {
+	/** The provider measured the history as fitting (compaction): replay all of it, unflattened. */
+	historyFits?: boolean;
 	preprompt?: string;
 	/** What was retrieved for this turn's question: sent on the latest user message, not in the system prompt. */
 	turnContext?: string;
@@ -165,6 +169,8 @@ async function* runMcpFlowInner({
 	resumeSubAgentsOnly,
 	promptedAt,
 	reviewMessages,
+	clientAbilities,
+	historyFits,
 }: RunMcpFlowInnerArgs): AsyncGenerator<MessageUpdate, McpFlowResult, undefined> {
 	// Helper to check if generation should be aborted via DB polling
 	// Also triggers the abort controller to cancel active streams/requests
@@ -450,6 +456,7 @@ async function* runMcpFlowInner({
 		// A scheduled run has nobody to park on: its sandbox and questions are withheld, and
 		// it never proposes a schedule of its own.
 		...(locals?.scheduledRun ? { unattended: true } : {}),
+		clientAbilities,
 		...(locals?.user && schedulesEnabled() ? { scheduling: { timezone: locals.timezone } } : {}),
 		...(agentSessions ? { agentSessions } : {}),
 	});
@@ -738,12 +745,15 @@ async function* runMcpFlowInner({
 		const targetContextLength = model.contextLength;
 
 		const userTimezone = locals?.timezone;
+		const historyStats = { flattened: false };
 		let messagesOpenAI: ChatCompletionMessageParam[] = await prepareMessagesWithFiles(
 			messages,
 			imageProcessor,
 			mmEnabled,
 			{
 				imageBudget: { bytes: imageTotalBytes, historyProcessor, stats: imageStats },
+				historyStats,
+				historyFits,
 				replayToolHistory: true,
 				attachReasoning: mayEchoReasoning,
 				// The model serving THIS turn: gates reasoning_content to only
@@ -771,6 +781,8 @@ async function* runMcpFlowInner({
 					: {}),
 			}
 		);
+		// The provider's count of this turn says how large the whole conversation is (compaction).
+		if (!historyStats.flattened) turnStats.trackContext();
 		const toolPreprompt = buildToolPreprompt(oaTools, userTimezone, builtinTools, {
 			artifacts: artifactsEnabled && artifactsMode === "tags",
 			artifactsMode,
@@ -887,16 +899,19 @@ async function* runMcpFlowInner({
 		// the tool phase's limit.
 		const subAgentTime = givenSubAgentTime ?? createSubAgentTime();
 		// A long sub-agent can outlast the token the turn started with (`utils/freshAuth.ts`).
+		const appSession = isAppSessionId(locals?.sessionId ?? "") ? locals?.sessionId : undefined;
 		const refreshAuth =
 			appConfig.USE_USER_TOKEN && locals?.token && locals.user?._id
 				? createRefreshAuth(locals.user._id, {
 						forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
+						...(appSession ? { appSession } : {}),
 					})
 				: undefined;
 		const nestedAgentDeps = {
 			openai,
 			subAgentTime,
 			...(refreshAuth ? { refreshAuth } : {}),
+			...(appSession ? { appSession } : {}),
 			completionBase,
 			// Every sub-agent model call reports here, so the turn's tokens count them.
 			reportUsage: (report: CallReport) => turnStats.reportSubAgent(report),
@@ -950,6 +965,7 @@ async function* runMcpFlowInner({
 					conversationId: conv._id,
 					messageId,
 					generationId,
+					sessionId: locals?.sessionId,
 					tools: builtinTools,
 					abortSignal,
 				});
@@ -989,6 +1005,7 @@ async function* runMcpFlowInner({
 				servers,
 				connectorRuntime,
 				agentToolsWhy,
+				clientAbilities,
 				nestedAgentNames,
 				guard,
 				toolBlocker,

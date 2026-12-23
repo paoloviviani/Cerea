@@ -44,6 +44,7 @@ import {
 	writeOwnerKey,
 } from "#lib/server/identity/personKey.ts";
 import { claim, every, giveUp, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
+import { runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
@@ -53,7 +54,6 @@ import {
 	conversationBusy,
 	driveTurn,
 	httpMessage,
-	readTurn,
 	releaseTurnSlot,
 	takeTurnSlot,
 	type TurnReport,
@@ -134,6 +134,7 @@ export async function rememberChat(
 		title: string;
 		machine: string;
 		workspace: string;
+		appSession?: string;
 	}
 ): Promise<void> {
 	const now = new Date();
@@ -144,14 +145,20 @@ export async function rememberChat(
 		const rekey = personKeyMigrationEnabled();
 		const owner = await ownerToStore(userId);
 		const where = { deviceId: input.deviceId, sessionId: input.sessionId };
-		// The latest prompt's chat is the one picked up.
-		const touch = { conversationId: input.conversationId, updatedAt: now };
+		// The latest prompt's chat is the one picked up, under that prompt's app or none.
+		const { appSession } = input;
+		const touch = {
+			conversationId: input.conversationId,
+			updatedAt: now,
+			...(appSession ? { appSession } : {}),
+		};
+		const unheld = appSession ? {} : { $unset: { appSession: "" as const } };
 		if (rekey) {
 			// Prefer the row already under the person key: re-keying an old-key row beside it would
 			// raise E11000 on the unique (owner, device, session).
 			const mine = await collections.agentSessionChats.updateOne(
 				{ userId: owner, ...where },
-				{ $set: touch }
+				{ $set: touch, ...unheld }
 			);
 			if (mine.matchedCount > 0) return;
 		}
@@ -160,6 +167,7 @@ export async function rememberChat(
 				{ userId: ownerMatch(keys), ...where },
 				{
 					$set: { ...touch, ...(rekey ? { userId: owner } : {}) },
+					...unheld,
 					// The name the chat knew the session by; a rename on the machine (the agent's own words) never gets in.
 					$setOnInsert: {
 						...(rekey ? {} : { userId: owner }),
@@ -178,11 +186,31 @@ export async function rememberChat(
 			if ((err as { code?: number })?.code !== 11000) throw err;
 			// A row under the person key appeared (or the old-key one would collide with it): fold
 			// into that one.
-			await collections.agentSessionChats.updateOne({ userId: owner, ...where }, { $set: touch });
+			await collections.agentSessionChats.updateOne(
+				{ userId: owner, ...where },
+				{ $set: touch, ...unheld }
+			);
 		}
 	} catch (err) {
 		// A wake that cannot be remembered must not fail the session the user asked for.
 		logger.warn({ err: String(err) }, "chat_wake_remember_failed");
+	}
+}
+
+/** The user typed a prompt into the session themselves: no app holds its end any more. */
+export async function releaseSession(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionId: string
+): Promise<void> {
+	try {
+		await collections.agentSessionChats.updateMany(
+			{ userId: await ownerFilterValue(userId), deviceId, sessionId },
+			{ $unset: { appSession: "" } }
+		);
+	} catch (err) {
+		// The prompt is sent already: it must not read as failed.
+		logger.warn({ err: String(err) }, "chat_wake_release_failed");
 	}
 }
 
@@ -301,6 +329,7 @@ export async function onAgentSessionEnded(
 				machine: remembered.machine,
 				workspace: remembered.workspace,
 				outcome,
+				...(remembered.appSession ? { appSession: remembered.appSession } : {}),
 			},
 		],
 		now
@@ -314,7 +343,10 @@ export async function onAgentSessionEnded(
  * the chat will be picked up. A task the user cancelled wakes nothing.
  */
 export async function onBackgroundTaskEnded(
-	task: Pick<BackgroundTask, "_id" | "userId" | "conversationId" | "title" | "originMessageId">,
+	task: Pick<
+		BackgroundTask,
+		"_id" | "userId" | "conversationId" | "title" | "originMessageId" | "appSession"
+	>,
 	outcome: BackgroundTaskOutcome,
 	now: Date = new Date()
 ): Promise<boolean> {
@@ -331,6 +363,7 @@ export async function onBackgroundTaskEnded(
 			title: task.title,
 			outcome,
 			...(task.originMessageId ? { originMessageId: task.originMessageId } : {}),
+			...(task.appSession ? { appSession: task.appSession } : {}),
 		},
 	]);
 	return true;
@@ -622,6 +655,17 @@ async function stillEndedTasks(userId: OwnerKey, tasks: WakeTask[]): Promise<Wak
 	return kept;
 }
 
+/** Those of no app, and those whose app is still signed in. */
+async function stillSignedIn<T extends { appSession?: string }>(
+	userId: ObjectId,
+	ends: T[]
+): Promise<T[]> {
+	const kept = await Promise.all(
+		ends.map(async (e) => !e.appSession || Boolean(await runSignIn(userId, e.appSession)))
+	);
+	return ends.filter((_, index) => kept[index]);
+}
+
 /** The message a wake continues: the leaf of the branch holding the task's origin, else the last one. */
 export function wakeParent(
 	messages: Array<{ id: string; children?: string[] }>,
@@ -660,9 +704,17 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 	if (!userId || !user || !conv) return finish(row, "gone");
 	if (!rowAvailable(row)) return finish(row, "switched-off");
 
-	const sessions = await stillEnded(row.sessions);
-	const tasks = await stillEndedTasks(rowOwner, row.tasks ?? []);
-	if (sessions.length === 0 && tasks.length === 0) return finish(row, "nothing");
+	const endedSessions = await stillEnded(row.sessions);
+	const endedTasks = await stillEndedTasks(rowOwner, row.tasks ?? []);
+	if (endedSessions.length === 0 && endedTasks.length === 0) return finish(row, "nothing");
+	// What an app started or prompted gets a turn only while that app is signed in.
+	const sessions = await stillSignedIn(userId, endedSessions);
+	const tasks = await stillSignedIn(userId, endedTasks);
+	if (sessions.length === 0 && tasks.length === 0) {
+		await markUnread(conversationId);
+		await pushEnded(userId, conversationId, endedSessions, endedTasks);
+		return finish(row, "no-access");
+	}
 
 	// A turn of this chat still generating: wait for it to end, then wake.
 	if (await conversationBusy(conversationId, now)) {
@@ -682,7 +734,10 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 		return finish(row, "capped");
 	}
 
-	const access = await backgroundToken(userId);
+	// With nothing of the web's to report, the turn is the app's own: held to its sign-in throughout.
+	const ends = [...sessions, ...tasks];
+	const appSession = ends.every((e) => e.appSession) ? ends[0]?.appSession : undefined;
+	const access = await backgroundToken(userId, appSession);
 	if (!access.ok) {
 		await markUnread(conversationId);
 		if (access.reason !== "error" && sessions.length > 0) {
@@ -706,10 +761,10 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 	);
 	let report: TurnReport;
 	try {
-		const response = await driveTurn({
+		const turn = await driveTurn({
 			user,
 			token: access.token,
-			sessionId: `wake:${conversationId.toString()}`,
+			sessionId: appSession ?? `wake:${conversationId.toString()}`,
 			conversationId,
 			parentMessageId: hasTasks ? wakeParent(conv.messages, tasks) : conv.messages.at(-1)?.id,
 			text: wakeHeader(sessions, tasks),
@@ -717,7 +772,7 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 			// The chat's own approval setting, as for any turn: on manual a tool that needs one is parked.
 			scheduledRun: { permissionMode: "allow", parkApprovals: true, turnKind: "wake" },
 		});
-		report = await readTurn(response);
+		report = await turn.ended;
 	} catch (err) {
 		report = { finished: false, error: { message: httpMessage(err).message } };
 	} finally {

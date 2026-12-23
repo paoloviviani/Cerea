@@ -237,9 +237,11 @@ describe("what is not a chat turn", { concurrent: false }, () => {
 			.map((file) => file.slice(root.length + 1))
 			.sort();
 		expect(users).toEqual([
+			"src/lib/api/v3/settings.ts",
 			"src/lib/components/admin/InstructionsSection.svelte",
 			"src/lib/components/models/CustomModelsManager.svelte",
 			"src/lib/server/adminInstructions.ts",
+			"src/lib/server/api/v3/settings.ts",
 			"src/lib/server/env/schema.ts",
 			"src/lib/server/textGeneration/builtinTools/nestedAgent.ts",
 			"src/lib/server/textGeneration/index.ts",

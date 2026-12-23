@@ -22,6 +22,7 @@ vi.mock("#lib/server/customModels.ts", () => ({
 vi.mock("#lib/server/visibleModels.ts", () => ({
 	isSelectableCatalogueId: () => true,
 	modelsFor: async () => [],
+	askedModelsFor: async () => [],
 }));
 
 const uploadFile = vi.hoisted(() => vi.fn(async () => ({ name: "n", type: "hash", value: "h" })));

@@ -200,10 +200,12 @@ did, run the removals above. With no environment running, skip the `docker rm` l
 - **Delete is final:** the container, the volume, the credential and the pairing go. Deleting a user's
   account does the same for all of theirs.
 
-!!! warning "While switched off by an administrator"
+!!! note "If the manager cannot be reached"
 
-    If cloud environments are turned off in the chat (below), deleting an account does not remove that
-    user's containers and volumes from the manager's host. Remove them there.
+    Deleting or merging an account removes its containers and volumes even while cloud environments are
+    switched off in the chat. If the manager does not answer, or `CLOUD_ENVIRONMENTS` is off, the chat
+    remembers them and removes them once it can reach the manager again. Until then they stay on the
+    manager's host.
 
 ## Turning them off
 
@@ -235,10 +237,10 @@ An image pinned by digest or a moving tag has no version label, so nothing is fl
 ## Using them
 
 In the Agents panel, where a user pairs a computer, there is **Create cloud environment**, shown when cloud
-environments are on for that user. At the limit it is disabled.
+environments are on for that user. At the limit, pressing it says so.
 
 - While it is being created (creating, starting, pairing, ready), **Stop** and **Delete** are unavailable. If
-  it never comes up they work again after ten minutes, and a failed one can always be deleted.
+  it never comes up they work again after ten to fifteen minutes, and a failed one can always be deleted.
 - Once ready: **Stop**, **Start**, **Rename** and **Delete cloud environment** from its menu.
 - A new one has one workspace, `/home/galopin/workspace`, and terminals open `bash`.
 - Its row shows whether it is running, stopped or failed, and its disk use.

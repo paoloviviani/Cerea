@@ -6,8 +6,8 @@ import { executionBackend } from "./backend";
  * on, and `execute_code` runs on the server sandbox (the browser's Pyodide worker never gets it).
  * Read each turn, so a switch flipped in Administration applies to the next message.
  */
-export function codeModeAvailable(): boolean {
+export function codeModeAvailable(abilities?: readonly string[]): boolean {
 	if (!codeModeSwitchOn()) return false;
-	const backend = executionBackend();
+	const backend = executionBackend(abilities);
 	return backend.kind === "server" && backend.toolOffered();
 }

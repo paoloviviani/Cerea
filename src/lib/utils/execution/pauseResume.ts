@@ -15,8 +15,9 @@ import { base } from "#lib/utils/base.ts";
  * where it is missing or refuses the payload. Never throws.
  */
 export function reportPaused(conversationId: string, executionId: string): void {
-	const url = `${base}/conversation/${conversationId}/code-execution/paused`;
-	const body = JSON.stringify({ executionId });
+	const url = `${base}/api/v3/conversations/${encodeURIComponent(conversationId)}/code-runs/${encodeURIComponent(executionId)}/paused`;
+	// The address says which run: the body is only there for the beacon's content type.
+	const body = "{}";
 	// A beacon that is refused (`false`) or throws (older engines reject a Blob
 	// type outside the safelist) falls through to a keepalive fetch.
 	try {

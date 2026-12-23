@@ -9,14 +9,9 @@
  * that no browse task holds the machine ("busy", 409).
  */
 import { error, json, type RequestHandler } from "@sveltejs/kit";
-import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
-import { collections } from "#lib/server/database.ts";
-import { browseMachinesFor } from "#lib/server/browser/availability.ts";
 import { requireBrowserUse } from "#lib/server/browser/gate.ts";
-import { mongoChoiceStore } from "#lib/server/browser/machineChoice.ts";
-import { openBrowserPage, parseOpenUrl } from "#lib/server/browser/open.ts";
+import { openFor } from "#lib/server/browser/openRequest.ts";
 
 const bodySchema = z.object({
 	deviceId: z.string().min(1).max(64),
@@ -24,38 +19,17 @@ const bodySchema = z.object({
 	conversationId: z.string().max(64).optional(),
 });
 
+/** The refusals this route answers as errors; the rest answer their code beside the message. */
+const AS_ERRORS = new Set(["no_conversation", "no_computer", "offline", "bad_url"]);
+
 export const POST: RequestHandler = async ({ locals, request }) => {
 	const { userId } = requireBrowserUse(locals);
 	const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Invalid request");
-	const { deviceId, conversationId } = parsed.data;
 
-	if (conversationId !== undefined) {
-		if (!ObjectId.isValid(conversationId)) error(404, "Conversation not found");
-		const conversation = await collections.conversations.findOne(
-			{ _id: new ObjectId(conversationId), ...ownerCondition(locals) },
-			{ projection: { _id: 1 } }
-		);
-		if (!conversation) error(404, "Conversation not found");
-	}
-
-	// The computer must be the caller's own, paired.
-	const name = await mongoChoiceStore.nameOf(userId, deviceId);
-	if (name === undefined) error(404, "No such computer.");
-	const ready = await browseMachinesFor(locals);
-	const machine = ready.find((m) => m.id === deviceId);
-	if (!machine) error(409, `${name} is offline.`);
-
-	const address = parseOpenUrl(parsed.data.url);
-	if ("error" in address) error(400, address.error);
-
-	const result = await openBrowserPage({
-		userId,
-		machine,
-		url: address.url,
-		conversationId,
-	});
+	const result = await openFor(locals, userId, parsed.data);
 	if (!result.ok) {
+		if (AS_ERRORS.has(result.code)) error(result.status, result.message);
 		return json({ error: result.code, message: result.message }, { status: result.status });
 	}
 	return json({

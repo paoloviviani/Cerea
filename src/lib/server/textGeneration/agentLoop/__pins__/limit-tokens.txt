@@ -53,6 +53,7 @@
     "model": "Test model",
     "inputTokens": 2000000,
     "outputTokens": 499999,
+    "contextTokens": 2499999,
     "firstTokenMs": 0,
     "at": 1797854400000
   }
@@ -150,6 +151,7 @@
     "model": "Test model",
     "inputTokens": 2000001,
     "outputTokens": 499999,
+    "contextTokens": 1,
     "firstTokenMs": 0,
     "at": 1797854400000
   }

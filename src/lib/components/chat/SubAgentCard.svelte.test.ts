@@ -88,6 +88,20 @@ describe("the sub-agent card", () => {
 		);
 	});
 
+	it("leaves a table out of the preview instead of showing its pipes", async () => {
+		const { baseElement } = await render(SubAgentCard, {
+			update: state({ status: "done", activity: undefined }),
+			tool: [
+				result(
+					"The hall.\n\n| Venue | Per day |\n| --- | ---: |\n| Hall | 120 |\n\nWith a | in it.\n---\n\nA | B\n--|--\n1 | 2"
+				),
+			],
+		});
+		expect(q(baseElement, "subagent-preview")?.textContent?.trim()).toBe(
+			"The hall. With a | in it. ---"
+		);
+	});
+
 	it("opens to the full answer, and a list of its steps behind a toggle", async () => {
 		const { baseElement } = await render(SubAgentCard, {
 			update: state({ status: "done", activity: undefined }),

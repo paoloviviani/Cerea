@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { agentsMessages } from "#lib/codeContract.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
+import { releaseSession } from "#lib/server/code/chatWake.ts";
 import { recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { promptAttachments } from "#lib/server/code/promptAttachments.ts";
@@ -33,6 +34,7 @@ export const POST = codeRoute(agentsMessages, async (ctx) => {
 			...(attachments.length ? { attachments } : {}),
 		})
 	);
+	await releaseSession(ctx.device.userId, ctx.deviceId, sessionId);
 	return { ok: true };
 });
 

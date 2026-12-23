@@ -870,7 +870,7 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		eraseRule: "by-owner",
 		ownerField: "userId",
 		// One per user (ADR 0130). The stray's environment is dropped on a merge and the target's kept;
-		// the container and its volume are the manager's, removed best-effort by `deleteCloudEnvironmentFor`.
+		// `deleteCloudEnvironmentFor` has the manager remove the container and volume, and keeps trying.
 		merge: async (stray) => {
 			const { deleteCloudEnvironmentFor } = await import("#lib/server/code/cloud/environments.ts");
 			return deleteCloudEnvironmentFor(stray);
@@ -1260,6 +1260,15 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		eraseRule: "by-conversation",
 		merge: async () => 0,
 		erase: (_userId, ctx) => eraseByConversation(collections.nestedAgentCalls, ctx),
+	},
+	{
+		name: "messageSendClaims",
+		owner: "conversationId (carries no owner field of its own)",
+		mergeRule: "follows-conversation",
+		eraseRule: "by-conversation",
+		// Which sends were accepted, so that a repeat is answered alike: ids and a fingerprint.
+		merge: async () => 0,
+		erase: (_userId, ctx) => eraseByConversation(collections.messageSendClaims, ctx),
 	},
 	{
 		name: "abortedGenerations",

@@ -222,11 +222,16 @@ export function attachmentStreamResponse(sha256: string, file: StoredFileStream)
 	});
 }
 
+/** What keeps a browser from running a stored file, whatever its bytes are. */
+export const PROTECTIVE_HEADERS = {
+	"Content-Security-Policy": "default-src 'none'; script-src 'none'; style-src 'none'; sandbox;",
+	"X-Content-Type-Options": "nosniff",
+} as const;
+
 function attachmentHeaders(sha256: string, mime: string | undefined, length: number) {
 	return {
 		"Content-Type": mime ?? "application/octet-stream",
-		"Content-Security-Policy": "default-src 'none'; script-src 'none'; style-src 'none'; sandbox;",
-		"X-Content-Type-Options": "nosniff",
+		...PROTECTIVE_HEADERS,
 		"Content-Disposition": `attachment; filename="${sha256.slice(0, 8)}.${
 			mime ? mimeTypes.extension(mime) || "bin" : "bin"
 		}"`,

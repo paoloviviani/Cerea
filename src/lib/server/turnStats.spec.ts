@@ -311,3 +311,30 @@ describe("cached prompt tokens", () => {
 		expect(c.snapshot()).not.toHaveProperty("cachedInputTokens");
 	});
 });
+
+describe("contextTokens", () => {
+	const two = () => {
+		const stats = new TurnStatsCollector();
+		stats.begin().report = { inputTokens: 100, outputTokens: 10 };
+		stats.begin().report = { inputTokens: 300, outputTokens: 20 };
+		return stats;
+	};
+
+	it("is the last call's input plus output, only when the collector tracks it", () => {
+		expect(two().snapshot().contextTokens).toBeUndefined();
+		const stats = two();
+		stats.trackContext();
+		expect(stats.snapshot().contextTokens).toBe(320);
+	});
+
+	it("is absent without both figures, or once a request leaves the tools out", () => {
+		const gap = two();
+		gap.trackContext();
+		gap.begin().report = { inputTokens: 500 };
+		expect(gap.snapshot().contextTokens).toBeUndefined();
+		const full = two();
+		full.trackContext();
+		full.stopTrackingContext();
+		expect(full.snapshot().contextTokens).toBeUndefined();
+	});
+});

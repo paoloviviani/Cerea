@@ -1,0 +1,217 @@
+/**
+ * The connectors of `/api/v3`: what Resources lists, without any address, header or credential.
+ * The `.env` servers, the administrator's and the user's own connectors, and the servers on the
+ * user's computers.
+ */
+import { ObjectId } from "mongodb";
+import type { ConnectorDetailItem, ConnectorItem } from "#lib/api/v3/connectors.ts";
+import { knownTools } from "#lib/server/mcp/catalogCache.ts";
+import { usableBy, view, viewsFor } from "#lib/server/mcp/connectors.ts";
+import {
+	baseKey,
+	connectorKey,
+	isEnabled,
+	isLocalKey,
+	loadPolicies,
+	loadSwitches,
+	policyIn,
+} from "#lib/server/mcp/deploymentModes.ts";
+import { localConnectorViews } from "#lib/server/mcp/local.ts";
+import { ConnectorRefusal } from "#lib/server/mcp/manage.ts";
+import { getMcpServers } from "#lib/server/mcp/registry.ts";
+import type { McpConnector, McpConnectorView } from "#lib/types/McpConnector.ts";
+import { stripAddress } from "#lib/utils/connectorUrl.ts";
+import { ApiProblem } from "./problem.ts";
+
+const toolsOf = (tools: { name: string; description?: string }[] = []) =>
+	tools.map((tool) => ({ name: tool.name, description: tool.description ?? null }));
+
+function statusOf(view: McpConnectorView): ConnectorItem["status"] {
+	if (view.nameClash) return "name_clash";
+	if (view.connected) return "ready";
+	const signIn = view.local
+		? view.local.state === "needs-login"
+		: view.auth === "oauth" || view.auth === "user-key";
+	return signIn ? "needs_sign_in" : "unavailable";
+}
+
+async function envConnectors(locals: App.Locals): Promise<ConnectorItem[]> {
+	const [policies, switches] = await Promise.all([loadPolicies(), loadSwitches(locals.user?._id)]);
+	return getMcpServers().flatMap((server): ConnectorItem[] => {
+		const id = baseKey(server.name);
+		const policy = policyIn(policies, id);
+		if (policy.mode === "off") return [];
+		return [
+			{
+				id,
+				name: server.name,
+				kind: "deployment",
+				enabled: isEnabled(id, policy, switches),
+				locked: policy.mode === "locked",
+				status: "ready",
+				tools: toolsOf(knownTools(server.url)),
+			},
+		];
+	});
+}
+
+export async function apiConnectors(locals: App.Locals): Promise<ConnectorItem[]> {
+	const userId = locals.user?._id;
+	// Never as an administrator: nothing here is changed or seen as one.
+	const [env, configured, local] = await Promise.all([
+		envConnectors(locals),
+		userId ? viewsFor(userId) : [],
+		userId ? localConnectorViews(userId) : [],
+	]);
+	const rows = [...configured, ...local].map((view): ConnectorItem => ({
+		id: view.key,
+		name: view.name,
+		kind: view.local ? "computer" : view.scope === "deployment" ? "deployment" : "personal",
+		enabled: view.enabled,
+		locked: view.mode === "locked",
+		status: statusOf(view),
+		tools: toolsOf(view.tools),
+	}));
+	return [...env, ...rows].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+const ON_A_COMPUTER =
+	"This connector runs on one of your computers. It can be switched on or off here; change it in the web interface.";
+const DEPLOYMENT_OWNED =
+	"Your administrator manages this connector: you can switch it on or off, and sign in.";
+const none = () => new ApiProblem("not_found", "No such connector.");
+
+export function apiUser(locals: App.Locals) {
+	if (!locals.user) throw new ApiProblem("forbidden", "Sign in to choose connectors.");
+	return locals.user;
+}
+
+export type Target =
+	| { kind: "base"; id: string; url: string }
+	| { kind: "row"; id: string; row: McpConnector; deployment: boolean };
+
+/**
+ * The connector an id names, among those the user is offered. A computer's is refused here: only
+ * the list and the switch serve those.
+ */
+export async function findConnector(locals: App.Locals, id: string): Promise<Target> {
+	const user = apiUser(locals);
+	if (isLocalKey(id)) {
+		const mine = await localConnectorViews(user._id);
+		if (!mine.some((v) => v.key === id)) throw none();
+		throw new ApiProblem("conflict", ON_A_COMPUTER);
+	}
+	const policies = await loadPolicies();
+	if (policyIn(policies, id).mode === "off") throw none();
+	const server = getMcpServers().find((s) => baseKey(s.name) === id);
+	if (server) return { kind: "base", id, url: server.url };
+	const hex = id.startsWith("connector:") ? id.slice("connector:".length) : "";
+	const row = ObjectId.isValid(hex) ? await usableBy(hex, user._id) : null;
+	// The database reads an id in either case: only the row's own spelling is a key.
+	if (!row || connectorKey(row._id.toString()) !== id) throw none();
+	return { kind: "row", id, row, deployment: (row.scope ?? "user") === "deployment" };
+}
+
+/** For what changes a connector: only the user's own. */
+export async function ownConnector(locals: App.Locals, id: string): Promise<McpConnector> {
+	const target = await findConnector(locals, id);
+	if (target.kind === "base" || target.deployment) {
+		throw new ApiProblem("forbidden", DEPLOYMENT_OWNED);
+	}
+	return target.row;
+}
+
+/** For a sign-in or an own key: any connector stored here. */
+export async function signInConnector(locals: App.Locals, id: string): Promise<McpConnector> {
+	const target = await findConnector(locals, id);
+	if (target.kind === "base") {
+		throw new ApiProblem("conflict", "This connector takes no sign-in or key from users.");
+	}
+	return target.row;
+}
+
+export async function connectorDetail(
+	locals: App.Locals,
+	id: string
+): Promise<ConnectorDetailItem> {
+	const target = await findConnector(locals, id);
+	const item = (await apiConnectors(locals)).find((c) => c.id === id);
+	if (!item) throw none();
+	const empty = {
+		description: null,
+		manageable: false,
+		appsAllowed: true,
+		credentialStored: false,
+		canSignIn: false,
+		keyRefused: false,
+		keyHelpText: null,
+		keyHelpUrl: null,
+		lastError: null,
+		checkedAt: null,
+	};
+	const noAuth = {
+		header: null,
+		clientId: null,
+		ownClient: false,
+		clientSecretStored: false,
+		issuer: null,
+		scopes: [],
+		scopesSupported: [],
+	};
+	if (target.kind === "base") {
+		return {
+			...item,
+			...empty,
+			url: stripAddress(target.url),
+			auth: { type: "managed", ...noAuth },
+		};
+	}
+	const { row, deployment } = target;
+	// Never as an administrator: a deployment's address and error are shown as to anybody.
+	const seen = await view(row, apiUser(locals)._id);
+	const type = { none: "none", token: "key", oauth: "oauth", "user-key": "own_key" } as const;
+	return {
+		...item,
+		...empty,
+		description: seen.description ?? null,
+		url: seen.url,
+		manageable: !deployment,
+		appsAllowed: seen.appsAllowed !== false,
+		auth: {
+			...noAuth,
+			type: type[row.auth],
+			header: seen.tokenHeader ?? null,
+			clientId: seen.clientId ?? null,
+			ownClient: seen.registrationSource === "static",
+			clientSecretStored: Boolean(row.registration?.clientSecretSealed),
+			issuer: seen.issuer ?? null,
+			scopes: seen.scopes ?? [],
+			scopesSupported: seen.scopesSupported ?? [],
+		},
+		credentialStored: row.auth === "none" ? false : seen.connected || Boolean(seen.keyRefused),
+		canSignIn: seen.canAuthorize,
+		keyRefused: Boolean(seen.keyRefused),
+		keyHelpText: seen.keyHelpText ?? null,
+		keyHelpUrl: seen.keyHelpUrl ?? null,
+		lastError: seen.lastError ?? null,
+		checkedAt: seen.checkedAt ?? null,
+	};
+}
+
+/** A refusal of `mcp/manage.ts`, as the API words it. */
+export async function orProblem<T>(work: Promise<T>): Promise<T> {
+	try {
+		return await work;
+	} catch (err) {
+		if (!(err instanceof ConnectorRefusal)) throw err;
+		const options = err.field ? { fields: [`body.${err.field}`] } : {};
+		if (err.status === 502) {
+			throw new ApiProblem("upstream_error", "Could not start the sign-in with that server.");
+		}
+		if (err.status === 404) throw none();
+		if (err.status === 503) throw new ApiProblem("unavailable", err.message);
+		// Without a field, it is the connector's state that refuses, not the request's shape.
+		const code = err.status === 409 || !err.field ? "conflict" : "invalid_request";
+		throw new ApiProblem(code, err.message, options);
+	}
+}

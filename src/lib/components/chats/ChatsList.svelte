@@ -6,9 +6,9 @@
 	inside a project is shown under the project instead. This is the "find
 	anything" list: **every** chat, project chats included (marked with their
 	project), newest first, filtered on the server —
-	`GET /api/v2/conversations?q=` — so a chat from last year is found without
+	`GET /api/v3/conversations?q=` — so a chat from last year is found without
 	scrolling to it. Titles match as you type; message text is searched too
-	(`content=1`) once the words are finished: the input ends with a space, Enter
+	(`content`) once the words are finished: the input ends with a space, Enter
 	is pressed, or typing pauses for a moment. Those rows show a snippet.
 
 	The search box has focus when the page opens, filters as you type (after a
@@ -19,11 +19,12 @@
 	server, where a relative fetch has no origin.
 -->
 <script lang="ts">
+	import { deleteChat as removeConversation, listChats } from "#lib/utils/chatApi.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { onMount, tick, untrack } from "svelte";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
-	import { handleResponse, useAPIClient } from "#lib/APIClient.ts";
 	import { MAX_TITLE_QUERY_LENGTH } from "#lib/constants/pagination.ts";
 	import { formatRelativeTime } from "#lib/utils/relativeTime.ts";
 	import { formatDateTime } from "#lib/i18n/format.ts";
@@ -69,7 +70,6 @@
 		snippet?: { text: string; spans: [number, number][]; from: "user" | "assistant" };
 	}
 
-	const client = useAPIClient();
 	const moveConversation = useMoveConversation();
 	const archiver = useArchiveConversation();
 	const convsStore = useConversationsStore();
@@ -106,10 +106,7 @@
 	 */
 	async function deleteChat(row: ChatRow) {
 		try {
-			await client
-				.conversations({ id: String(row.id) })
-				.delete()
-				.then(handleResponse);
+			await removeConversation(String(row.id));
 			rows = rows.filter((entry) => String(entry.id) !== String(row.id));
 			convsStore?.remove(String(row.id));
 			projectsChanged();
@@ -181,7 +178,7 @@
 		const failed: string[] = [];
 		for (const id of selectedIds) {
 			try {
-				await client.conversations({ id }).delete().then(handleResponse);
+				await removeConversation(id);
 				done.push(id);
 				convsStore?.remove(id);
 			} catch (err) {
@@ -209,7 +206,7 @@
 	let searchEl: HTMLInputElement | undefined = $state();
 
 	let namesReady: Promise<unknown> | undefined;
-	let nextPage = 0;
+	let cursor: string | null = null;
 	/** Bumped on every new search, so a slow answer to an old one is dropped. */
 	let generation = 0;
 	let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -272,23 +269,19 @@
 		if (reset) {
 			selected = {};
 			generation++;
-			nextPage = 0;
+			cursor = null;
 			loading = true;
 		}
 		const mine = generation;
-		const asked = nextPage;
+		const asked = cursor;
 		const names = ensureNames();
 		try {
-			const result = await client.conversations
-				.get({
-					query: {
-						p: asked,
-						...(archivedTab ? { archived: 1 } : {}),
-						...(query.trim() ? { q: query.trim() } : {}),
-						...(query.trim() && withContent ? { content: 1 } : {}),
-					},
-				})
-				.then(handleResponse);
+			const result = await listChats({
+				cursor: asked,
+				archived: archivedTab,
+				q: query.trim(),
+				content: withContent,
+			});
 			// The project badges' names arrive from a second request: reveal the rows only once
 			// both are in, so a badge never says "Project" and then changes to the name.
 			if (!namesGaveUp) {
@@ -300,13 +293,13 @@
 				clearTimeout(timer);
 			}
 			if (mine !== generation) return;
-			rows = reset ? result.conversations : [...rows, ...result.conversations];
-			hasMore = result.hasMore;
-			nextPage = asked + 1;
+			rows = reset ? result.chats : [...rows, ...result.chats];
+			hasMore = result.nextCursor !== null;
+			cursor = result.nextCursor;
 			failure = null;
 		} catch (err) {
 			if (mine !== generation) return;
-			failure = err instanceof Error ? err.message : m["chat.list.load_failed"]();
+			failure = errorSentence(err, m["chat.list.load_failed"]());
 			hasMore = false;
 		} finally {
 			if (mine === generation) loading = false;
