@@ -1,0 +1,54 @@
+/**
+ * `apiRoute` for what is done on one of the user's computers. Before the body is read: a recent
+ * sign-in (the entry's) and the right to coding agents. Then the computer the request names, which
+ * must be the user's, confirmed and one that runs agents, and its live link.
+ *
+ * These are the checks of the code panel's own wrapper (`codeRoute`), in its order. The
+ * deployment's switches, the computer's policy and its capabilities are the call's, from the code
+ * both routes share (`server/code/panel/`). An offline computer is found out by asking it
+ * (`callOp`), after those.
+ */
+import type { RequestHandler } from "@sveltejs/kit";
+import { z } from "zod";
+import type { Endpoint } from "#lib/api/v3/define.ts";
+import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
+import { MachineLink } from "#lib/server/code/machines.ts";
+import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { apiRoute, type ApiContext, type Before, type Result } from "./route.ts";
+
+export type AgentEndpoint = Endpoint & { access: "user"; recentSignIn: true };
+
+export interface AgentContext<E extends AgentEndpoint> extends ApiContext<E> {
+	/** The computer named by `computerId`: the user's, and confirmed. */
+	device: CodeDevice;
+	deviceId: string;
+	link: MachineLink;
+}
+
+/**
+ * The right to coding agents, as `before` for an `apiRoute` of this area that names no computer.
+ */
+export const requireAgents: Before = ({ locals }) => requireCodeAgents(locals);
+
+const namesComputer = (schema: z.ZodType | undefined) =>
+	schema instanceof z.ZodObject && "computerId" in schema.shape;
+
+export function agentRoute<E extends AgentEndpoint>(
+	entry: E,
+	handler: (ctx: AgentContext<E>) => Result<E> | Promise<Result<E>>
+): RequestHandler {
+	if (!namesComputer(entry.query) && !namesComputer(entry.body)) {
+		throw new Error(`${entry.name} names no computerId in its query or body.`);
+	}
+	return apiRoute(
+		entry,
+		async (ctx) => {
+			const { query, body } = ctx as { query: object; body: object };
+			const { computerId } = { ...query, ...body } as { computerId?: string };
+			const device = await getPairedDevice(ctx.locals, computerId);
+			const deviceId = device._id.toString();
+			return handler({ ...ctx, device, deviceId, link: new MachineLink(deviceId) });
+		},
+		{ before: requireAgents }
+	);
+}
