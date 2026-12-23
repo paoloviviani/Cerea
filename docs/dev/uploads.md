@@ -59,7 +59,16 @@ S3 alike.
 - `purpose` is given at creation: `message` (the default) or `code_output`, a file a code run
   made. A run output may be of any type (an unknown one is typed by its name) and keeps every size
   limit; only a code run's answer takes it, a send refuses it.
-- Per user, over uploads no message has confirmed: 50 uploads and 300 MB (`too_many_uploads`).
+- Per user, over uploads no message has confirmed: 50 uploads and 300 MB (`too_many_uploads`), for
+  apps together. The web interface's uploads (the session cookie's: no app sign-in) are counted apart,
+  500 and 300 MB.
+- A web upload expires an hour after it was made or last took bytes; an app's after a day. When a
+  web upload is over the limit, the user's web uploads that took no bytes for five minutes are
+  removed first, oldest first; never one being sent or checked.
+  The web names the files of one message with a `batch` in `Upload-Metadata` (letters, digits, `_`
+  and `-`, up to 64): bytes for one of them count for all that no message has taken, so a small file
+  is not idle while a large one of the same message is still going up.
+- The web removes what it had not sent with a message when its page is closed or reloaded.
 - Removing an app sign-in (also by revocation, a merge or erasure) **removes** what that sign-in
   uploaded and no message took: a removed app leaves nothing waiting to be sent. Renewing a sign-in
   keeps its id, and its uploads.

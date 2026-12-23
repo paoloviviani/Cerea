@@ -112,6 +112,12 @@ export function attachmentsTotalFit(sizes: readonly number[]): boolean {
 	return sizes.reduce((sum, n) => sum + n, 0) <= MAX_MESSAGE_ATTACHMENTS_BYTES;
 }
 
+/** Why a message's attachments are refused together, or null when they fit. */
+export function attachmentsTotalRefusal(sizes: readonly number[]): string | null {
+	if (attachmentsTotalFit(sizes)) return null;
+	return `The attachments are too large together: a message takes up to ${MAX_MESSAGE_ATTACHMENTS_BYTES / 1024 / 1024} MB of files in all.`;
+}
+
 /** The gateway's own cap on one transcription: what an audio attachment may be. */
 export const MAX_AUDIO_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 

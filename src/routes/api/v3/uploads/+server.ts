@@ -30,6 +30,9 @@ export const POST = apiRoute(createUploadEndpoint, async ({ event, locals }) => 
 	}
 	if (metadata.length > 4096) throw invalid("upload-metadata", "Upload-Metadata is too long.");
 
+	// The web's: files of one message, kept while any of them is going up. Anything else is ignored.
+	const batch = values.get("batch") ?? "";
+
 	const owner = locals.user?._id ?? locals.sessionId;
 	const { id, expiresAt } = await createUpload(owner, {
 		name,
@@ -38,6 +41,7 @@ export const POST = apiRoute(createUploadEndpoint, async ({ event, locals }) => 
 		metadata,
 		appSignInId: locals.appSignIn?.id,
 		...(purpose === "code_output" ? { purpose } : {}),
+		...(/^[\w-]{1,64}$/.test(batch) ? { batch } : {}),
 	});
 	return new Response(null, {
 		status: 201,

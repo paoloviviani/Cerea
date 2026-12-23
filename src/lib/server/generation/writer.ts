@@ -208,6 +208,8 @@ export async function createGenerationWriter(
 	let pending: GenerationEvent[] = [];
 	let flushTimer: ReturnType<typeof setTimeout> | undefined;
 	let finished = false;
+	/** A token was written: the first is not held back, or followers would start late. */
+	let answering = false;
 	// Serialises every write so events can never land out of order.
 	let chain: Promise<void> = Promise.resolve();
 
@@ -379,7 +381,12 @@ export async function createGenerationWriter(
 			} else {
 				pending.push(nextEvent(event));
 			}
-			scheduleFlush(FLUSH_INTERVAL_MS);
+			if (!answering && isStreamToken(event) && event.token) {
+				answering = true;
+				void flush();
+			} else {
+				scheduleFlush(FLUSH_INTERVAL_MS);
+			}
 		},
 
 		async finish({ status, error }) {

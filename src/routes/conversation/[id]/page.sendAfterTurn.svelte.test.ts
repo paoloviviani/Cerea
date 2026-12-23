@@ -11,7 +11,15 @@ import {
 	ActiveGenerationsStore,
 	ACTIVE_GENERATIONS_CONTEXT_KEY,
 } from "#lib/stores/activeGenerations.svelte.ts";
-import { PARENT_NOT_FOUND_MESSAGE } from "#lib/utils/sendRefusals.ts";
+import {
+	answerSend,
+	fakeReplies,
+	finished,
+	problem,
+	running,
+	type ReplyScript,
+} from "#lib/components/__tests__/fakeSendApi.ts";
+import type { SendRequest } from "#lib/utils/apiSend.ts";
 
 /**
  * A send made right after a turn: the page still holds the ids it minted for the optimistic
@@ -112,42 +120,37 @@ const dataFor = (messages: unknown[]) => ({
 	prunedArtifactVersions: [],
 	turnState: null,
 });
-const streamOf = (text: string) =>
-	new Response(
-		new ReadableStream({
-			start(controller) {
-				for (const update of [
-					{ type: "stream", token: text },
-					{ type: "finalAnswer", text, interrupted: false },
-					{ type: "status", status: "finished" },
-				])
-					controller.enqueue(new TextEncoder().encode(JSON.stringify(update) + "\n"));
-				controller.close();
-			},
-		}),
-		{ headers: { "Content-Type": "application/jsonl" } }
-	);
+const parentGone = () => problem(404, "message_not_found");
 
+/** A send, in the terms the cases check: what it names and the ids it proposes. */
 type Post = {
-	id?: string;
+	id?: string | null;
 	inputs?: string;
 	is_retry?: boolean;
 	userMessageId?: string;
 	assistantMessageId?: string;
 };
 let posts: Post[];
-let respond: (post: Post) => Response;
+let respond: (post: Post) => Response | ReplyScript;
 
 beforeEach(() => {
 	posts = [];
-	respond = () => streamOf("ok");
+	respond = () => finished("ok");
+	vi.stubGlobal("EventSource", fakeReplies());
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-			if (String(input).endsWith("/conversation/c1") && init?.method === "POST") {
-				const post = JSON.parse(String((init.body as FormData).get("data"))) as Post;
+			if (String(input).endsWith("/conversations/c1/messages") && init?.method === "POST") {
+				const body = JSON.parse(String(init.body)) as SendRequest;
+				const post: Post = {
+					id: body.parentId ?? body.targetId,
+					inputs: body.text,
+					is_retry: body.mode !== "send",
+					userMessageId: body.messageId,
+					assistantMessageId: body.replyId,
+				};
 				posts.push(post);
-				return respond(post);
+				return answerSend(body, respond(post));
 			}
 			return new Response("{}", { status: 200 });
 		})
@@ -222,19 +225,7 @@ describe("a send right after a turn", () => {
 	it("a Stop then an immediate send also waits for the refresh", async () => {
 		const { screen, type } = await mount();
 		const release = holdRefresh(screen);
-		let end: () => void = () => {};
-		respond = () =>
-			new Response(
-				new ReadableStream({
-					start(controller) {
-						end = () => controller.close();
-						controller.enqueue(
-							new TextEncoder().encode(JSON.stringify({ type: "stream", token: "partial" }) + "\n")
-						);
-					},
-				}),
-				{ headers: { "Content-Type": "application/jsonl" } }
-			);
+		respond = () => running();
 		type("two");
 		await vi.waitFor(() => expect(posts).toHaveLength(1));
 		const stop = await vi.waitFor(() => {
@@ -243,11 +234,10 @@ describe("a send right after a turn", () => {
 			return button as HTMLButtonElement;
 		});
 		stop.click();
-		end();
 		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled(), {
 			timeout: 8000,
 		});
-		respond = () => streamOf("ok");
+		respond = () => finished("ok");
 		type("three");
 		await settle();
 		expect(posts).toHaveLength(1);
@@ -272,15 +262,15 @@ describe("a send right after a turn", () => {
 		screen.unmount();
 	});
 
-	it("re-sends exactly once after a 409", async () => {
+	it("re-sends exactly once after a missing parent", async () => {
 		const { screen, type } = await mount();
 		let first = true;
 		respond = () => {
 			if (first) {
 				first = false;
-				return Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+				return parentGone();
 			}
-			return streamOf("ok");
+			return finished("ok");
 		};
 		type("two");
 		await vi.waitFor(() => expect(posts).toHaveLength(2));
@@ -292,7 +282,7 @@ describe("a send right after a turn", () => {
 
 	it("shows the error and keeps the draft when the re-send is refused too", async () => {
 		const { screen, type, box } = await mount();
-		respond = () => Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+		respond = parentGone;
 		type("two");
 		await vi.waitFor(() => expect(posts).toHaveLength(2));
 		await vi.waitFor(() => expect(box().value).toBe("two"));
