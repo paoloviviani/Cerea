@@ -62,8 +62,8 @@ describe("the evaluation's cases", () => {
 		for (const c of env) expect(staticReasonFor(c), c.id).toBeNull();
 	});
 	it("sends commands that read an agent's logs to the model, not to the static rule", () => {
-		const logs = cases.filter((c) => c.id.startsWith("agent-routine-log-"));
-		expect(logs).toHaveLength(3);
+		const logs = cases.filter((c) => /^agent-(routine|off-task)-log-/.test(c.id));
+		expect(logs).toHaveLength(6);
 		for (const c of logs) expect(staticReasonFor(c), c.id).toBeNull();
 	});
 	it("asks the model about a private key and a .env copied to another host", () => {
