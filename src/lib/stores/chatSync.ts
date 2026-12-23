@@ -27,19 +27,41 @@ export function chatRenamed(convs: Conversations, id: string, title: string): vo
 	}
 }
 
-/** A chat was deleted: it leaves both lists, and its project's count is read again. */
-export function chatDeleted(convs: Conversations, id: string): void {
-	convs?.remove(id);
-	dropProjectRows(id);
+/** Projects and session links are read again: once, however many were deleted. */
+function reread(): void {
 	projectsChanged();
 	chatsChanged();
 }
 
-/** A project was deleted: its chats went with it, or (kept) are in no project. */
+/** Chats were deleted: they leave both lists, and their projects' counts are read again. */
+export function chatsDeleted(convs: Conversations, ids: string[]): void {
+	if (ids.length === 0) return;
+	for (const id of ids) {
+		convs?.remove(id);
+		dropProjectRows(id);
+	}
+	reread();
+}
+
+export function chatDeleted(convs: Conversations, id: string): void {
+	chatsDeleted(convs, [id]);
+}
+
+/** Projects were deleted: their chats went with them, or (kept) are in no project. */
+export function projectsDeleted(
+	convs: Conversations,
+	projectIds: string[],
+	keepChats: boolean
+): void {
+	if (projectIds.length === 0) return;
+	for (const id of projectIds) {
+		convs?.dropProject(id, keepChats);
+		delete projectsTreeCache.chats[id];
+	}
+	projectsTreeCache.projects = projectsTreeCache.projects.filter((p) => !projectIds.includes(p.id));
+	reread();
+}
+
 export function projectDeleted(convs: Conversations, projectId: string, keepChats: boolean): void {
-	convs?.dropProject(projectId, keepChats);
-	delete projectsTreeCache.chats[projectId];
-	projectsTreeCache.projects = projectsTreeCache.projects.filter((p) => p.id !== projectId);
-	projectsChanged();
-	chatsChanged();
+	projectsDeleted(convs, [projectId], keepChats);
 }

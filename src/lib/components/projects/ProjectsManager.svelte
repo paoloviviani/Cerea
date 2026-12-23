@@ -29,7 +29,7 @@
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import BulkDeleteModal from "#lib/components/BulkDeleteModal.svelte";
 	import SelectionBar from "#lib/components/SelectionBar.svelte";
-	import { projectDeleted } from "#lib/stores/chatSync.ts";
+	import { projectsDeleted } from "#lib/stores/chatSync.ts";
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 
@@ -82,11 +82,11 @@
 				);
 				if (!response.ok) throw new Error(String(response.status));
 				done.push(id);
-				projectDeleted(convsStore, id, keepChats);
 			} catch {
 				failed.push(id);
 			}
 		}
+		projectsDeleted(convsStore, done, keepChats);
 		if (done.length > 0) {
 			const gone = new Set(done);
 			projects = projects.filter((project) => !gone.has(project.id));

@@ -51,7 +51,7 @@
 	import { useArchiveConversation } from "#lib/utils/useArchiveConversation.ts";
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
-	import { chatDeleted } from "#lib/stores/chatSync.ts";
+	import { chatDeleted, chatsDeleted } from "#lib/stores/chatSync.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonRows from "#lib/components/skeleton/SkeletonRows.svelte";
@@ -178,12 +178,12 @@
 			try {
 				await removeConversation(id);
 				done.push(id);
-				chatDeleted(convsStore, id);
 			} catch (err) {
 				console.error(err);
 				failed.push(id);
 			}
 		}
+		chatsDeleted(convsStore, done);
 		if (done.length > 0) {
 			toasts?.pushMessage(m["select.chats.deleted"]({ count: done.length }));
 		}

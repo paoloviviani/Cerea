@@ -5,7 +5,13 @@ const listSessionChats = vi.hoisted(() => vi.fn(async () => ({ links: [] })));
 vi.mock("#lib/codeApi.ts", () => ({ listSessionChats }));
 vi.mock("#lib/stores/codeReauth.svelte.ts", () => ({ onCodeReauth: () => () => undefined }));
 
-import { chatDeleted, chatRenamed, projectDeleted } from "./chatSync";
+import {
+	chatDeleted,
+	chatRenamed,
+	chatsDeleted,
+	projectDeleted,
+	projectsDeleted,
+} from "./chatSync";
 import { newConversationsStore } from "./conversations.svelte";
 import { clearProjectsCache, projectsTreeCache } from "./projectsTreeCache.svelte";
 import { projectsRevision } from "./projectsRevision";
@@ -61,6 +67,19 @@ describe("a chat listed twice", () => {
 		expect(projectsTreeCache.chats.p).toBeUndefined();
 		expect(projectsTreeCache.projects).toEqual([]);
 		expect(listSessionChats).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads projects and links once for a bulk delete", () => {
+		const before = get(projectsRevision);
+		chatsDeleted(store, ["a", "b", "c"]);
+		expect(store.list).toEqual([]);
+		expect(get(projectsRevision)).toBe(before + 1);
+		expect(listSessionChats).toHaveBeenCalledTimes(1);
+		projectsDeleted(store, ["p", "q"], false);
+		expect(get(projectsRevision)).toBe(before + 2);
+		chatsDeleted(store, []);
+		projectsDeleted(store, [], false);
+		expect(get(projectsRevision)).toBe(before + 2);
 	});
 
 	it("stays, in no project, when its project's chats are kept", () => {
