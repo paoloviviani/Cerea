@@ -1,4 +1,4 @@
-import type { RecentMachine } from "#lib/utils/recentItems.ts";
+import { topLevelSessions, type RecentMachine } from "#lib/utils/recentItems.ts";
 import type { CodeAgentSession, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 
 /** How many sessions the Recent group of the Agents start page holds. */
@@ -39,17 +39,16 @@ export function pendingSessions(
  * an answer, running, and the latest of the rest. A session waits when its state
  * says so or when the inbox lists an ask of it (`pending`, as
  * `${machineId}:${sessionId}`). An offline machine's states are old news, so its
- * sessions are only ever recent. Subagents are left out, as in the Agents tree.
+ * sessions are only ever recent. Subagents are left out and a session is listed once
+ * (`topLevelSessions`).
  */
 export function groupSessions(machines: StartMachine[], pending: Set<string>): StartGroups {
 	const rows: StartRow[] = machines.flatMap(({ id, name, online, agents, workspaces }) =>
-		agents
-			.filter((session) => !session.parentId)
-			.map((session) => ({
-				machine: { id, name, online },
-				workspace: workspaces.find((w) => w.id === session.workspaceId),
-				session,
-			}))
+		topLevelSessions(agents).map((session) => ({
+			machine: { id, name, online },
+			workspace: workspaces.find((w) => w.id === session.workspaceId),
+			session,
+		}))
 	);
 	rows.sort((a, b) => time(b) - time(a));
 	const groups: StartGroups = { waiting: [], working: [], recent: [] };

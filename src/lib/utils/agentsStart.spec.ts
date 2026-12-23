@@ -53,6 +53,26 @@ describe("groupSessions", () => {
 		expect(ids(groups.recent)).toEqual(["run"]);
 	});
 
+	it("lists a session once when its folder is registered twice on the computer", () => {
+		const twice = (id: string, state: string) => [
+			session(id, 1, { state } as Partial<CodeAgentSession>),
+			session(id, 1, { state, workspaceId: "w2" } as Partial<CodeAgentSession>),
+		];
+		const groups = groupSessions(
+			[
+				machine([
+					...twice("ask", "waiting-permission"),
+					...twice("run", "running"),
+					...twice("old", "idle"),
+				]),
+			],
+			new Set()
+		);
+		expect(ids(groups.waiting)).toEqual(["ask"]);
+		expect(ids(groups.working)).toEqual(["run"]);
+		expect(ids(groups.recent)).toEqual(["old"]);
+	});
+
 	it("caps the recent group only", () => {
 		const many = Array.from({ length: 25 }, (_, i) => session(`s${i}`, i));
 		expect(groupSessions([machine(many)], new Set()).recent).toHaveLength(START_RECENT_MAX);

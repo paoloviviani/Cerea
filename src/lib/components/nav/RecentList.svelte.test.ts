@@ -339,6 +339,16 @@ describe("NavMenu's Recent selector", () => {
 		);
 	});
 
+	it("lists a session once when its folder is registered twice on the computer", async () => {
+		seedMachines([{ id: "d1", name: "one", status: "paired", online: true }], {
+			d1: [session("same", 1), session("same", 1, { workspaceId: "w2" })],
+		});
+		await mount([], { agents: true });
+		await vi.waitFor(() =>
+			expect(host.querySelectorAll('[data-testid="recent-row"][data-kind="agent"]')).toHaveLength(1)
+		);
+	});
+
 	it("marks a running session and one that needs the user", async () => {
 		seedMachines([{ id: "d1", name: "one", status: "paired", online: true }], {
 			d1: [session("r", 1, { state: "running" }), session("w", 2, { state: "waiting-permission" })],

@@ -120,6 +120,8 @@
 		/** While the conversation is empty, centre the introduction in the space
 		 * above the composer, which stays at the bottom throughout. */
 		centerIntroWhenEmpty?: boolean;
+		/** The column is a narrow pane in a wide window (see `ChatScroll.narrowPane`). */
+		narrowPane?: boolean;
 	}
 
 	let {
@@ -154,6 +156,7 @@
 		tail,
 		composer,
 		centerIntroWhenEmpty = false,
+		narrowPane = false,
 	}: Props = $props();
 
 	const introCentered = $derived(
@@ -161,6 +164,9 @@
 	);
 
 	const chatScroll = createChatScroll();
+	$effect.pre(() => {
+		chatScroll.narrowPane = narrowPane;
+	});
 	provideRevealAsk(chatScroll.revealAsk);
 	let scrollContainerEl: HTMLElement | undefined = $state();
 	let messagesEl: HTMLElement | undefined = $state();

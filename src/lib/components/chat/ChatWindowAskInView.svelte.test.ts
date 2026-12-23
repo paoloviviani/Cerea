@@ -386,9 +386,9 @@ describe("a user who is scrolling, or has", () => {
 });
 
 /** The scroll controller alone, detached at the top, with cards placed by hand. */
-async function bare() {
+async function bare(width = 360) {
 	await (browserPage as unknown as { viewport: (w: number, h: number) => Promise<void> }).viewport(
-		360,
+		width,
 		640
 	);
 	const scroller = document.createElement("div");
@@ -413,6 +413,19 @@ async function bare() {
 	};
 	return { chat, scroller, card, actions, done };
 }
+
+describe("a narrow pane in a wide window", () => {
+	it.each([true, false])("brings the card up only in the pane (narrowPane %s)", async (narrow) => {
+		const { chat, scroller, card, actions, done } = await bare(1280);
+		chat.narrowPane = narrow;
+		const stop = chat.revealAsk(actions(card("one")));
+		await settle();
+		if (narrow) expect(scroller.scrollTop).toBeGreaterThan(0);
+		else expect(scroller.scrollTop).toBe(0);
+		stop();
+		done();
+	});
+});
 
 describe("when a card is looked at again", () => {
 	it("is brought up later when focus in another card held it back", async () => {

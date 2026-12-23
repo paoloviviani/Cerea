@@ -1860,6 +1860,7 @@
 			{subagentCard}
 			presentedCard={presentedOffered && presentedStore ? presentedCard : undefined}
 			messageActions={embedded ? undefined : messageActions}
+			narrowPane={embedded}
 			{messageActionsWhen}
 			bind:this={column}
 		>
