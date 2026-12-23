@@ -19,7 +19,9 @@ const apiMock = vi.hoisted(() => ({
 	getPermissionRules: vi.fn(),
 	getDelegateProfiles: vi.fn(),
 	listProviderModels: vi.fn(),
+	listProviders: vi.fn(),
 	setNeverReview: vi.fn(async () => ({ neverReview: true })),
+	setAgentUse: vi.fn(async () => ({ agentUse: false })),
 }));
 
 vi.mock("$app/state", async () => {
@@ -39,7 +41,9 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	getPermissionRules: apiMock.getPermissionRules,
 	getDelegateProfiles: apiMock.getDelegateProfiles,
 	listProviderModels: apiMock.listProviderModels,
+	listProviders: apiMock.listProviders,
 	setNeverReview: apiMock.setNeverReview,
+	setAgentUse: apiMock.setAgentUse,
 }));
 
 function device(id: string, over: Record<string, unknown> = {}) {
@@ -87,6 +91,8 @@ beforeEach(() => {
 	codeDeviceList.devices = [];
 	codeDeviceList.loading = true;
 	livePage.url = new URL("http://localhost:3000/code");
+	livePage.data = {};
+	apiMock.setAgentUse.mockClear();
 	apiMock.listDevices.mockReset();
 	apiMock.listWorkspaces.mockReset().mockImplementation(async (id: string) => ({
 		workspaces: WORKSPACES[id] ?? [],
@@ -463,20 +469,61 @@ describe("CodeNavTree machine rows", () => {
 		expect(screen.getByRole("button", { name: "Computer settings" }).elements()).toHaveLength(1);
 
 		await screen.getByRole("button", { name: "Computer settings" }).click();
-		await expect.element(screen.getByRole("menuitem", { name: "Remove" })).toBeVisible();
+		await expect.element(screen.getByRole("menuitem", { name: "Remove computer" })).toBeVisible();
 		const items = [...document.querySelectorAll('[role="menuitem"]')];
 		expect(items.map((i) => i.textContent?.trim())).toEqual([
 			"Add workspace",
 			"Profiles",
-			"Remove",
+			"Remove computer",
 		]);
 		expect(items[2]?.className).toContain("text-danger");
 		expect(items[0]?.className).not.toContain("text-danger");
 
 		// Still confirms before anything is removed.
-		await screen.getByRole("menuitem", { name: "Remove" }).click();
+		await screen.getByRole("menuitem", { name: "Remove computer" }).click();
 		await expect.element(screen.getByRole("dialog")).toBeVisible();
-		await expect.element(screen.getByRole("button", { name: "Revoke pairing" })).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "Remove computer" })).toBeVisible();
+	});
+
+	describe("stop using for agents", () => {
+		const open = async (data: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+			go("");
+			livePage.data = { ...livePage.data, ...data };
+			const screen = await mount([device("d1", over)]);
+			await expect.element(screen.getByText("Box d1")).toBeVisible();
+			await screen.getByRole("button", { name: "Computer settings" }).click();
+			return screen;
+		};
+		const items = () =>
+			[...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent?.trim());
+
+		it("asks first, saying what stops and what keeps working, then switches agents off", async () => {
+			const screen = await open({ localConnectorsEnabled: true });
+			await screen.getByRole("menuitem", { name: "Stop using for agents" }).click();
+			await expect.element(screen.getByRole("dialog")).toBeVisible();
+			const dialog = document.querySelector('[role="dialog"]')?.textContent ?? "";
+			expect(dialog).toContain("schedules are switched off");
+			expect(dialog).toContain("Its connectors keep working");
+			expect(dialog).toContain("Resources > Connectors");
+			expect(apiMock.setAgentUse).not.toHaveBeenCalled();
+			apiMock.listDevices.mockResolvedValue({ devices: [] });
+			await screen.getByRole("button", { name: "Stop using for agents" }).click();
+			await vi.waitFor(() => expect(apiMock.setAgentUse).toHaveBeenCalledWith("d1", false));
+			await expect.element(screen.getByText("Box d1")).not.toBeInTheDocument();
+		});
+
+		it.each([
+			["local connectors are off", { localConnectorsEnabled: false }, {}],
+			[
+				"the user may not use connectors",
+				{ localConnectorsEnabled: true, localConnectorsDenied: "not_granted" },
+				{},
+			],
+			["it is a cloud environment", { localConnectorsEnabled: true }, { cloudEnvironmentId: "c1" }],
+		])("is not offered when %s", async (_why, data, over) => {
+			await open(data, over);
+			expect(items()).not.toContain("Stop using for agents");
+		});
 	});
 
 	it("offers Add workspace from the menu, and not while the machine is offline", async () => {
@@ -571,6 +618,34 @@ describe("CodeNavTree machine rows", () => {
 });
 
 describe("CodeNavTree workspace rows", () => {
+	it("an empty workspace offers Create session in its rail, one with sessions does not", async () => {
+		apiMock.listAgents.mockImplementation(async (id: string) => ({
+			agents: id === "d2" ? [] : (AGENTS[id] ?? []),
+		}));
+		// another computer is open: the dialog must still be for the one pressed
+		go("?device=d1&ws=w1");
+		apiMock.listProviders.mockReset().mockResolvedValue({
+			providers: [{ id: "opencode", available: true }],
+		});
+		apiMock.listProviderModels.mockReset().mockResolvedValue({ models: [] });
+		const screen = await mount();
+		const create = screen.getByRole("button", { name: "Create session" });
+		await expect.element(create).toBeVisible();
+		await expect.element(screen.getByText("Agent a1")).toBeVisible();
+		expect(create.elements()).toHaveLength(1);
+		const rail = create.element().closest('[data-testid="workspace-rail"]');
+		expect(rail?.parentElement?.textContent).toContain("beta");
+		// its label starts where a session's row does
+		const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
+		const session = screen.getByText("Agent a1").element().closest("a") as Element;
+		expect(left(create.element())).toBe(left(session));
+		await create.click();
+		await expect.element(screen.getByRole("dialog")).toBeVisible();
+		await vi.waitFor(() => expect(apiMock.listProviderModels).toHaveBeenCalled());
+		expect(apiMock.listProviderModels.mock.calls[0]?.[0]).toBe("d2");
+		expect(apiMock.listProviderModels.mock.calls[0]?.[2]).toBe("w2");
+	});
+
 	it("a workspace row links to its screen, with no session in the address", async () => {
 		go("");
 		const screen = await mount([device("d1")]);

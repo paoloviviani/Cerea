@@ -40,6 +40,7 @@
 	import LucideGitBranch from "~icons/lucide/git-branch";
 	import LucideGitFork from "~icons/lucide/git-fork";
 	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideUnplug from "~icons/lucide/unplug";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import LucidePencil from "~icons/lucide/pencil";
 	import LucideUsers from "~icons/lucide/users";
@@ -64,6 +65,7 @@
 	import {
 		confirmDevice,
 		revokeDevice,
+		setAgentUse,
 		setNeverReview,
 		archiveAgent,
 		deleteAgent,
@@ -141,7 +143,7 @@
 	const sk = delayedLoading(() => codeDeviceList.loading);
 	let pairingOpen = $state(false);
 	let workspaceDialogFor = $state<string | null>(null);
-	let agentDialogFor = $state<CodeWorkspace | null>(null);
+	let agentDialogFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 	/** The workspace whose rename dialog is open, with its device. */
 	let renameFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 	/** The repo workspace a "New worktree…" dialog is open for, with its device. */
@@ -162,6 +164,7 @@
 		| { kind: "agent-delete"; device: CodeDeviceView; agent: CodeAgentSession }
 		| { kind: "workspace"; device: CodeDeviceView; workspace: CodeWorkspace }
 		| { kind: "device"; device: CodeDeviceView }
+		| { kind: "agents-off"; device: CodeDeviceView }
 		| null
 	>(null);
 
@@ -460,10 +463,25 @@
 		}
 	}
 
+	/** Only where the computer would still be good for something: its connectors. */
+	const canStopAgents = $derived(
+		page.data.localConnectorsEnabled === true && !page.data.localConnectorsDenied
+	);
+
 	async function handleRevoke(id: string) {
 		// A failure propagates to the confirm dialog, which stays open with the
 		// reason under it (and a retry) rather than closing on a silent banner.
 		await revokeDevice(id);
+		leaveDevice(id);
+	}
+
+	async function handleStopAgents(id: string) {
+		await setAgentUse(id, false);
+		leaveDevice(id);
+	}
+
+	/** A computer that is no longer in the Agents panel. */
+	function leaveDevice(id: string) {
 		// The server said yes: the card goes now. The list is re-read in the
 		// background, never awaited: a slow or failing re-read must not hold
 		// the dialog busy (or report a revoke that happened as a failure).
@@ -920,12 +938,22 @@
 										{m["code.cloud.delete"]()}
 									</DropdownMenu.Item>
 								{:else}
+									{#if canStopAgents && !device.cloudEnvironmentId}
+										<DropdownMenu.Item
+											class={MENU_ITEM}
+											data-testid="stop-agents"
+											onSelect={() => (confirmRequest = { kind: "agents-off", device })}
+										>
+											<LucideUnplug class="size-4 opacity-90 dark:opacity-80" />
+											{m["code.nav.stop_agents"]()}
+										</DropdownMenu.Item>
+									{/if}
 									<DropdownMenu.Item
 										class={MENU_ITEM_DANGER}
 										onSelect={() => (confirmRequest = { kind: "device", device })}
 									>
 										<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.nav.remove"]()}
+										{m["code.nav.remove_machine_button"]()}
 									</DropdownMenu.Item>
 								{/if}
 							</RowMenu>
@@ -1063,7 +1091,7 @@
 											class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover hover:text-accent"
 											title={m["code.nav.start_session_title"]()}
 											aria-label={m["code.nav.start_session_title"]()}
-											onclick={() => (agentDialogFor = ws)}
+											onclick={() => (agentDialogFor = { device, workspace: ws })}
 										>
 											<LucidePlus class="size-3.5" />
 										</button>
@@ -1080,7 +1108,10 @@
 													{ws.path || ws.name}
 												</DropdownMenu.GroupHeading>
 											</DropdownMenu.Group>
-											<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (agentDialogFor = ws)}>
+											<DropdownMenu.Item
+												class={MENU_ITEM}
+												onSelect={() => (agentDialogFor = { device, workspace: ws })}
+											>
 												<LucidePlus class="size-4 opacity-90 dark:opacity-80" />
 												{m["code.nav.new_session"]()}
 											</DropdownMenu.Item>
@@ -1375,10 +1406,23 @@
 													{/if}
 												</div>
 											{/each}
-											{#if wsActive && agentsOf(tree, ws.id).length === 0}
-												<p class="py-0.5 pl-2 text-xs text-ink-faint">
-													{m["code.nav.no_agents"]()}
-												</p>
+											{#if !tree?.agents.some((a) => a.workspaceId === ws.id)}
+												<!-- An empty workspace offers its first session where that
+												     session's row will be. -->
+												<div class="nav-row flex items-center gap-1 pr-1">
+													<button
+														type="button"
+														class="min-w-0 {row(false)}"
+														data-testid="workspace-create-session"
+														aria-label="{m['code.nav.create_session']()} · {wsLabel}"
+														onclick={() => (agentDialogFor = { device, workspace: ws })}
+													>
+														<LucidePlus class="size-3.5 shrink-0" />
+														<span class="min-w-0 flex-1 truncate"
+															>{m["code.nav.create_session"]()}</span
+														>
+													</button>
+												</div>
 											{/if}
 										</div>
 									{/if}
@@ -1433,13 +1477,9 @@
 {/if}
 
 {#if agentDialogFor}
-	{@const dialogWorkspace = agentDialogFor}
-	{@const dialogDevice =
-		selectedDeviceId ??
-		codeDeviceList.devices.find((d) =>
-			trees[d.id]?.workspaces.some((w) => w.id === dialogWorkspace.id)
-		)?.id ??
-		""}
+	<!-- The computer whose row was pressed, which need not be the one that is open. -->
+	{@const dialogWorkspace = agentDialogFor.workspace}
+	{@const dialogDevice = agentDialogFor.device.id}
 	<AgentDialog
 		deviceId={dialogDevice}
 		workspace={dialogWorkspace}
@@ -1452,12 +1492,10 @@
 			const deviceId = dialogDevice;
 			const workspaceId = dialogWorkspace.id;
 			agentDialogFor = null;
-			if (deviceId) {
-				void reloadDevice(deviceId);
-				void goto(`${base}/code?device=${deviceId}&ws=${workspaceId}&agent=${agent.id}`, {
-					reset: false,
-				});
-			}
+			void reloadDevice(deviceId);
+			void goto(`${base}/code?device=${deviceId}&ws=${workspaceId}&agent=${agent.id}`, {
+				reset: false,
+			});
 		}}
 	/>
 {/if}
@@ -1488,9 +1526,7 @@
 		<CodeConfirmDialog
 			title={request.device.status === "pending"
 				? m["code.nav.reject_title"]()
-				: request.device.reenroll === "revoked"
-					? m["code.nav.remove_machine"]()
-					: m["code.nav.remove_pairing_title"]()}
+				: m["code.nav.remove_machine"]()}
 			target={request.device.name}
 			message={request.device.status === "pending"
 				? m["code.nav.reject_message"]()
@@ -1499,13 +1535,22 @@
 					: m["code.nav.revoke_message"]()}
 			confirmLabel={request.device.status === "pending"
 				? m["code.nav.reject_machine"]()
-				: request.device.reenroll === "revoked"
-					? m["code.nav.remove_machine_button"]()
-					: m["code.nav.revoke_pairing"]()}
-			busyLabel={request.device.reenroll === "revoked"
-				? m["code.nav.removing"]()
-				: m["code.nav.revoking"]()}
+				: m["code.nav.remove_machine_button"]()}
+			busyLabel={request.device.status === "pending"
+				? m["code.nav.revoking"]()
+				: m["code.nav.removing"]()}
 			onconfirm={() => handleRevoke(request.device.id)}
+			onclose={() => (confirmRequest = null)}
+		/>
+	{:else if request.kind === "agents-off"}
+		<CodeConfirmDialog
+			title={m["code.nav.stop_agents_title"]()}
+			target={request.device.name}
+			message={m["code.nav.stop_agents_message"]()}
+			confirmLabel={m["code.nav.stop_agents"]()}
+			busyLabel={m["code.nav.stopping"]()}
+			icon={LucideUnplug}
+			onconfirm={() => handleStopAgents(request.device.id)}
 			onclose={() => (confirmRequest = null)}
 		/>
 	{:else}

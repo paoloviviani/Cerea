@@ -45,6 +45,27 @@ as it has an `mcp.json`. To run only the connectors for one run, use `galopin ru
 For the assistant's browser, which needs **Node.js 22.18 or newer**, see [Letting Cerea use a
 browser](browser-use.md). To remove galopin, see [Installing and running galopin](galopin.md).
 
+## Stop using a computer for agents
+
+A computer that also runs coding agents can keep only its connectors: in the Agents sidebar, open the
+computer's menu and choose **Stop using for agents**. Running sessions and terminals stop, or, if the computer is
+offline, stop when it next connects. Its schedules are switched off, and the computer shows as
+**Connectors only**. Its sessions are not deleted. To turn agents on again, press **Use for agents**
+on its card in **Resources → Connectors**; schedules stay off until you switch them on.
+
+A computer enrolled with `--connectors-only` has no such button: enroll it again without that flag to
+add coding agents.
+
+## Remove a computer
+
+In **Resources → Connectors**, **Remove computer** on the computer's card removes it from Cerea: its
+connectors leave your chats, and it must be enrolled again to come back. On a computer that also runs
+coding agents, removing it ends those agents too. A cloud environment has no button here: delete it in
+the Agents sidebar, which removes its container as well.
+
+Enrolling a computer again adds a new entry, so two can carry the same name. Each card says when it
+was added.
+
 ## `mcp.json`
 
 Put the file in galopin's config folder, beside `credentials.json`: `~/.config/galopin/mcp.json` on

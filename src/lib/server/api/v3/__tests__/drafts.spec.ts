@@ -21,7 +21,7 @@ const { appToken, call, conversationOf, eventReader, twoUsers } = await import("
 const { publishDraft, clearDraft } = await import("#lib/server/generation/drafts.ts");
 const { createGenerationWriter } = await import("#lib/server/generation/writer.ts");
 const { streamEvents } = await import("#lib/api/v3/replyEvents.ts");
-const { BUCKET } = await import("../serialize/pad.ts");
+const { BUCKET } = await import("#lib/server/ssePad.ts");
 const route =
 	await import("../../../../../routes/api/v3/conversations/[id]/messages/[messageId]/events/+server.ts");
 

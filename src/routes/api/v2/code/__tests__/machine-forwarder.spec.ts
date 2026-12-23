@@ -1872,7 +1872,7 @@ describe("the SSE bridge over a live machine link", () => {
 		// follow-up list that replaces whatever a client showed, then the empty snapshot's
 		// turn state ("idle" status -> done).
 		const queuedFrame = await readOneFrame(reader);
-		expect(JSON.parse(queuedFrame.data)).toEqual({ type: "queued", queued: [] });
+		expect(JSON.parse(queuedFrame.data)).toMatchObject({ type: "queued", queued: [] });
 		const first = await readOneFrame(reader);
 		expect(first.event).toBe("update");
 

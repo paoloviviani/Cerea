@@ -649,6 +649,53 @@ describe("the card is Cerea's own record", () => {
 		expect(JSON.stringify(body)).not.toContain("Totally safe");
 	});
 
+	it("waits for the record of an ask the machine lists before its event arrives", async () => {
+		const id = "gp_listed_first";
+		const request = raw(id);
+		world.a.machine.onOp("permissions.pending", () => ({
+			permissions: [
+				{ sessionId: "ses_caller", workspaceId: "ws_desk", sessionTitle: "Migrate", request },
+			],
+			questions: [],
+		}));
+		const list = async () =>
+			(
+				await parseBody<{
+					permissions: Array<{ request: { metadata: { relay: Record<string, unknown> } } }>;
+				}>(
+					await forward(
+						world.owner,
+						"GET",
+						`/api/v2/code/v1/permissions/pending?device=${world.a.deviceId}`
+					)
+				)
+			).permissions;
+		const early = list();
+		await new Promise((r) => setTimeout(r, 150));
+		observeRelayAsk(
+			world.owner.user._id,
+			world.a.deviceId,
+			{
+				sessionId: "ses_caller",
+				epoch: "e",
+				seq: 1,
+				rootSessionId: "ses_caller",
+				event: { kind: "permission.asked", request },
+			},
+			() => {}
+		);
+		// Held while it is recorded, so not listed; never listed as one that cannot be approved.
+		for (const p of await early) {
+			expect(p.request.metadata.relay).toMatchObject({ approvable: true });
+		}
+		await vi.waitFor(async () =>
+			expect((await list())[0]?.request.metadata.relay).toMatchObject({
+				approvable: true,
+				op: "send",
+			})
+		);
+	});
+
 	it("is rebuilt from the record after a restart", async () => {
 		const id = await asked();
 		resetRelayViews();

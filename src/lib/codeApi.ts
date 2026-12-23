@@ -397,6 +397,18 @@ export async function getAutoApproval(): Promise<{
 	);
 }
 
+/** Switch coding agents off for one of your computers (it stays for its connectors), or on again. */
+export async function setAgentUse(id: string, value: boolean): Promise<{ agentUse: boolean }> {
+	return unwrap(
+		await fetch(`${root()}/devices?id=${encodeURIComponent(id)}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ action: "agent-use", value }),
+			signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
+		})
+	);
+}
+
 /** Revoke a paired machine, or reject one still `pending` — the same
  * tombstoning action either way (spec §4): the row becomes `revoked` and a
  * reconnect with the same machine id is refused from then on. */

@@ -460,6 +460,9 @@ export interface CodeDevice {
 	mcpServersAt?: Date;
 	/** "Never auto review requests" (ADR 0107): set by the owner, read by the review service. */
 	neverReview?: boolean;
+	/** The owner switched coding agents off for this computer (`code/agentUse.ts`): it stays paired
+	 * as connectors-only, whatever mode its hello says, until they switch them on again. */
+	agentsOffAt?: Date;
 }
 
 /** A working directory the daemon serves agents from. Lives on the daemon. */

@@ -80,6 +80,7 @@ vi.mock("#lib/server/logger.ts", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+import { padded } from "#lib/server/ssePad.ts";
 import { GET } from "./+server.ts";
 
 function call(signal: AbortSignal) {
@@ -113,9 +114,10 @@ describe("agent stream (bytes)", () => {
 		const text = res.text();
 		await vi.advanceTimersByTimeAsync(16_000);
 		ac.abort();
+		const frame = (data: object) => `id: e1:3\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
 		expect(await text).toBe(
-			'id: e1:3\nevent: update\ndata: {"type":"user","text":"hi","messageId":"m1"}\n\n' +
-				'id: e1:3\nevent: update\ndata: {"type":"historyDone"}\n\n' +
+			frame(padded({ type: "user", text: "hi", messageId: "m1" })) +
+				frame(padded({ type: "historyDone" })) +
 				": heartbeat\n\n"
 		);
 		// Every subscription made is released.

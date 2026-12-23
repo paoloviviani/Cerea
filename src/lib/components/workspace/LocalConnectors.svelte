@@ -9,14 +9,19 @@
 	connectors machines paired themselves): a connectors machine arrives `paired` at its first
 	check-in with no Confirm, so a `pending` row here is a legacy one, and the Approve control stays
 	for it. **See what it offers**: each paired machine with its
-	servers and their states, and a revoke.
+	servers and their states, and a revoke (also for a computer that runs coding agents; not for a
+	cloud environment, which is deleted in the Agents panel).
 
-	The servers themselves are used from the MCP panel and the composer; a machine never appears
-	in the Agents panel.
+	The servers themselves are used from the MCP panel and the composer; a connectors machine never
+	appears in the Agents panel.
 -->
 <script lang="ts">
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { m } from "#lib/paraglide/messages.js";
+	import { formatDate } from "#lib/i18n/format.ts";
+	import { dropCodeDevice, refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
+	import { CodeApiError, setAgentUse } from "#lib/codeApi.ts";
+	import { dropCachedTree } from "#lib/stores/codeTreeCache.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 	import { openBrowser, setBrowserDefault } from "#lib/browserApi.ts";
 	import { onMount } from "svelte";
@@ -85,7 +90,8 @@
 	let loading = $state(true);
 	let failure = $state<string | null>(null);
 	let busy = $state<string | null>(null);
-	let needsFreshSignIn = $state(false);
+	/** Which action asked for a fresh sign-in, for the card's words. */
+	let needsFreshSignIn = $state<"approve" | "agents" | null>(null);
 
 	const toasts = useNotificationsStore();
 	let openingBrowser = $state<string | null>(null);
@@ -158,15 +164,36 @@
 	async function approve(machine: LocalMachineView) {
 		busy = machine.id;
 		failure = null;
-		needsFreshSignIn = false;
+		needsFreshSignIn = null;
 		try {
 			await confirmLocalMachine(machine.id);
 			await refresh();
 		} catch (err) {
 			if (err instanceof LocalConnectorsApiError && err.code === "reauth_required") {
-				needsFreshSignIn = true;
+				needsFreshSignIn = "approve";
 			} else {
 				failure = err instanceof Error ? err.message : m["workspace.local.could_not_approve"]();
+			}
+		} finally {
+			busy = null;
+		}
+	}
+
+	/** Coding agents back on for a computer they were switched off for. */
+	async function useForAgents(machine: LocalMachineView) {
+		busy = machine.id;
+		failure = null;
+		needsFreshSignIn = null;
+		try {
+			await setAgentUse(machine.id, true);
+			void refreshCodeDevices();
+			await refresh();
+		} catch (err) {
+			if (err instanceof CodeApiError && err.status === 401) {
+				needsFreshSignIn = "agents";
+			} else {
+				failure =
+					err instanceof Error ? err.message : m["workspace.local.could_not_use_for_agents"]();
 			}
 		} finally {
 			busy = null;
@@ -176,7 +203,9 @@
 	async function remove(machine: LocalMachineView, verb: "reject" | "revoke") {
 		const question = machine.extension
 			? m["workspace.local.extension.remove_confirm"]
-			: m["workspace.local.revoke_confirm"];
+			: machine.mode === "agent"
+				? m["workspace.local.revoke_agent_confirm"]
+				: m["workspace.local.revoke_confirm"];
 		if (verb === "revoke" && !confirm(question({ name: machine.name }))) {
 			return;
 		}
@@ -184,6 +213,12 @@
 		failure = null;
 		try {
 			await revokeLocalMachine(machine.id);
+			if (machine.mode === "agent") {
+				// The Agents sidebar lists it too: gone there now, then re-read as the sidebar does.
+				dropCodeDevice(machine.id);
+				dropCachedTree(machine.id);
+				void refreshCodeDevices();
+			}
 			machines = machines.filter((m) => m.id !== machine.id);
 			void refresh();
 		} catch (err) {
@@ -475,9 +510,18 @@ loginctl enable-linger "$USER"`;
 	{/if}
 	{#if needsFreshSignIn}
 		<div class={s.ERROR} role="alert" data-testid="local-reauth">
-			<p class="font-medium">{m["workspace.local.reauth_title"]()}</p>
+			<p class="font-medium">
+				{needsFreshSignIn === "agents"
+					? m["workspace.local.reauth_agents_title"]()
+					: m["workspace.local.reauth_title"]()}
+			</p>
 			<p class="mt-1 text-xs">
-				<Rich parts={m["workspace.local.reauth_detail"].parts()} tags={{ link: reauthLink }} />
+				<Rich
+					parts={needsFreshSignIn === "agents"
+						? m["workspace.local.reauth_agents_detail"].parts()
+						: m["workspace.local.reauth_detail"].parts()}
+					tags={{ link: reauthLink }}
+				/>
 			</p>
 		</div>
 	{/if}
@@ -569,13 +613,36 @@ loginctl enable-linger "$USER"`;
 										? m["workspace.local.mode_connectors"]()
 										: m["workspace.local.mode_agent"]()}
 							</p>
+							<p class="text-xs text-ink-muted" data-testid="local-machine-added">
+								{m["workspace.local.added"]({ date: formatDate(machine.createdAt) })}
+							</p>
 						</div>
 					</div>
-					<div class="flex items-center gap-2">
+					<div class="flex flex-wrap items-center gap-2">
 						<span class="{s.PILL} {s.PILL_TONES[machine.online ? 'good' : 'neutral']} shrink-0">
 							{machine.online ? m["workspace.local.connected"]() : m["workspace.local.offline"]()}
 						</span>
-						{#if machine.mode === "connectors"}
+						{#if (machine.mode === "agent" || machine.cloud) && page.data.codeAgentsEnabled}
+							<a
+								class="text-xs text-accent hover:underline"
+								href="{base}/code"
+								data-testid="local-machine-managed"
+							>
+								{m["workspace.local.managed"]()}
+							</a>
+						{/if}
+						{#if machine.canUseForAgents}
+							<button
+								type="button"
+								class={s.CARD_ACTION}
+								disabled={busy === machine.id}
+								data-testid="local-machine-use-for-agents"
+								onclick={() => void useForAgents(machine)}
+							>
+								{m["workspace.local.use_for_agents"]()}
+							</button>
+						{/if}
+						{#if !machine.cloud}
 							<button
 								type="button"
 								class={s.CARD_DESTRUCTIVE}
@@ -588,14 +655,6 @@ loginctl enable-linger "$USER"`;
 									? m["workspace.local.extension.remove"]()
 									: m["workspace.local.revoke"]()}
 							</button>
-						{:else}
-							<a
-								class="text-xs text-accent hover:underline"
-								href="{base}/resources?tab=agents"
-								data-testid="local-machine-managed"
-							>
-								{m["workspace.local.managed"]()}
-							</a>
 						{/if}
 					</div>
 				</div>
