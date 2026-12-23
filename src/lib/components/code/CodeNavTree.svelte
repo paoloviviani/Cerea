@@ -139,7 +139,7 @@
 	} from "#lib/utils/codeTreeCollapse.ts";
 
 	/** Under the sidebar's Computers branch: no heading of its own (the branch is it), and Pair
-	 * sits at the end of the list. */
+	 * sits at the end of the list (at the top while there is no computer to list). */
 	let { inSidebar = false }: { inSidebar?: boolean } = $props();
 
 	// The subtrees live in a module cache, not here: this component mounts and
@@ -149,6 +149,7 @@
 	$effect(() => bindCodeCacheOwner(page.data.user?.id));
 	const trees = $derived(codeTreeCache.trees);
 	const sk = delayedLoading(() => codeDeviceList.loading);
+	const noDevices = $derived(!codeDeviceList.loading && codeDeviceList.devices.length === 0);
 	let pairingOpen = $state(false);
 	let workspaceDialogFor = $state<string | null>(null);
 	let agentDialogFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
@@ -605,7 +606,7 @@
 {/snippet}
 
 <div class="flex flex-col gap-px">
-	{#if !inSidebar}{@render tools()}{/if}
+	{#if !inSidebar || noDevices}{@render tools()}{/if}
 	<CloudNotices />
 	{#each cloudCards as env (env.id)}
 		<CloudEnvironmentCard {env} />
@@ -1473,7 +1474,7 @@
 			</div>
 		{/each}
 	{/if}
-	{#if inSidebar && !codeDeviceList.loading && codeDeviceList.devices.length > 0}
+	{#if inSidebar && !codeDeviceList.loading && !noDevices}
 		{@render tools()}
 	{/if}
 </div>
