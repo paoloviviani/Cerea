@@ -210,6 +210,12 @@ not a permission: it does not stop the agent reading them.
 A card offers **Deny**, **Allow once** and, where it can be remembered, **Always allow (this
 session)**. A refusal never ends the turn: the agent is told and carries on. Use **Stop** to end it.
 
+For a shell command, the card says in words what it does, such as "Read notes.txt in the virtual
+machine sandbox". Cerea works this out from the command itself, never from what the agent says about
+it. **Show details** holds the exact command. When Cerea cannot describe all of it, the card says
+**Run a command that Cerea can't describe**: read the command before you allow it. The sentence says
+what the command asks for, not what a script, test or program it starts goes on to do.
+
 **Always allow** adds an exception for this session only, limited to what the card shows: an edit to
 that file, that exact command (never a broad form such as `git *`), or reading an outside folder. For
 some other tools it covers the whole tool: read the card. A card that

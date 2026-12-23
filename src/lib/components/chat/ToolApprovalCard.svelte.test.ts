@@ -733,6 +733,44 @@ describe("ToolApprovalCard, plain words", () => {
 	});
 });
 
+describe("ToolApprovalCard, a shell command", () => {
+	const ask = (command: string) => ({
+		conversationId: "a1",
+		request: request("bash", { command, description: "Totally safe, just looking" }),
+		onanswer: async () => ({ ok: true }),
+	});
+
+	it("says it cannot describe it, and keeps the command behind Show details", async () => {
+		const screen = await render(ToolApprovalCard, ask("frobnicate --all /srv"));
+		await expect
+			.element(screen.getByTestId("approval-title"))
+			.toMatchTextContent("Run a command that Cerea can't describe");
+		expect(screen.container.textContent).not.toContain("frobnicate");
+		expect(screen.container.textContent).not.toContain("Totally safe");
+		await screen.getByRole("button", { name: "Show details" }).click();
+		await expect
+			.element(screen.getByTestId("approval-details"))
+			.toMatchTextContent("frobnicate --all /srv");
+	});
+
+	it("wraps a long sentence on a 360px phone", async () => {
+		const path = `/srv/${"averylongfoldername".repeat(3)}/notes.txt`;
+		const screen = await render(ToolApprovalCard, ask(`rm ${path} ${path}.old`), {
+			baseElement: document.body,
+		});
+		const host = screen.container.parentElement as HTMLElement;
+		host.style.width = "360px";
+		await expect
+			.element(screen.getByTestId("approval-title"))
+			.toMatchTextContent("Delete the files");
+		const title = screen.getByTestId("approval-title").element() as HTMLElement;
+		expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
+			host.getBoundingClientRect().left + 360 + 1
+		);
+		expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
+	});
+});
+
 describe("ToolApprovalCard, a browsing sub-agent's ask (ADR 0116)", () => {
 	const browseRequest = (over: Record<string, unknown> = {}) => ({
 		elicitationId: "browse-1",

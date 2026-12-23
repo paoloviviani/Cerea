@@ -125,10 +125,9 @@ export function errorCodes(entry: Endpoint): ErrorCode[] {
 	}
 	if (entry.recentSignIn) codes.add("reauth_required");
 	if (entry.params || entry.query || entry.body) codes.add("invalid_request");
-	if (entry.body) {
-		// The request hook refuses a form-typed POST from another origin before the route sees it.
-		codes.add("unsupported_media_type").add("body_too_large").add("forbidden_origin");
-	}
+	if (entry.body) codes.add("unsupported_media_type").add("body_too_large");
+	// The request hook refuses a web session's write that names another origin.
+	if (entry.method !== "GET") codes.add("forbidden_origin");
 	codes.add("internal").add("gateway_unavailable");
 	return [...codes];
 }
