@@ -119,6 +119,8 @@ type sessionState struct {
 	retry  *backend.RetryInfo
 	usage  *backend.Usage
 	todos  []backend.Todo
+	// deleted: the session is gone for good, so no ask of it is taken any more
+	deleted bool
 }
 
 func newSessionState(workspaceDir, sessionID string) *sessionState {
@@ -775,6 +777,10 @@ func (m *Materializer) applyBackendEvent(ctx context.Context, be backend.Backend
 			m.mu.Unlock()
 			return
 		}
+	}
+	if st.deleted && (be.Event.Kind == backend.EventPermissionAsked || be.Event.Kind == backend.EventQuestionAsked) {
+		m.mu.Unlock()
+		return
 	}
 	events := m.translateLocked(st, be.Event)
 	envs := make([]Envelope, 0, len(events))
@@ -1642,6 +1648,46 @@ func (m *Materializer) LatestUserMessage(sessionID string) (backend.Message, boo
 	return backend.Message{}, false
 }
 
+// ForgetAsks closes the asks of a deleted session and of those below it, and
+// takes no more for them: nobody can answer them, and they must not be listed
+// as waiting.
+func (m *Materializer) ForgetAsks(sessionID string) {
+	m.mu.Lock()
+	var envs []Envelope
+	for id, st := range m.sessions {
+		if id != sessionID && !m.descendsFromLocked(id, sessionID) {
+			continue
+		}
+		st.deleted = true
+		envs = append(envs, m.withdrawLocked(st)...)
+	}
+	m.mu.Unlock()
+	for _, env := range envs {
+		m.publish(env)
+	}
+}
+
+// withdrawLocked closes every ask st holds, returning what announces it.
+// Caller holds m.mu.
+func (m *Materializer) withdrawLocked(st *sessionState) []Envelope {
+	var envs []Envelope
+	for _, id := range append([]string(nil), st.permissionOrder...) {
+		delete(st.permissions, id)
+		envs = append(envs, m.appendRingLocked(st, backend.Event{
+			Kind: backend.EventPermissionReplied, RequestID: id, Decision: backend.DecisionReject, By: "user",
+		}))
+	}
+	st.permissionOrder = nil
+	for _, id := range append([]string(nil), st.questionOrder...) {
+		delete(st.questions, id)
+		envs = append(envs, m.appendRingLocked(st, backend.Event{
+			Kind: backend.EventQuestionResolved, QuestionRequestID: id, QuestionDecision: "rejected",
+		}))
+	}
+	st.questionOrder = nil
+	return envs
+}
+
 // WithdrawPending closes every permission and question ask the materializer
 // still holds, announcing each as rejected/resolved so no client keeps a card
 // for it. It is for the moment the backend process was restarted on purpose
@@ -1654,20 +1700,7 @@ func (m *Materializer) WithdrawPending() {
 	}
 	var envs []Envelope
 	for _, st := range m.sessions {
-		for _, id := range append([]string(nil), st.permissionOrder...) {
-			delete(st.permissions, id)
-			envs = append(envs, m.appendRingLocked(st, backend.Event{
-				Kind: backend.EventPermissionReplied, RequestID: id, Decision: backend.DecisionReject, By: "user",
-			}))
-		}
-		st.permissionOrder = nil
-		for _, id := range append([]string(nil), st.questionOrder...) {
-			delete(st.questions, id)
-			envs = append(envs, m.appendRingLocked(st, backend.Event{
-				Kind: backend.EventQuestionResolved, QuestionRequestID: id, QuestionDecision: "rejected",
-			}))
-		}
-		st.questionOrder = nil
+		envs = append(envs, m.withdrawLocked(st)...)
 	}
 	m.mu.Unlock()
 	for _, env := range envs {

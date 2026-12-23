@@ -867,6 +867,7 @@ func (mc *machine) opSessionDelete(ctx context.Context, args json.RawMessage) (a
 		return nil, backendErr(err)
 	}
 	mc.turns().Forget(a.SessionID)
+	mc.mat.ForgetAsks(a.SessionID)
 	// confirmed tells Cerea the engine said so: an older galopin answered {}
 	// even when nothing was deleted.
 	return map[string]any{"confirmed": true}, nil

@@ -561,6 +561,34 @@ func TestResyncReannouncesToolPartsFromTheTranscript(t *testing.T) {
 	}
 }
 
+func TestForgetAsksOfADeletedSessionAndItsSubagents(t *testing.T) {
+	m := New(newFakeBackend(), policy.Default())
+	m.Track("/ws", backend.Session{ID: "s1"})
+	m.Track("/ws", backend.Session{ID: "kid", ParentID: "s1"})
+	m.Track("/ws", backend.Session{ID: "other"})
+	ctx := context.Background()
+	ask := func(session, id string) {
+		m.ApplyBackendEvent(ctx, backend.BackendEvent{WorkspaceDir: "/ws", SessionID: session,
+			Event: backend.Event{Kind: backend.EventPermissionAsked, Request: &backend.PermissionRequest{ID: id, SessionID: session, Tool: "edit"}}})
+	}
+	ask("s1", "p1")
+	ask("kid", "p2")
+	ask("other", "p3")
+	m.ApplyBackendEvent(ctx, backend.BackendEvent{WorkspaceDir: "/ws", SessionID: "s1",
+		Event: backend.Event{Kind: backend.EventQuestionAsked, QuestionRequestID: "q1"}})
+
+	m.ForgetAsks("s1")
+	// one asked late, or released from a hold, is not taken either
+	ask("s1", "p4")
+
+	if n := m.PendingPermissions("s1") + m.PendingPermissions("kid") + len(m.PendingQuestionRequests("s1")); n != 0 {
+		t.Errorf("%d asks of the deleted session are still pending", n)
+	}
+	if n := m.PendingPermissions("other"); n != 1 {
+		t.Errorf("another session's asks = %d, want 1", n)
+	}
+}
+
 func TestWithdrawPendingClosesEveryAsk(t *testing.T) {
 	m := New(newFakeBackend(), policy.Default())
 	m.Track("/ws", backend.Session{ID: "s1"})

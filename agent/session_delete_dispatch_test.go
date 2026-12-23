@@ -164,3 +164,17 @@ func TestCleanupDeletesASessionOfAnArchivedWorkspace(t *testing.T) {
 		t.Fatalf("ops = %v, want the session really deleted", got)
 	}
 }
+
+func TestADeletedSessionsAsksAreForgotten(t *testing.T) {
+	mc, _, _, _ := newDeletingMachine(t)
+	trackTestSession(t, mc, "s1")
+	mc.mat.ApplyBackendEvent(context.Background(), backend.BackendEvent{SessionID: "s1", Event: backend.Event{
+		Kind: backend.EventQuestionAsked, QuestionRequestID: "q1",
+	}})
+	if _, code := deleteOp(mc, "session.delete", "s1"); code != "" {
+		t.Fatalf("delete: %s", code)
+	}
+	if n := len(mc.mat.PendingQuestionRequests("s1")); n != 0 {
+		t.Errorf("%d questions of a deleted session are still pending", n)
+	}
+}
