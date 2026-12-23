@@ -171,7 +171,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now              | 1                          |
 | `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question            | 1                          |
 | `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from            | outside: debug information |
-| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all                 | 1                          |
+| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all †               | 1                          |
 | `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages (the rest: †)            | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message †                          | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost †                         | 1                          |

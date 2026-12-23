@@ -56,6 +56,7 @@
 	would leave it in the other.
 -->
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
 
@@ -79,7 +80,7 @@
 	import InfiniteScroll from "./InfiniteScroll.svelte";
 	import { CONV_NUM_PER_PAGE } from "#lib/constants/pagination.ts";
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
-	import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
+	import { listChats } from "#lib/utils/chatApi.ts";
 	import { requireAuthUser } from "#lib/utils/auth.ts";
 	import { chatDrag } from "#lib/stores/chatDrag.svelte.ts";
 	import { useMoveConversation } from "#lib/utils/useMoveConversation.ts";
@@ -107,7 +108,6 @@
 		"flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-11";
 
 	const publicConfig = usePublicConfig();
-	const client = useAPIClient();
 
 	interface Props {
 		conversations: ConvSidebar[];
@@ -116,7 +116,8 @@
 		gatewayIsAdmin: LayoutData["gatewayIsAdmin"];
 		/** Deployment flag for the agents panel in this list (off unless deployed). */
 		codeAgentsEnabled?: boolean;
-		p?: number;
+		/** Where the page after `conversations` starts; null when there is none. */
+		nextCursor?: string | null;
 		ondeleteConversation?: (id: string) => void;
 		oneditConversationTitle?: (payload: { id: string; title: string }) => void;
 		onregenerateTitle?: (id: string) => void;
@@ -127,13 +128,15 @@
 		user,
 		gatewayIsAdmin,
 		codeAgentsEnabled = false,
-		p = $bindable(0),
+		nextCursor,
 		ondeleteConversation,
 		oneditConversationTitle,
 		onregenerateTitle,
 	}: Props = $props();
 
-	let hasMore = $state(true);
+	// Where the next page starts. Undefined: not known, so the first page is read again.
+	let after = $state(untrack(() => nextCursor));
+	const hasMore = $derived(after !== null);
 
 	const moveConversation = useMoveConversation();
 
@@ -191,39 +194,28 @@
 	async function handleVisible() {
 		if (loadingMore || !hasMore) return;
 		loadingMore = true;
-		p++;
 		try {
-			const result = await client.conversations
-				.get({
-					query: {
-						p,
-					},
-				})
-				.then(handleResponse)
-				.catch(() => null);
-			const newConvs: ConvSidebar[] = result?.conversations ?? [];
-
-			// The server says whether more pages exist; an empty page (or a failed
-			// read) also ends the paging.
-			if (newConvs.length === 0 || result?.hasMore === false) {
-				hasMore = false;
-			}
+			// A failed read ends the paging.
+			const result = await listChats({ cursor: after }).catch(() => null);
+			after = result?.nextCursor ?? null;
 
 			// A list that shifted between pages can hand back a chat already shown:
 			// keep one row per id (the keyed list would throw on a duplicate).
-			const seen = new Set(conversations.map((c) => c.id));
-			conversations = [...conversations, ...newConvs.filter((c: ConvSidebar) => !seen.has(c.id))];
+			const seen = new Set(conversations.map((c) => String(c.id)));
+			const newConvs = result?.chats ?? [];
+			conversations = [...conversations, ...newConvs.filter((c) => !seen.has(String(c.id)))];
+			paged = conversations.length;
 		} finally {
 			loadingMore = false;
 		}
 	}
 
+	/** How long the list was when paging last added to it. */
+	let paged = 0;
+	const listed = $derived(conversations.length);
 	$effect(() => {
-		if (conversations.length <= CONV_NUM_PER_PAGE) {
-			// reset p to 0 if there's only one page of content
-			// that would be caused by a data loading invalidation
-			p = 0;
-		}
+		// Back to one page of content, which a data invalidation causes: page on from it again.
+		if (listed !== paged && listed <= CONV_NUM_PER_PAGE) after = nextCursor;
 	});
 
 	let chatsOpen = $state(true);

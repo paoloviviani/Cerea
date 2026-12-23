@@ -1,4 +1,5 @@
 import NavMenu from "./NavMenu.svelte";
+import { chatListBody } from "./__tests__/chatList.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { page as browserPage } from "vitest/browser";
@@ -39,7 +40,7 @@ describe("NavMenu's foot", () => {
 	beforeEach(() => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ conversations: [] }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null }))
 		);
 		host = document.createElement("div");
 		host.id = "app";
@@ -220,7 +221,7 @@ describe("NavMenu's Chats header", () => {
 	beforeEach(() => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ conversations: [] }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null }))
 		);
 		host = document.createElement("div");
 		host.id = "app";
@@ -310,7 +311,7 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/code/status")
 					? new Response(superjson.stringify(status), { status: 200 })
-					: Response.json({ conversations: [] })
+					: Response.json({ items: [], nextCursor: null })
 			)
 		);
 	}
@@ -551,7 +552,7 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		const fetchSpy = vi.fn(async (input: RequestInfo | URL) =>
 			String(input).includes("/api/v2/code/status")
 				? new Response(superjson.stringify({ enabled: true, fresh: true }), { status: 200 })
-				: Response.json({ conversations: [] })
+				: Response.json({ items: [], nextCursor: null })
 		);
 		vi.stubGlobal("fetch", fetchSpy);
 		await renderWithApp(
@@ -572,5 +573,69 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		expect(fetchSpy.mock.calls.filter(([input]) => String(input).includes("/api/v2/code"))).toEqual(
 			[]
 		);
+	});
+});
+
+describe("NavMenu's paging", () => {
+	let host: HTMLElement;
+
+	beforeEach(() => {
+		host = document.createElement("div");
+		host.id = "app";
+		document.body.appendChild(host);
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		host.remove();
+	});
+
+	const at = new Date().toISOString();
+
+	it("reads on from the cursor of the list it was given, and stops at the last page", async () => {
+		const asked: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				if (!String(input).includes("/api/v3/conversations")) return Response.json({});
+				asked.push(String(input));
+				return Response.json(chatListBody([{ id: "old", title: "Older chat", updatedAt: at }]));
+			})
+		);
+		const screen = await renderWithApp(
+			NavMenu,
+			{
+				conversations: [{ id: "c1", title: "Newer chat", updatedAt: new Date() }],
+				nextCursor: "after-first",
+				user: { username: "ada" },
+				gatewayIsAdmin: false,
+			} as never,
+			{
+				page: { data: { models: [] } },
+				baseElement: host,
+				context: new Map<unknown, unknown>([
+					[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false }],
+				]),
+			}
+		);
+		await vi.waitFor(() => expect(host.textContent).toContain("Older chat"));
+		// The scroll marker fires every 250 ms: none of it may ask again.
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(asked).toHaveLength(1);
+		expect(asked[0]).toMatch(/\/api\/v3\/conversations\?cursor=after-first$/);
+		screen.unmount();
+	});
+
+	it("asks for nothing more when the first page was the last", async () => {
+		const fetch = vi.fn(async () => Response.json({}));
+		vi.stubGlobal("fetch", fetch);
+		const screen = await renderWithApp(
+			NavMenu,
+			{ conversations: [], nextCursor: null, user: null, gatewayIsAdmin: false } as never,
+			{ page: { data: { models: [] } }, baseElement: host }
+		);
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(fetch.mock.calls.filter((call) => String(call).includes("conversations"))).toEqual([]);
+		screen.unmount();
 	});
 });

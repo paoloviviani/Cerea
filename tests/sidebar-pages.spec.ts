@@ -96,7 +96,7 @@ test.describe("the sidebar's Projects and Chats headers", () => {
 		// Case and accents do not matter, and the filter is the server's.
 		const filtered = page.waitForResponse(
 			(response) =>
-				response.url().includes("/api/v2/conversations?") && response.url().includes("q=")
+				response.url().includes("/api/v3/conversations?") && response.url().includes("q=")
 		);
 		await search.pressSequentially("CAFE MULLER");
 		await filtered;

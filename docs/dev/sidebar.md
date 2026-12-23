@@ -83,12 +83,12 @@ without Agents and a chats-only list.
 **`/chats` and its search** (`components/chats/ChatsList.svelte`). A search box
 focused on open, rows of title, last updated (relative), model and the project
 badge, newest first, more rows as the end scrolls into view. The filter is the
-**server's**, as an optional `q` on `GET /api/v2/conversations` rather than a
+**server's**, as an optional `q` on `GET /api/v3/conversations` rather than a
 new endpoint, because it is that same list with one more condition: the same
 auth condition (the caller's own conversations, so their own project chats are
 in and a colleague's chats in a shared project are not — those stay on the
-project's page), the same sort, the same `p` paging and `hasMore`, the same
-row shape, and no second route to keep in step. Three things about `q`:
+project's page), the same sort, the same cursor paging, the same row shape, and
+no second route to keep in step. Three things about `q`:
 
 - **case and accents are folded in the pattern**
   (`server/titleSearch.ts`), because MongoDB's `$regex` ignores collation: each
