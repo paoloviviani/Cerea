@@ -365,6 +365,13 @@ describe("fallbackBlocks (SSR / initial render)", () => {
 		expect(html).not.toContain("katex");
 	});
 
+	test("shows no blank lines around the text, as the rendered markdown shows none", () => {
+		const token = fallbackBlocks("\n \r\n\n    indented code\n\nmore\n\n")[0].tokens[0];
+		const html = token.type === "text" ? token.html : "";
+		// The first line's own indent stays: four spaces are a code block.
+		expect(html).toContain(">    indented code\n\nmore</div>");
+	});
+
 	test("escapes html so raw markdown content is inert", () => {
 		const blocks = fallbackBlocks("<img src=x onerror=alert(1)>");
 		const html =
