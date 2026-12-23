@@ -12,7 +12,7 @@ const connector = z
 		id: z.string().describe("May contain slashes: it goes in a body or a query, never a path."),
 		name: z.string(),
 		kind: openEnum(CONNECTOR_KINDS).describe(
-			"`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can only be read and switched: every other call on one answers `conflict`."
+			"`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can be read, switched and signed in to: every other call on one answers `conflict`."
 		),
 		enabled: z.boolean().describe("Whether the user's chats may use it."),
 		locked: z.boolean().describe("The administrator keeps it on: it has no switch."),
@@ -65,7 +65,10 @@ const connectorDetail = connector
 		keyRefused: z.boolean().describe("The server refused the user's own key."),
 		keyHelpText: z.string().nullable(),
 		keyHelpUrl: z.string().nullable(),
-		lastError: z.string().nullable(),
+		lastError: z
+			.string()
+			.nullable()
+			.describe("For a `computer` connector: why its tools cannot be listed now."),
 		checkedAt: z.string().nullable(),
 	})
 	.meta({ id: "ConnectorDetail" });
@@ -243,7 +246,7 @@ export const signInConnectorEndpoint = defineEndpoint({
 		"Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
 	body: ref,
 	maxBodyBytes: 4096,
-	errors: [...onOne, "upstream_error"],
+	errors: [...onOne, "computer_offline", "upstream_error"],
 	response: z.object({ authorizeUrl: z.string() }),
 });
 
