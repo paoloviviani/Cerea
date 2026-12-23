@@ -65,9 +65,6 @@ const KEEPALIVE_MAX_BYTES = 30_000;
 /** Refusals that would meet any field alike. */
 const NOT_ABOUT_A_FIELD = new Set([401, 429, 503]);
 
-/** In place of a noted value that was refused: it differs from any value. */
-const REFUSED = "\u0000refused";
-
 const copy = <T>(value: T): T =>
 	value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -125,6 +122,8 @@ export function createSettingsSaver(initial: object) {
 	const known = copy(initial) as Values;
 	let pending: Values = {};
 	let queue: Promise<unknown> = Promise.resolve();
+	/** Entries of model records that the API refused: choosing their record again sends them. */
+	const refusedEntries: Record<string, Set<string>> = {};
 
 	/** Take what differs from `state`; `chosen` fields are sent even if they do not. */
 	function note(state: object, chosen: string[] = []): void {
@@ -135,10 +134,12 @@ export function createSettingsSaver(initial: object) {
 			if (MODEL_RECORDS.has(field)) {
 				const a = (was ?? {}) as Values;
 				const b = (now ?? {}) as Values;
+				const again = refusedEntries[field];
 				const entries = Object.keys({ ...a, ...b })
-					.filter((id) => a[id] !== b[id])
+					.filter((id) => a[id] !== b[id] || (chosen.includes(field) && again?.has(id)))
 					.map((id) => [id, b[id] ?? null]);
 				if (entries.length) changes[field] = Object.fromEntries(entries);
+				for (const [id] of entries) again?.delete(id as string);
 			} else if (chosen.includes(field) || !same(now, was)) {
 				changes[field] = now ?? null;
 			}
@@ -147,26 +148,53 @@ export function createSettingsSaver(initial: object) {
 		pending = over(pending, changes);
 	}
 
-	const retry = (failed: Values) => {
-		pending = over(failed, pending);
+	/** How often the page has gone, to come back from the back/forward cache or not at all. */
+	let departures = 0;
+
+	/**
+	 * Keep what a request did not save for the next one. Not if the page has gone since it began:
+	 * leaving sent those values again, and newer ones may be saved by now.
+	 */
+	const retry = (failed: Values, began: number) => {
+		if (began === departures) pending = over(failed, pending);
 	};
 
-	/** A refused value is not saved, so choosing it again has to send it again. */
-	function forget(field: string, sent: unknown): void {
-		if (!MODEL_RECORDS.has(field)) {
-			if (!(field in pending)) known[field] = REFUSED;
-			return;
+	/**
+	 * Take what the API refused of `field` out of `fields`: of a model record only the entries it
+	 * names, so that the others are still sent. A refused value counts as noted, so it goes out
+	 * again only once it is changed or chosen again.
+	 */
+	function drop(fields: Values, field: string, at: string[]): void {
+		if (MODEL_RECORDS.has(field)) {
+			const entries = Object.entries(fields[field] as Values);
+			const named = ([id]: [string, unknown]) => at.includes(`body.${API_NAMES[field]}.${id}`);
+			// A refusal of the record as a whole names no entry: none of it can be sent.
+			const some = entries.some(named);
+			const kept = some ? entries.filter((entry) => !named(entry)) : [];
+			const refused = (refusedEntries[field] ??= new Set());
+			for (const [id] of some ? entries.filter(named) : entries) refused.add(id);
+			if (kept.length) {
+				fields[field] = Object.fromEntries(kept);
+				return;
+			}
 		}
-		const newer = (pending[field] ?? {}) as Values;
-		const entries = (known[field] ??= {}) as Values;
-		for (const id of Object.keys(sent as Values)) if (!(id in newer)) entries[id] = REFUSED;
+		delete fields[field];
 	}
 
-	/** A save has answered: the visitor has their cookie and their row, so two requests cannot make two. */
+	/**
+	 * A save has answered: the visitor has their cookie and their row, so two requests cannot make
+	 * two. A first-time visitor who closes the page before the first save has answered can still
+	 * get two sessions, which is accepted.
+	 */
 	let rowMade = false;
 
 	/** Send `fields` to the API, adding to `web` those that have to go to the web's route. */
-	async function sendApi(fields: Values, web: Values, leaving: boolean): Promise<void> {
+	async function sendApi(
+		fields: Values,
+		web: Values,
+		leaving: boolean,
+		began: number
+	): Promise<void> {
 		const left = { ...fields };
 		const toWeb = (field: string) => {
 			web[field] = left[field];
@@ -190,48 +218,50 @@ export function createSettingsSaver(initial: object) {
 				return;
 			} catch (err) {
 				if (!(err instanceof ApiV3Error)) {
-					retry(left);
+					retry(left, began);
 					throw err;
 				}
 				const refused = Object.keys(left).filter((field) => names(err, field));
 				if (refused.length) {
 					for (const field of refused) {
 						if (WEB_WHEN_REFUSED.has(field)) toWeb(field);
-						else {
-							forget(field, left[field]);
-							delete left[field];
-						}
+						else drop(left, field, err.fields);
 					}
 				} else if (err.status === 502 && left.billingOrganization) {
 					// The gateway, which checks the account, cannot be asked.
 					toWeb("billingOrganization");
 				} else if (NOT_ABOUT_A_FIELD.has(err.status) || Object.keys(left).length === 1) {
-					retry(left);
+					retry(left, began);
 					return;
 				} else {
-					return sendApart(left, web, leaving);
+					return sendApart(left, web, leaving, began);
 				}
 			}
 		}
 	}
 
 	/** One field a request, so that only the one the API will not take stays out. */
-	async function sendApart(fields: Values, web: Values, leaving: boolean): Promise<void> {
+	async function sendApart(
+		fields: Values,
+		web: Values,
+		leaving: boolean,
+		began: number
+	): Promise<void> {
 		// The billing account first: a default model is judged under it.
 		const order = Object.keys(fields).sort(
 			(a, b) => Number(b === "billingOrganization") - Number(a === "billingOrganization")
 		);
 		for (const [i, field] of order.entries()) {
 			try {
-				await sendApi({ [field]: fields[field] }, web, leaving);
+				await sendApi({ [field]: fields[field] }, web, leaving, began);
 			} catch (err) {
-				retry(Object.fromEntries(order.slice(i + 1).map((f) => [f, fields[f]])));
+				retry(Object.fromEntries(order.slice(i + 1).map((f) => [f, fields[f]])), began);
 				throw err;
 			}
 		}
 	}
 
-	async function sendWeb(fields: Values, leaving: boolean): Promise<void> {
+	async function sendWeb(fields: Values, leaving: boolean, began: number): Promise<void> {
 		const body = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
 		if (Object.keys(body).length === 0) return;
 		try {
@@ -245,14 +275,15 @@ export function createSettingsSaver(initial: object) {
 				})
 			);
 			if (response.ok) rowMade = true;
-			else retry(fields);
+			else retry(fields, began);
 		} catch (err) {
-			retry(fields);
+			retry(fields, began);
 			throw err;
 		}
 	}
 
 	async function send(batch: Values, leaving: boolean): Promise<void> {
+		const began = departures;
 		const api: Values = {};
 		const web: Values = {};
 		for (const [field, value] of Object.entries(batch)) {
@@ -264,20 +295,22 @@ export function createSettingsSaver(initial: object) {
 			// A page that is going cannot wait for one answer before it sends the other.
 			const refusedByApi: Values = {};
 			await Promise.all([
-				sendApi(api, refusedByApi, leaving).catch(failed),
-				sendWeb(web, leaving).catch(failed),
+				sendApi(api, refusedByApi, leaving, began).catch(failed),
+				sendWeb(web, leaving, began).catch(failed),
 			]);
-			await sendWeb(refusedByApi, leaving).catch(failed);
+			await sendWeb(refusedByApi, leaving, began).catch(failed);
 		} else {
 			// Either may be what gives a visitor their cookie and makes their row: one, then the other.
-			await sendApi(api, web, leaving).catch(failed);
-			await sendWeb(web, leaving).catch(failed);
+			await sendApi(api, web, leaving, began).catch(failed);
+			await sendWeb(web, leaving, began).catch(failed);
 		}
 		if (failures.length) throw failures[0];
 	}
 
 	/** What the running save holds. */
 	let sending: Values = {};
+	/** What was sent on leaving and is still unanswered. */
+	let left: Values = {};
 
 	/** Send what is waiting, after any save still running. Rejects only when unanswered. */
 	function flush(): Promise<void> {
@@ -294,11 +327,22 @@ export function createSettingsSaver(initial: object) {
 		return run;
 	}
 
-	/** The page is going: send all that is unanswered, at once, in requests that outlive it. */
+	/**
+	 * The page is going: send all that is unanswered, at once, in requests that outlive it. Should
+	 * the page come back, the next save waits for these too, so that they cannot land after it.
+	 */
 	function leave(): void {
-		const batch = over(sending, pending);
+		const batch = over(over(sending, left), pending);
+		sending = {};
 		pending = {};
-		void send(batch, true).catch(() => undefined);
+		left = batch;
+		departures++;
+		const sent = send(batch, true)
+			.catch(() => undefined)
+			.finally(() => {
+				if (left === batch) left = {};
+			});
+		queue = Promise.all([queue, sent]);
 	}
 
 	return { note, flush, leave };
