@@ -102,3 +102,24 @@ test("@smoke a chat with a waiting session says so, and opening it leads to the 
 	await pane.getByRole("button", { name: "Allow once" }).click();
 	await expect(chatRow.getByTestId("session-mark")).toHaveCount(0, { timeout: 30_000 });
 });
+
+test("a link in a dialog keeps client-side navigation while the computers' menus are mounted", async ({
+	page,
+	db,
+	session,
+}) => {
+	// The New menu's and the computers tree's menu portals, mounted on <body>, made the phone's
+	// section switcher (a dialog) load the whole page again.
+	await stubCodeStatus(page);
+	await openShop(page, db, session); // signs in, with agents on
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`${E2E_APP_BASE}/tools`);
+	await page.waitForLoadState("networkidle");
+	await page.evaluate(() => ((window as { kept?: boolean }).kept = true));
+	await page.getByRole("button", { name: /Tools sections:/ }).click();
+	await page.getByRole("link", { name: "Transcription" }).click();
+	await expect(page).toHaveURL(/\/tools\/transcription$/);
+	// A full load would follow the address change at once; give it time to happen.
+	await page.waitForTimeout(1500);
+	expect(await page.evaluate(() => (window as { kept?: boolean }).kept)).toBe(true);
+});
