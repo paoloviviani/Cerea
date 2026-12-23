@@ -197,7 +197,7 @@ describe("Background work section: agent sessions", () => {
 	it("archives through the /code operation after the same confirmation", async () => {
 		apiMock.archiveAgent.mockResolvedValue({ ok: true });
 		const screen = await openMenu("archive");
-		await expect.element(screen.getByText(/leaves the active list/)).toBeVisible();
+		await expect.element(screen.getByText(/Archiving a session deletes it for good/)).toBeVisible();
 		await screen.getByRole("button", { name: "Archive session" }).click();
 		await vi.waitFor(() => expect(apiMock.archiveAgent).toHaveBeenCalledWith("d1", "ses 1"));
 		await expect.element(screen.getByTestId("agent-session-row")).not.toBeInTheDocument();

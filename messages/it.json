@@ -461,7 +461,7 @@
 	"code.nav.add_workspace_title": "Aggiungi un workspace a questo computer",
 	"code.nav.archive": "Archivia",
 	"code.nav.archive_session": "Archivia sessione",
-	"code.nav.archive_session_message": "Questa sessione esce dall'elenco attivo e la sua trascrizione viene archiviata con lei. I file sul computer non vengono toccati.",
+	"code.nav.archive_session_message": "Archiviare una sessione la elimina per sempre, con la sua trascrizione e tutti i file allegati. I file locali sul computer non vengono toccati.",
 	"code.nav.archive_workspace": "Archivia workspace",
 	"code.nav.archive_workspace_message": "Il workspace e le sue sessioni escono dall'elenco attivo e le loro trascrizioni vengono archiviate con loro. I file sul computer non vengono toccati.",
 	"code.nav.archiving": "Archiviazione in corso…",
