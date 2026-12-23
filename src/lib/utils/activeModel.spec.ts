@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveActiveModel } from "./activeModel";
+import { findOfferedModel, resolveActiveModel } from "./activeModel";
 
 const MODELS = [
 	{ id: "pystino/coder-large", isDefault: true },
@@ -38,5 +38,25 @@ describe("resolveActiveModel", () => {
 	it("handles a null or missing list", () => {
 		expect(resolveActiveModel("pystino/coder-large", null)).toBeUndefined();
 		expect(resolveActiveModel(null, null)).toBeUndefined();
+	});
+});
+
+describe("findOfferedModel", () => {
+	const models = [
+		{ id: "opencode/glm-5.3-flash" },
+		{ id: "pystino/glm-5.3-flash" },
+		{ id: "coder", providerId: "pystino" },
+		{ id: "openai/gpt-4o", providerId: "openai" },
+		{ id: "pystino/openai/gpt-4o", providerId: "pystino" },
+	];
+
+	it("takes the exact id, else the gateway's prefix, and no other prefix", () => {
+		expect(findOfferedModel(models, "coder")).toBe(models[2]);
+		expect(findOfferedModel(models, "glm-5.3-flash")).toBe(models[1]);
+		expect(findOfferedModel([models[0]], "glm-5.3-flash")).toBeUndefined();
+	});
+
+	it("passes over another provider's model under the same id", () => {
+		expect(findOfferedModel(models, "openai/gpt-4o")).toBe(models[4]);
 	});
 });

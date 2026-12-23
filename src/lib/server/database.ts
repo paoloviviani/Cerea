@@ -125,6 +125,28 @@ export async function replaceTtlIndex<T extends Document>(
 	}
 }
 
+/**
+ * Give an existing TTL index another delay. `createIndex` refuses to change one, so it is dropped
+ * first; two pods doing this at once only make one of them log a harmless error.
+ */
+export async function retimeTtlIndex<T extends Document>(
+	collection: Collection<T>,
+	key: Record<string, 1>,
+	seconds: number
+): Promise<void> {
+	try {
+		const indexes = await collection.indexes().catch(() => []);
+		const old = indexes.find(
+			(index) =>
+				JSON.stringify(index.key) === JSON.stringify(key) && index.expireAfterSeconds !== seconds
+		);
+		if (old?.name) await collection.dropIndex(old.name);
+		await collection.createIndex(key, { expireAfterSeconds: seconds });
+	} catch (e) {
+		logger.error(e, `Error setting the TTL index for ${collection.collectionName}`);
+	}
+}
+
 export class Database {
 	private client?: MongoClient;
 	private mongoServer?: MongoMemoryServer;
@@ -737,9 +759,9 @@ export class Database {
 		localConnectorOauth
 			.createIndex({ state: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for localConnectorOauth by state"));
-		localConnectorOauth
-			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
-			.catch((e) => logger.error(e, "Error creating TTL index for localConnectorOauth"));
+		// Kept a day past `expiresAt`, which alone says whether the flow may still finish: until
+		// then a late callback can tell whose page it belongs on.
+		void retimeTtlIndex(localConnectorOauth, { expiresAt: 1 }, 24 * 60 * 60);
 		projects
 			.createIndex({ userId: 1, updatedAt: -1 })
 			.catch((e) => logger.error(e, "Error creating index for projects by userId"));

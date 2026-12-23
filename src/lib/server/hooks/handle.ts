@@ -195,6 +195,10 @@ export const SIGNED_OUT_GET_ROUTES: ReadonlyMap<string, string> = new Map([
 	["/", "landing page: renders the sign-in prompt and starts the sign-in redirect"],
 	["/mcp/callback", "exchanges nothing when signed out: sends the browser to sign in"],
 	["/mcp/signed-in", "where an app's connector sign-in ends: says to sign in"],
+	[
+		"/api/v2/local-connectors/oauth/callback",
+		"an app's sign-in to a computer's connector: exchanges nothing when signed out, and answers 401 for any other",
+	],
 	["/healthcheck", "liveness probe for the orchestrator and the e2e harness"],
 	["/manifest.webmanifest", "web app manifest, resolved by install prompts without a session"],
 	[
@@ -361,7 +365,11 @@ function secureResponse(event: RequestEvent, response: Response): void {
 	}
 
 	// A connector sign-in's addresses carry what finishes it: never handed on as a referrer.
-	if (event.route.id === "/mcp/callback" || event.route.id === "/mcp/signed-in") {
+	if (
+		event.route.id === "/mcp/callback" ||
+		event.route.id === "/mcp/signed-in" ||
+		event.route.id === "/api/v2/local-connectors/oauth/callback"
+	) {
 		response.headers.set("Referrer-Policy", "no-referrer");
 	}
 

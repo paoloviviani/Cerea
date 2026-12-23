@@ -31,6 +31,8 @@ import { DELETE as forwarderDELETE, GET as forwarderGET, POST as forwarderPOST }
 import { PATCH as devicesPATCH } from "../devices/+server";
 import { GET as streamGET } from "../agents/[id]/stream/+server";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
+import { findAttachments, storeAttachment } from "#lib/server/files/attachmentStore.ts";
 
 let httpServer: Server;
 let wss: WebSocketServer;
@@ -407,6 +409,60 @@ describe("the forwarder over a live machine link", () => {
 			expect(res.status).toBe(200);
 			const left = await collections.fileRegistry.find({ userId: user.user._id }).toArray();
 			expect(left.map((f) => f.scope.sessionId)).toEqual(["another-session"]);
+			machine.close();
+		});
+
+		it("archiving removes the session's attachments and review marks, as Delete does", async () => {
+			const machine = await connectAndPair();
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			await collections.codeReviewMarks.insertOne({
+				_id: new ObjectId(),
+				userId: await writeOwnerKey(user.user._id),
+				deviceId,
+				sessionId: agent.id,
+			} as never);
+			const key = codeAttachmentKey(deviceId, agent.id);
+			await storeAttachment(new File(["x"], "a.txt", { type: "text/plain" }), key, "msg_1");
+			expect(await findAttachments(key, "msg_1")).toHaveLength(1);
+			const res = await forwarder(
+				forwarderPOST,
+				`/api/v2/code/v1/agents/${agent.id}/archive?device=${deviceId}`,
+				{ method: "POST", locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(await parse(res)).toEqual({ ok: true });
+			expect(await collections.codeReviewMarks.countDocuments({ sessionId: agent.id })).toBe(0);
+			expect(await findAttachments(key, "msg_1")).toHaveLength(0);
+			machine.close();
+		});
+
+		it("deleting does not take not_found for gone when the sessions cannot be listed", async () => {
+			const machine = await connectAndPair();
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			await collections.codeReviewMarks.insertOne({
+				_id: new ObjectId(),
+				userId: await writeOwnerKey(user.user._id),
+				deviceId,
+				sessionId: agent.id,
+			} as never);
+			for (const op of ["session.get", "session.delete"])
+				machine.onOp(op, () => {
+					throw new OpError("not_found", "session not found");
+				});
+			machine.onOp("session.list", () => {
+				throw new OpError("backend", "not answering");
+			});
+			const res = await forwarder(
+				forwarderDELETE,
+				`/api/v2/code/v1/agents/${agent.id}?device=${deviceId}`,
+				{ method: "DELETE", locals: user.locals }
+			);
+			expect(res.status).toBe(502);
+			expect(await collections.codeReviewMarks.countDocuments({ sessionId: agent.id })).toBe(1);
 			machine.close();
 		});
 

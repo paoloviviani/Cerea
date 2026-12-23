@@ -966,6 +966,734 @@
 				}
 			}
 		},
+		"/api/v3/computers": {
+			"get": {
+				"operationId": "listComputers",
+				"summary": "The user's computers, by name. Not found only when coding agents are not available to the user and connectors on computers are off for the whole server. `me.features.localConnectors` says whether the user may use those connectors: it can be false, with `me.features.agents` false too, while this still answers, as the web interface lists them.",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 50,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Computer"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"operationId": "updateComputer",
+				"summary": "Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									},
+									"agents": {
+										"description": "Use it for coding agents. Off, it stays for its connectors.",
+										"type": "boolean"
+									},
+									"neverReview": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Computer"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: reauth_required, unauthenticated, invalid_token.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, computer_not_confirmed, computer_not_for_agents, connectors_unavailable.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "removeComputer",
+				"summary": "Remove a computer: all its access ends. A cloud environment answers `conflict`: it goes with its container.",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/computers/confirm": {
+			"post": {
+				"operationId": "confirmComputer",
+				"summary": "Confirm a waiting computer: the user's own proof that it is theirs. Ask them to check its name first; never confirm on your own.",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Computer"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_pending.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/computers/upgrade": {
+			"post": {
+				"operationId": "upgradeComputer",
+				"summary": "Upgrade galopin on a computer in place. It has started when this answers; follow `galopin.upgrade.run`.",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"upgrade": {
+											"$ref": "#/components/schemas/ComputerUpgradeRun"
+										},
+										"unconfirmed": {
+											"type": "boolean",
+											"description": "The connection dropped before the computer answered: it may not have started."
+										}
+									},
+									"required": [
+										"upgrade",
+										"unconfirmed"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, computer_offline, computer_up_to_date, upgrade_unavailable, upgrade_running.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/connectors": {
 			"get": {
 				"operationId": "listConnectors",
@@ -2047,7 +2775,7 @@
 		"/api/v3/connectors/sign-in": {
 			"post": {
 				"operationId": "signInConnector",
-				"summary": "Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
+				"summary": "Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event (for a connector on a computer, the `computer` event) and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
 				"tags": [
 					"connectors"
 				],
@@ -2145,7 +2873,7 @@
 						}
 					},
 					"409": {
-						"description": "Codes: conflict.",
+						"description": "Codes: conflict, computer_offline.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -8124,13 +8852,16 @@
 					"connector": {
 						"$ref": "#/components/schemas/Event_streamEvents_connector"
 					},
+					"computer": {
+						"$ref": "#/components/schemas/Event_streamEvents_computer"
+					},
 					"conversation": {
 						"$ref": "#/components/schemas/Event_streamEvents_conversation"
 					}
 				},
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `connector`: `#/components/schemas/Event_streamEvents_connector`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `connector`: `#/components/schemas/Event_streamEvents_connector`\n- `computer`: `#/components/schemas/Event_streamEvents_computer`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -10192,9 +10923,10 @@
 						"x-extensible-enum": [
 							"started",
 							"prompted",
-							"ended"
+							"ended",
+							"deleted"
 						],
-						"description": "Known values: started, prompted, ended. More may be added."
+						"description": "Known values: started, prompted, ended, deleted. More may be added."
 					},
 					"deviceId": {
 						"type": "string"
@@ -10950,6 +11682,307 @@
 					"status"
 				]
 			},
+			"Computer": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"computer",
+							"cloud_environment",
+							"browser"
+						],
+						"description": "Known values: computer, cloud_environment, browser. More may be added."
+					},
+					"system": {
+						"description": "Such as `linux`, `darwin` or `windows`. Null until the computer has said.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"pending": {
+						"type": "boolean",
+						"description": "It waits for the user's confirmation (`POST /computers/confirm`)."
+					},
+					"enrollAgain": {
+						"description": "It must be enrolled again on the computer itself.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"issuer_changed",
+							"revoked"
+						]
+					},
+					"removable": {
+						"type": "boolean",
+						"description": "`DELETE /computers` removes it."
+					},
+					"online": {
+						"type": "boolean"
+					},
+					"lastSeenAt": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"galopin": {
+						"description": "Absent for a browser, and without coding agents.",
+						"$ref": "#/components/schemas/ComputerGalopin"
+					},
+					"agents": {
+						"$ref": "#/components/schemas/ComputerAgents"
+					},
+					"connectors": {
+						"$ref": "#/components/schemas/ComputerConnectors"
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"kind",
+					"system",
+					"pending",
+					"enrollAgain",
+					"removable",
+					"online",
+					"lastSeenAt",
+					"createdAt",
+					"agents",
+					"connectors"
+				]
+			},
+			"ComputerAgents": {
+				"type": "object",
+				"properties": {
+					"used": {
+						"type": "boolean",
+						"description": "It runs coding agents, or waits to."
+					},
+					"switchable": {
+						"type": "boolean",
+						"description": "`PATCH /computers` with `agents` can change `used`."
+					},
+					"reason": {
+						"description": "Why it is not switchable. `not_available`: coding agents are not available to the user. `connectors_only`: the computer never offered agents. `connectors_unavailable`: off would leave nothing to use it for.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"not_available",
+							"not_confirmed",
+							"enroll_again",
+							"cloud_environment",
+							"browser",
+							"connectors_only",
+							"connectors_unavailable"
+						]
+					},
+					"neverReview": {
+						"type": "boolean",
+						"description": "The automatic reviewer never answers this computer's requests."
+					}
+				},
+				"required": [
+					"used",
+					"switchable",
+					"reason",
+					"neverReview"
+				]
+			},
+			"ComputerConnectors": {
+				"type": "object",
+				"properties": {
+					"servers": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComputerServer"
+						},
+						"description": "The connectors it offers. Empty while it waits for confirmation."
+					},
+					"browser": {
+						"description": "Its browser, when it has one.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"ready",
+							"busy",
+							"offline",
+							"problem"
+						]
+					},
+					"browserDefault": {
+						"type": "boolean",
+						"description": "The user's default computer for browsing."
+					}
+				},
+				"required": [
+					"servers",
+					"browser",
+					"browserDefault"
+				]
+			},
+			"ComputerGalopin": {
+				"type": "object",
+				"properties": {
+					"version": {
+						"description": "Null until the computer has said.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"upgrade": {
+						"$ref": "#/components/schemas/ComputerUpgrade"
+					}
+				},
+				"required": [
+					"version",
+					"upgrade"
+				]
+			},
+			"ComputerServer": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "The connector's id, as `GET /connectors` has it."
+					},
+					"name": {
+						"type": "string"
+					},
+					"transport": {
+						"type": "string",
+						"x-extensible-enum": [
+							"stdio",
+							"http",
+							"sse"
+						],
+						"description": "Known values: stdio, http, sse. More may be added."
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ready",
+							"disabled",
+							"invalid",
+							"needs-login",
+							"offline"
+						],
+						"description": "Known values: ready, disabled, invalid, needs-login, offline. More may be added."
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"detail": {
+						"description": "Why it is in this state.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"allowedTools": {
+						"description": "Null: every tool it has.",
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"transport",
+					"state",
+					"description",
+					"detail",
+					"allowedTools"
+				]
+			},
+			"ComputerUpgrade": {
+				"type": "object",
+				"properties": {
+					"available": {
+						"type": "boolean",
+						"description": "It is older than this server asks for."
+					},
+					"possible": {
+						"type": "boolean",
+						"description": "`POST /computers/upgrade` would start one now."
+					},
+					"how": {
+						"description": "How it is upgraded, when one is available: `button` is `POST /computers/upgrade`; the others are done on the computer.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"button",
+							"desktop_app",
+							"mac_app",
+							"docker",
+							"launchd",
+							"foreground",
+							"curl"
+						]
+					},
+					"run": {
+						"description": "The one started from Cerea, while it is shown.",
+						"$ref": "#/components/schemas/ComputerUpgradeRun"
+					}
+				},
+				"required": [
+					"available",
+					"possible",
+					"how"
+				]
+			},
+			"ComputerUpgradeRun": {
+				"type": "object",
+				"properties": {
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"done",
+							"failed"
+						],
+						"description": "Known values: running, done, failed. More may be added."
+					},
+					"targetVersion": {
+						"type": "string"
+					},
+					"startedAt": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"state",
+					"targetVersion",
+					"startedAt"
+				]
+			},
 			"Connector": {
 				"type": "object",
 				"properties": {
@@ -10967,7 +12000,7 @@
 							"personal",
 							"computer"
 						],
-						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can only be read and switched: every other call on one answers `conflict`."
+						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can be read, switched and signed in to: every other call on one answers `conflict`."
 					},
 					"enabled": {
 						"type": "boolean",
@@ -11225,7 +12258,7 @@
 							"personal",
 							"computer"
 						],
-						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can only be read and switched: every other call on one answers `conflict`."
+						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can be read, switched and signed in to: every other call on one answers `conflict`."
 					},
 					"enabled": {
 						"type": "boolean",
@@ -11313,6 +12346,7 @@
 						]
 					},
 					"lastError": {
+						"description": "For a `computer` connector: why its tools cannot be listed now.",
 						"type": [
 							"string",
 							"null"
@@ -12173,6 +13207,18 @@
 					"conversationId",
 					"state"
 				]
+			},
+			"Event_streamEvents_computer": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computerId"
+				],
+				"description": "A computer of the user's was added, confirmed, changed or removed, or went online or offline: read `GET /computers` again. At most one every few seconds for one computer."
 			},
 			"Event_streamEvents_connector": {
 				"type": "object",
@@ -13347,6 +14393,13 @@
 							"too_many_uploads",
 							"computer_offline",
 							"computer_busy",
+							"computer_not_confirmed",
+							"computer_not_pending",
+							"computer_not_for_agents",
+							"connectors_unavailable",
+							"computer_up_to_date",
+							"upgrade_unavailable",
+							"upgrade_running",
 							"browser_headless",
 							"site_blocked",
 							"gone",

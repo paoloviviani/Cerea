@@ -52,6 +52,13 @@ import {
 	updateConnectorEndpoint,
 } from "./connectors.ts";
 import {
+	confirmComputerEndpoint,
+	listComputersEndpoint,
+	removeComputerEndpoint,
+	updateComputerEndpoint,
+	upgradeComputerEndpoint,
+} from "./computers.ts";
+import {
 	createCustomModelEndpoint,
 	deleteCustomModelEndpoint,
 	getCustomModelEndpoint,
@@ -127,6 +134,12 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	listBrowserComputersEndpoint,
 	setDefaultBrowserEndpoint,
 	openBrowserEndpoint,
+	// The user's computers.
+	listComputersEndpoint,
+	updateComputerEndpoint,
+	removeComputerEndpoint,
+	confirmComputerEndpoint,
+	upgradeComputerEndpoint,
 	// Conversations, approvals, helpers and the event stream.
 	listConversationsEndpoint,
 	createConversationEndpoint,

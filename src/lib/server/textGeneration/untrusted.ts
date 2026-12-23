@@ -80,6 +80,8 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"load_skill_file",
 	"agent_start",
 	"agent_send",
+	"agent_stop",
+	"agent_delete",
 	"task_start",
 	"task_cancel",
 	"task_send",

@@ -250,12 +250,13 @@ describe("who may call what", () => {
 		expect((await post(admin.app, signIn, "/sign-in", { id })).status).toBe(404);
 	});
 
-	it("answers `conflict` for a computer's connector, which stays switchable", async () => {
+	it("answers `conflict` for what a computer's connector has no call for", async () => {
 		const who = await testCaller();
 		const other = await testCaller();
 		const id = "local:machine:folders";
 		computers.set(String(who.user._id), id);
-		expect(await statuses(everyCall(who.app, id))).toEqual(all(409));
+		// Its detail is served (computersApi.spec.ts); this stand-in computer lists nothing.
+		expect(await statuses(everyCall(who.app, id))).toEqual({ ...all(409), detail: 404 });
 		expect(await statuses(everyCall(other.app, id))).toEqual(all(404));
 		expect((await patch(who.app, { id, enabled: true })).status).toBe(200);
 		expect((await patch(who.app, { id, enabled: true, name: "X" })).status).toBe(409);

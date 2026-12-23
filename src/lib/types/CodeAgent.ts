@@ -410,6 +410,8 @@ export interface CodeDevice {
 	/** galopin's own version (`hello.agent.version`): the Cerea release it was built from, or
 	 * "0.1.0" for a build from before that. Absent until the machine's next hello. */
 	agentVersion?: string;
+	/** `hello.agent.os`: the system it runs on. Absent until the machine's next hello. */
+	agentOs?: string;
 	/** `hello.agent.container`: galopin runs in a Docker/Podman container, upgraded by pulling the image. */
 	agentContainer?: boolean;
 	/** `hello.agent.upgrade`: whether this galopin can upgrade itself when Cerea asks; absent
@@ -610,7 +612,8 @@ export interface CodeAuditEntry {
 	outcome?: string;
 	/** The schedule an agent's `schedule.*` call touched. */
 	scheduleId?: string;
-	/** The chat conversation that started or prompted a session (`agent.start`, `agent.send`; ADR 0106). */
+	/** The chat conversation a session was started, prompted or stopped from (`agent.start`,
+	 * `agent.send`, `agent.stop`, `agent.delete`; ADR 0106). */
 	conversationId?: string;
 	/** A relayed `coord.*` call's target (ADR 0121): ids only, never a name, text or title. */
 	targetDeviceId?: string;

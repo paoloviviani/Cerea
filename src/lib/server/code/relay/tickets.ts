@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import type { MachineLink } from "#lib/server/code/machines.ts";
 import { collections } from "#lib/server/database.ts";
 import { every } from "#lib/server/jobs/index.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
@@ -133,6 +134,25 @@ export async function spoilTicket(
 /** Revoke a ticket whose approval could not be forwarded, or whose ask was answered elsewhere. */
 export async function revokeTicket(deviceId: string, requestId: string): Promise<void> {
 	await collections.codeRelayTickets.deleteOne({ deviceId, requestId });
+}
+
+/**
+ * A "no" to a session's approval, as the user gives it: forwarded to the computer, then the ask's
+ * relay ticket (if it has one) is dropped. The panel's reject and the chat's stop both use it.
+ */
+export async function refusePermission(
+	link: Pick<MachineLink, "permissionReply">,
+	userId: ObjectId,
+	deviceId: string,
+	ask: { sessionId: string; requestId: string }
+): Promise<Awaited<ReturnType<MachineLink["permissionReply"]>>> {
+	const replied = await link.permissionReply({
+		...ask,
+		decision: "reject",
+		actor: { kind: "user" },
+	});
+	await rejectTicket(userId, deviceId, ask.requestId);
+	return replied;
 }
 
 /** A reject deletes the record, and says so in the audit. */
