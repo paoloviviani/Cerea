@@ -236,6 +236,56 @@ export const GET = agentRoute(
 );
 ```
 
+## Agent sessions
+
+`lib/api/v3/agentSessions.ts`; what both interfaces do on a computer is in `server/code/panel/`
+(`sessions.ts`, `handoff.ts`, `providers.ts`). The transcript and its stream are not here.
+
+- **Lists say when they are not whole.** `GET /agents` answers `complete: false` when an engine did
+  not answer or cannot list its sessions: a client keeps what it had of a session that is missing.
+  `DELETE /agents` is 204 only when the computer confirmed it.
+- **No paging by position over a computer's answer.** It is asked again for each page and its order
+  can change (ACP engines list from a map). `GET /agents` pages in id order, the cursor being the
+  last id (`pageById`); engines, models, modes and commands are answered whole.
+- **`PATCH /agents` takes one field.** Each is its own call to the computer, and two could half
+  succeed.
+- **Repeats.** `POST /agents/messages` takes the sender's `messageId` (the machine's
+  `clientMessageId`), to find the message again after `computer_did_not_answer`. It does not make a
+  repeat safe: only the ACP backend skips an id it has sent. Starting and handing off have no id at
+  all.
+- **Files** come from `/uploads` and are stored in the session's attachment store, as the web's
+  composer stores them. `takeUploads` takes an `UploadTarget` for this; the claim's message id is
+  `code:<session>:<message>` and its conversation id the computer's. A send that fails gives the
+  uploads back, a `computer_did_not_answer` included. The session is asked for first, so that
+  nothing is read or billed for one that is not there. Each send marks its copies (`metadata.take`):
+  a refused one removes them unless another call of the message holds the claim, one that may have
+  arrived keeps them. What goes to the computer, a withholding included, is what `takeUploads`
+  answered for this send.
+- **A prompt from an app** is recorded as typed by the user, with the app sign-in's id
+  (`codeMessageOrigins.appSignInId`).
+
+## Files of a workspace
+
+`/api/v3/workspaces/files*` and `/uploads` (entries in `workspaceFiles.ts`) share their gates, calls
+and audit rows with the old routes (`server/code/panel/files.ts`, `upload.ts`). What a path may reach
+is decided on the computer, by galopin.
+
+- **Writes are against a revision.** `PUT` and `DELETE …/content` take `baseRevision`; `file_changed`
+  answers `details.revision`, null when the file is gone.
+- **A piece of an upload is bytes** (`PATCH /workspaces/uploads`), so its ids are in the query. The
+  request hook lets `application/octet-stream` through for this one route. A piece at the wrong
+  offset answers `conflict` with `details.received`, taken from the error's `details.received`. A
+  galopin without it says the number only in words (`chunk offset N, expected M`).
+- **galopin knows an upload by its id alone**, so `/api/v3` remembers in memory which workspace
+  started it, and answers `not_found` for any other. Old and new upload calls do not mix.
+- **One commit per upload.** Every finish waits on the same one, and its answer is kept for repeats.
+  It is sent again only after a finish that got no answer. `DELETE` and `PATCH` answer `conflict`
+  once it is sent, and `DELETE` also after a lost answer.
+- **`as=image`** takes the type from the first bytes, not from the name.
+- **The file events** close when the sign-in or app access ends, when the computer's link changes,
+  and, at the next renewal (20 s), when the computer or the right to agents is gone. The right is
+  read from what Cerea last heard from the gateway: no call is made with a stored token.
+
 ## Writing schemas
 
 The builder (`document.ts`) fails on the first two and the last two of these, naming the entry.

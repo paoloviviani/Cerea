@@ -22,6 +22,8 @@ export interface CodeMessageOriginRow {
 	sessionId: string;
 	clientMessageId: string;
 	origin: PromptOrigin;
+	/** The app sign-in a `typed` or `command` prompt came through; absent for the web interface. */
+	appSignInId?: string;
 	/** Who wrote a `schedule-model` prompt. */
 	writer?: "chat" | "agent";
 	/** The chat behind a `chat` prompt. */

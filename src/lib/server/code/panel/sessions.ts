@@ -1,0 +1,280 @@
+/**
+ * What the code panel's session routes and `/api/v3/agents` both do on a computer: the same
+ * checks, in the same order, with the same records left.
+ */
+import { randomUUID } from "node:crypto";
+import { error } from "@sveltejs/kit";
+import { autoClassesFor } from "#lib/server/agentReview.ts";
+import { modelDrivable, modelRefusalMessage } from "#lib/server/code/agentSessions.ts";
+import { recordCodeAudit } from "#lib/server/code/audit.ts";
+import { releaseSession } from "#lib/server/code/chatWake.ts";
+import { isMachineOnline, type MachineLink } from "#lib/server/code/machines.ts";
+import { recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
+import type { CodeChanges, CodeDevice } from "#lib/types/CodeAgent.ts";
+import {
+	sessionChangesResultSchema,
+	type Attachment,
+	type PermissionMode,
+	type Session,
+} from "#lib/types/machineProtocol.ts";
+import { callOp } from "./errors.ts";
+import { toFileChanges } from "./mappers.ts";
+import { refuse } from "./refusal.ts";
+
+type AuditEvent = Parameters<typeof recordCodeAudit>[0];
+
+/** Every session of the computer, or of one of its folders. `partial`: a session missing here is
+ * not known to be gone, because an engine did not answer or cannot list. */
+export async function listSessions(
+	link: MachineLink,
+	workspaceId?: string
+): Promise<{ sessions: Session[]; partial: boolean }> {
+	const { sessions, complete, fromMemory } = await callOp(() =>
+		link.sessionList(workspaceId ? { workspaceId } : {})
+	);
+	return { sessions, partial: complete === false || fromMemory === true };
+}
+
+/** Refuses a model the computer may not drive, before anything is sent for it. */
+export async function requireDrivable(
+	link: MachineLink,
+	deviceId: string,
+	device: Pick<CodeDevice, "policy">,
+	modelId: string,
+	workspaceId: string | undefined,
+	subject?: string
+): Promise<void> {
+	const check = await modelDrivable(link, device, modelId, workspaceId);
+	if (check.ok) return;
+	const code =
+		check.reason === "policy"
+			? "refused_by_computer"
+			: check.reason === "not-offered"
+				? "invalid_request"
+				: isMachineOnline(deviceId)
+					? "upstream_error"
+					: "computer_offline";
+	refuse(403, code, modelRefusalMessage(check.reason, subject));
+}
+
+export async function createSession(
+	link: MachineLink,
+	deviceId: string,
+	device: CodeDevice,
+	input: {
+		workspaceId: string;
+		provider: string;
+		modeId: string;
+		modelId?: string;
+		title?: string;
+	}
+): Promise<Session> {
+	if (input.modelId) {
+		await requireDrivable(link, deviceId, device, input.modelId, input.workspaceId);
+	}
+	const { session } = await callOp(() =>
+		link.sessionCreate({
+			workspaceId: input.workspaceId,
+			backend: input.provider,
+			modeId: input.modeId,
+			...(input.modelId ? { modelId: input.modelId } : {}),
+			...(input.title ? { title: input.title } : {}),
+		})
+	);
+	return session;
+}
+
+export async function setSessionModel(
+	link: MachineLink,
+	deviceId: string,
+	device: CodeDevice,
+	sessionId: string,
+	modelId: string
+): Promise<void> {
+	// The offer is per workspace: check the model against the session's own.
+	const { session } = await callOp(() => link.sessionGet({ sessionId }));
+	await requireDrivable(link, deviceId, device, modelId, session.workspaceId);
+	await callOp(() => link.sessionSetModel({ sessionId, modelId }));
+}
+
+/** The session's blanket: Deny / Ask / Allow, until changed; Auto is `ask` with `auto`. The
+ * machine decides what that means. Audited by session and mode, refused or sent. */
+export async function setPermissionMode(
+	event: AuditEvent,
+	link: MachineLink,
+	deviceId: string,
+	sessionId: string,
+	input: { mode: PermissionMode; auto?: boolean }
+): Promise<void> {
+	const auto = input.mode === "ask" && input.auto === true;
+	const audit = {
+		action: "permission.mode",
+		deviceId,
+		sessionId,
+		mode: auto ? "auto" : input.mode,
+	};
+	const owner = event.locals.user;
+	if (auto && !owner) error(401, "Login required");
+	const autoClasses = auto && owner ? await autoClassesFor(owner._id) : undefined;
+	try {
+		await callOp(() =>
+			link.sessionSetPermissionMode({
+				sessionId,
+				mode: input.mode,
+				...(autoClasses ? { autoClasses } : {}),
+			})
+		);
+	} catch (err) {
+		await recordCodeAudit(event, { ...audit, outcome: "refused" });
+		throw err;
+	}
+	await recordCodeAudit(event, { ...audit, outcome: "sent" });
+}
+
+/** What a prompt or a command is sent with. */
+interface Sending {
+	/** The `clientMessageId` the sender chose; a fresh one otherwise. */
+	messageId?: string;
+	/** The app sign-in that sent it; absent for the web interface. */
+	appSignInId?: string;
+	/** The files that travel with it, read only once nothing else would refuse the send. */
+	attachments: () => Promise<Attachment[]>;
+}
+
+/** A message the user typed. Answers the id it was sent with. */
+export async function promptSession(
+	link: MachineLink,
+	deviceId: string,
+	device: CodeDevice,
+	sessionId: string,
+	input: Sending & { text: string }
+): Promise<string> {
+	const attachments = await input.attachments();
+	// The user typed it: recorded before the send, so the reviewer of this session's asks can
+	// tell the user's words from a model's (ADR 0156). Never the text.
+	const clientMessageId = input.messageId ?? randomUUID();
+	await recordPromptOrigin({ userId: device.userId, deviceId, sessionId }, clientMessageId, {
+		origin: "typed",
+		appSignInId: input.appSignInId,
+	});
+	await callOp(() =>
+		link.sessionPrompt({
+			sessionId,
+			text: input.text,
+			clientMessageId,
+			...(attachments.length ? { attachments } : {}),
+		})
+	);
+	await releaseSession(device.userId, deviceId, sessionId);
+	return clientMessageId;
+}
+
+/**
+ * A slash command run (PROTOCOL.md §6 session.command): accepted at once, the turn streams as
+ * events. The machine owns every gate (the shell veto, fileDeny, the model policy, the
+ * agent-escalation rule) and answers not_found / conflict / forbidden / invalid, which callOp maps
+ * onto their statuses. This side re-lists once so its own audit row can carry the command's origin
+ * and shell fact, and never its arguments; a name the machine no longer lists is refused here with
+ * the same not_found the machine would give.
+ */
+export async function runSessionCommand(
+	event: AuditEvent,
+	link: MachineLink,
+	deviceId: string,
+	device: CodeDevice,
+	sessionId: string,
+	input: Sending & { name: string; arguments: string; templateHash?: string }
+): Promise<string> {
+	const listed = await callOp(() => link.backendCommands({ sessionId }));
+	const command = listed.commands.find((candidate) => candidate.name === input.name);
+	if (!command) refuse(404, "not_found", `No command named "${input.name}" on this machine.`);
+	// Wire-null and field-absent both mean unknown: the machine never affirmed anything about this
+	// command's shell.
+	const shell = command.shell == null ? "unknown" : command.shell ? "true" : "false";
+	const auditCommand = (outcome: string) =>
+		recordCodeAudit(event, {
+			action: "code.command",
+			deviceId,
+			name: command.name,
+			origin: command.origin ?? "unknown",
+			shell,
+			outcome,
+		});
+	const attachments = await input.attachments();
+	// The user ran it: `/name arguments` is theirs, the expanded template is not. A distinct
+	// origin: the reviewer counts it only on a message the machine marked as a command, and then
+	// reads the marker's `/name arguments` (ADR 0156).
+	const commandMessageId = input.messageId ?? randomUUID();
+	await recordPromptOrigin({ userId: device.userId, deviceId, sessionId }, commandMessageId, {
+		origin: "command",
+		appSignInId: input.appSignInId,
+	});
+	try {
+		await callOp(() =>
+			link.sessionCommand({
+				sessionId,
+				name: input.name,
+				arguments: input.arguments,
+				clientMessageId: commandMessageId,
+				...(input.templateHash ? { templateHash: input.templateHash } : {}),
+				...(attachments.length ? { attachments } : {}),
+			})
+		);
+	} catch (err) {
+		// The row records the refusal too. callOp already mapped the machine's OpError onto its HTTP
+		// status by now, so the outcome reads back off the status (SvelteKit's HttpError carries it).
+		const status =
+			typeof err === "object" && err !== null && "status" in err
+				? (err as { status?: unknown }).status
+				: undefined;
+		await auditCommand(
+			status === 409
+				? "conflict"
+				: status === 403
+					? "forbidden"
+					: status === 404
+						? "not_found"
+						: status === 400
+							? "invalid"
+							: "error"
+		);
+		throw err;
+	}
+	await auditCommand("run");
+	return commandMessageId;
+}
+
+/** What the agent changed in one turn, or in the session without `messageId` (§6
+ * session.changes). A galopin without the capability answers the checkout's uncommitted changes,
+ * flagged `legacy`, so the review still lists files and says to update. */
+export async function sessionChanges(
+	link: MachineLink,
+	device: CodeDevice,
+	sessionId: string,
+	messageId: string | undefined
+): Promise<CodeChanges> {
+	if (device.machine?.capabilities.sessionChanges !== true) {
+		const { files } = await callOp(() => link.sessionDiff({ sessionId }));
+		return {
+			source: "uncommitted",
+			scope: "workspace",
+			running: false,
+			legacy: true,
+			files: toFileChanges(files),
+		};
+	}
+	const raw = await callOp(() => link.sessionChanges({ sessionId, messageId }));
+	const parsed = sessionChangesResultSchema.safeParse(raw);
+	if (!parsed.success) {
+		refuse(502, "upstream_error", "The machine sent a change list this version cannot read.");
+	}
+	const res = parsed.data;
+	return {
+		source: res.source,
+		scope: res.scope,
+		running: res.running === true,
+		files: toFileChanges(res.files ?? []),
+		...(res.since ? { since: res.since } : {}),
+		...(res.truncated ? { truncated: true } : {}),
+	};
+}

@@ -28,8 +28,8 @@ export type { PromptOrigin };
 
 /** What a send site says about the prompt it is about to send. */
 export type PromptSource =
-	| { origin: "typed" }
-	| { origin: "command" }
+	| { origin: "typed"; appSignInId?: string }
+	| { origin: "command"; appSignInId?: string }
 	| { origin: "schedule" }
 	| { origin: "schedule-model"; writer: "chat" | "agent" }
 	| { origin: "chat"; conversationId?: ObjectId; chatMessageId?: string };
@@ -98,6 +98,8 @@ export async function recordPromptOrigin(
 	const unset: Record<string, ""> = {};
 	if (source.origin === "schedule-model") set.writer = source.writer;
 	else unset.writer = "";
+	if ("appSignInId" in source && source.appSignInId) set.appSignInId = source.appSignInId;
+	else unset.appSignInId = "";
 	if (source.origin === "chat" && source.conversationId) set.conversationId = source.conversationId;
 	else unset.conversationId = "";
 	if (source.origin === "chat" && source.chatMessageId) set.chatMessageId = source.chatMessageId;

@@ -1,4 +1,5 @@
 import { m } from "#lib/paraglide/messages.js";
+import { readShellCommand, remoteScript } from "#lib/utils/describeCommand.ts";
 import type { PermissionClass } from "#lib/types/machineProtocol.ts";
 import { safeSlice } from "#lib/utils/cutText.ts";
 
@@ -7,11 +8,14 @@ import { safeSlice } from "#lib/utils/cutText.ts";
  * risk tags that say what saying yes lets happen. The raw command or JSON stays
  * one click away on the card ("Show details"); this only describes it.
  *
+ * A shell command's title is a sentence derived from the command itself
+ * (`describeCommand`), or says that Cerea cannot describe it.
+ *
  * Tags come from the machine's own permission class (and its read-only stamp)
  * when the ask carries them, and from the tool name otherwise. A bash command
  * is also read for the few shapes that change the picture: a download piped to
- * a shell, a delete, a network fetch, a secrets path. The analysis is textual
- * and only ever ADDS a warning to what the class says; it never removes one,
+ * a shell, a delete, a network fetch, a secrets path. The analysis (textual,
+ * plus what the sentence found) only ever ADDS a warning to what the class says; it never removes one,
  * except the machine's own read-only stamp, which the machine sets alone.
  */
 export type RiskTag =
@@ -79,43 +83,34 @@ function baseName(path: string): string {
 const SHELL_PIPE = /\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b/;
 const FETCH =
 	/\b(curl|wget|git\s+(clone|pull|fetch|push)|pip3?\s+install|npm\s+(i|install|ci)|pnpm\s+(i|install|add)|yarn\s+add|apt(-get)?\s+install|brew\s+install|cargo\s+install|go\s+get)\b/;
+/** In command position only: a file called `ssh` is not the program. */
+const REMOTE = /(^|[;&|\n"'(`]|\bsudo\s|\/)\s*(ssh|scp|sftp|rsync)(?=\s|$)/;
 const SECRET_PATH =
 	/(\.ssh\b|\.env\b|id_rsa|id_ed25519|\.aws\b|\.npmrc|\.netrc|credentials|\/etc\/shadow|\bsudo\b|\bprintenv\b)/;
-const DELETE = /(^|[;&|]\s*|\bsudo\s+)(rm|rmdir|unlink|shred)\s+([^;&|]*)/;
+const DELETE = /(^|[;&|]\s*|\bsudo\s+)(rm|rmdir|unlink|shred)\s+/;
 
 /** What a shell command is, in words, and which warnings it adds. */
 export function analyseCommand(command: string): { title: string; extra: RiskTag[] } {
 	const extra: RiskTag[] = [];
 	if (SECRET_PATH.test(command)) extra.push("secrets");
-	if (SHELL_PIPE.test(command)) {
-		return {
-			title: m["chat.approval.title.remote_script"](),
-			extra: [...extra, "network", "runs"],
-		};
+	const piped = SHELL_PIPE.test(command);
+	if (piped) extra.push("network", "runs");
+	if (DELETE.test(command)) extra.push("deletes");
+	if (FETCH.test(command) || REMOTE.test(command)) extra.push("network");
+	const read = readShellCommand(command);
+	if (read) extra.push(...read.tags);
+	let title = read?.title;
+	if (title === undefined) {
+		const script = piped ? remoteScript(command) : null;
+		if (script) {
+			title = m["chat.approval.title.remote_script"]();
+			if (script.admin) {
+				const action = title.charAt(0).toLocaleLowerCase() + title.slice(1);
+				title = m["chat.approval.do.as_admin"]({ action });
+			}
+		} else title = m["chat.approval.title.cannot_describe"]();
 	}
-	const del = DELETE.exec(command);
-	if (del) {
-		const words = del[3].split(/\s+/).filter(Boolean);
-		const flags = words.filter((w) => w.startsWith("-")).join("");
-		const targets = words.filter((w) => !w.startsWith("-"));
-		const target = targets[0] ? baseName(targets[0]) : "";
-		if (target) {
-			const folder = /r/i.test(flags) || del[2] === "rmdir" || targets[0].endsWith("/");
-			return {
-				title:
-					(folder
-						? m["chat.approval.title.delete_folder"]({ name: clip(target) })
-						: m["chat.approval.title.delete_file"]({ name: clip(target) })) +
-					(targets.length > 1
-						? m["chat.approval.title.and_more"]({ count: targets.length - 1 })
-						: ""),
-				extra: [...extra, "deletes"],
-			};
-		}
-		return { title: m["chat.approval.title.delete_generic"](), extra: [...extra, "deletes"] };
-	}
-	if (FETCH.test(command)) extra.push("network");
-	return { title: m["chat.approval.title.run_command"]({ command: clip(command, 70) }), extra };
+	return { title, extra: [...new Set(extra)] };
 }
 
 const EDIT_TOOLS = new Set(["edit", "write", "patch", "multiedit", "apply_patch"]);
@@ -175,10 +170,8 @@ export function summarizeApproval(input: ApprovalInput): ApprovalSummary {
 		} else {
 			title = m["chat.approval.title.run_generic"]();
 		}
-		if (input.readOnly === true && tags.length === 0) {
-			tags.push("readonly");
-			if (command) title = m["chat.approval.title.run_readonly"]({ command: clip(command, 70) });
-		} else tags.unshift("runs");
+		if (input.readOnly === true && tags.length === 0) tags.push("readonly");
+		else tags.unshift("runs");
 	} else if (cls === "edit") {
 		title = path
 			? m["chat.approval.title.edit_file"]({ name: clip(baseName(path)) })

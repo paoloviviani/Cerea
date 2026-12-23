@@ -28,3 +28,28 @@ export function pageOfArray<T>(
 				: null,
 	};
 }
+
+const key = z.object({ after: z.string() });
+
+/**
+ * A page in id order, the cursor meaning "the ids after this one": for a list asked afresh for each
+ * page from someone whose order changes between calls, where a position would skip items.
+ */
+export function pageById<T>(
+	list: string,
+	items: readonly T[],
+	idOf: (item: T) => string,
+	{ cursor, limit }: { cursor?: string; limit: number }
+): { items: T[]; nextCursor: string | null } {
+	const after = cursor ? decodeCursor(list, key, cursor).after : null;
+	const rest = items
+		.filter((item) => after === null || idOf(item) > after)
+		.sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
+	const page = rest.slice(0, limit);
+	const last = page.at(-1);
+	return {
+		items: page,
+		nextCursor:
+			last && rest.length > page.length ? encodeCursor(list, key, { after: idOf(last) }) : null,
+	};
+}

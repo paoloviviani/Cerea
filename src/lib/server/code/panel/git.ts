@@ -12,26 +12,49 @@ type GitWriteEndpoint = typeof gitStage | typeof gitUnstage | typeof gitCommit |
 
 export const NO_STORE = { headers: { "Cache-Control": "private, no-store" } };
 
-/** Runs one git write, audits it, and answers it (a failed commit hook carries its output). */
-export async function gitWrite<E extends GitWriteEndpoint>(
-	ctx: CodeContext<E>,
-	op: "stage" | "unstage" | "commit" | "branch",
-	run: () => Promise<unknown>
-): Promise<Response> {
+type GitWriteOp = "stage" | "unstage" | "commit" | "branch";
+
+/** Runs one git write and audits it, whether it went through or the computer refused it. */
+export async function auditedGitWrite<T>(
+	{
+		event,
+		deviceId,
+		workspaceId,
+	}: {
+		event: Parameters<typeof recordCodeAudit>[0];
+		deviceId: string;
+		workspaceId: string;
+	},
+	op: GitWriteOp,
+	run: () => Promise<T>
+): Promise<T> {
 	const audit = (outcome: string) =>
-		recordCodeAudit(ctx.event, {
-			action: `git.${op}`,
-			deviceId: ctx.deviceId,
-			workspaceId: ctx.params.id,
-			outcome,
-		});
+		recordCodeAudit(event, { action: `git.${op}`, deviceId, workspaceId, outcome });
 	try {
 		const result = await run();
 		await audit("ok");
+		return result;
+	} catch (err) {
+		if (err instanceof OpError) await audit(err.code);
+		throw err;
+	}
+}
+
+/** One git write of the panel's, and its answer (a failed commit hook carries its output). */
+export async function gitWrite<E extends GitWriteEndpoint>(
+	ctx: CodeContext<E>,
+	op: GitWriteOp,
+	run: () => Promise<unknown>
+): Promise<Response> {
+	try {
+		const result = await auditedGitWrite(
+			{ event: ctx.event, deviceId: ctx.deviceId, workspaceId: ctx.params.id },
+			op,
+			run
+		);
 		return ctx.json(result as never, NO_STORE);
 	} catch (err) {
 		if (!(err instanceof OpError)) throw err;
-		await audit(err.code);
 		// A hook that failed or timed out: its output goes to the panel with the message.
 		const output = err.details?.output;
 		if (op === "commit" && typeof output === "string") {

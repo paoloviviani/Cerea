@@ -198,7 +198,9 @@ export interface UserUpload {
 	error?: { code: "unsupported_file_type" | "file_too_large" | "internal"; detail: string };
 	/** The one message the upload went to. `file` is set once it has become that message's file. */
 	claim?: {
+		/** The chat message's id; for a coding-agent session, its own id and the message's. */
 		messageId: string;
+		/** The conversation; for a coding-agent session, the computer. */
 		conversationId: ObjectId;
 		/** The call turning it into the file. */
 		token: string;

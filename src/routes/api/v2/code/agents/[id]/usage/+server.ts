@@ -9,16 +9,15 @@
  */
 
 import { error, type RequestHandler } from "@sveltejs/kit";
+import { MAX_USAGE_AGO_MS } from "#lib/codeContract.ts";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
 import { sessionGatewayUsage } from "#lib/server/code/sessionUsage.ts";
 
-const DAY_MS = 86_400_000;
-
 function ago(raw: string | null, now: number): Date | undefined {
 	if (raw === null) return undefined;
 	const ms = Number(raw);
-	if (!Number.isFinite(ms) || ms < 0 || ms > 30 * DAY_MS) error(400, "Not a valid duration.");
+	if (!Number.isFinite(ms) || ms < 0 || ms > MAX_USAGE_AGO_MS) error(400, "Not a valid duration.");
 	return new Date(now - ms);
 }
 
