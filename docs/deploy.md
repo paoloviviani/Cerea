@@ -71,6 +71,10 @@ The kit's proxy handles these. If you put your own in front:
 
 - Allow request bodies of up to 100 MB: attachments, and at least 51 MB on
   `/chat/conversation/<id>/pdf-edit` (saving an edited PDF).
+- Pass `/chat/api/v3/` with `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`, without buffering the
+  answers. The web interface uses it for chats, attachments, settings, connectors and computers.
+- For native apps, also pass `/chat/app-sign-in` and `/chat/mcp/signed-in`, and the `Authorization`
+  and `Last-Event-ID` headers.
 - Pass `/chat/api/v2/browser-extension/config` and `/chat/api/v2/code/browser`, with WebSocket
   upgrades, and add no `X-Frame-Options` or framing policy of your own to them.
 - Pass `/chat/api/v2/runs/` and `/chat/api/v2/transfer/`, with `POST`, `HEAD`, `PATCH` and `Range`.
