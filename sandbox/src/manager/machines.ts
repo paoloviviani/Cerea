@@ -432,20 +432,34 @@ export class MachineManager {
 	 */
 	private async discard(env: MachineEnv): Promise<void> {
 		try {
-			await this.findContainer(env);
-			if (env.containerId) await this.docker.remove(env.containerId);
-			await this.docker.removeVolume(env.volume);
+			// A container of that name which is not this machine's: its volume is not ours to remove.
+			if (await this.findContainer(env)) {
+				if (env.containerId) await this.docker.remove(env.containerId);
+				await this.docker.removeVolume(env.volume);
+			}
 		} catch {
 			return;
 		}
 		this.envs.delete(keyOf(env.owner, env.id));
 	}
 
-	/** A create that timed out can still have made the container, whose id was never heard: its name tells. */
-	private async findContainer(env: MachineEnv): Promise<void> {
-		if (env.containerId) return;
+	/**
+	 * A create that timed out can still have made the container, whose id was never heard: its name
+	 * tells. False when the name is held by a container that is not this machine's.
+	 */
+	private async findContainer(env: MachineEnv): Promise<boolean> {
+		if (env.containerId) return true;
 		const name = machineContainerName(env.id);
-		if (await this.docker.inspect(name)) env.containerId = name;
+		const info = await this.docker.inspect(name);
+		if (!info) return true;
+		const labels = info.Config?.Labels ?? {};
+		const ours =
+			isManaged(labels, this.config.instance) &&
+			labels[LABEL_KIND] === KIND_MACHINE &&
+			labels[LABEL_OWNER] === env.owner &&
+			labels[LABEL_LEASE] === env.id;
+		if (ours) env.containerId = name;
+		return ours;
 	}
 
 	private async removeContainer(env: MachineEnv): Promise<void> {
@@ -551,6 +565,7 @@ export class MachineManager {
 		env.busy = true;
 		try {
 			// An exited container still holds its name: it goes before a new one is made.
+			await this.findContainer(env);
 			if (env.containerId) await this.removeContainer(env);
 			const used = env.lastUsageMb;
 			if (used !== null && used > this.config.machines.diskMb) {

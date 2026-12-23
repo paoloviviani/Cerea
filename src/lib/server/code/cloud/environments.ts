@@ -432,6 +432,17 @@ async function limitMismatch(userId: ObjectId, limit: number): Promise<CloudErro
 	);
 }
 
+/** True only when a manager that has read its machines back says it has none with this id. */
+async function machineIsGone(userId: ObjectId, id: ObjectId): Promise<boolean> {
+	if (!(await managerHealth()).ready) return false;
+	try {
+		await manager().machine(owner(userId), id.toHexString());
+		return false;
+	} catch (err) {
+		return err instanceof SandboxError && err.code === "no_such_machine";
+	}
+}
+
 export async function createFor(userId: ObjectId, rawName?: string): Promise<EnvironmentView> {
 	const { cerea } = requireDeployable();
 	const name = rawName === undefined ? undefined : cleanName(rawName);
@@ -504,13 +515,21 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 		await manager().createMachine(owner(userId), _id.toHexString(), { code, url: cerea });
 	} catch (err) {
 		// The answer can be lost after the machine was made, and the container enrols by itself: an
-		// environment in use is kept. Taking the code away in the same write means it cannot enrol
-		// any more from here on.
+		// environment in use is kept. Revoking it in the same write means it can never enrol from here
+		// on, not even with a new code, while its machine is being removed.
 		const abandoned = await collections.cloudEnvironments.updateOne(
-			{ _id, "enrolment.usedAt": { $exists: false } },
-			{ $unset: { enrolment: "" }, $set: { updatedAt: new Date() } }
+			{ _id, "enrolment.usedAt": { $exists: false }, enrolledAt: { $exists: false } },
+			{
+				$unset: { enrolment: "" },
+				$set: { "credential.revokedAt": new Date(), updatedAt: new Date() },
+			}
 		);
-		if (abandoned.matchedCount === 0 && (await collections.cloudEnvironments.findOne({ _id }))) {
+		const enrolled =
+			abandoned.matchedCount === 0 ? await collections.cloudEnvironments.findOne({ _id }) : null;
+		if (enrolled && (await machineIsGone(userId, _id))) {
+			// It enrolled, and the manager then gave up on it and removed it: nothing is left to keep.
+			await unpair(enrolled);
+		} else if (enrolled) {
 			logger.warn({ err: String(err) }, "cloud environment: enrolled though its create failed");
 			await audit(userId, "cloud.create", { outcome: "ok" });
 			return statusFor(userId, _id.toHexString());
@@ -519,7 +538,12 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 		// it may hold a machine: without this row nobody could see or delete it, yet it would count
 		// towards the user's limit there.
 		const refused =
-			err instanceof SandboxError && err.status >= 400 && err.status < 500 && err.code !== "error";
+			err instanceof SandboxError &&
+			err.status >= 400 &&
+			err.status < 500 &&
+			// A proxy's own answer, or the second try of a create whose first one made the machine.
+			err.code !== "error" &&
+			err.code !== "machine_exists";
 		if (!refused) await removeCloudMachine(_id, owner(userId));
 		await collections.cloudEnvironments.deleteOne({ _id });
 		await audit(userId, "cloud.create", { outcome: "failed" });

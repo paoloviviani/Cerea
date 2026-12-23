@@ -653,6 +653,39 @@ describe("the signed-in API: owner scoping", () => {
 		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
 	});
 
+	it("does not keep one that enrolled if the manager then gave up on it and removed it", async () => {
+		const a = mine(await person());
+		state.manager.loseCreate = true;
+		state.manager.onLostCreate = async (code) => {
+			await enrol(code);
+			state.manager.machines.clear();
+		};
+		expect((await a.create()).status).toBeGreaterThanOrEqual(500);
+		expect((await a.list()).data.environments).toEqual([]);
+	});
+
+	it("one being given up can never enrol again, not even with a new code from Start", async () => {
+		const p = await person();
+		const a = mine(p);
+		state.manager.loseCreate = true;
+		// Cerea stops after giving it up and before its row goes
+		const gone = vi
+			.spyOn(collections.cloudEnvironments, "deleteOne")
+			.mockRejectedValueOnce(new Error("stopped"));
+		await a.create().catch(() => {});
+		gone.mockRestore();
+		const row = await collections.cloudEnvironments.findOne({});
+		if (!row) throw new Error("the row is gone");
+		state.manager.machines.set(`${p.user._id.toHexString()}/${row._id.toHexString()}`, {
+			state: "stopped",
+		});
+		state.manager.calls.length = 0;
+		await a.start(row._id.toHexString());
+		const start = state.manager.calls.find((c) => c.path.endsWith("/start"));
+		const code = (start?.body as { enrolment: { code: string } }).enrolment.code;
+		expect((await enrol(code)).status).toBe(403);
+	});
+
 	it("a delete asked of a manager that is still reading its machines is finished later", async () => {
 		const a = mine(await person());
 		const id = (await a.create()).data.environment.id;

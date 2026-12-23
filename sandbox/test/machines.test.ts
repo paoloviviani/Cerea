@@ -242,6 +242,18 @@ describe("class P: lifecycle", () => {
 		assert.equal(s.docker.volumes.size, 0);
 		assert.deepEqual(s.machines.keys(), []);
 	});
+	it("a failed create leaves alone a container of that name that is not its own, and its volume", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1 });
+		const [id] = [...s.docker.containers.keys()];
+		const name = machineContainerName(E1);
+		s.docker.containers.set(name, s.docker.containers.get(id)!);
+		s.docker.containers.delete(id);
+		s.docker.failCreate = true; // the name is taken
+		await assert.rejects(s.machines.create({ owner: "u2", environment: E1 }));
+		assert.ok(s.docker.containers.has(name));
+		assert.equal(s.docker.volumes.size, 1);
+	});
 	it("caps the number of machines", async () => {
 		const s = await ready({ SANDBOX_MACHINES_MAX: "1" });
 		await s.machines.create({ owner: "u1", environment: E1 });
