@@ -55,9 +55,7 @@ export async function machineView(
 	const online = isMachineOnline(id);
 	// A machine that is not approved yet is asked nothing: it may not offer anything yet.
 	const { servers } =
-		device.status === "paired"
-			? await serversOf(device, options)
-			: { servers: [] as never[] };
+		device.status === "paired" ? await serversOf(device, options) : { servers: [] as never[] };
 	const views: LocalServerView[] = servers
 		.filter((server) => !isBrowserServer(server.name))
 		.map((server) => ({
