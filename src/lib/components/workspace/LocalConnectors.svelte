@@ -9,14 +9,18 @@
 	connectors machines paired themselves): a connectors machine arrives `paired` at its first
 	check-in with no Confirm, so a `pending` row here is a legacy one, and the Approve control stays
 	for it. **See what it offers**: each paired machine with its
-	servers and their states, and a revoke.
+	servers and their states, and a revoke (also for a computer that runs coding agents; not for a
+	cloud environment, which is deleted in the Agents panel).
 
-	The servers themselves are used from the MCP panel and the composer; a machine never appears
-	in the Agents panel.
+	The servers themselves are used from the MCP panel and the composer; a connectors machine never
+	appears in the Agents panel.
 -->
 <script lang="ts">
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { m } from "#lib/paraglide/messages.js";
+	import { formatDate } from "#lib/i18n/format.ts";
+	import { dropCodeDevice, refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
+	import { dropCachedTree } from "#lib/stores/codeTreeCache.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 	import { openBrowser, setBrowserDefault } from "#lib/browserApi.ts";
 	import { onMount } from "svelte";
@@ -176,7 +180,9 @@
 	async function remove(machine: LocalMachineView, verb: "reject" | "revoke") {
 		const question = machine.extension
 			? m["workspace.local.extension.remove_confirm"]
-			: m["workspace.local.revoke_confirm"];
+			: machine.mode === "agent"
+				? m["workspace.local.revoke_agent_confirm"]
+				: m["workspace.local.revoke_confirm"];
 		if (verb === "revoke" && !confirm(question({ name: machine.name }))) {
 			return;
 		}
@@ -184,6 +190,12 @@
 		failure = null;
 		try {
 			await revokeLocalMachine(machine.id);
+			if (machine.mode === "agent") {
+				// The Agents sidebar lists it too: gone there now, then re-read as the sidebar does.
+				dropCodeDevice(machine.id);
+				dropCachedTree(machine.id);
+				void refreshCodeDevices();
+			}
 			machines = machines.filter((m) => m.id !== machine.id);
 			void refresh();
 		} catch (err) {
@@ -569,13 +581,25 @@ loginctl enable-linger "$USER"`;
 										? m["workspace.local.mode_connectors"]()
 										: m["workspace.local.mode_agent"]()}
 							</p>
+							<p class="text-xs text-ink-muted" data-testid="local-machine-added">
+								{m["workspace.local.added"]({ date: formatDate(machine.createdAt) })}
+							</p>
 						</div>
 					</div>
-					<div class="flex items-center gap-2">
+					<div class="flex flex-wrap items-center gap-2">
 						<span class="{s.PILL} {s.PILL_TONES[machine.online ? 'good' : 'neutral']} shrink-0">
 							{machine.online ? m["workspace.local.connected"]() : m["workspace.local.offline"]()}
 						</span>
-						{#if machine.mode === "connectors"}
+						{#if (machine.mode === "agent" || machine.cloud) && page.data.codeAgentsEnabled}
+							<a
+								class="text-xs text-accent hover:underline"
+								href="{base}/code"
+								data-testid="local-machine-managed"
+							>
+								{m["workspace.local.managed"]()}
+							</a>
+						{/if}
+						{#if !machine.cloud}
 							<button
 								type="button"
 								class={s.CARD_DESTRUCTIVE}
@@ -588,14 +612,6 @@ loginctl enable-linger "$USER"`;
 									? m["workspace.local.extension.remove"]()
 									: m["workspace.local.revoke"]()}
 							</button>
-						{:else}
-							<a
-								class="text-xs text-accent hover:underline"
-								href="{base}/resources?tab=agents"
-								data-testid="local-machine-managed"
-							>
-								{m["workspace.local.managed"]()}
-							</a>
 						{/if}
 					</div>
 				</div>

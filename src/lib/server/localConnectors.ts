@@ -27,7 +27,7 @@ export function requireLocalConnectors(locals: App.Locals): { userId: ObjectId }
 /**
  * This person's machines for the Local connectors tab: every connectors-mode machine that is
  * not revoked (a pending one is listed so it can be approved), and each paired agent machine
- * that has an `mcp.json`, read-only. Only the caller's own rows, ever.
+ * that has an `mcp.json`. Only the caller's own rows, ever.
  */
 export async function localMachineViews(userId: ObjectId): Promise<LocalMachineView[]> {
 	const devices = await collections.codeDevices
@@ -77,6 +77,7 @@ async function machineView(device: CodeDevice): Promise<LocalMachineView> {
 		name: device.name,
 		status: device.status === "paired" ? "paired" : "pending",
 		mode: machineMode(device.machine),
+		...(device.cloudEnvironmentId ? { cloud: true as const } : {}),
 		online,
 		...(device.machine?.capabilities?.browserPipe ? { extension: true as const } : {}),
 		createdAt: device.createdAt.toISOString(),

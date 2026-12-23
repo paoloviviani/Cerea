@@ -8,11 +8,10 @@ import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 export const GET = codeRoute(permissionsPending, async ({ link, deviceId }) => {
 	const pending = await callOp(() => link.permissionsPending());
 	// A relay ask renders from Cerea's record: load the ones this process has not seen.
-	const { primeRelayCards } = await import("#lib/server/code/relay/cards.ts");
-	await primeRelayCards(
-		deviceId,
-		(pending.permissions ?? []).map((p) => p.request)
-	);
+	const { awaitRelayAsks, primeRelayCards } = await import("#lib/server/code/relay/cards.ts");
+	const requests = (pending.permissions ?? []).map((p) => p.request);
+	await primeRelayCards(deviceId, requests);
+	await awaitRelayAsks(requests);
 	const { withReviewNote } = await import("#lib/server/code/machineTimeline.ts");
 	const { isAskHeld } = await import("#lib/server/review/wording.ts");
 	return {
