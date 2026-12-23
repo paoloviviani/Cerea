@@ -61,8 +61,11 @@ async function stubAgents(page: Page) {
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (r) =>
 		r.fulfill(json({ agent, cwd: "/repo" }))
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (r) =>
-		r.fulfill(json({ workspaces: [{ id: WS, name: "repo", path: "/repo" }] }))
+	await page.route("**/api/v3/workspaces?*", (r) =>
+		r.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
+		})
 	);
 	await page.route("**/api/v2/code/v1/agents?*", (r) => r.fulfill(json({ agents: [agent] })));
 	await page.route("**/api/v2/code/v1/providers/**", (r) =>

@@ -994,7 +994,12 @@ async function agentAsks(page: Page) {
 		answer({ permissions: pending, questions: [] })(route)
 	);
 	await page.route("**/api/v2/code/v1/agents?*", answer({ agents: [] }));
-	await page.route("**/api/v2/code/v1/workspaces?*", answer({ workspaces: [] }));
+	await page.route("**/api/v3/workspaces?*", (route) =>
+		route.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({ items: [], nextCursor: null }),
+		})
+	);
 	return {
 		ask: () =>
 			pending.push({

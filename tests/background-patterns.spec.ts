@@ -73,8 +73,14 @@ async function openAgentSession(page: Page) {
 			})
 		)
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill(json({ workspaces: [{ id: "ws", name: "repo", path: "/repo" }] }))
+	await page.route("**/api/v3/workspaces?*", (route) =>
+		route.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({
+				items: [{ id: "ws", name: "repo", path: "/repo" }],
+				nextCursor: null,
+			}),
+		})
 	);
 	await page.route("**/api/v2/code/v1/agents?*", (route) => route.fulfill(json({ agents: [] })));
 	await page.route("**/api/v2/code/v1/agents/agent1/subagents?*", (route) =>

@@ -60,12 +60,10 @@ test.beforeEach(async ({ page }) => {
 			}),
 		})
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [{ id: WS, name: "repo", path: "/repo" }],
-			}),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
 	await page.route("**/api/v2/code/v1/agents?*", (route) =>

@@ -27,11 +27,11 @@ async function stubCodePanel(page: Page) {
 			body: superjsonBody({ devices: [{ id: DEVICE, name: "e2e box", status: "paired" }] }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) => {
+	await page.route("**/api/v3/workspaces?*", (route) => {
 		if (route.request().method() !== "GET") return route.fallback();
 		return route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({ workspaces: workspaceRows }),
+			body: JSON.stringify({ items: workspaceRows, nextCursor: null }),
 		});
 	});
 	await page.route("**/api/v2/code/v1/agents?*", (route) =>
@@ -48,13 +48,13 @@ test.describe("path suggestions in the Add workspace dialog", () => {
 		await stubCodePanel(page);
 
 		let lastPrefix: string | null = null;
-		await page.route("**/api/v2/code/v1/workspaces/suggest?*", (route) => {
+		await page.route("**/api/v3/workspaces/folders?*", (route) => {
 			const url = new URL(route.request().url());
 			lastPrefix = url.searchParams.get("prefix");
 			return route.fulfill({
 				contentType: "application/json",
-				body: superjsonBody({
-					directories: [
+				body: JSON.stringify({
+					items: [
 						{ path: "/home/ubuntu/projA", name: "projA", isGitRepo: true },
 						{ path: "/home/ubuntu/projB", name: "projB", isGitRepo: false },
 					],
@@ -88,7 +88,7 @@ test.describe("creating a worktree workspace", () => {
 		await stubCodePanel(page);
 
 		let createBody: Record<string, unknown> | null = null;
-		await page.route("**/api/v2/code/v1/workspaces?*", async (route) => {
+		await page.route("**/api/v3/workspaces", async (route) => {
 			if (route.request().method() !== "POST") return route.fallback();
 			createBody = route.request().postDataJSON() as Record<string, unknown>;
 			const worktree = createBody.worktree as { from: string; branch: string };
@@ -103,7 +103,8 @@ test.describe("creating a worktree workspace", () => {
 			workspaceRows = [...workspaceRows, workspace];
 			return route.fulfill({
 				contentType: "application/json",
-				body: superjsonBody({ workspace }),
+				status: 201,
+				body: JSON.stringify(workspace),
 			});
 		});
 
@@ -119,7 +120,10 @@ test.describe("creating a worktree workspace", () => {
 		await dialog.getByRole("button", { name: "Create worktree" }).click();
 
 		await expect(dialog).not.toBeVisible();
-		expect(createBody).toEqual({ worktree: { from: WS, branch: "feature/x" } });
+		expect(createBody).toEqual({
+			computerId: DEVICE,
+			worktree: { from: WS, branch: "feature/x" },
+		});
 
 		// The tree redraws from the daemon's answer, and shows the new
 		// workspace's branch badge beside its name (the row's own name is
