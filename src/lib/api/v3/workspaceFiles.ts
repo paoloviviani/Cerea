@@ -72,7 +72,7 @@ const folder = z
 		entries: z.array(entry).describe("Folders first."),
 		truncated: z.boolean().describe("The folder holds more than is listed."),
 	})
-	.meta({ id: "WorkspaceFolder" });
+	.meta({ id: "WorkspaceFileList" });
 
 const status = z
 	.object({
