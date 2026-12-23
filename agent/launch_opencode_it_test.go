@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,10 +103,10 @@ func markedProcesses(mark string) map[int]string {
 	return out
 }
 
-// The interactive client, on a terminal: it runs with this launch's config, and
-// closing it leaves no background service behind.
+// The interactive client, on a terminal: its server is this launch's own, and
+// closing the client leaves nothing running.
 func TestTheLaunchedInteractiveOpencodeLeavesNoServiceIT(t *testing.T) {
-	cfg, root, mockOrigin := launchSetup(t)
+	cfg, root, _ := launchSetup(t)
 	term, err := exec.LookPath("script")
 	if err != nil {
 		t.Skip("no 'script' to give opencode a terminal")
@@ -119,8 +117,8 @@ func TestTheLaunchedInteractiveOpencodeLeavesNoServiceIT(t *testing.T) {
 	}
 	mark := "GALOPIN_IT_LAUNCH=" + root
 	env = append(env, mark, "TERM=xterm-256color", "XDG_STATE_HOME="+filepath.Join(root, "xdg-state"), "XDG_RUNTIME_DIR="+filepath.Join(root, "xdg-run"))
-	args := backendopencode.LaunchArgs(cfg, []string{"--prompt", "say hello"})
-	cmd := exec.Command(term, "-qfec", cfg.Bin+" "+args[0]+" "+strings.Join(args[1:len(args)-1], " ")+" '"+args[len(args)-1]+"'", "/dev/null")
+	line := strings.Join(append([]string{cfg.Bin}, backendopencode.LaunchArgs(cfg, nil)...), " ")
+	cmd := exec.Command(term, "-qfec", line, "/dev/null")
 	cmd.Env, cmd.Dir = env, filepath.Join(root, "work")
 	keyboard, err := cmd.StdinPipe()
 	if err != nil {
@@ -135,15 +133,30 @@ func TestTheLaunchedInteractiveOpencodeLeavesNoServiceIT(t *testing.T) {
 		}
 	}
 	t.Cleanup(killAll)
-	// The server is up with this launch's config once the model answers it; a
-	// prompt given on the command line waits for Enter.
-	deadline := time.Now().Add(90 * time.Second)
-	for !strings.Contains(mockRequestLog(t, mockOrigin), "say hello") {
-		if time.Now().After(deadline) {
-			t.Fatalf("the model was never asked: %v", markedProcesses(mark))
+	// The client starts its server with this launch's environment, which is what
+	// marks it. No prompt is sent: which model a client opens on is opencode's.
+	serving := func() bool {
+		for _, line := range markedProcesses(mark) {
+			if strings.Contains(line, " serve ") {
+				return true
+			}
 		}
-		time.Sleep(2 * time.Second)
-		_, _ = keyboard.Write([]byte("\r"))
+		return false
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for !serving() {
+		if time.Now().After(deadline) {
+			t.Fatalf("the client started no server: %v", markedProcesses(mark))
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	time.Sleep(2 * time.Second) // past its start
+	// opencode's shared background service would keep whatever environment
+	// started it first, and stays for a while after its last client.
+	for _, line := range markedProcesses(mark) {
+		if strings.Contains(line, "--service") {
+			t.Fatalf("the client uses opencode's background service: %s", line)
+		}
 	}
 	// the user closes their client: the pty and everything on it
 	for pid, line := range markedProcesses(mark) {
@@ -160,15 +173,4 @@ func TestTheLaunchedInteractiveOpencodeLeavesNoServiceIT(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-}
-
-func mockRequestLog(t *testing.T, origin string) string {
-	t.Helper()
-	resp, err := http.Get(origin + "/__control/request-log")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	return string(body)
 }
