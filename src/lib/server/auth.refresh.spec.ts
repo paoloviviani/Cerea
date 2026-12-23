@@ -91,7 +91,9 @@ describe("findUser when the database fails during a token refresh", () => {
 
 	it("does the same when the new token cannot be stored", async () => {
 		await session(addMinutes(new Date(), 2));
-		vi.spyOn(database.collections.sessions, "updateOne").mockRejectedValue(new Error("database away"));
+		vi.spyOn(database.collections.sessions, "updateOne").mockRejectedValue(
+			new Error("database away")
+		);
 		expect(await find()).toMatchObject({
 			invalidateSession: false,
 			oauth: { token: { value: "old" } },

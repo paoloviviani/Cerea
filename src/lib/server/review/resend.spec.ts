@@ -143,7 +143,7 @@ describe("resendAutoMap", () => {
 					}),
 					sessionSetPermissionMode: async (args: { autoClasses: { command: string } }) => {
 						sent.push(args.autoClasses.command);
-						await saveUserReviewSettings(user, { perClass: { command: "ask" } });
+						await saveUserReviewSettings(user, { perClass: { command: "you" } });
 						return {};
 					},
 				}) as never,
