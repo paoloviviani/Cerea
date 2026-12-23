@@ -3,7 +3,7 @@
  * who gets through, what a ticket opens and what closes it. The relay itself (credits, reconnects)
  * is the old address's spec (`terminal.spec.ts`): one server serves both.
  */
-import { createServer, type Server } from "node:http";
+import { createServer, request, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { WebSocket, WebSocketServer } from "ws";
@@ -35,10 +35,15 @@ const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
 const { appSessionId } = await import("#lib/server/appSignIn/sessionId.ts");
 const { acceptMachineConnection } = await import("#lib/server/code/machines.ts");
 const { confirmPendingDevice } = await import("#lib/server/code/deviceActions.ts");
-const { handleTerminalUpgrade, _setRecheckIntervalMsForTests } =
-	await import("#lib/server/code/terminalServer.ts");
+const {
+	handleTerminalUpgrade,
+	_setRecheckIntervalMsForTests,
+	_setAppSocketLifetimeMsForTests,
+	MAX_TERMINALS_PER_SIGN_IN,
+	MAX_TERMINALS_PER_USER,
+} = await import("#lib/server/code/terminalServer.ts");
 const { mintTerminalTicket } = await import("#lib/server/code/terminalTickets.ts");
-const { TERMINAL_CONNECT_PATH, terminalServerMessage } =
+const { TERMINAL_CONNECT_PATH, TERMINAL_CLOSE_RECONNECT, terminalServerMessage } =
 	await import("#lib/api/v3/terminalSocket.ts");
 const { TERMINAL_PATH, decodeBinaryFrame, encodeBinaryFrame, BIN_TERM_INPUT } =
 	await import("#lib/types/machineProtocol.ts");
@@ -69,7 +74,8 @@ beforeAll(async () => {
 	httpServer = createServer();
 	httpServer.on("upgrade", (req, socket, head) => {
 		if (!req.headers["x-test-machine"]) {
-			void handleTerminalUpgrade(req, socket, head);
+			// As the server's own dispatcher does for one that fails.
+			handleTerminalUpgrade(req, socket, head).catch(() => socket.destroy());
 			return;
 		}
 		wss.handleUpgrade(req, socket, head, (ws) => {
@@ -95,6 +101,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	_setRecheckIntervalMsForTests(60_000);
+	_setAppSocketLifetimeMsForTests(null);
 	vi.useRealTimers();
 	for (const ws of sockets.splice(0)) {
 		ws.on("error", () => {});
@@ -493,4 +500,132 @@ describe("the WebSocket", () => {
 		expect((await next(ws)).text).toEqual({ t: "machine-online" });
 		expect((await next(ws)).binary).toEqual({ offset: 5, data: "unseen" });
 	});
+});
+
+describe("open connections", () => {
+	type Found = Awaited<ReturnType<typeof withTerminal>>;
+
+	/** A ticket maker for one new app sign-in, without the API call. */
+	async function appTickets(found: Found) {
+		await signIn(owner.user._id);
+		const sessionId = appSessionId(await newestSignIn());
+		return () =>
+			mintTerminalTicket({
+				userId: owner.user._id.toString(),
+				sessionId,
+				deviceId: found.computerId,
+				terminalId: found.terminalId,
+			});
+	}
+
+	async function fill(ticket: () => string, count: number) {
+		const all = [];
+		for (let i = 0; i < count; i++) {
+			const ws = connect(ticket(), {});
+			expect(await upgrade(ws)).toBe(101);
+			all.push(ws);
+		}
+		return all;
+	}
+
+	/** A place comes back once the server has seen the socket close. */
+	const opensAgain = (ticket: () => string) =>
+		vi.waitFor(async () => expect(await upgrade(connect(ticket(), {}))).toBe(101), {
+			timeout: 5_000,
+		});
+
+	it("holds an app sign-in to 16, and gives a place back once", async () => {
+		expect(MAX_TERMINALS_PER_SIGN_IN).toBe(16);
+		const found = await withTerminal();
+		const ticket = await appTickets(found);
+		const [first] = await fill(ticket, 16);
+		expect(await upgrade(connect(ticket(), {}))).toBe(429);
+		first.close();
+		await opensAgain(ticket);
+		expect(await upgrade(connect(ticket(), {}))).toBe(429);
+	}, 60_000);
+
+	it("holds a user to 32 across sign-ins and both addresses", async () => {
+		expect(MAX_TERMINALS_PER_USER).toBe(32);
+		const found = await withTerminal();
+		await fill(await appTickets(found), 16);
+		await db().sessions.updateOne(
+			{ sessionId: owner.session.sessionId },
+			{ $set: { authTime: new Date() } }
+		);
+		const web = () =>
+			mintTerminalTicket({
+				userId: owner.user._id.toString(),
+				sessionId: owner.session.sessionId,
+				deviceId: found.computerId,
+				terminalId: found.terminalId,
+			});
+		for (let i = 0; i < 16; i++) {
+			expect(await upgrade(connect(web(), { origin: ORIGIN, path: TERMINAL_PATH }))).toBe(101);
+		}
+		const third = await appTickets(found);
+		expect(await upgrade(connect(third(), {}))).toBe(429);
+		expect(await upgrade(connect(web(), { origin: ORIGIN, path: TERMINAL_PATH }))).toBe(429);
+	}, 60_000);
+
+	it("takes no place for a connection that is refused or fails", async () => {
+		const found = await withTerminal();
+		const ticket = await appTickets(found);
+		await fill(ticket, 15);
+		flags.access = false;
+		for (let i = 0; i < 3; i++) expect(await upgrade(connect(ticket(), {}))).toBe(403);
+		flags.access = true;
+		const failing = vi
+			.spyOn(db().appSignIns, "findOne")
+			.mockRejectedValue(new Error("database gone"));
+		for (let i = 0; i < 3; i++) await expect(upgrade(connect(ticket(), {}))).rejects.toThrow();
+		failing.mockRestore();
+		// A request that is not a WebSocket handshake is dropped after the ticket is redeemed.
+		for (let i = 0; i < 3; i++) {
+			const res = await new Promise<number>((resolve, reject) => {
+				const req = request({
+					host: "127.0.0.1",
+					port,
+					path: `${TERMINAL_CONNECT_PATH}?${q({ ticket: ticket() })}`,
+					headers: { connection: "Upgrade", upgrade: "websocket" },
+				});
+				req.on("response", (answer) => resolve(answer.statusCode ?? 0));
+				req.on("error", reject);
+				req.end();
+			});
+			expect(res).toBe(400);
+		}
+		await opensAgain(ticket);
+	}, 60_000);
+
+	it("gives the place back when the computer's terminal is cut for lost access", async () => {
+		_setRecheckIntervalMsForTests(100);
+		const found = await withTerminal();
+		const ticket = await appTickets(found);
+		const all = await fill(ticket, 16);
+		const ends = all.map((ws) => closed(ws));
+		flags.access = false;
+		await Promise.all(ends);
+		flags.access = true;
+		_setRecheckIntervalMsForTests(60_000);
+		await fill(ticket, 16);
+	}, 60_000);
+
+	it("gives an app's socket 30 minutes, not a web one", async () => {
+		_setAppSocketLifetimeMsForTests(500);
+		const found = await withTerminal();
+		await db().sessions.updateOne(
+			{ sessionId: owner.session.sessionId },
+			{ $set: { authTime: new Date() } }
+		);
+		const web = connect((await ticketFor(found, { cookie: owner.cookie })).ticket, {
+			origin: ORIGIN,
+		});
+		await attached(web);
+		const app = connect((await appTickets(found))(), {});
+		const end = closed(app);
+		await attached(app);
+		expect(await end).toEqual({ code: TERMINAL_CLOSE_RECONNECT, reason: "reconnect" });
+		expect(web.readyState).toBe(WebSocket.OPEN);
+	}, 30_000);
 });

@@ -10,6 +10,12 @@ export const TERMINAL_CONNECT_PATH = "/api/v3/terminals/connect";
 /** The close code when the access behind an open socket ends. */
 export const TERMINAL_CLOSE_ACCESS_ENDED = 4403;
 
+/**
+ * The close code when an app's socket has had its time: get a new ticket and connect again with
+ * `from`. Asking for the ticket checks the access anew.
+ */
+export const TERMINAL_CLOSE_RECONNECT = 4408;
+
 const size = z.number().int().min(1).max(2000);
 
 /** App to server. Unknown fields are ignored, and so is a message that does not fit. */

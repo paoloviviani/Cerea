@@ -278,8 +278,12 @@ resuming are [public-api-terminals.md](public-api-terminals.md).
 
 - **The ticket** is bound to the sign-in that asked, an app's included. Only an app's ticket may
   connect without an `Origin`, and only to the `/api/v3` address.
-- **An app's socket** closes when its sign-in is removed (the bus); the grant, the right to agents
-  and the 7 days are looked at every minute. Nothing is relayed after the server decides to close.
+- **An app's socket** closes when its sign-in is removed (the bus). The grant, the 7 days and the
+  computer are looked at every minute, and so is the right to agents, from what this process last
+  heard from the gateway. It lives 30 minutes: the next ticket asks the gateway (its answer is kept
+  for a minute). Nothing is relayed after the server decides to close.
+- **Connections** are limited to 32 per user and 16 per app sign-in, per process, apart from the
+  streams.
 
 ## Files of a workspace
 

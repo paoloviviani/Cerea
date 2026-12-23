@@ -16,7 +16,16 @@ here against them.
 
 The connection needs a sign-in from the last 7 days, the right to coding agents and a computer that
 allows terminals. A refused connection is an HTTP answer with a plain sentence and no
-`problem+json`: 401 for a ticket that is missing, used or expired, 403 for everything else.
+`problem+json`: 401 for a ticket that is missing, used or expired, 429 when too many terminals are
+open (below), 503 when the server could not check the connection, 403 for everything else.
+
+## Limits
+
+A user may hold 32 terminal connections, the web interface's included, and one app sign-in 16 of
+them, to one terminal or to many. They are counted apart from the streams of
+[public-api-feed.md](public-api-feed.md), per server process. A connection over the limit is
+answered 429 with `Retry-After`; its ticket is used up. A computer limits how many terminals it
+runs.
 
 The web interface's older address, `/api/v2/code/terminal`, speaks the same but asks for an
 `Origin` always.
@@ -103,17 +112,27 @@ time. A restart of galopin ends its terminals: you get `exit`.
 
 ## Closing
 
-| Code | Reason                            | Meaning                                                                                                                                                                    |
-| ---- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 4403 | `reauth_required`                 | The sign-in is older than 7 days: sign the user in again.                                                                                                                  |
-| 4403 | `logged out, revoked or unpaired` | The sign-in was removed, the user lost the right to agents or the background access, or the computer was removed. Do not reconnect without checking with `GET /api/v3/me`. |
-| 1009 |                                   | A message was too long.                                                                                                                                                    |
-| 1006 |                                   | The connection was lost: resume.                                                                                                                                           |
+| Code | Reason                            | Meaning                                                                                                                      |
+| ---- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 4408 | `reconnect`                       | The connection has had its 30 minutes: get a new ticket and connect again with `from`.                                       |
+| 4403 | `reauth_required`                 | The sign-in is older than 7 days: sign the user in again.                                                                    |
+| 4403 | `logged out, revoked or unpaired` | The sign-in was removed, or the right to agents, the background access or the computer is gone. Check with `GET /api/v3/me`. |
+| 1009 |                                   | A message was too long.                                                                                                      |
+| 1006 |                                   | The connection was lost, or the app was not reading what it was sent: resume.                                                |
 
-Removing the app's sign-in closes its terminals within seconds; the other losses within a minute.
+Every connection of an app ends with 4408 30 minutes after it opens; the web interface's do not.
+Asking for the next ticket checks the sign-in and the right to agents again.
+
+How long an open connection can last after a loss:
+
+- **Sign-in removed:** closed within seconds.
+- **Background access, computer, or the 7 days:** closed within a minute.
+- **Right to coding agents:** closed within a minute once the server has heard it from the gateway,
+  which it does when the user makes any request. Otherwise the connection ends at its 30 minutes and
+  no new ticket is given: at most about 32 minutes after the right was removed, or 36 when the
+  gateway could not be reached in between.
+
 The server pings every 20 seconds and drops a connection that has not answered for 60; WebSocket
-libraries answer by themselves. Closing the socket leaves the shell running: `DELETE /api/v3/terminals`
-ends it.
-
-A user may hold several connections, to one terminal or to many. A computer limits how many
-terminals it runs.
+libraries answer by themselves. It also drops one with more than 1 MiB waiting to be read, and
+passes on no acknowledgement past what it has sent. Closing the socket leaves the shell running:
+`DELETE /api/v3/terminals` ends it.

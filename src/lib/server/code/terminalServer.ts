@@ -8,7 +8,8 @@
  * before anything else (an app's ticket may come without one on the `/api/v3` address), then the ticket (single use, 30s, bound at mint
  * time to `{userId, sessionId, deviceId, terminalId}` — see
  * `terminalTickets.ts`), then a fresh session/device check, repeated every
- * 60s on the open socket. An app's sign-in closes its sockets the moment it is removed.
+ * 60s on the open socket. An app's sign-in closes its sockets the moment it is removed, and an
+ * app's socket ends after 30 minutes. A user and an app sign-in may hold only so many.
  *
  * One relay session = one browser tab's view of one terminal. It owns:
  * - the machine-side attach/re-attach cycle (a fresh viewer channel each
@@ -41,6 +42,7 @@ import { grantStands } from "#lib/server/appSignIn/grantStands.ts";
 import { APP_SESSION_PREFIX, isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 import {
 	TERMINAL_CLOSE_ACCESS_ENDED,
+	TERMINAL_CLOSE_RECONNECT,
 	TERMINAL_CONNECT_PATH,
 	terminalClientMessage,
 	type TerminalServerMessage,
@@ -83,15 +85,56 @@ let recheckIntervalMs = 60_000;
 export function _setRecheckIntervalMsForTests(ms: number): void {
 	recheckIntervalMs = ms;
 }
+/** How long an app's socket lives. The re-check only knows what this process last heard about the
+ * right to agents; the next ticket asks the gateway. */
+const APP_SOCKET_LIFETIME_MS = 30 * 60_000;
+let appSocketLifetimeMs = APP_SOCKET_LIFETIME_MS;
+/** Test-only, as above. */
+export function _setAppSocketLifetimeMsForTests(ms: number | null): void {
+	appSocketLifetimeMs = ms ?? APP_SOCKET_LIFETIME_MS;
+}
+
+/** Open terminal connections at most, counted apart from the streams of `/api/v3`, per process. */
+export const MAX_TERMINALS_PER_USER = 32;
+export const MAX_TERMINALS_PER_SIGN_IN = 16;
+const openTerminals = new Map<string, number>();
+
+/** A place for one connection, or null. The function returned gives it back, once. */
+function takeTerminalSlot(binding: TerminalTicketBinding): (() => void) | null {
+	const limits: [string, number][] = [[`u:${binding.userId}`, MAX_TERMINALS_PER_USER]];
+	if (isAppSessionId(binding.sessionId)) {
+		limits.push([binding.sessionId, MAX_TERMINALS_PER_SIGN_IN]);
+	}
+	if (limits.some(([key, max]) => (openTerminals.get(key) ?? 0) >= max)) return null;
+	for (const [key] of limits) openTerminals.set(key, (openTerminals.get(key) ?? 0) + 1);
+	let taken = true;
+	return () => {
+		if (!taken) return;
+		taken = false;
+		for (const [key] of limits) {
+			const left = (openTerminals.get(key) ?? 1) - 1;
+			if (left > 0) openTerminals.set(key, left);
+			else openTerminals.delete(key);
+		}
+	};
+}
+
 /** A single fixed placeholder on this leg of the relay: the browser only
  * ever sees one terminal per socket, so the real per-viewer channel id
  * (chosen fresh on every machine attach/re-attach) never needs to reach it. */
 const BROWSER_CHANNEL = "b";
 
-function writeHttpRejection(socket: Duplex, status: number, message: string): void {
+const STATUS_TEXT: Record<number, string> = {
+	401: "Unauthorized",
+	403: "Forbidden",
+	429: "Too Many Requests",
+};
+
+function writeHttpRejection(socket: Duplex, status: number, message: string, headers = ""): void {
 	const body = message;
 	socket.write(
-		`HTTP/1.1 ${status} ${status === 401 ? "Unauthorized" : status === 403 ? "Forbidden" : "Bad Request"}\r\n` +
+		`HTTP/1.1 ${status} ${STATUS_TEXT[status] ?? "Bad Request"}\r\n` +
+			headers +
 			"Connection: close\r\n" +
 			"Content-Type: text/plain\r\n" +
 			`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
@@ -247,6 +290,14 @@ export async function handleTerminalUpgrade(
 		return;
 	}
 
+	const release = takeTerminalSlot(binding);
+	if (!release) {
+		writeHttpRejection(socket, 429, "Too many terminals are open.", "Retry-After: 10\r\n");
+		return;
+	}
+	// Given back however this ends: refused, failed or dropped here, the socket closes.
+	socket.once("close", release);
+
 	const authorized = await checkAuthorized(binding);
 	if (!authorized.ok) {
 		await recordCodeAuditRow(new ObjectId(binding.userId), {
@@ -265,7 +316,7 @@ export async function handleTerminalUpgrade(
 			: undefined;
 
 	wss.handleUpgrade(req, socket, head, (client) => {
-		acceptTerminalConnection(client, binding, initialFrom);
+		acceptTerminalConnection(client, binding, initialFrom, release);
 	});
 }
 
@@ -278,7 +329,8 @@ interface OutputFrame {
 function acceptTerminalConnection(
 	ws: WebSocket,
 	binding: TerminalTicketBinding,
-	initialFrom: number | undefined
+	initialFrom: number | undefined,
+	release: () => void
 ): void {
 	const { sessionId, deviceId, terminalId } = binding;
 	const userObjectId = new ObjectId(binding.userId);
@@ -457,6 +509,14 @@ function acceptTerminalConnection(
 			)
 		: null;
 
+	const lifetime = isAppSessionId(sessionId)
+		? setTimeout(() => {
+				if (closed) return;
+				ws.close(TERMINAL_CLOSE_RECONNECT, "reconnect");
+				teardown();
+			}, appSocketLifetimeMs)
+		: null;
+
 	/** Closes for lost access. Nothing more is relayed, whatever the other end does with the close. */
 	function cut(reason: string): void {
 		if (closed) return;
@@ -507,6 +567,8 @@ function acceptTerminalConnection(
 		closed = true;
 		clearInterval(pingInterval);
 		clearInterval(recheckInterval);
+		if (lifetime) clearTimeout(lifetime);
+		release();
 		offSignInEnded?.();
 		unsubscribeConnection();
 		// Best effort, and only worth trying here: the browser tab is going
