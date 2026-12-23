@@ -76,6 +76,8 @@ The kit's proxy handles these. If you put your own in front:
 - Set `PUBLIC_ORIGIN` to the address users type, or pass the original `Host`: writes from any other
   address are refused.
 - Pass `/chat/api/v3/` and `/chat/app-sign-in`, and do not buffer `text/event-stream` answers.
+- Pass the terminals' WebSockets, `/chat/api/v2/code/terminal` and `/chat/api/v3/terminals/connect`,
+  with WebSocket upgrades.
 - Pass `/chat/api/v2/runs/` and `/chat/api/v2/transfer/`, with `POST`, `HEAD`, `PATCH` and `Range`.
 
 Drop `/chat` from these paths if you serve the app at the root.

@@ -264,6 +264,17 @@ export const GET = agentRoute(
 - **A prompt from an app** is recorded as typed by the user, with the app sign-in's id
   (`codeMessageOrigins.appSignInId`).
 
+## Terminals
+
+`/api/v3/terminals*` (`lib/api/v3/terminals.ts`) shares the gate and `server/code/panel/terminals.ts`
+with the old routes. The socket, both addresses, is `server/code/terminalServer.ts`; its messages and
+resuming are [public-api-terminals.md](public-api-terminals.md).
+
+- **The ticket** is bound to the sign-in that asked, an app's included. Only an app's ticket may
+  connect without an `Origin`, and only to the `/api/v3` address.
+- **An app's socket** closes when its sign-in is removed (the bus); the grant, the right to agents
+  and the 7 days are looked at every minute. Nothing is relayed after the server decides to close.
+
 ## Files of a workspace
 
 `/api/v3/workspaces/files*` and `/uploads` (entries in `workspaceFiles.ts`) share their gates, calls

@@ -48,13 +48,11 @@ The ADR does not settle these.
 
 What an app needs by sections 7 to 12 that no route offers today.
 
-| Need                                                                                | Section | Step   |
-| ----------------------------------------------------------------------------------- | ------- | ------ |
-| Cursor pages and `problem+json` errors on the areas of these steps                  | 10      | 2 to 4 |
-| Save a new version of any chat file, `409 file_locked`                              | 11      | 4      |
-| Mermaid diagrams as pictures                                                        | 11      | 4      |
-| A terminal ticket for an app (no `Origin`), bound to its sign-in, closed on removal | 12      | 3      |
-| The terminal's messages written down with recorded examples                         | 12      | 3      |
+| Need                                                               | Section | Step   |
+| ------------------------------------------------------------------ | ------- | ------ |
+| Cursor pages and `problem+json` errors on the areas of these steps | 10      | 2 to 4 |
+| Save a new version of any chat file, `409 file_locked`             | 11      | 4      |
+| Mermaid diagrams as pictures                                       | 11      | 4      |
 
 ## Sockets
 
@@ -63,6 +61,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 - `/api/v2/code/machine`: the machine link. Outside: galopin.
 - `/api/v2/code/browser`: the browser extension's pipe. Outside: browser extension.
 - `/api/v2/code/terminal`: a terminal. Step 3.
+- `/api/v3/terminals/connect`: the same for apps and the web
+  ([public-api-terminals.md](public-api-terminals.md)). Step 3.
 - `/api/transcribe/live`: live dictation. Step 1 ([what it needs for an app](app-live-dictation.md)).
 
 ## Routes
@@ -154,6 +154,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/workspaces/git/branches`                                        | GET POST              | list, switch or create a branch             | 3     |
 | `/api/v3/workspaces/git/stage`                                           | POST                  | stage and unstage                           | 3     |
 | `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
+| `/api/v3/terminals`                                                      | GET POST PATCH DELETE | list, open, rename, close terminals         | 3     |
+| `/api/v3/terminals/ticket`                                               | POST                  | single-use ticket to connect                | 3     |
 
 ### Sign-in and account
 
