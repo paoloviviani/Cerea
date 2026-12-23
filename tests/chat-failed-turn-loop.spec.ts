@@ -13,7 +13,7 @@ function countRequests(page: Page) {
 	const counts = { stream: 0, data: 0 };
 	page.on("request", (req) => {
 		const url = req.url();
-		if (/\/conversation\/[a-f0-9]{24}\/stream/.test(url)) counts.stream += 1;
+		if (/\/conversations\/[a-f0-9]{24}\/messages\/[^/]+\/events/.test(url)) counts.stream += 1;
 		else if (/\/conversation\/[a-f0-9]{24}\/__data\.json/.test(url)) counts.data += 1;
 	});
 	return counts;
