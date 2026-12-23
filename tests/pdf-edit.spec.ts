@@ -1164,7 +1164,8 @@ test.describe("an attached PDF, saved for real", () => {
 		});
 	}
 
-	test("the Needs-you bar floats while an attachment is edited", async ({ page }) => {
+	test("the Needs-you bar floats while an attachment is edited", async ({ page, mockOpenAI }) => {
+		await mockOpenAI.setDefaultScenario("plainText");
 		const agent = await agentAsks(page);
 		await attach(page, contract());
 		const viewer = await openChip(page);
