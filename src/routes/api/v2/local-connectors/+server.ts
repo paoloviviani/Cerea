@@ -5,9 +5,11 @@
  */
 
 import { json, type RequestHandler } from "@sveltejs/kit";
+import { codeAgentsAllowedFor } from "#lib/server/codeEnabled.ts";
 import { localMachineViews, requireLocalConnectors } from "#lib/server/localConnectors.ts";
 
 export const GET: RequestHandler = async ({ locals }) => {
 	const { userId } = requireLocalConnectors(locals);
-	return json({ machines: await localMachineViews(userId) });
+	const codeAgents = await codeAgentsAllowedFor(locals);
+	return json({ machines: await localMachineViews(userId, { codeAgents }) });
 };

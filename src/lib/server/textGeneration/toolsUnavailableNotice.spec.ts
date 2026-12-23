@@ -23,19 +23,21 @@ const WITH_CALL: Pick<Message, "updates">[] = [
 ];
 
 describe("toolsUnavailableNote", () => {
-	it("says the model has no tools when they are off, with or without earlier calls", () => {
+	it("says the model has no tools when they are off", () => {
 		expect(toolsUnavailableNote({ toolsEnabled: false, messages: PLAIN })).toBe(TOOLS_OFF_NOTE);
-		expect(toolsUnavailableNote({ toolsEnabled: false, messages: WITH_CALL })).toBe(TOOLS_OFF_NOTE);
-	});
-
-	it("warns a tool-capable model only when earlier answers called tools", () => {
-		expect(toolsUnavailableNote({ toolsEnabled: true, messages: WITH_CALL })).toBe(
-			TOOLS_UNAVAILABLE_NOTE
-		);
-		expect(toolsUnavailableNote({ toolsEnabled: true, messages: PLAIN })).toBeUndefined();
 	});
 
 	it("does not blame a tool-capable model or advise another one", () => {
-		expect(TOOLS_UNAVAILABLE_NOTE).not.toMatch(/model/i);
+		expect(toolsUnavailableNote({ toolsEnabled: true, messages: PLAIN })).toBe(
+			TOOLS_UNAVAILABLE_NOTE
+		);
+		expect(TOOLS_UNAVAILABLE_NOTE).not.toMatch(/\bmodel\b/i);
+	});
+
+	it("adds that earlier calls happened, so the model does not deny them", () => {
+		for (const toolsEnabled of [true, false]) {
+			expect(toolsUnavailableNote({ toolsEnabled, messages: PLAIN })).not.toContain("did run");
+			expect(toolsUnavailableNote({ toolsEnabled, messages: WITH_CALL })).toContain("did run");
+		}
 	});
 });

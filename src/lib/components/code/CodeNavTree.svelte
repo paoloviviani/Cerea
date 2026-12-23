@@ -40,6 +40,7 @@
 	import LucideGitBranch from "~icons/lucide/git-branch";
 	import LucideGitFork from "~icons/lucide/git-fork";
 	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideUnplug from "~icons/lucide/unplug";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import LucidePencil from "~icons/lucide/pencil";
 	import LucideUsers from "~icons/lucide/users";
@@ -64,6 +65,7 @@
 	import {
 		confirmDevice,
 		revokeDevice,
+		setAgentUse,
 		setNeverReview,
 		archiveAgent,
 		deleteAgent,
@@ -162,6 +164,7 @@
 		| { kind: "agent-delete"; device: CodeDeviceView; agent: CodeAgentSession }
 		| { kind: "workspace"; device: CodeDeviceView; workspace: CodeWorkspace }
 		| { kind: "device"; device: CodeDeviceView }
+		| { kind: "agents-off"; device: CodeDeviceView }
 		| null
 	>(null);
 
@@ -460,10 +463,25 @@
 		}
 	}
 
+	/** Only where the computer would still be good for something: its connectors. */
+	const canStopAgents = $derived(
+		page.data.localConnectorsEnabled === true && !page.data.localConnectorsDenied
+	);
+
 	async function handleRevoke(id: string) {
 		// A failure propagates to the confirm dialog, which stays open with the
 		// reason under it (and a retry) rather than closing on a silent banner.
 		await revokeDevice(id);
+		leaveDevice(id);
+	}
+
+	async function handleStopAgents(id: string) {
+		await setAgentUse(id, false);
+		leaveDevice(id);
+	}
+
+	/** A computer that is no longer in the Agents panel. */
+	function leaveDevice(id: string) {
 		// The server said yes: the card goes now. The list is re-read in the
 		// background, never awaited: a slow or failing re-read must not hold
 		// the dialog busy (or report a revoke that happened as a failure).
@@ -920,12 +938,22 @@
 										{m["code.cloud.delete"]()}
 									</DropdownMenu.Item>
 								{:else}
+									{#if canStopAgents && !device.cloudEnvironmentId}
+										<DropdownMenu.Item
+											class={MENU_ITEM}
+											data-testid="stop-agents"
+											onSelect={() => (confirmRequest = { kind: "agents-off", device })}
+										>
+											<LucideUnplug class="size-4 opacity-90 dark:opacity-80" />
+											{m["code.nav.stop_agents"]()}
+										</DropdownMenu.Item>
+									{/if}
 									<DropdownMenu.Item
 										class={MENU_ITEM_DANGER}
 										onSelect={() => (confirmRequest = { kind: "device", device })}
 									>
 										<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.nav.remove"]()}
+										{m["code.nav.remove_machine_button"]()}
 									</DropdownMenu.Item>
 								{/if}
 							</RowMenu>
@@ -1498,9 +1526,7 @@
 		<CodeConfirmDialog
 			title={request.device.status === "pending"
 				? m["code.nav.reject_title"]()
-				: request.device.reenroll === "revoked"
-					? m["code.nav.remove_machine"]()
-					: m["code.nav.remove_pairing_title"]()}
+				: m["code.nav.remove_machine"]()}
 			target={request.device.name}
 			message={request.device.status === "pending"
 				? m["code.nav.reject_message"]()
@@ -1509,13 +1535,22 @@
 					: m["code.nav.revoke_message"]()}
 			confirmLabel={request.device.status === "pending"
 				? m["code.nav.reject_machine"]()
-				: request.device.reenroll === "revoked"
-					? m["code.nav.remove_machine_button"]()
-					: m["code.nav.revoke_pairing"]()}
-			busyLabel={request.device.reenroll === "revoked"
-				? m["code.nav.removing"]()
-				: m["code.nav.revoking"]()}
+				: m["code.nav.remove_machine_button"]()}
+			busyLabel={request.device.status === "pending"
+				? m["code.nav.revoking"]()
+				: m["code.nav.removing"]()}
 			onconfirm={() => handleRevoke(request.device.id)}
+			onclose={() => (confirmRequest = null)}
+		/>
+	{:else if request.kind === "agents-off"}
+		<CodeConfirmDialog
+			title={m["code.nav.stop_agents_title"]()}
+			target={request.device.name}
+			message={m["code.nav.stop_agents_message"]()}
+			confirmLabel={m["code.nav.stop_agents"]()}
+			busyLabel={m["code.nav.stopping"]()}
+			icon={LucideUnplug}
+			onconfirm={() => handleStopAgents(request.device.id)}
 			onclose={() => (confirmRequest = null)}
 		/>
 	{:else}
