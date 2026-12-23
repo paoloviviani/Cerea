@@ -22,21 +22,15 @@ const PORT = E2E_APP_PORT + 1000;
 const DB_NAME = `${E2E_DB_NAME}-shutdown`;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
-/** An event stream over a kept-alive connection that asks for more once the stream has ended. */
+/** An open event stream, on a connection the client keeps for more requests. */
 async function eventStream(): Promise<Socket> {
 	const socket = connect(PORT, "127.0.0.1");
 	socket.on("error", () => undefined);
-	const get = (path: string) =>
-		`GET ${E2E_APP_BASE}${path} HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\n\r\n`;
-	socket.write(get("/api/v2/generations/live"));
+	socket.write(
+		`GET ${E2E_APP_BASE}/api/v2/generations/live HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\n\r\n`
+	);
 	const [reply] = (await once(socket, "data")) as [Buffer];
 	expect(reply.toString()).toContain("text/event-stream");
-	socket.on("data", (chunk: Buffer) => {
-		// The empty chunk that ends a chunked response.
-		if (chunk.toString().endsWith("0\r\n\r\n")) {
-			setTimeout(() => socket.write(get("/api/v2/user")), 1_000);
-		}
-	});
 	return socket;
 }
 

@@ -18,10 +18,11 @@ export PUBLIC_VERSION=$(node -p "require('./package.json').version")
 
 # The shell is the container's first process: a stop signal reaches only it, so it hands the signal
 # to the server and waits for it to end. (Not `exec`: as the first process, dotenv would report a
-# server killed by a signal, for example out of memory, as a clean exit.)
+# server killed by a signal, for example out of memory, as a clean exit.) Ctrl-C in a terminal
+# reaches the server directly.
 dotenv -e /app/.env -c -- node --dns-result-order=ipv4first /app/server.js &
 server=$!
-trap 'kill -TERM "$server" 2>/dev/null' TERM INT
+trap 'kill -TERM "$server" 2>/dev/null' TERM
 # A signal interrupts `wait`, so wait again until the server is gone; its exit code is the last answer.
 while kill -0 "$server" 2>/dev/null; do wait "$server"; done
 wait "$server"
