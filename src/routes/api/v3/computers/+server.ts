@@ -9,13 +9,15 @@ import {
 	removeComputer,
 	updateComputer,
 } from "#lib/server/api/v3/computers.ts";
-import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
+import { apiMethodNotAllowed, apiRoute, requireRecentSignIn } from "#lib/server/api/v3/route.ts";
 
 const before = async ({ locals }: { locals: App.Locals }) => void (await computersCaller(locals));
 
-export const GET = apiRoute(listComputersEndpoint, ({ locals, query }) =>
-	apiComputers(locals, query)
-);
+export const GET = apiRoute(listComputersEndpoint, ({ locals, query }) => {
+	// What `/api/v2/code/devices` answers, which is behind a recent sign-in.
+	if (query.include === "agents") requireRecentSignIn(locals);
+	return apiComputers(locals, query);
+});
 
 export const PATCH = apiRoute(
 	updateComputerEndpoint,

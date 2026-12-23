@@ -81,6 +81,17 @@ import {
 	updateSubAgentEndpoint,
 	updateTaskEndpoint,
 } from "./tasks.ts";
+// Agents and what belongs to them: each list is its group's own file, filled there.
+import { agentApprovalEndpoints } from "./agentApprovals.ts";
+import { agentSessionEndpoints } from "./agentSessions.ts";
+import { agentSettingsEndpoints } from "./agentSettings.ts";
+import { agentTimelineEndpoints } from "./agentTimeline.ts";
+import { cloudEnvironmentEndpoints } from "./cloudEnvironments.ts";
+import { gitEndpoints } from "./git.ts";
+import { scheduleEndpoints } from "./schedules.ts";
+import { terminalEndpoints } from "./terminals.ts";
+import { workspaceFileEndpoints } from "./workspaceFiles.ts";
+import { workspaceEndpoints } from "./workspaces.ts";
 
 export const ENDPOINTS: readonly Endpoint[] = [
 	discoveryEndpoint,
@@ -163,4 +174,15 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	updateTaskEndpoint,
 	deleteTaskEndpoint,
 	getEventsEndpoint,
+	// Agents and what belongs to them.
+	...agentSessionEndpoints,
+	...agentTimelineEndpoints,
+	...agentApprovalEndpoints,
+	...agentSettingsEndpoints,
+	...workspaceEndpoints,
+	...workspaceFileEndpoints,
+	...gitEndpoints,
+	...terminalEndpoints,
+	...cloudEnvironmentEndpoints,
+	...scheduleEndpoints,
 ];

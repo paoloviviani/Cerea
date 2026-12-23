@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { error, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
+import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { defineEndpoint } from "#lib/api/v3/define.ts";
 import { STEP_UP_WINDOW_MS } from "#lib/server/code/stepUp.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -169,7 +170,9 @@ describe("apiRoute", () => {
 			"Something went wrong.",
 		],
 	])("turns what a handler throws into a problem", async (thrower, status, code, detail) => {
-		const { res, json } = await call(apiRoute(entry, thrower as never));
+		// `internal` is every entry's; the rest it has to list.
+		const listed = { ...entry, errors: [code as ErrorCode] };
+		const { res, json } = await call(apiRoute(listed, thrower as never));
 		expect(res.status).toBe(status);
 		expect(res.headers.get("content-type")).toBe("application/problem+json");
 		expect(json).toMatchObject({ status, code, detail, requestId: "req-1" });
@@ -295,5 +298,37 @@ describe("apiRoute's body limit", () => {
 			expect((await send(refusing, stream, locals)).status).toBe(status);
 			expect(read.chunks).toBe(0);
 		}
+	});
+});
+
+describe("a query parameter that is a list", () => {
+	const list = defineEndpoint({
+		name: "testList",
+		method: "GET",
+		path: "/api/v3/list",
+		area: "account",
+		access: "user",
+		recentSignIn: false,
+		summary: "A test entry.",
+		errors: [],
+		query: z.object({
+			path: z.array(z.string()).max(2).optional(),
+			one: z.string().optional(),
+		}),
+		response: z.object({ path: z.array(z.string()).optional(), one: z.string().optional() }),
+	});
+	const handler = apiRoute(list, ({ query }) => query);
+	const get = async (query: string) =>
+		(await call(handler, { method: "GET", query, params: {} })).json;
+
+	it("takes every value, one value as a list of one, and none as absent", async () => {
+		expect(await get("?path=a&path=b")).toEqual({ path: ["a", "b"] });
+		expect(await get("?path=a")).toEqual({ path: ["a"] });
+		expect(await get("")).toEqual({});
+		expect((await get("?path=a&path=b&path=c")).code).toBe("invalid_request");
+	});
+
+	it("leaves a single parameter to its first value", async () => {
+		expect(await get("?one=a&one=b")).toEqual({ one: "a" });
 	});
 });

@@ -40,7 +40,9 @@ export const realGate: TransferGate = {
 
 function requireTransfer(gate: TransferGate, deviceId: string): void {
 	const caps = gate.capabilities(deviceId);
-	if (!caps) throw new OpError("unavailable", "This machine is not connected.");
+	if (!caps) {
+		throw new OpError("unavailable", "This machine is not connected.", { notConnected: true });
+	}
 	if (!caps.fileTransfer)
 		throw new OpError("unsupported", "This machine cannot copy files yet; update galopin.");
 }

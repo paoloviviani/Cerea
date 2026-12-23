@@ -219,18 +219,29 @@ func (at *agentTools) cleanup(ctx context.Context, tc *toolCaller, call backend.
 			continue
 		}
 		if !listed {
-			// Already deleted or archived by a person: nothing to stop or
-			// delete, only the bookkeeping.
-			o.Deleted = true
-			gone = append(gone, id)
-			outcomes = append(outcomes, o)
-			continue
+			// Absence from this listing (non-archived workspaces, perhaps cut) is not
+			// "deleted". Absence from a whole one of every workspace is: only the
+			// bookkeeping is left. Otherwise it is deleted below, where the engine says.
+			everywhere, complete := at.mc.listEverywhere(ctx)
+			_, _, unresolved := at.mc.resolveSession(id)
+			switch {
+			case !everywhere[id] && complete:
+				o.Deleted = true
+				gone = append(gone, id)
+				outcomes = append(outcomes, o)
+				continue
+			case unresolved != nil:
+				o.Failed = "could not tell whether it is still there"
+				outcomes = append(outcomes, o)
+				failedBelow[parent] = id
+				continue
+			}
 		}
 		status := s.Status
 		if st, ok := at.mc.mat.Status(id); ok && st != "" {
 			status = st
 		}
-		if status != backend.StatusIdle {
+		if status != "" && status != backend.StatusIdle {
 			raw, _ := json.Marshal(map[string]string{"sessionId": id})
 			if _, operr := at.mc.opSessionCancel(ctx, raw); operr != nil {
 				o.Failed = "could not stop its running turn: " + operr.Message
