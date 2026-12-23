@@ -1,19 +1,20 @@
-/** Terminals, from a page. */
+/** Terminals, from a page: `/api/v3/terminals`. */
 
+import type { TerminalItem } from "#lib/api/v3/terminals.ts";
+import { TERMINAL_CONNECT_PATH } from "#lib/api/v3/terminalSocket.ts";
 import type { Terminal } from "#lib/types/machineProtocol.ts";
-import superjson from "superjson";
+import { apiV3 } from "#lib/utils/apiV3.ts";
 import { base } from "#lib/utils/base.ts";
-import { flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
-import {
-	terminalsClose,
-	terminalsList,
-	terminalsOpen,
-	terminalsRename,
-	terminalsTicket,
-} from "#lib/codeContract.ts";
-import { CodeApiError, call, request } from "#lib/code/client.ts";
+import { codeV3, panelError } from "#lib/code/client.ts";
 
 // -- the terminal (ADR 0090, PROTOCOL.md §9) ----------------------------------
+
+/** A terminal as the panel shows one: what the API sends, its name under `title`. */
+export type PanelTerminal = Omit<Terminal, "pid" | "offset" | "viewers">;
+
+function panelTerminal({ name, ...item }: TerminalItem): PanelTerminal {
+	return { ...item, title: name, state: item.state as PanelTerminal["state"] };
+}
 
 /** Raised only by `mintTerminalTicket`, when the session's OIDC `auth_time`
  * is stale or missing (ADR 0090 D6): the UI's cue to send the person
@@ -29,32 +30,51 @@ export class TerminalReauthRequired extends Error {
 export async function listWorkspaceTerminals(
 	deviceId: string,
 	workspaceId: string
-): Promise<{ terminals: Terminal[] }> {
-	return call(terminalsList, { params: { id: workspaceId }, query: { device: deviceId } });
+): Promise<{ terminals: PanelTerminal[] }> {
+	const terminals: PanelTerminal[] = [];
+	let cursor: string | null = null;
+	do {
+		const query = new URLSearchParams({ computerId: deviceId, workspaceId, limit: "100" });
+		if (cursor) query.set("cursor", cursor);
+		const page: { items: TerminalItem[]; nextCursor: string | null } = await codeV3(
+			`/terminals?${query}`
+		);
+		terminals.push(...page.items.map(panelTerminal));
+		cursor = page.nextCursor;
+	} while (cursor);
+	// The pages are by id; the tabs have always been in the order the terminals were opened.
+	terminals.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	return { terminals };
 }
 
 export async function openTerminal(
 	deviceId: string,
 	workspaceId: string,
 	input: { cols: number; rows: number; cwd?: string; title?: string }
-): Promise<{ terminal: Terminal }> {
-	return call(terminalsOpen, {
-		params: { id: workspaceId },
-		query: { device: deviceId },
-		body: input,
+): Promise<{ terminal: PanelTerminal }> {
+	const { title, ...rest } = input;
+	const item = await codeV3<TerminalItem>("/terminals", {
+		method: "POST",
+		body: {
+			computerId: deviceId,
+			workspaceId,
+			...rest,
+			...(title !== undefined ? { name: title } : {}),
+		},
 	});
+	return { terminal: panelTerminal(item) };
 }
 
 export async function renameTerminal(
 	deviceId: string,
 	terminalId: string,
 	title: string
-): Promise<{ terminal: Terminal }> {
-	return call(terminalsRename, {
-		params: { id: terminalId },
-		query: { device: deviceId },
-		body: { title },
+): Promise<{ terminal: PanelTerminal }> {
+	const item = await codeV3<TerminalItem>("/terminals", {
+		method: "PATCH",
+		body: { computerId: deviceId, terminalId, name: title },
 	});
+	return { terminal: panelTerminal(item) };
 }
 
 export async function closeTerminal(
@@ -62,10 +82,10 @@ export async function closeTerminal(
 	terminalId: string,
 	force = false
 ): Promise<{ ok: true }> {
-	return call(terminalsClose, {
-		params: { id: terminalId },
-		query: { device: deviceId, force: force ? "true" : undefined },
-	});
+	const query = new URLSearchParams({ computerId: deviceId, terminalId });
+	if (force) query.set("force", "true");
+	await codeV3(`/terminals?${query}`, { method: "DELETE" });
+	return { ok: true };
 }
 
 /**
@@ -75,48 +95,28 @@ export async function closeTerminal(
  * once they're back, rather than showing this as an ordinary failure.
  */
 export async function mintTerminalTicket(deviceId: string, terminalId: string): Promise<string> {
-	const response = await request(terminalsTicket, {
-		params: { id: terminalId },
-		query: { device: deviceId },
-		body: {},
-	});
-	// A body's response stream can only be read once — `response.text()`
-	// below is the one read for this whole function, branch-independent, so
-	// a 401 that isn't the reauth shape still falls through to a normal
-	// CodeApiError instead of crashing on a second read.
-	const text = await response.text();
-	if (response.status === 401) {
-		// The reauth body is a normal superjsonResponse (like every other
-		// success-shaped payload from this forwarder — it's a 401 status
-		// with an ordinary body, not a SvelteKit `error()` throw), so it
-		// needs superjson.parse, not a bare JSON.parse.
-		let code: string | undefined;
-		try {
-			code = (superjson.parse(text) as { code?: string }).code;
-		} catch {
-			/* not the reauth shape — falls through to the generic failure below */
-		}
-		if (code === "reauth_required") {
-			// Older than the terminal's own window is older than /code's: the
-			// whole panel is stale, not just this ticket.
-			flagCodeReauth();
+	try {
+		const { ticket } = await apiV3<{ ticket: string }>("/terminals/ticket", {
+			method: "POST",
+			body: { computerId: deviceId, terminalId },
+		});
+		return ticket;
+	} catch (err) {
+		const error = panelError(err);
+		// Older than the terminal's own window is older than /code's: the whole
+		// panel is stale, not just this ticket.
+		if ((error as { code?: string }).code === "reauth_required") {
 			throw new TerminalReauthRequired();
 		}
+		throw error;
 	}
-	if (!response.ok) {
-		// Every other non-2xx here is a SvelteKit `error()` throw (plain
-		// JSON `{message}`), same as `unwrap`'s own error branch.
-		let message = text || `The request failed with status ${response.status}.`;
-		try {
-			message = (JSON.parse(text) as { message?: string }).message ?? message;
-		} catch {
-			/* not JSON — the raw text is the best available */
-		}
-		throw new CodeApiError(message, response.status);
-	}
-	const { ticket } = (text ? superjson.parse(text) : null) as { ticket: string };
-	return ticket;
 }
+
+/**
+ * The older address of the terminal's socket, for a reverse proxy that does not pass the new one
+ * yet. To be removed, with `fallback` in `terminalSocketUrl`, when the old route is.
+ */
+const OLD_CONNECT_PATH = "/api/v2/code/terminal";
 
 /**
  * The WebSocket URL for one terminal ticket, built the same base-aware way
@@ -124,8 +124,9 @@ export async function mintTerminalTicket(deviceId: string, terminalId: string): 
  * for the page's own scheme, so it survives `APP_BASE=/chat` and a proxied
  * `https:` origin without any separate configuration.
  */
-export function terminalSocketUrl(ticket: string, from?: number): string {
-	const url = new URL(`${base}/api/v2/code/terminal`, location.href);
+export function terminalSocketUrl(ticket: string, from?: number, fallback = false): string {
+	const path = fallback ? OLD_CONNECT_PATH : TERMINAL_CONNECT_PATH;
+	const url = new URL(`${base}${path}`, location.href);
 	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 	url.searchParams.set("ticket", ticket);
 	if (from !== undefined) url.searchParams.set("from", String(from));

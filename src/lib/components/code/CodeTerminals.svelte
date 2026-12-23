@@ -18,8 +18,8 @@
 		openTerminal as apiOpenTerminal,
 		renameTerminal,
 		closeTerminal as apiCloseTerminal,
+		type PanelTerminal as Terminal,
 	} from "#lib/codeApi.ts";
-	import type { Terminal } from "#lib/types/machineProtocol.ts";
 
 	interface Props {
 		deviceId: string;

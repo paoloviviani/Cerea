@@ -29,7 +29,9 @@ answered 429 with `Retry-After`; its ticket is used up. A computer limits how ma
 runs.
 
 The web interface's older address, `/api/v2/code/terminal`, speaks the same but asks for an
-`Origin` always.
+`Origin` always. The web interface connects to the new address, and tries the older one when no
+connection to the new one has opened, for a reverse proxy that does not pass it yet. That fallback
+goes when the older address does.
 
 ## Binary frames: the terminal's bytes
 

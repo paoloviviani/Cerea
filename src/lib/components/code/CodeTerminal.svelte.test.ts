@@ -1,4 +1,5 @@
 import CodeTerminal from "./CodeTerminal.svelte";
+import { terminalSocketUrl } from "#lib/codeApi.ts";
 import { render } from "vitest-browser-svelte";
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -35,17 +36,21 @@ class FakeWebSocket {
 	 * (which every send guards on) after the async ticket mint, so a test must
 	 * wait for the socket, not just for xterm's DOM, before typing. */
 	static constructed = 0;
+	/** The latest socket's listeners of every kind, so a test can open and drop it. */
+	static listeners: Record<string, Array<(event: unknown) => void>> = {};
 	/** The latest socket's message listeners, so a test can deliver output. */
 	static messageListeners: Array<(event: { data: unknown }) => void> = [];
 	constructor() {
 		FakeWebSocket.constructed += 1;
 		FakeWebSocket.messageListeners = [];
+		FakeWebSocket.listeners = {};
 	}
 	readyState = FakeWebSocket.OPEN;
 	binaryType = "arraybuffer";
 	addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-		/* open and close never fire, so the component cannot be knocked into a
-		 * reconnect here; only message listeners are kept, for `deliverOutput` */
+		/* open and close fire only when a test says so, so the component cannot be
+		 * knocked into a reconnect on its own */
+		(FakeWebSocket.listeners[type] ??= []).push(listener as unknown as (event: unknown) => void);
 		if (type === "message") {
 			FakeWebSocket.messageListeners.push(
 				listener as unknown as (event: { data: unknown }) => void
@@ -780,4 +785,37 @@ describe("CodeTerminal reconnecting", () => {
 		await closeAndExpectRetryAfter(1_000);
 		expect(shown()).not.toContain(NOTICE);
 	});
+});
+
+/** The addresses asked of `terminalSocketUrl`: the third argument says "the older one". */
+describe("CodeTerminal's socket address", () => {
+	const older = () => vi.mocked(terminalSocketUrl).mock.calls.map((call) => call[2]);
+	const emit = (type: string) =>
+		FakeWebSocket.listeners[type]?.forEach((listener) => listener({ code: 1006, reason: "" }));
+	/** Drops the current socket and waits for the next one, past the retry delay. */
+	async function reconnect() {
+		const before = FakeWebSocket.constructed;
+		emit("close");
+		await vi.waitFor(() => expect(FakeWebSocket.constructed).toBe(before + 1), {
+			timeout: 8000,
+		});
+	}
+
+	beforeEach(() => vi.mocked(terminalSocketUrl).mockClear());
+
+	it("tries the older one when the first never opened, and keeps what opened", async () => {
+		await mountTerminal();
+		await reconnect();
+		expect(older()).toEqual([false, true]);
+		emit("open");
+		await reconnect();
+		expect(older()).toEqual([false, true, true]);
+	}, 20_000);
+
+	it("stays on the new one once it has opened", async () => {
+		await mountTerminal();
+		emit("open");
+		await reconnect();
+		expect(older()).toEqual([false, false]);
+	}, 20_000);
 });

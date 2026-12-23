@@ -60,7 +60,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 - `/api/v2/code/machine`: the machine link. Outside: galopin.
 - `/api/v2/code/browser`: the browser extension's pipe. Outside: browser extension.
-- `/api/v2/code/terminal`: a terminal. Step 3.
+- `/api/v2/code/terminal`: a terminal. Step 3. The web interface uses it only when the new
+  address cannot be opened, for one release.
 - `/api/v3/terminals/connect`: the same for apps and the web
   ([public-api-terminals.md](public-api-terminals.md)). Step 3.
 - `/api/transcribe/live`: live dictation. Step 1 ([what it needs for an app](app-live-dictation.md)).
@@ -360,39 +361,39 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Workspaces, files, git and terminals
 
-| Route                                                        | Methods  | For                          | Place |
-| ------------------------------------------------------------ | -------- | ---------------------------- | ----- |
-| `/api/v2/code/v1/workspaces`                                 | GET POST | list, open                   | 3     |
-| `/api/v2/code/v1/workspaces/suggest`                         | GET      | folder suggestions           | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]`                     | GET      | read one                     | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/agents`              | GET      | its sessions                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/archive`             | POST     | archive                      | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/title`               | POST     | rename                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files`               | GET      | list a folder                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/content`       | GET POST | read and save a file         | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/delete`        | POST     | delete                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/download`      | GET      | download a file              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/find`          | GET      | find by name                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/grep`          | GET      | search contents              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/raw`           | GET      | file bytes for a preview     | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/stat`          | GET      | one file's details           | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/status`        | GET      | changed files                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/begin`  | POST     | start an upload              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/chunk`  | POST     | send a piece                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/commit` | POST     | finish                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/abort`  | POST     | cancel                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/zip`           | GET      | download a folder            | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/branch`          | POST     | switch or create a branch    | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/branches`        | GET      | list branches                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/commit`          | POST     | commit                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/diff`            | GET      | diff                         | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/stage`           | POST     | stage                        | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/status`          | GET      | status                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/git/unstage`         | POST     | unstage                      | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/terminals`           | GET POST | list and open terminals      | 3     |
-| `/api/v2/code/v1/terminals/[id=codeId]`                      | DELETE   | close                        | 3     |
-| `/api/v2/code/v1/terminals/[id=codeId]/name`                 | POST     | rename                       | 3     |
-| `/api/v2/code/v1/terminals/[id=codeId]/ticket`               | POST     | single-use ticket to connect | 3     |
+| Route                                                        | Methods  | For                            | Place |
+| ------------------------------------------------------------ | -------- | ------------------------------ | ----- |
+| `/api/v2/code/v1/workspaces`                                 | GET POST | list, open                     | 3     |
+| `/api/v2/code/v1/workspaces/suggest`                         | GET      | folder suggestions             | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]`                     | GET      | read one                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/agents`              | GET      | its sessions                   | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/archive`             | POST     | archive                        | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/title`               | POST     | rename                         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files`               | GET      | list a folder                  | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/content`       | GET POST | read and save a file           | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/delete`        | POST     | delete                         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/download`      | GET      | download a file                | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/find`          | GET      | find by name                   | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/grep`          | GET      | search contents                | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/raw`           | GET      | file bytes for a preview       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/stat`          | GET      | one file's details             | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/status`        | GET      | changed files                  | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/begin`  | POST     | start an upload                | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/chunk`  | POST     | send a piece                   | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/commit` | POST     | finish                         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/abort`  | POST     | cancel                         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/zip`           | GET      | download a folder              | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/branch`          | POST     | switch or create a branch      | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/branches`        | GET      | list branches                  | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/commit`          | POST     | commit                         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/diff`            | GET      | diff                           | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/stage`           | POST     | stage                          | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/status`          | GET      | status                         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/git/unstage`         | POST     | unstage                        | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/terminals`           | GET POST | list and open terminals †      | 3     |
+| `/api/v2/code/v1/terminals/[id=codeId]`                      | DELETE   | close †                        | 3     |
+| `/api/v2/code/v1/terminals/[id=codeId]/name`                 | POST     | rename †                       | 3     |
+| `/api/v2/code/v1/terminals/[id=codeId]/ticket`               | POST     | single-use ticket to connect † | 3     |
 
 ### Cloud environments and schedules
 

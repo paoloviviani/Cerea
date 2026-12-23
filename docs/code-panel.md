@@ -15,7 +15,8 @@ its own OIDC credential. Your deployment runs no model for it and keeps no code.
 Nothing extra: no relay, container or port. The chat process serves the computer link
 (`/api/v2/code/machine`, a WebSocket) and the galopin binaries, checksums and installer under
 `<base>/galopin/`. If your own reverse proxy lets only some paths through, allow that WebSocket, the
-terminal's (`/api/v2/code/terminal`, and `/api/v3/terminals/connect` for native apps), and `<base>/api/v2/runs/` and `<base>/api/v2/transfer/` (POST, HEAD, PATCH and Range
+terminal's (`/api/v3/terminals/connect`; the web interface falls back to `/api/v2/code/terminal`
+where that one cannot be opened, for one release only), and `<base>/api/v2/runs/` and `<base>/api/v2/transfer/` (POST, HEAD, PATCH and Range
 requests), which computers use for connectors and file copies.
 
 The panel assumes a single chat replica, because the computer links live in one process.

@@ -158,7 +158,7 @@ describe("codeApi and the flag", () => {
 	it("a terminal ticket's reauth_required flips it too, and is still the terminal's own error", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => reauthResponse())
+			vi.fn(async () => Response.json({ code: "reauth_required", detail: "x" }, { status: 401 }))
 		);
 		await expect(mintTerminalTicket("d1", "t1")).rejects.toBeInstanceOf(TerminalReauthRequired);
 		expect(codeReauth.required).toBe(true);
