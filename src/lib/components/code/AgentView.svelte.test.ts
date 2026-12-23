@@ -316,6 +316,22 @@ describe("AgentView model on the first open", () => {
 		await pill(screen, "Fast one").toBeVisible();
 	});
 
+	it("keeps what it showed when a later read fails", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [LIST];
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+		const reads = fake.snapshotReads;
+		fake.snapshotFailures = 1;
+		// The end of the history re-reads a session that named no model.
+		await arrive([]);
+		await vi.waitFor(() => expect(fake.snapshotReads).toBeGreaterThan(reads));
+		await vi.waitFor(() => expect(fake.snapshotFailures).toBe(0));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(screen.getByTestId("permission-mode-ask")).toBeVisible();
+		await pill(screen, "Fast one").toBeVisible();
+	});
+
 	it("names the session's own model once reading its history made the computer open it", async () => {
 		await browserPage.viewport(1200, 800);
 		fake.modelLists = [LIST];

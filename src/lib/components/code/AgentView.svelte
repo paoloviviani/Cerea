@@ -675,6 +675,7 @@
 		void deviceId;
 		void agentId;
 		snapshotEpoch += 1;
+		snapshotLive = true;
 		modelRetries = 0;
 		refreshAgent();
 		(async () => {
@@ -695,12 +696,16 @@
 			stopResume();
 			clearTimeout(modelRetryTimer);
 			snapshotEpoch += 1;
+			snapshotLive = false;
 		};
 	});
 
 	/** Bumped when the view moves to another session or its computer goes away:
 	 * an answer that lands after that is of the old one, and dropped. */
 	let snapshotEpoch = 0;
+	/** Off while the computer is offline and once the view is gone: a composer
+	 * action that ends after that must not start asking again. */
+	let snapshotLive = false;
 	/** Waits before the session and its model list are asked for again while the
 	 * model is unknown: a computer or a folder that is still starting answers
 	 * the first read with an error, or with a list that is not complete yet. */
@@ -731,6 +736,7 @@
 	 * selector label from the daemon's own word, never from what a request
 	 * claimed. */
 	async function refreshAgent(lists = true) {
+		if (!snapshotLive) return;
 		const epoch = snapshotEpoch;
 		try {
 			const detail = await getAgent(deviceId, agentId);
@@ -746,11 +752,13 @@
 		} catch (err) {
 			if (epoch !== snapshotEpoch) return;
 			// The transcript carries its own states; a strip that only
-			// errors when the daemon is off is worse than fallbacks.
-			agent = null;
-			agentCwd = null;
-			// A session that is gone stays gone; anything else may pass.
-			if (!(err instanceof CodeApiError && err.status === 404)) retryModel();
+			// errors when the daemon is off is worse than fallbacks. A session
+			// that is gone stays gone; anything else may pass, so what was read
+			// before stays on screen.
+			if (err instanceof CodeApiError && err.status === 404) {
+				agent = null;
+				agentCwd = null;
+			} else retryModel();
 		}
 	}
 
@@ -971,8 +979,9 @@
 							else historyPending = false;
 							saveTranscript(key);
 							// Reading the history is what makes goose or Vibe open a session it
-							// did not hold since it started: only now can it say the model.
-							if (!agent?.modelId) void refreshAgent(modelUnknown());
+							// did not hold since it started: only now can it say the model
+							// and list its modes.
+							if (!agent?.modelId) void refreshAgent();
 						},
 						onHistoryMeta: (meta) => {
 							if (staged && !swapped) {

@@ -167,7 +167,7 @@ func TestModelsWaitsForAFolderTheServerHasNotLoaded(t *testing.T) {
 	}
 
 	wait := modelsFolderWait
-	modelsFolderWait = 300 * time.Millisecond
+	modelsFolderWait = time.Second
 	t.Cleanup(func() { modelsFolderWait = wait })
 	never.Store(true)
 	reads.Store(10)
