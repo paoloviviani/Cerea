@@ -71,7 +71,15 @@ const settingsSchema = z.object({
 	...localeFields,
 });
 
-export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
+/**
+ * `POST` saves the whole row, as pages open during an upgrade send it: a field left out takes its
+ * default. `PATCH` changes the fields sent and no others: the web's own settings, which the public
+ * API does not have.
+ */
+async function save(
+	{ request, locals, getClientAddress }: Parameters<RequestHandler>[0],
+	onlySent: boolean
+) {
 	// A settings row belongs to a signed-in user. Where sign-in is configured an
 	// anonymous write only mints orphan rows (audit M2), so it is refused. Where
 	// it is not (anonymous deployments) the row is keyed by the session cookie,
@@ -97,10 +105,15 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	const { accent, sidebar, background, locale, ...parsedSettings } = settingsSchema.parse(body);
 	const streamingMode = resolveStreamingMode(parsedSettings);
 
-	const settings = {
+	const whole = {
 		...parsedSettings,
 		streamingMode,
 	} satisfies SettingsEditable;
+	const settings: Partial<SettingsEditable> = onlySent
+		? Object.fromEntries(
+				Object.entries(whole).filter(([field]) => Object.hasOwn(body as object, field))
+			)
+		: whole;
 
 	await withRelaySwitch(locals.user?._id, parsedSettings.relayedCoordinationEnabled, () =>
 		updateSettings(
@@ -114,6 +127,10 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 				},
 				$setOnInsert: {
 					createdAt: new Date(),
+					// A row holds a default model from the start.
+					...(settings.activeModel === undefined
+						? { activeModel: DEFAULT_SETTINGS.activeModel }
+						: {}),
 				},
 				...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
 			},
@@ -124,4 +141,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	);
 	// return ok response
 	return new Response();
-};
+}
+
+export const POST: RequestHandler = (event) => save(event, false);
+export const PATCH: RequestHandler = (event) => save(event, true);

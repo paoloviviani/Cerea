@@ -15,7 +15,7 @@ const SETTINGS = `${E2E_APP_BASE}/settings/application`;
 
 const saved = (page: Page) =>
 	page.waitForResponse(
-		(r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/settings")
+		(r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith("/settings")
 	);
 
 /** The computed colour a probe element gets from the compiled stylesheet. */

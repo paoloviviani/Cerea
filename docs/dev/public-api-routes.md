@@ -132,7 +132,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/user/validate-token`       | POST           | grant admin with the server's admin token | outside: administration               |
 | `/api/v2/user`                   | GET            | signed-in user                            | 0                                     |
 | `/api/v2/user/settings`          | GET POST       | read and save settings                    | 1                                     |
-| `/settings/(nav)`                | POST           | save settings (the web's store)           | 1                                     |
+| `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                     |
 | `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                     |
 | `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                     |
 | `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats     | 3                                     |

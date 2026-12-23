@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 import { collections, ready } from "#lib/server/database.ts";
 import { createTestUser, cleanupTestData } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
-import { POST as legacySettingsPOST } from "./+server";
+import { PATCH as settingsPATCH, POST as legacySettingsPOST } from "./+server";
 
 /**
  * The client settings store saves through THIS route (`POST /settings`),
@@ -152,5 +152,55 @@ describe("POST /settings (legacy save path)", () => {
 				post(locals, JSON.stringify({ activeModel: "x", hidePromptExamples: many }))
 			).rejects.toThrow();
 		});
+	});
+});
+
+describe("PATCH /settings (the web's own settings)", () => {
+	beforeEach(async () => {
+		await cleanupTestData();
+	}, 20000);
+
+	const send = (locals: App.Locals, body: unknown) =>
+		testRequest(settingsPATCH, {
+			path: "/settings",
+			locals,
+			method: "PATCH",
+			body: JSON.stringify(body),
+			headers: { "Content-Type": "application/json" },
+		});
+
+	it("changes the fields sent and leaves the others", async () => {
+		const { user, locals } = await createTestUser();
+		await collections.settings.insertOne({
+			userId: user._id,
+			activeModel: "kept",
+			memoryEnabled: true,
+			toolsOverrides: { m: true },
+			directPaste: true,
+			streamingMode: "raw",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+
+		const res = await send(locals, { hapticsEnabled: false, sidebar: "flat" });
+		expect(res.status).toBe(200);
+
+		expect(await collections.settings.findOne({ userId: user._id })).toMatchObject({
+			hapticsEnabled: false,
+			sidebar: "flat",
+			activeModel: "kept",
+			memoryEnabled: true,
+			toolsOverrides: { m: true },
+			directPaste: true,
+			streamingMode: "raw",
+		});
+	});
+
+	it("makes a row with a default model where there is none", async () => {
+		const { user, locals } = await createTestUser();
+		await send(locals, { directPaste: true });
+		const stored = await collections.settings.findOne({ userId: user._id });
+		expect(stored?.directPaste).toBe(true);
+		expect(typeof stored?.activeModel).toBe("string");
 	});
 });
