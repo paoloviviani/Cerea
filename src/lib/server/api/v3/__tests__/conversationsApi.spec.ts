@@ -345,6 +345,26 @@ describe("one conversation", () => {
 		expect((await collections.conversations.findOne({ _id }))?.archivedAt).toBeTruthy();
 	});
 
+	it("says whether archiving took the conversation out of a project", async () => {
+		const { owner } = await twoUsers();
+		const inProject = (await conversationOf(owner, { projectId: new ObjectId() })).toString();
+		const loose = (await conversationOf(owner)).toString();
+		const archive = (id: string, archived: boolean) =>
+			call(one.PATCH, owner, { params: { id }, body: { archived } });
+		expect((await archive(inProject, true)).body.leftProject).toBe(true);
+		expect((await archive(loose, true)).body.leftProject).toBe(false);
+		expect((await archive(loose, false)).body).not.toHaveProperty("leftProject");
+		const read = await call(one.GET, owner, { params: { id: loose } });
+		expect(read.body).not.toHaveProperty("leftProject");
+	});
+
+	it("refuses a model in the sentence the web shows", async () => {
+		const { owner } = await twoUsers();
+		const id = (await conversationOf(owner)).toString();
+		const res = await call(one.PATCH, owner, { params: { id }, body: { model: "hidden" } });
+		expect(res.body).toMatchObject({ detail: "Invalid model ID", fields: ["body.model"] });
+	});
+
 	it("is deleted, and all of them only with the confirmation", async () => {
 		const { owner, stranger } = await twoUsers();
 		const id = (await conversationOf(owner)).toString();

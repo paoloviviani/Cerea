@@ -8624,6 +8624,10 @@
 							"null"
 						]
 					},
+					"leftProject": {
+						"description": "Only in the answer to a change with `archived: true`: the conversation was in a project and has been taken out of it.",
+						"type": "boolean"
+					},
 					"createdAt": {
 						"type": "string"
 					},

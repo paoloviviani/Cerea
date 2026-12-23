@@ -322,7 +322,7 @@ export async function changeConversation(
 			body.model !== current.model &&
 			!(await maySelectModel(locals, body.model, await conversationOwnerFilter(current)))
 		) {
-			throw new ApiProblem("invalid_request", "This model cannot be used.", {
+			throw new ApiProblem("invalid_request", "Invalid model ID", {
 				fields: ["body.model"],
 			});
 		}
@@ -333,8 +333,14 @@ export async function changeConversation(
 		await moveConversationToProject({ locals, conversationId: id, projectId: body.projectId });
 		ringChats(locals);
 	}
+	let leftProject: boolean | undefined;
 	if (body.archived !== undefined) {
-		await setConversationArchived({ locals, conversationId: id, archived: body.archived });
+		const result = await setConversationArchived({
+			locals,
+			conversationId: id,
+			archived: body.archived,
+		});
+		if (body.archived) leftProject = result.leftProject;
 	}
 	const settings = {
 		title: body.title,
@@ -352,5 +358,5 @@ export async function changeConversation(
 		}
 		if (body.title !== undefined) ringChats(locals);
 	}
-	return conversationView(locals, _id);
+	return { ...(await conversationView(locals, _id)), leftProject };
 }
