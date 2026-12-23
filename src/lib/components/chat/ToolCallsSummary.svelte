@@ -1,22 +1,16 @@
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
-	import type { MessageToolUpdate } from "#lib/types/MessageUpdate.ts";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
-	import OpenReasoningResults from "./OpenReasoningResults.svelte";
-	import ToolUpdate from "./ToolUpdate.svelte";
-	import ToolAppView from "./ToolAppView.svelte";
 
-	type ProcessBlock =
-		| { type: "think"; content: string; closed: boolean }
-		| { type: "tool"; uuid: string; updates: MessageToolUpdate[] };
-
+	/** The line a finished turn's run of thinking and tool rows folds behind. The rows themselves
+	 * belong to ChatMessage, which shows them while `open`. */
 	interface Props {
-		blocks: ProcessBlock[];
 		toolCount: number;
+		open?: boolean;
 	}
 
-	let { blocks, toolCount }: Props = $props();
-	let isOpen = $state(false);
+	let { toolCount, open = $bindable() }: Props = $props();
+	const isOpen = $derived(open ?? false);
 
 	let label = $derived(
 		toolCount > 0
@@ -30,7 +24,7 @@
 	<button
 		type="button"
 		class="group/header flex max-w-full cursor-pointer items-center gap-1 text-left whitespace-nowrap focus:outline-hidden"
-		onclick={() => (isOpen = !isOpen)}
+		onclick={() => (open = !isOpen)}
 		aria-label={isOpen ? m["chat.tool_calls.collapse"]() : m["chat.tool_calls.expand"]()}
 	>
 		<span
@@ -46,25 +40,4 @@
 				: 'text-ink-faint'}"
 		/>
 	</button>
-
-	<!-- Child rows — aligned flush with the summary header -->
-	{#if isOpen}
-		<div class="mt-1 w-full">
-			{#each blocks as block, i (block.type === "tool" ? `tool-${block.uuid}-${i}` : `think-${i}`)}
-				{#if block.type === "think"}
-					<OpenReasoningResults content={block.content} loading={false} />
-				{:else}
-					<ToolUpdate tool={block.updates} loading={false} showApp={false} />
-				{/if}
-			{/each}
-		</div>
-	{/if}
-
-	<!-- The app views stay put: they are the result, not call detail, and moving or unmounting an
-	     iframe would reload its page. Always mounted here, so the fold only hides the rows. -->
-	{#each blocks as block, i (block.type === "tool" ? `app-${block.uuid}-${i}` : `think-${i}`)}
-		{#if block.type === "tool"}
-			<ToolAppView tool={block.updates} />
-		{/if}
-	{/each}
 </div>
