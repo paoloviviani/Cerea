@@ -275,6 +275,14 @@ async function refreshSessionViaGrant(
 	}
 }
 
+/** The session store failed, which says nothing about the sign-in. */
+class SessionStoreError extends Error {}
+
+const fromSessionStore = <T>(query: Promise<T>): Promise<T> =>
+	query.catch((cause) => {
+		throw new SessionStoreError("The session store failed", { cause });
+	});
+
 export async function findUser(
 	sessionId: string,
 	coupledCookieHash: string | undefined,
@@ -341,7 +349,7 @@ export async function findUser(
 			if (lockId) {
 				try {
 					// Read again: another request may have refreshed, and rotated the token, since.
-					const current = await collections.sessions.findOne({ sessionId });
+					const current = await fromSessionStore(collections.sessions.findOne({ sessionId }));
 					if (!current) return { user: null, invalidateSession: false };
 					session.oauth = current.oauth;
 					if (
@@ -368,23 +376,33 @@ export async function findUser(
 							return { user: null, invalidateSession: true };
 						}
 
-						await collections.sessions.updateOne(
-							{ sessionId },
-							{
-								$set: {
-									oauth: updatedOAuth,
-									updatedAt: new Date(),
-								},
-							}
+						await fromSessionStore(
+							collections.sessions.updateOne(
+								{ sessionId },
+								{
+									$set: {
+										oauth: updatedOAuth,
+										updatedAt: new Date(),
+									},
+								}
+							)
 						);
 
 						session.oauth = updatedOAuth;
 					}
 				} catch (err) {
-					logger.error(err, "Error during token refresh:");
-					return { user: null, invalidateSession: true };
+					if (!(err instanceof SessionStoreError)) {
+						logger.error(err, "Error during token refresh:");
+						return { user: null, invalidateSession: true };
+					}
+					// As when the lock cannot be taken: go on with a token that is still good.
+					if (new Date() > (session.oauth?.token.expiresAt ?? expiresAt)) throw err.cause;
+					logger.warn({ err: err.cause }, "Could not refresh the session's token");
 				} finally {
-					await releaseLock(lockKey, lockId);
+					// A lock that cannot be released expires by itself.
+					await releaseLock(lockKey, lockId).catch((err) =>
+						logger.warn({ err }, "Could not release the token refresh lock")
+					);
 				}
 			} else if (new Date() > session.oauth.token.expiresAt) {
 				// If the token has expired, we need to wait for the token refresh to complete
