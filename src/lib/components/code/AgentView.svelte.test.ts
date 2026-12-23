@@ -53,6 +53,14 @@ const fake = vi.hoisted(() => ({
 	sends: [] as string[],
 	/** Every `respondPermission` call's arguments, as the view made it. */
 	replies: [] as unknown[][],
+	/** What each model list read answers, in order; the last one repeats. */
+	modelLists: [[]] as unknown[][],
+	/** Snapshot reads that fail before the first good one. */
+	snapshotFailures: 0,
+	/** The session's own model, and whether it is known only once its history was read. */
+	modelId: null as string | null,
+	modelAfterHistory: false,
+	historyRead: false,
 }));
 
 // The composer's MCP stores read `$env/dynamic/public` at module scope and
@@ -73,6 +81,7 @@ vi.mock("#lib/codeAgentStream.ts", () => ({
 		// The real bridge ends its history replay with this marker before
 		// tailing (see the stream endpoint); the view gates its first paint
 		// on it, so a test's frames are the history and need it too.
+		fake.historyRead = true;
 		yield { type: "historyDone" };
 		if (fake.endStream) return;
 		while (!signal.aborted) {
@@ -89,6 +98,10 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
 	getAgent: async () => {
 		fake.snapshotReads += 1;
+		if (fake.snapshotFailures > 0) {
+			fake.snapshotFailures -= 1;
+			throw new Error("The computer did not answer");
+		}
 		return {
 			agent: {
 				id: "a1",
@@ -98,7 +111,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 				state: "idle",
 				updatedAt: "2026-09-30T00:00:00Z",
 				modeId: null,
-				modelId: null,
+				modelId: fake.modelAfterHistory && !fake.historyRead ? null : fake.modelId,
 				permissionMode: fake.mode,
 				parentId: fake.parentId,
 				...(fake.staleDeny ? { staleDeny: true } : {}),
@@ -140,7 +153,9 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	listWorkspaces: async () => ({ workspaces: [] }),
 	listSubagents: async () => ({ subagents: [] }),
 	listProviderModes: async () => ({ modes: [] }),
-	listProviderModels: async () => ({ models: [] }),
+	listProviderModels: async () => ({
+		models: fake.modelLists.length > 1 ? fake.modelLists.shift() : fake.modelLists[0],
+	}),
 	// MOCK of the contract with the agent half: a read of opencode's rules.
 	getPermissionRules: async () => {
 		fake.ruleReads += 1;
@@ -207,6 +222,11 @@ beforeEach(() => {
 	fake.wake = null;
 	fake.reverts = [];
 	fake.sends = [];
+	fake.modelLists = [[]];
+	fake.snapshotFailures = 0;
+	fake.modelId = null;
+	fake.modelAfterHistory = false;
+	fake.historyRead = false;
 	clearTranscripts();
 	sidePane.reset();
 });
@@ -274,6 +294,57 @@ describe("AgentView Tasks pane", () => {
 		await expect.element(screen.getByTestId("code-tasks")).toBeVisible();
 		await expect.element(screen.getByText("write the view")).toBeVisible();
 		await expect.element(screen.getByText("ship")).toBeVisible();
+	});
+});
+
+describe("AgentView model on the first open", () => {
+	const LIST = [
+		{ id: "gw/fast", label: "Fast one", isDefault: true },
+		{ id: "gw/big", label: "Big one" },
+	];
+	const pill = (screen: Awaited<ReturnType<typeof mount>>, name: string) =>
+		expect.element(screen.getByTitle(name, { exact: true }).first(), { timeout: 5000 });
+
+	it("asks again when the computer first answers with a list that is still loading", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [[], LIST];
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+	});
+
+	it("asks again when the first read of the session fails", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [LIST];
+		fake.snapshotFailures = 1;
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+	});
+
+	it("keeps what it showed when a later read fails", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [LIST];
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+		const reads = fake.snapshotReads;
+		fake.snapshotFailures = 1;
+		// The end of the history re-reads a session that named no model.
+		await arrive([]);
+		await vi.waitFor(() => expect(fake.snapshotReads).toBeGreaterThan(reads));
+		await vi.waitFor(() => expect(fake.snapshotFailures).toBe(0));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(screen.getByTestId("permission-mode-ask")).toBeVisible();
+		await pill(screen, "Fast one").toBeVisible();
+	});
+
+	it("names the session's own model once reading its history made the computer open it", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [LIST];
+		fake.modelId = "gw/big";
+		fake.modelAfterHistory = true;
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+		await arrive([]);
+		await pill(screen, "Big one").toBeVisible();
 	});
 });
 
