@@ -505,6 +505,9 @@
 				},
 				"isGitRepo": {
 					"type": "boolean"
+				},
+				"leadsToRoot": {
+					"type": "boolean"
 				}
 			},
 			"required": [

@@ -23,6 +23,15 @@ const result = (id: string, content: string): ChatCompletionMessageParam => ({
 });
 
 describe("buildEntries", () => {
+	it("marks only the calls to Cerea's own tools", () => {
+		const entries = buildEntries(
+			[calls(["a", "remember"], ["b", "web_search"])],
+			new Set(["web_search"])
+		);
+		expect(entries[0]).not.toHaveProperty("builtin");
+		expect(entries[1]).toMatchObject({ builtin: true });
+	});
+
 	it("keeps what it was asked, what it wrote and each call with its result, in order", () => {
 		const entries = buildEntries([
 			{ role: "user", content: "Find the colour of the sky." },

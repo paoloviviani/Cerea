@@ -8,8 +8,8 @@ import { codeNeedsYou, claimSessions, clearPending } from "#lib/stores/codeNeeds
 import { codeReauth, resetCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 
 /**
- * The Needs-you inbox beyond /code: pinned to a chat's own sessions, as the
- * app-wide bar, and the shell's mounting rules. The machines are fakes;
+ * The Needs-you inbox beyond /code: as the app-wide bar, leaving out what a chat
+ * on screen claims, and the shell's mounting rules. The machines are fakes;
  * what is under test is which asks are listed, how they start (collapsed
  * or expanded), and when nothing is drawn or requested at all.
  */
@@ -62,9 +62,7 @@ function permission(sessionId: string, requestId: string, title = "Run the tests
 	};
 }
 
-const EXPANDED_KEY = "code.inbox.expanded";
 const bar = () => document.body.querySelector('[data-testid="needs-you-inbox"]');
-const pinned = () => document.body.querySelector('[data-testid="needs-you-pinned"]');
 const items = () => document.body.querySelectorAll('[data-testid="needs-you-item"]');
 
 function devices() {
@@ -101,30 +99,6 @@ afterEach(async () => {
 	await unmountRendered();
 	vi.unstubAllGlobals();
 	document.body.innerHTML = "";
-});
-
-describe("NeedsYouInbox pinned to sessions", () => {
-	it("lists only those sessions' asks, expanded without being opened", async () => {
-		devices();
-		await renderWithApp(NeedsYouInbox, { sessions: [{ deviceId: "d1", sessionId: "a2" }] });
-		await vi.waitFor(() => expect(pinned()).not.toBeNull());
-		expect(bar()).toBeNull();
-		expect(items()).toHaveLength(1);
-		expect(pinned()?.textContent).toContain("Session a2");
-		expect(pinned()?.textContent).not.toContain("Session a1");
-		expect(pinned()?.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded")).toBe(
-			"true"
-		);
-		// The pinned view keeps its choice to itself: the bar's remembered state is untouched.
-		expect(sessionStorage.getItem(EXPANDED_KEY)).toBeNull();
-	});
-
-	it("draws nothing when its sessions have nothing pending", async () => {
-		devices();
-		await renderWithApp(NeedsYouInbox, { sessions: [{ deviceId: "d1", sessionId: "zz" }] });
-		await new Promise((resolve) => setTimeout(resolve, 150));
-		expect(pinned()).toBeNull();
-	});
 });
 
 describe("NeedsYouInbox as the app-wide bar", () => {

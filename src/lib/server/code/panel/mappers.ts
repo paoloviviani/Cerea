@@ -26,7 +26,12 @@ export function toWorkspace(workspace: Workspace): CodeWorkspace {
 }
 
 export function toDirectory(dir: Directory): CodeDirectory {
-	return { path: dir.path, name: dir.name, isGitRepo: dir.isGitRepo };
+	return {
+		path: dir.path,
+		name: dir.name,
+		isGitRepo: dir.isGitRepo,
+		...(dir.leadsToRoot ? { leadsToRoot: true } : {}),
+	};
 }
 
 export function toSession(session: Session): CodeAgentSession {

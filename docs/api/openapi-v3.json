@@ -17877,6 +17877,10 @@
 							"parameters"
 						]
 					},
+					"builtin": {
+						"description": "`call`: the tool is Cerea's own, not a connector's.",
+						"type": "boolean"
+					},
 					"readOnlyNoAsk": {
 						"type": "boolean"
 					},
@@ -17988,6 +17992,10 @@
 					},
 					"tool": {
 						"type": "string"
+					},
+					"builtin": {
+						"description": "The tool is one of Cerea's own, not a connector's.",
+						"type": "boolean"
 					},
 					"label": {
 						"description": "What a call did, short.",

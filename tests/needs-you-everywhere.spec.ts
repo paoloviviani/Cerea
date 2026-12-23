@@ -1,6 +1,6 @@
 /**
- * Agent asks outside /code: the app-wide Needs-you bar, the asks pinned above the composer of the
- * chat that started the session, and the sidebar badge.
+ * Agent asks outside /code: the app-wide Needs-you bar, the ask answered on the session's card in
+ * the chat that started it, the thin line above that chat's composer, and the sidebar badge.
  *
  * Hermetic like code-answer.spec.ts: the machine side of /code is stubbed at the network layer
  * (a stateful pending list, answered through the reply route), the conversation is a real stored
@@ -30,7 +30,7 @@ const ask = (sessionId: string, id: string, title: string) => ({
 	},
 });
 
-test("asks show on every page, pinned above the composer of the chat that started the session", async ({
+test("asks show on every page, and on the card of the chat that started the session", async ({
 	page,
 	seedConversation,
 }) => {
@@ -56,10 +56,20 @@ test("asks show on every page, pinned above the composer of the chat that starte
 		return route.fulfill({ contentType: "application/json", body: body({ ok: true }) });
 	});
 	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: body({ agents: [] }) })
+		route.fulfill({
+			contentType: "application/json",
+			body: body({
+				agents: [
+					{ id: MINE, workspaceId: WS, title: "chat-started", state: "idle", provider: "p" },
+				],
+			}),
+		})
 	);
 	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: body({ workspaces: [] }) })
+		route.fulfill({
+			contentType: "application/json",
+			body: body({ workspaces: [{ id: WS, name: "repo", path: "/repo" }] }),
+		})
 	);
 	await page.route("**/api/v2/code/agents/*/stream?*", (route) =>
 		route.fulfill({ status: 200, contentType: "text/event-stream", body: ": idle\n\n" })
@@ -98,25 +108,23 @@ test("asks show on every page, pinned above the composer of the chat that starte
 	await expect(page.getByTestId("sidebar-agents-badge").first()).toHaveText("2");
 	await expect(page.getByRole("button", { name: "Agents, 2 need you" }).first()).toBeAttached();
 
-	// The chat that started MINE: its ask is pinned above the composer, open; the bar keeps the other.
+	// The chat that started MINE: its ask is on the session's card, with one line above the
+	// composer; the bar keeps the other.
 	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
-	const pinned = page.getByTestId("needs-you-pinned");
-	await expect(pinned).toBeVisible({ timeout: 30_000 });
-	await expect(pinned.getByTestId("needs-you-item")).toHaveCount(1);
-	await expect(pinned).toContainText("chat-started");
+	const card = page.getByTestId("agent-session-card");
+	const allow = card.getByRole("button", { name: "Allow once" });
+	await expect(allow).toBeVisible({ timeout: 30_000 });
+	const line = page.getByTestId("agent-needs-line");
+	await expect(line).toContainText("chat-started needs you");
+	await expect(page.getByRole("button", { name: "Allow once" })).toHaveCount(1);
 	await expect(bar).toContainText("1 waiting for you");
-	const composer = page.getByPlaceholder("Ask anything");
-	const above = await pinned.evaluate((el, sel) => {
-		const form = document.querySelector(sel);
-		return !!form && !!(el.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING);
-	}, "form");
-	expect(above).toBe(true);
-	await expect(composer).toBeVisible();
+	await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
 
 	// Answering there resolves it on the machine, and the page is left with the other one only.
-	await pinned.getByRole("button", { name: "Allow once" }).click();
+	await allow.click();
 	await expect.poll(() => replies).toEqual(["perm-mine"]);
-	await expect(pinned).toHaveCount(0);
+	await expect(line).toHaveCount(0);
+	await expect(allow).toHaveCount(0);
 	await expect(bar).toContainText("1 waiting for you");
 
 	// /code draws its own inbox, never a second one from the shell.

@@ -78,7 +78,7 @@
 	let providers = $state<Array<{ id: string; available: boolean }>>([]);
 	let provider = $state("");
 	// Plan · Ask · Auto · Allow, as in the session's own selector. The session starts on the
-	// plan or build agent; Auto and Allow set its permission word right after.
+	// plan or build agent; every step but Ask sets its permission word right after.
 	// It starts from the user's "Begin in" (Settings → Agents), Ask until that has loaded.
 	let posture = $state<"plan" | "ask" | "auto" | "allow">("ask");
 	let defaultModelId = $state<string | null>(null);
@@ -161,13 +161,18 @@
 				...(title.trim() ? { title: title.trim() } : {}),
 				workspaceId: workspace.id,
 			});
-			if (posture === "auto" || posture === "allow") {
+			if (posture !== "ask") {
 				try {
-					await setPermissionMode(deviceId, created.agent.id, stepToWire(posture, undefined).mode, {
-						auto: posture === "auto",
-					});
+					await setPermissionMode(
+						deviceId,
+						created.agent.id,
+						stepToWire(posture === "plan" ? "deny" : posture, undefined).mode,
+						{
+							auto: posture === "auto",
+						}
+					);
 				} catch {
-					// The session exists and starts on Ask, the safe word; the selector
+					// The session exists and starts on Ask, which changes nothing unasked; the selector
 					// inside it shows what it is and can change it.
 				}
 			}

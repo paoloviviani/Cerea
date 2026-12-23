@@ -41,6 +41,20 @@ const time = (value: Date | string | undefined | null): number => {
 };
 
 /**
+ * A machine's sessions, subagents left out as in the Agents tree, each session once: a folder
+ * registered twice on a computer has its sessions listed once per workspace. The first
+ * workspace's row is kept.
+ */
+export function topLevelSessions(agents: CodeAgentSession[]): CodeAgentSession[] {
+	const seen = new Set<string>();
+	return agents.filter(({ id, parentId }) => {
+		if (parentId || seen.has(id)) return false;
+		seen.add(id);
+		return true;
+	});
+}
+
+/**
  * One list, newest first, of the chats (project chats included) and the
  * coding-agent sessions that were active in the last `RECENT_WINDOW_MS`, topped
  * up to `RECENT_MIN_ITEMS` with older ones.
@@ -83,8 +97,7 @@ export function buildRecent(input: {
 			? 0
 			: Math.min(...items.map((item) => item.activityAt));
 	for (const machine of input.machines) {
-		for (const agent of machine.agents) {
-			if (agent.parentId) continue;
+		for (const agent of topLevelSessions(machine.agents)) {
 			const activityAt = time(agent.updatedAt);
 			if (activityAt < loadedFloor) continue;
 			items.push({

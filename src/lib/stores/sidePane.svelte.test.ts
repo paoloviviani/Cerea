@@ -104,3 +104,39 @@ describe("sidePane edit guards", () => {
 		expect(sidePane.filesLeaveGuard).toBeNull();
 	});
 });
+
+describe("a followed agent session", () => {
+	const session = { deviceId: "d1", workspaceId: "w1", sessionId: "a1", title: "Mine" };
+	const fence = { language: "html", content: "<p></p>" } as never;
+
+	it("is the pane's view until closed", () => {
+		sidePane.openAgentSession(session);
+		expect(sidePane.view).toBe("agentSession");
+		expect(sidePane.showsAgentSession("d1", "a1")).toBe(true);
+		expect(sidePane.showsAgentSession("d1", "a2")).toBe(false);
+		sidePane.back();
+		expect(sidePane.open).toBe(false);
+		expect(sidePane.showsAgentSession("d1", "a1")).toBe(false);
+	});
+
+	it("is not replaced by a pane that opens on its own", () => {
+		sidePane.openAgentSession(session);
+		sidePane.maybeAutoOpenTasks("conversation", true);
+		expect(sidePane.view).toBe("agentSession");
+	});
+
+	it("is where a preview opened from its transcript goes back to", () => {
+		sidePane.openAgentSession(session);
+		sidePane.openPreview(fence);
+		expect(sidePane.depth).toBe(1);
+		sidePane.back();
+		expect(sidePane.view).toBe("agentSession");
+		expect(sidePane.showsAgentSession("d1", "a1")).toBe(true);
+	});
+
+	it("is forgotten by a reset", () => {
+		sidePane.openAgentSession(session);
+		sidePane.reset();
+		expect(sidePane.agentSession).toBeNull();
+	});
+});

@@ -78,6 +78,7 @@ export const codeDirectorySchema = z.object({
 	path: z.string(),
 	name: z.string(),
 	isGitRepo: z.boolean(),
+	leadsToRoot: z.boolean().optional(),
 });
 
 export const codeAgentSessionSchema = z.object({

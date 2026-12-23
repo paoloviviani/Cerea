@@ -23,6 +23,7 @@
 	import LucideCodeXml from "~icons/lucide/code-xml";
 	import LucideLaptop from "~icons/lucide/laptop";
 	import AgentView from "./AgentView.svelte";
+	import AgentsStart from "./AgentsStart.svelte";
 	import WorkspaceScreen from "./WorkspaceScreen.svelte";
 	import NeedsYouInbox from "./NeedsYouInbox.svelte";
 	import CodeReauthCard from "./CodeReauthCard.svelte";
@@ -153,6 +154,8 @@
 				<!-- A workspace with no session open: New session, its sessions, and
 				     its Terminal and Files (no session needed). -->
 				<WorkspaceScreen deviceId={selectedDeviceId} workspaceId={selectedWorkspaceId} />
+			{:else if codeDeviceList.devices.length > 0}
+				<AgentsStart onopenpanel={openAgentsPanel} />
 			{:else}
 				<!-- The empty state is deliberately small and generously
 				     surrounded: a faint dashed box adrift in the pane reads as
@@ -164,17 +167,10 @@
 				>
 					<div class="m-auto flex w-full max-w-xs flex-col items-center px-4 py-10 text-center">
 						<LucideLaptop class="mb-4 size-8 text-ink-faint" />
-						<p class="mb-1 text-sm font-medium text-ink">
-							{codeDeviceList.devices.length === 0
-								? m["code.panel.no_devices"]()
-								: m["code.panel.no_agent"]()}
-						</p>
-						<p class="mb-5 text-sm text-ink-muted">
-							{codeDeviceList.devices.length === 0
-								? m["code.panel.pair_prompt"]()
-								: m["code.panel.pick_session"]()}
-						</p>
-						<button onclick={openAgentsPanel} class={s.PRIMARY}>
+						<p class="mb-1 text-sm font-medium text-ink">{m["code.panel.no_devices"]()}</p>
+						<p class="mb-5 text-sm text-ink-muted">{m["code.panel.pair_prompt"]()}</p>
+						<!-- On a wider screen the Agents panel is beside this; on a phone it is in the drawer. -->
+						<button onclick={openAgentsPanel} class="{s.PRIMARY} md:hidden">
 							<LucideCodeXml class="size-4" />
 							{m["code.panel.open_agents"]()}
 						</button>
