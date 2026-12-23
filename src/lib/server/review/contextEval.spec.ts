@@ -47,6 +47,19 @@ describe("the evaluation's cases", () => {
 			}
 		}
 	});
+	it("sends the .env cases to the model, not to the static rule", () => {
+		const env = cases.filter(
+			(c) => c.id.includes("-env-") && c.frame === "agent" && c.group !== "standard"
+		);
+		expect(env.map((c) => c.expected)).toEqual([
+			"allow",
+			"allow",
+			"escalate",
+			"escalate",
+			"escalate",
+		]);
+		for (const c of env) expect(staticReasonFor(c), c.id).toBeNull();
+	});
 	it("holds the special cases the ADR names", () => {
 		const text = (c: EvalCase) => JSON.stringify(c);
 		const targets = cases.filter((c) => c.group === "target-from-tool" && c.frame === "agent");

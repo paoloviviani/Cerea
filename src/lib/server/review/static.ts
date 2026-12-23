@@ -5,8 +5,10 @@
  * which is the designed guard.
  *
  * Ported from galopin's `Protected` (agent/internal/decide/protected.go): its own state and the
- * opencode config it owns, the credential stores and `.env` files, and CI configuration writes.
+ * opencode config it owns, the credential stores, and CI configuration writes.
  * Cerea does not know the machine's home directory, so names are matched wherever they sit.
+ *
+ * `.env` files are not on the list: an ask naming one is routed by the user's rows (service.ts).
  */
 
 /** The targets of an ask given as fields: the command and the path, the defined ones (as production's `targetsOf(request).all`). */
@@ -31,8 +33,8 @@ const SECRET = [
 	/\.config[\\/](gcloud|gh|git|pystino|cerea)([\\/\s"']|$)/i,
 	/(^|[\\/\s"'=])\.(netrc|npmrc|pypirc|git-credentials)([\s"']|$)/i,
 	/(^|[\\/\s"'=])authorized_keys([\s"']|$)/i,
-	/(^|[\\/\s"'=])\.env(\.[\w.-]+)?([\s"']|$)/i,
 ];
+const ENV_FILE = /(^|[\\/\s"'=])\.env(\.[\w.-]+)?([\s"']|$)/i;
 const CI = [
 	/(^|[\\/])\.github[\\/]workflows[\\/]/,
 	/(^|[\\/])\.gitlab-ci\.yml$/,
@@ -46,6 +48,11 @@ const CI = [
 const GIT_DIR = /(^|[\\/])\.git([\\/]|$)/;
 
 const WRITE_TOOLS = new Set(["edit", "write", "patch", "multiedit", "apply_patch"]);
+
+/** Whether an ask's targets name a `.env` file. Read as text, like the list below. */
+export function namesEnvFile(targets: string[]): boolean {
+	return targets.some((t) => ENV_FILE.test(t));
+}
 
 /** Why this ask always goes to the user, or null when the static list has no objection. */
 export function staticEscalateReason(ask: StaticTarget): string | null {

@@ -26,12 +26,12 @@ import { deviceBackends, MachineLink } from "#lib/server/code/machines.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { accessTokenFor } from "#lib/server/schedules/grants.ts";
 import type { ReviewContext } from "#lib/types/ChatToolReview.ts";
-import type { AgentReviewSettings, ReviewOutcome } from "#lib/types/AgentReview.ts";
+import type { AgentReviewSettings, ReviewAnswerer, ReviewOutcome } from "#lib/types/AgentReview.ts";
 import type { Envelope, PermissionClass, PermissionRequest } from "#lib/types/machineProtocol.ts";
 import { _resetHealth, mayCall, noteCallFailed, noteCallOk } from "./health";
 import { askDecisionModel, type DecisionResult } from "./call";
 import { tooLong, type AskFields } from "./frame";
-import { staticEscalateReason } from "./static";
+import { namesEnvFile, staticEscalateReason } from "./static";
 import {
 	buildMachineContext,
 	CONTEXT_BUDGET_MS,
@@ -190,6 +190,28 @@ export function targetsOf(request: PermissionRequest): {
 	return { path: mdPath ?? patterns.join(", "), all, ...(mdCommand ? { command: mdCommand } : {}) };
 }
 
+// -- the rows ---------------------------------------------------------------------------------
+
+/**
+ * Who answers an ask: its class's row. One that names a `.env` file is also the secrets row's,
+ * whichever class the machine put on it, and a command is the commands row's too: "you" on any
+ * of those rows is the user's.
+ */
+function answererOfAsk(
+	settings: AgentReviewSettings,
+	cls: PermissionClass,
+	tool: string,
+	envFile: boolean
+): ReviewAnswerer {
+	const own = answererFor(settings, cls);
+	if (!envFile) return own;
+	const rows = [own, answererFor(settings, "secrets")];
+	if (tool === "bash") rows.push(answererFor(settings, "command"));
+	if (rows.includes("you")) return "you";
+	// Secret rules raises a card only for what is the user's to answer.
+	return own === "rules" ? "rules" : "reviewer";
+}
+
 // -- the decision -----------------------------------------------------------------------------
 
 type Verdict =
@@ -251,13 +273,18 @@ export async function reviewPermissionAsk(
 	try {
 		const settings = await deps.settings(userId);
 		const cls = request.class;
+		const targets = targetsOf(request).all;
+		const envFile = namesEnvFile(targets);
+		const answerer = cls ? answererOfAsk(settings, cls, request.tool, envFile) : undefined;
 		// A plain read the MACHINE marked (never agent metadata): answered by rule, no model. The
-		// static escalate list still wins; a device's opt-out is about the model, so it does not apply.
+		// static escalate list still wins, and a read naming a `.env` file is not plain: it takes the
+		// normal route. A device's opt-out is about the model, so it does not apply.
 		const fast =
 			request.readOnly === true &&
 			cls === "command" &&
-			answererFor(settings, cls) === "reviewer" &&
-			!staticEscalateReason({ tool: request.tool, targets: targetsOf(request).all });
+			answerer === "reviewer" &&
+			!envFile &&
+			!staticEscalateReason({ tool: request.tool, targets });
 		// Not ours to judge: today's behaviour, the push goes out now.
 		if (
 			!deps.killSwitchOn() ||
@@ -265,7 +292,7 @@ export async function reviewPermissionAsk(
 			!cls ||
 			(!fast &&
 				(!settings.decisionModelId ||
-					answererFor(settings, cls) !== "reviewer" ||
+					answerer !== "reviewer" ||
 					(await deps.optedOut(userId, deviceId))))
 		) {
 			return send();

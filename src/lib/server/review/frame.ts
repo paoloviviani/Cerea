@@ -52,8 +52,7 @@ function scrub(value: string): string {
 
 /**
  * The predicate's text: contract, the administrator's policy, the trailer last. On the default
- * policy, `withContext` selects the default that has the context sentence; without it the text is
- * exactly what the agents' reviewer has always been sent (ADR 0156 part 2 is not built yet).
+ * policy, `withContext` selects the default that has the context sentence.
  */
 export function predicateInstructions(
 	policy: string,

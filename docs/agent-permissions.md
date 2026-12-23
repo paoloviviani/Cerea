@@ -50,7 +50,7 @@ New sessions start on **Ask**. To start on another step, set **Begin in** under
 
 [^2]: Reading in the [safe directories](#limits-that-always-hold) runs.
 
-[^3]: On Auto a `.env` file is an ordinary file. Reading one inside the project runs; editing it, naming it in a command or reaching one outside the project follows that row. Where the row is **Reviewer** or **You**, it comes to you: the reviewer is not given `.env` files.
+[^3]: On Auto a `.env` file is an ordinary file. Reading one inside the project runs; editing it, naming it in a command or reaching one outside the project follows that row. Where the row is **Reviewer** or **You**, the **secrets** row decides too ([Auto](#auto)).
 
 [^4]: Listing sessions never asks, and reading a session this one started is allowed even on Plan. A session and the one it started can also message each other without a card on Ask. On Ask and Auto, reading or messaging a session in another workspace asks even where the row runs, and so does a message sent by a subagent. A call to **another computer** asks on Ask, Auto and Allow, except listing.
 
@@ -88,6 +88,15 @@ On Auto, each kind of action has a row, under **Resources → Agents → On Auto
 **Runs** runs with no card. **Reviewer** asks your reviewer model, and you when it is not sure or not
 available. **You** asks you. Auto never silently becomes Allow: without a reviewer, everything set to
 Reviewer comes to you.
+
+The **secrets** row also decides actions that name a `.env` file, a command run inside a virtual
+machine or a container included. The reviewer judges one only when neither that row nor the action's
+own row is on **You**; for a command, the commands row must not be on **You** either. As the secrets
+row starts on **You**, these come to you until you set it to **Reviewer**. An action whose own row
+lets it run shows no card, so the secrets row does not stop it. A command that galopin sees sending a
+`.env` file off the computer comes to you whatever the rows say. It does not see one sent from inside a
+quoted command (`sh -c '…'`, also in a virtual machine or a container): there the rows decide, and on
+**Reviewer** the reviewer's policy is what stops it.
 
 ### Secret rules
 
@@ -131,14 +140,14 @@ short, and whether an outgoing address came from you. It does not see tool outpu
 the model's provider** and counts against your quota. To keep one computer's commands and paths away
 from it, choose **Never auto review requests** in the computer's **⋯** menu.
 
-It never gets: the agent's own configuration, credential files and `.env` files, a secret's value,
-writes to CI configuration or `.git`, or a repeating agent. Those always come to you. So does any
-action when the reviewer cannot be reached, answers something unusable, has used its hourly allowance
+It never gets: the agent's own configuration, credential files, a secret's value, a command galopin
+sees sending a `.env` file off the computer, writes to CI configuration or `.git`, or a repeating agent.
+Those always come to you. So does any action when the reviewer cannot be reached, answers something unusable, has used its hourly allowance
 for that computer, or when you have turned off background access (sign in again to turn it on).
 
 **Plain reads skip it.** With a reviewer on and the commands row on Reviewer, a command galopin can
 prove is a harmless read inside the workspace (such as `git status` or `docker compose ps`) runs at
-once, marked _Auto-allowed: read-only_.
+once, marked _Auto-allowed: read-only_. A command that names a `.env` file is never treated this way.
 
 An allowed card says _Auto-allowed by reviewer model_; a card sent to you says why. Under the message
 box, **Auto: reviewer unavailable** or a notice that no reviewer model is set tells you that asks are
@@ -200,6 +209,8 @@ Start a new session.
 - **Programs that do the reading themselves.** A script, `python -c`, `node -e`, `npm publish` or
   `docker build` of a folder holding a `.env`, a `git push` of a repository that committed one, or a
   tool that uploads its own configuration.
+- **A quoted command.** What `sh -c '…'` or `bash -c '…'` runs, on this computer or in a virtual machine
+  or container, is not read for the files it sends.
 - **Built or split values.** A value in a variable such as `$API_KEY`, assembled from pieces, or written
   to a file and then sent. A computed file read into an argument. A `.env` two or more folders below the
   one sent.

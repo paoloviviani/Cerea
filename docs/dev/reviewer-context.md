@@ -96,6 +96,13 @@ Limits of the records:
 - A session older than 90 days has lost the records of its oldest messages. Its early typed messages, the goal
   among them, are then not recognised as the user's, and part 1 holds only what is newer.
 
+**`.env` files** are not on the static list (`review/static.ts`). `namesEnvFile` marks an ask that names
+one, and `answererOfAsk` (`service.ts`) routes it: the secrets row, the ask's class row and, for `bash`, the
+commands row must all leave it to the reviewer, and it is never allowed as a plain read. It reads the text,
+so it misses forms such as `@.env` or `.env;`. A `.env` leaving the computer is galopin's check
+(`secretKey`), and that always goes to the user. galopin does not read inside `sh -c '…'`, so a `.env`
+sent from there has no `secretKey`: the rows and the reviewer's policy are what is left.
+
 **What `reviewPermissionAsk` builds.** After the fast read-only path, the opt-out, the Auto checks, the static
 rules, the length, cap, health and grant checks, and never for a relayed ask, `judge` calls
 `buildMachineContext` (inside the in-flight count, before the model call), under a budget of
