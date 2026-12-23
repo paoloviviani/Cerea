@@ -232,11 +232,20 @@ export function clearLoginRetryCookie(cookies: Cookies) {
 
 /**
  * What a failed code exchange may put in the log: which check failed and what the provider called it.
- * Never the error itself, whose `cause` holds the provider's answer or the ID token's claims.
+ * Never the error itself, whose `cause` holds the provider's answer or the ID token's claims; of that
+ * only a string `code` is kept, which is where a network or certificate failure says what it was.
  */
 export function signInFailureFields(err: unknown): Record<string, unknown> {
-	const { name, message, code, error, status } = (err ?? {}) as Record<string, unknown>;
-	return { name, message, code, error, status };
+	const { name, message, code, error, status, cause } = (err ?? {}) as Record<string, unknown>;
+	const causeCode = (cause as { code?: unknown } | undefined)?.code;
+	return {
+		name,
+		reason: message,
+		code,
+		error,
+		status,
+		...(cause instanceof Error && typeof causeCode === "string" ? { causeCode } : {}),
+	};
 }
 
 export function refreshSessionCookie(cookies: Cookies, sessionId: string) {

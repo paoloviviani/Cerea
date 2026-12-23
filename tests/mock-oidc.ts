@@ -54,6 +54,10 @@ export interface MockOidc {
 	port: number;
 	/** The browser sign-in's user; settable between sign-ins. */
 	browser?: BrowserUser;
+	/** Sends the browser back twice at once with the same code, as some browsers do by themselves. */
+	returnTwice?: boolean;
+	/** How many authorization codes were refused at the token endpoint. */
+	refusedCodes: number;
 	/** The query of every authorize request, newest last. */
 	authorizations: URLSearchParams[];
 	mint(input: MintInput): Promise<TokenResponse>;
@@ -88,7 +92,7 @@ export async function startMockOidc(
 	const ssoSessions = new Map<string, { sub: string; authTime: number }>();
 	const profiles = new Map<string, BrowserUser>();
 	const authorizations: URLSearchParams[] = [];
-	const oidc = { browser } as MockOidc;
+	const oidc = { browser, refusedCodes: 0 } as MockOidc;
 
 	function sendCode(
 		res: ServerResponse,
@@ -102,6 +106,16 @@ export async function startMockOidc(
 		const back = new URL(query.get("redirect_uri") ?? "");
 		back.searchParams.set("code", code);
 		back.searchParams.set("state", query.get("state") ?? "");
+		if (oidc.returnTwice) {
+			const to = JSON.stringify(back.href);
+			res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers });
+			res.end(
+				`<!doctype html><script>` +
+					`fetch(${to}, { mode: "no-cors", credentials: "include", keepalive: true });` +
+					`location.replace(${to});</script>`
+			);
+			return;
+		}
 		res.writeHead(302, { location: back.href, ...headers });
 		res.end();
 	}
@@ -176,6 +190,7 @@ export async function startMockOidc(
 			found.query.get("redirect_uri") !== form.get("redirect_uri") ||
 			found.query.get("code_challenge") !== challenge
 		) {
+			oidc.refusedCodes += 1;
 			json(res, 400, { error: "invalid_grant" });
 			return;
 		}

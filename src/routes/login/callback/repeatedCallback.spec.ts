@@ -146,6 +146,28 @@ describe("a callback sent twice with the same code", () => {
 		expect(await signedIn(browser)).toBe("Ada");
 	});
 
+	it("goes on to the app also when this browser has just had its one retry", async () => {
+		const browser = new Browser();
+		const back = await atProvider(await browser.go("/login?offline=1&next=/chats"));
+		browser.jar.set("hfChat-loginRetry", "1");
+		const answers = await Promise.all([browser.send(back), browser.send(back)]);
+		expect(answers.map((a) => a.status)).toEqual([302, 302]);
+		const refused = answers.find((a) => a.headers.get("location")?.includes("failed=1"));
+		if (!refused) throw new Error("one of the two is refused");
+		for (const answer of answers) browser.keep(answer);
+		expect(await browser.go(refused.headers.get("location") ?? "")).toBe("/chats");
+	});
+
+	it("goes on to the app when the second comes after the first has signed in", async () => {
+		const browser = new Browser();
+		const back = await atProvider(await browser.go("/login?offline=1&next=/chats"));
+		await browser.go(back);
+		const asked = oidc.authorizations.length;
+		for (let i = 0; i < 2; i++) expect(await browser.go(await browser.go(back))).toBe("/chats");
+		expect(oidc.authorizations).toHaveLength(asked);
+		expect(await signedIn(browser)).toBe("Ada");
+	});
+
 	it("gives another browser nothing", async () => {
 		const browser = new Browser();
 		const back = await atProvider(await browser.go("/login?offline=1"));
@@ -172,14 +194,14 @@ describe("a provider that keeps refusing", () => {
 
 		const first = await refuse("/login?next=/chats");
 		expect(first.status).toBe(302);
-		const second = await refuse(browser.keep(first));
+		const second = await browser.send(browser.keep(await refuse(browser.keep(first))));
 		expect(second.status).toBe(400);
 		expect((await second.json()).message).toContain("Sign-in could not be completed");
 
 		const lines = warn.mock.calls.filter(([, event]) => event === "oidc_code_exchange_failed");
 		expect(lines.map(([fields]) => fields)).toMatchObject([
-			{ error: "invalid_grant", status: 400, retried: false, signedIn: false },
-			{ error: "invalid_grant", status: 400, retried: true, signedIn: false },
+			{ error: "invalid_grant", status: 400, retried: false },
+			{ error: "invalid_grant", status: 400, retried: true },
 		]);
 		for (const secret of sent) expect(JSON.stringify(lines)).not.toContain(secret);
 	});

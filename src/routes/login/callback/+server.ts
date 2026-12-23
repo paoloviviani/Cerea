@@ -1,5 +1,6 @@
 import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
-import { error, isRedirect, redirect } from "@sveltejs/kit";
+import { setTimeout } from "node:timers/promises";
+import { error, isRedirect, redirect, type Cookies } from "@sveltejs/kit";
 import {
 	clearLoginRetryCookie,
 	getOIDCUserData,
@@ -52,6 +53,30 @@ const allowedUserDomains = z
 	.optional()
 	.default([])
 	.parse(JSON5.parse(sanitizeJSONEnv(appConfig.ALLOWED_USER_DOMAINS, "[]")));
+
+/** How long a refused callback waits for the other one of a pair to finish signing the user in. */
+const TWIN_CALLBACK_WAIT_MS = 1000;
+
+/**
+ * Leaves a callback that cannot sign anyone in. `/login` looks at the browser's cookies again: signed
+ * in by then (another request did it), it goes on to the app; otherwise it starts one fresh sign-in,
+ * or, when this browser has just had its one (`failed`), says that the sign-in did not work.
+ */
+function resumeSignIn(cookies: Cookies, next: unknown, redirectUrl: unknown): never {
+	const params = new URLSearchParams({ resume: "1" });
+	if (hasLoginRetryCookie(cookies)) params.set("failed", "1");
+	else setLoginRetryCookie(cookies);
+
+	const path = typeof next === "string" ? sanitizeReturnPath(next) : undefined;
+	if (path) params.set("next", path);
+	if (
+		typeof redirectUrl === "string" &&
+		isAlternativeRedirectUrl(appConfig.ALTERNATIVE_REDIRECT_URLS, redirectUrl)
+	) {
+		params.set("callback", redirectUrl);
+	}
+	redirect(302, `${base}/login?${params}`);
+}
 
 export async function GET({ url, locals, cookies, request, getClientAddress }) {
 	const { error: errorName, error_description: errorDescription } = z
@@ -119,39 +144,17 @@ export async function GET({ url, locals, cookies, request, getClientAddress }) {
 	if (!validatedToken || !codeVerifier) {
 		// The `state` token and PKCE code verifier are bound to the browser that started the
 		// login flow, so either check can fail on its own; when the callback lands in a
-		// different browser (e.g. "Open in Safari" from an in-app browser) both do. Restart
-		// the flow once in this browser instead of dead-ending on a 403.
-		if (!hasLoginRetryCookie(cookies)) {
-			setLoginRetryCookie(cookies);
-
-			// Best-effort recovery of the return path and redirect URI from the (unverified)
-			// state payload; the path is re-sanitized and the redirect URI is checked against
-			// ALTERNATIVE_REDIRECT_URLS both here and again in triggerOauthFlow before use.
-			const retryParams = new URLSearchParams();
-			try {
-				const data = JSON.parse(csrfToken)?.data;
-				const next = sanitizeReturnPath(data?.next);
-				if (next) {
-					retryParams.set("next", next);
-				}
-				if (
-					typeof data?.redirectUrl === "string" &&
-					isAlternativeRedirectUrl(appConfig.ALTERNATIVE_REDIRECT_URLS, data.redirectUrl)
-				) {
-					retryParams.set("callback", data.redirectUrl);
-				}
-			} catch {
-				// Malformed state: retry without a return path or alternate redirect URI.
-			}
-
-			const retryQuery = retryParams.toString();
-			return redirect(302, `${base}/login${retryQuery ? `?${retryQuery}` : ""}`);
+		// different browser (e.g. "Open in Safari" from an in-app browser) both do.
+		//
+		// Best-effort recovery of the return path and redirect URI from the (unverified)
+		// state payload; `resumeSignIn` checks both before use.
+		let data: { next?: unknown; redirectUrl?: unknown } | undefined;
+		try {
+			data = JSON.parse(csrfToken)?.data;
+		} catch {
+			// Malformed state: resume without a return path or alternate redirect URI.
 		}
-
-		throw error(
-			403,
-			validatedToken ? "Code verifier cookie not found" : "Invalid or expired CSRF token"
-		);
+		return resumeSignIn(cookies, data?.next, data?.redirectUrl);
 	}
 
 	const { userData, token } = await getOIDCUserData(
@@ -160,25 +163,15 @@ export async function GET({ url, locals, cookies, request, getClientAddress }) {
 		codeVerifier,
 		iss,
 		url
-	).catch((err: unknown) => {
-		// Usually a code that was already spent: some browsers send the callback twice, and the other
-		// request signed the user in. That one's cookies are not on this request, so `/login` looks
-		// again (`resume`): a browser that is signed in by then goes to the app, another signs in
-		// afresh. Once, so a provider that always refuses ends in an error and not in a loop.
-		const retried = hasLoginRetryCookie(cookies);
-		const signedIn = Boolean(locals.user);
-		logger.warn({ ...signInFailureFields(err), retried, signedIn }, "oidc_code_exchange_failed");
-
-		if (signedIn) redirect(302, validatedToken.next ?? `${base}/`);
-		if (retried) error(400, "Sign-in could not be completed. Open the app again to sign in.");
-
-		setLoginRetryCookie(cookies);
-		const retry = new URLSearchParams({ resume: "1" });
-		if (validatedToken.next) retry.set("next", validatedToken.next);
-		if (isAlternativeRedirectUrl(appConfig.ALTERNATIVE_REDIRECT_URLS, validatedToken.redirectUrl)) {
-			retry.set("callback", validatedToken.redirectUrl);
-		}
-		redirect(302, `${base}/login?${retry}`);
+	).catch(async (err: unknown) => {
+		// Usually a code that was already spent: some browsers send the callback twice. The request
+		// that got the code may still be signing the user in, so give its cookies time to arrive.
+		logger.warn(
+			{ ...signInFailureFields(err), retried: hasLoginRetryCookie(cookies) },
+			"oidc_code_exchange_failed"
+		);
+		await setTimeout(TWIN_CALLBACK_WAIT_MS);
+		return resumeSignIn(cookies, validatedToken.next, validatedToken.redirectUrl);
 	});
 
 	// Filter by allowed user emails or domains
