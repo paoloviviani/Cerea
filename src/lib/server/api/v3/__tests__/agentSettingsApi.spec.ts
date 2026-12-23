@@ -242,9 +242,12 @@ describe("auto-approval", () => {
 			await vi.waitFor(async () => expect((await stored()).perClass.edit).toBe("you"));
 			// Time for a resend that did not wait its turn to arrive first.
 			await new Promise((r) => setTimeout(r, 300));
+			expect([asked, sent]).toEqual([1, []]);
 			release();
 			expect(await Promise.all([older, newer])).toEqual([200, 200]);
-			expect(sent).toEqual(["run", "ask"]);
+			// The map is read again for each session: the older save no longer sends the older rows.
+			// (This computer goes on reporting its old map, so the newer save sends it too.)
+			expect(sent).toEqual(["ask", "ask"]);
 		}
 	);
 
