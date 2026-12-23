@@ -128,7 +128,8 @@ export function recordedSession(machine: FakeMachine, agentId: string) {
 		};
 		switch (event.kind) {
 			case "message":
-				at(event.message.id, event.message.role).message = event.message;
+				// A copy: the step is shared between sessions, and this one is stamped below.
+				at(event.message.id, event.message.role).message = { ...event.message };
 				break;
 			case "part": {
 				const { parts } = at(event.part.messageId, event.part.role as "assistant");
