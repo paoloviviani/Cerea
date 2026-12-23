@@ -322,6 +322,7 @@ async function runSubAgent(
 		title: params.title,
 		model: modelLabel,
 		preset: params.preset,
+		builtins: new Set(deps.hostBuiltinTools.map((tool) => tool.name)),
 		resumed: resume?.run.paused,
 	});
 	// Its allowlist, plus the connector tools it loads: what a pause or a move has to keep.

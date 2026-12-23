@@ -134,10 +134,11 @@
 	let toolError = $derived(tool.some(isMessageToolErrorUpdate));
 	let toolDone = $derived(tool.some(isMessageToolResultUpdate));
 	let isExecuting = $derived(!toolDone && !toolError && loading);
-	// What was done, in words, for a tool Cerea knows; any other keeps its name. The engines' names
-	// (`read`, `search`, …) count only in an agent transcript: a chat's connector may use them.
+	// What was done, in words, for a tool Cerea knows; any other keeps its name. An agent
+	// transcript reads the engines' names, a chat its own: never one for the other.
+	// In a chat only a call marked as Cerea's own is worded: a connector may offer any of its names.
 	const step = $derived(
-		toolFnName
+		toolFnName && (sessionLinks || callUpdate?.builtin)
 			? toolStep(
 					toolFnName,
 					inputParameters as Record<string, unknown> | undefined,

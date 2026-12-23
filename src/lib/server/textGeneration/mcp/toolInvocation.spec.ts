@@ -283,6 +283,39 @@ describe("executeToolCalls durable elicitation", () => {
 	});
 });
 
+describe("executeToolCalls marks Cerea's own tools", () => {
+	it("marks a built-in's call, and not a connector's of the same name", async () => {
+		mcpMock.callMcpTool.mockResolvedValue({ text: "ok", content: [] });
+		const remember = { ...CALL, name: "remember" };
+		const callOf = async (params: Partial<ExecuteToolCallsParams>) => {
+			const events: Events = [];
+			for await (const event of executeToolCalls({
+				calls: [remember],
+				mapping: MAPPING,
+				servers: SERVERS,
+				parseArgs: parseToolArguments,
+				toPrimitive,
+				processToolOutput,
+				...params,
+			})) {
+				events.push(event);
+			}
+			return toolUpdatesOf(events).find((u) => u.subtype === MessageToolUpdateType.Call);
+		};
+		const builtin: BuiltinTool = {
+			name: "remember",
+			definition: { type: "function", function: { name: "remember" } },
+			execute: async () => ({ resultText: "ok" }),
+		};
+		expect(await callOf({ builtinTools: [builtin] })).toMatchObject({ builtin: true });
+		const connector = await callOf({
+			mapping: { remember: { fnName: "remember", server: "hf", tool: "remember" } },
+		});
+		expect(connector).toBeDefined();
+		expect(connector).not.toHaveProperty("builtin");
+	});
+});
+
 describe("executeToolCalls argument handling", () => {
 	// Regression: undecodable arguments used to be coerced to `{}` and dispatched.
 	it("does not dispatch a call whose arguments are truncated JSON", async () => {

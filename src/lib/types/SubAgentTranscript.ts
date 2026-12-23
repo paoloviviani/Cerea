@@ -19,6 +19,8 @@ export type TranscriptEntry =
 			kind: "call";
 			id: string;
 			tool: string;
+			/** `tool` is one of Cerea's own, not a connector's of the same name. */
+			builtin?: true;
 			/** What it did, short and readable, as the card's step list names it. */
 			label: string;
 			args: string;

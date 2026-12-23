@@ -673,3 +673,38 @@ describe("steps in plain words", () => {
 		await expect.element(view.getByText("Used tool")).toBeVisible();
 	});
 });
+
+describe("Cerea's own tools and a connector's of the same name", () => {
+	const call = (builtin: boolean) =>
+		[
+			{
+				type: "tool",
+				subtype: "call",
+				uuid: "m1",
+				call: { name: "remember", parameters: {} },
+				...(builtin ? { builtin: true } : {}),
+			},
+			{
+				type: "tool",
+				subtype: "result",
+				uuid: "m1",
+				result: {
+					status: ToolResultStatus.Success,
+					call: { name: "remember", parameters: {} },
+					outputs: [{ text: "ok" }],
+					display: true,
+				},
+			},
+		] as unknown as MessageToolUpdate[];
+
+	it("words a call marked as Cerea's own", async () => {
+		const view = await renderWithApp(ToolUpdate, { tool: call(true) });
+		await expect.element(view.getByText("Saved to memory")).toBeVisible();
+	});
+
+	it("keeps an unmarked call as Used tool: a connector's, or one stored before the mark", async () => {
+		const view = await renderWithApp(ToolUpdate, { tool: call(false) });
+		await expect.element(view.getByText("Used tool")).toBeVisible();
+		expect(view.baseElement.textContent).not.toContain("Saved to memory");
+	});
+});

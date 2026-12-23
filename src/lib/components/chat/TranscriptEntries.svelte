@@ -52,7 +52,7 @@
 		}
 		const state =
 			entry.outcome === "ok" ? "done" : entry.outcome === "pending" ? "running" : "failed";
-		return toolStep(entry.tool, args, state);
+		return entry.builtin ? toolStep(entry.tool, args, state) : null;
 	};
 
 	const HEADINGS = {

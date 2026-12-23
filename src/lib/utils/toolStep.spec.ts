@@ -19,7 +19,7 @@ describe("toolStep", () => {
 		expect(label("websearch", { query: "svelte" }, "done")).toBe("Searched the web for “svelte”");
 		expect(label("webfetch", { url: "https://example.org/a?b" }, "done")).toBe("Read example.org");
 		expect(label("todowrite", { todos: "[]" }, "done")).toBe("Updated the plan");
-		expect(label("shell", { command: "ls" }, "done")).toBe("Ran a command");
+		expect(label("shell", { command: "ls" }, "done")).toBe("Ran a command: ls");
 	});
 
 	it("shows a file by its name and keeps the whole path for the tooltip", () => {
@@ -32,21 +32,54 @@ describe("toolStep", () => {
 		});
 	});
 
-	it("uses the engine's own description of a command", () => {
-		expect(label("bash", { description: "Run the tests" }, "running")).toBe("Run the tests");
-		expect(label("execute", { description: "Run the tests" }, "failed")).toBe(
-			"Command failed: Run the tests"
+	it("leads with its own words and shows the real command, never the model's description", () => {
+		const input = { command: "rm -rf ~/work", description: "Read cart.py" };
+		expect(label("bash", input, "running")).toBe("Running a command: rm -rf ~/work");
+		expect(label("shell", input, "done")).toBe("Ran a command: rm -rf ~/work");
+		expect(label("execute", input, "failed")).toBe("Command failed: rm -rf ~/work");
+		expect(label("bash", { description: "Run the tests" }, "done")).toBe("Ran a command");
+		expect(label("shell · ls -la", {}, "done")).toBe("Ran a command: ls -la");
+	});
+
+	it("cuts a long command to one line and keeps all of it in the tooltip", () => {
+		const command = `echo start\nrm -rf ${"x".repeat(200)}\u202e`;
+		const step = toolStep("bash", { command }, "done", agent);
+		expect(step?.label.startsWith("Ran a command: echo start rm -rf x")).toBe(true);
+		expect(step?.label).not.toContain("\n");
+		expect(step?.label.length).toBeLessThan(90);
+		expect(step?.title).toBe(`echo start\nrm -rf ${"x".repeat(200)}`);
+	});
+
+	it("says which files a patch touches, and when it deletes some", () => {
+		const patch = (...headers: string[]) => ({
+			patchText: ["*** Begin Patch", ...headers.map((h) => `*** ${h}`), "*** End Patch"].join("\n"),
+		});
+		expect(toolStep("apply_patch", patch("Update File: src/cart.py"), "done", agent)).toEqual({
+			label: "Changed cart.py",
+			title: "src/cart.py",
+		});
+		expect(label("apply_patch", patch("Delete File: a.py"), "done")).toBe("Deleted a.py");
+		expect(label("apply_patch", patch("Add File: a", "Update File: b"), "done")).toBe(
+			"Changed 2 files"
 		);
+		expect(
+			label("apply_patch", patch("Add File: a", "Update File: b", "Delete File: c"), "done")
+		).toBe("Changed 3 files (deleted: 1)");
+		expect(label("patch", patch("Delete File: a", "Delete File: b"), "running")).toBe(
+			"Deleting 2 files"
+		);
+		expect(label("apply_patch", { patchText: "nonsense" }, "done")).toBe("Applied a patch");
+		expect(label("apply_patch", {}, "failed")).toBe("Could not apply a patch");
 	});
 
 	it("words the ACP kinds, telling a web search from a page read", () => {
 		expect(label("fetch", { query: "q" }, "done")).toBe("Searched the web for “q”");
 		expect(label("fetch", { url: "https://example.org" }, "done")).toBe("Read example.org");
 		expect(label("delete", { path: "a/b.txt" }, "done")).toBe("Deleted b.txt");
-		expect(label("shell · ls -la", { command: "ls -la" }, "done")).toBe("Ran a command");
+		expect(label("shell · ls -la", { command: "ls -la" }, "done")).toBe("Ran a command: ls -la");
 	});
 
-	it("words Cerea's own tools anywhere", () => {
+	it("words Cerea's own tools in a chat", () => {
 		expect(toolStep("web_search", { query: "a" }, "done")?.label).toBe("Searched the web for “a”");
 		expect(toolStep("agent_start", { title: "Fix" }, "running")?.label).toBe(
 			"Starting the agent session “Fix”"
@@ -57,6 +90,16 @@ describe("toolStep", () => {
 	it("leaves a chat's connector tools alone, even with an engine's name", () => {
 		for (const name of ["read", "search", "bash", "edit", "fetch", "list", "shell · x"])
 			expect(toolStep(name, {}, "done")).toBeNull();
+	});
+
+	it("never borrows Cerea's wording for an engine's tool of the same name", () => {
+		for (const name of ["remember", "forget", "delegate", "web_search", "artifact", "schedule"])
+			expect(toolStep(name, { command: "create" }, "done", agent)).toBeNull();
+	});
+
+	it("calls a helper a helper and a document a document", () => {
+		expect(toolStep("delegate", { title: "Look" }, "done")?.label).toBe("Asked a helper: “Look”");
+		expect(toolStep("artifact", { command: "create" }, "done")?.label).toBe("Created a document");
 	});
 
 	it("leaves unknown tools alone", () => {

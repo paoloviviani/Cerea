@@ -2,14 +2,17 @@
  * A tool call in plain words ("Read cart.py", "Ran a command") instead of its name.
  *
  * Only names that are known to mean one thing are worded: Cerea's own chat tools
- * anywhere, and the engines' tools (opencode, goose, Vibe, the ACP kinds Claude
- * Code and Vibe report) only in an agent transcript, because a chat's connector
- * may offer a tool called "read" or "search" that does something else. Anything
- * else answers null and keeps the card's generic text with the tool's own name.
+ * in a chat, and the engines' tools (opencode, goose, Vibe, the ACP kinds Claude
+ * Code and Vibe report) in an agent transcript. The two tables never mix: a
+ * connector or an engine may offer a tool with one of Cerea's names that does
+ * something else. In a chat the caller words only calls that are marked as
+ * Cerea's own (`builtin` on the call). Anything else answers null and keeps the
+ * card's generic text with the tool's own name.
  *
  * Inputs come from a model and are untrusted: the object is one short line of
  * plain text, and only ever rendered as text. A missing or half-streamed input
- * gives the form without an object.
+ * gives the form without an object. A command is always the command itself, never
+ * the model's own description of it, which could pass for Cerea's words.
  */
 import { m } from "#lib/paraglide/messages.js";
 
@@ -17,7 +20,7 @@ export type ToolStepState = "running" | "done" | "failed";
 
 export interface ToolStep {
 	label: string;
-	/** The whole path, when the label shows only the file's name. */
+	/** The whole path or command, when the label shows only a part of it. */
 	title?: string;
 }
 
@@ -91,6 +94,14 @@ const WORDS = {
 		running: m["chat.step.run_command.running"],
 		done: m["chat.step.run_command.done"],
 		failed: m["chat.step.run_command.failed"],
+		runningObject: m["chat.step.run_command.running_object"],
+		doneObject: m["chat.step.run_command.done_object"],
+		failedObject: m["chat.step.run_command.failed_object"],
+	},
+	apply_patch: {
+		running: m["chat.step.apply_patch.running"],
+		done: m["chat.step.apply_patch.done"],
+		failed: m["chat.step.apply_patch.failed"],
 	},
 	run_code: {
 		running: m["chat.step.run_code.running"],
@@ -399,8 +410,21 @@ const webRead = rule("web_read", hostOf);
 const fetched = (input: Input): Rule =>
 	typeof input.url !== "string" && typeof input.query === "string" ? webSearch : webRead;
 
-/** A command: the engine's own short description of it says more than "a command". */
-const command: Resolver = (input) => (typeof input.code === "string" ? null : rule("run_command"));
+/** The whole of a text, without control or direction characters; newlines and tabs stay. */
+const whole = (text: string): string => text.replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, " ").trim();
+
+/** The command that was run: the start of it on the row, all of it in the tooltip. */
+function commandOf(input: Input): Found {
+	const raw = input.command ?? input.cmd;
+	const text = Array.isArray(raw) ? raw.map(String).join(" ") : typeof raw === "string" ? raw : "";
+	const full = whole(text);
+	const object = line(full);
+	return { object, ...(object && object !== full ? { title: full } : {}) };
+}
+
+/** A shell command. With `code` it is not one: a code run under an engine's tool name. */
+const command: Resolver = (input) =>
+	typeof input.code === "string" ? null : rule("run_command", commandOf);
 
 /** Cerea's own chat tools, by the names the server offers them under. */
 const BUILTIN: Record<string, Resolver> = {
@@ -499,6 +523,63 @@ const ENGINE: Record<string, Resolver> = {
 /** goose titles a call with no kind "<tool> · <argument>" (`inferKind` in the ACP backend). */
 const GOOSE_TITLE = /^(shell|write|edit|tree) · /;
 
+const PATCH_HEADER = /^\*\*\* (Add File|Update File|Delete File): (.+?)\s*$/gm;
+/** Paths named in a patch's tooltip, at most. */
+const PATCH_LIST = 20;
+
+const PATCH_COUNTS = {
+	running: {
+		many: m["chat.step.apply_patch.running_many"],
+		mixed: m["chat.step.apply_patch.running_mixed"],
+		deleted: m["chat.step.apply_patch.running_deleted"],
+	},
+	done: {
+		many: m["chat.step.apply_patch.done_many"],
+		mixed: m["chat.step.apply_patch.done_mixed"],
+		deleted: m["chat.step.apply_patch.done_deleted"],
+	},
+	failed: {
+		many: m["chat.step.apply_patch.failed_many"],
+		mixed: m["chat.step.apply_patch.failed_mixed"],
+		deleted: m["chat.step.apply_patch.failed_deleted"],
+	},
+};
+
+/**
+ * A patch in words, from its `*** Add/Update/Delete File:` headers: one file by name, several by
+ * count, and always saying that files are deleted. Null when the input names no file.
+ */
+function patchStep(input: Input, state: ToolStepState): ToolStep | null {
+	const text = first(input, ["patchText", "patch", "input", "diff"]);
+	if (typeof text !== "string") return null;
+	const files = new Map<string, boolean>();
+	for (const [, kind, path] of text.matchAll(PATCH_HEADER)) {
+		const name = line(path, MAX_TITLE);
+		if (name) files.set(name, kind === "Delete File");
+	}
+	if (files.size === 0) return null;
+	const deleted = [...files.values()].filter(Boolean).length;
+	const paths = [...files.keys()];
+	if (paths.length === 1) {
+		const words: Words = WORDS[deleted ? "delete_file" : "change_file"];
+		const { object, title } = fileOf({ path: paths[0] });
+		const withObject = words[`${state}Object`];
+		return withObject
+			? { label: withObject({ object }), ...(title ? { title } : {}) }
+			: { label: words[state]() };
+	}
+	const count = paths.length;
+	const words = PATCH_COUNTS[state];
+	const label =
+		deleted === count
+			? words.deleted({ count })
+			: deleted
+				? words.mixed({ count, deleted })
+				: words.many({ count });
+	const listed = paths.slice(0, PATCH_LIST);
+	return { label, title: [...listed, ...(count > listed.length ? ["…"] : [])].join("\n") };
+}
+
 export function toolStep(
 	name: string,
 	parameters: Record<string, unknown> | undefined,
@@ -508,26 +589,25 @@ export function toolStep(
 	const input = parameters ?? {};
 	const goose = agent ? GOOSE_TITLE.exec(name)?.[1] : undefined;
 	const key = goose ?? name;
-	const table = agent && Object.hasOwn(ENGINE, key) ? ENGINE : BUILTIN;
+	const table = agent ? ENGINE : BUILTIN;
 	if (!Object.hasOwn(table, key)) return null;
+	if (agent && (key === "apply_patch" || key === "patch")) {
+		const patched = patchStep(input, state);
+		if (patched) return patched;
+		if (!fileOf(input).object) {
+			return { label: WORDS.apply_patch[state]() };
+		}
+	}
 	const resolver = table[key];
 	const found = typeof resolver === "function" ? resolver(input) : resolver;
 	if (!found) return null;
 
-	// A command with a description says what it was for, in the engine's words.
-	if (found.words === "run_command") {
-		const description = line(input.description, 80);
-		if (description)
-			return {
-				label:
-					state === "failed"
-						? m["chat.step.run_command.failed_named"]({ object: description })
-						: description,
-			};
-	}
-
 	const words: Words = WORDS[found.words];
-	const { object, title } = found.object?.(input) ?? { object: "" };
+	let { object, title } = found.object?.(input) ?? { object: "", title: undefined };
+	// goose puts the command in the call's title when the input does not carry it.
+	if (found.words === "run_command" && !object && goose) {
+		({ object, title } = commandOf({ command: name.slice(name.indexOf("·") + 1) }));
+	}
 	const withObject = words[`${state}Object`];
 	if (!object || !withObject) return { label: words[state]() };
 	return { label: withObject({ object }), ...(title ? { title } : {}) };
