@@ -161,11 +161,16 @@
 				...(title.trim() ? { title: title.trim() } : {}),
 				workspaceId: workspace.id,
 			});
-			if (posture === "auto" || posture === "allow") {
+			if (posture !== "ask") {
 				try {
-					await setPermissionMode(deviceId, created.agent.id, stepToWire(posture, undefined).mode, {
-						auto: posture === "auto",
-					});
+					await setPermissionMode(
+						deviceId,
+						created.agent.id,
+						stepToWire(posture === "plan" ? "deny" : posture, undefined).mode,
+						{
+							auto: posture === "auto",
+						}
+					);
 				} catch {
 					// The session exists and starts on Ask, the safe word; the selector
 					// inside it shows what it is and can change it.
