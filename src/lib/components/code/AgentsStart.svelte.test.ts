@@ -90,6 +90,15 @@ describe("the Agents start page", () => {
 			.toMatchTextContent("Older one");
 		clearPending();
 	});
+	it("lists a session that carries no time, without one", async () => {
+		api.agents.mockResolvedValue({
+			agents: [{ ...agent("a1", "Untimed", "idle"), updatedAt: undefined }],
+		});
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start-recent")).toMatchTextContent("Untimed");
+		expect(document.querySelector("time")).toBeNull();
+	});
+
 	it("shows a placeholder until the first read answers", async () => {
 		api.agents.mockReturnValue(new Promise(() => {}));
 		api.workspaces.mockReturnValue(new Promise(() => {}));

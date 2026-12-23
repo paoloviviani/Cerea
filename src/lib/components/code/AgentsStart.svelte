@@ -143,6 +143,8 @@
 				<h2 class="mb-1 text-xs font-semibold text-ink-faint uppercase">{section.heading}</h2>
 				<ul class="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface">
 					{#each section.rows as row (`${row.machine.id}:${row.session.id}`)}
+						<!-- A computer may send no usable time: the row then shows none. -->
+						{@const updated = new Date(row.session.updatedAt).getTime()}
 						<li class="min-w-0">
 							<a
 								href={href(row)}
@@ -164,11 +166,13 @@
 											.join(" · ")}
 									</span>
 								</span>
-								<time
-									class="shrink-0 text-xs text-ink-faint"
-									datetime={new Date(row.session.updatedAt).toISOString()}
-									>{formatRelativeTime(new Date(row.session.updatedAt).getTime(), now)}</time
-								>
+								{#if !Number.isNaN(updated)}
+									<time
+										class="shrink-0 text-xs text-ink-faint"
+										datetime={new Date(updated).toISOString()}
+										>{formatRelativeTime(updated, now)}</time
+									>
+								{/if}
 							</a>
 						</li>
 					{/each}
