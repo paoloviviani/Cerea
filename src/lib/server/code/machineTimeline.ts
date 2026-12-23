@@ -1016,6 +1016,8 @@ function trailingReasoning(transcript: Transcript, published = false): string | 
 		? messages.findLast(({ message }) => message.role === "assistant")
 		: messages.at(-1);
 	const parts = last?.parts ?? [];
+	// Unless it had ended when that message came: then it is a new turn's prompt, not a steer.
+	if (published && last?.message.completedAt && last !== messages.at(-1)) return null;
 	const part = published ? parts.findLast((p) => !("text" in p) || p.text) : parts.at(-1);
 	return part?.type === "reasoning" && part.text ? part.id : null;
 }

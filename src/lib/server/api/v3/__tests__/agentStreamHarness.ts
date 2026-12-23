@@ -144,6 +144,12 @@ export function recordedSession(machine: FakeMachine, agentId: string) {
 				break;
 			}
 			case "status":
+				// An engine stamps its answers when their turn ends.
+				if (event.status === "idle") {
+					for (const { message } of to.messages) {
+						if (message.role === "assistant") message.completedAt ??= AT;
+					}
+				}
 				to.status = event.status;
 				to.retry = event.retry;
 				break;

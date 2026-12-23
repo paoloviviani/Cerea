@@ -938,6 +938,28 @@ describe("a resume while something is asked", () => {
 	});
 });
 
+describe("thinking a turn ended on", () => {
+	const thought: Step[] = [
+		...prompted("u1", "Go"),
+		busy,
+		msg("a1"),
+		part("a1", "r1", "reasoning", "Hm."),
+	];
+	const done = async (steps: Step[]) => {
+		const s = await start();
+		for (const step of steps) s.emit(step);
+		return (await load(s)).messages.find((m) => m.id === "a1")?.parts[0].complete;
+	};
+
+	it("is finished while the next prompt waits for its answer", async () => {
+		expect(await done([...thought, idle, ...prompted("u2", "Again"), busy])).toBe(true);
+	});
+
+	it("goes on under a message that steers the turn", async () => {
+		expect(await done([...thought, ...prompted("u2", "Also")])).toBe(false);
+	});
+});
+
 describe("a revert", () => {
 	const turn = (n: number): Step[] => [
 		...prompted(`u${n}`, `Prompt ${n}`),
