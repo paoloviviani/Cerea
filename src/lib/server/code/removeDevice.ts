@@ -4,7 +4,7 @@
  * (`/api/v2/local-connectors/machines/[id]`). Each route keeps its own gate and decides what it
  * may remove; this does the removing.
  */
-import type { ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { dropMachineConnection } from "#lib/server/code/machines.ts";
 import { disableSchedulesForDevice } from "#lib/server/code/scheduleAgentExecutor.ts";
@@ -14,27 +14,40 @@ import { onDeviceRemoved } from "#lib/server/transfer/deviceRemoval.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { logger } from "#lib/server/logger.ts";
 
-/** False when the id is not one of this person's computers: nothing is touched then. */
-export async function removeOwnedDevice(userId: ObjectId, objectId: ObjectId): Promise<boolean> {
-	const deviceId = objectId.toHexString();
+export type RemoveDeviceResult =
+	{ ok: true } | { ok: false; reason: "not_found" | "cloud_environment" };
+
+/**
+ * `not_found` when the id is not one of this user's computers: nothing is touched then.
+ * `refuseCloud` answers `cloud_environment` for a cloud environment's computer and leaves it, for a
+ * caller that does not remove the container with it.
+ */
+export async function removeOwnedDevice(
+	userId: ObjectId,
+	deviceId: string,
+	{ refuseCloud = false }: { refuseCloud?: boolean } = {}
+): Promise<RemoveDeviceResult> {
+	if (!ObjectId.isValid(deviceId)) return { ok: false, reason: "not_found" };
+	const owned = { _id: new ObjectId(deviceId), userId: await ownerFilterValue(userId) };
+	if (refuseCloud) {
+		const device = await collections.codeDevices.findOne(owned);
+		if (device?.cloudEnvironmentId) return { ok: false, reason: "cloud_environment" };
+	}
 	// The row stays as a tombstone (PROTOCOL.md §4): deleting it would let the same machine id
 	// pair again by itself on its next connect. A row the gateway revoked (`revokedAt`) is listed
 	// with its re-enroll banner; clearing the mark makes it the same hidden tombstone.
-	const result = await collections.codeDevices.updateOne(
-		{ _id: objectId, userId: await ownerFilterValue(userId) },
-		{
-			$set: { status: "revoked", updatedAt: new Date() },
-			$unset: {
-				revokedAt: "",
-				revokedReason: "",
-				browserDefault: "",
-				browserDefaultAt: "",
-				mcpServers: "",
-				mcpServersAt: "",
-			},
-		}
-	);
-	if (result.matchedCount === 0) return false;
+	const result = await collections.codeDevices.updateOne(owned, {
+		$set: { status: "revoked", updatedAt: new Date() },
+		$unset: {
+			revokedAt: "",
+			revokedReason: "",
+			browserDefault: "",
+			browserDefaultAt: "",
+			mcpServers: "",
+			mcpServersAt: "",
+		},
+	});
+	if (result.matchedCount === 0) return { ok: false, reason: "not_found" };
 	// After the tombstone: a reconnect that follows the drop finds the row revoked.
 	resetLocalListCache(deviceId);
 	dropMachineConnection(deviceId, 4403, "revoked by owner");
@@ -50,5 +63,5 @@ export async function removeOwnedDevice(userId: ObjectId, objectId: ObjectId): P
 	void disableSchedulesForDevice(userId, deviceId).catch((err) =>
 		logger.error({ err, deviceId }, "failed to switch off a revoked device's schedules")
 	);
-	return true;
+	return { ok: true };
 }

@@ -512,8 +512,8 @@
 			</div>
 		{/if}
 
-		<!-- The page the tool linked to is the result: shown whether the row is folded or not. A run of
-		     tool rows folded into a summary shows its apps itself (ToolCallsSummary), so `showApp` is off. -->
+		<!-- The page the tool linked to is the result: shown whether the row is folded or not. In a
+		     message the app is drawn beside this row (ChatMessage), so `showApp` is off. -->
 		{#if showApp}
 			<ToolAppView {tool} />
 		{/if}

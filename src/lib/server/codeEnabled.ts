@@ -141,7 +141,7 @@ export async function codeAgentsAccessFor(
  * (a misconfiguration, said as such); "not_granted" otherwise.
  */
 export async function localConnectorsAccessFor(
-	locals: App.Locals
+	locals: Pick<App.Locals, "sessionId" | "token">
 ): Promise<"ok" | "not_granted" | "not_configured"> {
 	if (!localConnectorsEnabled() || !isGatewayPreset()) return "ok";
 	if (!locals.token) return "not_granted";

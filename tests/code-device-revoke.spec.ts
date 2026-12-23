@@ -60,9 +60,9 @@ test("removing a paired device sends a real DELETE and the row goes away", async
 
 	// The machine's ⋯ menu holds the removal (no trash on the row any more).
 	await page.getByRole("button", { name: "Computer settings" }).click();
-	await page.getByRole("menuitem", { name: "Remove" }).click();
+	await page.getByRole("menuitem", { name: "Remove computer" }).click();
 	// Revoking is confirmed first: the dialog names the machine and says what ends.
-	await page.getByRole("dialog").getByRole("button", { name: "Revoke pairing" }).click();
+	await page.getByRole("dialog").getByRole("button", { name: "Remove computer" }).click();
 	await expect(page.getByText("real e2e box")).toHaveCount(0, { timeout: 10_000 });
 
 	// The listener records the status after awaiting the response, a beat after

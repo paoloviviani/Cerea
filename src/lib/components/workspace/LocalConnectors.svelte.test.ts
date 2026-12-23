@@ -325,7 +325,7 @@ describe("LocalConnectors", () => {
 			"Invalid",
 			"Offline",
 			"Connected",
-			"Revoke",
+			"Remove computer",
 		]) {
 			expect(body, word).toContain(word);
 		}
@@ -344,12 +344,12 @@ describe("LocalConnectors", () => {
 		});
 		stubApi(() => [machine({ id: "m1" })], seen);
 		const screen = await mount();
-		await screen.getByRole("button", { name: "Revoke" }).click();
+		await screen.getByRole("button", { name: "Remove computer" }).click();
 		await vi.waitFor(() => expect(asked).toHaveLength(1));
 		expect(asked[0]).not.toContain("coding agents");
 		expect(seen).toHaveLength(0);
 		answer = true;
-		await screen.getByRole("button", { name: "Revoke" }).click();
+		await screen.getByRole("button", { name: "Remove computer" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
 		expect(seen[0]).toMatchObject({ method: "DELETE" });
 		expect(seen[0].url).toContain("/machines/m1");
@@ -377,7 +377,7 @@ describe("LocalConnectors", () => {
 		await expect
 			.element(screen.getByRole("link", { name: "Manage in Agents" }))
 			.toHaveAttribute("href", expect.stringMatching(/\/code$/));
-		await screen.getByRole("button", { name: "Revoke" }).click();
+		await screen.getByRole("button", { name: "Remove computer" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
 		expect(seen[0]).toMatchObject({ method: "DELETE" });
 		expect(seen[0].url).toContain("/machines/m2");
@@ -386,10 +386,67 @@ describe("LocalConnectors", () => {
 		codeDeviceList.devices = [];
 	});
 
+	it("shows a computer with agents off as connectors only, and switches them on again", async () => {
+		const seen: Seen[] = [];
+		let on = false;
+		stubApi(
+			() => [
+				machine({
+					id: "m1",
+					...(on ? { mode: "agent" as const } : { canUseForAgents: true as const }),
+				}),
+			],
+			seen,
+			(call) => {
+				on = call.url.includes("/api/v2/code/devices");
+				return undefined;
+			}
+		);
+		const screen = await mount();
+		await expect.element(screen.getByText("Connectors only")).toBeInTheDocument();
+		await screen.getByRole("button", { name: "Use for agents" }).click();
+		await expect.element(screen.getByText("Coding agents and connectors")).toBeInTheDocument();
+		const patch = seen.find((call) => call.url.includes("/api/v2/code/devices"));
+		expect(patch).toMatchObject({ method: "PATCH" });
+		expect(patch?.url).toContain("?id=m1");
+		expect(JSON.parse(patch?.body ?? "")).toEqual({ action: "agent-use", value: true });
+		expect(
+			screen.baseElement.querySelector('[data-testid="local-machine-use-for-agents"]')
+		).toBeNull();
+	});
+
+	it("asks for a fresh sign-in when switching agents on needs one", async () => {
+		stubApi(
+			() => [machine({ id: "m1", canUseForAgents: true })],
+			[],
+			() => new Response(JSON.stringify({ json: { code: "reauth_required" } }), { status: 401 })
+		);
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Use for agents" }).click();
+		await expect
+			.element(screen.getByText("Sign in again to use a computer for agents."))
+			.toBeInTheDocument();
+		await expect
+			.element(screen.getByText(/Using a computer for agents lets Cerea run work on it/))
+			.toBeInTheDocument();
+		expect(screen.baseElement.textContent).not.toContain("Approving a computer");
+		const link = screen.getByRole("link", { name: "Sign in again" });
+		await expect.element(link).toHaveAttribute("href", expect.stringContaining("reauth=1"));
+	});
+
+	it("offers no agents switch for a computer that enrolled connectors only", async () => {
+		stubApi(() => [machine({ id: "m1" })]);
+		const screen = await mount();
+		await expect.element(screen.getByText("Connectors only")).toBeInTheDocument();
+		expect(
+			screen.baseElement.querySelector('[data-testid="local-machine-use-for-agents"]')
+		).toBeNull();
+	});
+
 	it("shows no link to Agents to a user without coding agents, who can still remove the computer", async () => {
 		stubApi(() => [machine({ id: "m2", name: "coder", mode: "agent" })]);
 		const screen = await mount({ codeAgentsEnabled: false });
-		await expect.element(screen.getByRole("button", { name: "Revoke" })).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "Remove computer" })).toBeVisible();
 		expect(screen.baseElement.querySelector('[data-testid="local-machine-managed"]')).toBeNull();
 	});
 

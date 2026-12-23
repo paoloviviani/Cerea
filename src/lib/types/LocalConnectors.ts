@@ -22,6 +22,9 @@ export interface LocalMachineView {
 	/** `agent` is a coding-agent machine that also has an `mcp.json`: paired in the Agents panel,
 	 * listed here for its servers, and removable from either place. */
 	mode: "connectors" | "agent";
+	/** The user switched coding agents off for this computer and may switch them on again. Only sent
+	 * to a user who may use coding agents. */
+	canUseForAgents?: true;
 	/** A cloud environment's computer: deleted from the Agents sidebar, not from here. */
 	cloud?: true;
 	online: boolean;

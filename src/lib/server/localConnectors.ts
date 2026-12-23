@@ -29,7 +29,10 @@ export function requireLocalConnectors(locals: App.Locals): { userId: ObjectId }
  * not revoked (a pending one is listed so it can be approved), and each paired agent machine
  * that has an `mcp.json`. Only the caller's own rows, ever.
  */
-export async function localMachineViews(userId: ObjectId): Promise<LocalMachineView[]> {
+export async function localMachineViews(
+	userId: ObjectId,
+	{ codeAgents = false }: { codeAgents?: boolean } = {}
+): Promise<LocalMachineView[]> {
 	const devices = await collections.codeDevices
 		.find({ userId: await ownerFilterValue(userId), status: { $ne: "revoked" } })
 		.sort({ updatedAt: -1 })
@@ -39,10 +42,10 @@ export async function localMachineViews(userId: ObjectId): Promise<LocalMachineV
 			machineMode(device.machine) === "connectors" ||
 			(device.status === "paired" && servesLocalConnectors(device))
 	);
-	return Promise.all(relevant.map(machineView));
+	return Promise.all(relevant.map((device) => machineView(device, codeAgents)));
 }
 
-async function machineView(device: CodeDevice): Promise<LocalMachineView> {
+async function machineView(device: CodeDevice, codeAgents: boolean): Promise<LocalMachineView> {
 	const id = device._id.toString();
 	const online = isMachineOnline(id);
 	// A machine that is not approved yet is asked nothing: it may not offer anything yet.
@@ -78,6 +81,9 @@ async function machineView(device: CodeDevice): Promise<LocalMachineView> {
 		status: device.status === "paired" ? "paired" : "pending",
 		mode: machineMode(device.machine),
 		...(device.cloudEnvironmentId ? { cloud: true as const } : {}),
+		...(codeAgents && device.agentsOffAt && device.status === "paired"
+			? { canUseForAgents: true as const }
+			: {}),
 		online,
 		...(device.machine?.capabilities?.browserPipe ? { extension: true as const } : {}),
 		createdAt: device.createdAt.toISOString(),
