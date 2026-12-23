@@ -36,6 +36,7 @@ import { sidePane, type SidePaneView } from "#lib/stores/sidePane.svelte.ts";
  */
 const HELD_THROUGH_RELOAD: ReadonlySet<SidePaneView> = new Set([
 	"subAgent",
+	"agentSession",
 	"backgroundTask",
 	"library",
 	"preview",

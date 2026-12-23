@@ -331,6 +331,59 @@ describe("agent_start", () => {
 		});
 	});
 
+	it.each([
+		{ step: "deny", asked: undefined, modeId: "plan", word: "Plan" },
+		{ step: "ask", asked: undefined, modeId: "build", word: "Ask" },
+		{ step: "auto", asked: undefined, modeId: "build", word: "Auto" },
+		{ step: "allow", asked: undefined, modeId: "build", word: "Allow" },
+		// The model can ask for Plan, and never for more than the user's own step.
+		{ step: "allow", asked: "plan", modeId: "plan", word: "Plan" },
+		{ step: "deny", asked: "build", modeId: "plan", word: "Plan" },
+		{ step: "allow", asked: " Plan ", modeId: "plan", word: "Plan" },
+		{ step: "deny", asked: "my-agent", modeId: "my-agent", word: "Plan" },
+		{ step: "ask", asked: "My-Agent", modeId: "my-agent", word: "Ask" },
+		{ step: "allow", asked: "my-agent", modeId: "my-agent", word: "Allow" },
+	] as const)(
+		"runs the agent the step names: Begin in $step, asked for $asked",
+		async ({ step, asked, modeId, word }) => {
+			machine.model.modes.push({ id: "my-agent", label: "My agent" });
+			await saveUserReviewSettings(person.user._id, { sessionStartStep: step });
+			const out = parse(
+				await run(AGENT_START_TOOL_NAME, {
+					deviceId,
+					workspaceId: "ws1",
+					prompt: "x",
+					...(asked ? { modeId: asked } : {}),
+				})
+			);
+			expect(out.permissionMode).toBe(word);
+			expect(ops("session.create")[0].args).toMatchObject({ modeId });
+		}
+	);
+
+	it("starts nothing for an agent the computer does not have", async () => {
+		machine.model.modes.push({ id: "reviewer", label: "Reviewer" });
+		const args = { deviceId, workspaceId: "ws1", prompt: "x", modeId: "nobody" };
+		const error = errorOf(await run(AGENT_START_TOOL_NAME, args));
+		expect(error).toContain('does not offer an agent "nobody"');
+		expect(error).toContain('It offers: "reviewer"');
+		expect(ops("session.create")).toHaveLength(0);
+	});
+
+	it("takes no agent by name on another engine than opencode", async () => {
+		await collections.codeDevices.updateOne(
+			{ _id: new ObjectId(deviceId) },
+			{ $set: { backends: [{ id: "acp:other" }] as never } }
+		);
+		machine.model.modes.push({ id: "own-mode", label: "Own mode" });
+		const args = { deviceId, workspaceId: "ws1", prompt: "x" };
+		expect(errorOf(await run(AGENT_START_TOOL_NAME, { ...args, modeId: "own-mode" }))).toContain(
+			"without modeId"
+		);
+		expect(ops("session.create")).toHaveLength(0);
+		expect(parse(await run(AGENT_START_TOOL_NAME, args)).permissionMode).toBe("Ask");
+	});
+
 	it("never reads an old project agent profile", async () => {
 		const projectId = await projectWithConversation();
 		const db = (await Database.getInstance()).getClient().db(collections.conversations.dbName);

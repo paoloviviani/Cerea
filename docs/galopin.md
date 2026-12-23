@@ -173,7 +173,7 @@ What a session may do within them is its
 | `--allow-free-models`                | off                | allow models that do not go through your gateway                                                          |
 | `--allow-opencode-provider`          | off                | keep the engine's own providers (opencode or Mistral Vibe)                                                |
 | `--allow-project-config`             | off                | load a [repository's own opencode setup](agent-engines.md#opencode); not with `--allow-opencode-provider` |
-| `--workspace-root PATH` (repeatable) | anywhere           | workspaces only under these folders                                                                       |
+| `--workspace-root PATH` (repeatable) | anywhere           | workspaces only under these folders; the **Add a workspace** field leads you to them                      |
 | `--no-files`                         | read-only browsing | no file browser                                                                                           |
 | `--no-file-write`                    | saving allowed     | the file browser cannot save                                                                              |
 | `--file-deny GLOB` (repeatable)      | secrets hidden     | also hide matching files in the file browser                                                              |
