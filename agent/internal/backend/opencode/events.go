@@ -213,6 +213,10 @@ func (b *Backend) handleSSEData(raw string, out chan<- backend.BackendEvent) {
 		}
 		b.selMu.Unlock()
 	}
+	if frame.Type == "plugin.updated" {
+		b.recheckFloor(dir)
+		return
+	}
 	if frame.Type == "session.created" || frame.Type == "session.renamed" {
 		b.noteDir(dir)
 	}

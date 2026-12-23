@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,6 +28,9 @@ const (
 	holdWindow = 10 * time.Second
 	// maxDeliveryTries before an undeliverable item is dropped.
 	maxDeliveryTries = 3
+	// refusedRetryFactor times retryBase is the wait before a delivery that
+	// was not sent (backend.ErrNotSent) is tried again.
+	refusedRetryFactor = 30
 )
 
 // delegateRec is what galopin remembers about one delegate. The exported
@@ -83,11 +87,15 @@ type reportState struct {
 	cancelling map[string][]cancelledTask
 	holds      map[string]*hold
 	retries    map[string]int
-	flushMu    sync.Mutex
+	// waiting: spawners with a retry of a refused delivery armed.
+	waiting map[string]bool
+	// flushing: one lock per spawner, so a slow delivery holds up no other's.
+	flushing map[string]*sync.Mutex
 }
 
 func newReportState() *reportState {
 	return &reportState{Delegates: map[string]*delegateRec{}, Queue: map[string][]reportItem{}, holds: map[string]*hold{}, retries: map[string]int{},
+		waiting: map[string]bool{}, flushing: map[string]*sync.Mutex{},
 		CancelNoted: map[string]string{}, Groups: map[string]*groupRec{}, RemoteKids: map[string][]remoteKid{}, Held: map[string][]string{}, cancelling: map[string][]cancelledTask{}}
 }
 
@@ -347,8 +355,15 @@ const reportPreface = "[Automatic message from galopin about a delegate session 
 // flush delivers a spawner's queue as one message once the spawner is idle.
 func (at *agentTools) flush(spawner string) {
 	rs := at.reports
-	rs.flushMu.Lock()
-	defer rs.flushMu.Unlock()
+	rs.mu.Lock()
+	one := rs.flushing[spawner]
+	if one == nil {
+		one = &sync.Mutex{}
+		rs.flushing[spawner] = one
+	}
+	rs.mu.Unlock()
+	one.Lock()
+	defer one.Unlock()
 	rs.mu.Lock()
 	items := append([]reportItem(nil), rs.Queue[spawner]...)
 	rs.mu.Unlock()
@@ -406,6 +421,11 @@ func (at *agentTools) flush(spawner string) {
 	if err := at.mc.back.Prompt(ctx, dir, spawner, backend.Prompt{Text: body, SentBy: sender, Preface: preface}); err != nil {
 		logf("reports: delivery to %s failed: %v", spawner, err)
 		at.unmarkDeliveryTurn(spawner, wasPending)
+		if errors.Is(err, backend.ErrNotSent) {
+			// not a try: it stays queued, for later and the next idle
+			at.retryRefused(spawner)
+			return
+		}
 		rs.mu.Lock()
 		kept := rs.Queue[spawner][:0]
 		for _, it := range rs.Queue[spawner] {
@@ -492,7 +512,7 @@ func (at *agentTools) recover(ctx context.Context) {
 		at.enqueue(c.spawner, at.reportItemFor(c.id, c.title, msgID, text))
 	}
 	for _, sp := range spawners {
-		at.flush(sp)
+		at.async(func() { at.flush(sp) })
 	}
 }
 
@@ -592,6 +612,23 @@ func (at *agentTools) scheduleRetry(spawner string) {
 	rs.retries[spawner] = n + 1
 	rs.mu.Unlock()
 	time.AfterFunc(at.retryBase<<n, func() { at.flush(spawner) })
+}
+
+// retryRefused arms one later try of a delivery that was not sent.
+func (at *agentTools) retryRefused(spawner string) {
+	rs := at.reports
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.waiting[spawner] {
+		return
+	}
+	rs.waiting[spawner] = true
+	time.AfterFunc(at.retryBase*refusedRetryFactor, func() {
+		rs.mu.Lock()
+		delete(rs.waiting, spawner)
+		rs.mu.Unlock()
+		at.flush(spawner)
+	})
 }
 
 // Cancelled background tasks (issue 23). Stopping a session makes opencode

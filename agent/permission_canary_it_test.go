@@ -21,7 +21,8 @@ import (
 // Canary 1: the LAST matching rule wins. Every cap permrules.Compose builds —
 // the tail restating rules lowered to the ceiling — is correct only under it.
 func TestUpgradeCanaryLastMatchWins(t *testing.T) {
-	r := newPermRig(t, permRigOpts{})
+	// opencode alone: galopin's plugin would turn the rule's allow into an ask.
+	r := newPermRig(t, permRigOpts{noFloor: true})
 	r.bypass = true
 	allowThenDeny := r.rawSession([]permrules.Rule{
 		{Permission: "edit", Pattern: "*", Action: permrules.Allow},
@@ -47,7 +48,8 @@ func TestUpgradeCanaryLastMatchWins(t *testing.T) {
 // a session that allows it writes anyway. Everything "the machine's rules beat
 // the file and the agent" is this ordering.
 func TestUpgradeCanarySessionRulesAreAfterTheAgentsRules(t *testing.T) {
-	r := newPermRig(t, permRigOpts{})
+	// opencode alone, as in canary 1.
+	r := newPermRig(t, permRigOpts{noFloor: true})
 	r.bypass = true
 	r.agents = map[string]string{}
 	plan := r.rawSession(nil)
@@ -125,7 +127,7 @@ func TestUpgradeCanaryAlwaysIsSharedAndCheckedAfterRules(t *testing.T) {
 	// backend maps always to once), so no approval is ever saved by it.
 	if ask != nil || !refused(part) || r.exists("c4-b.txt") {
 		t.Errorf("session B, deny on c4-b*: ask=%v part=%+v exists=%v; the deny should beat the saved approval on opencode 2. "+
-			"If it no longer does, the always-to-once cap and RestartForPolicy are load-bearing again.", ask, part, r.exists("c4-b.txt"))
+			"If it no longer does, the always-to-once cap is load-bearing again.", ask, part, r.exists("c4-b.txt"))
 	}
 }
 

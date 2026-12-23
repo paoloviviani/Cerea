@@ -19,10 +19,9 @@ import (
 	"galopin/internal/fsutil"
 )
 
-// galopin's agent-coordination tools (PROTOCOL.md §6 "Agent tools"). opencode
-// custom tools are files in a config directory's tools/ folder; galopin owns
-// one such directory (Config.ToolsDir, exported as OPENCODE_CONFIG_DIR) and
-// writes the tool files itself at every start. A tool's execute(args, ctx)
+// galopin's agent-coordination tools (PROTOCOL.md §6 "Agent tools"). They are
+// an opencode plugin that galopin writes at every start into a directory of its
+// own (Config.ToolsDir) and names in its config. A tool's execute(args, ctx)
 // receives ctx.sessionID and relays the call to a loopback server this
 // package runs, guarded by a per-process random bearer token that only the
 // opencode child's environment holds. A local MCP server is the wrong route:

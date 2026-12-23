@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
+- **galopin: every agent and every tool of a coding session follows the session's permission mode,** tools added by opencode plugins included. opencode's own automations are off in galopin's sessions: Cerea's schedules do that job. Update galopin on those computers.
 
 ## v0.97.0 — 2026-12-23
 

@@ -706,6 +706,10 @@ func (mc *machine) opSessionCreate(ctx context.Context, args json.RawMessage) (a
 	if a.ModelID != "" && !mc.modelAllowed(ctx, w.Path, a.ModelID) {
 		return nil, opErrf("forbidden", "model %q is not a gateway model, and this machine does not allow free models", a.ModelID)
 	}
+	// A session is created for a prompt: not when that one would be refused.
+	if err := mc.checkSend(ctx, w.Path); err != nil {
+		return nil, backendErr(err)
+	}
 	s, err := mc.back.CreateSession(ctx, w.Path, backend.CreateSessionOptions{Title: a.Title, ModeID: a.ModeID, ModelID: a.ModelID})
 	if err != nil {
 		return nil, backendErr(err)
@@ -713,6 +717,15 @@ func (mc *machine) opSessionCreate(ctx context.Context, args json.RawMessage) (a
 	mc.trackSession(w, s)
 	mc.auditProjectConfig(w, s.ID)
 	return map[string]any{"session": mc.enrich(s, w.ID)}, nil
+}
+
+// checkSend refuses, before a session is created, when its first prompt would
+// not be sent (backend.ErrNotSent).
+func (mc *machine) checkSend(ctx context.Context, dir string) error {
+	if c, ok := mc.back.(backend.SendChecker); ok {
+		return c.CheckSend(ctx, dir)
+	}
+	return nil
 }
 
 func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (any, *link.OpError) {

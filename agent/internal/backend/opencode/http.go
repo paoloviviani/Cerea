@@ -489,6 +489,9 @@ func (b *Backend) Prompt(ctx context.Context, workspaceDir string, sessionID str
 	// A session an older galopin gave rules is neutralised once (ADR 0097);
 	// every other session has none and nothing is written to it.
 	b.prepareSession(ctx, workspaceDir, sessionID)
+	if err := b.confirmFloor(ctx, workspaceDir, sessionID); err != nil {
+		return err
+	}
 	b.connectPendingMCP(ctx, workspaceDir)
 	if err := b.applySelection(ctx, sessionID); err != nil {
 		return err

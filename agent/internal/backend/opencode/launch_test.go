@@ -24,7 +24,7 @@ func TestLaunchEnvStripsProviderCredentialsAndSelectors(t *testing.T) {
 		"ANTHROPIC_API_KEY=a", "ANTHROPIC_AUTH_TOKEN=a", "OPENAI_API_KEY=o", "OPENROUTER_API_KEY=r",
 		"OPENAI_BASE_URL=http://elsewhere", "OPENCODE_PERMISSION={}", "OPENCODE_SERVER_PASSWORD=p",
 		"GROQ_API_KEY=g", "AWS_BEARER_TOKEN_BEDROCK=b",
-	}, Permissions: func() permrules.Layers { return permrules.Layers{} }}
+	}, StateDir: t.TempDir(), Permissions: func() permrules.Layers { return permrules.Layers{} }}
 	env, err := LaunchEnv(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -53,10 +53,10 @@ func TestLaunchEnvIsTheSupervisedEnvMinusTheStripped(t *testing.T) {
 	}
 	for _, project := range []bool{false, true} {
 		cfg := Config{
-			Env: []string{"PATH=/bin", "ANTHROPIC_API_KEY=a", "OPENCODE_CONFIG_PROJECT_DISABLE=0"}, ConfigPath: conf, TmpDir: filepath.Join(dir, "tmp"),
+			Env: []string{"PATH=/bin", "ANTHROPIC_API_KEY=a", "OPENCODE_CONFIG_PROJECT_DISABLE=0"}, ConfigPath: conf, TmpDir: filepath.Join(dir, "tmp"), StateDir: dir,
 			ProjectConfig: project, Permissions: func() permrules.Layers { return permrules.Layers{} },
 		}
-		sup, err := childEnv(cfg, nil)
+		sup, err := childEnv(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,11 +93,26 @@ func TestLaunchEnvIsTheSupervisedEnvMinusTheStripped(t *testing.T) {
 }
 
 func TestLaunchArgs(t *testing.T) {
-	// 2.x has no --pure: the switch is OPENCODE_DISABLE_PROJECT_CONFIG (LaunchEnv)
-	if got := strings.Join(LaunchArgs(Config{}, []string{"run", "hi"}), " "); got != "run hi" {
-		t.Errorf("got %q", got)
-	}
-	if got := strings.Join(LaunchArgs(Config{ProjectConfig: true}, []string{"-c"}), " "); got != "-c" {
-		t.Errorf("got %q", got)
+	for in, want := range map[string]string{
+		"":                        "--standalone",
+		"-c":                      "--standalone -c",
+		"some/dir":                "--standalone some/dir",
+		"-s run":                  "--standalone -s run",
+		"run hi":                  "run --standalone hi",
+		"--log-level debug run x": "--log-level debug run --standalone x",
+		"session list":            "session list --standalone",
+		"mcp list":                "mcp list --standalone",
+		"mcp add x":               "mcp add x",
+		"serve":                   "serve",
+		"acp":                     "acp",
+		"upgrade":                 "upgrade",
+		"--standalone run hi":     "--standalone run hi",
+		"run --server http://h x": "run --server http://h x",
+		"--server=http://h":       "--server=http://h",
+		"run -- --standalone":     "run --standalone -- --standalone",
+	} {
+		if got := strings.Join(LaunchArgs(Config{}, strings.Fields(in)), " "); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
 	}
 }

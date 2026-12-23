@@ -3,8 +3,9 @@ package opencode
 // The constant "everything asks" floor (ADR 0097), the permission part of
 // OPENCODE_CONFIG_CONTENT. It is written once per start of the process, from
 // nothing a person can change per session, and it is what makes every tool
-// call of every agent, from its first call and in every child session, reach
-// galopin as a permission.asked.
+// call of every built-in agent, from its first call and in every child session,
+// reach galopin as a permission.asked. Every other agent's calls reach it
+// through galopin's permission plugin (floorplugin.go), which also covers these.
 //
 // Read from opencode v1.18.34 (agent/agent.ts) and re-run green on the pinned
 // release (agent/packaging/opencode-version, 1.19.3; floor_it_test.go and the
@@ -12,8 +13,7 @@ package opencode
 // config ("user") is merged LAST inside every built-in agent, so a bare `*: ask`
 // also turns plan's `edit: deny`, explore's `"*": deny` and the hidden agents'
 // `"*": deny` into asks (and un-hides their tools). A per-agent config block is
-// merged after `user`, so the floor restates those denies there. The same block
-// closes a custom agent's own allows (see customAgentPatch).
+// merged after `user`, so the floor restates those denies there.
 //
 // The floor never names `task` or `todowrite` at the top level and never gives
 // a subagent a literal `task` rule: task.ts only adds a child's own task and
@@ -25,7 +25,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -110,9 +109,8 @@ func (b *Backend) builtinAgentFloor(denies map[string]bool) map[string]any {
 }
 
 // floorContent is the OPENCODE_CONFIG_CONTENT permission part: the constant
-// floor plus patch, the per-agent entries for agents that are not built in
-// (see customAgentPatch).
-func (b *Backend) floorContent(patch map[string]any, denies map[string]bool) map[string]any {
+// floor.
+func (b *Backend) floorContent(denies map[string]bool) map[string]any {
 	top := []rule{mk("*", "*", "ask")}
 	for _, k := range floorKeys {
 		if denies[k] {
@@ -131,17 +129,12 @@ func (b *Backend) floorContent(patch map[string]any, denies map[string]bool) map
 		top = append(top, mk("task", "*", "deny"))
 	}
 	agents := b.builtinAgentFloor(denies)
-	for name, v := range patch {
-		if _, builtin := agents[name]; !builtin {
-			agents[name] = v
-		}
-	}
 	// "build" has no restated denies but is still an agent block: a repo's own
 	// agents.build.permissions must not be able to loosen the floor.
 	if _, ok := agents["build"]; !ok {
 		agents["build"] = map[string]any{"permissions": []rule{}}
 	}
-	// Every agent block, built-in or patched, is the whole top-level floor, then
+	// Every built-in agent block is the whole top-level floor, then
 	// the agent's own restated rules, then the machine's denies once more: an
 	// agent's own `* ask` or `subagent * ask` can neither lead nor trail past them.
 	tail := []rule{mk("execute", "*", "deny")}
@@ -170,7 +163,6 @@ var builtinNames = map[string]bool{
 // agentInfo is one agent as GET /api/agent reports it, rules in 1.x key names.
 type agentInfo struct {
 	Name       string
-	Native     bool
 	Permission []permrules.Rule
 }
 
@@ -180,8 +172,8 @@ func evalExact(rules []permrules.Rule, key string) permrules.Action {
 	return permrules.Evaluate(rules, key, "*")
 }
 
-// Breach is one native allow found in an agent after the floor: a call the
-// agent would run without asking galopin.
+// Breach is one native allow found in an agent after the config floor: a call
+// the agent would run unasked were it not for the permission plugin.
 type Breach struct {
 	Agent, Key string
 }
@@ -212,83 +204,18 @@ func findBreaches(agents []agentInfo) []Breach {
 	return out
 }
 
-// customAgentPatch builds the per-agent floor entries for agents that are not
-// built in and carry a native allow. For every key the agent names, and for `*`,
-// it restates the agent's own rules for that key in order with each allow taken
-// to ask (denies and asks are kept), so the agent block — merged after the
-// global floor — cannot leave anything allowed. The machine's policy rules are
-// the place for a standing allow (decision step 7).
-func customAgentPatch(agents []agentInfo) map[string]any {
-	patch := map[string]any{}
-	for _, a := range agents {
-		if a.Native || builtinNames[a.Name] {
-			continue
-		}
-		if len(findBreaches([]agentInfo{a})) == 0 {
-			continue
-		}
-		// Existing keys keep their position in opencode's merge and a key the
-		// agent block does not have yet lands after them, so a restated `*`
-		// would beat the agent's own later denies: it is written only when the
-		// agent's own blanket allows (an unknown key evaluates to allow).
-		keys := map[string]bool{}
-		for _, k := range probeKeys {
-			keys[k] = true
-		}
-		for _, r := range a.Permission {
-			if r.Permission != "*" {
-				keys[r.Permission] = true
-			}
-		}
-		if evalExact(a.Permission, "galopin_probe_tool") == permrules.Allow {
-			keys["*"] = true
-		}
-		names := make([]string, 0, len(keys))
-		for k := range keys {
-			names = append(names, k)
-		}
-		sort.Strings(names)
-		// `*` first so a named key restated after it wins, as in the agent.
-		sort.SliceStable(names, func(i, j int) bool { return names[i] == "*" && names[j] != "*" })
-		var block []rule
-		for _, k := range names {
-			block = append(block, restate(a.Permission, k)...)
-		}
-		patch[a.Name] = map[string]any{"permissions": block}
-	}
-	return patch
-}
-
-// restate is the agent's rules for exactly key, allow taken to ask, led by a
-// catch-all ask so "no rule matched" stays an ask. A key the agent does not
-// mention is just that ask.
-func restate(rules []permrules.Rule, key string) []rule {
-	out := []rule{mk(key, "*", "ask")}
-	for _, r := range rules {
-		if r.Permission != key {
-			continue
-		}
-		act := r.Action
-		if act == permrules.Allow {
-			act = permrules.Ask
-		}
-		out = append(out, mk(key, r.Pattern, string(act)))
-	}
-	return out
-}
-
 // floorConfig is OPENCODE_CONFIG_CONTENT: the floor merged over base (the
-// pinned project-config content, or nothing), plus the per-agent patch.
+// pinned project-config content, or nothing).
 //
 // A 1.x `permission` object in base (the static block enroll wrote) is turned
 // into 2.x rules and put BEFORE the floor's: the two spellings in one layer
 // would otherwise leave their relative order to opencode's normaliser, and the
 // floor must be the last word.
-func (b *Backend) floorConfig(base map[string]any, patch map[string]any, denies map[string]bool) (string, error) {
+func (b *Backend) floorConfig(base map[string]any, denies map[string]bool) (string, error) {
 	if base == nil {
 		base = map[string]any{}
 	}
-	floor := b.floorContent(patch, denies)
+	floor := b.floorContent(denies)
 	var before []rule
 	if p, ok := base["permission"].(map[string]any); ok {
 		before = append(before, rulesFromV1Object(p)...)
@@ -339,17 +266,17 @@ func rulesFromV1Object(p map[string]any) []rule {
 }
 
 // agentEntriesWithFloor is agentEntries, repeated until the floor's own marker
-// shows on the build agent of that location. A location that has just opened
+// shows on the build agent of the server's own location. A location that has just opened
 // (or reopened after a restart) answers with the agents loaded so far, and that
 // partial answer, the built-ins before the galopin-owned config layer arrives,
 // can hold still for longer than agentEntries' two-equal-answers test waits, so
-// only the marker proves the answer is complete. The wait is bounded: a project
-// that never shows it (the floor is not in force there) is judged as read.
-func (b *Backend) agentEntriesWithFloor(ctx context.Context, dir string) ([]map[string]any, error) {
+// only the marker proves the answer is complete. The wait is bounded: one that
+// never shows it (the floor is not in force there) is judged as read.
+func (b *Backend) agentEntriesWithFloor(ctx context.Context) ([]map[string]any, error) {
 	var entries []map[string]any
 	var err error
 	for attempt := 0; attempt < 40; attempt++ {
-		entries, err = b.agentEntries(ctx, dir)
+		entries, err = b.agentEntries(ctx, "")
 		if err != nil || hasFloorMarker(entries) {
 			break
 		}
@@ -363,83 +290,42 @@ func (b *Backend) agentEntriesWithFloor(ctx context.Context, dir string) ([]map[
 	return entries, err
 }
 
-// checkFloor reads every agent opencode reports and looks for a call that
-// would run without asking galopin. A custom agent's own allows are closed with
-// a per-agent patch and one more start; a built-in agent that still allows
-// something (a release that changed one) is only reported, because the floor
-// table is what the live test compares against the binary.
+// checkFloor reports what the config floor, the second layer, would not stop on
+// its own: a built-in agent that still allows something (a release that changed
+// one). The permission plugin makes it ask all the same. Saved approvals are
+// reported and removed.
 func (b *Backend) checkFloor(ctx context.Context) {
 	// The agents list is partial while the location loads: read until the floor's own
 	// marker (Code Mode denied, written only by floorContent) shows on the build agent.
-	entries, err := b.agentEntriesWithFloor(ctx, "")
+	entries, err := b.agentEntriesWithFloor(ctx)
 	if err != nil {
 		b.cfg.Logf("opencode: could not read the agents to check the permission floor: %v", err)
 		return
 	}
 	var agents []agentInfo
 	for _, e := range entries {
-		agents = append(agents, agentInfo{Name: getStr(e, "id", "name"), Permission: rulesFromV2(getSlice(e, "permissions"))})
-	}
-	// Every directory sessions live in has its own agents (a project's own, loaded when the
-	// machine allows project config): the floor is checked in each, not only in the server's.
-	_, _ = b.ListSessions(ctx, "")
-	for _, dir := range b.asm.seenDirs() {
-		more, derr := b.agentEntriesWithFloor(ctx, dir)
-		if derr != nil {
-			b.cfg.Logf("opencode: could not read the agents of %s to check the permission floor: %v", dir, derr)
-			continue
-		}
-		for _, e := range more {
-			agents = append(agents, agentInfo{Name: getStr(e, "id", "name"), Permission: rulesFromV2(getSlice(e, "permissions"))})
+		if name := getStr(e, "id", "name"); builtinNames[name] {
+			agents = append(agents, agentInfo{Name: name, Permission: rulesFromV2(getSlice(e, "permissions"))})
 		}
 	}
-	breaches := findBreaches(agents)
-	seenName := map[string]bool{}
-	names := make([]string, 0, len(breaches))
-	for _, br := range breaches {
-		n := br.Agent + ":" + br.Key
-		if !seenName[n] {
-			seenName[n] = true
-			names = append(names, n)
-		}
+	var names []string
+	for _, br := range findBreaches(agents) {
+		names = append(names, br.Agent+":"+br.Key)
+	}
+	if len(names) > 0 {
+		b.cfg.Logf("opencode: the built-in agents' config still allows %s (galopin's permission plugin asks all the same)", strings.Join(names, ", "))
 	}
 	// A saved approval is a project-wide standing allow that sits beneath galopin's selector and
-	// the machine's ceiling: report it and remove it.
+	// the machine's ceiling: report it and remove it. The session list teaches the directories.
+	_, _ = b.ListSessions(ctx, "")
 	names = append(names, b.dropSavedApprovals(ctx)...)
 	b.perm.floorMu.Lock()
 	b.perm.floorBreaches = names
-	have := b.perm.floorPatch
 	b.perm.floorMu.Unlock()
-	if len(breaches) == 0 {
-		return
-	}
-	patch := customAgentPatch(agents)
-	b.cfg.Logf("opencode: floor breach: %s allow without asking galopin", strings.Join(names, ", "))
-	if len(patch) == 0 || reflect.DeepEqual(patchKeys(patch), patchKeys(have)) {
-		return
-	}
-	b.perm.floorMu.Lock()
-	b.perm.floorPatch = patch
-	b.perm.floorMu.Unlock()
-	b.cfg.Logf("opencode: restarting once to close custom agents' own allows (the machine's policy rules are the place for standing allows)")
-	if err := b.RestartForPolicy(ctx); err != nil {
-		b.cfg.Logf("opencode: restart for the floor patch failed: %v", err)
-		return
-	}
-	b.checkFloor(ctx)
 }
 
-func patchKeys(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// FloorBreaches is the last check's findings, "agent:key" each: calls an agent
-// runs without asking galopin. Empty when the floor holds.
+// FloorBreaches is the start check's findings: "agent:key" for a built-in agent
+// whose config still allows something, "saved:…" for a removed saved approval.
 func (b *Backend) FloorBreaches() []string {
 	b.perm.floorMu.Lock()
 	defer b.perm.floorMu.Unlock()
@@ -482,8 +368,8 @@ func fileDenies(path string) map[string]bool {
 
 // floorConfigFor is floorConfig for a Config without a running Backend
 // (childEnv also serves `galopin launch opencode`).
-func floorConfigFor(cfg Config, base map[string]any, patch map[string]any, denies map[string]bool) (string, error) {
-	return (&Backend{cfg: cfg}).floorConfig(base, patch, denies)
+func floorConfigFor(cfg Config, base map[string]any, denies map[string]bool) (string, error) {
+	return (&Backend{cfg: cfg}).floorConfig(base, denies)
 }
 
 // hasFloorMarker reports whether the build agent carries the floor's execute deny.
