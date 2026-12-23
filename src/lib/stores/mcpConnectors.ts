@@ -12,6 +12,7 @@ import { m } from "#lib/paraglide/messages.js";
 
 import { writable, derived, get } from "svelte/store";
 import { base } from "#lib/utils/base.ts";
+import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 import { browser } from "$app/env";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
@@ -70,20 +71,14 @@ export async function setConnectorEnabled(key: string, enabled: boolean): Promis
 	allMcpServers.update(($s) => $s.map((s) => (s.key === key ? { ...s, enabled } : s)));
 	connectors.update(($c) => $c.map((c) => (c.key === key ? { ...c, enabled } : c)));
 	try {
-		const response = await fetch(`${base}/api/v2/mcp/switches`, {
-			method: "PUT",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ key, enabled }),
-		});
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["chat.errors.request_failed"]({ status: response.status })
-			);
-		}
+		await apiV3("/connectors", { method: "PATCH", body: { id: key, enabled } });
 	} catch (error) {
 		allMcpServers.set(before.servers);
 		connectors.set(before.connectors);
+		// No code: something other than Cerea answered, and said nothing fit to show.
+		if (error instanceof ApiV3Error && !error.code) {
+			throw new Error(m["chat.errors.request_failed"]({ status: error.status }));
+		}
 		throw error;
 	}
 }

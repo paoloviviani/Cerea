@@ -595,7 +595,7 @@
 			},
 			"patch": {
 				"operationId": "updateConnector",
-				"summary": "Switch one connector on or off for all of the user's chats. Turning on a `computer` connector needs a sign-in from the last 7 days.",
+				"summary": "Switch one connector on or off for all of the user's chats. With an app's token, turning on a `computer` connector needs a sign-in from the last 7 days.",
 				"tags": [
 					"connectors"
 				],

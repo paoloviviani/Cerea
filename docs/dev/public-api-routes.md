@@ -248,7 +248,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/mcp/health`                         | POST             | test a server and list its tools               | 2                            |
 | `/api/v2/mcp/connectors`                  | GET POST         | list and add connectors                        | 2                            |
 | `/api/v2/mcp/connectors/[id]`             | GET POST DELETE  | probe, sign in, disconnect, delete             | 2                            |
-| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off                   | 1                            |
+| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off †                 | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
 | `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
 | `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |
