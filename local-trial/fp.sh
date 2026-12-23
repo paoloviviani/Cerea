@@ -1,0 +1,1 @@
+cd "$1"; SHA=$(command -v sha256sum || echo "shasum -a 256"); for d in cerea/node_modules pystino; do (cd $d; find . -type f | LC_ALL=C sort | tr '\n' '\0' | xargs -0 $SHA | $SHA | sed "s#-#$d#"; find . -type f | wc -l); done
