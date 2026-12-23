@@ -6,8 +6,8 @@
  * A doorbell rung by another process while the bus was away is lost, so the ringer also leaves the
  * mark in the bus's short-lived keys, and a stream reads it when the bus is back. A mark that could
  * not be left, the ringer's own bus being away, is kept, and stored and rung on its next "up". The
- * keys have a connection of their own, which may come back after the doorbells', so what fails on
- * "up" is tried again for a few seconds.
+ * keys have a connection of their own, which may fail or come back apart from the doorbells', so a
+ * write or read of a mark that fails is tried again for a few seconds, and rung once stored.
  *
  * The mark is part of a stream's cursor. Until a session is reverted it is this process's own, so
  * that a cursor from before a restart, or from another process, is not trusted either.
@@ -92,7 +92,16 @@ export function ringReverted(deviceId: string, sessionId: string): void {
 	if (bus.status() !== "unconfigured") {
 		const mark = marks.get(key) as string;
 		keep(bus, key, mark);
-		store(bus, key, mark).catch(() => undefined);
+		// The keys can fail while the subscriber stays up, with no "up" to wait for.
+		store(bus, key, mark).catch(() =>
+			retried(
+				() => store(bus, key, mark),
+				() => unstored.get(key) !== mark
+			).then(
+				() => bus.publish(key),
+				() => undefined
+			)
+		);
 	}
 	bus.publish(key);
 }

@@ -69,6 +69,20 @@ describe("a revert while the bus is away", () => {
 	});
 });
 
+describe("a revert while only the keys fail", () => {
+	it("is stored and rung again, with no reconnect", async () => {
+		const { a, b, ta, hub } = processes();
+		const other = await listen(b, "keys");
+		setBusForTests(a);
+		vi.spyOn(ta, "hashSet").mockRejectedValueOnce(new Error("keys away"));
+		ringReverted("d", "keys");
+		await settle();
+		expect(hub.hashes.has("cerea:reverted:agent-reverted:d:keys")).toBe(true);
+		expect(ta.published).toHaveLength(2);
+		other.off();
+	});
+});
+
 describe("a listener whose bus is back before the keys are", () => {
 	it("reads the mark again rather than taking the session as reverted", async () => {
 		const { b, tb } = processes();
