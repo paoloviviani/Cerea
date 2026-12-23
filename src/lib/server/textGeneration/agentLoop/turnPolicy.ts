@@ -469,6 +469,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		messages: ChatCompletionMessageParam[],
 		signal: AbortSignal | undefined
 	): Promise<ModelReader<MessageUpdate>> => {
+		turnStats.stopTrackingContext();
 		const sent = await send(
 			messages,
 			() => {
@@ -555,6 +556,9 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				if (checkAborted()) return "aborted";
 				// A full window that even this call does not fit is an error, not an answer.
 				if (failure && limit === "context") throw failure.error;
+				// The failed request sent no stats: the saved ones must not keep the context size of the
+				// round before it, which the tool results after it made too small.
+				if (failure) yield { type: MessageUpdateType.TurnStats, stats: turnStats.snapshot() };
 				const lastRoundReadable = visibleOf(lastAssistantContent).length > 0;
 				const fallback = lastRoundReadable ? lastAssistantContent : m["chat.no_answer"]();
 				if (!lastRoundReadable || !streamedContent) {

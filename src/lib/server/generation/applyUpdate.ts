@@ -264,6 +264,14 @@ export function applyUpdateToMessage(
 		message.stats = event.stats;
 		message.updatedAt = new Date();
 		return { skipped: false, titleChanged, finalAnswerReceived };
+	} else if (event.type === MessageUpdateType.Compaction) {
+		// At most one per answer: the latest state replaces the earlier in place.
+		message.updates ??= [];
+		const prev = message.updates.findIndex((u) => u.type === MessageUpdateType.Compaction);
+		if (prev !== -1) message.updates[prev] = event;
+		else message.updates.push(event);
+		message.updatedAt = new Date();
+		return { skipped: false, titleChanged, finalAnswerReceived };
 	} else if (event.type === MessageUpdateType.SubAgent || event.type === MessageUpdateType.Browse) {
 		// One record per sub-agent (and per browse call): each state it reports replaces the last one
 		// for the same call, so 25 steps store one update rather than 25.

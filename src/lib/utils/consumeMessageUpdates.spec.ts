@@ -178,3 +178,22 @@ describe("turn stats in a live view", () => {
 		expect(message.updates).toEqual([]);
 	});
 });
+
+describe("compaction updates", () => {
+	it("replaces the running state with the later one in place", async () => {
+		const message: Message = { id: "a", from: "assistant", content: "", updates: [] };
+		await consumeMessageUpdates(
+			fromArray([
+				{ type: MessageUpdateType.Compaction, status: "running" },
+				{ type: MessageUpdateType.Stream, token: "hi" },
+				{ type: MessageUpdateType.Compaction, status: "done", summary: "s" },
+			]),
+			message,
+			context()
+		);
+		expect(message.updates).toEqual([
+			{ type: MessageUpdateType.Compaction, status: "done", summary: "s" },
+			{ type: MessageUpdateType.Stream, token: "hi" },
+		]);
+	});
+});

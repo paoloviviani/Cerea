@@ -1,14 +1,21 @@
 <!--
 	One background task in the side pane's "Background work" section (ADR 0143): its state, how far
-	it has got, and Open (its thread), Resume and Cancel. The state is the server's: the section
+	it has got, and Open (its thread), Resume and Cancel; once it is not working, also Archive and
+	Delete. The state is the server's: the section
 	reads it again while a task is working.
 -->
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import type { BackgroundTaskView } from "#lib/types/BackgroundTask.ts";
-	import { TASK_STATE_TONE, taskCanCancel, taskCanResume } from "#lib/utils/backgroundWork.ts";
+	import {
+		TASK_STATE_TONE,
+		taskCanCancel,
+		taskCanResume,
+		taskIsLive,
+	} from "#lib/utils/backgroundWork.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import TypeTile from "#lib/components/artifacts/TypeTile.svelte";
+	import EntryMenu from "./EntryMenu.svelte";
 	import LucideListChecks from "~icons/lucide/list-checks";
 	import LucideExternalLink from "~icons/lucide/external-link";
 	import LucidePlay from "~icons/lucide/play";
@@ -21,8 +28,10 @@
 		oncancel: (task: BackgroundTaskView) => void;
 		/** A cancel is on its way for this task. */
 		busy?: boolean;
+		onarchive?: (task: BackgroundTaskView, archived: boolean) => void;
+		ondelete?: (task: BackgroundTaskView) => Promise<void>;
 	}
-	let { task, onopen, onresume, oncancel, busy = false }: Props = $props();
+	let { task, onopen, onresume, oncancel, busy = false, onarchive, ondelete }: Props = $props();
 
 	const LABELS = {
 		running: m["chat.background.state_working"],
@@ -102,6 +111,16 @@
 				<LucideX class="size-3.5" />
 				{m["chat.background.cancel"]()}
 			</button>
+		{/if}
+		{#if !taskIsLive(task.state) && onarchive && ondelete}
+			<EntryMenu
+				title={task.title}
+				archived={task.archived === true}
+				deleteLabel={m["chat.entries.delete_task"]()}
+				deleteMessage={m["chat.entries.delete_task_message"]()}
+				onarchive={(next) => onarchive(task, next)}
+				ondelete={() => ondelete(task)}
+			/>
 		{/if}
 	</span>
 </li>

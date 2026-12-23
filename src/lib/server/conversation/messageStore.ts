@@ -178,6 +178,22 @@ export async function saveTurnMessage(
 }
 
 /**
+ * Stores a compaction summary on the last message it covers, by id. False when the message or its
+ * conversation was deleted. Not one of TURN_FIELDS: a turn saving its own answer leaves it alone.
+ */
+export async function saveCompaction(
+	conversationId: ObjectId,
+	messageId: Message["id"],
+	compaction: NonNullable<Message["compaction"]>
+): Promise<boolean> {
+	const result = await collections.conversations.updateOne(
+		{ _id: conversationId, "messages.id": messageId },
+		{ $set: { "messages.$.compaction": compaction, updatedAt: new Date() } }
+	);
+	return result.matchedCount > 0;
+}
+
+/**
  * Removes a message and everything under it, and its id from its parent's `children`, in one
  * update, so a send that lands at the same time is kept.
  */

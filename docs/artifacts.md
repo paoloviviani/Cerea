@@ -164,6 +164,19 @@ versions; files have their own **Download**. Files older than the retention peri
   work as in the [Agents panel](agents-panel.md).
 - **Schedules:** whether each is on and when it runs next.
 
+### Archive or delete a helper or task { #archive-or-delete }
+
+The **⋯** menu of a helper or background task appears once it has finished. Cancel a task that is
+still working first.
+
+- **Archive** takes it off the list. It moves under **Archived**, at the end of the panel, where you
+  can open it, **Unarchive** it or delete it. A task the assistant continues returns to the list by
+  itself.
+- **Delete** asks first, then removes the transcript for good. The assistant cannot open or continue a
+  deleted task. The chat itself does not change: a helper's card stays, with its steps and answer, and
+  says **Transcript deleted**, and a task's result stays wherever the assistant already read or
+  reported it. To remove that too, delete the message or the chat.
+
 ## The Artifacts tabs
 
 To find something from an older chat, use an **Artifacts** tab:

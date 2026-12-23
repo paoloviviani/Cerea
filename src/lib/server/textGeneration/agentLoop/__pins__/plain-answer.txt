@@ -265,6 +265,7 @@
     "model": "Test model",
     "inputTokens": 100,
     "outputTokens": 5,
+    "contextTokens": 105,
     "firstTokenMs": 0,
     "at": 1797854400000
   }

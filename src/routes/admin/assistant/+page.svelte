@@ -9,6 +9,7 @@
 	import InstructionsSection from "#lib/components/admin/InstructionsSection.svelte";
 	import SubAgentsSection from "#lib/components/admin/SubAgentsSection.svelte";
 	import CodeModeSection from "#lib/components/admin/CodeModeSection.svelte";
+	import CompactionSection from "#lib/components/admin/CompactionSection.svelte";
 	import BrowserSection from "#lib/components/admin/BrowserSection.svelte";
 	import SlidesSection from "#lib/components/admin/SlidesSection.svelte";
 	import VoiceSection from "#lib/components/admin/VoiceSection.svelte";
@@ -26,6 +27,7 @@
 	<SubAgentsSection />
 	<ChatToolApprovalSection />
 	<CodeModeSection />
+	<CompactionSection />
 	<BrowserSection />
 	<VoiceSection />
 	<ImagesSection />

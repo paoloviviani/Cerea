@@ -444,6 +444,7 @@ async function runSubAgent(
 				model: modelId,
 				...(params.preset ? { preset: params.preset } : {}),
 				thread,
+				movedFrom: ctx.uuid,
 			});
 		} else {
 			outcome = first.result;

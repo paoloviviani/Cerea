@@ -34,6 +34,8 @@ export interface BackgroundStart {
 	preset?: "research";
 	/** A thread to carry on from (a sub-agent moved to the background keeps its own). */
 	thread?: ChatCompletionMessageParam[];
+	/** The uuid of the call it was moved from: its transcript goes when the task is deleted. */
+	movedFrom?: string;
 }
 
 /** Create the task and start its run. Throws `TaskLimitError` past the per-user cap. */
@@ -55,6 +57,7 @@ export async function startBackgroundTask(
 		tools: [...input.allowed],
 		...(input.preset ? { preset: input.preset } : {}),
 		...(input.thread ? { thread: input.thread } : {}),
+		...(input.movedFrom ? { movedFrom: input.movedFrom } : {}),
 	});
 	startRun(created.task, created.runId, {
 		deps: input.deps,

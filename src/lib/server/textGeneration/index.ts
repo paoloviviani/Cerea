@@ -20,6 +20,7 @@ import { locationLine } from "#lib/utils/location.ts";
 import { collections } from "#lib/server/database.ts";
 import { projectContextParts } from "#lib/server/projects.ts";
 import { userPromptsFor } from "./userPrompts";
+import { compactHistory, withoutCoveredFiles } from "./compaction";
 import { adminInstructionsBlock } from "#lib/server/adminInstructions.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { releaseTurnLock } from "#lib/server/documents/live/turnLock.ts";
@@ -95,7 +96,7 @@ export async function* resumeSubAgents(
 ): AsyncGenerator<MessageUpdate, void, undefined> {
 	const messages = await withArtifactEdits(ctx.conv._id, ctx.messages);
 	const processed = await preprocessMessages(
-		messages,
+		withoutCoveredFiles(messages),
 		ctx.conv._id,
 		modelReadsImages(ctx.model, ctx.forceMultimodal),
 		ctx.conv.messages,
@@ -290,13 +291,20 @@ async function* textGenerationWithoutTitle(
 		return note ? [turnContext, note].filter(Boolean).join("\n\n") : turnContext;
 	};
 
-	const processedMessages = await preprocessMessages(
-		messages,
+	const preprocessed = await preprocessMessages(
+		withoutCoveredFiles(messages),
 		convId,
 		modelReadsImages(ctx.model, ctx.forceMultimodal),
 		conv.messages,
 		ctx.model.contextLength
 	);
+	// A long chat: its oldest messages may be summarised for the model first (ADR 0171).
+	const compacted = yield* compactHistory(ctx, preprocessed, messages, preprompt);
+	if (compacted.stopped) {
+		done.abort();
+		return;
+	}
+	const processedMessages = compacted.messages;
 
 	let mcpProducedOutput = false;
 
@@ -306,6 +314,7 @@ async function* textGenerationWithoutTitle(
 			model: ctx.model,
 			conv,
 			messages: processedMessages,
+			historyFits: compacted.historyFits,
 			forceMultimodal: ctx.forceMultimodal,
 			forceTools: ctx.forceTools,
 			reasoningEffort: ctx.reasoningEffort,

@@ -32,7 +32,8 @@ export type MessageUpdate =
 	| MessageTurnStateUpdate
 	| MessageBackgroundTaskUpdate
 	| MessageCodeExecutionUpdate
-	| MessageAgentSessionUpdate;
+	| MessageAgentSessionUpdate
+	| MessageCompactionUpdate;
 
 export enum MessageUpdateType {
 	Status = "status",
@@ -55,6 +56,7 @@ export enum MessageUpdateType {
 	BackgroundTask = "backgroundTask",
 	CodeExecution = "codeExecution",
 	AgentSession = "agentSession",
+	Compaction = "compaction",
 }
 
 /**
@@ -600,4 +602,15 @@ export interface MessageBackgroundTaskUpdate {
  */
 export interface MessageAgentSessionUpdate extends AgentSessionCard {
 	type: MessageUpdateType.AgentSession;
+}
+
+/**
+ * Earlier messages are being summarised for the model before this answer (the user still sees them
+ * all). At the start of the answer that triggered it; a later one replaces the earlier in place.
+ */
+export interface MessageCompactionUpdate {
+	type: MessageUpdateType.Compaction;
+	status: "running" | "done" | "failed";
+	/** The summary, when `status` is "done". */
+	summary?: string;
 }
