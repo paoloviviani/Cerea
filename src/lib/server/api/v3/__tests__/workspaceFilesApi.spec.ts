@@ -12,12 +12,11 @@ import type { RequestHandler } from "@sveltejs/kit";
 import { workspaceFileEndpoints } from "#lib/api/v3/workspaceFiles.ts";
 import { routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
 
-const flags = vi.hoisted(() => ({ access: true, ownerAccess: true }));
+const flags = vi.hoisted(() => ({ access: true }));
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/codeEnabled.ts")>()),
 	codeAgentsEnabled: () => true,
 	codeAgentsAllowedFor: async () => flags.access,
-	codeAgentsAllowedForOwner: () => flags.ownerAccess,
 	codeFilesEnabled: () => true,
 	codeFileWriteEnabled: () => true,
 }));
@@ -86,7 +85,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	Object.assign(flags, { access: true, ownerAccess: true });
+	Object.assign(flags, { access: true });
 	Object.assign(watchTimings, timings);
 	({ owner, stranger } = await twoUsers());
 });
@@ -938,7 +937,7 @@ describe("file events", () => {
 	});
 
 	it.each([
-		["the right goes", async () => void (flags.ownerAccess = false)],
+		["the right goes", async () => void (flags.access = false)],
 		[
 			"the computer goes",
 			async (deviceId: string) =>
@@ -955,6 +954,17 @@ describe("file events", () => {
 		await reader.next();
 		await lose(deviceId);
 		expect(await reader.next()).toBe("closed");
+		await released(ops);
+	});
+
+	it("goes on, renewing its lease, while nothing is withdrawn", async () => {
+		watchTimings.renewMs = 50;
+		const { m, deviceId } = await machine();
+		const ops = watching(m);
+		const { reader } = await watch(deviceId);
+		await reader.next();
+		await vi.waitFor(() => expect(ops.filter(([op]) => op === "watch").length).toBeGreaterThan(2));
+		await reader.cancel();
 		await released(ops);
 	});
 

@@ -4,7 +4,7 @@
  */
 import type { RequestEvent } from "@sveltejs/kit";
 import { UPLOAD_CHUNK_BYTES } from "#lib/constants/transfer.ts";
-import { codeAgentsAllowedForOwner, codeFilesEnabled } from "#lib/server/codeEnabled.ts";
+import { codeFilesEnabled } from "#lib/server/codeEnabled.ts";
 import { getPairedDevice } from "#lib/server/codeDevices.ts";
 import {
 	MachineLink,
@@ -24,6 +24,7 @@ import { logger } from "#lib/server/logger.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 import { padded } from "#lib/server/ssePad.ts";
 import { OpError, type FileEntry } from "#lib/types/machineProtocol.ts";
+import { mayStillFollow } from "./agentAccess.ts";
 import { ApiProblem } from "./problem.ts";
 import { onAccessEnded, takeStreamSlot } from "./streams.ts";
 
@@ -248,8 +249,7 @@ export async function fileEventStream(
 
 	/** Whether the user may still follow this computer's files. */
 	const stillAllowed = async () => {
-		if (!codeFilesEnabled()) return false;
-		if (locals.user && !codeAgentsAllowedForOwner(locals.user._id)) return false;
+		if (!codeFilesEnabled() || !(await mayStillFollow(event, deviceId))) return false;
 		const device = await getPairedDevice(locals, deviceId);
 		return device.policy?.files !== "off";
 	};
