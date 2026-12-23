@@ -718,13 +718,13 @@
 		</div>
 
 		<ScrollToPreviousBtn
-			class="fixed right-4 bottom-48 lg:right-10"
+			class="fixed right-4 bottom-48 lg:right-10 {chatScroll.askOnScreen ? 'max-md:hidden' : ''}"
 			visible={chatScroll.showJumpToPrevious}
 			onclick={scrollToPrevious}
 		/>
 
 		<ScrollToBottomBtn
-			class="fixed right-4 bottom-36 lg:right-10"
+			class="fixed right-4 bottom-36 lg:right-10 {chatScroll.askOnScreen ? 'max-md:hidden' : ''}"
 			visible={chatScroll.showJumpToBottom}
 			onclick={() => {
 				endHold();

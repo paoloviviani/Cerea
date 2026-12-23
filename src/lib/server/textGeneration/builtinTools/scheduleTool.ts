@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { isValidTimezone, validateRecurrence } from "#lib/server/schedules/recurrence.ts";
+import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { runStamp } from "#lib/server/schedules/runHeader.ts";
 import {
 	createSchedule,
@@ -101,8 +102,9 @@ export function createScheduleTool(defaults: { timezone?: string }): BuiltinTool
 					"for example 'every Friday at 16:00 remind me to send the report'. The person sees " +
 					"the proposal on a card and the schedule exists only if they confirm it, so call " +
 					"it when they ask for something recurring, not to suggest one. The run is unattended: " +
-					"it can use web search, fetching and documents, but no Python sandbox, and any tool " +
-					"that needs approval is refused. Write `prompt` as the instruction to carry out at " +
+					"it can use web search, fetching and documents, but " +
+					(executionBackend().supportsUnattended ? "" : "no Python sandbox, and ") +
+					"any tool that needs approval is refused. Write `prompt` as the instruction to carry out at " +
 					"each run, self-contained. It posts into this conversation by default (`mode: " +
 					"continue`); `mode: new` starts a new conversation each run; `mode: dedicated` makes one conversation " +
 					"for the schedule, named after it, and every run posts into that.",

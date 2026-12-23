@@ -12,6 +12,7 @@ import { makeReviewTester } from "#lib/server/review/tester.ts";
 import { ScheduleRunner } from "#lib/server/schedules/scheduler.ts";
 import { BackgroundTaskRunner } from "#lib/server/backgroundTasks/runner.ts";
 import { ChatWakeRunner } from "#lib/server/code/chatWake.ts";
+import { startCloudRemovals } from "#lib/server/code/cloud/removals.ts";
 import { initExitHandler } from "#lib/server/exitHandler.ts";
 import { assertModelModeValid } from "#lib/server/modelMode.ts";
 import { assertOcrConfigValid } from "#lib/server/files/extractDocument.ts";
@@ -126,6 +127,8 @@ export async function initServer(): Promise<void> {
 	ScheduleRunner.getInstance();
 	// A chat picks up when an agent session it started ends (ADR 0106 amendment).
 	ChatWakeRunner.getInstance();
+	// Cloud machines of erased or merged accounts that the manager has not removed yet.
+	startCloudRemovals();
 	// Background tasks (ADR 0143): those running when the server stopped are interrupted, and their chats told.
 	BackgroundTaskRunner.getInstance();
 	// A restart strands in-flight background ingests with no token to re-drive

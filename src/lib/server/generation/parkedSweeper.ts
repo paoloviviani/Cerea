@@ -483,6 +483,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		conversationId: conv._id,
 		messageId: message.id,
 		continueFromSeq: message.materializedSeq,
+		initialContentLength: initialContent.length,
 		...(accountId ? { userId: accountId } : {}),
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 		snapshot: () => ({

@@ -28,3 +28,21 @@ export async function onRelaySwitchChanged(userId: ObjectId, on: boolean): Promi
 		outcome: on ? "on" : "off",
 	});
 }
+
+/**
+ * Runs `write`, which saves the user's settings, and records a change of the switch. `requested`
+ * is what the write asks for; undefined when it does not touch the switch.
+ */
+export async function withRelaySwitch(
+	userId: ObjectId | undefined,
+	requested: boolean | undefined,
+	write: () => Promise<unknown>
+): Promise<void> {
+	const before =
+		userId && requested !== undefined ? await relayedCoordinationOn(userId) : undefined;
+	await write();
+	if (userId && before !== undefined) {
+		const after = requested !== false;
+		if (after !== before) await onRelaySwitchChanged(userId, after);
+	}
+}

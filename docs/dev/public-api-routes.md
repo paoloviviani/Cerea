@@ -54,8 +54,7 @@ What an app needs by sections 7 to 12 that no route offers today.
 | The user's notification choices outside web push                                    | 8       | 1      |
 | Saying on send what the client can run (`python`)                                   | 9       | 1      |
 | Cursor pages and `problem+json` errors on the areas above                           | 10      | 1 to 4 |
-| A stable id for every file and version; download by that id with a content-key ETag | 11      | 1      |
-| Upload before the message (tus for users), then refer to the file by id             | 11      | 1      |
+| Sending a message that refers to an upload by id (`takeUploads` is ready)           | 11      | 1      |
 | Save a new version of any chat file, `409 file_locked`                              | 11      | 4      |
 | Mermaid diagrams as pictures                                                        | 11      | 4      |
 | A terminal ticket for an app (no `Origin`), bound to its sign-in, closed on removal | 12      | 3      |
@@ -68,35 +67,52 @@ WebSocket upgrades are not route files, so the check does not cover them.
 - `/api/v2/code/machine`: the machine link. Outside: galopin.
 - `/api/v2/code/browser`: the browser extension's pipe. Outside: browser extension.
 - `/api/v2/code/terminal`: a terminal. Step 3.
-- `/api/transcribe/live`: live dictation. Step 1.
+- `/api/transcribe/live`: live dictation. Step 1 ([what it needs for an app](app-live-dictation.md)).
 
 ## Routes
 
 ### Public API
 
-| Route                                                    | Methods          | For                                 | Place |
-| -------------------------------------------------------- | ---------------- | ----------------------------------- | ----- |
-| `/api/v3/discovery`                                      | GET              | versions and sign-in addresses      | 0     |
-| `/api/v3/auth/token`                                     | POST             | exchange a code, refresh            | 0     |
-| `/api/v3/auth/revoke`                                    | POST             | an app ends its sign-in             | 0     |
-| `/app-sign-in`                                           | load actions     | the page where a user allows an app | 0     |
-| `/api/v3/me`                                             | GET              | user, version, limits, features     | 0     |
-| `/api/v3/openapi.json`                                   | GET              | the contract                        | 0     |
-| `/api/v3/[...path]`                                      | any              | unknown v3 paths                    | 0     |
-| `/api/v3/conversations`                                  | GET POST DELETE  | list and search; create; delete all | 1     |
-| `/api/v3/conversations/[id]`                             | GET PATCH DELETE | settings and state; change; delete  | 1     |
-| `/api/v3/conversations/[id]/title`                       | POST             | regenerate the title                | 1     |
-| `/api/v3/conversations/[id]/messages/[messageId]`        | DELETE           | delete a message                    | 1     |
-| `/api/v3/conversations/[id]/messages/[messageId]/cost`   | GET              | what a reply cost                   | 1     |
-| `/api/v3/approvals`                                      | GET              | what waits for an answer            | 1     |
-| `/api/v3/conversations/[id]/approvals/[approvalId]`      | POST             | answer it                           | 1     |
-| `/api/v3/conversations/[id]/subagents`                   | GET              | a conversation's helpers            | 1     |
-| `/api/v3/conversations/[id]/subagents/[uuid]`            | GET              | what one did                        | 1     |
-| `/api/v3/conversations/[id]/subagents/[uuid]/background` | POST             | move it to the background           | 1     |
-| `/api/v3/conversations/[id]/tasks`                       | GET              | background tasks                    | 1     |
-| `/api/v3/conversations/[id]/tasks/[taskId]`              | GET              | one task with its thread            | 1     |
-| `/api/v3/conversations/[id]/tasks/[taskId]/cancel`       | POST             | stop a task                         | 1     |
-| `/api/v3/events`                                         | GET, stream      | everything that happens to the user | 1     |
+| Route                                                                    | Methods               | For                                         | Place |
+| ------------------------------------------------------------------------ | --------------------- | ------------------------------------------- | ----- |
+| `/api/v3/discovery`                                                      | GET                   | versions and sign-in addresses              | 0     |
+| `/api/v3/auth/token`                                                     | POST                  | exchange a code, refresh                    | 0     |
+| `/api/v3/auth/revoke`                                                    | POST                  | an app ends its sign-in                     | 0     |
+| `/app-sign-in`                                                           | load actions          | the page where a user allows an app         | 0     |
+| `/api/v3/me`                                                             | GET                   | user, version, limits, features             | 0     |
+| `/api/v3/openapi.json`                                                   | GET                   | the contract                                | 0     |
+| `/api/v3/[...path]`                                                      | any                   | unknown v3 paths                            | 0     |
+| `/api/v3/conversations/[id]/messages`                                    | GET                   | a chat's messages, by branch or tree        | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]/events`                 | GET, stream           | follow a reply                              | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]/tool-updates`           | GET                   | one reply's tool results, whole             | 1     |
+| `/api/v3/conversations/[id]/files`                                       | GET                   | a chat's files and versions                 | 1     |
+| `/api/v3/conversations/[id]/files/[fileId]`                              | GET                   | one file of a chat                          | 1     |
+| `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/content` | GET                   | a version's bytes or thumbnail              | 1     |
+| `/api/v3/uploads`                                                        | POST                  | start an upload (tus)                       | 1     |
+| `/api/v3/uploads/[id]`                                                   | GET HEAD PATCH DELETE | state, offset, bytes, removal               | 1     |
+| `/api/v3/models`                                                         | GET                   | models the user may choose; one with `?id=` | 1     |
+| `/api/v3/custom-models`                                                  | GET POST              | list, create                                | 1     |
+| `/api/v3/custom-models/[id]`                                             | GET PATCH DELETE      | read, change, delete                        | 1     |
+| `/api/v3/settings`                                                       | GET PATCH             | the user's settings, changed field by field | 1     |
+| `/api/v3/billing-accounts`                                               | GET                   | accounts the user may bill                  | 1     |
+| `/api/v3/document-readers`                                               | GET                   | readers for uploaded documents              | 1     |
+| `/api/v3/transcriptions`                                                 | POST                  | dictation                                   | 1     |
+| `/api/v3/connectors`                                                     | GET PATCH             | connectors of a chat, switch one on or off  | 1     |
+| `/api/v3/projects`                                                       | GET                   | the user's projects, read only              | 1     |
+| `/api/v3/conversations`                                                  | GET POST DELETE       | list and search; create; delete all         | 1     |
+| `/api/v3/conversations/[id]`                                             | GET PATCH DELETE      | settings and state; change; delete          | 1     |
+| `/api/v3/conversations/[id]/title`                                       | POST                  | regenerate the title                        | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]`                        | DELETE                | delete a message                            | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]/cost`                   | GET                   | what a reply cost                           | 1     |
+| `/api/v3/approvals`                                                      | GET                   | what waits for an answer                    | 1     |
+| `/api/v3/conversations/[id]/approvals/[approvalId]`                      | POST                  | answer it                                   | 1     |
+| `/api/v3/conversations/[id]/subagents`                                   | GET                   | a conversation's helpers                    | 1     |
+| `/api/v3/conversations/[id]/subagents/[uuid]`                            | GET                   | what one did                                | 1     |
+| `/api/v3/conversations/[id]/subagents/[uuid]/background`                 | POST                  | move it to the background                   | 1     |
+| `/api/v3/conversations/[id]/tasks`                                       | GET                   | background tasks                            | 1     |
+| `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET                   | one task with its thread                    | 1     |
+| `/api/v3/conversations/[id]/tasks/[taskId]/cancel`                       | POST                  | stop a task                                 | 1     |
+| `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
 
 ### Sign-in and account
 
@@ -226,7 +242,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/mcp/health`                         | POST             | test a server and list its tools               | 2                            |
 | `/api/v2/mcp/connectors`                  | GET POST         | list and add connectors                        | 2                            |
 | `/api/v2/mcp/connectors/[id]`             | GET POST DELETE  | probe, sign in, disconnect, delete             | 2                            |
-| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off                   | 2                            |
+| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off                   | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
 | `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
 | `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |

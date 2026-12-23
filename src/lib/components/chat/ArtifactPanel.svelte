@@ -1858,6 +1858,21 @@
 		{/if}
 	</div>
 
+	<!-- A type whose short label is its word ("PDF", "HTML") is named once, by the label. -->
+	{#snippet footerType(
+		icon: ReturnType<typeof artifactIcon>,
+		tag: string | undefined,
+		word: string
+	)}
+		{#if tag && tag.toLowerCase() === word.toLowerCase()}
+			<TypeTile {icon} size="sm" />
+			<span>{tag}</span>
+		{:else}
+			<TypeTile {icon} {tag} size="sm" />
+			<span class="capitalize">{word}</span>
+		{/if}
+	{/snippet}
+
 	<!-- footer -->
 	<footer
 		class="@container flex h-10 flex-none items-center justify-between gap-2 border-t border-line px-3 text-xs text-ink-faint"
@@ -1913,21 +1928,19 @@
 					<LucideChevronRight />
 				</button>
 			{:else if version}
-				<TypeTile icon={artifactIcon(version.type)} tag={artifactTag(version.type)} size="sm" />
-				<span class="capitalize">
-					{version.type === "code"
+				{@render footerType(
+					artifactIcon(version.type),
+					artifactTag(version.type),
+					version.type === "code"
 						? (version.language ?? m["chat.panel.type.code"]())
-						: TYPE_LABELS[version.type]()}
-				</span>
+						: TYPE_LABELS[version.type]()
+				)}
 			{:else if shownFileVersion}
-				<TypeTile
-					icon={fileIcon(shownFileVersion.name)}
-					tag={fileTag(shownFileVersion.name)}
-					size="sm"
-				/>
-				<span class="capitalize">
-					{fileKindLabel(shownFileVersion.name)}
-				</span>
+				{@render footerType(
+					fileIcon(shownFileVersion.name),
+					fileTag(shownFileVersion.name),
+					fileKindLabel(shownFileVersion.name)
+				)}
 			{/if}
 			{#if canDeleteOlder}
 				<button

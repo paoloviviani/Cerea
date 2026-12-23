@@ -99,6 +99,8 @@ export interface CreateGenerationWriterParams {
 	 * still numbers past every cursor a client can hold.
 	 */
 	continueFromSeq?: number;
+	/** The length of the message's content as this run begins. */
+	initialContentLength?: number;
 	/** Read synchronously at materialisation time so the snapshot and the seq it is stamped with describe the same instant. */
 	snapshot: () => GenerationSnapshot;
 }
@@ -116,6 +118,7 @@ export async function createGenerationWriter(
 ): Promise<GenerationWriter> {
 	const { generationId, conversationId, messageId, userId, sessionId, continueFromSeq, snapshot } =
 		params;
+	const { initialContentLength } = params;
 	const now = new Date();
 
 	// The event log is turn-scoped: a resumed producer continues the sequence
@@ -143,6 +146,7 @@ export async function createGenerationWriter(
 			messageId,
 			...(userId ? { userId: await writeOwnerKey(userId) } : {}),
 			...(sessionId ? { sessionId } : {}),
+			...(initialContentLength !== undefined ? { initialContentLength } : {}),
 			status: "running",
 			seq: 0,
 			lastHeartbeatAt: now,

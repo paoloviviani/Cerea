@@ -1,0 +1,141 @@
+# Messages and reply streams (`/api/v3`)
+
+Reading a chat and following a reply (ADR 0169, section 7). Sending is not part of this yet.
+
+| Where                                     | What                                             |
+| ----------------------------------------- | ------------------------------------------------ |
+| `src/lib/api/v3/messages.ts`, `events.ts` | Schemas of messages, parts, updates and events   |
+| `src/lib/server/api/v3/serialize/`        | Stored form to published form, and the stream    |
+| `src/lib/utils/replyParts.ts`             | The incremental parser of text into typed parts  |
+| `src/lib/server/generation/turnTail.ts`   | The log loop, shared with the web's stream route |
+
+## Messages
+
+`GET /api/v3/conversations/{id}/messages` lists the newest first, with `cursor` and `limit`: the
+whole tree, or with `leaf` the branch ending there. A message has `parentId` and `children`, so an
+app can draw the branches. Which replies are being written is read before their content, so a turn
+that ends meanwhile is listed as unfinished, with its `eventNumber`: following it gives the rest.
+A cursor whose message was deleted is `invalid_cursor`: start again.
+
+A reply has `parts` (its text, in order), `updates` (what else happened) and `status`. While it is
+`running`, `waiting` or `awaiting_input` it also has `eventNumber`: what it holds includes every
+event up to that number.
+
+**Parts** are `text`, `reasoning` or `artifact`. No mark in the text needs parsing. An artifact
+part with `operation: "update"` has no text; its `edits` come once the block has ended.
+
+**Updates** keep the stored kinds and names (`src/lib/types/MessageUpdate.ts`). Each is one object:
+`type`, `subtype` for `tool`, `elicitation`, `codeExecution` and `reasoning`, `id` (what it is
+about), `afterPart` (how many parts come before it), and the rest under the field named as its
+`type`:
+
+```json
+{
+	"type": "tool",
+	"subtype": "call",
+	"id": "t1",
+	"afterPart": 2,
+	"tool": { "uuid": "t1", "call": { "name": "search", "parameters": { "q": "x" } } }
+}
+```
+
+Files are named by their stable ids ([conversation-files.md](conversation-files.md)), never by hash.
+
+**For an app's author:** `type`, `subtype`, a part's `type` and every value listed as "known values"
+may gain values. Decode them as strings. An update of a kind you do not know has `type`, `id` and
+`afterPart`: skip it. A part of a kind you do not know has `text` (maybe empty): show it or skip it.
+Ignore fields you do not know.
+
+**Bytes and long values.** No file bytes are sent in the list or on the stream. Where a tool's
+output or a screenshot held them (a long base64 value under `blob`, `base64`, or `data` beside a
+media type), the entry says `omitted: true` with their `size` and, for a file the chat keeps,
+`fileId` and `versionId`; base64 inside a text reads `[binary data left out]`. A browsing screenshot
+is not a file of the chat, so it has no id. A call's `parameters` and an approval's
+`toolApproval.args` are never emptied that way: what the user approves is only cut.
+
+Long values are cut at about 16,000 characters: a tool's parameters and results, code and its
+output, approval arguments and a background result. Of a sub-agent's or a browsing task's steps the
+newest are kept. The update's payload then says `truncated: true`, also where base64 or bytes with
+no file were left out. `GET /api/v3/conversations/{id}/messages/{messageId}/tool-updates` gives
+those updates whole, including what the stream has sent and the message does not hold yet. There
+base64 text is as it was, and only bytes that a file of the chat holds are left out, named by id.
+
+A stored value that does not fit is left out, with a log line; it never fails the page.
+
+Not published: replay data kept for the model (raw arguments, the text before a tool round), the
+text a final answer repeats, stored hashes, and the values a redaction hid. The list for a message
+is at the top of `serialize/message.ts`.
+
+## The stream
+
+`GET /api/v3/conversations/{id}/messages/{messageId}/events`, server-sent events. Start with
+`?after=<eventNumber>`; on reconnect send `Last-Event-ID`, which wins.
+
+| Event            | Data                                             |
+| ---------------- | ------------------------------------------------ |
+| `partReset`      | `from`: drop the part at this index and after it |
+| `partStart`      | `index`, `part` (type, id, artifact fields)      |
+| `partDelta`      | `id`, `text` to append                           |
+| `partEnd`        | `id`, `complete`, `edits` for an update          |
+| an update kind   | the update object, the event named as its `type` |
+| `end`            | `status`: `done`, `stopped` or `failed`          |
+| `events_expired` | read the messages again, then follow from there  |
+
+The first event is always `partReset` with `from: 0`, followed by every part as far as the number
+asked for. Parts can also be reset later, when the final answer replaces text already sent. A
+connection that closes without `end` or `events_expired` means: reconnect.
+
+### Numbers
+
+The numbers are those of the turn's log. One stored event can become several published events (a
+tag can end a part and start the next), and only the last of them carries `id:`. So a number is
+only seen once all its events arrived, and a connection cut anywhere resumes exactly: the server
+reads the log again up to that number, gives the parts from the start, and goes on with the next
+number. Updates are sent once each.
+
+While replaying, the server sends the part events of many log events together, so a number can
+cover many of them.
+
+The log is kept for 24 hours. A reply whose first events are gone (it waited longer, then went on)
+is read from the stored message, if the client's number is not older than what is stored. Where the
+run now writing does not record the length of the content it started from, its final answer is not
+applied to the text as it arrives: the stored reply is given when the turn ends.
+
+### Padding
+
+Each event's data is brought to a multiple of 128 bytes with a `pad` field, so that sizes do not
+show what is in it. Ignore `pad`.
+
+### Limits and closing
+
+The limits and the closing are those of every `/api/v3` stream (`server/api/v3/streams.ts`).
+
+A connection lasts at most 5 minutes and sends `: heartbeat` comments while nothing happens. An
+app's stream closes when its sign-in ends or its access to the user's account is lost. One user may
+hold 24 streams open, one app sign-in 8 (`429 rate_limited`), counted per server process.
+
+### Drafts
+
+Previews of an artifact or a tool call being written (`artifactDraft`, `toolDraft`) have schemas
+but are not sent yet. They are not in the log; when kept beside it they are sent without a number.
+
+## A client
+
+```
+state: parts = message.parts, updates = message.updates, last = message.eventNumber
+
+connect with ?after=last (on reconnect, Last-Event-ID: last)
+on each event:
+  partReset   -> parts.length = from
+  partStart   -> parts[index] = part, with text ""
+  partDelta   -> parts[id].text += text
+  partEnd     -> parts[id].complete = complete (and edits)
+  end         -> close; the reply is over
+  events_expired -> close; read the messages again and start over
+  an update   -> replace the one with the same type, subtype and id, keeping its afterPart,
+                 else append
+  anything else -> ignore
+  if the event has an id: last = id
+on close without end -> wait a moment, connect again
+on 429 -> wait Retry-After
+```

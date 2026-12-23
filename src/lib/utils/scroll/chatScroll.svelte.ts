@@ -82,6 +82,13 @@ export class ChatScroll {
 	showJumpToBottom = $derived(this.buttonsVisible);
 	showJumpToPrevious = $derived(this.buttonsVisible && this.state.scrolledUp);
 
+	/** A waiting card's buttons are on screen: in a phone-wide window the jump buttons would sit
+	 * on them. */
+	askOnScreen = $state(false);
+	private visibleAsks = new Set<HTMLElement>();
+	/** What watches each of those button rows. */
+	private askWatchers = new Map<HTMLElement, IntersectionObserver>();
+
 	/** Half of the measured scrollbar gutter, for the composer's alignment
 	 * padding (see measureContainer). Bound into a CSS variable by ChatWindow. */
 	gutterHalfPx = $state(0);
@@ -193,6 +200,30 @@ export class ChatScroll {
 		this.composerHeight = height;
 		this.bottomClearancePx = bottomClearance(height);
 		this.controller?.recompute();
+		// What the composer covers changed with it.
+		for (const actions of this.askWatchers.keys()) this.watchAsk(actions);
+	}
+
+	/** Keep `askOnScreen` true to this row of buttons. What the composer covers does not count. */
+	private watchAsk(actions: HTMLElement) {
+		this.askWatchers.get(actions)?.disconnect();
+		const watcher = new IntersectionObserver(
+			(entries) => {
+				if (entries.at(-1)?.isIntersecting) this.visibleAsks.add(actions);
+				else this.visibleAsks.delete(actions);
+				this.askOnScreen = this.visibleAsks.size > 0;
+			},
+			{ root: this.container, rootMargin: `0px 0px -${this.composerHeight ?? 0}px 0px` }
+		);
+		this.askWatchers.set(actions, watcher);
+		watcher.observe(actions);
+	}
+
+	private unwatchAsk(actions: HTMLElement) {
+		this.askWatchers.get(actions)?.disconnect();
+		this.askWatchers.delete(actions);
+		this.visibleAsks.delete(actions);
+		this.askOnScreen = this.visibleAsks.size > 0;
 	}
 
 	// --- cards that wait for an answer ------------------------------------------------
@@ -226,8 +257,10 @@ export class ChatScroll {
 			this.revealNextAsk();
 		});
 		observer.observe(card);
+		this.watchAsk(actions);
 		return () => {
 			observer.disconnect();
+			this.unwatchAsk(actions);
 			card.removeEventListener("focusin", this.noteAct);
 			card.removeEventListener("load", loaded, true);
 			this.asks.delete(actions);

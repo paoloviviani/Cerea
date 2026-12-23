@@ -620,3 +620,46 @@ describe("slides artifacts", () => {
 		expect(screen.getByRole("button", { name: "Download deck.md" }).element()).toBeTruthy();
 	});
 });
+
+describe("the footer names a type once", () => {
+	const footer = (screen: { baseElement: HTMLElement }) =>
+		screen.baseElement.querySelector("footer")?.textContent?.replace(/\s+/g, " ").trim();
+
+	it.each([
+		["html", "<p>Hi</p>", "HTML"],
+		["svg", "<svg></svg>", "SVG"],
+		["markdown", "# Hi", "MD Document"],
+	] as const)("%s", async (type, content, words) => {
+		sidePane.openArtifact("app");
+		const screen = await mountPanel({
+			registry: registryWith(version({ type, content })),
+		});
+		await vi.waitFor(() => expect(footer(screen)).toBe(words));
+	});
+
+	it("a PDF file", async () => {
+		sidePane.openArtifact("report.pdf");
+		const screen = await renderWithApp(
+			ArtifactPanel,
+			{
+				registry: { artifacts: new Map(), byMessageOp: new Map() },
+				fileRegistry: {
+					artifacts: new Map([
+						[
+							"report.pdf",
+							{
+								name: "report.pdf",
+								versions: [
+									{ name: "report.pdf", size: 10, sha256: "a", version: 1, messageId: "m1" },
+								],
+							},
+						],
+					]),
+				},
+				items: [],
+			},
+			{ page: pageOverrides }
+		);
+		await vi.waitFor(() => expect(footer(screen)).toBe("PDF"));
+	});
+});

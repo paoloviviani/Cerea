@@ -142,6 +142,9 @@ A merge or an erasure **ends** the sign-ins of the account that goes away (`appS
 `appSignInRequests` in `identity/userKeyedCollections.ts`); they are not moved to the surviving
 account.
 
+Ending a sign-in also removes the files it uploaded that no message took
+([uploads.md](uploads.md)).
+
 ## Streams
 
 `onAppSignInEnded(id, cb)` (`appSignIn/ended.ts`) tells a long-lived response or socket to close.

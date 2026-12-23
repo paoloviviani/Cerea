@@ -25,6 +25,11 @@ export interface Generation extends Timestamps {
 	sessionId?: string;
 
 	status: GenerationStatus;
+	/**
+	 * The length of the message's content when this run began: its final answer replaces only what
+	 * follows. Absent on runs recorded before it was.
+	 */
+	initialContentLength?: number;
 	/** Highest seq assigned so far. */
 	seq: number;
 	lastHeartbeatAt: Date;

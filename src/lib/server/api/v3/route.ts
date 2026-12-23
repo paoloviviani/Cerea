@@ -3,9 +3,10 @@
  * section 2), in the pattern of `codeRoute` (ADR 0165).
  *
  * In order: the caller (access, then a recent sign-in where the entry asks for one), the content
- * type, then the path, query and body against the entry's schemas. The handler returns a value,
+ * type, the path and query against the entry's schemas, the route's own `before` checks, and only
+ * then the body, read up to the entry's limit. The handler returns a value,
  * which is sent as plain JSON with only the fields of the entry's response schema, or, for a
- * stream or an `ownResponse` entry, its own `Response`. Every failure is a problem document.
+ * stream, an `ownResponse` or a `raw` entry, its own `Response`. Every failure is a problem document.
  */
 import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import type { z } from "zod";
@@ -35,7 +36,8 @@ export interface ApiContext<E extends Endpoint> {
 	headers: Headers;
 }
 
-type Result<E extends Endpoint> = E extends { events: object } | { ownResponse: true }
+type Result<E extends Endpoint> = E extends
+	{ events: object } | { ownResponse: true } | { raw: object }
 	? Response
 	: WithDates<z.input<E["response"]>>;
 
@@ -53,7 +55,12 @@ function hasIdentity(locals: App.Locals): boolean {
 function checkCaller(entry: Endpoint, locals: App.Locals): void {
 	if (entry.access === "public") return;
 	if (!hasIdentity(locals)) throw new ApiProblem("unauthenticated", "Sign in to continue.");
-	if (entry.recentSignIn && !authTimeFresh(locals.authTime)) {
+	if (entry.recentSignIn) requireRecentSignIn(locals);
+}
+
+/** Also for a route where only some requests need it, which its entry declares in `errors`. */
+export function requireRecentSignIn(locals: App.Locals): void {
+	if (!authTimeFresh(locals.authTime)) {
 		const maxAge = STEP_UP_WINDOW_MS / 1000;
 		throw new ApiProblem("reauth_required", "Your sign-in is too old for this. Sign in again.", {
 			headers: {
@@ -63,13 +70,43 @@ function checkCaller(entry: Endpoint, locals: App.Locals): void {
 	}
 }
 
-async function readInput(entry: Endpoint, event: RequestEvent) {
+/**
+ * The request with its body read, refused as soon as it passes `max` bytes: a `Content-Length`
+ * can be missing, so the bytes are counted.
+ */
+async function bounded(request: Request, max: number): Promise<Request | Response> {
+	const chunks: Uint8Array[] = [];
+	let length = 0;
+	const reader = request.body?.getReader();
+	while (reader) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		length += value.byteLength;
+		if (length > max) {
+			await reader.cancel();
+			throw new ApiProblem("body_too_large", "The request is too large.");
+		}
+		chunks.push(value);
+	}
+	return new Response(new Blob(chunks as BlobPart[]), {
+		headers: { "content-type": request.headers.get("content-type") ?? "" },
+	});
+}
+
+/** A route's own refusals that need no body: a feature that is off, a missing token, a limit. */
+export type Before = (event: RequestEvent) => void | Promise<void>;
+
+async function readInput(entry: Endpoint, event: RequestEvent, before?: Before) {
 	const { request, url } = event;
 	let bodyInput: unknown;
 	if (entry.body) {
 		const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-		if (type !== "application/json") {
-			throw new ApiProblem("unsupported_media_type", "Send the body as application/json.");
+		const expected = entry.bodyType === "multipart" ? "multipart/form-data" : "application/json";
+		if (type !== expected) {
+			throw new ApiProblem("unsupported_media_type", `Send the body as ${expected}.`);
+		}
+		if (Number(request.headers.get("content-length") ?? 0) > (entry.maxBodyBytes ?? Infinity)) {
+			throw new ApiProblem("body_too_large", "The request is too large.");
 		}
 	}
 
@@ -86,15 +123,23 @@ async function readInput(entry: Endpoint, event: RequestEvent) {
 	);
 	if (query && !query.success) throw invalid("query", query.error);
 
+	await before?.(event);
+
 	if (entry.body) {
 		try {
-			bodyInput = await request.json();
+			const source = entry.maxBodyBytes ? await bounded(request, entry.maxBodyBytes) : request;
+			bodyInput =
+				entry.bodyType === "multipart"
+					? Object.fromEntries(await source.formData())
+					: await source.json();
 		} catch (thrown) {
+			if (thrown instanceof ApiProblem) throw thrown;
 			// SvelteKit's own size limit surfaces here, with its status.
 			if (typeof (thrown as { status?: unknown }).status === "number") {
 				throw new ApiProblem("body_too_large", "The request is too large.");
 			}
-			throw new ApiProblem("invalid_request", "The body is not valid JSON.", { fields: ["body"] });
+			const what = entry.bodyType === "multipart" ? "multipart/form-data" : "valid JSON";
+			throw new ApiProblem("invalid_request", `The body is not ${what}.`, { fields: ["body"] });
 		}
 	}
 	const body = entry.body?.safeParse(bodyInput);
@@ -130,12 +175,13 @@ export function apiRouteEntry(handler: unknown): Endpoint | undefined {
 
 export function apiRoute<E extends Endpoint>(
 	entry: E,
-	handler: (ctx: ApiContext<E>) => Result<E> | Promise<Result<E>>
+	handler: (ctx: ApiContext<E>) => Result<E> | Promise<Result<E>>,
+	{ before }: { before?: Before } = {}
 ): RequestHandler {
 	const route: RequestHandler = async (event) => {
 		try {
 			checkCaller(entry, event.locals);
-			const input = await readInput(entry, event);
+			const input = await readInput(entry, event, before);
 			const headers = new Headers();
 			const result: unknown = await handler({
 				event,
@@ -146,7 +192,7 @@ export function apiRoute<E extends Endpoint>(
 
 			const status = entry.status ?? 200;
 			let response: Response;
-			if (entry.events || entry.ownResponse) {
+			if (entry.events || entry.ownResponse || entry.raw) {
 				if (!(result instanceof Response)) {
 					throw new Error(`${entry.name} must answer a Response.`);
 				}
@@ -180,7 +226,7 @@ export const apiMethodNotAllowed: RequestHandler = ({ route }) => {
 	const allowed: string[] = ENDPOINTS.filter((entry) => routeIdOf(entry) === route.id).map(
 		(entry) => entry.method
 	);
-	if (allowed.includes("GET")) allowed.push("HEAD");
+	if (allowed.includes("GET") && !allowed.includes("HEAD")) allowed.push("HEAD");
 	return problemResponse(
 		new ApiProblem("method_not_allowed", "This address does not answer that method.", {
 			headers: { allow: allowed.join(", ") },

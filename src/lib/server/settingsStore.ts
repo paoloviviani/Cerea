@@ -65,11 +65,23 @@ export async function adoptSettings(userId: ObjectId, previousSessionId: string)
 export async function updateSettings(
 	who: SettingsOwner,
 	update: UpdateFilter<Settings>,
-	options?: UpdateOptions
+	options?: UpdateOptions,
+	/** What the row must still hold for the write to happen (never with an upsert). */
+	match: Filter<Settings> = {}
 ) {
 	const owner = accountOf(who);
-	if (!owner) return collections.settings.updateOne(who as Filter<Settings>, update, options);
+	if (!owner) {
+		return collections.settings.updateOne(
+			{ ...who, ...match } as Filter<Settings>,
+			update,
+			options
+		);
+	}
 	return writeOwnedRow(collections.settings, owner, {}, (filter, set) =>
-		collections.settings.updateOne(filter, withOwnerSet(update, set), options)
+		collections.settings.updateOne(
+			{ ...filter, ...match } as Filter<Settings>,
+			withOwnerSet(update, set),
+			options
+		)
 	);
 }

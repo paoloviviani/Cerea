@@ -200,10 +200,12 @@ did, run the removals above. With no environment running, skip the `docker rm` l
 - **Delete is final:** the container, the volume, the credential and the pairing go. Deleting a user's
   account does the same for all of theirs.
 
-!!! warning "While switched off by an administrator"
+!!! note "If the manager cannot be reached"
 
-    If cloud environments are turned off in the chat (below), deleting an account does not remove that
-    user's containers and volumes from the manager's host. Remove them there.
+    Deleting or merging an account removes its containers and volumes even while cloud environments are
+    switched off in the chat. If the manager does not answer, or `CLOUD_ENVIRONMENTS` is off, the chat
+    remembers them and removes them once it can reach the manager again. Until then they stay on the
+    manager's host.
 
 ## Turning them off
 

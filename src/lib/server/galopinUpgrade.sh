@@ -329,7 +329,7 @@ upgrade_engines() {
 			if [ "$now" = "$oc_pinned" ]; then
 				say "opencode $now ($other) is already the version this Cerea pins."
 			else
-				say "Note: opencode ${now:-of unknown version} at $other is not the version this Cerea pins ($oc_pinned). It was not installed by galopin, so it is left alone: update it the way you installed it (for npm: npm install -g opencode-ai@$oc_pinned), or run this again with --with-opencode to install the pinned one into ~/.opencode/bin."
+				say "Note: opencode ${now:-of unknown version} at $other is not the version this Cerea pins ($oc_pinned). It was not installed by galopin, so it is left alone: update it the way you installed it (for npm: npm install -g @opencode/cli@$oc_pinned), or run this again with --with-opencode to install the pinned one into ~/.opencode/bin."
 			fi
 		else
 			withopencode=1

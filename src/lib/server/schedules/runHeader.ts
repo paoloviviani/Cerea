@@ -67,7 +67,8 @@ export function runStamp(at: Date, timezone: string): string {
 
 /**
  * The same line for a scheduled chat run, which says what an unattended turn
- * cannot do instead of what a coding session was granted:
+ * cannot do instead of what a coding session was granted. `python` says whether
+ * the run can use a sandbox (the backend's `supportsUnattended`):
  *
  *   [Scheduled run of "Weekly news", every monday at 08:00 (Europe/Rome); previous run 7 days ago; unattended: no Python sandbox, tools that need approval are refused]
  */
@@ -77,11 +78,12 @@ export function scheduledChatHeader(input: {
 	timezone: string;
 	previousRunAt: Date | null | undefined;
 	now: Date;
+	python: boolean;
 }): string {
 	return (
 		`[Scheduled run of "${headerName(input.name)}", ${lowerFirst(recurrenceText(input.recurrence))} ` +
 		`(${headerName(input.timezone)}); previous run ${relativeAgo(input.previousRunAt, input.now)}; ` +
-		"unattended: nobody is watching, so there is no Python sandbox and no question can be asked, " +
+		`unattended: nobody is watching, so ${input.python ? "" : "there is no Python sandbox and "}no question can be asked, ` +
 		"and any tool that needs approval is refused]"
 	);
 }
