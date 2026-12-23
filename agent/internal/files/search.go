@@ -29,6 +29,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"galopin/internal/foldname"
 )
 
 // Search limits (PROTOCOL.md §9.3).
@@ -202,7 +204,7 @@ func (s *Service) walkFiles(ctx context.Context, r *os.Root) fileList {
 			if dir == "." {
 				rel = e.Name()
 			}
-			if isGitName(e.Name()) || e.Type()&fs.ModeSymlink != 0 || s.Redacted(rel) {
+			if foldname.IsGitDir(e.Name()) || e.Type()&fs.ModeSymlink != 0 || s.Redacted(rel) {
 				continue
 			}
 			if ignoredBy(rules, rel, e.IsDir()) {

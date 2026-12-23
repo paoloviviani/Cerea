@@ -7,6 +7,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"galopin/internal/foldname"
 )
 
 // ErrExists is a Move or Mkdir whose target is already there.
@@ -147,7 +149,7 @@ func (s *Service) holdsNoDenied(parent *os.Root, name, real string) error {
 		return mapFSErr(err)
 	}
 	for _, e := range entries {
-		if isGitName(e.Name()) {
+		if foldname.IsGitDir(e.Name()) {
 			continue
 		}
 		child := path.Join(real, e.Name())

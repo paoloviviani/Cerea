@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"galopin/internal/foldname"
 )
 
 // Folder download limits (PROTOCOL.md §9.3 files.zip.*).
@@ -101,7 +103,7 @@ func (s *Service) walkZip(r *os.Root, dir string) (items []zipItem, skipped []zi
 		for _, e := range ents {
 			rel := path.Join(d, e.Name())
 			switch {
-			case isGitName(e.Name()):
+			case foldname.IsGitDir(e.Name()):
 				skipped = append(skipped, zipSkip{rel, "git internals are never shown"})
 			case s.Redacted(rel):
 				skipped = append(skipped, zipSkip{rel, "hidden by this machine's policy"})

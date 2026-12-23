@@ -32,6 +32,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"galopin/internal/foldname"
 )
 
 // Errors a caller maps to the wire's error codes.
@@ -158,30 +160,11 @@ func joinRel(dir, name string) string {
 	return dir + "/" + name
 }
 
-// foldName is a name as a disk that ignores case compares it: every letter in
-// one case of its Unicode folding orbit, and invisible characters dropped.
-func foldName(name string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
-			return -1
-		}
-		low := r
-		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-			low = min(low, f)
-		}
-		return low
-	}, name)
-}
-
-// isGitName reports whether name is git's own folder. Folded, as many disks
-// open the same folder for ".GIT".
-func isGitName(name string) bool { return foldName(name) == foldName(".git") }
-
 // isGitDir reports whether any segment of rel is ".git": the repository's
 // own internals are never shown.
 func isGitDir(rel string) bool {
 	for _, seg := range strings.Split(rel, "/") {
-		if isGitName(seg) {
+		if foldname.IsGitDir(seg) {
 			return true
 		}
 	}
@@ -190,7 +173,7 @@ func isGitDir(rel string) bool {
 
 // Redacted reports whether rel matches the deny list. A pattern without "/"
 // matches the base name; one with "/" matches the path's tail. Names are
-// folded as foldName does, as many disks ignore case.
+// folded as foldname.Fold does, as many disks ignore case.
 func (s *Service) Redacted(rel string) bool {
 	return MatchDeny(s.deny, rel)
 }
@@ -198,12 +181,12 @@ func (s *Service) Redacted(rel string) bool {
 // MatchDeny is Redacted for an explicit list. A "!pattern" entry exempts
 // names the earlier entries matched (the default list's .env.example).
 func MatchDeny(deny []string, rel string) bool {
-	rel = foldName(rel)
+	rel = foldname.Fold(rel)
 	base := path.Base(rel)
 	matched := false
 	for _, pattern := range deny {
 		negate := strings.HasPrefix(pattern, "!")
-		p := foldName(strings.TrimPrefix(pattern, "!"))
+		p := foldname.Fold(strings.TrimPrefix(pattern, "!"))
 		var hit bool
 		if strings.Contains(p, "/") {
 			hit = rel == p || strings.HasSuffix(rel, "/"+p)
@@ -310,7 +293,7 @@ func (s *Service) List(ctx context.Context, root, rel string, withIgnored bool) 
 	}
 	out := ListResult{Path: rel, Entries: []Entry{}}
 	for _, d := range dirents {
-		if isGitName(d.Name()) {
+		if foldname.IsGitDir(d.Name()) {
 			continue
 		}
 		childRel := joinRel(rel, d.Name())

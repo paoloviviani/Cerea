@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"galopin/internal/foldname"
 )
 
 // Many disks ignore case, so .git and the deny list do too, on every system.
@@ -113,12 +115,12 @@ func TestNamesAreFoldedAsDisksFoldThem(t *testing.T) {
 		}
 	}
 	for _, name := range []string{".g\u200cit", ".GI\ufeffT", "\u200d.git"} {
-		if !isGitName(name) {
+		if !foldname.IsGitDir(name) {
 			t.Errorf("%q is not taken for .git", name)
 		}
 	}
 	for _, name := range []string{".gits", ".g it", "git"} {
-		if isGitName(name) {
+		if foldname.IsGitDir(name) {
 			t.Errorf("%q is taken for .git", name)
 		}
 	}

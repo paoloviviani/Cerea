@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"galopin/internal/foldname"
 )
 
 // Protected is the machine's list of paths no answer may reach (ADR 0107 §1).
@@ -332,12 +334,12 @@ func globMatch(glob, rel string) bool {
 }
 
 // hasGitSegment reports whether a workspace-relative path is a repository's git
-// directory (or inside one), at any depth: `.git` as a whole path segment in any
-// case (many disks ignore it), so
-// `.gitignore` and `.github` do not match.
+// directory (or inside one), at any depth: `.git` as a whole path segment,
+// compared as the files package does (foldname), so `.gitignore` and `.github` do
+// not match.
 func hasGitSegment(rel string) bool {
 	for _, seg := range strings.Split(rel, "/") {
-		if strings.EqualFold(seg, ".git") {
+		if foldname.IsGitDir(seg) {
 			return true
 		}
 	}
