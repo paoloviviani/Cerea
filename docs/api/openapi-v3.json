@@ -28771,6 +28771,10 @@
 					},
 					"isGitRepo": {
 						"type": "boolean"
+					},
+					"leadsToRoot": {
+						"description": "True for a folder on the way to the folders the computer allows. It can be listed further, but not opened as a workspace.",
+						"type": "boolean"
 					}
 				},
 				"required": [

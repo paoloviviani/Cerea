@@ -20,5 +20,10 @@ export function workspaceItem(w: Workspace): WorkspaceItem {
 }
 
 export function folderItem(d: Directory): WorkspaceFolderItem {
-	return { path: d.path, name: d.name, isGitRepo: d.isGitRepo };
+	return {
+		path: d.path,
+		name: d.name,
+		isGitRepo: d.isGitRepo,
+		...(d.leadsToRoot ? { leadsToRoot: true } : {}),
+	};
 }
