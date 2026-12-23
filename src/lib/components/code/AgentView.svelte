@@ -67,7 +67,12 @@
 	import { forkableMessageIds } from "#lib/utils/codeFork.ts";
 	import { shouldShowPendingPlaceholder } from "#lib/utils/pendingPlaceholder.ts";
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
+	import { keepOlderMessages } from "#lib/utils/keepOlderMessages.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
+	import { onAppResume } from "#lib/utils/appResume.ts";
+	import { watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+	import { SUBAGENT_TRANSCRIPTS } from "#lib/utils/subAgents.ts";
+	import { setPdfAttachmentHost } from "#lib/utils/pdfAttachment.ts";
 	import {
 		CodeApiError,
 		cancelAgent,
@@ -165,9 +170,26 @@
 		agentId: string;
 		/** The workspace the address named, so the strip can name it without guessing. */
 		workspaceId?: string;
+		/**
+		 * Shown beside a chat, in its side pane: the transcript, its cards and the composer
+		 * only. No side pane or panels of its own, no phone top bar, nothing that reads or
+		 * changes the page address, and nothing shared with the chat (its artifacts, draft
+		 * or quotes).
+		 */
+		embedded?: boolean;
 	}
 
-	let { deviceId, agentId, workspaceId }: Props = $props();
+	let { deviceId, agentId, workspaceId, embedded = false }: Props = $props();
+	// Never the chat's own: nothing here offers its sub-agents or edits its attachments.
+	// svelte-ignore state_referenced_locally
+	if (embedded) {
+		setContext(SUBAGENT_TRANSCRIPTS, false);
+		setPdfAttachmentHost({
+			conversationId: () => undefined,
+			answerMessageId: () => undefined,
+			hasFile: () => false,
+		});
+	}
 
 	/** Whether `CodePanel`'s probe (on agent open, on device switch) last
 	 * found this device's enrollment expired — the composer refuses to send
@@ -354,7 +376,8 @@
 	 * its cards read the file back through the explorer's own ops, so they need the
 	 * explorer too. An older galopin shows no card: the call stays a plain tool row. */
 	let presentedOffered = $derived(
-		filesOffered &&
+		!embedded &&
+			filesOffered &&
 			!filesVetoed &&
 			codeDeviceList.devices
 				.find((d) => d.id === deviceId)
@@ -592,6 +615,7 @@
 	// from the conversations store, and an agent is not one — it reports
 	// itself here, and clears the slot when the screen goes away.
 	$effect(() => {
+		if (embedded) return;
 		codeNav.agentTitle = agent
 			? agentDisplayTitle(agent.title, workspace, m["code.nav.new_session"]())
 			: "";
@@ -601,6 +625,7 @@
 	// A fresh agent screen owns the side pane: whatever a previous surface
 	// left open is not this agent's content.
 	$effect(() => {
+		if (embedded) return;
 		sidePane.reset();
 		return () => sidePane.reset();
 	});
@@ -617,7 +642,7 @@
 	}
 	let terminalRestoreChecked = false;
 	$effect(() => {
-		if (!browser || terminalRestoreChecked || !terminalOffered) return;
+		if (embedded || !browser || terminalRestoreChecked || !terminalOffered) return;
 		terminalRestoreChecked = true;
 		if (sessionStorage.getItem(terminalOpenKey()) === "1") {
 			sidePane.openTerminal();
@@ -813,7 +838,9 @@
 		// (stale-while-revalidate); a rollback's re-run never does.
 		const cached = skipCacheOnce ? undefined : untrack(() => getTranscript(key));
 		skipCacheOnce = false;
-		const staged = cached !== undefined;
+		let staged = cached !== undefined;
+		// From a `reset` until its history is whole.
+		let rebuilding = false;
 		pending = false;
 		if (cached) {
 			messages = [...cached.messages];
@@ -856,15 +883,23 @@
 		// (and its own paging row) is on screen.
 		let freshHasMore: boolean | null = null;
 		let freshBefore: string | null = null;
+		// Beside a chat, a stream that gave up is opened again when the app comes back (the
+		// network returns, the tab wakes): until then the chat's cards answer the asks.
+		let stopResume: (() => void) | undefined;
+		streamEnded = false;
 		const swapIn = () => {
 			if (!staged || swapped) return;
 			swapped = true;
 			const apply = () => {
-				// The cached copy's older pages are dropped here: the replay
-				// brings the newest page, and older ones page in again.
+				// The replay brings the newest page. Older pages already on screen
+				// stay when it joins them, else they are dropped and page in again.
+				const joined = freshHasMore ? keepOlderMessages(messages, target) : null;
+				if (joined) target.splice(0, target.length, ...joined);
 				messages = target;
-				historyHasMore = freshHasMore;
-				historyBefore = freshBefore;
+				if (!joined) {
+					historyHasMore = freshHasMore;
+					historyBefore = freshBefore;
+				}
 				historyFetching = false;
 				historyError = null;
 				pagingEpoch += 1;
@@ -876,7 +911,10 @@
 		untrack(() => {
 			(async () => {
 				try {
-					await consumeAgentUpdates(codeAgentStream(deviceId, agentId, abort.signal), target, {
+					const stream = codeAgentStream(deviceId, agentId, abort.signal);
+					// Beside a chat, its answers clear the chat's cards at once.
+					const updates = embedded ? watchCodeAsks(deviceId, agentId, stream) : stream;
+					await consumeAgentUpdates(updates, target, {
 						isAborted: () => abort.signal.aborted,
 						onAbort: () => abort.abort(),
 						onTurnEvent: () => (pending = false),
@@ -885,6 +923,7 @@
 						onCompaction: (c) => (lastCompaction = c),
 						onChildActivity: (childId) => noteChildActivity(childId),
 						onHistoryDone: () => {
+							rebuilding = false;
 							if (staged) swapIn();
 							else historyPending = false;
 							saveTranscript(key);
@@ -899,7 +938,16 @@
 							historyBefore = meta.before ?? null;
 						},
 						onReset: () => {
-							// A new epoch: the cached copy is of the old one.
+							// What is on screen stays until the new history is whole,
+							// as a cached copy does.
+							if (!historyPending && !cachedView) {
+								messages = [...target];
+								staged = true;
+								swapped = false;
+								cachedView = true;
+							}
+							rebuilding = true;
+							// A cached copy is of what is being replaced.
 							dropTranscript(key);
 							usage = null;
 							lastCompaction = null;
@@ -932,16 +980,21 @@
 					// here would open it while the new history is still folding.
 					if (!abort.signal.aborted) {
 						historyPending = false;
-						if (staged && target.length > 0) swapIn();
+						if (staged && !rebuilding && target.length > 0) swapIn();
+						if (embedded) {
+							streamEnded = true;
+							stopResume = onAppResume(() => (streamNonce += 1));
+						}
 					}
 				}
 			})();
 		});
 		return () => {
 			abort.abort();
+			stopResume?.();
 			// Leaving the session (or re-running for the same one): keep the
 			// transcript for the way back, unless a rollback just changed it.
-			if (!skipCacheOnce) saveTranscript(key);
+			if (!skipCacheOnce && !rebuilding) saveTranscript(key);
 		};
 	});
 
@@ -971,6 +1024,8 @@
 	}
 
 	let streamNonce = $state(0);
+	/** Beside a chat: the stream gave up. The chat's cards answer the asks until it is back. */
+	let streamEnded = $state(false);
 
 	// ── Paging the older transcript (§6 `session.history`) ──────────
 	//
@@ -1250,7 +1305,7 @@
 	// A list that has just become active opens the pane on its own, once,
 	// on a screen with room for it, and only into an empty slot.
 	$effect(() => {
-		if (!latestTasks || !planIsActive(latestTasks, sessionBusy)) return;
+		if (embedded || !latestTasks || !planIsActive(latestTasks, sessionBusy)) return;
 		const key = planKey(agentId, latestTasks);
 		untrack(() => sidePane.maybeAutoOpenTasks(key, !narrowViewport.current));
 	});
@@ -1524,6 +1579,10 @@
 		if (cachedView) {
 			return { ok: false, error: m["code.view.refreshing"]() };
 		}
+		// Nor once the stream gave up: the card may be long answered.
+		if (streamEnded) {
+			return { ok: false, error: m["code.view.disconnected_answer"]() };
+		}
 		try {
 			const reply = await respondPermission(
 				deviceId,
@@ -1666,7 +1725,9 @@
 	<div
 		class="pointer-events-auto flex flex-col gap-0.5 px-4 pt-3 pb-2 {headerHasLines
 			? ''
-			: 'max-md:py-0'}"
+			: embedded
+				? ''
+				: 'max-md:py-0'}"
 		data-testid="agent-header-block"
 	>
 		{#if agent?.parentId}
@@ -1701,11 +1762,13 @@
 			</a>
 		{/if}
 		<AgentHeaderRow
-			name={workspaceName}
+			name={embedded ? workspaceName : codeNav.agentTitle}
+			folder={embedded ? undefined : workspaceName}
 			path={workspace?.path}
 			turnState={agent ? shownState : null}
 			stateLabel={STATE_LABELS[shownState]()}
 			engine={agent?.provider}
+			{embedded}
 			items={paneItems}
 			onselect={selectPane}
 			onopenpanels={refreshChangesCount}
@@ -1813,7 +1876,8 @@
 			{subagentFor}
 			{subagentCard}
 			presentedCard={presentedOffered && presentedStore ? presentedCard : undefined}
-			{messageActions}
+			messageActions={embedded ? undefined : messageActions}
+			narrowPane={embedded}
 			{messageActionsWhen}
 			bind:this={column}
 		>
@@ -1872,7 +1936,22 @@
 				</div>
 			{/snippet}
 			{#snippet composer()}
-				{#if askQuestion}
+				{#if streamEnded}
+					<p
+						class="pointer-events-auto mb-1 flex items-center gap-2 px-1 text-xs text-ink-muted"
+						data-testid="agent-disconnected"
+					>
+						{m["code.view.disconnected"]()}
+						<button
+							type="button"
+							class="underline underline-offset-2"
+							onclick={() => (streamNonce += 1)}
+						>
+							{m["code.view.reconnect"]()}
+						</button>
+					</p>
+				{/if}
+				{#if askQuestion && !streamEnded}
 					<AskQuestion
 						conversationId={askQuestion.conversationId}
 						request={askQuestion.request}
@@ -1881,6 +1960,7 @@
 				{/if}
 				<QueuedMessages {queued} oncancel={cancelQueued} />
 				<AgentComposer
+					compact={embedded}
 					{deviceId}
 					{agentId}
 					{agent}
@@ -1920,15 +2000,17 @@
 		</ChatMessageColumn>
 
 		<!-- The chat's own artifact panel, for a page or document the agent showed -->
-		<ArtifactPanel
-			registry={presentedRegistry}
-			fileRegistry={presentedFileRegistry}
-			items={[]}
-			fileUrlFor={presentedFileUrl}
-			deleteOlder={presentedDeleteOlder}
-			agentShare={presentedAgentShare}
-			agentEdit={presentedEdit}
-		/>
+		{#if !embedded}
+			<ArtifactPanel
+				registry={presentedRegistry}
+				fileRegistry={presentedFileRegistry}
+				items={[]}
+				fileUrlFor={presentedFileUrl}
+				deleteOlder={presentedDeleteOlder}
+				agentShare={presentedAgentShare}
+				agentEdit={presentedEdit}
+			/>
+		{/if}
 
 		{#if sidePane.open && sidePane.view === "tasks"}
 			<SidePane label={m["code.view.tasks"]()} title={m["code.view.tasks"]()}>
@@ -2041,7 +2123,15 @@
 		oncreated={(created) => {
 			const createdInto = workspace;
 			newAgentDialogOpen = false;
-			if (createdInto) {
+			if (createdInto && embedded) {
+				// Beside a chat the new session is followed here; the page address stays.
+				sidePane.openAgentSession({
+					deviceId,
+					workspaceId: createdInto.id,
+					sessionId: created.id,
+					title: created.title,
+				});
+			} else if (createdInto) {
 				void goto(`${base}/code?device=${deviceId}&ws=${createdInto.id}&agent=${created.id}`, {
 					reset: false,
 				});

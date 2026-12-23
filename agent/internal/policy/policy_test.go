@@ -540,3 +540,28 @@ func TestEnvFilesShownInTheExplorerButNeverPulledIntoAPrompt(t *testing.T) {
 		t.Errorf("EffectivePromptFileDeny(no defaults) = %v, want only the owner's globs", dropped)
 	}
 }
+
+func TestAllowedRootSlashAndSiblingPrefix(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a/inside", "ab"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := filepath.Join(dir, "a")
+	for _, tc := range []struct {
+		root, path string
+		want       bool
+	}{
+		{"/", "/", true},
+		{"/", dir, true},
+		{root, filepath.Join(root, "inside"), true},
+		{root, filepath.Join(dir, "ab"), false},
+		{root, dir, false},
+	} {
+		ok, err := Allowed([]string{tc.root}, tc.path)
+		if err != nil || ok != tc.want {
+			t.Errorf("Allowed(%q, %q) = %v, %v, want %v", tc.root, tc.path, ok, err, tc.want)
+		}
+	}
+}

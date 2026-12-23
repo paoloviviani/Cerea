@@ -158,11 +158,13 @@ export async function saveThread(
 	runId: string,
 	thread: ChatCompletionMessageParam[],
 	/** The tools it may use by now: it may have loaded some, and keeps them when it is continued. */
-	tools: string[]
+	tools: string[],
+	/** `BackgroundTask.builtins`, for the thread's calls. */
+	builtins?: string[]
 ): Promise<void> {
 	await collections.backgroundTasks.updateOne(
 		{ _id: taskId, runId, state: "running" },
-		{ $set: { thread, tools, updatedAt: new Date() } }
+		{ $set: { thread, tools, ...(builtins ? { builtins } : {}), updatedAt: new Date() } }
 	);
 }
 

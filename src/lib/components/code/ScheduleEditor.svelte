@@ -22,6 +22,7 @@
 	import { useSettingsStore } from "#lib/stores/settings.ts";
 	import { getScheduleGrant, type ScheduleGrantStatus } from "#lib/scheduleGrantApi.ts";
 	import ScheduleCreatedBy from "./ScheduleCreatedBy.svelte";
+	import FolderPathInput from "./FolderPathInput.svelte";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideClock from "~icons/lucide/clock";
 	import {
@@ -33,7 +34,6 @@
 		listWorkspaceAgents,
 		listWorkspaces,
 		previewRecurrence,
-		suggestWorkspaceDirectories,
 		updateSchedule,
 		type Recurrence,
 		type ScheduleView,
@@ -42,7 +42,6 @@
 	import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 	import type {
 		CodeAgentSession,
-		CodeDirectory,
 		CodeProviderMode,
 		CodeProviderModel,
 		CodeWorkspace,
@@ -179,8 +178,6 @@
 	// A workspace to create on save.
 	let newPath = $state("");
 	let newTitle = $state("");
-	let suggestions = $state<CodeDirectory[]>([]);
-	let suggestTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let preview = $state<{ ok: true; next: Date[] } | { ok: false; error: string } | null>(null);
 	let previewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -324,22 +321,6 @@
 
 	function onWorkspaceChange() {
 		sessionChoice = NEW;
-	}
-
-	function scheduleSuggest(prefix: string) {
-		clearTimeout(suggestTimer);
-		if (!prefix.trim() || !online) {
-			suggestions = [];
-			return;
-		}
-		suggestTimer = setTimeout(async () => {
-			try {
-				const { directories } = await suggestWorkspaceDirectories(deviceId, prefix);
-				suggestions = newPath === prefix ? directories : suggestions;
-			} catch {
-				suggestions = [];
-			}
-		}, 250);
 	}
 
 	const sessionTitle = (id: string) => sessions.find((x) => x.id === id)?.title;
@@ -695,45 +676,23 @@
 				{/if}
 
 				{#if makingWorkspace}
-					<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="new-workspace">
-						<div class="relative min-w-0">
+					<div
+						class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end"
+						data-testid="new-workspace"
+					>
+						<div class="min-w-0">
 							<label class={s.LABEL} for="sched-newpath"
 								>{m["code.schedule_editor.new_dir"]()}</label
 							>
-							<input
+							<FolderPathInput
 								id="sched-newpath"
-								class={s.INPUT}
+								{deviceId}
+								available={online}
+								bind:value={newPath}
 								style="font-size: 16px;"
 								placeholder={m["code.schedule_editor.new_dir_placeholder"]()}
-								maxlength={1024}
-								autocomplete="off"
-								bind:value={newPath}
-								oninput={() => scheduleSuggest(newPath)}
 								disabled={busy}
 							/>
-							{#if suggestions.length > 0}
-								<div
-									role="listbox"
-									aria-label={m["code.schedule_editor.matching_dirs"]()}
-									class="absolute z-20 mt-1 scrollbar-custom max-h-48 w-full overflow-y-auto rounded-lg border border-line bg-surface py-1 text-sm shadow-lg"
-								>
-									{#each suggestions as dir (dir.path)}
-										<button
-											type="button"
-											role="option"
-											aria-selected="false"
-											class="block w-full truncate px-3 py-1.5 text-left text-ink hover:bg-sunken"
-											onpointerdown={(e) => {
-												e.preventDefault();
-												newPath = dir.path;
-												suggestions = [];
-											}}
-										>
-											{dir.path}
-										</button>
-									{/each}
-								</div>
-							{/if}
 						</div>
 						<div class="min-w-0">
 							<label class={s.LABEL} for="sched-newtitle"
