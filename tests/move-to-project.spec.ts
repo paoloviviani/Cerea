@@ -95,7 +95,7 @@ for (const scheme of ["light", "dark"] as const) {
 		// hydration reaches no handler and is lost (the folder never opens).
 		await waitForHydration(page);
 		await page.getByRole("button", { name: "Expand Projects" }).click();
-		await expect(page.getByText("Budget 2027")).toBeVisible();
+		await expect(page.getByRole("link", { name: "Budget 2027", exact: true })).toBeVisible();
 
 		// The row menu and the picker.
 		const row = page.locator("div.group", { hasText: "Quarterly figures" }).first();
@@ -127,12 +127,12 @@ for (const scheme of ["light", "dark"] as const) {
 		await expect.poll(() => projectOf(db, second)).toBe(budget.toString());
 
 		// And a project chat dragged out to the loose list.
-		// The drop opened the folder, so the chat is already listed in it.
-		const inside = page.getByRole("link", { name: "Draft the cover letter" });
+		// The drop opened the folder, so the chat is listed in it, above its row in the date list.
+		const inside = page.getByRole("link", { name: "Draft the cover letter" }).first();
 		await expect(inside).toBeVisible();
 		await inside.hover();
 		await page.mouse.down();
-		const chats = await boxOf(page.getByRole("link", { name: "Chats" }).first());
+		const chats = await boxOf(page.getByTestId("all-chats").first());
 		await page.mouse.move(chats.x + 30, chats.y + chats.height / 2, { steps: 8 });
 		await page.mouse.up();
 		await expect.poll(() => projectOf(db, second)).toBeUndefined();
@@ -163,7 +163,8 @@ for (const scheme of ["light", "dark"] as const) {
 		await expect(page.locator("nav").first()).toContainText("Budget 2027");
 		await expect(page.locator("nav").first()).not.toContainText("New chat");
 		// A title shows more than a few letters.
-		const title = page.getByText("Travel costs for the Brussels meeting");
+		// The chat is in the sidebar's list too: the project page's own row is the one measured.
+		const title = page.locator("span.block", { hasText: "Travel costs for the Brussels meeting" });
 		expect((await boxOf(title)).width).toBeGreaterThan(150);
 		await shot(page, `${scheme}-390-project-page`);
 

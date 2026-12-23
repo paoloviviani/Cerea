@@ -13,7 +13,14 @@
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import type { Locator, Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE, E2E_APP_URL, MOCK_OIDC_ISSUER } from "./fixtures";
+import {
+	test,
+	expect,
+	E2E_APP_BASE,
+	E2E_APP_URL,
+	MOCK_OIDC_ISSUER,
+	openComputers,
+} from "./fixtures";
 import type { MockOpenAIControl } from "./fixtures";
 import type { ScenarioSelector } from "./mock-openai";
 import { seedUser } from "./machineHarness";
@@ -83,7 +90,7 @@ test.describe("chat picks up when an agent session ends", () => {
 		fake = await connectFakeMachine(sub, name);
 
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();

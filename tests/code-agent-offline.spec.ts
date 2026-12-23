@@ -8,7 +8,7 @@
  * state and refuses the send, rather than the transcript sitting on "Ready
  * when you are" with no explanation.
  */
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Page } from "playwright/test";
 import superjson from "superjson";
 
@@ -19,7 +19,7 @@ const AGENT = "agent_e2e";
 const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 async function openAgentsPanel(page: Page) {
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 }
 
 function deviceRow(overrides: Record<string, unknown> = {}) {

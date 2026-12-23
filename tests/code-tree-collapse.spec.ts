@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import superjson from "superjson";
 import type { Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE, E2E_APP_URL } from "./fixtures";
+import { test, expect, E2E_APP_BASE, E2E_APP_URL, openComputers } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
 const apiRoot = `${E2E_APP_URL}/api/v2/code`;
@@ -119,7 +119,7 @@ test.describe("collapsible devices and workspace groups", () => {
 		// device A's subtree too (one workspace, "a-repo") — its count is
 		// cached before anything is ever collapsed.
 		await page.goto(`${E2E_APP_BASE}/code?device=${deviceBId}&ws=${wsB1}&agent=${agentB1}`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.locator('a[href*="&agent="]').first()).toBeVisible({ timeout: 10_000 });
 		await expect(page.getByText("a-repo")).toBeVisible();
 
@@ -141,7 +141,7 @@ test.describe("collapsible devices and workspace groups", () => {
 		});
 
 		await page.reload();
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 
 		// The active session's device (B) and workspace (B1) open expanded —
 		// its agent row is visible without touching either collapse toggle.

@@ -4,7 +4,7 @@
  * page error, no pointer or scroll lock, no overlay left, and the page answers.
  */
 import superjson from "superjson";
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { seedUser } from "./machineHarness";
 import type { FakeMachine } from "./fake-machine";
 import { SUB, connectEnvironment, control, seedGrant } from "./cloudHarness";
@@ -34,7 +34,7 @@ test("a slow removal with sessions and the chat open leaves the page live", asyn
 	});
 	try {
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await page.getByTestId("cloud-create").first().click();
 		await expect(page.getByTestId("cloud-progress")).toHaveAttribute("data-step", "starting", {
 			timeout: 15_000,
@@ -65,7 +65,7 @@ test("a slow removal with sessions and the chat open leaves the page live", asyn
 			).text()
 		).agent.id;
 		await page.goto(`${E2E_APP_BASE}/code?device=${id}&ws=${ws}&agent=${agent}`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByTestId("device-row")).toBeVisible({ timeout: 15_000 });
 
 		await control("delay", { deleteMs: 7_000 });

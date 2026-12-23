@@ -67,8 +67,8 @@ async function seedChats(db: Db, sessionId: string, userId: ObjectId) {
 	return { cafe, projectId };
 }
 
-test.describe("the sidebar's Projects and Chats headers", () => {
-	test("the Chats label opens a searchable list; typing filters it; a result opens the chat", async ({
+test.describe("the sidebar's Projects header and All chats", () => {
+	test("All chats opens a searchable list; typing filters it; a result opens the chat", async ({
 		page,
 		db,
 		session,
@@ -77,7 +77,7 @@ test.describe("the sidebar's Projects and Chats headers", () => {
 		const { cafe } = await seedChats(db, session.sessionId, userId);
 
 		await page.goto(`${E2E_APP_BASE}/`);
-		await page.locator("nav").getByRole("link", { name: "Chats", exact: true }).click();
+		await page.locator("nav").getByRole("link", { name: "All chats" }).click();
 		await page.waitForURL(`**${E2E_APP_BASE}/chats`);
 
 		// The search box has the focus the moment the page opens.
@@ -208,23 +208,16 @@ test.describe("the sidebar's Projects and Chats headers", () => {
 		const nav = page.locator("nav");
 		const url = page.url();
 
-		// Chats starts open, with its (loose) chats in it.
+		// The chats are a plain list under the branches, with no header to fold.
 		await expect(nav.getByText("Trip to Zürich")).toBeVisible();
-		await nav.getByRole("button", { name: "Collapse Chats" }).click();
-		await expect(nav.getByText("Trip to Zürich")).toHaveCount(0);
-		await expect(nav.getByRole("button", { name: "Expand Chats" })).toHaveAttribute(
-			"aria-expanded",
-			"false"
-		);
-		await nav.getByRole("button", { name: "Expand Chats" }).click();
-		await expect(nav.getByText("Trip to Zürich")).toBeVisible();
+		await expect(nav.getByRole("button", { name: /Chats$/ })).toHaveCount(0);
 
 		// Projects starts closed and loads its list only when opened.
-		await expect(nav.getByText("Mortgage")).toHaveCount(0);
+		await expect(nav.getByRole("link", { name: /^Mortgage/ })).toHaveCount(0);
 		await nav.getByRole("button", { name: "Expand Projects" }).click();
-		await expect(nav.getByText("Mortgage")).toBeVisible();
+		await expect(nav.getByRole("link", { name: /^Mortgage/ })).toBeVisible();
 		await nav.getByRole("button", { name: "Collapse Projects" }).click();
-		await expect(nav.getByText("Mortgage")).toHaveCount(0);
+		await expect(nav.getByRole("link", { name: /^Mortgage/ })).toHaveCount(0);
 
 		expect(page.url()).toBe(url);
 	});

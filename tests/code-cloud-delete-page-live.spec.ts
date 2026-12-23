@@ -6,7 +6,7 @@
  */
 import type { Locator, Page } from "playwright/test";
 import type { Db, ObjectId } from "mongodb";
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { seedUser } from "./machineHarness";
 import type { FakeMachine } from "./fake-machine";
 import { SUB, connectEnvironment, control, seedGrant } from "./cloudHarness";
@@ -41,24 +41,22 @@ async function blockers(page: Page) {
 	});
 }
 
-/** The Agents panel: a tab on a wide window, behind "Open Agents panel" on a phone. */
+/** The machine tree: the Computers branch, on a phone inside the drawer. */
 async function openAgents(page: Page) {
-	const tab = page.getByRole("button", { name: "Agents", exact: true });
-	if (await tab.isVisible().catch(() => false)) return void (await tab.click());
-	const opener = page.getByRole("button", { name: "Open Agents panel" });
-	if (
-		await opener
-			.first()
-			.isVisible()
-			.catch(() => false)
-	)
-		return void (await opener.first().click());
-	// a chat is open: the drawer's own button, then its Agents tab
-	await page.getByRole("button", { name: "Open menu" }).first().click();
-	const drawerTab = page
-		.getByRole("button", { name: "Agents", exact: true })
-		.locator("visible=true");
-	if (await drawerTab.count()) await drawerTab.first().click();
+	const branch = page.getByRole("button", { name: /^(Expand|Collapse) Computers$/ });
+	if (!(await branch.isVisible().catch(() => false))) {
+		const opener = page.getByRole("button", { name: "Open Agents panel" });
+		const menu = page.getByRole("button", { name: "Open menu" });
+		if (
+			await opener
+				.first()
+				.isVisible()
+				.catch(() => false)
+		)
+			await opener.first().click();
+		else await menu.first().click();
+	}
+	await openComputers(page);
 }
 
 async function runningEnvironment(page: Page, db: Db, userId: ObjectId, fakes: FakeMachine[]) {
