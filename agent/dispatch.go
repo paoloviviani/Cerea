@@ -577,15 +577,27 @@ func (mc *machine) opSessionList(ctx context.Context, args json.RawMessage) (any
 		workspaceID string
 	}
 	var all []listed
+	complete, answered := true, false
+	var firstErr error
 	for _, w := range wsList {
-		sessList, err := mc.back.ListSessions(ctx, w.Path)
+		sessList, whole, err := mc.listSessions(ctx, w.Path)
 		if err != nil {
-			return nil, backendErr(err)
+			if firstErr == nil {
+				firstErr = err
+			}
+		} else {
+			answered = true
 		}
+		complete = complete && whole
 		for _, s := range sessList {
 			mc.trackSession(w, s)
 			all = append(all, listed{s, w.ID})
 		}
+	}
+	// Nothing could be listed at all: an error, as for one workspace. Some of them:
+	// what there is, marked as not whole.
+	if firstErr != nil && !answered {
+		return nil, backendErr(firstErr)
 	}
 	// Enriched only once every listed session is tracked, so a parent's
 	// childSummary counts children listed after it. Subagents are listed
@@ -602,7 +614,54 @@ func (mc *machine) opSessionList(ctx context.Context, args json.RawMessage) (any
 		workspaceIDs[i] = l.workspaceID
 	}
 	out := mc.enrichAll(sessList, workspaceIDs)
-	return map[string]any{"sessions": orEmpty(out)}, nil
+	res := map[string]any{"sessions": orEmpty(out)}
+	if !complete {
+		res["complete"] = false
+	}
+	return res, nil
+}
+
+// listSessions is one workspace's listing, and whether it is whole.
+func (mc *machine) listSessions(ctx context.Context, dir string) ([]backend.Session, bool, error) {
+	if l, ok := mc.back.(backend.CompleteLister); ok {
+		return l.ListSessionsComplete(ctx, dir)
+	}
+	sessions, err := mc.back.ListSessions(ctx, dir)
+	return sessions, err == nil, err
+}
+
+// listEverywhere lists every workspace, archived ones included, and tracks what it
+// finds. complete says an id missing from the answer is on none of them.
+func (mc *machine) listEverywhere(ctx context.Context) (ids map[string]bool, complete bool) {
+	ids, complete = map[string]bool{}, true
+	if m, ok := mc.back.(backend.MemoryLister); ok && m.ListsFromMemory() {
+		complete = false
+	}
+	for _, w := range mc.workspaces.List(true) {
+		sessions, whole, err := mc.listSessions(ctx, w.Path)
+		complete = complete && whole && err == nil
+		for _, s := range sessions {
+			mc.trackSession(w, s)
+			ids[s.ID] = true
+		}
+	}
+	return ids, complete
+}
+
+// findSession is resolveSession for session.get and session.delete: an id this
+// process does not track is looked for again in every workspace, archived ones
+// included, so not_found is only said when the listings could have shown it.
+func (mc *machine) findSession(ctx context.Context, sessionID string) (dir, workspaceID string, operr *link.OpError) {
+	if dir, workspaceID, operr = mc.resolveSession(sessionID); operr == nil {
+		return dir, workspaceID, nil
+	}
+	_, complete := mc.listEverywhere(ctx)
+	if dir, workspaceID, operr = mc.resolveSession(sessionID); operr == nil || complete {
+		return dir, workspaceID, operr
+	}
+	unknown := opErrf("unavailable", "the sessions on this computer could not all be listed, so it is not known whether this one is there")
+	unknown.Details = map[string]any{"reason": "listing_incomplete"}
+	return "", "", unknown
 }
 
 func (mc *machine) opSessionGet(ctx context.Context, args json.RawMessage) (any, *link.OpError) {
@@ -612,7 +671,7 @@ func (mc *machine) opSessionGet(ctx context.Context, args json.RawMessage) (any,
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
 	}
-	dir, workspaceID, operr := mc.resolveSession(a.SessionID)
+	dir, workspaceID, operr := mc.findSession(ctx, a.SessionID)
 	if operr != nil {
 		return nil, operr
 	}
@@ -788,15 +847,22 @@ func (mc *machine) opSessionDelete(ctx context.Context, args json.RawMessage) (a
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, invalidArgs(err)
 	}
-	dir, _, operr := mc.resolveSession(a.SessionID)
+	dir, _, operr := mc.findSession(ctx, a.SessionID)
 	if operr != nil {
 		return nil, operr
 	}
-	if err := mc.back.DeleteSession(ctx, dir, a.SessionID); err != nil {
+	switch err := mc.back.DeleteSession(ctx, dir, a.SessionID); {
+	case errors.Is(err, backend.ErrDeleteUnsupported):
+		return nil, opErrf("unsupported", "%v", err)
+	case errors.Is(err, backend.ErrDeleteNoAnswer):
+		return nil, opErrf("unavailable", "%v", err)
+	case err != nil:
 		return nil, backendErr(err)
 	}
 	mc.turns().Forget(a.SessionID)
-	return map[string]any{}, nil
+	// confirmed tells Cerea the engine said so: an older galopin answered {}
+	// even when nothing was deleted.
+	return map[string]any{"confirmed": true}, nil
 }
 
 func (mc *machine) opSessionSetMode(ctx context.Context, args json.RawMessage) (any, *link.OpError) {

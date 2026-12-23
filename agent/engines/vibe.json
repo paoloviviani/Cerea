@@ -52,6 +52,7 @@
 		"mcp_http": true,
 		"rewind": true,
 		"fork": true,
+		"delete_extension": true,
 		"subagents": true,
 		"hidden_commands": ["reload"]
 	},

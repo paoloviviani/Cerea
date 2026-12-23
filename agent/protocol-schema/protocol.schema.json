@@ -5112,7 +5112,11 @@
 		},
 		"op.session.archive.res": {
 			"type": "object",
-			"properties": {}
+			"properties": {
+				"confirmed": {
+					"type": "boolean"
+				}
+			}
 		},
 		"op.session.attachment.req": {
 			"type": "object",
@@ -5298,7 +5302,11 @@
 		},
 		"op.session.delete.res": {
 			"type": "object",
-			"properties": {}
+			"properties": {
+				"confirmed": {
+					"type": "boolean"
+				}
+			}
 		},
 		"op.session.dequeue.req": {
 			"type": "object",
@@ -5472,6 +5480,9 @@
 					"items": {
 						"$ref": "#/$defs/Session"
 					}
+				},
+				"complete": {
+					"type": "boolean"
 				}
 			},
 			"required": [

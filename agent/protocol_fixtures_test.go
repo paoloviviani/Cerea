@@ -642,8 +642,17 @@ func resultTarget(op string) any {
 		}{}
 	case "workspace.create", "workspace.rename":
 		return &fxWorkspaceResult{}
-	case "session.list", "session.children":
+	case "session.list":
+		return &struct {
+			fxSessionsResult
+			Complete *bool `json:"complete,omitempty"`
+		}{}
+	case "session.children":
 		return &fxSessionsResult{}
+	case "session.delete", "session.archive":
+		return &struct {
+			Confirmed bool `json:"confirmed,omitempty"`
+		}{}
 	case "session.get", "session.create", "session.fork", "session.rename", "session.setMode", "session.setModel", "session.setEffort":
 		return &fxSessionResult{}
 	case "session.grantCoordination":
@@ -788,8 +797,8 @@ func resultTarget(op string) any {
 		return &coordReadResult{}
 	case "coord.spawn":
 		return &coordSpawnResult{}
-	case "workspace.archive", "session.prompt", "session.command", "session.cancel", "session.archive",
-		"session.delete", "session.setPermissionMode", "permission.saved.remove", "question.reply",
+	case "workspace.archive", "session.prompt", "session.command", "session.cancel",
+		"session.setPermissionMode", "permission.saved.remove", "question.reply",
 		"session.compact", "session.dequeue", "session.revert", "session.unrevert", "terminal.detach", "terminal.close":
 		return &fxEmptyResult{}
 	}

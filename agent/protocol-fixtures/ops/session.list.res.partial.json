@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "M→C",
+		"op": "session.list",
+		"variant": "partial"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": true,
+		"result": {
+			"sessions": [],
+			"complete": false
+		}
+	}
+}
