@@ -314,8 +314,8 @@ The ring in the message box shows how full the model's context is (or a token co
 ## Rename, archive, delete, remove
 
 A session's **⋯** menu has **Schedule this…** ([Schedules](schedules.md)), **Permissions…**,
-**Rename**, **Archive** and **Delete**. Archive takes the session out of the list; files on the
-computer are untouched. Delete removes the transcript and its attached files for good.
+**Rename**, **Archive** and **Delete**. Archive and Delete both remove the
+session, its transcript and its attached files for good; files on the computer are untouched.
 
 **Remove computer** and it is refused from then on; to pair it again, run `enroll` again, which makes
 a new computer. Cerea also asks where you sign in to end that computer's sign-in, also when it is off.

@@ -143,6 +143,23 @@ describe("AgentDialog new session", () => {
 		expect(api.setAgentModel).not.toHaveBeenCalled();
 	});
 
+	it("preselects the computer's id for a default saved as the gateway's bare id", async () => {
+		api.getAutoApproval.mockResolvedValue({
+			available: false,
+			perClass: {},
+			sessionStart: { step: "ask", modelId: "beta" },
+		});
+		api.listProviderModels.mockResolvedValue({
+			models: [
+				{ id: "pystino/alpha", label: "Alpha", isDefault: true },
+				{ id: "pystino/beta", label: "Beta" },
+			],
+		});
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agent-model")).toHaveValue("pystino/beta");
+		expect(screen.getByTestId("agent-model-note").elements()).toHaveLength(0);
+	});
+
 	it("says so when the default model is not on this computer, and uses its own", async () => {
 		api.getAutoApproval.mockResolvedValue({
 			available: true,

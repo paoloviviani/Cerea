@@ -6,7 +6,7 @@ import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 import {
 	approveTicket,
 	findTicket,
-	rejectTicket,
+	refusePermission,
 	revokeTicket,
 } from "#lib/server/code/relay/tickets.ts";
 
@@ -56,14 +56,16 @@ export const POST = codeRoute(agentsPermissionReply, async (ctx) => {
 	let replied;
 	try {
 		replied = await callOp(() =>
-			link.permissionReply({
-				sessionId: targetSessionId,
-				requestId,
-				decision,
-				// This route is a human's click; the machine stores an "always" even where the class is
-				// limited to ask only for this actor.
-				actor: { kind: "user" },
-			})
+			decision === "reject"
+				? refusePermission(link, owner._id, deviceId, { sessionId: targetSessionId, requestId })
+				: link.permissionReply({
+						sessionId: targetSessionId,
+						requestId,
+						decision,
+						// This route is a human's click; the machine stores an "always" even where the class
+						// is limited to ask only for this actor.
+						actor: { kind: "user" },
+					})
 		);
 	} catch (err) {
 		if (minted) await revokeTicket(deviceId, requestId);
@@ -72,7 +74,6 @@ export const POST = codeRoute(agentsPermissionReply, async (ctx) => {
 	if (minted && (replied as { alreadyResolved?: boolean } | undefined)?.alreadyResolved) {
 		await revokeTicket(deviceId, requestId);
 	}
-	if (decision === "reject") await rejectTicket(owner._id, deviceId, requestId);
 	// The machine answers "already resolved" for an ask something else answered first: not an
 	// error, and the card says so.
 	return {

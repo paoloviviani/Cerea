@@ -304,7 +304,7 @@ export const payloadSchemas = {
 		.meta({ id: "CodeExecutionUpdate" }),
 	agentSession: z
 		.object({
-			action: openEnum(["started", "prompted", "ended"]),
+			action: openEnum(["started", "prompted", "ended", "deleted"]),
 			deviceId: z.string(),
 			workspaceId: z.string(),
 			sessionId: z.string(),
