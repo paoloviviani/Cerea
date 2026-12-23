@@ -1,8 +1,8 @@
 /**
  * Scheduled chats through the real `handle` hook, as a person the /code panel is not on for:
- * the API is theirs all the same. The gateway's key endpoints and the conversation turn are
- * scripted; what is under test is what the routes ask of them, who may see what, and that the
- * key never leaves the server.
+ * the API is theirs all the same. The gateway's key endpoints and the model are scripted, the
+ * turn a run posts is a real one; what is under test is what the routes ask of them, who may see
+ * what, and that the key never leaves the server.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
@@ -10,11 +10,13 @@ import superjson from "superjson";
 import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
+import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { hasGrant, saveGrant, scheduleGrantUsable } from "#lib/server/schedules/grants.ts";
 
 const flags = vi.hoisted(() => ({
 	enabled: true,
 	revoke: vi.fn(),
+	generate: vi.fn(),
 	cap: 20,
 }));
 vi.mock("#lib/server/identity/gatewayLogin.ts", async (original) => ({
@@ -56,21 +58,23 @@ vi.mock("#lib/server/schedules/limits.ts", async (original) => ({
 	schedulesEnabled: () => flags.enabled,
 	maxSchedulesPerUser: () => flags.cap,
 }));
+vi.mock("#lib/server/textGeneration/index.ts", () => ({ textGeneration: flags.generate }));
 vi.mock("#lib/server/models.ts", () => ({
 	models: [{ id: "test-model" }],
 	defaultModel: undefined,
 	validateModel: () => null,
 }));
-vi.mock("../../../../conversation/[id]/+server", () => ({
-	POST: async () => {
-		const body = new ReadableStream<string>({
-			start(controller) {
-				controller.enqueue(JSON.stringify({ type: "status", status: "finished" }) + "\n");
-				controller.close();
-			},
-		});
-		return new Response(body);
-	},
+vi.mock("#lib/server/hiddenModels.ts", () => ({ isUnlistedForUsers: () => false }));
+vi.mock("#lib/server/customModels.ts", () => ({
+	conversationOwnerFilter: () => ({}),
+	isSelectableModel: async () => true,
+	resolveConversationModel: async () => ({
+		model: { id: "test-model", preprompt: "", getEndpoint: async () => ({}) },
+	}),
+}));
+vi.mock("#lib/server/visibleModels.ts", () => ({
+	isSelectableCatalogueId: () => true,
+	modelsFor: async () => [],
 }));
 
 import "#lib/server/schedules/chatScheduleExecutor.ts";
@@ -82,6 +86,14 @@ import { GET as conversationsGET } from "../../conversations/+server";
 import { GET as conversationGET } from "../../conversations/[id]/+server";
 
 await ready;
+
+const ANSWER = "Here is the news.";
+const ROOT = "11111111-1111-4111-8111-111111111111";
+
+async function* answers() {
+	yield { type: MessageUpdateType.Stream, token: ANSWER };
+	yield { type: MessageUpdateType.FinalAnswer, text: ANSWER, interrupted: false };
+}
 
 type Person = Awaited<ReturnType<typeof createTestUser>>;
 let person: Person;
@@ -154,8 +166,8 @@ async function seedChat(owner: Person, title = "Planning") {
 		userId: owner.user._id,
 		title,
 		model: "test-model",
-		rootMessageId: "r",
-		messages: [{ id: "r", from: "system", content: "", ancestors: [], children: [] }],
+		rootMessageId: ROOT,
+		messages: [{ id: ROOT, from: "system", content: "", ancestors: [], children: [] }],
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	} as never);
@@ -166,7 +178,16 @@ beforeEach(async () => {
 	await cleanupTestData();
 	await collections.schedules.deleteMany({});
 	await collections.scheduleRuns.deleteMany({});
+	await Promise.all(
+		[
+			collections.generations,
+			collections.generationEvents,
+			collections.turnStates,
+			collections.messageEvents,
+		].map((collection) => collection.deleteMany({}))
+	);
 	vi.clearAllMocks();
+	flags.generate.mockImplementation(answers);
 	flags.enabled = true;
 	flags.cap = 20;
 	person = await signedIn();
@@ -319,6 +340,31 @@ describe("managing one", () => {
 			(c) => String(c.id) === conversationId.toString()
 		);
 		expect(row?.unread).toBe(true);
+
+		const stored = (await collections.conversations.findOne({ _id: conversationId }))?.messages;
+		expect(stored?.at(-1)).toMatchObject({
+			from: "assistant",
+			content: ANSWER,
+			scheduledTurn: true,
+		});
+		expect(stored?.at(-2)?.from).toBe("user");
+		expect(stored?.at(-2)?.content.startsWith("[Scheduled run of")).toBe(true);
+	});
+
+	it("runs now: a model that fails leaves a failed run with its message", async () => {
+		flags.generate.mockImplementation(async function* () {
+			yield* [];
+			throw new Error("model exploded");
+		});
+		const id = await create();
+		const run = await call(runPOST, `/api/v2/code/schedules/${id}/run`, {
+			method: "POST",
+			params: { id },
+			json: {},
+		});
+
+		expect(run.status).toBe(200);
+		expect(run.data.run).toMatchObject({ status: "failed", detail: "model exploded" });
 	});
 
 	it("reads the chat when its owner opens it", async () => {
