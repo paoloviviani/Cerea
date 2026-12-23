@@ -309,7 +309,7 @@ describe("sending", () => {
 		expect(none.body.code).toBe("invalid_request");
 		expect(none.body.fields).toEqual(["body.parentId"]);
 		const unknown = await send(id, newSend({ parentId: uuid() }));
-		expect([unknown.status, unknown.body.code]).toEqual([404, "not_found"]);
+		expect([unknown.status, unknown.body.code]).toEqual([404, "message_not_found"]);
 		expect((await conversation(id)).messages).toHaveLength(3);
 		expect(await collections.messageSendClaims.countDocuments()).toBe(1);
 	});
@@ -330,7 +330,7 @@ describe("sending", () => {
 	])("refuses %s", async (_name, extra) => {
 		const { id } = await chat();
 
-		const res = await send(id, newSend(extra));
+		const res = await send(id, newSend(extra), await appToken(owner));
 
 		expect([res.status, res.body.code]).toEqual([400, "invalid_request"]);
 		expect(await collections.messageSendClaims.countDocuments()).toBe(0);
@@ -372,13 +372,14 @@ describe("sending", () => {
 		releases.push(gate.release);
 		model.script = gate.script;
 		const { id, _id, root } = await chat();
+		const app = await appToken(owner);
 		const first = newSend();
-		await send(id, first);
+		await send(id, first, app);
 
-		const running = await send(id, newSend({ parentId: first.replyId }));
+		const running = await send(id, newSend({ parentId: first.replyId }), app);
 		expect([running.status, running.body.code]).toEqual([409, "reply_running"]);
 		// Another branch from the same parent is fine.
-		expect((await send(id, newSend({ parentId: root }))).status).toBe(202);
+		expect((await send(id, newSend({ parentId: root }), app)).status).toBe(202);
 		gate.release();
 		await ended(first.replyId);
 		for (const status of ["waiting", "awaiting_input"] as const) {
@@ -386,7 +387,7 @@ describe("sending", () => {
 				{ conversationId: _id, messageId: first.replyId },
 				{ $set: { status } }
 			);
-			expect((await send(id, newSend({ parentId: first.replyId }))).body.code).toBe(
+			expect((await send(id, newSend({ parentId: first.replyId }), app)).body.code).toBe(
 				"reply_running"
 			);
 		}
@@ -394,7 +395,43 @@ describe("sending", () => {
 			{ messageId: first.replyId },
 			{ $set: { status: "done" } }
 		);
+		expect((await send(id, newSend({ parentId: first.replyId }), app)).status).toBe(202);
+	});
+
+	it("takes the web's send under a reply that runs, waits or asks, as the web always did", async () => {
+		const gate = gated();
+		releases.push(gate.release);
+		model.script = gate.script;
+		const { id, _id } = await chat();
+		const first = newSend();
+		await send(id, first);
+
 		expect((await send(id, newSend({ parentId: first.replyId }))).status).toBe(202);
+		gate.release();
+		await ended(first.replyId);
+		await collections.turnStates.updateOne(
+			{ conversationId: _id, messageId: first.replyId },
+			{ $set: { status: "awaiting_input" } }
+		);
+		expect((await send(id, newSend({ parentId: first.replyId }))).status).toBe(202);
+	});
+
+	it("takes the web's send of nothing but the empty files it left out", async () => {
+		const { id } = await chat();
+		const body = newSend({ text: undefined });
+
+		expect((await send(id, body)).status).toBe(202);
+		await ended(body.replyId);
+		expect((await messageOf(id, body.messageId)).content).toBe("");
+	});
+
+	it("names a model that is gone apart from a reply that is gone", async () => {
+		const { id } = await chat(owner, { model: "test-org/gone" });
+
+		const res = await send(id, newSend());
+
+		expect([res.status, res.body.code]).toEqual([410, "model_gone"]);
+		expect(res.body.detail).toBe("Model not available anymore");
 	});
 
 	it("lets two sends at once on one parent both become branches", async () => {
@@ -1109,7 +1146,8 @@ describe("stopping a reply", () => {
 			return findSettings(...args);
 		});
 		const body = newSend();
-		await send(id, body);
+		// An app: the web's send reads the settings for its language, which are held here.
+		await send(id, body, await appToken(owner));
 
 		expect((await stopReply(id, body.replyId)).status).toBe(200);
 		free();

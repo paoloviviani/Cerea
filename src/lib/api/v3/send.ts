@@ -55,9 +55,10 @@ export const sendMessageEndpoint = defineEndpoint({
 	recentSignIn: false,
 	status: 202,
 	summary:
-		"Send a message. The reply then runs on the server: follow it with its events. Safe to repeat with the same ids and content: a changed time zone, location or abilities is the same send. 410 once the reply was deleted.",
+		"Send a message. The reply then runs on the server: follow it with its events. Safe to repeat with the same ids and content: a changed time zone, location or abilities is the same send. `message_not_found`: a message the send names is not in the chat, so read it again. `model_gone`: the chat's model is no longer there, so change it. `gone`: the reply was deleted.",
 	errors: [
 		"not_found",
+		"message_not_found",
 		"reply_running",
 		"send_mismatch",
 		"id_in_use",
@@ -65,6 +66,7 @@ export const sendMessageEndpoint = defineEndpoint({
 		"limit_reached",
 		"rate_limited",
 		"gone",
+		"model_gone",
 		"file_withheld",
 		"file_too_large",
 		"unsupported_file_type",

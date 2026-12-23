@@ -2965,7 +2965,7 @@
 			},
 			"post": {
 				"operationId": "sendMessage",
-				"summary": "Send a message. The reply then runs on the server: follow it with its events. Safe to repeat with the same ids and content: a changed time zone, location or abilities is the same send. 410 once the reply was deleted.",
+				"summary": "Send a message. The reply then runs on the server: follow it with its events. Safe to repeat with the same ids and content: a changed time zone, location or abilities is the same send. `message_not_found`: a message the send names is not in the chat, so read it again. `model_gone`: the chat's model is no longer there, so change it. `gone`: the reply was deleted.",
 				"tags": [
 					"conversations"
 				],
@@ -3045,7 +3045,7 @@
 						}
 					},
 					"404": {
-						"description": "Codes: not_found.",
+						"description": "Codes: not_found, message_not_found.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -3065,7 +3065,7 @@
 						}
 					},
 					"410": {
-						"description": "Codes: gone.",
+						"description": "Codes: gone, model_gone.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -11340,10 +11340,12 @@
 							"forbidden_origin",
 							"file_withheld",
 							"not_found",
+							"message_not_found",
 							"method_not_allowed",
 							"conflict",
 							"too_many_uploads",
 							"gone",
+							"model_gone",
 							"precondition_failed",
 							"already_answered",
 							"no_longer_waiting",

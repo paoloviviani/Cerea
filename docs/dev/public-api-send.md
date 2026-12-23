@@ -11,9 +11,9 @@ ADR 0169, section 7. Reading and following: [public-api-stream.md](public-api-st
 | `src/lib/server/generation/stopReply.ts` | The stop of one reply                            |
 | `src/lib/server/generation/replyStop.ts` | What a run reads to know it was stopped          |
 
-The web's send (`routes/conversation/[id]`) uses the same two modules: it parses its form and
-passes a sink that writes the run's updates as JSON lines. `/api/v3` passes a sink that does
-nothing, and the run goes on after the answer.
+The web's chat page sends here too, then follows the reply's events. The older
+`POST /conversation/{id}` uses the same two modules, with a sink that writes the run's updates as
+JSON lines; `/api/v3` passes a sink that does nothing, and the run goes on after the answer.
 
 ## Sending
 
@@ -33,6 +33,20 @@ the reply as `clientAbilities`, so a reply that parks goes on with them. The web
 A reply keeps the abilities of the client that asked for it (ADR 0169 section 9), also when another
 client answers its approval: a reply asked for by an app without `python` runs no code in a browser
 because the web allowed the call.
+
+## Refusals
+
+A client reacts to some by their code:
+
+| `code`              | What it means                                  | What to do                        |
+| ------------------- | ---------------------------------------------- | --------------------------------- |
+| `message_not_found` | 404: `parentId` or `targetId` is not there     | Read the chat again, then send    |
+| `model_gone`        | 410: the chat's model is no longer there       | Change the chat's model           |
+| `gone`              | 410: this send's reply was stored, then erased | Do not repeat; new ids send again |
+
+The web's own session differs from an app in two ways: a `send` is not refused with
+`reply_running`, and one with neither text nor files is taken (its empty files are dropped). Both
+are what the page's older send did. Sentences come in the user's language.
 
 `reply_running` (409): the branch a `send` continues has a reply that is running, waiting or
 awaiting input. An `edit` and a `retry` make a new branch and are allowed. Two sends at once on one
@@ -97,8 +111,8 @@ earlier call's messages are already there, the new send is 409 `id_in_use`: new 
 ## Stopping
 
 `POST .../messages/{messageId}/stop`, body `{}` or `{"lastEvent": n}`; 200, safe to repeat. It
-stops that reply only. The web's stop is for the whole conversation and works as before, on these
-replies too. A run that honoured a stop also removes the web's stop marker, unless its own reply was
+stops that reply only. The web's Stop calls it for each reply of the chat that runs or waits. The
+older `stop-generating` is for the whole conversation and works as before, on these replies too. A run that honoured a stop also removes the web's stop marker, unless its own reply was
 stopped and another run of the chat is going.
 
 The stop is written on the reply's running generation, which the run polls every 300 ms in whatever

@@ -43,6 +43,7 @@ import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { noConversation, ownedConversationId } from "./owned.ts";
 import { ApiProblem } from "./problem.ts";
 import { liveReplies } from "./serialize/status.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 /** The abilities this server knows. */
 const ABILITIES = ["python"];
@@ -79,36 +80,39 @@ const invalid = (field: string, detail: string) =>
 
 const REFUSALS: Record<TurnRefusal, ErrorCode> = {
 	parent_missing: "invalid_request",
-	parent_gone: "not_found",
+	parent_gone: "message_not_found",
 	id_invalid: "invalid_request",
 	id_in_use: "id_in_use",
 	rate_limited: "rate_limited",
 	too_many_messages: "limit_reached",
-	model_gone: "gone",
+	model_gone: "model_gone",
 	model_unreachable: "gateway_unavailable",
 	no_parked_message: "not_found",
 	server_resumed: "conflict",
-	message_not_found: "not_found",
+	message_not_found: "message_not_found",
 	message_too_long: "invalid_request",
 	conversation_gone: "not_found",
 	failed: "internal",
 };
 
-const refuse: Refuse = (reason, _status, message) => {
-	throw new ApiProblem(
-		REFUSALS[reason],
-		// For an app's author, in English.
-		reason === "parent_gone"
-			? "There is no such message."
-			: reason === "model_unreachable"
-				? "The model could not be checked just now. Try again."
-				: message,
-		reason === "message_too_long" ? { fields: ["body.text"] } : {}
-	);
-};
+/** `web`: the web interface shows the sentence, so it keeps the one in the user's language. */
+const refusing =
+	(web: boolean): Refuse =>
+	(reason, _status, message) => {
+		throw new ApiProblem(
+			REFUSALS[reason],
+			// For an app's author, in English.
+			reason === "parent_gone"
+				? "There is no such message."
+				: reason === "model_unreachable" && !web
+					? "The model could not be checked just now. Try again."
+					: message,
+			reason === "message_too_long" ? { fields: ["body.text"] } : {}
+		);
+	};
 
 /** The request as it is claimed and run: the same content always reads the same. */
-function normalise(body: SendBody) {
+function normalise(body: SendBody, web: boolean) {
 	const { mode, replyId, messageId, targetId } = body;
 	const parentId = body.parentId ?? undefined;
 	const text = body.text?.replace(/\r\n/g, "\n") || undefined;
@@ -129,7 +133,8 @@ function normalise(body: SendBody) {
 	}
 	if (mode === "send") {
 		if (targetId !== undefined) throw invalid("targetId", "A send takes no targetId.");
-		if (!text && !uploads.length && !files.length) {
+		// The web leaves out empty files, and a message of nothing else is still sent, as ever.
+		if (!web && !text && !uploads.length && !files.length) {
 			throw invalid("text", "A message needs text or a file.");
 		}
 	} else {
@@ -281,9 +286,9 @@ async function mustHold(claim: MessageSendClaim, generationId: string): Promise<
 }
 
 /** Where a `send`, `edit` or `retry` hangs in the chat, checked. */
-async function place(conv: Conversation, send: Send) {
+async function place(conv: Conversation, send: Send, web: boolean) {
 	const byId = (id: string) => conv.messages.find((message) => message.id === id);
-	const missing = () => new ApiProblem("not_found", "There is no such message.");
+	const missing = () => new ApiProblem("message_not_found", "There is no such message.");
 	if (send.mode === "send") {
 		let parentId = send.parentId;
 		// An empty chat holds at most its system message.
@@ -295,7 +300,8 @@ async function place(conv: Conversation, send: Send) {
 		}
 		const parent = parentId === undefined ? undefined : byId(parentId);
 		if (parentId !== undefined && !parent) throw missing();
-		if (parent) {
+		// The web never refused this: it sends under a reply that waits for an approval, say.
+		if (parent && !web) {
 			const live = await liveReplies(conv._id);
 			if ([...(parent.ancestors ?? []), parent.id].some((id) => live.has(id))) {
 				throw new ApiProblem(
@@ -451,7 +457,7 @@ async function resumeStored(
 	const fresh = await openTurnConversation(locals, conv._id);
 	const message = fresh.messages.find((m) => m.id === reply.id);
 	if (!message) throw noConversation();
-	const model = await resolveTurnModel(locals, fresh, send, refuse);
+	const model = await resolveTurnModel(locals, fresh, send, refusing(isWebSession(locals)));
 	return {
 		turn: {
 			conv: fresh,
@@ -478,7 +484,9 @@ async function prepare(
 	if (conv.messages.some((message) => ids.includes(message.id))) {
 		throw new ApiProblem("id_in_use", "Message id in use.");
 	}
-	const { parentId } = await place(conv, send);
+	const web = isWebSession(locals);
+	const { parentId } = await place(conv, send, web);
+	const refuse = refusing(web);
 	refuseTooLong(send.text, refuse);
 	const storedCount = conv.messages.length;
 	const turn = await prepareTurn({
@@ -701,7 +709,7 @@ export async function sendMessage(
 	id: string,
 	body: SendBody
 ): Promise<SendAnswer> {
-	const send = normalise(body);
+	const send = normalise(body, isWebSession(locals));
 	const conversationId = await ownedConversationId(locals, id);
 	const claimed = await claimSend(conversationId, send.replyId, fingerprintOf(send));
 	if ("answer" in claimed) return claimed.answer;
