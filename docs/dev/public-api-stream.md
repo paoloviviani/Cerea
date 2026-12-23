@@ -82,6 +82,10 @@ values whole, the cut ones are not sent beside them. A running reply's message a
 previews of calls being written (`web.drafts`). `src/lib/utils/apiReply.ts` reads it back into the shapes the
 chat page's components use.
 
+`GET /api/v3/conversations/{id}/messages` without a cursor, and `GET /api/v3/conversations/{id}`,
+mark the chat read (`unread`, set by a scheduled run or a background wake). An app that refreshes out
+of sight sends `markRead=false` to both.
+
 ## The stream
 
 `GET /api/v3/conversations/{id}/messages/{messageId}/events`, server-sent events. Start with
@@ -96,12 +100,22 @@ chat page's components use.
 | `partEnd`        | `id`, `complete`, `edits` for an update          |
 | an update kind   | the update object, the event named as its `type` |
 | `draft`          | what is being written now (below), no number     |
+| `caughtUp`       | nothing: the replay is over (below), no number   |
 | `end`            | `status`: `done`, `stopped` or `failed`          |
 | `events_expired` | read the messages again, then follow from there  |
 
 The first event is always `partReset` with `from: 0`, followed by every part as far as the number
 asked for. Parts can also be reset later, when the final answer replaces text already sent. A
 connection that closes without `end` or `events_expired` means: reconnect.
+
+### The end of the replay
+
+`caughtUp` comes once on each connection, after what had happened when it connected: the rebuilt
+parts, the events after the client's number that the log already held, and their parts. What follows
+happened since. An app can hold back its animations or notifications until then. It has no `id:`,
+so it moves no number, and a connection that ends with `events_expired` has none. Events logged
+while the log is still being read count as old. For a reply that was already over, the `partEnd` of
+its last part and `end` may still follow.
 
 ### Numbers
 
@@ -124,6 +138,11 @@ applied to the text as it arrives: the stored reply is given when the turn ends.
 The size of a frame must not show the length of a piece of text. Each event's `data`, drafts
 included, is brought to a multiple of 128 bytes of UTF-8 with a `pad` field (`server/ssePad.ts`);
 what else a frame holds (the event's name, its number) does not depend on the text. Ignore `pad`.
+A model's piece of text can end between the two halves of a surrogate pair (an emoji). The half is
+held back until the other arrives, so every `partDelta` is well-formed and joining them loses
+nothing. Any half that is alone for good is written as U+FFFD, here and in JSON answers
+(`server/wellFormedJson.ts`); cuts of long text go through `utils/cutText.ts`, which never makes one.
+
 Padding the text itself with NUL characters would not do: JSON writes each as six bytes.
 
 Nothing may compress the stream, or the sizes would follow the content again: the response says
@@ -134,8 +153,9 @@ proxy in front must do the same.
 
 The limits and the closing are those of every `/api/v3` stream (`server/api/v3/streams.ts`).
 
-A connection lasts at most 5 minutes and sends `: heartbeat` comments while nothing happens. An
-app's stream closes when its sign-in ends or its access to the user's account is lost. One user may
+A connection lasts at most 5 minutes. While nothing happens it sends a `: heartbeat` comment each
+time it looks at the log: every 2 seconds (a quarter of a second while Valkey is down), sooner when
+it is rung. A client may take 15 seconds without a byte for a dead connection. An app's stream closes when its sign-in ends or its access to the user's account is lost. One user may
 hold 24 streams open, one app sign-in 8 (`429 rate_limited`), counted per server process.
 
 ### Drafts
@@ -204,6 +224,7 @@ on each event:
   partReset   -> parts.length = from
   partStart   -> parts[index] = part, with text ""
   partDelta   -> parts[id].text += text
+  caughtUp    -> what follows is new
   partEdit    -> append edit to parts[id].edits
   partEnd     -> parts[id].complete = complete (and edits)
   end         -> close; the reply is over

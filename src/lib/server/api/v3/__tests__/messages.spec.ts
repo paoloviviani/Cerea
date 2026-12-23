@@ -295,7 +295,7 @@ function client(initial: { parts?: Json[]; updates?: Json[] } = {}) {
 				Object.assign(part(), { complete: body.complete });
 				if (body.edits) part().edits = body.edits;
 			} else if (event === "end") state.status = body.status as string;
-			else if (event !== "events_expired") upsert(body);
+			else if (event !== "events_expired" && event !== "caughtUp") upsert(body);
 			if (id !== undefined) state.lastId = id;
 		},
 		result: () => ({
@@ -511,6 +511,66 @@ describe("a turn that ends or begins while the messages are read", () => {
 });
 
 describe("GET a reply's events", () => {
+	it("says once, with no number, where the replay ends", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token("Old "));
+		const following = follow(c);
+		// Written after the stream has read the log to its end.
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		await p.write(token("new"));
+		await p.end();
+		const frames = await following;
+		const at = frames.findIndex((frame) => frame.event === "caughtUp");
+		expect(frames.filter((frame) => frame.event === "caughtUp")).toHaveLength(1);
+		expect(frames[at].id).toBeUndefined();
+		const text = (some: Frame[]) =>
+			some
+				.filter((frame) => frame.event === "partDelta")
+				.map((frame) => frame.data.text)
+				.join("");
+		expect(text(frames.slice(0, at))).toBe("Old ");
+		expect(text(frames.slice(at))).toBe("new");
+
+		// A reply already over is all replay.
+		const again = await follow(c);
+		const after = again.slice(again.findIndex((frame) => frame.event === "caughtUp") + 1);
+		// Only what closes the reply is left.
+		expect(after.map((frame) => frame.event)).toEqual(["partEnd", "end"]);
+	});
+
+	it("sends a heartbeat every couple of seconds while nothing happens", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token("Waiting"));
+		const stop = new AbortController();
+		const res = await getEvents(c.id, "a", c.headers, "", stop.signal);
+		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+		let seen = "";
+		const deadline = Date.now() + 8_000;
+		while (seen.split(": heartbeat").length < 3 && Date.now() < deadline) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			seen += new TextDecoder().decode(value);
+		}
+		stop.abort();
+		await p.end();
+		expect(seen.split(": heartbeat").length).toBeGreaterThanOrEqual(3);
+	}, 20_000);
+
+	it("marks the chat read with its first page, unless asked not to", async () => {
+		const c = await chat();
+		const unread = () =>
+			collections.conversations.countDocuments({ _id: c.conv._id, scheduledUnread: true });
+		await collections.conversations.updateOne(
+			{ _id: c.conv._id },
+			{ $set: { scheduledUnread: true } }
+		);
+		await listed(c, "?markRead=false");
+		expect(await unread()).toBe(1);
+		await listed(c);
+		expect(await unread()).toBe(0);
+	});
 	it("gives an artifact update's replacements as each is completed", async () => {
 		const c = await finished([
 			token('<artifact identifier="p" type="update"><old_str>a</old_str><new_str>b</new_str>'),

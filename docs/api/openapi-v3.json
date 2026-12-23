@@ -3606,7 +3606,7 @@
 		"/api/v3/conversations/{id}": {
 			"get": {
 				"operationId": "getConversation",
-				"summary": "One conversation's settings and state, without its messages. Marks it read.",
+				"summary": "One conversation's settings and state, without its messages. Marks it read, unless `markRead=false`; the answer's `unread` is from before that.",
 				"tags": [
 					"conversations"
 				],
@@ -3623,6 +3623,19 @@
 						"required": true,
 						"schema": {
 							"type": "string"
+						}
+					},
+					{
+						"name": "markRead",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "Send `false` to leave the chat unread, as for a refresh the user does not see. Left out, reading marks it read.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
 						}
 					}
 				],
@@ -5197,7 +5210,7 @@
 		"/api/v3/conversations/{id}/messages": {
 			"get": {
 				"operationId": "listMessages",
-				"summary": "A chat's messages, the newest first: the whole tree, or with `leaf` only the branch that ends there.",
+				"summary": "A chat's messages, the newest first: the whole tree, or with `leaf` only the branch that ends there. The first page marks the chat read, unless `markRead=false`.",
 				"tags": [
 					"conversations"
 				],
@@ -5214,6 +5227,19 @@
 						"required": true,
 						"schema": {
 							"type": "string"
+						}
+					},
+					{
+						"name": "markRead",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "Send `false` to leave the chat unread, as for a refresh the user does not see. Left out, reading marks it read.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
 						}
 					},
 					{
@@ -5781,7 +5807,7 @@
 		"/api/v3/conversations/{id}/messages/{messageId}/events": {
 			"get": {
 				"operationId": "streamMessageEvents",
-				"summary": "Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. A `draft` event has no number and is not replayed: keep the latest of each until what it previews arrives. Data may carry a `pad` field: ignore it.",
+				"summary": "Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. A `draft` event has no number and is not replayed: keep the latest of each until what it previews arrives. `caughtUp` ends the replay. While nothing happens a comment line `: heartbeat` comes every 2 seconds or sooner; after 15 seconds without a byte, connect again. Data may carry a `pad` field: ignore it.",
 				"tags": [
 					"conversations"
 				],
@@ -5864,6 +5890,9 @@
 					"draft": {
 						"$ref": "#/components/schemas/Event_streamMessageEvents_draft"
 					},
+					"caughtUp": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_caughtUp"
+					},
 					"end": {
 						"$ref": "#/components/schemas/Event_streamMessageEvents_end"
 					},
@@ -5901,7 +5930,7 @@
 				],
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `partReset`: `#/components/schemas/Event_streamMessageEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamMessageEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamMessageEvents_partDelta`\n- `partEdit`: `#/components/schemas/Event_streamMessageEvents_partEdit`\n- `partEnd`: `#/components/schemas/Event_streamMessageEvents_partEnd`\n- `status`: `#/components/schemas/Event_streamMessageEvents_status`\n- `title`: `#/components/schemas/Event_streamMessageEvents_title`\n- `tool`: `#/components/schemas/Event_streamMessageEvents_tool`\n- `file`: `#/components/schemas/Event_streamMessageEvents_file`\n- `finalAnswer`: `#/components/schemas/Event_streamMessageEvents_finalAnswer`\n- `reasoning`: `#/components/schemas/Event_streamMessageEvents_reasoning`\n- `routerMetadata`: `#/components/schemas/Event_streamMessageEvents_routerMetadata`\n- `turnStats`: `#/components/schemas/Event_streamMessageEvents_turnStats`\n- `elicitation`: `#/components/schemas/Event_streamMessageEvents_elicitation`\n- `plan`: `#/components/schemas/Event_streamMessageEvents_plan`\n- `subAgent`: `#/components/schemas/Event_streamMessageEvents_subAgent`\n- `browse`: `#/components/schemas/Event_streamMessageEvents_browse`\n- `memory`: `#/components/schemas/Event_streamMessageEvents_memory`\n- `turnState`: `#/components/schemas/Event_streamMessageEvents_turnState`\n- `backgroundTask`: `#/components/schemas/Event_streamMessageEvents_backgroundTask`\n- `codeExecution`: `#/components/schemas/Event_streamMessageEvents_codeExecution`\n- `agentSession`: `#/components/schemas/Event_streamMessageEvents_agentSession`\n- `compaction`: `#/components/schemas/Event_streamMessageEvents_compaction`\n- `draft`: `#/components/schemas/Event_streamMessageEvents_draft`\n- `end`: `#/components/schemas/Event_streamMessageEvents_end`\n- `events_expired`: `#/components/schemas/Event_streamMessageEvents_events_expired`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `partReset`: `#/components/schemas/Event_streamMessageEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamMessageEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamMessageEvents_partDelta`\n- `partEdit`: `#/components/schemas/Event_streamMessageEvents_partEdit`\n- `partEnd`: `#/components/schemas/Event_streamMessageEvents_partEnd`\n- `status`: `#/components/schemas/Event_streamMessageEvents_status`\n- `title`: `#/components/schemas/Event_streamMessageEvents_title`\n- `tool`: `#/components/schemas/Event_streamMessageEvents_tool`\n- `file`: `#/components/schemas/Event_streamMessageEvents_file`\n- `finalAnswer`: `#/components/schemas/Event_streamMessageEvents_finalAnswer`\n- `reasoning`: `#/components/schemas/Event_streamMessageEvents_reasoning`\n- `routerMetadata`: `#/components/schemas/Event_streamMessageEvents_routerMetadata`\n- `turnStats`: `#/components/schemas/Event_streamMessageEvents_turnStats`\n- `elicitation`: `#/components/schemas/Event_streamMessageEvents_elicitation`\n- `plan`: `#/components/schemas/Event_streamMessageEvents_plan`\n- `subAgent`: `#/components/schemas/Event_streamMessageEvents_subAgent`\n- `browse`: `#/components/schemas/Event_streamMessageEvents_browse`\n- `memory`: `#/components/schemas/Event_streamMessageEvents_memory`\n- `turnState`: `#/components/schemas/Event_streamMessageEvents_turnState`\n- `backgroundTask`: `#/components/schemas/Event_streamMessageEvents_backgroundTask`\n- `codeExecution`: `#/components/schemas/Event_streamMessageEvents_codeExecution`\n- `agentSession`: `#/components/schemas/Event_streamMessageEvents_agentSession`\n- `compaction`: `#/components/schemas/Event_streamMessageEvents_compaction`\n- `draft`: `#/components/schemas/Event_streamMessageEvents_draft`\n- `caughtUp`: `#/components/schemas/Event_streamMessageEvents_caughtUp`\n- `end`: `#/components/schemas/Event_streamMessageEvents_end`\n- `events_expired`: `#/components/schemas/Event_streamMessageEvents_events_expired`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -8872,7 +8901,7 @@
 		"/api/v3/events": {
 			"get": {
 				"operationId": "streamEvents",
-				"summary": "Server-sent events: a `snapshot`, then changes. No history: after a reconnect, read the new snapshot. The server closes the stream from time to time; reconnect. Ignore kinds you do not know.",
+				"summary": "Server-sent events: a `snapshot`, then changes. No history: after a reconnect, read the new snapshot; nothing is replayed, so all that follows it is new. After 15 seconds without an event a comment line `: heartbeat` comes; after 45 seconds without a byte, connect again. The server closes the stream from time to time; reconnect. Ignore kinds you do not know.",
 				"tags": [
 					"conversations"
 				],
@@ -11069,7 +11098,7 @@
 					},
 					"title": {
 						"type": "string",
-						"description": "The heading of what is asked."
+						"description": "The heading of what is asked: for a `question`, the question or the first of them."
 					},
 					"askedBy": {
 						"description": "Set when a helper asks, not the assistant: show it with the title.",
@@ -11080,7 +11109,7 @@
 						"type": "string"
 					},
 					"message": {
-						"description": "The question or request in full.",
+						"description": "What is said besides `title` and the fields: a connector's request in full, or the line above several questions. Absent when it would only repeat them.",
 						"type": "string"
 					},
 					"notes": {
@@ -13963,6 +13992,11 @@
 			},
 			"Event_streamMessageEvents_browse": {
 				"$ref": "#/components/schemas/Update"
+			},
+			"Event_streamMessageEvents_caughtUp": {
+				"type": "object",
+				"properties": {},
+				"description": "Once per connection, with no number: what had happened when you connected has all been sent. What follows is new."
 			},
 			"Event_streamMessageEvents_codeExecution": {
 				"$ref": "#/components/schemas/Update"

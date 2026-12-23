@@ -200,6 +200,7 @@ export async function streamReply(
 		started = true;
 		sendParts(reply.restart());
 	};
+	let caughtUp = false;
 
 	await tailTurn(sse, conversationId, message.id, from, {
 		async event({ seq, event, generationId, createdAt }) {
@@ -231,12 +232,18 @@ export async function streamReply(
 		batch: flush,
 		caughtUp(seq) {
 			if (seq >= after) start();
+			// The first time the log has been read to its end: a client can tell old from new.
+			if (started && !caughtUp) {
+				caughtUp = true;
+				send("caughtUp", {});
+			}
 			// A reply whose turn is over has nothing being written.
 			if (started && alive) drafts.open();
 		},
 		async end() {
 			drafts.stop();
 			start();
+			if (!caughtUp) send("caughtUp", {});
 			const now = await storedReply(conversationId, message.id);
 			if (!now) return;
 			const status = await replyStatus(conversationId, now);

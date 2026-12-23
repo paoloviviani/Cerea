@@ -225,6 +225,45 @@ describe("approvals", () => {
 		]);
 	});
 
+	it("says a question once, and what else there is to say in message", async () => {
+		const { owner } = await twoUsers();
+		const field = (name: string, description: string) => ({
+			kind: "select" as const,
+			name,
+			description,
+			required: true,
+			multiple: false,
+			options: [{ value: "r", label: "Red" }],
+		});
+		const ask = async (message: string, ...questions: string[]) => {
+			await collections.mcpElicitations.deleteMany({});
+			await waiting(owner, {
+				source: "assistant",
+				message,
+				fields: questions.map((question, i) => field(`q${i}`, question)),
+			});
+			return (await call(approvals.GET, owner)).body.items[0];
+		};
+		const one = await ask("Which colour?", "Which colour?");
+		expect(one).toMatchObject({ kind: "question", title: "Which colour?" });
+		expect(one).not.toHaveProperty("message");
+		const joined = await ask("Which colour?\n\nWhich size?", "Which colour?", "Which size?");
+		expect(joined).not.toHaveProperty("message");
+		const several = await ask("A few things to decide.", "Which colour?", "Which size?");
+		expect(several).toMatchObject({
+			title: "Which colour?",
+			message: "A few things to decide.",
+		});
+	});
+
+	it("says in the contract how often the event stream sends a heartbeat", async () => {
+		const { getEventsEndpoint } = await import("#lib/api/v3/events.ts");
+		const { HEARTBEAT_MS } = await import("../events.ts");
+		expect(getEventsEndpoint.summary).toContain(
+			`After ${HEARTBEAT_MS / 1000} seconds without an event`
+		);
+	});
+
 	it("uses the user's language", async () => {
 		const { owner } = await twoUsers();
 		await collections.settings.insertOne({ userId: owner.user._id, locale: "it" } as never);
