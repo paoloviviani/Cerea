@@ -5,10 +5,9 @@ import { toAgent } from "#lib/server/api/v3/agentSessions.ts";
 import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
 
 export const POST = agentRoute(handOffAgentEndpoint, async ({ locals, device, link, body }) => {
-	const { computerId: _, agentId, targetComputerId, ...input } = body;
-	const { session, deviceId } = await handoffSession(locals, device, link, agentId, {
-		...input,
-		targetDevice: targetComputerId,
+	const { session, deviceId } = await handoffSession(locals, device, link, body.agentId, {
+		...body,
+		targetDevice: body.targetComputerId,
 		appSignInId: locals.appSignIn?.id,
 	});
 	return { computerId: deviceId, agent: toAgent(session) };

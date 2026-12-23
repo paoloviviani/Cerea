@@ -12,6 +12,7 @@ import {
 	agentsModel,
 	agentsName,
 	agentsRevert,
+	MAX_USAGE_AGO_MS,
 	reviewMarkSchema,
 } from "#lib/codeContract.ts";
 import { codeId, computerId, COMPUTER_CALL_ERRORS, COMPUTER_ERRORS } from "./agentCommon.ts";
@@ -442,16 +443,8 @@ export const getAgentUsageEndpoint = defineEndpoint({
 		"What the gateway metered for a session, sub-agents included, and for a turn when `sinceAgoMs` says how long ago it began. Durations, so that your clock need not agree with the server's. `available` is false when there are no figures. Computers need not be online.",
 	query: z.object({
 		...ofAgent,
-		sinceAgoMs: z.coerce
-			.number()
-			.min(0)
-			.max(30 * 86_400_000)
-			.optional(),
-		untilAgoMs: z.coerce
-			.number()
-			.min(0)
-			.max(30 * 86_400_000)
-			.optional(),
+		sinceAgoMs: z.coerce.number().min(0).max(MAX_USAGE_AGO_MS).optional(),
+		untilAgoMs: z.coerce.number().min(0).max(MAX_USAGE_AGO_MS).optional(),
 	}),
 	errors: COMPUTER_ERRORS,
 	response: z.object({

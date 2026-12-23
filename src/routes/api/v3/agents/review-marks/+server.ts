@@ -25,8 +25,7 @@ export const GET = agentRoute(
 );
 
 export const PUT = agentRoute(saveAgentReviewMarkEndpoint, async ({ device, deviceId, body }) => {
-	const { computerId: _, agentId, ...mark } = body;
-	if (!(await saveReviewMark(device.userId, deviceId, agentId, mark))) {
+	if (!(await saveReviewMark(device.userId, deviceId, body.agentId, body))) {
 		throw new ApiProblem(
 			"limit_reached",
 			"This session already holds as many review marks as it may."

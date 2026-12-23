@@ -56,6 +56,9 @@ export const isSha256 = (value: string): boolean => SHA256_RE.test(value);
 /** files.write's cap (§9.3), checked in the route too so an oversized save never crosses the link. */
 export const MAX_FILE_WRITE_BYTES = 1024 * 1024;
 
+/** How far back a turn may be named when asking what it used. */
+export const MAX_USAGE_AGO_MS = 30 * 86_400_000;
+
 const message = (text: string) => ({ error: text });
 
 /** What the machine answered, passed through as it sent it: typed from the protocol, checked only

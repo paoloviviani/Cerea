@@ -9,9 +9,10 @@
  */
 
 import { error, type RequestHandler } from "@sveltejs/kit";
+import { MAX_USAGE_AGO_MS } from "#lib/codeContract.ts";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
-import { MAX_USAGE_AGO_MS, sessionGatewayUsage } from "#lib/server/code/sessionUsage.ts";
+import { sessionGatewayUsage } from "#lib/server/code/sessionUsage.ts";
 
 function ago(raw: string | null, now: number): Date | undefined {
 	if (raw === null) return undefined;
