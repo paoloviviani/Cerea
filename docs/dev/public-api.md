@@ -239,7 +239,8 @@ export const GET = agentRoute(
 ## Agent sessions
 
 `lib/api/v3/agentSessions.ts`; what both interfaces do on a computer is in `server/code/panel/`
-(`sessions.ts`, `handoff.ts`, `providers.ts`). The transcript and its stream are not here.
+(`sessions.ts`, `handoff.ts`, `providers.ts`). The transcript and its stream:
+[public-api-agent-timeline.md](public-api-agent-timeline.md).
 
 - **Lists say when they are not whole.** `GET /agents` answers `complete: false` when an engine did
   not answer or cannot list its sessions: a client keeps what it had of a session that is missing.

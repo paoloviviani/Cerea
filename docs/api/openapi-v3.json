@@ -802,6 +802,184 @@
 				}
 			}
 		},
+		"/api/v3/agents/attachments/content": {
+			"get": {
+				"operationId": "getAgentAttachmentContent",
+				"summary": "A file the user sent with a message: the `fileId` of the message's `files`.",
+				"description": "Served as an attachment. A file a privacy rule withheld answers `forbidden`.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "agentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 200,
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
+						}
+					},
+					{
+						"name": "fileId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{64}$"
+						}
+					},
+					{
+						"name": "Range",
+						"in": "header",
+						"required": false,
+						"description": "One `bytes=` range.",
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/octet-stream": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"206": {
+						"description": "The range asked for.",
+						"content": {
+							"application/octet-stream": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"416": {
+						"description": "Codes: range_not_satisfiable.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/agents/changes": {
 			"get": {
 				"operationId": "getAgentChanges",
@@ -2044,6 +2222,253 @@
 				}
 			}
 		},
+		"/api/v3/agents/events": {
+			"get": {
+				"operationId": "streamAgentEvents",
+				"summary": "Follow a session as server-sent events. On connect again send `Last-Event-ID`: the last `id` you got, as it is; most events have none. It answers what you missed, or `reset` and the newest messages. Events before `ready` rebuild what you hold; show it then. While there is nothing to send, a comment line `: heartbeat` comes every 2 seconds or sooner; after 15 seconds without a byte, connect again. A connection closes after 30 minutes, and when the computer connects again. Data may carry a `pad` field: ignore it.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"x-events": {
+					"reset": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_reset"
+					},
+					"message": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_message"
+					},
+					"partReset": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_partReset"
+					},
+					"partStart": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_partStart"
+					},
+					"partDelta": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_partDelta"
+					},
+					"partEdit": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_partEdit"
+					},
+					"partEnd": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_partEnd"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_tool"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_plan"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_backgroundTask"
+					},
+					"compaction": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_compaction"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_turnState"
+					},
+					"approval": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_approval"
+					},
+					"usage": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_usage"
+					},
+					"queued": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_queued"
+					},
+					"state": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_state"
+					},
+					"subagent": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_subagent"
+					},
+					"ready": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_ready"
+					},
+					"caughtUp": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_caughtUp"
+					},
+					"reauth_required": {
+						"$ref": "#/components/schemas/Event_streamAgentEvents_reauth_required"
+					}
+				},
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "agentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 200,
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `reset`: `#/components/schemas/Event_streamAgentEvents_reset`\n- `message`: `#/components/schemas/Event_streamAgentEvents_message`\n- `partReset`: `#/components/schemas/Event_streamAgentEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamAgentEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamAgentEvents_partDelta`\n- `partEdit`: `#/components/schemas/Event_streamAgentEvents_partEdit`\n- `partEnd`: `#/components/schemas/Event_streamAgentEvents_partEnd`\n- `tool`: `#/components/schemas/Event_streamAgentEvents_tool`\n- `plan`: `#/components/schemas/Event_streamAgentEvents_plan`\n- `backgroundTask`: `#/components/schemas/Event_streamAgentEvents_backgroundTask`\n- `compaction`: `#/components/schemas/Event_streamAgentEvents_compaction`\n- `turnState`: `#/components/schemas/Event_streamAgentEvents_turnState`\n- `approval`: `#/components/schemas/Event_streamAgentEvents_approval`\n- `usage`: `#/components/schemas/Event_streamAgentEvents_usage`\n- `queued`: `#/components/schemas/Event_streamAgentEvents_queued`\n- `state`: `#/components/schemas/Event_streamAgentEvents_state`\n- `subagent`: `#/components/schemas/Event_streamAgentEvents_subagent`\n- `ready`: `#/components/schemas/Event_streamAgentEvents_ready`\n- `caughtUp`: `#/components/schemas/Event_streamAgentEvents_caughtUp`\n- `reauth_required`: `#/components/schemas/Event_streamAgentEvents_reauth_required`",
+						"content": {
+							"text/event-stream": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/agents/handoff": {
 			"post": {
 				"operationId": "handOffAgent",
@@ -2223,6 +2648,194 @@
 					},
 					"415": {
 						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/agents/images": {
+			"get": {
+				"operationId": "getAgentImage",
+				"summary": "A picture a tool made: the `url` of an image in a tool's result is this address. Asked from the computer each time; keep it by its `sha256`.",
+				"description": "PNG, JPEG, GIF or WebP, as its bytes say.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "agentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 200,
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
+						}
+					},
+					{
+						"name": "sha256",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{64}$"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"image/png": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -2602,6 +3215,213 @@
 					},
 					"403": {
 						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"get": {
+				"operationId": "listAgentMessages",
+				"summary": "A page of a session's transcript, oldest first: the newest messages, or with `before` those older than it. The same objects the stream sends; follow the stream to keep them current. A computer whose galopin is too old to page answers the newest page whole, and `before` with `not_supported_by_computer`.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "agentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 200,
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
+						}
+					},
+					{
+						"name": "before",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "`before` of the page after it.",
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 200
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 40,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/AgentMessage"
+											}
+										},
+										"hasMore": {
+											"type": "boolean",
+											"description": "Whether there are older messages."
+										},
+										"before": {
+											"description": "Set when there are: the `before` for them.",
+											"type": "string"
+										}
+									},
+									"required": [
+										"items",
+										"hasMore"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -3363,6 +4183,184 @@
 					},
 					"415": {
 						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/agents/subagents": {
+			"get": {
+				"operationId": "listAgentSubagents",
+				"summary": "The sub-agents a session has started. Ask again when the stream says `subagent` or a turn ends. An engine without sub-agents, or a galopin too old to list them, answers `not_supported_by_computer`: show none.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "agentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 200,
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/AgentSubagent"
+											}
+										}
+									},
+									"required": [
+										"items"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -21581,6 +22579,44 @@
 					"stopped"
 				]
 			},
+			"AgentApprovalRef": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "Its id in `GET /agents/approvals`."
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"checking",
+							"open",
+							"closed"
+						],
+						"description": "`checking`: the reviewer is looking at it, nothing to answer yet. `open`: show it and answer it. Known values: checking, open, closed. More may be added."
+					},
+					"agentId": {
+						"description": "The session that asks: a sub-agent's id when it is not this one.",
+						"type": "string"
+					},
+					"action": {
+						"type": "string",
+						"x-extensible-enum": [
+							"accept",
+							"decline"
+						],
+						"description": "Of a closed one, when known. Known values: accept, decline. More may be added."
+					},
+					"note": {
+						"description": "What the reviewer said about it.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"state"
+				]
+			},
 			"AgentChanges": {
 				"type": "object",
 				"properties": {
@@ -21823,6 +22859,103 @@
 					"redacted"
 				]
 			},
+			"AgentMessage": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"role": {
+						"type": "string",
+						"x-extensible-enum": [
+							"user",
+							"assistant",
+							"system"
+						],
+						"description": "Known values: user, assistant, system. More may be added."
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"parts": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/Part"
+						}
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MessageFile"
+						}
+					},
+					"children": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "More than one where the chat branches."
+					},
+					"updates": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AgentUpdate"
+						}
+					},
+					"messageId": {
+						"description": "Of a user message: the `messageId` it was sent with (`POST /agents/messages`), to find a send that got no answer.",
+						"type": "string"
+					},
+					"command": {
+						"description": "Of a slash command: show `/name arguments`, and its parts folded away.",
+						"type": "object",
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"arguments": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"name",
+							"arguments"
+						]
+					},
+					"sentBy": {
+						"description": "Of a message another session wrote, not the user.",
+						"type": "object",
+						"properties": {
+							"agentId": {
+								"type": "string"
+							},
+							"title": {
+								"type": "string",
+								"description": "Its title at that moment."
+							},
+							"computerId": {
+								"description": "Set when it is on another computer.",
+								"type": "string"
+							},
+							"computer": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"agentId",
+							"title"
+						]
+					}
+				},
+				"required": [
+					"id",
+					"role",
+					"parts",
+					"files",
+					"children",
+					"updates"
+				]
+			},
 			"AgentReviewMark": {
 				"type": "object",
 				"properties": {
@@ -21943,6 +23076,48 @@
 					"title"
 				]
 			},
+			"AgentSubagent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "A session: its transcript is `GET /agents/messages`."
+					},
+					"title": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"completed",
+							"failed",
+							"canceled"
+						],
+						"description": "Known values: running, completed, failed, canceled. More may be added."
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string"
+					},
+					"toolCallId": {
+						"description": "The `uuid` of the parent's `tool` update that started it: where to show it. Absent when no call did.",
+						"type": "string"
+					},
+					"engineId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"status",
+					"createdAt",
+					"updatedAt",
+					"engineId"
+				]
+			},
 			"AgentSubagentCounts": {
 				"type": "object",
 				"properties": {
@@ -21967,6 +23142,140 @@
 					"total",
 					"running",
 					"waiting"
+				]
+			},
+			"AgentUpdate": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"compaction",
+							"artifactDraft",
+							"toolDraft",
+							"approval"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft, approval. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"approval": {
+						"$ref": "#/components/schemas/AgentApprovalRef"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart"
 				]
 			},
 			"AgentUsageTotals": {
@@ -24937,6 +26246,1135 @@
 						"type": "boolean"
 					}
 				}
+			},
+			"Event_streamAgentEvents_approval": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"compaction",
+							"artifactDraft",
+							"toolDraft",
+							"approval"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft, approval. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"approval": {
+						"$ref": "#/components/schemas/AgentApprovalRef"
+					},
+					"messageId": {
+						"description": "The message it belongs to. Absent on an `approval` that belongs to none yet: show it after the last message.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart"
+				]
+			},
+			"Event_streamAgentEvents_backgroundTask": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"compaction",
+							"artifactDraft",
+							"toolDraft",
+							"approval"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft, approval. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"approval": {
+						"$ref": "#/components/schemas/AgentApprovalRef"
+					},
+					"messageId": {
+						"description": "The message it belongs to. Absent on an `approval` that belongs to none yet: show it after the last message.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart"
+				]
+			},
+			"Event_streamAgentEvents_caughtUp": {
+				"type": "object",
+				"properties": {},
+				"description": "Once per connection, after the first `ready`: what had happened when you connected has all been sent. What follows is new."
+			},
+			"Event_streamAgentEvents_compaction": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"compaction",
+							"artifactDraft",
+							"toolDraft",
+							"approval"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft, approval. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"approval": {
+						"$ref": "#/components/schemas/AgentApprovalRef"
+					},
+					"messageId": {
+						"description": "The message it belongs to. Absent on an `approval` that belongs to none yet: show it after the last message.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart"
+				]
+			},
+			"Event_streamAgentEvents_message": {
+				"type": "object",
+				"properties": {
+					"message": {
+						"$ref": "#/components/schemas/AgentMessage"
+					}
+				},
+				"required": [
+					"message"
+				],
+				"description": "This message as it now is: replace the one with the same id, else add it last."
+			},
+			"Event_streamAgentEvents_partDelta": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					},
+					"messageId": {
+						"type": "string",
+						"description": "The `id` of the message."
+					}
+				},
+				"required": [
+					"id",
+					"text",
+					"messageId"
+				]
+			},
+			"Event_streamAgentEvents_partEdit": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"edit": {
+						"type": "object",
+						"properties": {
+							"old": {
+								"type": "string"
+							},
+							"new": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"old",
+							"new"
+						]
+					},
+					"messageId": {
+						"type": "string",
+						"description": "The `id` of the message."
+					}
+				},
+				"required": [
+					"id",
+					"edit",
+					"messageId"
+				]
+			},
+			"Event_streamAgentEvents_partEnd": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"complete": {
+						"type": "boolean"
+					},
+					"edits": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"old": {
+									"type": "string"
+								},
+								"new": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"old",
+								"new"
+							]
+						}
+					},
+					"messageId": {
+						"type": "string",
+						"description": "The `id` of the message."
+					}
+				},
+				"required": [
+					"id",
+					"complete",
+					"messageId"
+				]
+			},
+			"Event_streamAgentEvents_partReset": {
+				"type": "object",
+				"properties": {
+					"from": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Drop the part at this index and every later one."
+					},
+					"messageId": {
+						"type": "string",
+						"description": "The `id` of the message."
+					}
+				},
+				"required": [
+					"from",
+					"messageId"
+				]
+			},
+			"Event_streamAgentEvents_partStart": {
+				"type": "object",
+				"properties": {
+					"index": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"part": {
+						"$ref": "#/components/schemas/PartStart"
+					},
+					"messageId": {
+						"type": "string",
+						"description": "The `id` of the message."
+					}
+				},
+				"required": [
+					"index",
+					"part",
+					"messageId"
+				]
+			},
+			"Event_streamAgentEvents_plan": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"compaction",
+							"artifactDraft",
+							"toolDraft",
+							"approval"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft, approval. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"approval": {
+						"$ref": "#/components/schemas/AgentApprovalRef"
+					},
+					"messageId": {
+						"description": "The message it belongs to. Absent on an `approval` that belongs to none yet: show it after the last message.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart"
+				]
+			},
+			"Event_streamAgentEvents_queued": {
+				"type": "object",
+				"properties": {
+					"queued": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"messageId": {
+									"type": "string",
+									"description": "The `messageId` it was sent with."
+								},
+								"text": {
+									"type": "string"
+								},
+								"files": {
+									"description": "How many files it has.",
+									"type": "integer",
+									"minimum": -9007199254740991,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": [
+								"messageId",
+								"text"
+							]
+						}
+					}
+				},
+				"required": [
+					"queued"
+				],
+				"description": "The messages waiting for the running turn, all of them; empty: none."
+			},
+			"Event_streamAgentEvents_ready": {
+				"type": "object",
+				"properties": {
+					"hasMore": {
+						"description": "After a `reset`: whether there are older messages (`GET /agents/messages?before`). Absent on a resume: keep what you had.",
+						"type": "boolean"
+					},
+					"before": {
+						"description": "The `before` for them.",
+						"type": "string"
+					}
+				},
+				"description": "What you hold is now whole. Show it."
+			},
+			"Event_streamAgentEvents_reauth_required": {
+				"type": "object",
+				"properties": {
+					"code": {
+						"type": "string",
+						"const": "reauth_required"
+					}
+				},
+				"required": [
+					"code"
+				],
+				"description": "The sign-in is too old now: the stream closes. Sign in again."
+			},
+			"Event_streamAgentEvents_reset": {
+				"type": "object",
+				"properties": {},
+				"description": "Drop every message, approval and queued message: what follows replaces them."
+			},
+			"Event_streamAgentEvents_state": {
+				"type": "object",
+				"properties": {
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"waiting",
+							"awaiting_input",
+							"done",
+							"failed"
+						],
+						"description": "Known values: running, waiting, awaiting_input, done, failed. More may be added."
+					},
+					"serverNow": {
+						"type": "number",
+						"description": "The server's clock, epoch milliseconds."
+					},
+					"reason": {
+						"description": "Why it failed or stopped.",
+						"type": "string"
+					},
+					"retry": {
+						"description": "The model's provider is refusing and the engine will try again.",
+						"type": "object",
+						"properties": {
+							"attempt": {
+								"type": "number"
+							},
+							"message": {
+								"type": "string"
+							},
+							"next": {
+								"description": "Epoch milliseconds of the next try.",
+								"type": "number"
+							}
+						},
+						"required": [
+							"attempt",
+							"message"
+						]
+					}
+				},
+				"required": [
+					"state",
+					"serverNow"
+				],
+				"description": "The turn's state."
+			},
+			"Event_streamAgentEvents_subagent": {
+				"type": "object",
+				"properties": {
+					"agentId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"agentId"
+				],
+				"description": "A sub-agent did something: read it or `GET /agents/subagents` again if it is on screen, not more than once every few seconds."
+			},
+			"Event_streamAgentEvents_tool": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"compaction",
+							"artifactDraft",
+							"toolDraft",
+							"approval"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft, approval. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"approval": {
+						"$ref": "#/components/schemas/AgentApprovalRef"
+					},
+					"messageId": {
+						"description": "The message it belongs to. Absent on an `approval` that belongs to none yet: show it after the last message.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart"
+				]
+			},
+			"Event_streamAgentEvents_turnState": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"status",
+							"title",
+							"tool",
+							"file",
+							"finalAnswer",
+							"reasoning",
+							"routerMetadata",
+							"turnStats",
+							"elicitation",
+							"plan",
+							"subAgent",
+							"browse",
+							"memory",
+							"turnState",
+							"backgroundTask",
+							"codeExecution",
+							"agentSession",
+							"compaction",
+							"artifactDraft",
+							"toolDraft",
+							"approval"
+						],
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft, approval. More may be added."
+					},
+					"subtype": {
+						"type": "string",
+						"x-extensible-enum": [
+							"call",
+							"result",
+							"error",
+							"eta",
+							"progress",
+							"request",
+							"resolved",
+							"outputs",
+							"status"
+						],
+						"description": "For `tool`, `elicitation`, `codeExecution` and `reasoning`. Known values: call, result, error, eta, progress, request, resolved, outputs, status. More may be added."
+					},
+					"id": {
+						"type": "string",
+						"description": "What the update is about: one with the same type and id continues or replaces it."
+					},
+					"afterPart": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many parts come before it: where it belongs among them."
+					},
+					"status": {
+						"$ref": "#/components/schemas/StatusUpdate"
+					},
+					"title": {
+						"$ref": "#/components/schemas/TitleUpdate"
+					},
+					"tool": {
+						"$ref": "#/components/schemas/ToolUpdate"
+					},
+					"file": {
+						"$ref": "#/components/schemas/FileUpdate"
+					},
+					"finalAnswer": {
+						"$ref": "#/components/schemas/FinalAnswerUpdate"
+					},
+					"reasoning": {
+						"$ref": "#/components/schemas/ReasoningStatusUpdate"
+					},
+					"routerMetadata": {
+						"$ref": "#/components/schemas/RouterMetadataUpdate"
+					},
+					"turnStats": {
+						"$ref": "#/components/schemas/TurnStatsUpdate"
+					},
+					"elicitation": {
+						"$ref": "#/components/schemas/ElicitationUpdate"
+					},
+					"plan": {
+						"$ref": "#/components/schemas/PlanUpdate"
+					},
+					"subAgent": {
+						"$ref": "#/components/schemas/SubAgentUpdate"
+					},
+					"browse": {
+						"$ref": "#/components/schemas/BrowseUpdate"
+					},
+					"memory": {
+						"$ref": "#/components/schemas/MemoryUpdate"
+					},
+					"turnState": {
+						"$ref": "#/components/schemas/TurnStateUpdate"
+					},
+					"backgroundTask": {
+						"$ref": "#/components/schemas/BackgroundTaskUpdate"
+					},
+					"codeExecution": {
+						"$ref": "#/components/schemas/CodeExecutionUpdate"
+					},
+					"agentSession": {
+						"$ref": "#/components/schemas/AgentSessionUpdate"
+					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
+					"artifactDraft": {
+						"$ref": "#/components/schemas/ArtifactDraftUpdate"
+					},
+					"toolDraft": {
+						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					},
+					"approval": {
+						"$ref": "#/components/schemas/AgentApprovalRef"
+					},
+					"messageId": {
+						"description": "The message it belongs to. Absent on an `approval` that belongs to none yet: show it after the last message.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"afterPart"
+				]
+			},
+			"Event_streamAgentEvents_usage": {
+				"type": "object",
+				"properties": {
+					"used": {
+						"description": "Tokens in the context window.",
+						"type": "number"
+					},
+					"max": {
+						"description": "The window's size.",
+						"type": "number"
+					},
+					"input": {
+						"type": "number"
+					},
+					"output": {
+						"type": "number"
+					},
+					"cacheRead": {
+						"type": "number"
+					},
+					"reasoning": {
+						"type": "number"
+					}
+				},
+				"description": "The engine's counters: replace what you hold."
 			},
 			"Event_streamEvents_approval": {
 				"type": "object",

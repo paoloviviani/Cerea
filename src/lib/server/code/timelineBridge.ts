@@ -97,6 +97,26 @@ export type Frame = {
 	source?: Envelope;
 };
 
+/**
+ * A user frame carries its clientMessageId; the files uploaded under that id (the attachment
+ * store) ride on the frame so the transcript renders them, after a reload as much as live. Looked
+ * up once per message.
+ */
+export function userFiles(deviceId: string, sessionId: string) {
+	const ownerKey = codeAttachmentKey(deviceId, sessionId);
+	const filesByMessage = new Map<string, Promise<MessageFile[]>>();
+	return async (update: AgentStreamUpdate): Promise<AgentStreamUpdate> => {
+		if (update.type !== "user" || !update.messageId) return update;
+		let files = filesByMessage.get(update.messageId);
+		if (!files) {
+			files = findAttachments(ownerKey, update.messageId).catch(() => []);
+			filesByMessage.set(update.messageId, files);
+		}
+		const found = await files;
+		return found.length ? { ...update, files: found } : update;
+	};
+}
+
 export interface TimelineRequest {
 	locals: App.Locals;
 	device: CodeDevice;
@@ -494,21 +514,7 @@ export async function openTimeline({
 		if (dedupeSeeded([envelope]).length > 0) drained.push(...foldFrames(envelope));
 	}
 
-	// A user frame carries its clientMessageId; the files uploaded under that id
-	// (the attachment store) ride on the frame so the transcript renders them,
-	// after a reload as much as live. Looked up once per message.
-	const ownerKey = codeAttachmentKey(deviceId, sessionId);
-	const filesByMessage = new Map<string, Promise<MessageFile[]>>();
-	const withFiles = async (update: AgentStreamUpdate): Promise<AgentStreamUpdate> => {
-		if (update.type !== "user" || !update.messageId) return update;
-		let files = filesByMessage.get(update.messageId);
-		if (!files) {
-			files = findAttachments(ownerKey, update.messageId).catch(() => []);
-			filesByMessage.set(update.messageId, files);
-		}
-		const found = await files;
-		return found.length ? { ...update, files: found } : update;
-	};
+	const withFiles = userFiles(deviceId, sessionId);
 
 	return async (sse, write, lapsed) => {
 		let onClose: (() => void) | undefined;

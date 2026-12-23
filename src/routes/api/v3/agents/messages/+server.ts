@@ -3,12 +3,29 @@ import {
 	sendAgentMessageEndpoint,
 	withdrawAgentMessageEndpoint,
 } from "#lib/api/v3/agentSessions.ts";
+import { listAgentMessagesEndpoint } from "#lib/api/v3/agentTimeline.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { promptSession, runSessionCommand } from "#lib/server/code/panel/sessions.ts";
 import { agentRoute } from "#lib/server/api/v3/agentRoute.ts";
 import { surelyNotSent, takenFiles } from "#lib/server/api/v3/agentSessions.ts";
+import { agentMessages } from "#lib/server/api/v3/agentTimeline.ts";
+import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
+
+export const GET = agentRoute(
+	listAgentMessagesEndpoint,
+	({ locals, device, deviceId, link, query: { agentId, before, limit } }) =>
+		agentMessages({
+			device,
+			deviceId,
+			link,
+			agentId,
+			before,
+			limit,
+			web: isWebSession(locals),
+		})
+);
 
 export const POST = agentRoute(
 	sendAgentMessageEndpoint,

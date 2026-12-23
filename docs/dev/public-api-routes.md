@@ -126,7 +126,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
 | `/api/v3/agents`                                                         | GET POST PATCH DELETE | agent sessions: list, start, change, delete | 3     |
 | `/api/v3/agents/detail`                                                  | GET                   | one session                                 | 3     |
-| `/api/v3/agents/messages`                                                | POST DELETE           | send a message or command; withdraw         | 3     |
+| `/api/v3/agents/messages`                                                | GET POST DELETE       | transcript page; send; withdraw             | 3     |
 | `/api/v3/agents/stop`                                                    | POST                  | stop the turn                               | 3     |
 | `/api/v3/agents/compact`                                                 | POST                  | compact the context                         | 3     |
 | `/api/v3/agents/revert`                                                  | POST                  | revert, or undo it                          | 3     |
@@ -138,6 +138,10 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/agents/engines/modes`                                           | GET                   | an engine's modes                           | 3     |
 | `/api/v3/agents/changes`                                                 | GET                   | files a session changed                     | 3     |
 | `/api/v3/agents/review-marks`                                            | GET PUT               | keep and revert marks                       | 3     |
+| `/api/v3/agents/events`                                                  | GET, stream           | follow a session's transcript               | 3     |
+| `/api/v3/agents/subagents`                                               | GET                   | a session's helpers                         | 3     |
+| `/api/v3/agents/attachments/content`                                     | GET                   | a file sent with a message                  | 3     |
+| `/api/v3/agents/images`                                                  | GET                   | a picture a tool made                       | 3     |
 | `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |
 | `/api/v3/workspaces/files/detail`                                        | GET                   | one file or folder                          | 3     |
 | `/api/v3/workspaces/files/status`                                        | GET                   | changed files                               | 3     |

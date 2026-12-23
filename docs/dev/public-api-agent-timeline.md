@@ -1,0 +1,97 @@
+# An agent session's transcript and its stream (`/api/v3/agents`)
+
+Every route takes `computerId` and `agentId`, needs a sign-in from the last 7 days, and answers
+`not_found` for what is not the user's own.
+
+| Route                             | What                                                 |
+| --------------------------------- | ---------------------------------------------------- |
+| `GET /agents/events`              | Follow the session (server-sent events)              |
+| `GET /agents/messages`            | A page of the transcript: the newest, or `before`    |
+| `GET /agents/subagents`           | The sessions this one started                        |
+| `GET /agents/attachments/content` | A file the user sent (`files[].fileId`)              |
+| `GET /agents/images`              | A picture a tool made (the `url` in the tool result) |
+
+## What is like a chat, and what is not
+
+Messages, parts, updates and part events are a chat reply's ([public-api-stream.md](public-api-stream.md)):
+text and thinking are separate parts, artifacts too, and no mark in the text needs parsing. So one
+renderer draws both. The differences:
+
+- A message is one of the engine's. A turn is often several assistant messages: draw consecutive
+  ones as one answer if you like.
+- A session is a list, not a tree: `children` is empty and there is no `parentId`.
+- There is no `status` on a message. Whether the turn runs is the `state` event; a failed message
+  has a `turnState` update and its last part `complete: false`.
+- Every part event carries the `messageId` it changes.
+- An approval or a question is an update of type `approval`: its `id` and `state`
+  (`checking`, `open`, `closed`). What it asks, and the answer, are in `/agents/approvals`, under
+  the same `id`. Read that list again when an `approval` event arrives. One whose `agentId` is not
+  the session's is a sub-agent's, and may come without a `messageId`: show it last.
+- A user message has `messageId`, the one it was sent with. After `computer_did_not_answer`, look
+  for it in the messages and in `queued` before sending again.
+- `tool` updates carry long values cut short, as a chat's do; there is no route for the rest.
+- A picture's `url` in a tool result is `/agents/images`; send the sign-in with it.
+
+## Following a session
+
+```text
+open GET /agents/events (Last-Event-ID: lastId, when you have one)
+for each event:
+  if it has an id: lastId = id          # opaque; keep it as it is
+  reset        -> drop all messages, approvals, queued
+  message      -> replace the message with this id, else append it
+  partReset    -> cut the message's parts to `from`
+  partStart    -> set parts[index] to the part, with no text
+  partDelta    -> append to the part's text
+  partEnd      -> set the part's `complete`
+  tool, plan, backgroundTask, compaction, turnState
+               -> in message `messageId`, replace the update with the same type, subtype and id
+                  (keep its afterPart), else append it
+  approval     -> the same by id, in whichever message holds it; else in `messageId`;
+                  else keep it beside the messages
+  usage, queued, state -> replace what you hold
+  subagent     -> read the sub-agent again if it is on screen
+  ready        -> show what you hold; after a reset, take hasMore and before
+  caughtUp     -> what follows is new: animate, notify
+  reauth_required -> sign in again
+stream ends or is silent for 15 s -> open again
+```
+
+Only `reset`, `ready` and the last event made of one of the computer's events have an `id`, so a
+connection cut anywhere else resumes from before what it cut. Applying an event twice is harmless
+except `partDelta`, which is why an id is never given in the middle.
+
+A resume sends only what changed, as whole messages, when the server can tell that this gives what
+a fresh load would: since your `lastId` only text and thinking were added. After anything else (a
+tool call, a prompt, replaced text), or while a sub-agent's ask waits, it answers `reset` and the
+newest messages. Be ready for `reset` at any time: keep the scroll position by message id.
+
+`usage`, `queued` and `state` come on the stream only.
+
+## Pages
+
+`GET /agents/messages` gives the newest 40 messages (`limit` up to 100), oldest first, with
+`hasMore` and `before`. The stream's `ready` gives the same pair after a `reset`. Older pages do
+not change: keep them when a `reset` brings the newest again, and drop them if the oldest message
+of the new ones is not among what you held.
+
+A page is history. It has no waiting asks of sub-agents and no record of approvals that were
+answered (a question's answer stays, as a closed one); the stream shows those that happen while
+it is open. A task plan stands after the message that last wrote it, where live it stands at the
+place it changed.
+
+## Older computers
+
+A galopin that cannot page sends the whole transcript (`hasMore: false`), and answers `before`
+with `not_supported_by_computer`. One that cannot list sub-agents answers `/agents/subagents` the
+same: show none.
+
+## For maintainers
+
+| Where                                              | What                                              |
+| -------------------------------------------------- | ------------------------------------------------- |
+| `src/lib/api/v3/agentTimeline.ts`                  | Schemas and endpoints                             |
+| `src/lib/server/code/timelineBridge.ts`            | Sync, replay-or-reset and live tail, both streams |
+| `src/lib/server/api/v3/serialize/agentTimeline.ts` | The bridge's frames to messages and events        |
+
+The panel's stream and this one are one bridge: a change to when a replay is safe changes both.
