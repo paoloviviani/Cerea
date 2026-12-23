@@ -13,9 +13,8 @@ import mimeTypes from "mime-types";
 import { MAX_OPEN_UPLOADS } from "#lib/api/v3/uploads.ts";
 import {
 	attachmentSizeRefusal,
-	attachmentsTotalFit,
+	attachmentsTotalRefusal,
 	MAX_ATTACHMENT_BYTES,
-	MAX_MESSAGE_ATTACHMENTS_BYTES,
 	maxAttachmentBytesFor,
 } from "#lib/constants/mime.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
@@ -447,12 +446,8 @@ export async function takeUploads(
 		});
 		if (refusal) throw new ApiProblem("file_too_large", refusal);
 	}
-	if (!attachmentsTotalFit(rows.map((row) => row.upload.size))) {
-		throw new ApiProblem(
-			"file_too_large",
-			`The attachments are too large together: a message takes up to ${MAX_MESSAGE_ATTACHMENTS_BYTES / 1024 / 1024} MB of files in all.`
-		);
-	}
+	const together = attachmentsTotalRefusal(rows.map((row) => row.upload.size));
+	if (together) throw new ApiProblem("file_too_large", together);
 
 	const claimed: Row[] = [];
 	const files = new Map<string, MessageFile>();
