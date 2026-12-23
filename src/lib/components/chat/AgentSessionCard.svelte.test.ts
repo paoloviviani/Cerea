@@ -76,16 +76,16 @@ beforeEach(() => {
 });
 
 describe("AgentSessionCard", () => {
-	it("names the session, the machine and workspace, and links to it in /code", async () => {
+	it("names the session, the machine and workspace, and links to it in Agents", async () => {
 		machine();
 		const screen = await mount();
 		await expect.element(screen.getByText("Fix the flaky login test")).toBeVisible();
 		await expect
 			.element(screen.getByTestId("agent-session-route"))
 			.toMatchTextContent("Started · Studio laptop › cerea");
-		const link = screen.getByRole("link", { name: "Open Fix the flaky login test in /code" });
+		const link = screen.getByRole("link", { name: "Open Fix the flaky login test in Agents" });
 		await expect.element(link).toHaveAttribute("href", "/code?device=d1&ws=w1&agent=ses%201");
-		await expect.element(screen.getByRole("link")).toMatchTextContent("Open in /code");
+		await expect.element(screen.getByRole("link")).toMatchTextContent("Open in Agents");
 	});
 
 	it("says prompted for a message sent to an existing session", async () => {

@@ -46,6 +46,8 @@
 
 	interface Props {
 		name: string;
+		/** The folder the session works in, shown smaller beside the name where there is room. */
+		folder?: string;
 		path?: string;
 		turnState: CodeTurnState | null;
 		/** The state's word ("done"). */
@@ -58,17 +60,30 @@
 		onopenpanels?: () => void;
 		/** Test seam: force the phone layout on or off. */
 		phone?: boolean;
+		/** Beside a chat: name and state only, never panels or the phone top bar. */
+		embedded?: boolean;
 	}
 
-	let { name, path, turnState, stateLabel, engine, items, onselect, onopenpanels, phone }: Props =
-		$props();
+	let {
+		name,
+		folder,
+		path,
+		turnState,
+		stateLabel,
+		engine,
+		items,
+		onselect,
+		onopenpanels,
+		phone,
+		embedded = false,
+	}: Props = $props();
 
 	const phoneQuery = new MediaQuery("(max-width: 639px)");
 	let isPhone = $derived(phone ?? phoneQuery.current);
 	// The app's top bar (MobileNav) shows below `md`; there the name, dot and
 	// Panels button live in that bar and this component renders no row.
 	const barQuery = new MediaQuery("(max-width: 767px)");
-	let inBar = $derived(phone ?? barQuery.current);
+	let inBar = $derived(!embedded && (phone ?? barQuery.current));
 
 	const DOT: Record<CodeTurnState, string> = {
 		done: "bg-ok",
@@ -137,6 +152,14 @@
 	{#if name}
 		<span class="min-w-0 truncate text-sm font-medium text-ink" title={path}>{name}</span>
 	{/if}
+	{#if folder && folder !== name && !inBar}
+		<!-- Gives way to the name first. -->
+		<span
+			class="min-w-0 shrink-[3] truncate text-xs text-ink-faint max-sm:hidden"
+			title={path}
+			data-testid="header-folder">{folder}</span
+		>
+	{/if}
 	{#if turnState}
 		<span class="inline-flex shrink-0 items-center" data-status>
 			{#if spelledOut}
@@ -200,6 +223,7 @@
 		<span class="min-w-0 flex-1"></span>
 
 		<div
+			hidden={embedded}
 			bind:this={groupEl}
 			class="{SEGMENTS} items-center whitespace-nowrap {folded
 				? 'pointer-events-none invisible absolute right-0'
@@ -207,7 +231,7 @@
 			data-testid="pane-buttons"
 			inert={folded}
 		>
-			{#each items as item (item.id)}
+			{#each embedded ? [] : items as item (item.id)}
 				{@const Icon = ICONS[item.id]}
 				<button
 					type="button"
@@ -222,7 +246,9 @@
 				</button>
 			{/each}
 		</div>
-		{@render panelsButton()}
+		{#if !embedded}
+			{@render panelsButton()}
+		{/if}
 	</div>
 {/if}
 

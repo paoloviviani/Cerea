@@ -255,7 +255,7 @@ export function sessionRow(
 	title: string,
 	minutesAgo: number,
 	pending: number,
-	mode: "ask" | "allow" | "auto" = "ask"
+	mode: "ask" | "allow" = "ask"
 ): Session {
 	const at = new Date(Date.now() - minutesAgo * MIN).toISOString();
 	return {

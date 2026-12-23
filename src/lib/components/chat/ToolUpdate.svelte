@@ -21,6 +21,7 @@
 	import ImageLightbox from "./ImageLightbox.svelte";
 	import ToolAppView from "./ToolAppView.svelte";
 	import { askedConnectorNames, loadedFlags } from "./loadToolsResult.ts";
+	import { toolStep } from "#lib/utils/toolStep.ts";
 
 	interface Props {
 		tool: MessageToolUpdate[];
@@ -110,7 +111,8 @@
 	// `load_tools` (ADR 0104) is the assistant making a connector's tools available, not work
 	// the person asked for: one quiet line ("Loaded Maps") instead of a card to open.
 	const loadLine = $derived.by(() => {
-		if (toolFnName !== "load_tools") return null;
+		// Only Cerea's own: a connector may offer a tool of the same name.
+		if (toolFnName !== "load_tools" || !callUpdate?.builtin) return null;
 		const raw = expandJsonText(
 			(inputParameters as Record<string, unknown> | undefined)?.connectors
 		);
@@ -133,6 +135,26 @@
 	let toolError = $derived(tool.some(isMessageToolErrorUpdate));
 	let toolDone = $derived(tool.some(isMessageToolResultUpdate));
 	let isExecuting = $derived(!toolDone && !toolError && loading);
+	// What was done, in words, for a tool Cerea knows; any other keeps its name. An agent
+	// transcript reads the engines' names, a chat its own: never one for the other.
+	// In a chat only a call marked as Cerea's own is worded: a connector may offer any of its names.
+	const step = $derived(
+		toolFnName && (sessionLinks || callUpdate?.builtin)
+			? toolStep(
+					toolFnName,
+					inputParameters as Record<string, unknown> | undefined,
+					toolError ||
+						tool.some(
+							(u) => isMessageToolResultUpdate(u) && u.result.status === ToolResultStatus.Error
+						)
+						? "failed"
+						: toolDone
+							? "done"
+							: "running",
+					{ agent: Boolean(sessionLinks) }
+				)
+			: null
+	);
 	let toolProgress = $derived.by(() => {
 		for (let i = tool.length - 1; i >= 0; i -= 1) {
 			const update = tool[i];
@@ -352,18 +374,24 @@
 							/>
 						{/if}
 						<span
-							class="shrink-0 text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
+							class="{step && !coordination
+								? ''
+								: 'shrink-0'} text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
 								? 'text-ink-muted'
 								: 'text-ink-faint'}"
 							class:router-shimmer={isExecuting}
+							class:min-w-0={step && !coordination}
+							class:truncate={step && !coordination}
+							title={coordination ? undefined : step?.title}
+							data-testid="tool-label"
 						>
-							{#if coordination}{coordination.label}{:else}{toolError
+							{#if coordination}{coordination.label}{:else if step}{step.label}{:else}{toolError
 									? m["chat.tool.error_calling"]()
 									: toolDone
 										? m["chat.tool.called"]()
 										: m["chat.tool.calling"]()}{/if}
 						</span>
-						{#if !coordination}
+						{#if !coordination && !step}
 							<code
 								class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
 							>
@@ -526,6 +554,14 @@
 		<!-- Expandable content -->
 		{#if showRow && isOpen}
 			<div class="mt-2 mb-4 space-y-3 text-ink-faint">
+				{#if step && !coordination}
+					<p class="text-xs">
+						{m["chat.step.tool_name"]()}
+						<code class="rounded-sm bg-sunken px-1 py-px font-mono text-ink-muted"
+							>{toolFnName}</code
+						>
+					</p>
+				{/if}
 				{#each tool as update, i (`${update.subtype}-${i}`)}
 					{#if update.subtype === MessageToolUpdateType.Call}
 						<div class="space-y-1">

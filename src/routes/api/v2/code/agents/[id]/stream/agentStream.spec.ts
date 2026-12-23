@@ -7,6 +7,9 @@ const m = vi.hoisted(() => ({
 	noteUnsubs: 0,
 	releaseSubs: 0,
 	releaseUnsubs: 0,
+	/** Subagents of the watched session, and what each one's snapshot holds pending. */
+	children: [] as { id: string; title: string }[],
+	childQuestions: [] as unknown[],
 	// Called inside `withFiles`' await window, to close the stream between its steps.
 	onFiles: undefined as undefined | (() => void),
 }));
@@ -14,12 +17,14 @@ const m = vi.hoisted(() => ({
 vi.mock("#lib/server/code/machines.ts", () => ({
 	MachineLink: class {
 		async sessionChildren() {
-			return { sessions: [] };
+			return { sessions: m.children };
 		}
-		async sessionSync() {
-			return { epoch: "e1", seq: 3, snapshot: { permissions: [] } };
+		async sessionSync({ sessionId }: { sessionId: string }) {
+			const questions = sessionId === "s1" ? [] : m.childQuestions;
+			return { epoch: "e1", seq: 3, snapshot: { permissions: [], questions } };
 		}
 	},
+	subscribeDeviceConnection: () => () => {},
 	subscribeSessionTree: () => {
 		m.subscribers++;
 		return () => {
@@ -41,10 +46,11 @@ vi.mock("#lib/server/code/machineTimeline.ts", () => ({
 	lastAssistantErrorOf: vi.fn(() => undefined),
 	providerRefusalReason: vi.fn(),
 	trackedErrorReason: vi.fn(),
-	newThinkingState: vi.fn(() => ({})),
+	newThinkingState: vi.fn(() => ({ held: new Map() })),
 	partDiverges: vi.fn(() => false),
 	seedThinking: vi.fn(),
 	permissionRequestToUpdate: vi.fn(),
+	questionRequestedToUpdate: vi.fn((event, child) => ({ type: "question", event, child })),
 	snapshotToUpdates: vi.fn(() => [{ type: "user", text: "hi", messageId: "m1" }]),
 	userMessageIdsOf: vi.fn(() => new Map()),
 	commandMarkersOf: vi.fn(() => new Map()),
@@ -63,6 +69,7 @@ vi.mock("#lib/server/review/wording.ts", () => ({
 		};
 	},
 	reviewNoteFor: vi.fn(),
+	isAskHeld: () => false,
 }));
 vi.mock("#lib/server/code/toolImages.ts", () => ({ toolImageUrl: vi.fn() }));
 vi.mock("#lib/server/code/relay/cards.ts", () => ({
@@ -98,6 +105,8 @@ describe("agent stream (bytes)", () => {
 		vi.useRealTimers();
 		m.onFiles = undefined;
 		Object.assign(m, {
+			children: [],
+			childQuestions: [],
 			subscribers: 0,
 			unsubscribed: 0,
 			noteSubs: 0,
@@ -114,10 +123,11 @@ describe("agent stream (bytes)", () => {
 		const text = res.text();
 		await vi.advanceTimersByTimeAsync(16_000);
 		ac.abort();
-		const frame = (data: object) => `id: e1:3\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
+		const frame = (id: string, data: object) =>
+			`id: ${id}\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
 		expect(await text).toBe(
-			frame(padded({ type: "user", text: "hi", messageId: "m1" })) +
-				frame(padded({ type: "historyDone" })) +
+			frame("e1:-1", padded({ type: "user", text: "hi", messageId: "m1" })) +
+				frame("e1:3::", padded({ type: "historyDone" })) +
 				": heartbeat\n\n"
 		);
 		// Every subscription made is released.
@@ -136,5 +146,24 @@ describe("agent stream (bytes)", () => {
 		expect(m.noteSubs - m.noteUnsubs).toBe(0);
 		expect(m.releaseSubs - m.releaseUnsubs).toBe(0);
 		expect(m.unsubscribed).toBe(1);
+	});
+
+	it("seeds a question already waiting on a subagent, once", async () => {
+		vi.useFakeTimers();
+		// The same request named by two snapshots is one card.
+		m.children = [
+			{ id: "c1", title: "Helper" },
+			{ id: "c2", title: "Other" },
+		];
+		m.childQuestions = [{ id: "que1", questions: [] }];
+		const ac = new AbortController();
+		const res = await call(ac.signal);
+		const text = res.text();
+		await vi.advanceTimersByTimeAsync(1_000);
+		ac.abort();
+		const out = await text;
+		expect(out.match(/"requestId":"que1"/g)).toHaveLength(1);
+		expect(out).toContain('"childId":"c1"');
+		expect(out.indexOf('"requestId":"que1"')).toBeLessThan(out.indexOf("historyDone"));
 	});
 });

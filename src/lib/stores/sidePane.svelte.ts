@@ -20,7 +20,16 @@ export type SidePaneView =
 	| "terminal"
 	| "tasks"
 	| "backgroundTask"
-	| "subAgent";
+	| "subAgent"
+	| "agentSession";
+
+/** A coding-agent session followed in the chat's side pane. */
+export interface AgentSessionPaneRef {
+	deviceId: string;
+	workspaceId: string;
+	sessionId: string;
+	title: string;
+}
 
 /**
  * A one-shot rendered view of a single fence or file: no registry entry, no
@@ -96,6 +105,8 @@ class SidePaneStore {
 	backgroundTaskId = $state<string | null>(null);
 	/** The sub-agent whose transcript shows, when `view` is "subAgent": its call's uuid. */
 	subAgentUuid = $state<string | null>(null);
+	/** The session followed here, when `view` is "agentSession". */
+	agentSession = $state<AgentSessionPaneRef | null>(null);
 	/** 1-based version to display; null follows the latest version (including streaming growth) */
 	version = $state<number | null>(null);
 	tab = $state<"preview" | "code">("preview");
@@ -196,7 +207,7 @@ class SidePaneStore {
 	 * picked from the deliverables list returns to the list. Null for a view
 	 * opened from the chat. Only the phone's full-screen pane uses it.
 	 */
-	returnTo = $state<"library" | null>(null);
+	returnTo = $state<"library" | "agentSession" | null>(null);
 
 	/**
 	 * The view's own step back, set while it shows something it was taken into
@@ -230,6 +241,11 @@ class SidePaneStore {
 			this.viewBack();
 			return;
 		}
+		if (this.returnTo === "agentSession" && this.agentSession) {
+			this.returnTo = null;
+			this.view = "agentSession";
+			return;
+		}
 		if (this.returnTo) {
 			this.openLibrary();
 			return;
@@ -242,6 +258,8 @@ class SidePaneStore {
 		if (!this.open) this.returnTo = null;
 		else if (next === "library") this.returnTo = null;
 		else if (this.view === "library") this.returnTo = "library";
+		// A preview opened from a followed session's transcript goes back to the session.
+		else if (this.view === "agentSession" && next === "preview") this.returnTo = "agentSession";
 		else if (next === "files" || next === "diff" || next === "terminal" || next === "tasks")
 			this.returnTo = null;
 	}
@@ -279,10 +297,11 @@ class SidePaneStore {
 	}
 
 	/**
-	 * An editor with unsaved changes, or a PDF being edited, is never switched away from by the
-	 * pane itself.
+	 * An editor with unsaved changes, a PDF being edited, or a session being followed (the user
+	 * may be typing to it) is never switched away from by the pane itself.
 	 */
 	private holdsPane(): boolean {
+		if (this.open && this.view === "agentSession") return true;
 		const guard = this.artifactEditGuard;
 		return this.open && !!guard && (guard.editing === true || guard.dirty());
 	}
@@ -306,6 +325,27 @@ class SidePaneStore {
 		this.noteOpening("subAgent");
 		this.view = "subAgent";
 		this.subAgentUuid = uuid;
+		this.open = true;
+		this.revealNonce += 1;
+	}
+
+	/** Is this session the one followed in the open pane? */
+	showsAgentSession(deviceId: string, sessionId: string): boolean {
+		const shown = this.agentSession;
+		return (
+			this.open &&
+			this.view === "agentSession" &&
+			shown?.deviceId === deviceId &&
+			shown.sessionId === sessionId
+		);
+	}
+
+	/** Follow a coding-agent session beside the chat; Back returns to where it was opened from. */
+	openAgentSession(ref: AgentSessionPaneRef) {
+		if (!this.mayLeaveArtifact()) return;
+		this.noteOpening("agentSession");
+		this.view = "agentSession";
+		this.agentSession = { ...ref };
 		this.open = true;
 		this.revealNonce += 1;
 	}
@@ -500,6 +540,7 @@ class SidePaneStore {
 		this.identifier = null;
 		this.backgroundTaskId = null;
 		this.subAgentUuid = null;
+		this.agentSession = null;
 		this.version = null;
 		this.tab = "preview";
 		this.userPinnedTab = false;

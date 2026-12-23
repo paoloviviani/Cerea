@@ -110,7 +110,11 @@
 
 	{#if !status.available}
 		<div class={s.EMPTY} data-testid="transcription-unavailable">
-			<p class={s.EMPTY_TITLE}>{m["tools.transcription.unavailable_title"]()}</p>
+			<p class={s.EMPTY_TITLE}>
+				{status.reachable
+					? m["tools.transcription.unavailable_title"]()
+					: m["tools.transcription.unreachable_title"]()}
+			</p>
 			<p class="max-w-md text-center text-xs text-ink-muted">
 				{status.reachable
 					? m["tools.transcription.unavailable"]()

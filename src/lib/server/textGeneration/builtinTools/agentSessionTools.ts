@@ -363,6 +363,46 @@ async function singleTarget(
 }
 
 /**
+ * The agent a new session runs. The step names it (PROTOCOL.md "The selector"): Plan is `plan`,
+ * every other step `build`. An agent of the user's own is taken by its id only on opencode, and
+ * only one the computer offers; on the other engines a mode is the engine's own setting.
+ */
+async function sessionAgent(
+	link: MachineLink,
+	device: CodeDevice,
+	workspaceId: string,
+	requested: string | undefined,
+	step: PermissionStep
+): Promise<{ modeId: string } | { error: string }> {
+	const byStep = step === "deny" ? "plan" : "build";
+	const id = requested?.trim();
+	if (!id || ["plan", "build"].includes(id.toLowerCase())) return { modeId: byStep };
+	const backends = device.backends ?? [];
+	if (!backends.length || !backends.every((b) => b.id === "opencode")) {
+		return {
+			error:
+				"No session was started: on this computer the user's settings decide how a session begins. Call agent_start again without modeId, and tell the user that the mode they named was not used.",
+		};
+	}
+	let modes: { id: string }[];
+	try {
+		({ modes } = await link.backendModes({ workspaceId }));
+	} catch (err) {
+		return { error: `${opMessage(err, "listing the computer's agents")} No session was started.` };
+	}
+	const own = modes.filter((m) => !["plan", "build"].includes(m.id));
+	const near = own.filter((m) => m.id.toLowerCase() === id.toLowerCase());
+	const match = own.find((m) => m.id === id) ?? (near.length === 1 ? near[0] : undefined);
+	if (!match) {
+		const offered = own.slice(0, 20).map((m) => `"${clip(m.id, 80)}"`);
+		return {
+			error: `No session was started: this computer does not offer an agent "${clip(id, 80)}" for a session. ${offered.length ? `It offers: ${offered.join(", ")}. ` : ""}Ask the user which agent to use, or whether to start without one.`,
+		};
+	}
+	return { modeId: match.id };
+}
+
+/**
  * The model for a new session (ADR 0106): the one the model asked for, else the user's default when
  * this computer offers it, else none is chosen for them: the call is refused, so the user chooses.
  */
@@ -429,10 +469,11 @@ async function startSession(
 		({ deviceId, workspaceId } = only);
 	}
 	if (!deviceId || !workspaceId) return { error: NO_TARGET_ERROR };
-	const modeId = input.modeId;
-	// Begin in: the user's own default (Ask unless they chose another); the model never picks it.
+	// Begin in: the user's own default (Ask unless they chose another). The model can only ask for
+	// Plan, which is the strictest.
 	const defaults = await sessionStartDefaultsFor(userId);
-	const permissionMode: PermissionStep = defaults.step;
+	const asked = input.modeId?.trim().toLowerCase();
+	const permissionMode: PermissionStep = asked === "plan" ? "deny" : defaults.step;
 
 	const found = await deviceFor(userId, deviceId, input.modelId, workspaceId);
 	if ("error" in found) return found;
@@ -450,6 +491,9 @@ async function startSession(
 		return { error: "That workspace is not on this computer. Use agent_sessions to see them." };
 	}
 
+	const agent = await sessionAgent(link, device, workspaceId, input.modeId, permissionMode);
+	if ("error" in agent) return agent;
+	const modeId = agent.modeId;
 	const chosen = await sessionModel(link, device, workspaceId, input.modelId, defaults.modelId);
 	if ("error" in chosen) return chosen;
 	const modelId = chosen.modelId;
@@ -1588,7 +1632,11 @@ export function createAgentSessionBuiltins(
 							deviceId: { type: "string", description: "Machine id from agent_sessions." },
 							workspaceId: { type: "string", description: "Workspace id on that machine." },
 							title: { type: "string", description: "A short session title." },
-							modeId: { type: "string", description: "Agent mode; omit for the default." },
+							modeId: {
+								type: "string",
+								description:
+									'Omit it: the user\'s own setting decides how the session begins. "plan" only when the user asks for a session that plans and changes nothing, or the id of an agent the user names.',
+							},
 							modelId: { type: "string", description: "Model id; omit to use the user's default." },
 						},
 						required: ["prompt"],
