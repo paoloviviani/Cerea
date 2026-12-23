@@ -131,7 +131,10 @@ export async function createGenerationWriter(
 	const { generationId, conversationId, messageId, userId, sessionId, continueFromSeq, snapshot } =
 		params;
 	const { initialContentLength } = params;
-	const now = params.startedAt ?? new Date();
+	const now = new Date();
+	// What decides which of two runs is newer. It may be well before `now`, and a heartbeat that
+	// old would have the reaper stop the run.
+	const startedAt = params.startedAt ?? now;
 
 	// The event log is turn-scoped: a resumed producer continues the sequence
 	// where the durable log ends, so a subscriber's (messageId, fromSeq) cursor
@@ -162,7 +165,7 @@ export async function createGenerationWriter(
 			status: "running",
 			seq: 0,
 			lastHeartbeatAt: now,
-			startedAt: now,
+			startedAt,
 			createdAt: now,
 			updatedAt: now,
 		});
@@ -189,7 +192,7 @@ export async function createGenerationWriter(
 				conversationId,
 				messageId,
 				generationId: { $ne: generationId },
-				startedAt: { $gt: now },
+				startedAt: { $gt: startedAt },
 			});
 			if (newer > 0) {
 				superseded = true;
@@ -409,7 +412,7 @@ export async function createGenerationWriter(
 				chatTurnFinished({
 					userId,
 					conversationId,
-					startedAt: now.getTime(),
+					startedAt: startedAt.getTime(),
 					status,
 				})
 			);

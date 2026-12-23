@@ -31,6 +31,20 @@ describe("generations live feed (bytes)", () => {
 		expect(await text).toBe(`${sync}${sync}${sync}event: idle\ndata: {}\n\n`);
 	});
 
+	it("takes the watched chat's latest reply by the minted time, not the registration", async () => {
+		vi.useFakeTimers();
+		const { collections } = await import("#lib/server/database.ts");
+		const url = new URL("http://x/api/v2/generations/live?conv=0123456789abcdef01234567");
+		const res = (await GET({ locals: {}, request: new Request(url), url } as never)) as Response;
+		const text = res.text();
+		await vi.advanceTimersByTimeAsync(4_500);
+		await text;
+		expect(collections.generations.findOne).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ sort: { startedAt: -1 } })
+		);
+	});
+
 	it("answers 401 when the caller has no auth condition", async () => {
 		vi.resetModules();
 		vi.doMock("#lib/server/auth.ts", () => ({

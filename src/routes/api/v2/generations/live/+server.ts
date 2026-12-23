@@ -133,7 +133,7 @@ export const GET: RequestHandler = async ({ locals, request, url }) => {
 				const latest = watched
 					? await collections.generations.findOne(
 							{ conversationId: watched, ...auth },
-							{ sort: { createdAt: -1 }, projection: { messageId: 1 } }
+							{ sort: { startedAt: -1 }, projection: { messageId: 1 } }
 						)
 					: null;
 

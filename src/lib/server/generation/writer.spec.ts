@@ -5,6 +5,7 @@ import { collections, ready } from "#lib/server/database.ts";
 import { Bus, setBusForTests } from "#lib/server/bus/index.ts";
 import { liveChannel, turnChannel } from "#lib/server/bus/channels.ts";
 import { createGenerationWriter, mergedStreamToken } from "./writer";
+import { reapStaleGenerations } from "./reaper";
 import {
 	MessageUpdateType,
 	MessageReasoningUpdateType,
@@ -74,6 +75,41 @@ describe("generation writer cursor", { concurrent: false }, () => {
 			collections.generations.deleteMany({}),
 			collections.generationEvents.deleteMany({}),
 		]);
+	});
+
+	it("is not born stale when its run id was made long before", async () => {
+		const conversationId = new ObjectId();
+		const messageId = randomUUID();
+		const generationId = randomUUID();
+		const startedAt = new Date(Date.now() - 5 * 60_000);
+		const before = Date.now();
+
+		const writer = await createGenerationWriter({
+			generationId,
+			conversationId,
+			messageId,
+			startedAt,
+			snapshot: () => ({ content: "" }),
+		});
+		await reapStaleGenerations();
+
+		const row = await collections.generations.findOne({ generationId });
+		expect(row?.status).toBe("running");
+		expect(row?.startedAt).toEqual(startedAt);
+		for (const stamp of [row?.lastHeartbeatAt, row?.createdAt, row?.updatedAt]) {
+			expect(stamp?.getTime()).toBeGreaterThanOrEqual(before);
+		}
+		// Still the older of the two: a run minted since takes over, however late this one registered.
+		expect(await writer.isSuperseded()).toBe(false);
+		const newer = await createGenerationWriter({
+			generationId: randomUUID(),
+			conversationId,
+			messageId,
+			startedAt: new Date(startedAt.getTime() + 1000),
+			snapshot: () => ({ content: "" }),
+		});
+		expect(await writer.isSuperseded()).toBe(true);
+		await Promise.all([writer.discard(), newer.discard()]);
 	});
 
 	it("seals the event covered by a synchronously captured cursor", async () => {
