@@ -16,6 +16,9 @@ import { getExecutor } from "./executors";
 import { maxSchedulesPerUser } from "./limits";
 import { isValidTimezone, nextOccurrence, validateRecurrence } from "./recurrence";
 import {
+	MAX_NAME_LENGTH,
+	MAX_OCCURRENCES,
+	MAX_PROMPT_LENGTH,
 	SCHEDULE_KINDS,
 	type PromptAuthor,
 	type Schedule,
@@ -26,20 +29,19 @@ import {
 } from "#lib/types/Schedule.ts";
 import { ownerFilterValue, userIdOfOwner, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
+export { MAX_NAME_LENGTH, MAX_OCCURRENCES, MAX_PROMPT_LENGTH };
+
 export class ScheduleError extends Error {
 	constructor(
 		readonly status: 400 | 403 | 404 | 409,
-		message: string
+		message: string,
+		/** Set where the status alone does not say why. */
+		readonly code?: "limit_reached"
 	) {
 		super(message);
 		this.name = "ScheduleError";
 	}
 }
-
-export const MAX_NAME_LENGTH = 80;
-export const MAX_PROMPT_LENGTH = 8000;
-/** The most runs a stopping criterion may ask for. */
-export const MAX_OCCURRENCES = 100_000;
 
 const occurrenceCap = z.number().int().min(1).max(MAX_OCCURRENCES).nullish();
 
@@ -151,7 +153,11 @@ export async function createSchedule(
 			userId: await ownerFilterValue(userId),
 		})) >= cap
 	) {
-		throw new ScheduleError(409, `You can have at most ${cap} schedules. Delete one first.`);
+		throw new ScheduleError(
+			409,
+			`You can have at most ${cap} schedules. Delete one first.`,
+			"limit_reached"
+		);
 	}
 	const target = await checkTarget(input.kind, input.target, userId, options.token);
 
@@ -182,7 +188,11 @@ export async function createSchedule(
 	// The slot is taken atomically, after validation so a refusal costs nothing, and given back if
 	// the row does not land. A cap lowered below the count leaves rows alone and refuses new ones.
 	if (!(await claimScheduleSlot(userId, cap))) {
-		throw new ScheduleError(409, `You can have at most ${cap} schedules. Delete one first.`);
+		throw new ScheduleError(
+			409,
+			`You can have at most ${cap} schedules. Delete one first.`,
+			"limit_reached"
+		);
 	}
 	try {
 		await collections.schedules.insertOne(schedule);
@@ -322,10 +332,27 @@ export async function deleteSchedule(
 	}
 }
 
-export async function listRuns(userId: ObjectId, id: string, limit = 50): Promise<ScheduleRun[]> {
+/** Newest first; `before` is the last run of the page already read. */
+export async function listRuns(
+	userId: ObjectId,
+	id: string,
+	limit = 50,
+	before?: { firedAt: Date; id: ObjectId }
+): Promise<ScheduleRun[]> {
 	const scheduleId = parseId(id);
 	return collections.scheduleRuns
-		.find({ scheduleId, userId: await ownerFilterValue(userId) })
+		.find({
+			scheduleId,
+			userId: await ownerFilterValue(userId),
+			...(before
+				? {
+						$or: [
+							{ firedAt: { $lt: before.firedAt } },
+							{ firedAt: before.firedAt, _id: { $lt: before.id } },
+						],
+					}
+				: {}),
+		})
 		.sort({ firedAt: -1, _id: -1 })
 		.limit(Math.min(Math.max(limit, 1), 200))
 		.toArray();
