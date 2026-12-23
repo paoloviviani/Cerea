@@ -24,6 +24,7 @@ vi.mock("#lib/server/code/machines.ts", () => ({
 			return { epoch: "e1", seq: 3, snapshot: { permissions: [], questions } };
 		}
 	},
+	subscribeDeviceConnection: () => () => {},
 	subscribeSessionTree: () => {
 		m.subscribers++;
 		return () => {
@@ -45,7 +46,7 @@ vi.mock("#lib/server/code/machineTimeline.ts", () => ({
 	lastAssistantErrorOf: vi.fn(() => undefined),
 	providerRefusalReason: vi.fn(),
 	trackedErrorReason: vi.fn(),
-	newThinkingState: vi.fn(() => ({})),
+	newThinkingState: vi.fn(() => ({ held: new Map() })),
 	partDiverges: vi.fn(() => false),
 	seedThinking: vi.fn(),
 	permissionRequestToUpdate: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock("#lib/server/review/wording.ts", () => ({
 		};
 	},
 	reviewNoteFor: vi.fn(),
+	isAskHeld: () => false,
 }));
 vi.mock("#lib/server/code/toolImages.ts", () => ({ toolImageUrl: vi.fn() }));
 vi.mock("#lib/server/code/relay/cards.ts", () => ({
@@ -121,10 +123,11 @@ describe("agent stream (bytes)", () => {
 		const text = res.text();
 		await vi.advanceTimersByTimeAsync(16_000);
 		ac.abort();
-		const frame = (data: object) => `id: e1:3\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
+		const frame = (id: string, data: object) =>
+			`id: ${id}\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
 		expect(await text).toBe(
-			frame(padded({ type: "user", text: "hi", messageId: "m1" })) +
-				frame(padded({ type: "historyDone" })) +
+			frame("e1:-1", padded({ type: "user", text: "hi", messageId: "m1" })) +
+				frame("e1:3::", padded({ type: "historyDone" })) +
 				": heartbeat\n\n"
 		);
 		// Every subscription made is released.

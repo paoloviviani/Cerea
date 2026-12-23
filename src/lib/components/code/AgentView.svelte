@@ -67,6 +67,7 @@
 	import { forkableMessageIds } from "#lib/utils/codeFork.ts";
 	import { shouldShowPendingPlaceholder } from "#lib/utils/pendingPlaceholder.ts";
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
+	import { keepOlderMessages } from "#lib/utils/keepOlderMessages.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
 	import { onAppResume } from "#lib/utils/appResume.ts";
 	import { watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
@@ -837,7 +838,9 @@
 		// (stale-while-revalidate); a rollback's re-run never does.
 		const cached = skipCacheOnce ? undefined : untrack(() => getTranscript(key));
 		skipCacheOnce = false;
-		const staged = cached !== undefined;
+		let staged = cached !== undefined;
+		// From a `reset` until its history is whole.
+		let rebuilding = false;
 		pending = false;
 		if (cached) {
 			messages = [...cached.messages];
@@ -888,11 +891,15 @@
 			if (!staged || swapped) return;
 			swapped = true;
 			const apply = () => {
-				// The cached copy's older pages are dropped here: the replay
-				// brings the newest page, and older ones page in again.
+				// The replay brings the newest page. Older pages already on screen
+				// stay when it joins them, else they are dropped and page in again.
+				const joined = freshHasMore ? keepOlderMessages(messages, target) : null;
+				if (joined) target.splice(0, target.length, ...joined);
 				messages = target;
-				historyHasMore = freshHasMore;
-				historyBefore = freshBefore;
+				if (!joined) {
+					historyHasMore = freshHasMore;
+					historyBefore = freshBefore;
+				}
 				historyFetching = false;
 				historyError = null;
 				pagingEpoch += 1;
@@ -916,6 +923,7 @@
 						onCompaction: (c) => (lastCompaction = c),
 						onChildActivity: (childId) => noteChildActivity(childId),
 						onHistoryDone: () => {
+							rebuilding = false;
 							if (staged) swapIn();
 							else historyPending = false;
 							saveTranscript(key);
@@ -930,7 +938,16 @@
 							historyBefore = meta.before ?? null;
 						},
 						onReset: () => {
-							// A new epoch: the cached copy is of the old one.
+							// What is on screen stays until the new history is whole,
+							// as a cached copy does.
+							if (!historyPending && !cachedView) {
+								messages = [...target];
+								staged = true;
+								swapped = false;
+								cachedView = true;
+							}
+							rebuilding = true;
+							// A cached copy is of what is being replaced.
 							dropTranscript(key);
 							usage = null;
 							lastCompaction = null;
@@ -963,7 +980,7 @@
 					// here would open it while the new history is still folding.
 					if (!abort.signal.aborted) {
 						historyPending = false;
-						if (staged && target.length > 0) swapIn();
+						if (staged && !rebuilding && target.length > 0) swapIn();
 						if (embedded) {
 							streamEnded = true;
 							stopResume = onAppResume(() => (streamNonce += 1));
@@ -977,7 +994,7 @@
 			stopResume?.();
 			// Leaving the session (or re-running for the same one): keep the
 			// transcript for the way back, unless a rollback just changed it.
-			if (!skipCacheOnce) saveTranscript(key);
+			if (!skipCacheOnce && !rebuilding) saveTranscript(key);
 		};
 	});
 
