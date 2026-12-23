@@ -12,7 +12,7 @@ It is built for Linux and macOS, Intel and ARM. On Windows, use it inside WSL.
 ## Installing
 
 The easiest way is the command in the **Pair a computer** dialog (in the sidebar,
-**Agents**, then **Pair**). It installs galopin, signs in and starts it, with your
+**Computers**, then **Pair**). It installs galopin, signs in and starts it, with your
 deployment's addresses and your options filled in.
 
 To install by hand, use your deployment's own download, where `$CEREA_BASE_URL`

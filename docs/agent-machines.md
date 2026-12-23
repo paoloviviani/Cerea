@@ -74,7 +74,7 @@ coding agent on its own. To run agents:
    agents** and choose the engine and options. goose and Mistral Vibe are
    installed for you; Mistral Vibe needs
    [uv](https://docs.astral.sh/uv/getting-started/installation/).
-2. Confirm the computer in **Agents**.
+2. Confirm the computer under **Computers** in the sidebar.
 
 The other rows are your [connectors](local-connectors.md), the app's own
 [browser](browser-use.md) and the folders the chat may use (none until you add
@@ -103,7 +103,7 @@ or use Apple's `container` tool on a Mac, see
 ![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting.webp#only-light)
 ![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting-dark.webp#only-dark)
 
-The sidebar lists your computers, their workspaces and their sessions. A session
+**Computers** in the sidebar lists your computers, their workspaces and their sessions. A session
 reads like a chat, with pills for the mode, the model and the permission setting.
 An inbox gathers every approval and question waiting for you. You can see and
 revert what a session changed, browse and edit files, open a terminal, and check

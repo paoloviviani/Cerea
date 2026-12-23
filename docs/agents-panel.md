@@ -16,10 +16,22 @@ changes as you look at them.
 
 ![The Agents panel on a phone.](assets/screenshots/agents-phone.webp)
 
+## In the sidebar
+
+The sidebar has one list of your chats and agent sessions, newest first.
+
+- To start a session, click the arrow beside **New chat**, then **New session**.
+- A chat that started sessions shows **Needs you** or **Working** on its row.
+- A session you started yourself has its own row, with its computer's name, for 30 days after it was
+  last active. While it needs you or works, its row says so instead.
+- **All chats** lists your chats without the sessions.
+
 ## Computers, workspaces and sessions
 
-The sidebar is a tree: your computers, each with its workspaces (folders on that computer), each
-with its sessions. An offline computer shows **offline** and does not hold up the others.
+**Computers** in the sidebar is closed at first and shows how many are online. Open it with the arrow
+beside it; the sidebar remembers your choice. It lists your computers, each with its workspaces
+(folders on that computer), each with its sessions. An offline computer shows **offline** and does
+not hold up the others.
 
 - **Add workspace** takes the full path of a folder on the computer. A computer set up with
   workspace folders refuses anything outside them.
@@ -96,7 +108,8 @@ is. Answering anywhere clears it everywhere.
 - As a bar at the top of every other page, collapsed ("2 need you"), only while something waits.
 - In a chat that started or prompted those sessions, on the session's card, with one line above the
   message box while something waits.
-- In the sidebar, as **Needs you** on that chat, or on the session itself if no chat started it.
+- In the sidebar, as **Needs you** on that chat's row, on the session's own row if no chat started
+  it, and under **Computers**.
 
 To be told when the tab is closed, turn on
 [notifications](notifications.md): an agent needs you, a long turn finished, a scheduled run ended
@@ -353,7 +366,7 @@ it is not available for your account.
 
 | What you see                               | What to do                                                          |
 | ------------------------------------------ | ------------------------------------------------------------------- |
-| No **Agents** switch                       | Not turned on here, or not for your account: ask your administrator |
+| No **Computers** in the sidebar            | Not turned on here, or not for your account: ask your administrator |
 | Computer **offline**                       | Start galopin there, see [galopin](galopin.md)                      |
 | "This computer's enrollment expired"       | Run `galopin auth login` there. If it was revoked, `enroll` again   |
 | The banner about an earlier Deny or policy | Start a new session                                                 |
