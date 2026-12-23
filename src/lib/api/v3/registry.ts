@@ -50,10 +50,14 @@ import { createTranscriptionEndpoint } from "./transcriptions.ts";
 import {
 	backgroundSubAgentEndpoint,
 	cancelTaskEndpoint,
+	deleteSubAgentEndpoint,
+	deleteTaskEndpoint,
 	getSubAgentEndpoint,
 	getTaskEndpoint,
 	listSubAgentsEndpoint,
 	listTasksEndpoint,
+	updateSubAgentEndpoint,
+	updateTaskEndpoint,
 } from "./tasks.ts";
 
 export const ENDPOINTS: readonly Endpoint[] = [
@@ -114,5 +118,9 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	listTasksEndpoint,
 	getTaskEndpoint,
 	cancelTaskEndpoint,
+	updateSubAgentEndpoint,
+	deleteSubAgentEndpoint,
+	updateTaskEndpoint,
+	deleteTaskEndpoint,
 	getEventsEndpoint,
 ];

@@ -111,6 +111,17 @@ const transcriptOf = (conversationId: ObjectId, uuid = "sub-1") =>
 		updatedAt: new Date(),
 	});
 
+/** A chat whose reply shows a sub-agent's card. */
+const withCard = (uuid: string) => ({
+	messages: [
+		message("s", "system", "", { children: ["a"] }),
+		message("a", "assistant", "Answer", {
+			ancestors: ["s"],
+			updates: [{ type: "subAgent", uuid, title: "Look it up", status: "done" }],
+		}),
+	],
+});
+
 describe("who may use each endpoint", () => {
 	it("is 401 signed out, 404 for another user, and works for the owner's app", async () => {
 		const { owner, stranger } = await twoUsers();
@@ -130,6 +141,14 @@ describe("who may use each endpoint", () => {
 			{ handler: cost.GET, params: { id, messageId: "a" } },
 			{ handler: subs.GET, params: { id } },
 			{ handler: sub.GET, params: { id, uuid: "sub-1" } },
+			{
+				handler: sub.PATCH,
+				params: { id, uuid: "sub-1" },
+				body: { archived: true },
+				// The chat holds no card of it.
+				missingForOwner: true,
+			},
+			{ handler: task.PATCH, params: { id, taskId }, body: { archived: false } },
 			{ handler: subBg.POST, params: { id, uuid: "sub-1" }, missingForOwner: true },
 			{ handler: tasks.GET, params: { id } },
 			{ handler: task.GET, params: { id, taskId } },
@@ -580,5 +599,149 @@ describe("sub-agents and tasks", () => {
 		expect((await call(cancel.POST, owner, { params })).body.state).toBe("cancelled");
 		const other = (await conversationOf(owner)).toString();
 		expect((await call(task.GET, owner, { params: { ...params, id: other } })).status).toBe(404);
+	});
+
+	it("says nothing is newer than what the reader holds", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		await transcriptOf(_id);
+		const params = { id: _id.toString(), uuid: "sub-1" };
+		const first = await call(sub.GET, owner, { params });
+		const since = (value: string) =>
+			call(sub.GET, owner, { params, query: `since=${encodeURIComponent(value)}` });
+
+		const same = await since(first.body.subAgent.updatedAt);
+		expect(same.body).toMatchObject({
+			unchanged: true,
+			transcript: { items: [], nextCursor: null },
+		});
+		const older = await since("2020-01-01T00:00:00.000Z");
+		expect(older.body).not.toHaveProperty("unchanged");
+		expect(older.body.transcript.items).toHaveLength(3);
+		expect((await since("yesterday")).status).toBe(400);
+		const gone = await call(sub.GET, owner, {
+			params: { ...params, uuid: "none" },
+			query: `since=${encodeURIComponent(first.body.subAgent.updatedAt)}`,
+		});
+		expect(gone.status).toBe(404);
+	});
+
+	it("never says unchanged with entries the reader lacks, when a write lands mid-read", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		await transcriptOf(_id);
+		const params = { id: _id.toString(), uuid: "sub-1" };
+		const held = (await call(sub.GET, owner, { params })).body.subAgent.updatedAt;
+		const rows = collections.subAgentTranscripts;
+		const findOne = rows.findOne.bind(rows);
+		const spy = vi.spyOn(rows, "findOne").mockImplementationOnce((async (
+			...args: Parameters<typeof findOne>
+		) => {
+			const found = await findOne(...args);
+			await rows.updateOne({ conversationId: _id }, { $set: { updatedAt: new Date() } });
+			return found;
+		}) as never);
+
+		const res = await call(sub.GET, owner, {
+			params,
+			query: `since=${encodeURIComponent(held)}`,
+		});
+		spy.mockRestore();
+
+		expect(res.body).toMatchObject({ unchanged: true, subAgent: { updatedAt: held } });
+	});
+
+	it("says which sub-agents are archived, in the list and in one read", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner, withCard("sub-1"));
+		await transcriptOf(_id);
+		const id = _id.toString();
+		const params = { id, uuid: "sub-1" };
+		const read = async () => {
+			const listed = await call(subs.GET, owner, { params: { id } });
+			const full = await call(sub.GET, owner, { params });
+			const held = await call(sub.GET, owner, {
+				params,
+				query: `since=${encodeURIComponent(full.body.subAgent.updatedAt)}`,
+			});
+			expect(held.body.unchanged).toBe(true);
+			return [listed.body.items[0], full.body.subAgent, held.body.subAgent];
+		};
+
+		for (const view of await read()) expect(view).not.toHaveProperty("archived");
+		await call(sub.PATCH, owner, { params, body: { archived: true } });
+		for (const view of await read()) expect(view).toMatchObject({ uuid: "sub-1", archived: true });
+		await call(sub.PATCH, owner, { params, body: { archived: false } });
+		for (const view of await read()) expect(view).not.toHaveProperty("archived");
+	});
+
+	it("archives and deletes a finished sub-agent, and not one still working", async () => {
+		const { owner, stranger } = await twoUsers();
+		const _id = await conversationOf(owner, withCard("sub-1"));
+		await transcriptOf(_id);
+		const params = { id: _id.toString(), uuid: "sub-1" };
+		const marks = () =>
+			collections.conversations.findOne(
+				{ _id },
+				{ projection: { _id: 0, archivedSubAgents: 1, deletedSubAgents: 1 } }
+			);
+
+		expect((await call(sub.PATCH, stranger, { params, body: { archived: true } })).status).toBe(
+			404
+		);
+		expect((await call(sub.PATCH, owner, { params, body: { archived: true } })).status).toBe(204);
+		expect((await marks())?.archivedSubAgents).toEqual(["sub-1"]);
+		expect((await call(sub.PATCH, owner, { params, body: { archived: false } })).status).toBe(204);
+		expect((await marks())?.archivedSubAgents).toEqual([]);
+
+		await collections.subAgentTranscripts.updateOne(
+			{ conversationId: _id },
+			{ $set: { status: "running" } }
+		);
+		await collections.turnStates.insertOne({
+			conversationId: _id,
+			messageId: "a",
+			sessionId: owner.session.sessionId,
+			status: "waiting",
+			isContinue: false,
+			currentContentLength: 0,
+			serverOwned: true,
+			lastHeartbeat: new Date(),
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		const busy = await call(sub.DELETE, owner, { params });
+		expect([busy.status, busy.body.code]).toEqual([409, "conflict"]);
+
+		await collections.turnStates.deleteMany({});
+		expect((await call(sub.DELETE, owner, { params })).status).toBe(204);
+		expect((await marks())?.deletedSubAgents).toEqual(["sub-1"]);
+		expect(await collections.subAgentTranscripts.countDocuments()).toBe(0);
+	});
+
+	it("archives and deletes a task that is not working", async () => {
+		const { owner, stranger } = await twoUsers();
+		const _id = await conversationOf(owner);
+		const taskId = await taskOf(owner.user._id, _id);
+		const params = { id: _id.toString(), taskId };
+		const patch = (archived: boolean) => call(task.PATCH, owner, { params, body: { archived } });
+
+		const busy = await patch(true);
+		expect([busy.status, busy.body.code]).toEqual([409, "conflict"]);
+		expect((await call(task.DELETE, owner, { params })).status).toBe(409);
+
+		await collections.backgroundTasks.updateOne(
+			{ _id: new ObjectId(taskId) },
+			{ $set: { state: "done", movedFrom: "sub-1" } }
+		);
+		expect((await patch(true)).body).toMatchObject({ archived: true, movedFrom: "sub-1" });
+		const listed = await call(tasks.GET, owner, { params: { id: params.id } });
+		expect(listed.body.items[0]).toMatchObject({ archived: true, movedFrom: "sub-1" });
+		expect((await patch(false)).body).not.toHaveProperty("archived");
+
+		expect((await call(task.DELETE, stranger, { params })).status).toBe(404);
+		expect((await call(task.DELETE, owner, { params })).status).toBe(204);
+		expect(await collections.backgroundTasks.countDocuments()).toBe(0);
+		expect((await call(task.DELETE, owner, { params })).status).toBe(404);
 	});
 });

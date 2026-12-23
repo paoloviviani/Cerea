@@ -10,6 +10,9 @@ Every route gets a step of the public API (ADR 0169, section 13) or a place outs
 - **Place:** `0` done, `1` to `4` the step that gives the route's job to `/api/v3`,
   `outside: <why>` stays as it is, `removed: <why>` can be deleted.
 
+**†** after what a route is for: the web interface no longer calls it. It stays for pages open during
+an upgrade, scripts and tests.
+
 A route with a step is removed once the web interface and the other programs that call it use
 `/api/v3`.
 
@@ -110,10 +113,10 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/approvals`                                                      | GET                   | what waits for an answer                    | 1     |
 | `/api/v3/conversations/[id]/approvals/[approvalId]`                      | POST                  | answer it                                   | 1     |
 | `/api/v3/conversations/[id]/subagents`                                   | GET                   | a conversation's helpers                    | 1     |
-| `/api/v3/conversations/[id]/subagents/[uuid]`                            | GET                   | what one did                                | 1     |
+| `/api/v3/conversations/[id]/subagents/[uuid]`                            | GET PATCH DELETE      | what one did; archive; delete               | 1     |
 | `/api/v3/conversations/[id]/subagents/[uuid]/background`                 | POST                  | move it to the background                   | 1     |
 | `/api/v3/conversations/[id]/tasks`                                       | GET                   | background tasks                            | 1     |
-| `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET                   | one task with its thread                    | 1     |
+| `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET PATCH DELETE      | one task; archive; delete                   | 1     |
 | `/api/v3/conversations/[id]/tasks/[taskId]/cancel`                       | POST                  | stop a task                                 | 1     |
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
 
@@ -153,33 +156,33 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/models/[namespace]/subscribe`         | POST             | set as the user's model | 1                            |
 | `/api/v2/models/[namespace]/[model]/subscribe` | POST             | set as the user's model | 1                            |
 | `/api/v2/models/old`                           | GET              | always an empty list    | removed: nothing replaces it |
-| `/api/v2/custom-models`                        | GET POST         | list, create            | 1                            |
-| `/api/v2/custom-models/[id]`                   | GET PATCH DELETE | read, change, delete    | 1                            |
+| `/api/v2/custom-models`                        | GET POST         | list, create †          | 1                            |
+| `/api/v2/custom-models/[id]`                   | GET PATCH DELETE | read, change, delete †  | 1                            |
 | `/models/[...model]/thumbnail.png`             | GET              | link preview picture    | outside: web page asset      |
 
 ### Chats
 
-| Route                                                    | Methods                   | For                                                                       | Place                      |
-| -------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------- | -------------------------- |
-| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects)                                           | 1                          |
-| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue; rename, settings; delete (the web only sends here) | 1                          |
-| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply                                                    | 1                          |
-| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                                              | 1                          |
-| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now (the web no longer calls it)               | 1                          |
-| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question                                          | 1                          |
-| `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from                                          | outside: debug information |
-| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all                                               | 1                          |
-| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages; rename; delete (the web only reads here)              | 1                          |
-| `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message (the web no longer calls it)                             | 1                          |
-| `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost (the web no longer calls it)                            | 1                          |
-| `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title (the web no longer calls it)                         | 1                          |
-| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET PATCH DELETE          | what a sub-agent did; archive; delete                                     | 1                          |
-| `/api/v2/conversations/[id]/subagents/[uuid]/background` | POST                      | move it to the background                                                 | 1                          |
-| `/api/v2/conversations/[id]/tasks`                       | GET                       | background tasks                                                          | 1                          |
-| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET PATCH DELETE          | one task with its thread; archive; delete                                 | 1                          |
-| `/api/v2/conversations/[id]/tasks/[taskId]/cancel`       | POST                      | stop a task                                                               | 1                          |
-| `/api/v2/generations/live`                               | GET, stream               | replies running or waiting                                                | 1                          |
-| `/api/v2/browse/approvals`                               | GET                       | pending browsing approvals                                                | 1                          |
+| Route                                                    | Methods                   | For                                         | Place                      |
+| -------------------------------------------------------- | ------------------------- | ------------------------------------------- | -------------------------- |
+| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects)             | 1                          |
+| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue (the rest: †)         | 1                          |
+| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply                      | 1                          |
+| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                | 1                          |
+| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now              | 1                          |
+| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question            | 1                          |
+| `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from            | outside: debug information |
+| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all                 | 1                          |
+| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages (the rest: †)            | 1                          |
+| `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message †                          | 1                          |
+| `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost †                         | 1                          |
+| `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title †                      | 1                          |
+| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET PATCH DELETE          | what a sub-agent did; archive; delete †     | 1                          |
+| `/api/v2/conversations/[id]/subagents/[uuid]/background` | POST                      | move it to the background †                 | 1                          |
+| `/api/v2/conversations/[id]/tasks`                       | GET                       | background tasks †                          | 1                          |
+| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET PATCH DELETE          | one task with its thread; archive; delete † | 1                          |
+| `/api/v2/conversations/[id]/tasks/[taskId]/cancel`       | POST                      | stop a task †                               | 1                          |
+| `/api/v2/generations/live`                               | GET, stream               | replies running or waiting                  | 1                          |
+| `/api/v2/browse/approvals`                               | GET                       | pending browsing approvals                  | 1                          |
 
 ### Chat files and code in the browser
 
@@ -245,7 +248,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/mcp/health`                         | POST             | test a server and list its tools               | 2                            |
 | `/api/v2/mcp/connectors`                  | GET POST         | list and add connectors                        | 2                            |
 | `/api/v2/mcp/connectors/[id]`             | GET POST DELETE  | probe, sign in, disconnect, delete             | 2                            |
-| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off                   | 1                            |
+| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off †                 | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
 | `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
 | `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |

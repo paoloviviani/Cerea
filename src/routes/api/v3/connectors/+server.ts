@@ -12,8 +12,9 @@ export const GET = apiRoute(listConnectorsEndpoint, async ({ locals, query }) =>
 
 export const PATCH = apiRoute(updateConnectorEndpoint, async ({ locals, body }) => {
 	if (!locals.user) throw new ApiProblem("forbidden", "Sign in to choose connectors.");
-	// Lets chats use shared folders or the browser of a computer (ADR 0169, section 6).
-	if (body.enabled && isLocalKey(body.id)) requireRecentSignIn(locals);
+	// Lets chats use shared folders or the browser of a computer (ADR 0169, section 6). An app's
+	// token only: the web interface never asked its own session to sign in again for this.
+	if (locals.appSignIn && body.enabled && isLocalKey(body.id)) requireRecentSignIn(locals);
 	await switchConnector(locals.user._id, body.id, body.enabled);
 	const connector = (await apiConnectors(locals)).find((c) => c.id === body.id);
 	if (!connector) throw new ApiProblem("not_found", "No such connector.");
