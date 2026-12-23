@@ -26,7 +26,15 @@ const workspace = z
 export type WorkspaceItem = z.infer<typeof workspace>;
 
 const folder = z
-	.object({ path: z.string(), name: z.string(), isGitRepo: z.boolean() })
+	.object({
+		path: z.string(),
+		name: z.string(),
+		isGitRepo: z.boolean(),
+		leadsToRoot: z.boolean().optional().meta({
+			description:
+				"True for a folder on the way to the folders the computer allows. It can be listed further, but not opened as a workspace.",
+		}),
+	})
 	.meta({ id: "WorkspaceFolder" });
 
 export type WorkspaceFolderItem = z.infer<typeof folder>;
