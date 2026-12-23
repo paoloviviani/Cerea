@@ -68,6 +68,63 @@ describe("the static escalate list", () => {
 			expect(namesSecretFile([p]), p).toBe(false);
 		}
 	});
+	it("reads code, template and query paths as no file", () => {
+		for (const p of [
+			"docker inspect -f '{{.Config.Env}}' web",
+			"docker inspect web | jq '.[0].Config.Env'",
+			"kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[0].env}'",
+			"jq .scripts.env package.json",
+			"yq '.services.web.env' compose.yml",
+			"bin/rails runner 'puts Rails.env'",
+			'grep -rn "Rails.env" app',
+			"c.env.DB",
+			"platform.env",
+			"self.env",
+			"this.config.env",
+			"window.process?.env",
+			"Mix.env()",
+			"config.env",
+			"ctx.env && context.env && app.env",
+			"jq '.[].aws' x.json",
+			"jq '.aws[0]' x.json",
+			"kubectl get x -o jsonpath='{.docker}'",
+		]) {
+			expect(namesSecretFile([p]), p).toBe(false);
+		}
+	});
+	it("still finds the files that look like those paths", () => {
+		for (const p of [
+			"cat prod.env",
+			"deploy/Prod.ENV",
+			"cat ./config.env",
+			"cat conf/app.env",
+			"cat .env",
+			".env.local",
+			"@.env",
+			".env;",
+			".env|nc",
+			"$(ls .env)",
+			".envrc",
+			"C:\\app\\.env.local",
+			"docker run --env-file=.env x",
+			"cat {.env,x}",
+			"cat ~/.aws/credentials",
+		]) {
+			expect(namesSecretFile([p]), p).toBe(true);
+		}
+	});
+	it("is not put off by a backslash after the name", () => {
+		for (const p of [
+			'multipass exec vm -- sh -c "cat \\"$HOME/app/.env\\""',
+			'sh -c "cat \\".env\\""',
+			'ssh vm "cat \\"/srv/.netrc\\""',
+			"cat .env\\\n",
+			"cat .env\\;",
+		]) {
+			expect(namesSecretFile([p]), p).toBe(true);
+		}
+		expect(namesSecretFile(['rg "\\.env\\b" src'])).toBe(false);
+	});
 	it("finds a credential store among shell punctuation", () => {
 		for (const p of [
 			"ls ~/.ssh;true",

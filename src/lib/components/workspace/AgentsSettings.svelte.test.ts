@@ -103,6 +103,11 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		expect(document.querySelector('[data-testid="agents-row-secrets-run"]')).toBeNull();
 		await page.getByTestId("agents-always").getByText("What always comes to you").click();
 		await expect.element(page.getByTestId("agents-never-review")).toBeVisible();
+		const always = page.getByTestId("agents-always");
+		await expect
+			.element(always)
+			.toMatchTextContent("any card for a command naming the agent's own settings");
+		await expect.element(always).not.toMatchTextContent("any command naming");
 	});
 
 	it("lets the user switch Cerea connectors on for their own local agents, none by default", async () => {

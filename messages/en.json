@@ -4185,7 +4185,7 @@
 	"workspace.agents.row.reviewer": "Reviewer",
 	"workspace.agents.row.you": "You",
 	"workspace.agents.row.loop_fixed": "always: the reviewer cannot see the session's history to judge a repeat",
-	"workspace.agents.escalate_list": "On Ask, every approval card comes to you. On Auto your rows decide, but edits to CI configuration or .git, repeated actions and calls to your other computers always come to you. With outside access on Secret rules, so does anything seen sending a secret off the computer. When your reviewer judges something that touches a secret, it is the only check, and a file sent from inside a quoted command (sh -c '…') may not be noticed. On Allow only calls to your other computers ask. Requests galopin sees touching its own files are refused.",
+	"workspace.agents.escalate_list": "On Ask, every approval card comes to you. On Auto your rows decide, but edits to CI configuration or .git, repeated actions, calls to your other computers and any card for a command naming the agent's own settings always come to you. With outside access on Secret rules, so does anything seen sending a secret off the computer. When your reviewer judges something that touches a secret, it is the only check, and a file sent from inside a quoted command (sh -c '…') may not be noticed. On Allow only calls to your other computers ask. Requests galopin sees touching its own files are refused.",
 	"workspace.agents.never_review": "To keep one computer's commands and paths away from the reviewer, open its permissions in Code and turn on Never auto review requests.",
 	"workspace.agents.test.button": "Test on the standard cases",
 	"workspace.agents.test.running": "Testing…",

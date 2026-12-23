@@ -469,10 +469,14 @@ var (
 func parseSecrets(text string) []secretEntry {
 	var out []secretEntry
 	seen := map[string]bool{}
-	put := func(key, val string) {
+	// put reports whether val is kept as a secret, now or from an earlier line
+	put := func(key, val string) bool {
 		val = strings.TrimSpace(val)
-		if len(val) < minSecretValue || seen[val] || !plausibleSecret(key, val) {
-			return
+		if seen[val] {
+			return true
+		}
+		if len(val) < minSecretValue || !plausibleSecret(key, val) {
+			return false
 		}
 		seen[val] = true
 		key = strings.Trim(strings.TrimSpace(key), `"' `)
@@ -480,6 +484,7 @@ func parseSecrets(text string) []secretEntry {
 			key = key[:80]
 		}
 		out = append(out, secretEntry{key: key, needles: needlesFor(val)})
+		return true
 	}
 	// A JSON document (a docker config, a kubeconfig in JSON) is read as JSON: every string
 	// leaf is a value, however the file is laid out
@@ -507,17 +512,23 @@ func parseSecrets(text string) []secretEntry {
 		}
 		line = strings.TrimPrefix(line, "export ")
 		f := strings.Fields(line)
-		if !isNetrc(f) {
-			if key, val, ok := splitKV(line); ok {
-				put(key, unquote(val))
+		netrc := isNetrc(f)
+		key, val, kv := splitKV(line)
+		if netrc || !kv {
+			// netrc: `machine h login u password p`
+			found := false
+			for i := 0; i+1 < len(f); i++ {
+				if f[i] == "password" || f[i] == "account" {
+					found = put(f[i], f[i+1]) || found
+				}
+			}
+			// a line that only looks like netrc (`account id = X`) is read as KEY=VALUE
+			if found {
 				continue
 			}
 		}
-		// netrc: `machine h login u password p`
-		for i := 0; i+1 < len(f); i++ {
-			if f[i] == "password" || f[i] == "account" {
-				put(f[i], f[i+1])
-			}
+		if kv {
+			put(key, unquote(val))
 		}
 	}
 	return out

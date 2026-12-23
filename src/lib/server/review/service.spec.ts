@@ -481,7 +481,7 @@ describe("the escalate paths", () => {
 		expect(h.call).not.toHaveBeenCalled();
 		expect(h.reply).not.toHaveBeenCalled();
 		expect(h.push).toHaveBeenCalledWith(
-			"This kind of request always comes to you: it is a command that touches a secret, with outside access on Secret rules"
+			"This kind of request always comes to you: it touches a secret, or the computer could not check it, with outside access on Secret rules"
 		);
 	});
 

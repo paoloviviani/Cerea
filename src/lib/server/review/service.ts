@@ -431,7 +431,9 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 		if (request.secretKey) return esc(ruleNote("it could send a secret off this computer"));
 		if (ctx.cls === "secrets" && isCommand(request))
 			return esc(
-				ruleNote("it is a command that touches a secret, with outside access on Secret rules")
+				ruleNote(
+					"it touches a secret, or the computer could not check it, with outside access on Secret rules"
+				)
 			);
 	}
 	const rule = staticEscalateReason({ tool: request.tool, targets: t.all });
