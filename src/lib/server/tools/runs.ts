@@ -23,6 +23,7 @@ import type {
 	ToolRunResultRow,
 	ToolRunView,
 } from "#lib/types/ToolRun.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** How many entries a list answers at once; the rest are one "Show more" away (newest first). */
 export const TOOL_RUNS_PAGE_SIZE = 20;
@@ -117,7 +118,7 @@ export async function createToolRun(input: {
 			_id,
 			userId: await writeOwnerKey(input.userId),
 			tool: input.tool,
-			name: input.name.slice(0, 255),
+			name: safeSlice(input.name, 0, 255),
 			mime: input.mime,
 			size: input.bytes.byteLength,
 			sha256: createHash("sha256").update(input.bytes).digest("hex"),

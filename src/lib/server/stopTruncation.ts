@@ -1,4 +1,5 @@
 import type { AbortedGeneration } from "#lib/types/AbortedGeneration.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /**
  * Content to persist for a user-stopped generation.
@@ -32,5 +33,5 @@ export function clampStoppedContent(opts: {
 		return content;
 	}
 	const keepUpTo = Math.max(initialLength, Math.min(content.length, Math.floor(seen)));
-	return content.slice(0, keepUpTo);
+	return safeSlice(content, 0, keepUpTo);
 }

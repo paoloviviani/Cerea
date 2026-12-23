@@ -40,6 +40,7 @@ import { connectorNameKey } from "#lib/utils/connectorName.ts";
 
 import type { ResolvedServer } from "./selection";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export interface TurnConnector {
 	key: string;
@@ -82,7 +83,7 @@ export function summaryOf(description: string | undefined, tools: CatalogTool[])
 	const first = tools.find((t) => t.description?.trim())?.description?.trim();
 	if (first) {
 		const sentence = first.split(/(?<=[.!?])\s/)[0].replace(/\s+/g, " ");
-		return sentence.length > 110 ? `${sentence.slice(0, 107)}...` : sentence;
+		return sentence.length > 110 ? `${safeSlice(sentence, 0, 107)}...` : sentence;
 	}
 	return tools.length > 0
 		? "Tools it offers are listed below."

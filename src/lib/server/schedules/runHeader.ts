@@ -10,6 +10,7 @@
  */
 import { recurrenceText } from "#lib/utils/scheduleFormat.ts";
 import type { Recurrence } from "#lib/types/Schedule.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 const NAME_MAX = 80;
 
@@ -18,7 +19,7 @@ export function headerName(name: string): string {
 		.replace(/[[\]"\\]/g, "")
 		.replace(/\s+/g, " ")
 		.trim();
-	return flat.length > NAME_MAX ? `${flat.slice(0, NAME_MAX - 1).trimEnd()}…` : flat;
+	return flat.length > NAME_MAX ? `${safeSlice(flat, 0, NAME_MAX - 1).trimEnd()}…` : flat;
 }
 
 /** "3 h ago", "2 days ago", "just now", or "none". */

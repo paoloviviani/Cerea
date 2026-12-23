@@ -22,6 +22,7 @@ import type { Message } from "#lib/types/Message.ts";
 import type { ArtifactUpdatePair } from "#lib/utils/artifacts.ts";
 import { ReplyParser, type ReplyPart } from "#lib/utils/replyParts.ts";
 import { updateId } from "./updates.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export interface PartFrame {
 	event: "partReset" | "partStart" | "partDelta" | "partEdit" | "partEnd";
@@ -31,7 +32,8 @@ export interface PartFrame {
 export function publishedPart(part: ReplyPart, index: number): Part {
 	const base = {
 		id: `p${index}`,
-		text: part.text,
+		// Half a pair at the end of a part still being written waits for its other half.
+		text: part.ended ? part.text : safeSlice(part.text),
 		complete: part.ended && part.complete,
 		...(part.aside ? { separate: true } : {}),
 	};
@@ -124,8 +126,10 @@ export class ReplyBuilder {
 		for (const update of updates) {
 			if (update.type === MessageUpdateType.Stream) {
 				const length = update.len ?? update.token?.length ?? 0;
-				reply.text(content.slice(at, at + length));
-				at += length;
+				// A record that ends inside a pair leaves it whole to the text after it.
+				const to = safeSlice(content, 0, at + length).length;
+				reply.text(content.slice(at, to));
+				at = Math.max(at, to);
 				continue;
 			}
 			reply.mark(update);
@@ -193,9 +197,11 @@ export class ReplyBuilder {
 				this.sent[i] = sent;
 				out.push({ event: "partStart", data: { index: i, part: header(part, i) } });
 			}
-			if (part.text.length > sent.text.length) {
-				out.push({ event: "partDelta", data: { id, text: part.text.slice(sent.text.length) } });
-				sent.text = part.text;
+			// A delta of the model's can end between the halves of a pair: each event is whole.
+			const text = part.ended ? part.text : safeSlice(part.text);
+			if (text.length > sent.text.length) {
+				out.push({ event: "partDelta", data: { id, text: text.slice(sent.text.length) } });
+				sent.text = text;
 			}
 			for (const edit of part.artifact?.edits?.slice(sent.edits.length) ?? []) {
 				out.push({ event: "partEdit", data: { id, edit } });
@@ -294,7 +300,8 @@ export class ReplyBuilder {
 		this.parser = new ReplyParser();
 		let at = 0;
 		for (const step of this.script) {
-			const until = Math.min(step.at, content.length);
+			// The answer's text differs from what the break stood in: not between a pair's halves.
+			const until = safeSlice(content, 0, step.at).length;
 			this.parser.push(content.slice(at, until));
 			at = Math.max(at, until);
 			if (step.reasoning !== undefined) this.parser.reasoning(step.reasoning);

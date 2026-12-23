@@ -70,6 +70,7 @@ import {
 import type { BackgroundTask, BackgroundTaskOutcome } from "#lib/types/BackgroundTask.ts";
 import { backgroundTasksEnabled } from "#lib/server/backgroundTasks/limits.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** A test-only override (ms) from the environment; anything but a positive number is the default. */
 function testMs(raw: string | undefined, fallback: number): number {
@@ -454,7 +455,7 @@ function plain(text: string, max = 60): string {
 		.replace(/[\r\n\t[\]"]+/g, " ")
 		.replace(/\s+/g, " ")
 		.trim();
-	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+	return flat.length > max ? `${safeSlice(flat, 0, max - 1)}…` : flat;
 }
 
 const verb = (s: WakeSession) => (s.outcome === "failed" ? "failed" : "finished");

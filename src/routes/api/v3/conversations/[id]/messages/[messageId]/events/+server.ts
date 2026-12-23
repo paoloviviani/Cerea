@@ -40,7 +40,7 @@ export const GET = apiRoute(messageEventsEndpoint, async ({ event, locals, param
 				logger.warn({ err }, "api_reply_stream_failed")
 			);
 		},
-		{ lifetimeMs: MAX_LIFETIME_MS }
+		{ lifetimeMs: MAX_LIFETIME_MS, wellFormed: true }
 	);
 });
 

@@ -22,6 +22,7 @@
 import { getClient, releaseClient, retainClient } from "#lib/server/mcp/clientPool.ts";
 import { logger } from "#lib/server/logger.ts";
 import { stripAddress } from "#lib/utils/connectorUrl.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export interface McpToolSummary {
 	name: string;
@@ -129,7 +130,7 @@ export async function listTools(
 			const about = [client.getInstructions?.(), info?.description].find(
 				(v): v is string => typeof v === "string" && v.trim().length > 0
 			);
-			return { ok: true, tools, ...(about ? { about: about.trim().slice(0, 2000) } : {}) };
+			return { ok: true, tools, ...(about ? { about: safeSlice(about.trim(), 0, 2000) } : {}) };
 		} finally {
 			releaseClient(client);
 		}

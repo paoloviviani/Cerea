@@ -10,6 +10,7 @@
  */
 
 import { MAX_TITLE_QUERY_LENGTH } from "#lib/constants/pagination.ts";
+import { splitsPair } from "#lib/utils/cutText.ts";
 
 export interface ContentSnippet {
 	/** Message text around the first match, markdown roughly stripped. */
@@ -173,6 +174,8 @@ export function buildSnippet(
 			const space = text.lastIndexOf(" ", stop);
 			if (space > lastEnd) stop = space;
 		}
+		if (splitsPair(text, start)) start++;
+		if (splitsPair(text, stop)) stop--;
 		const body = text.slice(start, stop);
 		const lead = start > 0 ? "… " : "";
 		const tail = stop < text.length ? " …" : "";

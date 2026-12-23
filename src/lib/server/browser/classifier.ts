@@ -18,6 +18,7 @@ import type { BrowserAction, SnapshotElement } from "./contract";
 import { hostOf, sameSite, siteOf } from "./siteRules";
 import { createHash } from "node:crypto";
 import { sanitizeText } from "./sanitize";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export type ActionClass = "read" | "input" | "commit";
 
@@ -674,7 +675,7 @@ function isWebUrl(url: URL): boolean {
 // ----- the sentence and the digest --------------------------------------------------------
 
 const clip = (text: string, max: number) =>
-	text.length > max ? `${text.slice(0, max - 1)}…` : text;
+	text.length > max ? `${safeSlice(text, 0, max - 1)}…` : text;
 
 /** A string from the page, safe to put in a sentence: fence tags removed, one line, quoted. */
 export function quoted(text: string, max: number): string {

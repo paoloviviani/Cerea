@@ -35,6 +35,7 @@ import {
 } from "#lib/server/office/previewStore.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /**
  * Server-side, per-user persistence for `execute_code` deliverables (ADR
@@ -316,7 +317,7 @@ async function storeDeliverableOnce(
 						? { derivedFromSha256: derivedFrom.sha256, derivedFromName: derivedFrom.name }
 						: {}),
 					...(tool ? { tool } : {}),
-					...(summary ? { summary: summary.slice(0, 200) } : {}),
+					...(summary ? { summary: safeSlice(summary, 0, 200) } : {}),
 					...(refused?.withheld ? { withheld: refused.withheld } : {}),
 				},
 				...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
@@ -396,7 +397,7 @@ async function storeDeliverableOnce(
 				...(refused?.withheld ? { withheld: refused.withheld } : {}),
 				...(tool ? { tool } : {}),
 				...(appPage ? { appConnector: appPage.connector, appUri: appPage.uri } : {}),
-				...(summary ? { summary: summary.slice(0, 200) } : {}),
+				...(summary ? { summary: safeSlice(summary, 0, 200) } : {}),
 				...(messageId ? { messageIds: [messageId] } : {}),
 				...(turnId ? { turnMessageId: turnId } : {}),
 				createdAt: new Date(),

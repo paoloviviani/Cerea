@@ -7,6 +7,7 @@
  * short value a note may carry (a model name, a count, a version), bounded.
  */
 
+import { safeSlice } from "#lib/utils/cutText.ts";
 /** `unknown`: configured, but nothing here can check it. */
 export type Health = "ok" | "degraded" | "down" | "off" | "unknown";
 
@@ -132,5 +133,5 @@ export function shortParam(value: unknown): string | undefined {
 		.replace(/[\u0000-\u001f\u007f]+/g, " ")
 		.trim();
 	if (!text) return undefined;
-	return text.length > PARAM_MAX ? `${text.slice(0, PARAM_MAX - 1)}…` : text;
+	return text.length > PARAM_MAX ? `${safeSlice(text, 0, PARAM_MAX - 1)}…` : text;
 }

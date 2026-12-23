@@ -22,6 +22,7 @@ import {
 	type MessageArtifactDraftUpdate,
 	type MessageToolDraftUpdate,
 } from "#lib/types/MessageUpdate.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export const DRAFT_TTL_MS = 60_000;
 /** At most one write of one item in this long; the latest of what arrived meanwhile follows. */
@@ -103,7 +104,7 @@ export function followDrafts(turn: DraftTurn): () => void {
 }
 
 function cut(text: string | undefined): string | undefined {
-	return text && text.length > MAX_NAME_CHARS ? text.slice(0, MAX_NAME_CHARS) : text;
+	return text && text.length > MAX_NAME_CHARS ? safeSlice(text, 0, MAX_NAME_CHARS) : text;
 }
 
 function bounded(draft: DraftEvent, at: number): StoredDraft {
@@ -118,9 +119,11 @@ function bounded(draft: DraftEvent, at: number): StoredDraft {
 		...(draft.command ? { command: cut(draft.command) } : {}),
 		...(draft.artifactType ? { artifactType: cut(draft.artifactType) } : {}),
 	};
-	// A character is at least a byte: no more than this is ever looked at.
-	const bytes = Buffer.from(draft.content.slice(0, MAX_DRAFT_BYTES + 1));
-	if (bytes.length <= MAX_DRAFT_BYTES) return base;
+	// A character is at least a byte: no more than this is ever looked at. Text being written can
+	// end in half a pair, whose other half the next draft brings.
+	const content = safeSlice(draft.content, 0, MAX_DRAFT_BYTES + 1);
+	const bytes = Buffer.from(content);
+	if (bytes.length <= MAX_DRAFT_BYTES) return { ...base, content: safeSlice(draft.content) };
 	// Cut between characters: a continuation byte is 10xxxxxx.
 	let end = MAX_DRAFT_BYTES;
 	while ((bytes[end] & 0xc0) === 0x80) end--;

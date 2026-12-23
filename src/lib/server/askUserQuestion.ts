@@ -7,6 +7,7 @@ import type { ElicitationSink } from "#lib/server/mcp/elicitation.ts";
 import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
 import { isCatchAllLabel } from "#lib/utils/questionOptions.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 // The cards read the same rule, so an option the model offered as its own
 // "Something else" replaces the form's built-in one instead of doubling it.
@@ -93,7 +94,7 @@ const asText = (value: unknown, max: number): string | undefined => {
 	// Model-authored, so the same display rules as server-authored text apply.
 	const cleaned = value.replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
 	if (!cleaned) return undefined;
-	return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
+	return cleaned.length > max ? `${safeSlice(cleaned, 0, max - 1)}…` : cleaned;
 };
 
 export type NormalizedAsk =

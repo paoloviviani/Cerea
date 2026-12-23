@@ -10,6 +10,7 @@
  */
 
 import type { Message, Part, Transcript } from "#lib/types/machineProtocol.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** The wire's own cap on the carried history (spec §4.2(a) security note):
  * the whole curated transcript already passes through Cerea, so this is a
@@ -50,7 +51,7 @@ export function buildHandoffHistory(
 	if (full.length <= HANDOFF_HISTORY_CHAR_CAP) {
 		return { markdown: full, truncated: false };
 	}
-	const cut = full.slice(0, HANDOFF_HISTORY_CHAR_CAP - TRUNCATION_NOTE.length);
+	const cut = safeSlice(full, 0, HANDOFF_HISTORY_CHAR_CAP - TRUNCATION_NOTE.length);
 	return { markdown: cut + TRUNCATION_NOTE, truncated: true };
 }
 
@@ -82,5 +83,5 @@ function toolLine(part: Extract<Part, { type: "tool" }>): string {
 
 function summarize(text: string, max = 160): string {
 	const flat = text.replace(/\s+/g, " ").trim();
-	return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+	return flat.length > max ? `${safeSlice(flat, 0, max)}…` : flat;
 }

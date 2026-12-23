@@ -68,6 +68,7 @@ const MUTATING_ACTIONS = ["schedule.create", "schedule.update", "schedule.delete
 
 import { CallError } from "#lib/server/code/machineCallError.ts";
 import { userIdOfOwner, ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** The opencode agent mode a run starts in: the executor's `modeId`. Not
  * bounded by the caller — the permission word bounds what a run may do. */
@@ -286,7 +287,7 @@ async function sessionTitle(ctx: CallContext): Promise<string> {
 		const { session } = await new MachineLink(ctx.deviceId).sessionGet({
 			sessionId: ctx.frame.sessionId,
 		});
-		return session.title.slice(0, 160);
+		return safeSlice(session.title, 0, 160);
 	} catch {
 		return "";
 	}
@@ -306,7 +307,7 @@ async function audit(
 		outcome,
 		...(schedule?.workspaceId ? { workspaceId: schedule.workspaceId } : {}),
 		...(schedule?.id ? { scheduleId: schedule.id } : {}),
-		...(schedule?.name ? { name: schedule.name.slice(0, 80) } : {}),
+		...(schedule?.name ? { name: safeSlice(schedule.name, 0, 80) } : {}),
 	});
 }
 

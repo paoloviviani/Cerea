@@ -30,6 +30,7 @@ import { listMcpServerTools } from "#lib/server/mcp/tools.ts";
 import type { TurnConnector } from "#lib/server/mcp/turnConnectors.ts";
 import type { CallErrorCode, CallFrame, CallResFrame } from "#lib/types/machineProtocol.ts";
 import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export const CONNECTOR_CALL_OPS: string[] = ["connector.list", "connector.call"];
 
@@ -168,7 +169,7 @@ function textOf(response: Awaited<ReturnType<typeof callMcpTool>>): string {
 	}
 	const text = parts.join("\n");
 	return text.length > MAX_RESULT_CHARS
-		? `${text.slice(0, MAX_RESULT_CHARS)}\n[result cut: ${MAX_RESULT_CHARS} of ${text.length} characters shown]`
+		? `${safeSlice(text, 0, MAX_RESULT_CHARS)}\n[result cut: ${MAX_RESULT_CHARS} of ${text.length} characters shown]`
 		: text;
 }
 

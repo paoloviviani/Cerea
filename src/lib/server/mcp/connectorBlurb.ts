@@ -5,6 +5,7 @@
  * short. Never a tool's description: that describes one tool, not the connector.
  */
 
+import { safeSlice } from "#lib/utils/cutText.ts";
 export const BLURB_MAX = 140;
 
 /** Markdown reduced to plain words: headings, emphasis, code, links, lists and tags removed. */
@@ -27,7 +28,7 @@ export function stripMarkdown(text: string): string {
 /** Plain text cut at a word boundary with an ellipsis, so it fits one or two lines. */
 export function truncateWords(text: string, max = BLURB_MAX): string {
 	if (text.length <= max) return text;
-	const cut = text.slice(0, max - 1);
+	const cut = safeSlice(text, 0, max - 1);
 	const space = cut.lastIndexOf(" ");
 	const head = (space > max * 0.5 ? cut.slice(0, space) : cut).replace(/[\s,;:.\-–—]+$/, "");
 	return `${head}…`;

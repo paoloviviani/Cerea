@@ -40,7 +40,7 @@ import { onAccessEnded, takeStreamSlot } from "./streams.ts";
 
 /** The client reconnects, and its token is checked again. */
 const LIFETIME_MS = 10 * 60_000;
-const HEARTBEAT_MS = 15_000;
+export const HEARTBEAT_MS = 15_000;
 /** Doorbells may not drive sweeps closer together than this. */
 const MIN_GAP_MS = 1_000;
 /** One computer is not reported more often than this: a connection that flaps rings seldom. */
@@ -700,6 +700,11 @@ export function eventStream(
 			sse.onClose(onAccessEnded(locals, () => sse.close(), timings.grantCheckMs));
 			if (!sse.closed) follow(locals, sse, timings);
 		},
-		{ lifetimeMs: LIFETIME_MS, idleHeartbeat: { afterMs: HEARTBEAT_MS }, closeOnReturn: false }
+		{
+			lifetimeMs: LIFETIME_MS,
+			idleHeartbeat: { afterMs: HEARTBEAT_MS },
+			closeOnReturn: false,
+			wellFormed: true,
+		}
 	);
 }

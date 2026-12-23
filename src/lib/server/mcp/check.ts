@@ -16,6 +16,7 @@ import { listTools } from "./health";
 import { credentialHeaders, keyHeader } from "./selection";
 import { ringConnectors } from "#lib/server/bus/channels.ts";
 import { bearerFor } from "./oauth.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export type CheckOutcome = "listed" | "failed" | "no credential";
 
@@ -70,7 +71,7 @@ export async function checkConnectorTools(
 							tools: result.tools.map(({ name, description }) => ({ name, description })),
 							...(result.about ? { about: result.about } : {}),
 						}
-					: { lastError: result.error.slice(0, 500) }),
+					: { lastError: safeSlice(result.error, 0, 500) }),
 			},
 			// `$unset` rather than `$set: undefined`: the driver does not
 			// drop undefined by default, so that writes a literal null and

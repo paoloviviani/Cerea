@@ -7,6 +7,7 @@
  * caller falls back to the trimmed first sentence of the user's message.
  */
 
+import { safeSlice } from "#lib/utils/cutText.ts";
 /** The longest a title gets, in words. */
 export const TITLE_MAX_WORDS = 6;
 const TITLE_MAX_CHARS = 60;
@@ -70,6 +71,6 @@ export function sanitiseTitle(raw: string, userMessage = ""): string | undefined
 	const ws = t.split(" ");
 	if (ws.length > TITLE_MAX_WORDS) t = ws.slice(0, TITLE_MAX_WORDS).join(" ");
 	t = t.replace(/[\s,;:.!?…-]+$/u, "");
-	if (t.length > TITLE_MAX_CHARS) t = t.slice(0, TITLE_MAX_CHARS).replace(/\s\S*$/u, "");
+	if (t.length > TITLE_MAX_CHARS) t = safeSlice(t, 0, TITLE_MAX_CHARS).replace(/\s\S*$/u, "");
 	return t || undefined;
 }

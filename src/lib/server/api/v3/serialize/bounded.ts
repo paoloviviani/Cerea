@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import type { FileRefs } from "./files.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** About how many characters of one tool's values a message or a stream carries. */
 export const TOOL_VALUE_CHARS = 16 * 1024;
@@ -111,10 +112,9 @@ export function cut<T>(value: T): { value: T; truncated: boolean } {
 				return node;
 			}
 			truncated = true;
-			const kept = node.slice(0, left);
+			const kept = safeSlice(node, 0, left);
 			left = 0;
-			// Never half of a surrogate pair.
-			return /[\uD800-\uDBFF]$/.test(kept) ? kept.slice(0, -1) : kept;
+			return kept;
 		}
 		if (!node || typeof node !== "object" || node instanceof Date) return node;
 		const list = Array.isArray(node);
@@ -148,9 +148,7 @@ export function lastSteps<T extends object>(steps: T[]): { value: T[]; truncated
 		const step = Object.fromEntries(
 			Object.entries(steps[i]).map(([key, field]) => {
 				const long = typeof field === "string" && field.length > STEP_FIELD_CHARS;
-				const short = long
-					? field.slice(0, STEP_FIELD_CHARS).replace(/[\uD800-\uDBFF]$/, "")
-					: field;
+				const short = long ? safeSlice(field, 0, STEP_FIELD_CHARS) : field;
 				truncated ||= long;
 				cost += NODE_CHARS + (typeof short === "string" ? short.length : 0);
 				return [key, short];
