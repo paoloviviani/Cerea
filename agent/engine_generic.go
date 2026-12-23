@@ -140,6 +140,10 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 			if err := linkGooseSessions(home); err != nil {
 				return err
 			}
+			// Only a guard against a rare hang: goose runs without it.
+			if err := blockGooseModelCatalog(home); err != nil {
+				logf("warning: goose may update its model catalogue at start: %v", err)
+			}
 		case "vibe-trust":
 			// Whatever else happened to the trust list, no folder is trusted for this run.
 			if err := resetVibeTrust(home); err != nil {

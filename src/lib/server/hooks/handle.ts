@@ -681,11 +681,13 @@ async function handleInContext(
 
 			if (
 				!isReadMethod(event.request.method) ||
-				event.url.pathname.startsWith(`${base}/login`) ||
-				event.url.pathname.startsWith(`${base}/login/callback`)
+				(event.url.pathname.startsWith(`${base}/login`) &&
+					!event.url.pathname.startsWith(`${base}/login/callback`))
 			) {
 				// A write or a sign-in keeps the web's session, and gives a visitor theirs. An app's
-				// token never gets here.
+				// token never gets here. The callback sets its own cookie when it signs someone in, and
+				// nothing otherwise: a repeated callback still carries the old session, and sending that
+				// back would sign out the browser the first one just signed in.
 				refreshSessionCookie(event.cookies, auth.secretSessionId);
 
 				await collections.sessions.updateOne(

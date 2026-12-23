@@ -5,30 +5,8 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"strings"
 )
-
-// redactedThroughLink reports whether rel, once its symlinks are resolved,
-// names a deny-listed file or .git: a link called notes.txt to id_rsa must not
-// read as notes.txt. A path that does not resolve, or leaves root, is not this
-// check's business (os.Root refuses what leaves).
-func (s *Service) redactedThroughLink(root, rel string) bool {
-	real, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(rel)))
-	if err != nil {
-		return false
-	}
-	rootReal, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return false
-	}
-	back, err := filepath.Rel(rootReal, real)
-	if err != nil || back == ".." || strings.HasPrefix(back, ".."+string(filepath.Separator)) {
-		return false
-	}
-	back = filepath.ToSlash(back)
-	return back != rel && (isGitDir(back) || s.Redacted(back))
-}
 
 // Presentation is what the show_user tool needs to know about one file before
 // it tells Cerea to show it: the same confinement as Read (os.Root, no
@@ -60,24 +38,11 @@ func (s *Service) Present(root, rel string) (Presentation, error) {
 		return Presentation{}, err
 	}
 	defer r.Close()
-	if s.redactedThroughLink(root, rel) {
-		return Presentation{}, fmt.Errorf("%w: hidden by this machine's policy", ErrForbidden)
-	}
-	f, err := r.Open(rel)
+	f, info, _, err := s.openFile(r, rel)
 	if err != nil {
-		return Presentation{}, mapFSErr(err)
+		return Presentation{}, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return Presentation{}, mapFSErr(err)
-	}
-	if !info.Mode().IsRegular() {
-		if info.IsDir() {
-			return Presentation{}, fmt.Errorf("%w: that is a folder, not a file", ErrInvalid)
-		}
-		return Presentation{}, fmt.Errorf("%w: not a regular file", ErrInvalid)
-	}
 	return Presentation{Path: rel, Size: info.Size(), Revision: revisionOf(info), Mime: mimeOf(rel, kindOfExt(info, rel))}, nil
 }
 
@@ -107,17 +72,12 @@ func (s *Service) OpenRegular(root, rel string) (*os.File, Presentation, error) 
 		return nil, Presentation{}, err
 	}
 	defer r.Close()
-	f, err := r.Open(p.Path)
+	f, info, _, err := s.openFile(r, p.Path)
 	if err != nil {
-		return nil, Presentation{}, mapFSErr(err)
+		return nil, Presentation{}, err
 	}
-	info, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, Presentation{}, mapFSErr(err)
-	}
-	// A swap between Present and here: judge what is open.
-	if !info.Mode().IsRegular() || info.Size() != p.Size {
+	// A change between Present and here: judge what is open.
+	if info.Size() != p.Size {
 		f.Close()
 		return nil, Presentation{}, fmt.Errorf("%w: the file changed while it was being opened", ErrInvalid)
 	}

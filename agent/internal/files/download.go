@@ -41,21 +41,11 @@ func (s *Service) ReadBytes(root, rel string, offset, length int64) (ReadResult,
 		return ReadResult{}, err
 	}
 	defer r.Close()
-	if s.redactedThroughLink(root, rel) {
-		return ReadResult{}, fmt.Errorf("%w: hidden by this machine's policy", ErrForbidden)
-	}
-	f, err := r.Open(rel)
+	f, info, _, err := s.openFile(r, rel)
 	if err != nil {
-		return ReadResult{}, mapFSErr(err)
+		return ReadResult{}, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return ReadResult{}, mapFSErr(err)
-	}
-	if !info.Mode().IsRegular() {
-		return ReadResult{}, fmt.Errorf("%w: not a regular file", ErrInvalid)
-	}
 	if info.Size() > MaxDownloadBytes {
 		return ReadResult{}, fmt.Errorf("%w: a file is downloaded up to %d bytes", ErrTooLarge, MaxDownloadBytes)
 	}

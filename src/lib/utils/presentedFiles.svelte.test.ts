@@ -96,6 +96,74 @@ describe("PresentedFilesStore", () => {
 		expect(signals.every((s) => s?.aborted === true)).toBe(true);
 	});
 
+	it("keeps the text of a file shown again with other content, with many files shown", async () => {
+		const entries: Record<string, Entry> = {};
+		const file = (path: string, revision = "r1", callId = path): PresentedFile => ({
+			callId,
+			path,
+			kind: "markdown",
+			size: 4,
+			revision,
+		});
+		const paths = Array.from({ length: 10 }, (_, i) => `n${i}.md`);
+		for (const path of paths) entries[path] = { type: "file", size: 4, revision: "r1" };
+		setup(entries, {}, "text");
+		const store = new PresentedFilesStore("d", "w");
+		const shown = paths.map((path) => file(path));
+		await store.sync(shown);
+		expect(store.live["n0.md"]).toMatchObject({ state: "ok", text: undefined });
+		// Opened, then changed on the computer.
+		await store.refresh(shown[0]);
+		expect(store.live["n0.md"]?.text).toBe("text");
+		entries["n0.md"].revision = "r2";
+		// The agent shows another file: the open one is not among the newest, but stays read.
+		await store.sync([
+			...shown,
+			file("n0.md", "r2", "again"),
+			...paths.slice(1).map((p) => file(p, "r1", `${p}2`)),
+		]);
+		expect(store.live["n0.md"]).toMatchObject({ revision: "r2", text: "text" });
+	});
+
+	it("tries a file it could not read again when it is shown again", async () => {
+		const file = (revision: string): PresentedFile => ({
+			callId: revision,
+			path: "big.csv",
+			kind: "csv",
+			size: 50 << 20,
+			revision,
+		});
+		const entries: Record<string, Entry> = {
+			"big.csv": { type: "file", size: 50 << 20, revision: "r1" },
+		};
+		setup(entries, {}, "text");
+		const store = new PresentedFilesStore("d", "w");
+		await store.refresh(file("r1"));
+		expect(store.live["big.csv"]?.state).toBe("error");
+		entries["big.csv"].revision = "r2";
+		await store.sync([file("r1"), file("r2")]);
+		expect(store.live["big.csv"]).toMatchObject({ state: "error", revision: "r2" });
+		entries["big.csv"] = { type: "file", size: 4, revision: "r3" };
+		await store.sync([file("r1"), file("r2"), file("r3")]);
+		expect(store.live["big.csv"]).toMatchObject({ state: "ok", text: "text" });
+	});
+
+	it("counts a file shown again as one of the newest, whose text is read ahead", async () => {
+		const file = (path: string, callId: string): PresentedFile => ({
+			callId,
+			path,
+			kind: "markdown",
+			size: 4,
+			revision: "x",
+		});
+		setup({}, {}, "text");
+		const store = new PresentedFilesStore("d", "w");
+		const shown = Array.from({ length: 10 }, (_, i) => file(`n${i}.md`, `c${i}`));
+		await store.sync([...shown, file("n0.md", "again")]);
+		expect(store.live["n0.md"]?.text).toBe("text");
+		expect(store.live["n1.md"]?.text).toBeUndefined();
+	});
+
 	it("reads a shown link again on a forced refresh, since it has no revision", async () => {
 		setup(
 			{ "index.html": { type: "symlink", size: 0, symlink: { escapes: false, dangling: false } } },
@@ -114,6 +182,26 @@ describe("PresentedFilesStore", () => {
 		await store.refresh(page);
 		expect(read).toHaveBeenCalledTimes(2);
 		expect(store.live["index.html"]?.text).toBe("<p>two</p>");
+	});
+
+	it("reads a kept copy again after a failed read", async () => {
+		const sha256 = "a".repeat(64);
+		const note: PresentedFile = { ...page, path: "n.md", kind: "markdown" };
+		const store = new PresentedFilesStore("d", "w", "s");
+		store.copies["n.md"] = {
+			id: "f1",
+			path: "n.md",
+			versions: [{ sha256, callId: "c" }],
+		} as unknown as AgentArtifact;
+		const fetched = vi.fn(async () => new Response("down", { status: 502 }));
+		vi.stubGlobal("fetch", fetched);
+		await store.readCopy(note, sha256);
+		expect(Object.values(store.texts)[0]).toMatchObject({ failed: true });
+		fetched.mockImplementation(async () => new Response("# back"));
+		await store.readCopy(note, sha256);
+		expect(Object.values(store.texts)[0]).toEqual({ text: "# back" });
+		await store.readCopy(note, sha256);
+		expect(fetched).toHaveBeenCalledTimes(2);
 	});
 
 	function cerea(artifacts: unknown[] = [], prune?: unknown, postStatus = 200) {

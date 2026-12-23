@@ -11,7 +11,8 @@
     },
     {
       "name": "b",
-      "context_limit": 5000
+      "context_limit": 5000,
+      "supports_vision": true
     }
   ],
   "supports_streaming": true,
