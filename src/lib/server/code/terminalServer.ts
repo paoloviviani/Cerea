@@ -71,6 +71,8 @@ import { appConfig } from "#lib/server/appConfig.ts";
 
 const PING_INTERVAL_MS = 20_000;
 const PONG_DEAD_AFTER_MS = 60_000;
+/** The most a socket may hold unsent. A client that reads stays near the 256 KiB output window. */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
 /** The 60s session/device re-check (spec §9.6). A `let`, not a `const`, only
  * so a test can shrink it — real callers never touch the setter below. */
 let recheckIntervalMs = 60_000;
@@ -267,6 +269,12 @@ export async function handleTerminalUpgrade(
 	});
 }
 
+interface OutputFrame {
+	frame: Buffer;
+	/** The offset after its last byte. */
+	end: number;
+}
+
 function acceptTerminalConnection(
 	ws: WebSocket,
 	binding: TerminalTicketBinding,
@@ -280,24 +288,33 @@ function acceptTerminalConnection(
 	let teardownAttach: (() => void) | null = null;
 	// From the resume point: the computer may be away when this socket opens.
 	let lastOffset = initialFrom ?? 0;
+	let sentOffset = 0;
 	let lastPongAt = Date.now();
 
-	function send(payload: Buffer): void {
+	/** Drops the connection of a client that is not reading what it is sent. */
+	function boundBuffered(): void {
+		if (ws.bufferedAmount > MAX_BUFFERED_BYTES) ws.terminate();
+	}
+
+	function send(payload: Buffer | string): void {
 		if (ws.readyState !== ws.OPEN) return;
 		try {
 			ws.send(payload);
 		} catch {
 			/* socket already going away */
 		}
+		boundBuffered();
+	}
+
+	/** One output frame, and how far this socket has now been sent. */
+	function sendOutput({ frame, end }: OutputFrame): void {
+		if (ws.readyState !== ws.OPEN) return;
+		sentOffset = end;
+		send(frame);
 	}
 
 	function sendJson(payload: TerminalServerMessage): void {
-		if (ws.readyState !== ws.OPEN) return;
-		try {
-			ws.send(JSON.stringify(payload));
-		} catch {
-			/* socket already going away */
-		}
+		send(JSON.stringify(payload));
 	}
 
 	function audit(action: string): void {
@@ -322,7 +339,7 @@ function acceptTerminalConnection(
 		// backlog before the awaited continuation below sends `reset`, and
 		// the browser's reset would then wipe it. Hold the channel's output
 		// until the reply is handled (reset first, then the backlog).
-		let held: Buffer[] | null = [];
+		let held: OutputFrame[] | null = [];
 		const unregisterChannel = registerTerminalChannel(deviceId, channel, (offset, payload) => {
 			lastOffset = offset + payload.length;
 			const frame = encodeBinaryFrame({
@@ -331,8 +348,9 @@ function acceptTerminalConnection(
 				offset,
 				payload,
 			});
-			if (held) held.push(frame);
-			else send(frame);
+			const output = { frame, end: offset + payload.length };
+			if (held) held.push(output);
+			else sendOutput(output);
 		});
 		const unsubscribeNotices = subscribeTerminalNotices(deviceId, terminalId, (notice) => {
 			if (notice.kind === "terminal.exit") {
@@ -360,7 +378,7 @@ function acceptTerminalConnection(
 			}
 			const backlog = held ?? [];
 			held = null;
-			for (const frame of backlog) send(frame);
+			for (const output of backlog) sendOutput(output);
 			if (backlog.length === 0) lastOffset = result.from;
 			audit("terminal.attach");
 			if (result.terminal.state === "exited") {
@@ -447,6 +465,8 @@ function acceptTerminalConnection(
 		teardown();
 	}
 
+	// A ping is answered by `ws` itself, so those answers are bounded here.
+	ws.on("ping", boundBuffered);
 	ws.on("pong", () => {
 		lastPongAt = Date.now();
 	});
@@ -461,7 +481,8 @@ function acceptTerminalConnection(
 				if (frame.payload.length > MAX_INPUT_FRAME_PAYLOAD) return;
 				sendTerminalInput(deviceId, currentChannel, frame.payload);
 			} else if (frame.kind === BIN_TERM_ACK) {
-				sendTerminalAck(deviceId, currentChannel, frame.offset);
+				// Never further than what was sent: the window is what bounds the output.
+				sendTerminalAck(deviceId, currentChannel, Math.min(frame.offset, sentOffset));
 			}
 			return;
 		}

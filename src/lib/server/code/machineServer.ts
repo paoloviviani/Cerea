@@ -41,6 +41,7 @@ import { TERMINAL_CONNECT_PATH } from "#lib/api/v3/terminalSocket.ts";
 import { handleLiveTranscriptionUpgrade } from "#lib/server/liveTranscriptionProxy.ts";
 import { LIVE_TRANSCRIBE_PATH } from "#lib/types/liveTranscription.ts";
 import { logger } from "#lib/server/logger.ts";
+import { upgradeAddress } from "#lib/server/code/upgradeAddress.ts";
 
 const MACHINE_UPGRADE_SYMBOL = Symbol.for("cerea.machineUpgrade");
 
@@ -277,24 +278,34 @@ export function registerMachineUpgrade(): void {
 		socket: Duplex,
 		head: Buffer
 	) => {
-		const url = new URL(req.url ?? "/", "http://internal");
-		if (
-			url.pathname === `${base}${TERMINAL_PATH}` ||
-			url.pathname === `${base}${TERMINAL_CONNECT_PATH}`
-		) {
-			void handleTerminalUpgrade(req, socket, head);
+		const url = upgradeAddress(req.url);
+		if (!url) {
+			socket.destroy();
 			return;
 		}
-		if (url.pathname === `${base}${BROWSER_PATH}`) {
-			handleBrowserUpgrade(req, socket, head);
-			return;
-		}
-		if (url.pathname === `${base}${LIVE_TRANSCRIBE_PATH}`) {
-			void handleLiveTranscriptionUpgrade(req, socket, head);
-			return;
-		}
-		void handleUpgrade(req, socket, head);
+		// Nothing else watches these: a handler that fails answers 503 and closes its socket. The
+		// address is logged without its query, which may carry a ticket.
+		void dispatchUpgrade(url.pathname, req, socket, head).catch((err) => {
+			logger.warn({ path: url.pathname, error: String(err) }, "websocket upgrade failed");
+			if (!socket.destroyed) writeHttpRejection(socket, 503, "Could not open the connection.");
+		});
 	};
+}
+
+async function dispatchUpgrade(
+	pathname: string,
+	req: IncomingMessage,
+	socket: Duplex,
+	head: Buffer
+): Promise<void> {
+	if (pathname === `${base}${TERMINAL_PATH}` || pathname === `${base}${TERMINAL_CONNECT_PATH}`) {
+		return handleTerminalUpgrade(req, socket, head);
+	}
+	if (pathname === `${base}${BROWSER_PATH}`) return handleBrowserUpgrade(req, socket, head);
+	if (pathname === `${base}${LIVE_TRANSCRIBE_PATH}`) {
+		return handleLiveTranscriptionUpgrade(req, socket, head);
+	}
+	return handleUpgrade(req, socket, head);
 }
 
 /** The subprotocol this endpoint advertises, exported for the dev plugin and tests. */
