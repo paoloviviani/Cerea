@@ -27,20 +27,35 @@ export interface AgentContext<E extends AgentEndpoint> extends ApiContext<E> {
 
 /**
  * The right to coding agents, as `before` for an `apiRoute` of this area that names no computer.
+ * `agentGuards.spec.ts` looks for this very function: a route's other checks go in its handler.
  */
 export const requireAgents: Before = ({ locals }) => requireCodeAgents(locals);
 
-const namesComputer = (schema: z.ZodType | undefined) =>
-	schema instanceof z.ZodObject && "computerId" in schema.shape;
+/** The `computerId` fields of an entry's query and body. */
+const computerFields = (entry: Pick<Endpoint, "query" | "body">) =>
+	[entry.query, entry.body].flatMap((schema) =>
+		schema instanceof z.ZodObject && "computerId" in schema.shape
+			? [schema.shape.computerId as z.ZodType]
+			: []
+	);
+
+export const namesComputer = (entry: Pick<Endpoint, "query" | "body">) =>
+	computerFields(entry).length > 0;
+
+const AGENT_ROUTE = Symbol.for("cerea.agentRoute");
+
+export const isAgentRoute = (handler: unknown) =>
+	typeof handler === "function" && AGENT_ROUTE in handler;
 
 export function agentRoute<E extends AgentEndpoint>(
 	entry: E,
 	handler: (ctx: AgentContext<E>) => Result<E> | Promise<Result<E>>
 ): RequestHandler {
-	if (!namesComputer(entry.query) && !namesComputer(entry.body)) {
-		throw new Error(`${entry.name} names no computerId in its query or body.`);
+	const fields = computerFields(entry);
+	if (fields.length !== 1 || fields[0].safeParse(undefined).success) {
+		throw new Error(`${entry.name} must require computerId, in its query or its body.`);
 	}
-	return apiRoute(
+	const route = apiRoute(
 		entry,
 		async (ctx) => {
 			const { query, body } = ctx as { query: object; body: object };
@@ -51,4 +66,5 @@ export function agentRoute<E extends AgentEndpoint>(
 		},
 		{ before: requireAgents }
 	);
+	return Object.assign(route, { [AGENT_ROUTE]: true });
 }

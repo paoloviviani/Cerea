@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { error, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
+import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { defineEndpoint } from "#lib/api/v3/define.ts";
 import { STEP_UP_WINDOW_MS } from "#lib/server/code/stepUp.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -169,7 +170,9 @@ describe("apiRoute", () => {
 			"Something went wrong.",
 		],
 	])("turns what a handler throws into a problem", async (thrower, status, code, detail) => {
-		const { res, json } = await call(apiRoute(entry, thrower as never));
+		// `internal` is every entry's; the rest it has to list.
+		const listed = { ...entry, errors: [code as ErrorCode] };
+		const { res, json } = await call(apiRoute(listed, thrower as never));
 		expect(res.status).toBe(status);
 		expect(res.headers.get("content-type")).toBe("application/problem+json");
 		expect(json).toMatchObject({ status, code, detail, requestId: "req-1" });

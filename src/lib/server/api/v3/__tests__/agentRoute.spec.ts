@@ -32,12 +32,15 @@ const { ready } = database;
 const db = () => database.collections;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
-const { acceptMachineConnection } = await import("#lib/server/code/machines.ts");
+const { acceptMachineConnection, MachineLink } = await import("#lib/server/code/machines.ts");
 const { callOp } = await import("#lib/server/code/panel/errors.ts");
 const { requireTerminalAllowed } = await import("#lib/server/code/panel/gates.ts");
 const { confirmPendingDevice } = await import("#lib/server/code/deviceActions.ts");
 const { appToken, call, twoUsers } = await import("./apiHarness.ts");
 const { agentRoute } = await import("../agentRoute.ts");
+const { ApiProblem, toProblem } = await import("../problem.ts");
+const { getPairedDevice } = await import("#lib/server/codeDevices.ts");
+const { resolveReplyTarget } = await import("#lib/server/code/panel/lookup.ts");
 const { FakeMachine } = await import("../../../../../../tests/fake-machine");
 const { OpError } = await import("#lib/types/machineProtocol.ts");
 
@@ -52,6 +55,7 @@ const common = {
 const read = agentRoute(
 	defineEndpoint({
 		...common,
+		errors: [...COMPUTER_CALL_ERRORS, "file_changed"],
 		name: "testRead",
 		method: "GET",
 		path: "/api/v3/agents/test",
@@ -230,6 +234,121 @@ describe("agentRoute", () => {
 			code: "file_changed",
 			details: { revision: "r2" },
 		});
+	});
+
+	it("tells a request the computer may have carried out from one it never got", async () => {
+		const { m, deviceId } = await machine();
+		let asked = () => {};
+		const received = new Promise<void>((resolve) => (asked = resolve));
+		m.onOp("workspace.list", () => {
+			asked();
+			return new Promise(() => {});
+		});
+		const pending = get(deviceId);
+		await received;
+		m.close();
+		expect((await pending).body).toMatchObject({ code: "computer_did_not_answer", status: 504 });
+	});
+
+	it("does not call a computer that answers offline, whatever failed on it", async () => {
+		const { m, deviceId } = await machine();
+		m.onOp("workspace.list", () => {
+			throw new OpError("unavailable", "No space left on device.");
+		});
+		expect((await get(deviceId)).body).toMatchObject({ code: "upstream_error", status: 502 });
+	});
+
+	it("tells a removed computer from one to enrol again, and the old routes as before", async () => {
+		const { m, deviceId } = await machine();
+		m.close();
+		const set = (fields: Record<string, unknown>) =>
+			db().codeDevices.updateOne(
+				{ _id: new ObjectId(deviceId) },
+				{ $set: { status: "revoked", ...fields } }
+			);
+		const old = () =>
+			getPairedDevice(owner.locals, deviceId).then(
+				() => null,
+				(thrown) => [thrown.status, thrown.body.message]
+			);
+		await set({});
+		expect((await get(deviceId)).body).toMatchObject({
+			code: "not_found",
+			detail: "No such computer.",
+		});
+		expect(await old()).toEqual([409, "That device is not paired yet."]);
+		await set({ revokedAt: new Date() });
+		expect((await get(deviceId)).body).toMatchObject({
+			code: "conflict",
+			detail: "That computer must be enrolled again first.",
+		});
+		expect(await old()).toEqual([409, "That device is not paired yet."]);
+	});
+
+	it("keeps why a reply's target could not be looked up, and the old 404", async () => {
+		const { m, deviceId } = await machine();
+		const link = new MachineLink(deviceId);
+		const old = () =>
+			resolveReplyTarget(link, "parent", "child").then(
+				() => null,
+				(thrown) => [thrown.status, thrown.body.message, toProblem(thrown).code]
+			);
+		const sentence = "No such session on this computer.";
+		for (const [code, apiCode] of [
+			["not_found", "not_found"],
+			["backend", "upstream_error"],
+		] as const) {
+			m.onOp("session.get", () => {
+				throw new OpError(code, "Said.");
+			});
+			expect(await old()).toEqual([404, sentence, apiCode]);
+		}
+		m.close();
+		await vi.waitFor(async () => expect(await old()).toEqual([404, sentence, "computer_offline"]));
+	});
+
+	it("fails a handler that answers a code its entry does not declare", async () => {
+		const { deviceId } = await machine();
+		const undeclared = agentRoute(
+			defineEndpoint({
+				...common,
+				errors: [],
+				name: "testUndeclared",
+				method: "GET",
+				path: "/api/v3/agents/undeclared",
+				query: z.object({ computerId }),
+				response: z.object({}),
+			}),
+			() => {
+				throw new ApiProblem("commit_failed", "No.");
+			}
+		);
+		const res = await call(undeclared, await app(), { query: `computerId=${deviceId}` });
+		expect(res.body).toMatchObject({
+			code: "internal",
+			detail: "testUndeclared does not declare commit_failed.",
+		});
+	});
+
+	it.each<[string, z.ZodObject | undefined, z.ZodObject | undefined]>([
+		["twice", z.object({ computerId }), z.object({ computerId })],
+		["optional", z.object({ computerId: computerId.optional() }), undefined],
+		["with a default", undefined, z.object({ computerId: computerId.default("x") })],
+	])("will not serve an entry whose computerId is %s", (_, query, body) => {
+		expect(() =>
+			agentRoute(
+				defineEndpoint({
+					...common,
+					name: "testWrong",
+					method: "POST",
+					path: "/api/v3/agents/wrong",
+					query,
+					body,
+					response: z.object({}),
+				}),
+				() => ({})
+			)
+		).toThrow("computerId");
 	});
 
 	it("will not serve an entry that names no computer", () => {

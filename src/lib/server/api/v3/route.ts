@@ -11,7 +11,7 @@
 import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import type { z } from "zod";
 import { CONTRACT_MISMATCH } from "#lib/api/v3/problem.ts";
-import { isList, routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
+import { errorCodes, isList, routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
 import { ENDPOINTS } from "#lib/api/v3/registry.ts";
 import { loginEnabled } from "#lib/server/auth.ts";
 import { authTimeFresh, STEP_UP_WINDOW_MS } from "#lib/server/code/stepUp.ts";
@@ -183,13 +183,30 @@ function serialize(entry: Endpoint, data: unknown): string {
 	return JSON.stringify(parsed.data);
 }
 
+/**
+ * In tests only: a handler that answers a code its entry does not declare fails, so that the
+ * published list is held to what is really answered.
+ */
+function declared(entry: Endpoint, thrown: unknown): unknown {
+	if (import.meta.env.MODE !== "test" || isRedirect(thrown)) return thrown;
+	const { code } = toProblem(thrown);
+	if (errorCodes(entry).includes(code)) return thrown;
+	return new ApiProblem("internal", `${entry.name} does not declare ${code}.`);
+}
+
 const API_ROUTE = Symbol.for("cerea.apiRoute");
+const BEFORE = Symbol.for("cerea.apiRouteBefore");
 
 /** The entry an exported handler was made from, or undefined for a raw handler. */
 export function apiRouteEntry(handler: unknown): Endpoint | undefined {
 	return typeof handler === "function"
 		? (handler as { [API_ROUTE]?: Endpoint })[API_ROUTE]
 		: undefined;
+}
+
+/** The `before` an exported handler was made with. */
+export function apiRouteBefore(handler: unknown): Before | undefined {
+	return typeof handler === "function" ? (handler as { [BEFORE]?: Before })[BEFORE] : undefined;
 }
 
 export function apiRoute<E extends Endpoint>(
@@ -203,13 +220,18 @@ export function apiRoute<E extends Endpoint>(
 			const input = await readInput(entry, event, before);
 			const headers = new Headers();
 			const minimal = Boolean(entry.preferMinimal) && prefersMinimal(event.request);
-			const result: unknown = await handler({
-				event,
-				locals: event.locals,
-				headers,
-				minimal,
-				...input,
-			} as ApiContext<E>);
+			let result: unknown;
+			try {
+				result = await handler({
+					event,
+					locals: event.locals,
+					headers,
+					minimal,
+					...input,
+				} as ApiContext<E>);
+			} catch (thrown) {
+				throw declared(entry, thrown);
+			}
 
 			const status = entry.status ?? 200;
 			let response: Response;
@@ -241,7 +263,7 @@ export function apiRoute<E extends Endpoint>(
 			return problemResponse(toProblem(thrown));
 		}
 	};
-	return Object.assign(route, { [API_ROUTE]: entry });
+	return Object.assign(route, { [API_ROUTE]: entry, [BEFORE]: before });
 }
 
 /**

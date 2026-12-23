@@ -203,8 +203,15 @@ specs.
   `error()` in shared code: an app would get a code guessed from the status.
 - Call the computer through `callOp`, after the deployment's switches, the computer's policy and its
   capabilities (`gates.ts`): that order is what an offline or refusing computer is answered by.
-- List in `errors` what it can answer: `COMPUTER_ERRORS` or `COMPUTER_CALL_ERRORS`, and its own.
-- **A repeated query parameter** (`path=a&path=b`) is a `z.array` in the entry's `query`.
+- List in `errors` what it can answer: `COMPUTER_ERRORS` or `COMPUTER_CALL_ERRORS`, and its own,
+  such as `file_changed` or `commit_failed`. In tests a handler that answers a code its entry does
+  not list fails with `internal`.
+- `computer_offline` means nothing was done. `computer_did_not_answer` means it may have been done:
+  an app looks before trying again.
+- `agentGuards.spec.ts` holds every such route to `agentRoute`, or to `before: requireAgents`
+  itself; a route's other checks go in its handler.
+- **A repeated query parameter** (`path=a&path=b`) is a `z.array` in the entry's `query`, not
+  behind `z.preprocess` or a union.
 
 ```ts
 export const getGitStatusEndpoint = defineEndpoint({
