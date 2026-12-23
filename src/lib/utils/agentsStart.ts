@@ -1,0 +1,55 @@
+import type { RecentMachine } from "#lib/utils/recentItems.ts";
+import type { CodeAgentSession, CodeWorkspace } from "#lib/types/CodeAgent.ts";
+
+/** How many sessions the Recent group of the Agents start page holds. */
+export const START_RECENT_MAX = 10;
+
+export interface StartMachine extends RecentMachine {
+	workspaces: CodeWorkspace[];
+}
+
+export interface StartRow {
+	machine: { id: string; name: string; online: boolean };
+	workspace: CodeWorkspace | undefined;
+	session: CodeAgentSession;
+}
+
+export interface StartGroups {
+	waiting: StartRow[];
+	working: StartRow[];
+	recent: StartRow[];
+}
+
+const time = (row: StartRow): number => new Date(row.session.updatedAt).getTime() || 0;
+
+/**
+ * The sessions of every machine, newest first, by what they need: waiting for
+ * an answer, running, and the latest of the rest. A session waits when its state
+ * says so or when the inbox lists an ask of it (`pending`, as
+ * `${machineId}:${sessionId}`). An offline machine's states are old news, so its
+ * sessions are only ever recent. Subagents are left out, as in the Agents tree.
+ */
+export function groupSessions(machines: StartMachine[], pending: Set<string>): StartGroups {
+	const rows: StartRow[] = machines.flatMap(({ id, name, online, agents, workspaces }) =>
+		agents
+			.filter((session) => !session.parentId)
+			.map((session) => ({
+				machine: { id, name, online },
+				workspace: workspaces.find((w) => w.id === session.workspaceId),
+				session,
+			}))
+	);
+	rows.sort((a, b) => time(b) - time(a));
+	const groups: StartGroups = { waiting: [], working: [], recent: [] };
+	for (const row of rows) {
+		const { machine, session } = row;
+		if (
+			machine.online &&
+			(session.state === "waiting-permission" || pending.has(`${machine.id}:${session.id}`))
+		)
+			groups.waiting.push(row);
+		else if (machine.online && session.state === "running") groups.working.push(row);
+		else if (groups.recent.length < START_RECENT_MAX) groups.recent.push(row);
+	}
+	return groups;
+}
