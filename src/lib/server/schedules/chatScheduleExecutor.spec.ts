@@ -372,6 +372,12 @@ describe("the target", () => {
 	});
 });
 
+it("still runs a target whose chat has a very long name, cut for the lists", () => {
+	const target = { mode: "continue", conversationId: "abc" };
+	const read = parseChatTarget({ ...target, labels: { conversation: "😀".repeat(200) } });
+	expect(read?.labels.conversation).toBe("😀".repeat(160));
+});
+
 describe("a run in the same chat", () => {
 	it("posts the header and the prompt after the last message, as the schedule's key, unattended", async () => {
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });

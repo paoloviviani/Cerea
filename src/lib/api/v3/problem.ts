@@ -29,6 +29,7 @@ export const ERROR_CODES = {
 	computer_not_pending: { status: 409, title: "The computer is not waiting for confirmation" },
 	computer_not_for_agents: { status: 409, title: "No coding agents on this computer" },
 	connectors_unavailable: { status: 409, title: "Connectors are not available" },
+	cloud_environments_unavailable: { status: 409, title: "Cloud environments are not available" },
 	computer_up_to_date: { status: 409, title: "The computer is up to date" },
 	upgrade_unavailable: { status: 409, title: "Cannot be upgraded from here" },
 	upgrade_running: { status: 409, title: "An upgrade is running" },
@@ -80,7 +81,7 @@ export const problemSchema = z.object({
 		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
-			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`."
+			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`."
 		),
 });
 
