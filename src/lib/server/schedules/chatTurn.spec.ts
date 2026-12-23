@@ -8,10 +8,21 @@ import { ObjectId } from "mongodb";
 const flags = vi.hoisted(() => ({
 	generate: vi.fn(),
 	route: vi.fn(),
+	endThrows: false,
 	limits: {} as { messagesPerMinute?: number; messages?: number; messageLength?: number },
 }));
 vi.mock("../../../routes/conversation/[id]/+server", () => ({ POST: flags.route }));
 vi.mock("#lib/server/textGeneration/index.ts", () => ({ textGeneration: flags.generate }));
+vi.mock("#lib/server/generation/turnState.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/generation/turnState.ts")>();
+	return {
+		...real,
+		turnEnded: async (...args: Parameters<typeof real.turnEnded>) => {
+			if (flags.endThrows) throw new Error("cannot end");
+			return real.turnEnded(...args);
+		},
+	};
+});
 vi.mock("#lib/server/usageLimits.ts", () => ({ usageLimits: flags.limits }));
 vi.mock("#lib/server/models.ts", () => ({
 	defaultModel: { id: "m" },
@@ -56,6 +67,7 @@ beforeAll(async () => {
 beforeEach(async () => {
 	flags.generate.mockReset().mockImplementation(() => answers("done"));
 	flags.route.mockReset();
+	flags.endThrows = false;
 	for (const key of Object.keys(flags.limits))
 		delete flags.limits[key as keyof typeof flags.limits];
 	person = await createTestUser();
@@ -166,6 +178,28 @@ describe("a turn nobody sends", () => {
 			error: { message: "The turn's stream broke off: cannot start" },
 		});
 		register.mockRestore();
+	});
+
+	it("lets go of the run when the end of the turn throws", async () => {
+		flags.endThrows = true;
+		const registry = AbortRegistry.getInstance();
+		const register = vi.spyOn(registry, "register");
+		const unregister = vi.spyOn(registry, "unregister");
+
+		const { ended } = await run();
+		expect((await ended).error?.message).toContain("cannot end");
+
+		expect(register).toHaveBeenCalledTimes(2);
+		for (const [key, controller] of register.mock.calls) {
+			expect(unregister).toHaveBeenCalledWith(key, controller);
+		}
+		// The stop watcher polls every 300 ms: it has stopped.
+		const polled = vi.spyOn(collections.abortedGenerations, "findOne");
+		await new Promise((resolve) => setTimeout(resolve, 700));
+		expect(polled).not.toHaveBeenCalled();
+		register.mockRestore();
+		unregister.mockRestore();
+		polled.mockRestore();
 	});
 
 	it.each([
