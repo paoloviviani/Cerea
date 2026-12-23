@@ -7,7 +7,9 @@
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import type { SendBody } from "#lib/api/v3/send.ts";
+import { MAX_OPEN_UPLOADS } from "#lib/api/v3/uploads.ts";
 import { collections } from "#lib/server/database.ts";
+import { stopReply } from "#lib/server/generation/stopReply.ts";
 import { deleteMessageSubtree } from "#lib/server/conversation/messageStore.ts";
 import {
 	findVersionContent,
@@ -119,6 +121,11 @@ function normalise(body: SendBody, web: boolean) {
 	const uploads = body.uploads ?? [];
 	const files = (body.files ?? []).map(({ fileId, versionId }) => ({ fileId, versionId }));
 
+	for (const [field, list] of Object.entries({ uploads, files })) {
+		if (!web && list.length > MAX_OPEN_UPLOADS) {
+			throw invalid(field, `A message takes at most ${MAX_OPEN_UPLOADS} ${field}.`);
+		}
+	}
 	if (!isV4Uuid(replyId)) throw invalid("replyId", "replyId must be a version 4 UUID.");
 	if (mode === "retry") {
 		for (const [field, given] of Object.entries({ messageId, parentId, text })) {
@@ -667,22 +674,24 @@ async function start(
 		});
 		progress.run = run;
 		await run.begin();
-		if (stop) {
-			await collections.generations.updateOne(
-				{ generationId: turn.generationId },
-				{ $set: { stop: { at: new Date() } } }
-			);
-		}
 		const answer: SendAnswer = {
 			messageId: turn.message.ancestors?.at(-1) ?? "",
 			replyId: claim.replyId,
 			eventNumber: 0,
 		};
-		const { matchedCount } = await collections.messageSendClaims.updateOne(
+		// One step with reading `stopAt`: a later stop finds the claim started and the run there.
+		const started = await collections.messageSendClaims.findOneAndUpdate(
 			{ _id: claim._id, holder: claim.holder, state: "starting" },
-			{ $set: { state: "started", answer } }
+			{ $set: { state: "started", answer } },
+			{ returnDocument: "after" }
 		);
-		if (!matchedCount) throw busy();
+		if (!started) throw busy();
+		if (stop || started.stopAt) {
+			await collections.generations.updateOne(
+				{ generationId: turn.generationId, stop: { $exists: false } },
+				{ $set: { stop: { at: new Date() } } }
+			);
+		}
 		await sendHooks.reached("started");
 		void run.run().catch((err) => {
 			logger.error(
@@ -728,4 +737,27 @@ export async function ownedReply(locals: App.Locals, id: string, messageId: stri
 		throw new ApiProblem("not_found", "There is no such reply.");
 	}
 	return { conversationId, message };
+}
+
+/**
+ * The stop of one reply. One whose send is not answered yet may not be there to stop: the claim
+ * keeps the stop, and the run reads it before it asks the model.
+ */
+export async function stopSentReply(
+	locals: App.Locals,
+	id: string,
+	messageId: string,
+	lastEvent?: number
+): Promise<void> {
+	const conversationId = await ownedConversationId(locals, id);
+	const { matchedCount } = await collections.messageSendClaims.updateOne(
+		{ conversationId, replyId: messageId, state: "starting" },
+		{ $set: { stopAt: new Date() } }
+	);
+	try {
+		const { message } = await ownedReply(locals, id, messageId);
+		await stopReply(conversationId, message, lastEvent);
+	} catch (err) {
+		if (!(matchedCount && err instanceof ApiProblem && err.code === "not_found")) throw err;
+	}
 }

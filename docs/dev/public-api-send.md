@@ -121,6 +121,11 @@ once. What the reply had parked (a timer, a code run, an approval, a helper, a q
 (`endRoundOnStop` with the message). With `lastEvent` the text is cut to what the events up to that
 number had given. A reply that has ended is not touched.
 
+A stop may name a reply whose send is not answered yet (a claim still `starting`): it is kept on the
+claim and answered 200, and the run reads it before it asks the model. Before the send is claimed the
+reply does not exist: 404. The web sends it with `keepalive` when the page is closed or reloaded
+while a stopped send is unanswered.
+
 ## Waking
 
 `POST .../messages/{messageId}/wake` ends the timer of a waiting reply, as the web's wake does

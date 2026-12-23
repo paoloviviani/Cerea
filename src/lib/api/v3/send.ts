@@ -3,6 +3,7 @@ import { z } from "zod";
 import { deviceLocationSchema } from "#lib/utils/location.ts";
 import { defineEndpoint } from "./define.ts";
 import { openEnum } from "./schema.ts";
+import { MAX_OPEN_UPLOADS, MAX_WEB_FILES } from "./uploads.ts";
 
 const conversationParams = z.object({ id: z.string() });
 const replyParams = z.object({ id: z.string(), messageId: z.string() });
@@ -31,8 +32,19 @@ export const sendBodySchema = z
 			.optional()
 			.describe("For `edit`: the user message. For `retry`: the reply."),
 		text: z.string().optional(),
-		uploads: z.array(z.string()).max(50).optional().describe("Ids from `/uploads`."),
-		files: z.array(fileRef).max(50).optional().describe("Files this chat already has."),
+		// The web interface may name more (checked where the caller is known): apps are told 50.
+		uploads: z
+			.array(z.string())
+			.max(MAX_WEB_FILES)
+			.meta({ maxItems: MAX_OPEN_UPLOADS })
+			.optional()
+			.describe("Ids from `/uploads`."),
+		files: z
+			.array(fileRef)
+			.max(MAX_WEB_FILES)
+			.meta({ maxItems: MAX_OPEN_UPLOADS })
+			.optional()
+			.describe("Files this chat already has."),
 		dictated: z.boolean().optional().describe("Some of the text was spoken."),
 		timezone: z.string().max(100).optional(),
 		location: deviceLocationSchema.describe("Used only where the user's setting is the device."),

@@ -30,7 +30,7 @@ const { collections } = database;
 const { createTestUser, cleanupTestData } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
 const { call, appToken, eventReader } = await import("./apiHarness.ts");
-const { sendHooks, sendWait } = await import("../send.ts");
+const { sendHooks, sendMessage, sendWait } = await import("../send.ts");
 const { AbortRegistry } = await import("#lib/server/abortRegistry.ts");
 const { usageLimits } = await import("#lib/server/usageLimits.ts");
 const { createUpload, appendToUpload } = await import("#lib/server/uploads/userUploads.ts");
@@ -1375,4 +1375,76 @@ describe("waking a reply", () => {
 		expect((await wakeReply(id, body.replyId, stranger)).status).toBe(404);
 		expect((await wakeReply(id, body.replyId, "signedOut")).status).toBe(401);
 	});
+});
+
+describe("a stop that comes before the send is answered", () => {
+	it.each(["claimed", "stored"] as const)(
+		"is kept from when the send is %s, and the model is not asked",
+		async (step) => {
+			const { id } = await chat();
+			const body = newSend();
+			let stopped: Awaited<ReturnType<typeof stopReply>> | undefined;
+			sendHooks.reached = async (at) => {
+				if (at === step) stopped = await stopReply(id, body.replyId, { lastEvent: 0 });
+			};
+
+			expect((await send(id, body)).status).toBe(202);
+
+			expect(stopped?.status).toBe(200);
+			await ended(body.replyId);
+			expect(model.runs).toHaveLength(0);
+			expect((await messageOf(id, body.replyId)).interrupted).toBe(true);
+		}
+	);
+
+	it("is still a 404 for a reply no send has named, or in another's chat", async () => {
+		const { id } = await chat();
+		expect((await stopReply(id, uuid())).status).toBe(404);
+		const body = newSend();
+		let other: number | undefined;
+		sendHooks.reached = async (step) => {
+			if (step !== "claimed") return;
+			other = (await stopReply(id, body.replyId, {}, await createTestUser())).status;
+		};
+
+		await send(id, body);
+		await ended(body.replyId);
+
+		expect(other).toBe(404);
+		expect(model.runs).toHaveLength(1);
+	});
+});
+
+describe("how many files a message takes", () => {
+	it("is 50 for an app", async () => {
+		const { id } = await chat();
+		const uploads = Array.from({ length: 51 }, () => new ObjectId().toString());
+
+		await expect(
+			sendMessage({ ...owner.locals, webSession: false }, "::1", id, newSend({ uploads }) as never)
+		).rejects.toMatchObject({ code: "invalid_request" });
+	});
+
+	it("is more for the web interface, which sends them and edits the message", async () => {
+		const { id, _id } = await chat();
+		const uploads: string[] = [];
+		for (let i = 0; i < 51; i++) uploads.push(await upload(owner, `file ${i}`));
+		const body = newSend({ uploads });
+
+		const sent = await send(id, body);
+		expect([sent.status, sent.body.detail]).toEqual([202, undefined]);
+		await ended(body.replyId);
+		expect((await messageOf(id, body.messageId)).files).toHaveLength(51);
+
+		const { listConversationFiles } = await import("#lib/server/files/conversationFiles.ts");
+		const files = (await listConversationFiles({ _id })).flatMap((file) =>
+			file.versions.map((version) => ({ fileId: file.id, versionId: version.id }))
+		);
+		expect(files).toHaveLength(51);
+		const edit = newSend({ mode: "edit", targetId: body.messageId, files });
+		const res = await send(id, edit);
+		expect([res.status, res.body.detail]).toEqual([202, undefined]);
+		await ended(edit.replyId);
+		expect((await messageOf(id, edit.messageId)).files).toHaveLength(51);
+	}, 60000);
 });

@@ -10,7 +10,7 @@ import { Readable } from "node:stream";
 import { ObjectId } from "mongodb";
 import mimeTypes from "mime-types";
 
-import { MAX_OPEN_UPLOADS } from "#lib/api/v3/uploads.ts";
+import { MAX_OPEN_UPLOADS, MAX_WEB_FILES } from "#lib/api/v3/uploads.ts";
 import {
 	attachmentSizeRefusal,
 	attachmentsTotalRefusal,
@@ -31,13 +31,17 @@ import { logger } from "#lib/server/logger.ts";
 import { findOwnedBlob, releaseDigests } from "#lib/server/transfer/blobRefs.ts";
 import { finalizeUpload, StagingStore } from "#lib/server/transfer/stagingStore.ts";
 import { mintUploadTicket } from "#lib/server/transfer/tickets.ts";
-import { claimHeld, freeClaim, STALE_MS } from "#lib/server/uploads/endUploads.ts";
+import { claimHeld, freeClaim, removeUpload, STALE_MS } from "#lib/server/uploads/endUploads.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { TransferTicket, UserUpload } from "#lib/types/FileRegistry.ts";
 import type { MessageFile } from "#lib/types/Message.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+/** The web uploads as it sends: what no message took by then was given up. */
+export const WEB_UPLOAD_TTL_MS = 60 * 60 * 1000;
+/** A web upload that took no bytes for this long may make room for a new one. */
+export const WEB_IDLE_MS = 5 * 60 * 1000;
 export { MAX_OPEN_UPLOADS };
 export const MAX_OPEN_UPLOAD_BYTES = 300 * 1024 * 1024;
 const HEARTBEAT_MS = 30 * 1000;
@@ -100,6 +104,45 @@ async function inTurn<T>(userId: OwnerKey, work: () => Promise<T>): Promise<T> {
 	}
 }
 
+/** Uploads of an app, or of the web interface, that no message has taken: each has its own limit. */
+async function waiting(userId: OwnerKey, web: boolean) {
+	return collections.transferTickets
+		.find({
+			userId: await ownerFilterValue(userId),
+			userUpload: { $exists: true },
+			"userUpload.appSignInId": { $exists: !web },
+			"userUpload.claim.sentAt": { $exists: false },
+			"upload.status": { $ne: "failed" },
+			expiresAt: { $gt: new Date() },
+		})
+		.sort({ "userUpload.activeAt": 1 })
+		.toArray();
+}
+
+const overLimit = (rows: TransferTicket[], web: boolean) =>
+	rows.length > (web ? MAX_WEB_FILES : MAX_OPEN_UPLOADS) ||
+	rows.reduce((sum, row) => sum + (row.upload?.size ?? 0), 0) > MAX_OPEN_UPLOAD_BYTES;
+
+/**
+ * The web has nothing that lists uploads, so ones it left behind are removed when they are in the
+ * way, oldest first. Never one being sent, checked, or still taking bytes (in another tab, say).
+ */
+async function makeRoom(userId: OwnerKey): Promise<void> {
+	const rows = await waiting(userId, true);
+	const idle = {
+		"userUpload.activeAt": { $not: { $gte: new Date(Date.now() - WEB_IDLE_MS) } },
+		$or: [
+			{ "userUpload.checkingAt": { $exists: false } },
+			{ "userUpload.checkingAt": { $lt: new Date(Date.now() - STALE_MS) } },
+		],
+	};
+	let left = rows;
+	for (const row of rows) {
+		if (!overLimit(left, true)) return;
+		if (await removeUpload(row, idle)) left = left.filter((other) => other !== row);
+	}
+}
+
 export async function createUpload(
 	userId: OwnerKey,
 	input: {
@@ -117,7 +160,8 @@ export async function createUpload(
 	return inTurn(userId, async () => {
 		const minted = await mintUploadTicket({ userId, maxSize: input.size });
 		const _id = new ObjectId(minted.id);
-		const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS);
+		const web = !input.appSignInId;
+		const expiresAt = new Date(Date.now() + (web ? WEB_UPLOAD_TTL_MS : UPLOAD_TTL_MS));
 		await collections.transferTickets.updateOne(
 			{ _id },
 			{
@@ -128,6 +172,7 @@ export async function createUpload(
 						name: input.name,
 						declaredType: input.type,
 						metadata: input.metadata,
+						activeAt: new Date(),
 						...(input.appSignInId ? { appSignInId: input.appSignInId } : {}),
 						...(input.purpose ? { purpose: input.purpose } : {}),
 					},
@@ -137,20 +182,12 @@ export async function createUpload(
 
 		// Counted with the new row in: of two processes at the edge, whichever counts last sees
 		// both, so the limit holds without a lock. Both may then be refused.
-		const open = await collections.transferTickets
-			.find(
-				{
-					userId: await ownerFilterValue(userId),
-					userUpload: { $exists: true },
-					"userUpload.claim.sentAt": { $exists: false },
-					"upload.status": { $ne: "failed" },
-					expiresAt: { $gt: new Date() },
-				},
-				{ projection: { "upload.size": 1 } }
-			)
-			.toArray();
-		const bytes = open.reduce((sum, row) => sum + (row.upload?.size ?? 0), 0);
-		if (open.length > MAX_OPEN_UPLOADS || bytes > MAX_OPEN_UPLOAD_BYTES) {
+		let open = await waiting(userId, web);
+		if (web && overLimit(open, web)) {
+			await makeRoom(userId);
+			open = await waiting(userId, web);
+		}
+		if (overLimit(open, web)) {
 			await collections.transferTickets.deleteOne({ _id });
 			throw new ApiProblem(
 				"too_many_uploads",
@@ -176,6 +213,25 @@ async function* atMost(body: AsyncIterable<Uint8Array>, limit: number, source: {
 		source.broke = !(err instanceof ApiProblem);
 		throw err;
 	}
+}
+
+/** Marks an upload as taking bytes; a web one does not expire meanwhile. Returns when it does. */
+async function touch(row: Row): Promise<Date> {
+	const web = !row.userUpload.appSignInId;
+	const until = new Date(Date.now() + WEB_UPLOAD_TTL_MS);
+	await collections.transferTickets.updateOne(
+		{ _id: row._id },
+		{
+			$set: { "userUpload.activeAt": new Date() },
+			...(web ? { $max: { expiresAt: until } } : {}),
+		}
+	);
+	if (!web) return row.expiresAt;
+	await collections.transferChunks.updateMany(
+		{ uploadId: row._id },
+		{ $max: { expiresAt: until } }
+	);
+	return until > row.expiresAt ? until : row.expiresAt;
 }
 
 /**
@@ -218,7 +274,12 @@ async function append(
 	}
 
 	let position = offset;
+	let expiresAt = row.expiresAt;
 	if (offset < size && body) {
+		expiresAt = await touch(row);
+		const beat = setInterval(() => {
+			void touch(row).catch((err) => logger.warn({ err }, "upload_touch_failed"));
+		}, HEARTBEAT_MS);
 		const source = { broke: false };
 		try {
 			position = await new StagingStore().write(
@@ -234,6 +295,9 @@ async function append(
 			if (!source.broke) throw err;
 			logger.info({ err, uploadId: id }, "upload_interrupted");
 			throw new ApiProblem("invalid_request", "The upload was interrupted.");
+		} finally {
+			clearInterval(beat);
+			await touch(row);
 		}
 	}
 	if (position === size) {
@@ -241,7 +305,7 @@ async function append(
 		const failed = done.userUpload.error;
 		if (failed) throw new ApiProblem(failed.code, failed.detail);
 	}
-	return { offset: position, expiresAt: row.expiresAt };
+	return { offset: position, expiresAt };
 }
 
 /**
