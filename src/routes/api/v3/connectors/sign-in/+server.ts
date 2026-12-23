@@ -3,7 +3,7 @@ import { apiUser, orProblem, signInConnector } from "#lib/server/api/v3/connecto
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { view } from "#lib/server/mcp/connectors.ts";
-import { startSignIn } from "#lib/server/mcp/manage.ts";
+import { ConnectorRefusal, startSignIn } from "#lib/server/mcp/manage.ts";
 import { signedInPage } from "#lib/server/mcp/signedInPage.ts";
 
 export const POST = apiRoute(signInConnectorEndpoint, async ({ locals, body }) => {
@@ -17,13 +17,19 @@ export const POST = apiRoute(signInConnectorEndpoint, async ({ locals, body }) =
 				: "This connector has no sign-in."
 		);
 	}
+	// The web's own page is where its sign-in began; an app's ends on a page of its own.
+	const next = (locals.appSignIn ? undefined : body.next) ?? signedInPage();
+	const started = startSignIn({ connector, userId, sessionId: locals.sessionId, next });
 	const authorizeUrl = await orProblem(
-		startSignIn({
-			connector,
-			userId,
-			sessionId: locals.sessionId,
-			next: signedInPage(),
-		})
+		// The web shows what went wrong with that server, as it did before.
+		locals.appSignIn
+			? started
+			: started.catch((err: unknown) => {
+					if (err instanceof ConnectorRefusal && err.status === 502) {
+						throw new ApiProblem("upstream_error", err.message);
+					}
+					throw err;
+				})
 	);
 	return { authorizeUrl };
 });

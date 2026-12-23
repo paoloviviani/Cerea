@@ -6,6 +6,8 @@ import { openEnum } from "./schema.ts";
 export const CONNECTOR_KINDS = ["deployment", "personal", "computer"] as const;
 export const CONNECTOR_STATUSES = ["ready", "needs_sign_in", "name_clash", "unavailable"] as const;
 export const CONNECTOR_AUTH_TYPES = ["none", "key", "oauth", "own_key", "managed"] as const;
+export const COMPUTER_TRANSPORTS = ["stdio", "http", "sse"] as const;
+export const COMPUTER_STATES = ["ready", "disabled", "invalid", "needs-login", "offline"] as const;
 
 const connector = z
 	.object({
@@ -27,50 +29,91 @@ const connector = z
 
 export type ConnectorItem = z.input<typeof connector>;
 
-const connectorDetail = connector
-	.extend({
-		description: z.string().nullable(),
-		url: z
-			.string()
-			.describe(
-				"The server's address. For a `deployment` connector, without anything that could hold a secret."
+// What a settings screen needs beside the list's own fields.
+const settings = {
+	description: z.string().nullable(),
+	url: z
+		.string()
+		.describe(
+			"The server's address. For a `deployment` connector, without anything that could hold a secret."
+		),
+	manageable: z
+		.boolean()
+		.describe("The user can change and remove it. Otherwise only the switch and their sign-in."),
+	appsAllowed: z.boolean().describe("Whether the pages (MCP apps) it offers may be shown."),
+	auth: z
+		.object({
+			type: openEnum(CONNECTOR_AUTH_TYPES).describe(
+				"`key`: one stored key. `own_key`: each user brings their own. `oauth`: each user signs in. `managed`: set up by the server."
 			),
-		manageable: z
-			.boolean()
-			.describe("The user can change and remove it. Otherwise only the switch and their sign-in."),
-		appsAllowed: z.boolean().describe("Whether the pages (MCP apps) it offers may be shown."),
-		auth: z
-			.object({
-				type: openEnum(CONNECTOR_AUTH_TYPES).describe(
-					"`key`: one stored key. `own_key`: each user brings their own. `oauth`: each user signs in. `managed`: set up by the server."
-				),
-				header: z
-					.string()
-					.nullable()
-					.describe("The header a key is sent in, when not the usual one."),
-				clientId: z.string().nullable(),
-				ownClient: z.boolean().describe("The OAuth client was given by hand, not registered."),
-				clientSecretStored: z.boolean(),
-				issuer: z.string().nullable(),
-				scopes: z
-					.array(z.string())
-					.describe("Those set on the connector. Empty: the advertised ones."),
-				scopesSupported: z.array(z.string()),
-			})
-			.meta({ id: "ConnectorAuth" }),
-		credentialStored: z
-			.boolean()
-			.describe("A key or sign-in is stored for the user's chats to use. It is never sent back."),
-		canSignIn: z.boolean().describe("`POST /connectors/sign-in` can start a sign-in."),
-		keyRefused: z.boolean().describe("The server refused the user's own key."),
-		keyHelpText: z.string().nullable(),
-		keyHelpUrl: z.string().nullable(),
-		lastError: z.string().nullable(),
-		checkedAt: z.string().nullable(),
-	})
-	.meta({ id: "ConnectorDetail" });
+			header: z
+				.string()
+				.nullable()
+				.describe("The header a key is sent in, when not the usual one."),
+			clientId: z.string().nullable(),
+			ownClient: z.boolean().describe("The OAuth client was given by hand, not registered."),
+			clientSecretStored: z.boolean(),
+			issuer: z.string().nullable(),
+			scopes: z
+				.array(z.string())
+				.describe("Those set on the connector. Empty: the advertised ones."),
+			scopesSupported: z.array(z.string()),
+		})
+		.meta({ id: "ConnectorAuth" }),
+	connected: z
+		.boolean()
+		.describe(
+			"The user's chats have what they need to reach it: a key, a sign-in, or nothing to give. `status` says `name_clash` even then."
+		),
+	credentialStored: z
+		.boolean()
+		.describe("A key or sign-in is stored for the user's chats to use. It is never sent back."),
+	canSignIn: z.boolean().describe("`POST /connectors/sign-in` can start a sign-in."),
+	keyRefused: z.boolean().describe("The server refused the user's own key."),
+	keyHelpText: z.string().nullable(),
+	keyHelpUrl: z.string().nullable(),
+	lastError: z.string().nullable(),
+	checkedAt: z.string().nullable(),
+	updatedAt: z.string().nullable().describe("When it was last changed, where that is kept."),
+};
+
+const connectorDetail = connector.extend(settings).meta({ id: "ConnectorDetail" });
 
 export type ConnectorDetailItem = z.input<typeof connectorDetail>;
+
+const connectorComputer = z
+	.object({
+		id: z.string().describe("The computer's id."),
+		name: z.string().describe("The computer's name."),
+		server: z.string().describe("The server's name in the computer's own configuration."),
+		position: z.number().int().describe("Its place in that configuration."),
+		transport: openEnum(COMPUTER_TRANSPORTS),
+		description: z.string().nullable(),
+		state: openEnum(COMPUTER_STATES).describe("`offline`: the computer is not connected."),
+		detail: z.string().nullable().describe("Why it is not `ready`, when known."),
+		allowedTools: z
+			.array(z.string())
+			.nullable()
+			.describe("The only tools the computer lets be used, when it limits them."),
+	})
+	.meta({ id: "ConnectorComputer" });
+
+const listedConnector = connector
+	.extend({
+		detail: z
+			.object(settings)
+			.meta({ id: "ConnectorSettings" })
+			.optional()
+			.describe(
+				"With `include=detail`: what `GET /connectors/detail` adds, of a connector not on a computer."
+			),
+		computer: connectorComputer
+			.optional()
+			.describe("With `include=detail`, for a `computer` connector."),
+	})
+	.meta({ id: "ListedConnector" });
+
+export type ListedConnectorItem = z.input<typeof listedConnector>;
 
 // Visible ASCII only: anything else cannot go in a header, and the failure would name the value.
 const headerText = (max: number) =>
@@ -147,9 +190,15 @@ export const listConnectorsEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/connectors",
 	summary: "The connectors (tool servers) the user can use in a chat, by name.",
-	query: z.object(pageQuery(100, 200)),
+	query: z.object({
+		...pageQuery(100, 200),
+		include: z
+			.enum(["detail"])
+			.optional()
+			.describe("`detail`: each item also has what a settings screen needs."),
+	}),
 	errors: ["invalid_cursor"],
-	response: pageOf(connector),
+	response: pageOf(listedConnector),
 });
 
 export const getConnectorEndpoint = defineEndpoint({
@@ -241,7 +290,16 @@ export const signInConnectorEndpoint = defineEndpoint({
 	path: "/api/v3/connectors/sign-in",
 	summary:
 		"Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
-	body: ref,
+	body: z.object({
+		id,
+		next: z
+			.string()
+			.max(512)
+			.optional()
+			.describe(
+				"For the web interface only: the path to come back to. Ignored with an app's token."
+			),
+	}),
 	maxBodyBytes: 4096,
 	errors: [...onOne, "upstream_error"],
 	response: z.object({ authorizeUrl: z.string() }),

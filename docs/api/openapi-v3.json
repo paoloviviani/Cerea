@@ -1000,6 +1000,18 @@
 							"minimum": 1,
 							"maximum": 200
 						}
+					},
+					{
+						"name": "include",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "`detail`: each item also has what a settings screen needs.",
+							"type": "string",
+							"enum": [
+								"detail"
+							]
+						}
 					}
 				],
 				"responses": {
@@ -1013,7 +1025,7 @@
 										"items": {
 											"type": "array",
 											"items": {
-												"$ref": "#/components/schemas/Connector"
+												"$ref": "#/components/schemas/ListedConnector"
 											}
 										},
 										"nextCursor": {
@@ -2067,6 +2079,11 @@
 									"id": {
 										"type": "string",
 										"minLength": 1,
+										"maxLength": 512
+									},
+									"next": {
+										"description": "For the web interface only: the path to come back to. Ignored with an app's token.",
+										"type": "string",
 										"maxLength": 512
 									}
 								},
@@ -11208,6 +11225,83 @@
 					"clientId"
 				]
 			},
+			"ConnectorComputer": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "The computer's id."
+					},
+					"name": {
+						"type": "string",
+						"description": "The computer's name."
+					},
+					"server": {
+						"type": "string",
+						"description": "The server's name in the computer's own configuration."
+					},
+					"position": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Its place in that configuration."
+					},
+					"transport": {
+						"type": "string",
+						"x-extensible-enum": [
+							"stdio",
+							"http",
+							"sse"
+						],
+						"description": "Known values: stdio, http, sse. More may be added."
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ready",
+							"disabled",
+							"invalid",
+							"needs-login",
+							"offline"
+						],
+						"description": "`offline`: the computer is not connected."
+					},
+					"detail": {
+						"description": "Why it is not `ready`, when known.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"allowedTools": {
+						"description": "The only tools the computer lets be used, when it limits them.",
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"server",
+					"position",
+					"transport",
+					"description",
+					"state",
+					"detail",
+					"allowedTools"
+				]
+			},
 			"ConnectorDetail": {
 				"type": "object",
 				"properties": {
@@ -11288,6 +11382,10 @@
 					"auth": {
 						"$ref": "#/components/schemas/ConnectorAuth"
 					},
+					"connected": {
+						"type": "boolean",
+						"description": "The user's chats have what they need to reach it: a key, a sign-in, or nothing to give. `status` says `name_clash` even then."
+					},
 					"credentialStored": {
 						"type": "boolean",
 						"description": "A key or sign-in is stored for the user's chats to use. It is never sent back."
@@ -11323,6 +11421,13 @@
 							"string",
 							"null"
 						]
+					},
+					"updatedAt": {
+						"description": "When it was last changed, where that is kept.",
+						"type": [
+							"string",
+							"null"
+						]
 					}
 				},
 				"required": [
@@ -11338,13 +11443,104 @@
 					"manageable",
 					"appsAllowed",
 					"auth",
+					"connected",
 					"credentialStored",
 					"canSignIn",
 					"keyRefused",
 					"keyHelpText",
 					"keyHelpUrl",
 					"lastError",
-					"checkedAt"
+					"checkedAt",
+					"updatedAt"
+				]
+			},
+			"ConnectorSettings": {
+				"type": "object",
+				"properties": {
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"url": {
+						"type": "string",
+						"description": "The server's address. For a `deployment` connector, without anything that could hold a secret."
+					},
+					"manageable": {
+						"type": "boolean",
+						"description": "The user can change and remove it. Otherwise only the switch and their sign-in."
+					},
+					"appsAllowed": {
+						"type": "boolean",
+						"description": "Whether the pages (MCP apps) it offers may be shown."
+					},
+					"auth": {
+						"$ref": "#/components/schemas/ConnectorAuth"
+					},
+					"connected": {
+						"type": "boolean",
+						"description": "The user's chats have what they need to reach it: a key, a sign-in, or nothing to give. `status` says `name_clash` even then."
+					},
+					"credentialStored": {
+						"type": "boolean",
+						"description": "A key or sign-in is stored for the user's chats to use. It is never sent back."
+					},
+					"canSignIn": {
+						"type": "boolean",
+						"description": "`POST /connectors/sign-in` can start a sign-in."
+					},
+					"keyRefused": {
+						"type": "boolean",
+						"description": "The server refused the user's own key."
+					},
+					"keyHelpText": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"keyHelpUrl": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"lastError": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"checkedAt": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"updatedAt": {
+						"description": "When it was last changed, where that is kept.",
+						"type": [
+							"string",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"description",
+					"url",
+					"manageable",
+					"appsAllowed",
+					"auth",
+					"connected",
+					"credentialStored",
+					"canSignIn",
+					"keyRefused",
+					"keyHelpText",
+					"keyHelpUrl",
+					"lastError",
+					"checkedAt",
+					"updatedAt"
 				]
 			},
 			"Conversation": {
@@ -12732,6 +12928,84 @@
 				},
 				"required": [
 					"interrupted"
+				]
+			},
+			"ListedConnector": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "May contain slashes: it goes in a body or a query, never a path."
+					},
+					"name": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"deployment",
+							"personal",
+							"computer"
+						],
+						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can only be read and switched: every other call on one answers `conflict`."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Whether the user's chats may use it."
+					},
+					"locked": {
+						"type": "boolean",
+						"description": "The administrator keeps it on: it has no switch."
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ready",
+							"needs_sign_in",
+							"name_clash",
+							"unavailable"
+						],
+						"description": "`needs_sign_in`: sign in with `POST /connectors/sign-in`, or add a key with `PUT /connectors/key`. `name_clash`: another connector with this name is used instead. `unavailable`: it cannot be reached now."
+					},
+					"tools": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"description": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"name",
+								"description"
+							]
+						},
+						"description": "As last listed. Empty when not known."
+					},
+					"detail": {
+						"description": "With `include=detail`: what `GET /connectors/detail` adds, of a connector not on a computer.",
+						"$ref": "#/components/schemas/ConnectorSettings"
+					},
+					"computer": {
+						"description": "With `include=detail`, for a `computer` connector.",
+						"$ref": "#/components/schemas/ConnectorComputer"
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"kind",
+					"enabled",
+					"locked",
+					"status",
+					"tools"
 				]
 			},
 			"MemoryUpdate": {

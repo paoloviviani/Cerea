@@ -84,8 +84,8 @@ it: an app has none, even when its user is an administrator.
 
 ## Connector settings and the choice of browser
 
-- **One implementation:** `server/mcp/manage.ts` serves the web's `/api/v2/mcp/connectors` and
-  `/api/v3/connectors`; it refuses with `ConnectorRefusal`, which each words its own way. The API
+- **One implementation:** `server/mcp/manage.ts` serves `/api/v3/connectors` (apps and the web's
+  Resources) and the old `/api/v2/mcp/connectors` (the admin screen); it refuses with `ConnectorRefusal`, which each words its own way. The API
   is never an administrator: a deployment's connector is read-only apart from the switch, the
   user's sign-in and their own key.
 - **Secrets are never answered**, header prefixes included. A personal connector's address is
@@ -122,7 +122,14 @@ it: an app has none, even when its user is an administrator.
   `connector` event says to read it. A declined or failed one changes nothing and sends nothing:
   an app needs a time limit on its wait.
 - **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
-- **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the web's route.
+- **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the old route.
+- **The list for a settings screen:** `GET /connectors?include=detail` adds `detail` (what
+  `/connectors/detail` adds) or, for a computer's connector, `computer`. The web reads every page
+  and draws from it (`utils/connectorsApi.ts`).
+- **What only the web's cookie session gets** (no app token), so that its screens did not change:
+  `next` on sign-in (the page to come back to; the callback keeps only its path and query), a
+  `PATCH` that moves a connector's address without restating its key or client, and its own
+  sentences for "nothing can be stored here" and for a sign-in that could not start.
 
 ## Writing schemas
 

@@ -45,6 +45,9 @@ export const ERROR_CODES = {
 	settings_too_large: { status: 413, title: "Settings too large" },
 } as const;
 
+/** The `detail` of a request that failed its schema; `fields` says where. */
+export const CONTRACT_MISMATCH = "The request does not match the contract.";
+
 export type ErrorCode = keyof typeof ERROR_CODES;
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";

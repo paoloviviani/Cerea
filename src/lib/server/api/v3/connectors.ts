@@ -4,9 +4,14 @@
  * user's computers.
  */
 import { ObjectId } from "mongodb";
-import type { ConnectorDetailItem, ConnectorItem } from "#lib/api/v3/connectors.ts";
+import type {
+	ConnectorDetailItem,
+	ConnectorItem,
+	ListedConnectorItem,
+} from "#lib/api/v3/connectors.ts";
+import { collections } from "#lib/server/database.ts";
 import { knownTools } from "#lib/server/mcp/catalogCache.ts";
-import { usableBy, view, viewsFor } from "#lib/server/mcp/connectors.ts";
+import { usableBy, viewsFor } from "#lib/server/mcp/connectors.ts";
 import {
 	baseKey,
 	connectorKey,
@@ -35,9 +40,91 @@ function statusOf(view: McpConnectorView): ConnectorItem["status"] {
 	return signIn ? "needs_sign_in" : "unavailable";
 }
 
-async function envConnectors(locals: App.Locals): Promise<ConnectorItem[]> {
+type Settings = NonNullable<ListedConnectorItem["detail"]>;
+
+const NO_SETTINGS = {
+	description: null,
+	manageable: false,
+	appsAllowed: true,
+	connected: false,
+	credentialStored: false,
+	canSignIn: false,
+	keyRefused: false,
+	keyHelpText: null,
+	keyHelpUrl: null,
+	lastError: null,
+	checkedAt: null,
+	updatedAt: null,
+};
+const NO_AUTH = {
+	header: null,
+	clientId: null,
+	ownClient: false,
+	clientSecretStored: false,
+	issuer: null,
+	scopes: [],
+	scopesSupported: [],
+};
+const AUTH_TYPE = { none: "none", token: "key", oauth: "oauth", "user-key": "own_key" } as const;
+
+const envSettings = (url: string): Settings => ({
+	...NO_SETTINGS,
+	connected: true,
+	url: stripAddress(url),
+	auth: { type: "managed", ...NO_AUTH },
+});
+
+/** `seen` was made for this user and never for an administrator. */
+function rowSettings(seen: McpConnectorView, clientSecretStored: boolean): Settings {
+	return {
+		...NO_SETTINGS,
+		description: seen.description ?? null,
+		url: seen.url,
+		manageable: seen.manageable,
+		appsAllowed: seen.appsAllowed !== false,
+		auth: {
+			...NO_AUTH,
+			type: AUTH_TYPE[seen.auth],
+			header: seen.tokenHeader ?? null,
+			clientId: seen.clientId ?? null,
+			ownClient: seen.registrationSource === "static",
+			clientSecretStored,
+			issuer: seen.issuer ?? null,
+			scopes: seen.scopes ?? [],
+			scopesSupported: seen.scopesSupported ?? [],
+		},
+		connected: seen.connected,
+		credentialStored: seen.auth === "none" ? false : seen.connected || Boolean(seen.keyRefused),
+		canSignIn: seen.canAuthorize,
+		keyRefused: Boolean(seen.keyRefused),
+		keyHelpText: seen.keyHelpText ?? null,
+		keyHelpUrl: seen.keyHelpUrl ?? null,
+		lastError: seen.lastError ?? null,
+		checkedAt: seen.checkedAt ?? null,
+		updatedAt: seen.updatedAt,
+	};
+}
+
+/** The connectors among `ids` whose client secret is stored. */
+async function withClientSecret(ids: string[]): Promise<Set<string>> {
+	const rows = await collections.mcpConnectors
+		.find(
+			{
+				_id: { $in: ids.map((id) => new ObjectId(id)) },
+				"registration.clientSecretSealed": { $exists: true },
+			},
+			{ projection: { _id: 1 } }
+		)
+		.toArray();
+	return new Set(rows.map((row) => row._id.toString()));
+}
+
+async function envConnectors(
+	locals: App.Locals,
+	detailed: boolean
+): Promise<ListedConnectorItem[]> {
 	const [policies, switches] = await Promise.all([loadPolicies(), loadSwitches(locals.user?._id)]);
-	return getMcpServers().flatMap((server): ConnectorItem[] => {
+	return getMcpServers().flatMap((server): ListedConnectorItem[] => {
 		const id = baseKey(server.name);
 		const policy = policyIn(policies, id);
 		if (policy.mode === "off") return [];
@@ -50,20 +137,45 @@ async function envConnectors(locals: App.Locals): Promise<ConnectorItem[]> {
 				locked: policy.mode === "locked",
 				status: "ready",
 				tools: toolsOf(knownTools(server.url)),
+				...(detailed ? { detail: envSettings(server.url) } : {}),
 			},
 		];
 	});
 }
 
-export async function apiConnectors(locals: App.Locals): Promise<ConnectorItem[]> {
+export async function apiConnectors(
+	locals: App.Locals,
+	{ detailed = false } = {}
+): Promise<ListedConnectorItem[]> {
 	const userId = locals.user?._id;
 	// Never as an administrator: nothing here is changed or seen as one.
 	const [env, configured, local] = await Promise.all([
-		envConnectors(locals),
+		envConnectors(locals, detailed),
 		userId ? viewsFor(userId) : [],
 		userId ? localConnectorViews(userId) : [],
 	]);
-	const rows = [...configured, ...local].map((view): ConnectorItem => ({
+	const secrets = detailed ? await withClientSecret(configured.map((view) => view.id)) : null;
+	const positions = new Map<string, number>();
+	const extra = (view: McpConnectorView): Partial<ListedConnectorItem> => {
+		if (!secrets) return {};
+		if (!view.local) return { detail: rowSettings(view, secrets.has(view.id)) };
+		const position = positions.get(view.local.deviceId) ?? 0;
+		positions.set(view.local.deviceId, position + 1);
+		return {
+			computer: {
+				id: view.local.deviceId,
+				name: view.local.machineName,
+				server: view.local.server,
+				position,
+				transport: view.local.transport,
+				description: view.local.description ?? null,
+				state: view.local.state,
+				detail: view.local.detail ?? null,
+				allowedTools: view.local.allowedTools ?? null,
+			},
+		};
+	};
+	const rows = [...configured, ...local].map((view): ListedConnectorItem => ({
 		id: view.key,
 		name: view.name,
 		kind: view.local ? "computer" : view.scope === "deployment" ? "deployment" : "personal",
@@ -71,6 +183,7 @@ export async function apiConnectors(locals: App.Locals): Promise<ConnectorItem[]
 		locked: view.mode === "locked",
 		status: statusOf(view),
 		tools: toolsOf(view.tools),
+		...extra(view),
 	}));
 	return [...env, ...rows].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
@@ -134,68 +247,12 @@ export async function connectorDetail(
 	locals: App.Locals,
 	id: string
 ): Promise<ConnectorDetailItem> {
-	const target = await findConnector(locals, id);
-	const item = (await apiConnectors(locals)).find((c) => c.id === id);
-	if (!item) throw none();
-	const empty = {
-		description: null,
-		manageable: false,
-		appsAllowed: true,
-		credentialStored: false,
-		canSignIn: false,
-		keyRefused: false,
-		keyHelpText: null,
-		keyHelpUrl: null,
-		lastError: null,
-		checkedAt: null,
-	};
-	const noAuth = {
-		header: null,
-		clientId: null,
-		ownClient: false,
-		clientSecretStored: false,
-		issuer: null,
-		scopes: [],
-		scopesSupported: [],
-	};
-	if (target.kind === "base") {
-		return {
-			...item,
-			...empty,
-			url: stripAddress(target.url),
-			auth: { type: "managed", ...noAuth },
-		};
-	}
-	const { row, deployment } = target;
-	// Never as an administrator: a deployment's address and error are shown as to anybody.
-	const seen = await view(row, apiUser(locals)._id);
-	const type = { none: "none", token: "key", oauth: "oauth", "user-key": "own_key" } as const;
-	return {
-		...item,
-		...empty,
-		description: seen.description ?? null,
-		url: seen.url,
-		manageable: !deployment,
-		appsAllowed: seen.appsAllowed !== false,
-		auth: {
-			...noAuth,
-			type: type[row.auth],
-			header: seen.tokenHeader ?? null,
-			clientId: seen.clientId ?? null,
-			ownClient: seen.registrationSource === "static",
-			clientSecretStored: Boolean(row.registration?.clientSecretSealed),
-			issuer: seen.issuer ?? null,
-			scopes: seen.scopes ?? [],
-			scopesSupported: seen.scopesSupported ?? [],
-		},
-		credentialStored: row.auth === "none" ? false : seen.connected || Boolean(seen.keyRefused),
-		canSignIn: seen.canAuthorize,
-		keyRefused: Boolean(seen.keyRefused),
-		keyHelpText: seen.keyHelpText ?? null,
-		keyHelpUrl: seen.keyHelpUrl ?? null,
-		lastError: seen.lastError ?? null,
-		checkedAt: seen.checkedAt ?? null,
-	};
+	// Refuses a computer's, and what the user is not offered.
+	await findConnector(locals, id);
+	const item = (await apiConnectors(locals, { detailed: true })).find((c) => c.id === id);
+	if (!item?.detail) throw none();
+	const { detail, ...listed } = item;
+	return { ...listed, ...detail };
 }
 
 /** A refusal of `mcp/manage.ts`, as the API words it. */
