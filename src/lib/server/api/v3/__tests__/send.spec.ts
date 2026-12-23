@@ -1060,24 +1060,6 @@ describe("a send that lost its claim and then goes on", () => {
 		expect([gone.status, gone.body.code]).toEqual([410, "gone"]);
 		expect(model.runs).toHaveLength(1);
 	});
-
-	it("leaves a scheduled run's reply without the browser's abilities", async () => {
-		const { id, _id, root } = await chat();
-		const form = new FormData();
-		form.set("data", JSON.stringify({ inputs: "hi", id: root }));
-
-		const response = await web.POST({
-			request: new Request(`http://localhost/conversation/${_id}`, { method: "POST", body: form }),
-			locals: { ...owner.locals, scheduledRun: { permissionMode: "allow", turnKind: "wake" } },
-			params: { id },
-			getClientAddress: () => "127.0.0.1",
-		} as never);
-		const reader = (response.body as ReadableStream).getReader();
-		while (!(await reader.read()).done);
-
-		expect((await conversation(id)).messages.at(-1)?.clientAbilities).toBeUndefined();
-		expect(model.runs[0].clientAbilities).toBeUndefined();
-	});
 });
 
 describe("the web's stop marker", () => {

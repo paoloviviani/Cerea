@@ -33,7 +33,7 @@ first, a computed host, an encoding, or a target the user did name; and it check
 
 ## Who wrote a message: `origin`
 
-`Message.origin` (`typed` | `schedule` | `wake`) is stamped by the conversation route when it writes a user
+`Message.origin` (`typed` | `schedule` | `wake`) is stamped by `generation/startTurn.ts` when it writes a user
 message, from the kind of request: a browser request is `typed` (a new message and an edit); a headless call
 (`driveTurn`) says what it is through `locals.scheduledRun.turnKind`. The schedule executor passes `schedule`
 only when `promptIsPersons(schedule)`; otherwise it passes `scheduledRun.promptWriter` (`chat` | `agent`,

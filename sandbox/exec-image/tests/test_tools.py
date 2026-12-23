@@ -194,8 +194,13 @@ class Tools(unittest.TestCase):
         self.assertIn("ToolsUnavailable", r["error"])
 
     def test_a_run_that_ends_unblocks_a_waiting_call(self):
-        self.serve(lambda r: time.sleep(5) or text(r))
-        threading.Timer(0.3, lambda: os.unlink(os.path.join(self.bridge, "active"))).start()
+        def end_the_run_and_answer_late(request):
+            # Ended once the call is here: a fixed delay could end it before the code made the call.
+            os.unlink(os.path.join(self.bridge, "active"))
+            time.sleep(5)
+            return text(request)
+
+        self.serve(end_the_run_and_answer_late)
         r = self.run_code("tools.call('slow')")
         self.assertIn("the run ended", r["error"])
 

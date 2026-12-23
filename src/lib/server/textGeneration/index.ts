@@ -16,6 +16,7 @@ import { logger } from "#lib/server/logger.ts";
 import { modelReadsImages } from "./utils/modelReadsImages";
 import { resolvePreprompt } from "./preprompt";
 import { webSearchNoticeFor } from "./webSearchNotice";
+import { toolsUnavailableNote } from "./toolsUnavailableNotice";
 import { locationLine } from "#lib/utils/location.ts";
 import { collections } from "#lib/server/database.ts";
 import { projectContextParts } from "#lib/server/projects.ts";
@@ -287,8 +288,12 @@ async function* textGenerationWithoutTitle(
 	};
 	/** The turn's context for a generation without tools. */
 	const withoutTools = async () => {
-		const note = await pdfEditsNote(null);
-		return note ? [turnContext, note].filter(Boolean).join("\n\n") : turnContext;
+		const noTools = toolsUnavailableNote({
+			toolsEnabled: Boolean(ctx.forceTools ?? ctx.model.supportsTools),
+			messages,
+		});
+		const parts = [turnContext, await pdfEditsNote(null), noTools];
+		return parts.filter(Boolean).join("\n\n") || undefined;
 	};
 
 	const preprocessed = await preprocessMessages(
