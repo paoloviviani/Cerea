@@ -10,6 +10,9 @@ Every route gets a step of the public API (ADR 0169, section 13) or a place outs
 - **Place:** `0` done, `1` to `4` the step that gives the route's job to `/api/v3`,
   `outside: <why>` stays as it is, `removed: <why>` can be deleted.
 
+**†** after what a route is for: the web interface no longer calls it. It stays for pages open during
+an upgrade, scripts and tests.
+
 A route with a step is removed once the web interface and the other programs that call it use
 `/api/v3`.
 
@@ -153,8 +156,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/models/[namespace]/subscribe`         | POST             | set as the user's model | 1                            |
 | `/api/v2/models/[namespace]/[model]/subscribe` | POST             | set as the user's model | 1                            |
 | `/api/v2/models/old`                           | GET              | always an empty list    | removed: nothing replaces it |
-| `/api/v2/custom-models`                        | GET POST         | list, create            | 1                            |
-| `/api/v2/custom-models/[id]`                   | GET PATCH DELETE | read, change, delete    | 1                            |
+| `/api/v2/custom-models`                        | GET POST         | list, create †          | 1                            |
+| `/api/v2/custom-models/[id]`                   | GET PATCH DELETE | read, change, delete †  | 1                            |
 | `/models/[...model]/thumbnail.png`             | GET              | link preview picture    | outside: web page asset      |
 
 ### Chats

@@ -18,7 +18,12 @@
 -->
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { base } from "#lib/utils/base.ts";
+	import { ApiV3Error } from "#lib/utils/apiV3.ts";
+	import {
+		createCustomModel,
+		deleteCustomModel,
+		updateCustomModel,
+	} from "#lib/utils/customModelsApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { invalidateAll } from "$app/navigation";
@@ -97,18 +102,21 @@
 
 	// ---- custom models ------------------------------------------------------
 
-	async function api<T>(
-		path: string,
-		init?: { method?: string; headers?: Record<string, string>; body?: string }
-	): Promise<T> {
-		const response = await fetch(`${base}/api/v2/custom-models${path}`, init);
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["models.custom.error_status"]({ status: response.status })
-			);
+	/** The API names the field that failed, not what to do about it. */
+	const fieldSentences: Record<string, () => string> = {
+		"body.name": m["models.custom.form.name_required"],
+		"body.baseModelId": m["models.custom.form.base_required"],
+		"body.systemPrompt": m["models.custom.form.instructions_required"],
+		"body.description": m["models.custom.form.description_invalid"],
+	};
+
+	function sentence(err: unknown, fallback: string): string {
+		if (!(err instanceof ApiV3Error)) return err instanceof Error ? err.message : fallback;
+		if (!err.code) return m["models.custom.error_status"]({ status: err.status });
+		if (err.code === "invalid_request" && err.fields.length > 0) {
+			return fieldSentences[err.fields[0]]?.() ?? fallback;
 		}
-		return response.status === 204 ? (undefined as T) : await response.json();
+		return err.message;
 	}
 
 	function begin(model: CustomModelView | null) {
@@ -136,22 +144,16 @@
 		busy = true;
 		failure = null;
 		try {
-			const payload = JSON.stringify({
+			const payload = {
 				name: name.trim(),
 				baseModelId,
 				systemPrompt,
 				// Always sent so that clearing it on an edit clears it.
 				description: description.trim() || null,
-			});
-			const headers = { "Content-Type": "application/json" };
-			const body = editing
-				? await api<{ data: CustomModelView }>(`/${editing.id}`, {
-						method: "PATCH",
-						headers,
-						body: payload,
-					})
-				: await api<{ data: CustomModelView }>("", { method: "POST", headers, body: payload });
-			const saved = body.data;
+			};
+			const saved = editing
+				? await updateCustomModel(editing.id, payload)
+				: await createCustomModel(payload);
 			rows = editing
 				? rows.map((row) => (row.id === saved.id ? saved : row))
 				: [...rows, saved].sort((a, b) => a.name.localeCompare(b.name));
@@ -159,7 +161,7 @@
 			// The pickers read the layout's model list: reload it.
 			await invalidateAll();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["models.custom.save_failed"]();
+			failure = sentence(err, m["models.custom.save_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -170,12 +172,12 @@
 		busy = true;
 		failure = null;
 		try {
-			await api<void>(`/${model.id}`, { method: "DELETE" });
+			await deleteCustomModel(model.id);
 			rows = rows.filter((row) => row.id !== model.id);
 			confirmingId = null;
 			await invalidateAll();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["models.custom.delete_failed"]();
+			failure = sentence(err, m["models.custom.delete_failed"]());
 		} finally {
 			busy = false;
 		}
