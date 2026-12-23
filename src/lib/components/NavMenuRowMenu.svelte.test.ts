@@ -19,7 +19,7 @@ describe("the sidebar row menu keeps its chat when the list re-sorts", () => {
 	beforeEach(() => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ conversations: [] }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null }))
 		);
 		host = document.createElement("div");
 		host.id = "app";

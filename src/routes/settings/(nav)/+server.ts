@@ -31,10 +31,7 @@ const settingsSchema = z.object({
 	// search tier, and a missing search backend withholds the tool rather
 	// than failing.
 	webSearchEnabled: z.boolean().optional(),
-	// Absent means `manual` (every gated tool call asks). The v2 settings
-	// endpoint (`api/v2/user/settings`) carries this same field — the client
-	// store saves through THIS route, so a field added only there is
-	// silently stripped here and never persists.
+	// Absent means `manual` (every gated tool call asks).
 	toolApprovalPolicy: z.enum(["always-allow", "manual"]).optional(),
 	// Off by default and stored as absent: opt-in to the code sandbox's
 	// micropip reaching the public PyPI index, on top of the vendored
@@ -47,7 +44,7 @@ const settingsSchema = z.object({
 	memoryEnabled: z.boolean().optional(),
 	// On unless `false` (absent counts as on): the Resources, Agents switch "Let my agents talk to
 	// my other computers" (ADR 0121). The deployment's CODE_RELAYED_COORDINATION_ENABLED can
-	// withdraw it. The client store saves through THIS route.
+	// withdraw it.
 	relayedCoordinationEnabled: z.boolean().optional(),
 	// Off by default and stored as absent: asks the gateway to send the hidden
 	// values back with each answer, for the turn details.

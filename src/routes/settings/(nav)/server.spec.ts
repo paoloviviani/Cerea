@@ -6,11 +6,9 @@ import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import { PATCH as settingsPATCH, POST as legacySettingsPOST } from "./+server";
 
 /**
- * The client settings store saves through THIS route (`POST /settings`),
- * not the v2 API. A field added only to the v2 schema is silently stripped
- * here by zod and never persists — which is how the previous fetch policy
- * shipped without ever reaching Mongo. This pins the save path it actually
- * takes.
+ * `POST /settings` is the whole-row save of pages open during an upgrade, and
+ * `PATCH` the web's save of its own settings. A field missing from the route's
+ * schema is silently stripped by zod and never persists.
  */
 beforeAll(async () => {
 	await ready;
