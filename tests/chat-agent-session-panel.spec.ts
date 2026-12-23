@@ -120,6 +120,90 @@ for (const { name, viewport } of [
 	});
 }
 
+test("a card that follows a long message in the panel has its buttons in view", async ({
+	page,
+	db,
+	session,
+	seedConversation,
+}) => {
+	await stubCodeStatus(page);
+	const { fake, model, deviceId } = await openShop(page, db, session);
+	const sessionId = "ses-cart";
+	const text = Array.from({ length: 10 }, (_, i) => `Step ${i + 1} of what to do`).join("\n");
+	fake.onOp("session.prompt", () => {
+		const at = new Date().toISOString();
+		const push = fake.pushEvent.bind(fake, sessionId);
+		setTimeout(() => {
+			push({ kind: "status", status: "busy" });
+			push({ kind: "message", message: { id: "m_long", role: "user", createdAt: at } });
+			push({
+				kind: "part",
+				part: { id: "p_long", messageId: "m_long", role: "user", type: "text", text },
+			});
+			push({ kind: "message", message: { id: "m_ask", role: "assistant", createdAt: at } });
+			push({
+				kind: "permission.asked",
+				request: {
+					id: "perm-long",
+					sessionId,
+					tool: "bash",
+					title: "python3 -m pytest",
+					patterns: ["python3 -m pytest"],
+					metadata: { command: "python3 -m pytest" },
+					always: [],
+				},
+			});
+		}, 300);
+		return {};
+	});
+	const own = model.sessions.find((s) => s.id === sessionId);
+	const user = await db.collection("users").findOne({});
+	const conversationId = await seedConversation({
+		title: "Cart totals",
+		raw: { userId: user?._id },
+		messages: [
+			{ from: "system", content: "" },
+			{ from: "user", content: "Ask an agent to check the cart" },
+			{
+				from: "assistant",
+				content: "I started a session for it.",
+				extra: {
+					updates: [
+						{
+							type: "agentSession",
+							action: "started",
+							deviceId,
+							workspaceId: "ws-shop",
+							sessionId,
+							title: own?.title ?? "",
+							labels: { device: "ada-workstation", workspace: "shop-api" },
+						},
+						{ type: "finalAnswer", text: "I started a session for it.", interrupted: false },
+					],
+				},
+			},
+		],
+	});
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
+	await page.getByRole("button", { name: `Follow ${own?.title} here` }).click();
+	const pane = page.getByTestId("agent-session-pane");
+	await expect(pane.getByRole("combobox")).toBeVisible({ timeout: 30_000 });
+	await sendFromPane(page, text);
+	const allow = pane.getByRole("button", { name: "Allow once" });
+	await expect(allow).toBeAttached({ timeout: 30_000 });
+	// What a click at the button's middle would hit: the button, not the message box or a jump
+	// button.
+	await expect
+		.poll(() =>
+			allow.evaluate((button) => {
+				const { x, y, width, height } = button.getBoundingClientRect();
+				return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+			})
+		)
+		.toBe(true);
+});
+
 async function sendFromPane(page: Page, text: string) {
 	const pane = page.getByTestId("agent-session-pane");
 	const box = pane.getByRole("combobox");
