@@ -137,6 +137,19 @@ func askWorkdir(meta map[string]any) string {
 	return ""
 }
 
+// cardFinding is the class a card is stamped with and the secret found in its
+// call. On a root on Secret rules they are what Decide found: its outgoing check
+// counts a credential store on an outbound line, reads a computed word narrowly,
+// and a credential store that is only read is no secrets ask. Otherwise they are
+// ClassOf and the value guard.
+func (mc *machine) cardFinding(rh backend.RuleHost, req backend.PermissionRequest, pol decide.Policy, dr decide.Request) (decide.Class, *decide.SecretLeak) {
+	if st := mc.rootState(rh, req.SessionID); st.SecretRules {
+		res := decide.Decide(pol, st, dr)
+		return res.Class, res.Leak
+	}
+	return decide.ClassOf(pol, dr), pol.Protected.SecretValueLeak(dr)
+}
+
 // askClass is the permission class a card carries (PROTOCOL.md §7): galopin's
 // own gp_ asks are the agents class; any other is classified by the one
 // function.
@@ -155,20 +168,25 @@ func (mc *machine) askClass(dir string, req backend.PermissionRequest) (string, 
 	}
 	dr := mc.askRequest(dir, req)
 	pol := mc.decidePolicy(rh)
-	// a call that carries a secret's value is never a plain read
-	if pol.Protected.SecretValueLeak(dr) != nil {
-		return string(decide.ClassOf(pol, dr)), false
+	class, leak := mc.cardFinding(rh, req, pol, dr)
+	// a call in which a secret was found is never a plain read
+	if leak != nil {
+		return string(class), false
 	}
-	return string(decide.ClassOf(pol, dr)), askReadOnly(pol, dr, req.Metadata)
+	return string(class), askReadOnly(pol, dr, req.Metadata)
 }
 
-// askLeak is the key and file of the local secret whose value an ask's call
-// carries, "" when it carries none (C73). Names only.
+// askLeak is the key and file of the local secret the secret check found in an
+// ask's call (C73), "" when it found none. Names only.
 func (mc *machine) askLeak(dir string, req backend.PermissionRequest) (string, string) {
 	if strings.HasPrefix(req.ID, "gp_") {
 		return req.SecretKey, req.SecretFile // set where galopin raised it
 	}
-	if leak := mc.protected.SecretValueLeak(mc.askRequest(dir, req)); leak != nil {
+	rh, ok := mc.ruleHost()
+	if !ok {
+		return "", ""
+	}
+	if _, leak := mc.cardFinding(rh, req, mc.decidePolicy(rh), mc.askRequest(dir, req)); leak != nil {
 		return leak.Key, leak.File
 	}
 	return "", ""

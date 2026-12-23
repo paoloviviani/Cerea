@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -269,5 +270,42 @@ func TestSecretValueMoreOutboundTools(t *testing.T) {
 	// all of gh is outbound now (a body file, a comment, a view of someone else's issue can send text)
 	if l := p.Protected.SecretValueLeak(bashReq(ws, `gh pr view 12 `+testSecret)); l == nil {
 		t.Errorf("gh pr view was not checked")
+	}
+}
+
+// A netrc line whose password holds "=" or ": " is still found, and no part of
+// the password becomes the key's name.
+func TestNetrcPasswordWithASeparatorStaysOutOfTheKeyName(t *testing.T) {
+	for _, line := range []string{
+		"machine host.example login u password Zq81xKp0=TvR4mNb7",
+		"login u password Zq81xKp0=TvR4mNb7",
+		"password Zq81xKp0=TvR4mNb7",
+	} {
+		got := parseSecrets(line + "\n")
+		if len(got) != 1 || got[0].key != "password" || !slices.Contains(got[0].needles, "Zq81xKp0=TvR4mNb7") {
+			t.Errorf("%q: entries = %+v", line, got)
+		}
+	}
+	got := parseSecrets("password = Zq81xKp0TvR4mNb7\n")
+	if len(got) != 1 || got[0].key != "password" {
+		t.Errorf("an ini line: entries = %+v", got)
+	}
+}
+
+// A line that starts like netrc but holds no netrc value is still KEY=VALUE.
+func TestParseSecretsNetrcLookalikeFallsBackToKeyValue(t *testing.T) {
+	for _, line := range []string{"account id = ABCDEFGH12345678", "password for db: ABCDEFGH12345678"} {
+		got := parseSecrets(line + "\n")
+		if len(got) != 1 || !slices.Contains(got[0].needles, "ABCDEFGH12345678") {
+			t.Errorf("%q: entries = %+v", line, got)
+		}
+	}
+	// a netrc value already seen is not read again as KEY=VALUE, which would name the key after it
+	line := "password Zq81xKp0=TvR4mNb7WwYy12345\n"
+	if got := parseSecrets(line + line); len(got) != 1 || got[0].key != "password" {
+		t.Errorf("a repeated netrc line: entries = %+v", got)
+	}
+	if got := parseSecrets("account id = short\n"); len(got) != 0 {
+		t.Errorf("a short value: entries = %+v", got)
 	}
 }

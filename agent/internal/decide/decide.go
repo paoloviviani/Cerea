@@ -477,9 +477,10 @@ func Decide(p Policy, s State, r Request) Result {
 	res.Category, res.Class = cat, class
 	switch {
 	case res.Verdict != Reject && leak != nil:
-		// The value of a local secret in an outbound command always comes to the
-		// user: not Auto's map, not Allow, not a limit, not an exception. Plan,
-		// a deny and the floor already refused above.
+		// A secret found leaving (its value, or a file that holds secrets) is
+		// always a card on Ask and Auto, whatever Auto's map or an exception
+		// says; who answers it on Auto is the client's choice. Allow returned
+		// above; Plan, a deny and the floor already refused.
 		res.Verdict, res.Step, res.Leak = Card, "secret-value", leak
 	case res.Verdict == Once && loop:
 		res.Verdict, res.Step = Card, "loop"

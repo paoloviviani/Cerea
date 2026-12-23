@@ -716,7 +716,7 @@
 							/>
 						</div>
 						<pre
-							class="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-ink-muted">{summary?.detail &&
+							class="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-ink-muted">{summary?.detail &&
 							toolApproval.tool.toLowerCase() === "bash"
 								? summary.detail
 								: argsJson}</pre>

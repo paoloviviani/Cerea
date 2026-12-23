@@ -31,28 +31,32 @@ New sessions start on **Ask**. To start on another step, set **Begin in** under
 "Asks" means an approval card comes to you. "Row" means your setting for that kind of action
 ([Auto](#auto)).
 
-| Action                                                      | Plan        | Ask      | Auto                      | Allow |
-| ----------------------------------------------------------- | ----------- | -------- | ------------------------- | ----- |
-| Read or search inside the project                           | Runs        | Runs     | Runs                      | Runs  |
-| Edit a file in the project                                  | Refused[^1] | Asks     | Row                       | Runs  |
-| Run a command                                               | Refused     | Asks     | Row                       | Runs  |
-| Fetch or search the web                                     | Refused     | Asks     | Row                       | Runs  |
-| Read or write outside the project                           | Refused[^2] | Asks     | Row                       | Runs  |
-| Read or edit a `.env` file                                  | Refused     | Asks     | As any other file[^3]     | Runs  |
-| Read a credential store (`~/.ssh`, `~/.aws` and the like)   | Refused     | Asks     | Asks, unless Secret rules | Runs  |
-| A command or call that would send a secret off the computer | Refused     | Asks     | Asks                      | Runs  |
-| Edit `.git` or CI configuration with the editing tools      | Refused     | Asks     | Asks                      | Runs  |
-| Start, message or read other sessions                       | Refused[^4] | Asks[^4] | Row                       | Runs  |
-| Connector and other tools                                   | Refused     | Asks     | Row                       | Runs  |
-| The agent repeating the same action                         | Refused     | Asks     | Asks                      | Runs  |
+| Action                                                      | Plan        | Ask      | Auto                  | Allow |
+| ----------------------------------------------------------- | ----------- | -------- | --------------------- | ----- |
+| Read or search inside the project                           | Runs        | Runs     | Runs                  | Runs  |
+| Edit a file in the project                                  | Refused[^1] | Asks     | Row                   | Runs  |
+| Run a command                                               | Refused     | Asks     | Row                   | Runs  |
+| Fetch or search the web                                     | Refused     | Asks     | Row                   | Runs  |
+| Read or write outside the project                           | Refused[^2] | Asks     | Row                   | Runs  |
+| Read or edit a `.env` file                                  | Refused     | Asks     | As any other file[^3] | Runs  |
+| Read a credential store (`~/.ssh`, `~/.aws` and the like)   | Refused     | Asks     | Row[^5]               | Runs  |
+| A command or call that would send a secret off the computer | Refused     | Asks     | Row[^6]               | Runs  |
+| Edit `.git` or CI configuration with the editing tools      | Refused     | Asks     | Asks                  | Runs  |
+| Start, message or read other sessions                       | Refused[^4] | Asks[^4] | Row                   | Runs  |
+| Connector and other tools                                   | Refused     | Asks     | Row                   | Runs  |
+| The agent repeating the same action                         | Refused     | Asks     | Asks                  | Runs  |
 
 [^1]: Plan files under `.opencode/plans/` can be written.
 
 [^2]: Reading in the [safe directories](#limits-that-always-hold) runs.
 
-[^3]: On Auto a `.env` file is an ordinary file. Reading one inside the project runs; editing it, naming it in a command or reaching one outside the project follows that row. Where the row is **Reviewer** or **You**, it comes to you: the reviewer is not given `.env` files.
+[^3]: On Auto a `.env` file is an ordinary file. Reading one inside the project runs; editing it, naming it in a command or reaching one outside the project follows that row. Where the row is **Reviewer** or **You**, the **secrets** row decides too ([Auto](#auto)).
 
 [^4]: Listing sessions never asks, and reading a session this one started is allowed even on Plan. A session and the one it started can also message each other without a card on Ask. On Ask and Auto, reading or messaging a session in another workspace asks even where the row runs, and so does a message sent by a subagent. A call to **another computer** asks on Ask, Auto and Allow, except listing.
+
+[^5]: The **secrets** row decides, and the action's own row on **You** keeps it with you ([Auto](#auto)). With outside access on **Secret rules**, the file tools open a credential store without asking.
+
+[^6]: With outside access on **Secret rules** it always comes to you. Otherwise the **secrets** row and the action's own row decide, and with **Reviewer** your reviewer model is the only check.
 
 Questions the agent asks you always wait for you. Listing connectors, keeping its task list, showing
 you a file and starting a subagent need no approval: the subagent's own actions follow the same step.
@@ -89,6 +93,26 @@ On Auto, each kind of action has a row, under **Resources → Agents → On Auto
 available. **You** asks you. Auto never silently becomes Allow: without a reviewer, everything set to
 Reviewer comes to you.
 
+The **secrets** row also decides what touches a secret: opening a credential store such as `~/.ssh`,
+an action that names a `.env` file (a command run inside a virtual machine or a container included),
+and a command or call that galopin sees could send a secret off the computer. The reviewer judges one
+only when neither that row nor the action's own row is on **You**; for a command, the commands row
+must not be on **You** either. The action's own row is the one it would have without the secret: a file
+outside the project counts for outside access, and so does a file given with its full path. As the
+secrets row starts on **You**, these come to you until you set it to **Reviewer**. An action that only
+names a `.env` file, and whose own row lets it run, shows no card, so the secrets row does not stop it.
+
+!!! warning "With Reviewer, the reviewer model is the only check"
+
+    With these rows on **Reviewer**, your reviewer can let a secret leave the computer: nothing else
+    stops it. It gets the command as written, so a secret typed into it goes to the reviewer's model
+    provider and into the review log. To be asked yourself before a secret leaves, keep outside access
+    on **Secret rules** (where it starts) or the secrets row on **You**.
+
+galopin does not see a `.env` file sent from inside a quoted command (`sh -c '…'`, also in a virtual
+machine or a container). There your rows decide, on Secret rules too: on **Reviewer** the reviewer's
+policy is what stops it, and a commands row on **Runs** shows no card at all.
+
 ### Secret rules
 
 This choice is for the outside-access row, and it is meant for a careless agent, not a hostile one:
@@ -104,12 +128,16 @@ computer:
 A variable or `$(…)` in a command counts only where it could be a file being sent, so
 `git push origin $BRANCH` is no reason to ask, and neither is a key used to log in (`ssh -i`,
 `--kubeconfig`, `KUBECONFIG=` and similar). Commands and edits inside the project still follow their own
-rows: `cat ~/.ssh/config` in a shell is a command.
+rows: `cat ~/.ssh/config` in a shell is a command. It runs where the commands row is on **Runs**;
+otherwise the **secrets** row has a say too.
 
-With **Reviewer**, **You** or **Runs** on this row, credential stores ask you, and so does an outgoing
-command with a part galopin cannot read. The checks in [Secrets and `.env` files](#secrets-and-env-files)
-apply whatever the row says. An older galopin does not know Secret rules and asks you
-for every outside action instead.
+With Secret rules, a command or call seen sending a secret out always comes to you, whatever the
+secrets row says, and so does a command galopin cannot check at all. With **Reviewer**, **You** or **Runs** on this row, credential stores and outgoing
+commands with a part galopin cannot read raise a card for the secrets row. The checks in
+[Secrets and `.env` files](#secrets-and-env-files) apply whatever the row says. An older galopin does
+not know Secret rules and raises a card for every outside action instead. One that knows them but was
+not updated since sends you every command that opens a credential store while outside access is on
+**Secret rules**.
 
 ### The reviewer
 
@@ -131,14 +159,21 @@ short, and whether an outgoing address came from you. It does not see tool outpu
 the model's provider** and counts against your quota. To keep one computer's commands and paths away
 from it, choose **Never auto review requests** in the computer's **⋯** menu.
 
-It never gets: the agent's own configuration, credential files and `.env` files, a secret's value,
-writes to CI configuration or `.git`, or a repeating agent. Those always come to you. So does any
-action when the reviewer cannot be reached, answers something unusable, has used its hourly allowance
-for that computer, or when you have turned off background access (sign in again to turn it on).
+It never judges actions naming the agent's own configuration, edits to CI configuration or `.git`, a
+repeating agent, calls to your other computers, or, with outside access on Secret rules, anything seen
+sending a secret off the computer. All of these come to you, except that what names the agent's own
+configuration may instead be refused, or run where its row is on **Runs**. An action also comes to you
+when the reviewer cannot be reached, answers something unusable, has used its hourly allowance for that
+computer, or when you have turned off background access (sign in again to turn it on).
+
+When it judges an action that galopin's secret check marked, it is told which key or file was seen,
+never the value on its own. The command itself is sent as written. For a connector or other tool call
+it sees the call's name, not its arguments.
 
 **Plain reads skip it.** With a reviewer on and the commands row on Reviewer, a command galopin can
 prove is a harmless read inside the workspace (such as `git status` or `docker compose ps`) runs at
-once, marked _Auto-allowed: read-only_.
+once, marked _Auto-allowed: read-only_. A command that names a `.env` file or a credential store is
+never treated this way.
 
 An allowed card says _Auto-allowed by reviewer model_; a card sent to you says why. Under the message
 box, **Auto: reviewer unavailable** or a notice that no reviewer model is set tells you that asks are
@@ -152,11 +187,14 @@ On **Ask** and **Auto**, galopin checks outgoing commands and tool calls in two 
 
 - **A secret's value.** Values of at least 12 characters from the workspace's `.env` files and from
   credential files such as `~/.aws/credentials`, `~/.npmrc` or `~/.netrc` are searched for in the
-  text, also base64, URL or hex encoded. A match asks you, names the key and file (never the value),
-  and cannot be remembered or answered by the reviewer.
+  text, also base64, URL or hex encoded. A match raises a card that names the key and file (never the
+  value) and cannot be remembered.
 - **The file itself.** A command that sends out and names a `.env` or credential file, or sends a
-  folder holding one, asks. So does an outgoing command with a part galopin cannot read, unless
-  Secret rules apply.
+  folder holding one, raises a card. So does an outgoing command with a part galopin cannot read,
+  unless Secret rules apply.
+
+On Ask the card comes to you. On Auto it comes to you with outside access on Secret rules; otherwise
+the [secrets row and the action's own row](#auto) say who answers it.
 
 **Allow runs none of these checks.** On Allow, an agent may read any secret and send it anywhere.
 
@@ -200,6 +238,8 @@ Start a new session.
 - **Programs that do the reading themselves.** A script, `python -c`, `node -e`, `npm publish` or
   `docker build` of a folder holding a `.env`, a `git push` of a repository that committed one, or a
   tool that uploads its own configuration.
+- **A quoted command.** What `sh -c '…'` or `bash -c '…'` runs, on this computer or in a virtual machine
+  or container, is not read for the files it sends.
 - **Built or split values.** A value in a variable such as `$API_KEY`, assembled from pieces, or written
   to a file and then sent. A computed file read into an argument. A `.env` two or more folders below the
   one sent.
