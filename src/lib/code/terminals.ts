@@ -5,7 +5,7 @@ import { TERMINAL_CONNECT_PATH } from "#lib/api/v3/terminalSocket.ts";
 import type { Terminal } from "#lib/types/machineProtocol.ts";
 import { apiV3 } from "#lib/utils/apiV3.ts";
 import { base } from "#lib/utils/base.ts";
-import { codeV3, panelError } from "#lib/code/client.ts";
+import { codeError, codeV3 } from "#lib/code/v3.ts";
 
 // -- the terminal (ADR 0090, PROTOCOL.md §9) ----------------------------------
 
@@ -103,7 +103,7 @@ export async function mintTerminalTicket(deviceId: string, terminalId: string): 
 		});
 		return ticket;
 	} catch (err) {
-		const error = panelError(err);
+		const error = codeError(err);
 		// Older than the terminal's own window is older than /code's: the whole
 		// panel is stale, not just this ticket.
 		if ((error as { code?: string }).code === "reauth_required") {

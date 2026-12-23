@@ -86,6 +86,7 @@ const diff = z
 			.describe(
 				"A side is over 1 MiB, so neither is sent, and `binary`, `newFile` and `deleted` are false whatever the file is."
 			),
+		reason: z.string().optional().describe("When `large`: what the computer said."),
 	})
 	.meta({ id: "GitDiff" });
 

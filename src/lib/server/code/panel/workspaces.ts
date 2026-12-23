@@ -28,6 +28,7 @@ export async function archiveWorkspace(
 			) {
 				const { status, message } = opRefusal(err);
 				refuse(status, "worktree_has_changes", message, {
+					details: { output: message },
 					detail:
 						"The worktree has changes or new files that are not committed. Send `force` to remove it with them. Files git ignores, such as `.env`, are not counted: removing the worktree always deletes them.",
 				});

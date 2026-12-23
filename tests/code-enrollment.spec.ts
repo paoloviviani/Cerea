@@ -74,10 +74,10 @@ async function installBaseStubs(page: Page, agentEnrollmentExpired = false) {
 			}),
 		})
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({ workspaces: [{ id: WS, name: "repo", path: "/repo" }] }),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
 	await page.route("**/api/v2/code/v1/agents?*", (route) =>
@@ -157,11 +157,11 @@ test("an offline device never reads as a dead credential, and its tree is never 
 	);
 	// Overrides installBaseStubs' handler: this scenario asserts the tree
 	// never calls it at all for an offline device (X4).
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) => {
+	await page.route("**/api/v3/workspaces?*", (route) => {
 		workspacesRequested = true;
 		return route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({ workspaces: [] }),
+			body: JSON.stringify({ items: [], nextCursor: null }),
 		});
 	});
 
@@ -226,8 +226,11 @@ test.describe("live lists", () => {
 				}),
 			})
 		);
-		await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
-			route.fulfill({ contentType: "application/json", body: superjsonBody({ workspaces: [] }) })
+		await page.route("**/api/v3/workspaces?*", (route) =>
+			route.fulfill({
+				contentType: "application/json",
+				body: JSON.stringify({ items: [], nextCursor: null }),
+			})
 		);
 		await page.route("**/api/v2/code/v1/agents?*", (route) =>
 			route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })

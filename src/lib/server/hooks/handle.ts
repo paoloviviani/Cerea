@@ -309,7 +309,7 @@ function unsupportedBody(event: RequestEvent): string | null {
 	// form.
 	const RAW_BODY_API_PATHS = new Set([`${base}/api/transcribe`]);
 
-	// The file browser's upload chunk (`codeApi.ts` `uploadWorkspaceFile`)
+	// The old route's upload chunk, still sent by pages open during an upgrade
 	// is raw bytes sent as `application/octet-stream`. That type is not
 	// CORS-safelisted, so a cross-site page cannot send it without a
 	// preflight, which this app never grants: the CSRF property the gate

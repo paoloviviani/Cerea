@@ -14,8 +14,9 @@ export const GET = agentRoute(
 		try {
 			return diffItem(await callOp(() => link.gitDiff({ workspaceId, path, staged })));
 		} catch (thrown) {
-			if (panelRefusal(thrown)?.code !== "file_too_large") throw thrown;
-			return largeDiff(path, staged);
+			const refusal = panelRefusal(thrown);
+			if (refusal?.code !== "file_too_large") throw thrown;
+			return largeDiff(path, staged, refusal.detail);
 		}
 	}
 );

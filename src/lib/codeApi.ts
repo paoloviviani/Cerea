@@ -1,8 +1,8 @@
 /**
  * Talking to the coding-agent panel from a page, through this app's own endpoints.
  *
- * Changing a computer (confirm, remove, upgrade, its switches) goes to `/api/v3/computers`; every
- * other call goes to `/api/v2/code/<path>`. Pairing rows are brokered by Cerea
+ * Computers, workspaces, files, git, terminals and schedules go to `/api/v3`; agents and their
+ * sessions still go to `/api/v2/code/<path>`. Pairing rows are brokered by Cerea
  * itself (per-user Mongo records); live agent state is forwarded to the
  * paired machine over the socket it dialled out on (spec §8). Either way
  * the browser holds no secret — putting one on the page would make every

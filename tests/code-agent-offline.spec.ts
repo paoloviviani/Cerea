@@ -49,7 +49,7 @@ test("@smoke an offline device's open agent shows a clean offline state and asks
 	const machineCalls: string[] = [];
 	for (const pattern of [
 		`**/api/v2/code/v1/agents/${AGENT}?*`,
-		"**/api/v2/code/v1/workspaces?*",
+		"**/api/v3/workspaces?*",
 		`**/api/v2/code/v1/agents/${AGENT}/subagents?*`,
 		`**/api/v2/code/agents/${AGENT}/stream?*`,
 	]) {

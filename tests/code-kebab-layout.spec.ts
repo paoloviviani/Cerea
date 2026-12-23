@@ -32,14 +32,15 @@ async function stubCodePanel(page: Page) {
 			body: superjsonBody({ devices: [{ id: DEVICE, name: "e2e box", status: "paired" }] }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
-				workspaces: [
+			body: JSON.stringify({
+				items: [
 					{ id: WS1, name: WS1_NAME, path: "/repo/one" },
 					{ id: WS2, name: WS2_NAME, path: "/repo/two" },
 				],
+				nextCursor: null,
 			}),
 		})
 	);

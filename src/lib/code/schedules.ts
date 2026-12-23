@@ -3,7 +3,7 @@
 import type { ScheduleItem, ScheduleRunItem } from "#lib/api/v3/schedules.ts";
 import type { Recurrence, ScheduleRunView, ScheduleView } from "#lib/types/Schedule.ts";
 import { ApiV3Error, apiV3 } from "#lib/utils/apiV3.ts";
-import { panelError } from "#lib/code/client.ts";
+import { codeError } from "#lib/code/v3.ts";
 
 export type { Recurrence, ScheduleRunView, ScheduleView };
 
@@ -32,11 +32,11 @@ async function call<T = void>(path: string, options?: Parameters<typeof apiV3>[1
 		return await apiV3<T>(path, options);
 	} catch (err) {
 		if (badTimetable(err)) {
-			throw panelError(
+			throw codeError(
 				new ApiV3Error(err.status, { code: err.code, detail: BAD_TIMETABLE }, BAD_TIMETABLE)
 			);
 		}
-		throw panelError(err);
+		throw codeError(err);
 	}
 }
 
@@ -207,6 +207,6 @@ export async function previewRecurrence(
 		if (err instanceof ApiV3Error && err.code === "invalid_request") {
 			return { ok: false, error: err.message };
 		}
-		throw panelError(err);
+		throw codeError(err);
 	}
 }

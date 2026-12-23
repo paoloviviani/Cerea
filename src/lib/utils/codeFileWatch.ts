@@ -1,6 +1,6 @@
 /**
  * The explorer's live refresh (ADR 0135): one EventSource on the workspace's
- * `files-events` stream while the panel is visible, and none while it is not.
+ * file-events stream while the panel is visible, and none while it is not.
  *
  * The notices are lossy (PROTOCOL.md §9.5), so every (re)connection calls
  * `onOpen`: the caller re-lists what it shows, then relies on `onChange`. A

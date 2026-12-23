@@ -65,10 +65,10 @@ test("asks show on every page, and on the card of the chat that started the sess
 			}),
 		})
 	);
-	await page.route("**/api/v2/code/v1/workspaces?*", (route) =>
+	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
-			body: body({ workspaces: [{ id: WS, name: "repo", path: "/repo" }] }),
+			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
 	await page.route("**/api/v2/code/agents/*/stream?*", (route) =>

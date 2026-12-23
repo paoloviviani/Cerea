@@ -79,9 +79,12 @@ async function stub(page: Page) {
 		body: superjson.stringify(body),
 	});
 	await page.route("**/api/v2/code/devices", (r) => r.fulfill(ok({ devices: DEVICES })));
-	await page.route("**/api/v2/code/v1/workspaces?*", (r) => {
-		const d = new URL(r.request().url()).searchParams.get("device") ?? "";
-		return r.fulfill(ok({ workspaces: WORKSPACES[d] ?? [] }));
+	await page.route("**/api/v3/workspaces?*", (r) => {
+		const d = new URL(r.request().url()).searchParams.get("computerId") ?? "";
+		return r.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({ items: WORKSPACES[d] ?? [], nextCursor: null }),
+		});
 	});
 	await page.route("**/api/v2/code/v1/agents?*", (r) => {
 		const d = new URL(r.request().url()).searchParams.get("device") ?? "";

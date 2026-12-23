@@ -3,8 +3,6 @@
 import superjson from "superjson";
 import { base } from "#lib/utils/base.ts";
 import { flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
-import { apiV3, ApiV3Error, type ApiV3Options } from "#lib/utils/apiV3.ts";
-import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 import { type CodeEndpoint, type CodeInput, type CodeResponse } from "#lib/codeContract.ts";
 
 export class CodeApiError extends Error {
@@ -20,25 +18,6 @@ export class CodeApiError extends Error {
 }
 
 export const STALE_SIGN_IN = "Your sign-in is older than 7 days. Sign in again.";
-
-/** A refusal of `/api/v3` as the panel's own error; a stale sign-in also hides the panel. */
-export function panelError(err: unknown): unknown {
-	if (!(err instanceof ApiV3Error)) return err;
-	if (err.code === "reauth_required") {
-		flagCodeReauth();
-		return new CodeApiError(STALE_SIGN_IN, 401, err.code);
-	}
-	const message = errorSentence(err, "", (status) => `The request failed with status ${status}.`);
-	return new CodeApiError(message, err.status, err.code);
-}
-
-export async function codeV3<T = void>(path: string, options?: ApiV3Options): Promise<T> {
-	try {
-		return await apiV3<T>(path, options);
-	} catch (err) {
-		throw panelError(err);
-	}
-}
 
 /** Whether a 401's body is the /code guard's `reauth_required` (a superjson
  * body, like every other answer from these routes). */
@@ -91,8 +70,6 @@ type CallInput<E extends CodeEndpoint> =
 
 interface CallOptions {
 	signal?: AbortSignal;
-	/** The raw bytes of an upload chunk. */
-	bytes?: Blob;
 }
 
 /** The URL of an endpoint for these inputs, under this app's base. */
@@ -115,11 +92,8 @@ export function request<E extends CodeEndpoint>(
 		return options.signal ? fetch(url, { signal: options.signal }) : fetch(url);
 	const init: RequestInit = { method: entry.method };
 	if (entry.method === "POST") {
-		init.headers = {
-			"content-type": entry.raw ? "application/octet-stream" : "application/json",
-		};
-		if (entry.raw) init.body = options.bytes;
-		else if (input.body !== undefined) init.body = JSON.stringify(input.body);
+		init.headers = { "content-type": "application/json" };
+		if (input.body !== undefined) init.body = JSON.stringify(input.body);
 	}
 	if (options.signal) init.signal = options.signal;
 	return fetch(url, init);
