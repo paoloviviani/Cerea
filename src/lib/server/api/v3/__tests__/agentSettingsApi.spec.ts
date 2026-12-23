@@ -193,6 +193,61 @@ describe("auto-approval", () => {
 		}
 	);
 
+	it("checks the model the reviewer will use when it is turned on", async () => {
+		await webSave({ ...base, decisionModelId: "judge" });
+		gateway.models = ["other"];
+		for (const change of [{ enabled: true }, { enabled: true, decisionModelId: "judge" }]) {
+			expect([change, ...code(await api(auto.PATCH, change, token))]).toEqual([
+				change,
+				400,
+				"invalid_request",
+			]);
+		}
+		expect(await stored()).toMatchObject({ enabled: false });
+		const picked = await api(auto.PATCH, { enabled: true, decisionModelId: "other" }, token);
+		expect(picked.status).toBe(200);
+		// Already on: saying so again asks nothing, and nor does turning it off.
+		gateway.models = [];
+		for (const change of [{ enabled: true }, { enabled: false }]) {
+			expect((await api(auto.PATCH, change, token)).status).toBe(200);
+		}
+	});
+
+	it.each(["web", "app"])(
+		"ends a computer on the newest rows, and stores them while it is slow (%s)",
+		async (through) => {
+			const c = await computers.machine(owner);
+			Object.assign(c.m.model.sessions[0], { autoClasses: { edit: "ask" } });
+			let release = () => {};
+			const slow = new Promise<void>((resolve) => (release = resolve));
+			let asked = 0;
+			c.m.onOp("session.list", async () => {
+				const sessions = structuredClone(c.m.model.sessions);
+				if (asked++ === 0) await slow;
+				return { sessions };
+			});
+			const sent: string[] = [];
+			c.m.onOp("session.setPermissionMode", (args: unknown) => {
+				sent.push((args as { autoClasses: { edit: string } }).autoClasses.edit);
+				return {};
+			});
+			const save = async (edit: "run" | "you") =>
+				through === "web"
+					? (await webSave({ ...base, perClass: { edit } })).status
+					: (await api(auto.PATCH, { perClass: { edit } }, token)).status;
+
+			const older = save("run");
+			await vi.waitFor(() => expect(asked).toBe(1));
+			const newer = save("you");
+			await vi.waitFor(async () => expect((await stored()).perClass.edit).toBe("you"));
+			// Time for a resend that did not wait its turn to arrive first.
+			await new Promise((r) => setTimeout(r, 300));
+			release();
+			expect(await Promise.all([older, newer])).toEqual([200, 200]);
+			expect(sent).toEqual(["run", "ask"]);
+		}
+	);
+
 	it("keeps what is saved while the gateway is asked", async () => {
 		await webSave(base);
 		gateway.whileAsked = async () => {

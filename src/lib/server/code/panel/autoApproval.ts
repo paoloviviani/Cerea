@@ -110,7 +110,9 @@ async function store(userId: ObjectId, settings: () => Promise<Settings>): Promi
 		return input;
 	});
 	// The new rows reach the user's sessions that are on Auto now (best effort, never fails the save).
-	await resendAutoMap(userId);
+	// One resend of a user's at a time, so that an older one never arrives after a newer one; its
+	// own queue, so that no save waits on a computer while holding the other.
+	await serializedFor(`review-resend:${userId.toHexString()}`, () => resendAutoMap(userId));
 	// Who and what changed, never the text.
 	logger.info(
 		{
@@ -136,7 +138,8 @@ export async function saveReviewSettings(
 
 /**
  * Change the settings sent; the rest stay as they are when saving, not as they were before the
- * gateway was asked. A model is checked only when it is a new one.
+ * gateway was asked. A model is checked when it is a new one, and when the reviewer is turned on:
+ * then the one it will use.
  */
 export async function changeReviewSettings(
 	locals: App.Locals,
@@ -148,10 +151,13 @@ export async function changeReviewSettings(
 	const given = Object.fromEntries(
 		Object.entries(sent).filter(([, value]) => value !== undefined)
 	) as typeof sent;
-	if (given.decisionModelId) {
+	if (given.enabled === true || given.decisionModelId) {
 		const before = await getUserReviewSettings(userId);
-		if (given.decisionModelId !== before.decisionModelId) {
-			await checkDecisionModel(locals, given.decisionModelId);
+		const turningOn = given.enabled === true && !before.enabled;
+		const model =
+			given.decisionModelId !== undefined ? given.decisionModelId : before.decisionModelId;
+		if (model && (turningOn || model !== before.decisionModelId)) {
+			await checkDecisionModel(locals, model);
 		}
 	}
 	await checkSessionModel(locals, userId, given.sessionStartModel);
