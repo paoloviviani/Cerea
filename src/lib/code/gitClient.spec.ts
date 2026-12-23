@@ -114,4 +114,19 @@ describe("git over /api/v3", () => {
 		expect(silent).not.toBeInstanceOf(GitCommitError);
 		expect(silent.message).toBe("the computer did not answer in time");
 	});
+
+	it("words what was typed off the contract for a user", async () => {
+		const bad = (field: string) =>
+			problem(400, "invalid_request", "The request does not match.", { fields: [field] });
+		stubFetch(bad("body.name"), bad("body.message"), bad("query.path"));
+		expect(((await failure(gitSwitchBranch("d", "w", "create", "-x"))) as Error).message).toBe(
+			"That is not a branch name."
+		);
+		expect(((await failure(gitCommit("d", "w", "long"))) as Error).message).toBe(
+			"That commit message is too long."
+		);
+		expect(((await failure(gitDiff("d", "w", "a\\b", false))) as Error).message).toBe(
+			"The changes in this file cannot be shown."
+		);
+	});
 });

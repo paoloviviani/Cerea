@@ -14,6 +14,7 @@ import type {
 	GitStatusItem,
 } from "#lib/api/v3/git.ts";
 import { CodeApiError } from "#lib/code/client.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { codeError, codeV3, where } from "#lib/code/v3.ts";
 import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 
@@ -71,7 +72,8 @@ export async function gitDiff(
 	staged: boolean
 ): Promise<GitDiffResult> {
 	const diff = await codeV3<GitDiffItem>(
-		git("/diff", deviceId, { workspaceId, path, staged: String(staged) })
+		git("/diff", deviceId, { workspaceId, path, staged: String(staged) }),
+		{ badInput: m["code.git.diff_not_shown"]() }
 	);
 	// Too large to compare: the computer's own sentence, shown where the two sides would be.
 	if (diff.large) throw new CodeApiError(diff.reason ?? "", 413, "file_too_large");
@@ -140,7 +142,7 @@ export async function gitCommit(
 				err.details.output
 			);
 		}
-		throw codeError(err, "Expected { message }.");
+		throw codeError(err, m["code.git.message_too_long"]());
 	}
 }
 
@@ -155,7 +157,7 @@ export async function gitSwitchBranch(
 		await codeV3<GitBranchesItem>("/workspaces/git/branches", {
 			method: "POST",
 			body: { computerId: deviceId, workspaceId, action, name },
-			badInput: "Expected { action: create|switch, name }.",
+			badInput: m["code.git.not_a_branch_name"](),
 		})
 	);
 }

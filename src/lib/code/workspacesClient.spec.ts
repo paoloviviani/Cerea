@@ -55,11 +55,25 @@ describe("workspaces over /api/v3", () => {
 		expect((await createWorkspace("d1", { path: "/w/a" })).workspace.id).toBe("a");
 		expect(calls[0].body).toEqual({ computerId: "d1", path: "/w/a" });
 		expect((await refusal(createWorkspace("d1", { path: "a" }))).message).toBe(
-			"Expected { path, title? } with an absolute path, or { worktree: { from, branch, base? }, title? }."
+			"Enter the full path of a folder on the computer."
 		);
 		expect((await refusal(createWorkspace("d1", { path: "/etc" }))).message).toBe(
 			"outside the workspace roots"
 		);
+	});
+
+	it("says a branch or base off the contract is not a branch name", async () => {
+		const bad = (field: string) =>
+			problem(400, "invalid_request", "The request does not match.", { fields: [field] });
+		stubFetch(bad("body.worktree.branch"), bad("body.worktree.base"), bad("body.title"));
+		const make = () => createWorkspace("d1", { worktree: { from: "w", branch: "-x" } });
+		for (const sentence of [
+			"That is not a branch name.",
+			"That is not a branch name.",
+			"Could not create the workspace.",
+		]) {
+			expect((await refusal(make())).message).toBe(sentence);
+		}
 	});
 
 	it("does not ask the computer to record no name", async () => {
