@@ -7,7 +7,7 @@ import { agentRoute } from "#lib/server/api/v3/agentRoute.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
 import {
-	forgetUpload,
+	cancelUpload,
 	readPiece,
 	sendPiece,
 	trackUpload,
@@ -43,9 +43,10 @@ export const PATCH = agentRoute(sendWorkspaceUploadEndpoint, async (ctx) => {
 export const DELETE = agentRoute(cancelWorkspaceUploadEndpoint, async (ctx) => {
 	const { workspaceId, uploadId } = ctx.query;
 	await requireUploadAllowed(ctx, workspaceId);
-	uploadOf(ctx.deviceId, uploadId, workspaceId);
-	await callOp(() => ctx.link.filesUploadAbort({ uploadId }));
-	forgetUpload(ctx.deviceId, uploadId);
+	const upload = uploadOf(ctx.deviceId, uploadId, workspaceId);
+	await cancelUpload(ctx.deviceId, uploadId, upload, () =>
+		callOp(() => ctx.link.filesUploadAbort({ uploadId }))
+	);
 	return undefined;
 });
 

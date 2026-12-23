@@ -735,6 +735,128 @@ describe("uploading", () => {
 		expect(m.opLog.filter((o) => o.op === "files.upload.chunk")).toEqual([]);
 	});
 
+	const cancel = (deviceId: string, uploadId: string) =>
+		ask("cancelWorkspaceUpload", { query: at(deviceId, { uploadId }) });
+
+	/** An upload of "abcd", sent and not yet finished, whose commit waits for `release`. */
+	async function held() {
+		const { m, deviceId } = await machine();
+		uploads(m);
+		let release: (err?: Error) => void = () => undefined;
+		const answer = new Promise<Error | undefined>((resolve) => (release = resolve));
+		m.onOp("files.upload.commit", async () => {
+			const err = await answer;
+			if (err) throw err;
+			return { entry: { ...ENTRY, size: 4 } };
+		});
+		const { uploadId } = (await start(deviceId)).body;
+		await piece(deviceId, uploadId, 0, "abcd");
+		const sent = (op: string) => m.opLog.filter((o) => o.op === op).length;
+		return { m, deviceId, uploadId, release, sent };
+	}
+
+	/** Time for a request to reach the upload it names. */
+	const settle = () => new Promise((r) => setTimeout(r, 200));
+
+	it("sends one commit however many finishes overlap, and answers them alike", async () => {
+		const { deviceId, uploadId, release, sent } = await held();
+		const first = finish(deviceId, uploadId);
+		await vi.waitFor(() => expect(sent("files.upload.commit")).toBe(1));
+		const second = finish(deviceId, uploadId);
+		await settle();
+		release();
+		const [a, b] = await Promise.all([first, second]);
+		expect([a.status, b.status]).toEqual([200, 200]);
+		expect(b.body).toEqual(a.body);
+		expect((await finish(deviceId, uploadId)).body).toEqual(a.body);
+		expect(sent("files.upload.commit")).toBe(1);
+		expect((await auditRows(deviceId)).map((row) => row.outcome)).toEqual(["ok"]);
+	});
+
+	it("gives overlapping finishes the computer's refusal, once", async () => {
+		const { deviceId, uploadId, release, sent } = await held();
+		const first = finish(deviceId, uploadId);
+		await vi.waitFor(() => expect(sent("files.upload.commit")).toBe(1));
+		const second = finish(deviceId, uploadId);
+		await settle();
+		release(new OpError("conflict", "changed", { revision: "r9" }));
+		for (const res of await Promise.all([first, second])) {
+			expect(res.body).toMatchObject({ code: "file_changed", details: { revision: "r9" } });
+		}
+		expect((await finish(deviceId, uploadId)).body.code).toBe("not_found");
+		expect((await auditRows(deviceId)).map((row) => row.outcome)).toEqual(["conflict"]);
+	});
+
+	it("neither cancels nor takes bytes while finishing, nor once finished", async () => {
+		const { deviceId, uploadId, release, sent } = await held();
+		const first = finish(deviceId, uploadId);
+		await vi.waitFor(() => expect(sent("files.upload.commit")).toBe(1));
+		const refused = async () => {
+			const dropped = await cancel(deviceId, uploadId);
+			expect([dropped.status, dropped.body?.code]).toEqual([409, "conflict"]);
+			const more = await piece(deviceId, uploadId, 4, "e");
+			expect([more.status, more.body?.code]).toEqual([409, "conflict"]);
+		};
+		await refused();
+		release();
+		expect((await first).status).toBe(200);
+		await refused();
+		expect(sent("files.upload.abort")).toBe(0);
+		expect(sent("files.upload.chunk")).toBe(1);
+		expect((await finish(deviceId, uploadId)).status).toBe(200);
+	});
+
+	it("asks again after a lost answer, and does not claim to cancel what may be in place", async () => {
+		const { deviceId, uploadId, release, sent } = await held();
+		release(new OpError("unavailable", "Timed out.", { linkLost: true }));
+		for (let attempt = 1; attempt <= 2; attempt++) {
+			expect((await finish(deviceId, uploadId)).body.code).toBe("computer_did_not_answer");
+			expect(sent("files.upload.commit")).toBe(attempt);
+		}
+		expect((await cancel(deviceId, uploadId)).body.code).toBe("conflict");
+		expect(sent("files.upload.abort")).toBe(0);
+	});
+
+	it("cancels after a finish that never reached the computer", async () => {
+		const { deviceId, uploadId, release } = await held();
+		release(new OpError("unavailable", "Not connected.", { notConnected: true }));
+		expect((await finish(deviceId, uploadId)).body.code).toBe("computer_offline");
+		expect((await cancel(deviceId, uploadId)).status).toBe(204);
+	});
+
+	it("takes the computer's count of bytes from the error's details", async () => {
+		const { m, deviceId } = await machine();
+		uploads(m);
+		const { uploadId } = (await start(deviceId)).body;
+		m.onOp("files.upload.chunk", () => {
+			throw new OpError("invalid", "not where the file ends", { received: 3 });
+		});
+		const res = await piece(deviceId, uploadId, 0, "ab");
+		expect([res.body.code, res.body.details]).toEqual(["conflict", { received: 3 }]);
+	});
+
+	it("takes no bytes on a session's cookie from another origin", async () => {
+		const { m, deviceId } = await machine();
+		uploads(m);
+		const { uploadId } = (await start(deviceId)).body;
+		await db().sessions.updateOne(
+			{ sessionId: owner.session.sessionId },
+			{ $set: { authTime: new Date() } }
+		);
+		const entry = named("sendWorkspaceUploadBytes");
+		const from = (origin: string) =>
+			testRequest(routes[`/src/routes${routeIdOf(entry)}/+server.ts`].PATCH, {
+				path: `${entry.path}?${new URLSearchParams(at(deviceId, { uploadId, offset: "0" }))}`,
+				method: "PATCH",
+				routeId: routeIdOf(entry) as never,
+				headers: { cookie: owner.cookie, origin, "content-type": "application/octet-stream" },
+				body: "ab",
+			});
+		expect((await from("https://elsewhere.example")).status).toBe(403);
+		expect(m.opLog.filter((o) => o.op === "files.upload.chunk")).toEqual([]);
+		expect((await from(TEST_ORIGIN)).status).toBe(204);
+	});
+
 	it("says a file is in the way", async () => {
 		const { m, deviceId } = await machine();
 		m.onOp("files.upload.begin", () => {

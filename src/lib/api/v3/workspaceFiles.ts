@@ -368,7 +368,7 @@ export const sendWorkspaceUploadEndpoint = defineEndpoint({
 	response: z.undefined(),
 	raw: {
 		description:
-			"The body is the bytes themselves, so the ids are in the query. Send pieces one at a time, in order. A piece whose `offset` is not what the computer holds is not written and answers `conflict` with `details.received`: go on from there. That is also how to repeat a piece after a lost answer. More bytes than `size` ends the upload.",
+			"The body is the bytes themselves, so the ids are in the query. Send pieces one at a time, in order. A piece whose `offset` is not what the computer holds is not written and answers `conflict` with `details.received`: go on from there. That is also how to repeat a piece after a lost answer. More bytes than `size` ends the upload. An upload that is being finished, or is finished, takes no more and answers `conflict`.",
 		requestType: "application/octet-stream",
 		responseHeaders: { "Upload-Offset": "Bytes the computer holds." },
 	},
@@ -380,7 +380,7 @@ export const finishWorkspaceUploadEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/workspaces/uploads/finish",
 	summary:
-		"Put the file in place, once every byte is sent: finishing early throws the upload away. Repeating it after a lost answer gives the same answer. A file that appeared or changed since the start is not replaced (`file_changed`; the upload is gone). After `computer_did_not_answer`, finish again; if that is `not_found`, look at the file.",
+		"Put the file in place, once every byte is sent: finishing early throws the upload away. Repeating it, even while the first call is still running, commits once and gives the same answer. A file that appeared or changed since the start is not replaced (`file_changed`; the upload is gone). After `computer_did_not_answer`, finish again; if that is `not_found`, look at the file.",
 	body: z.object({ ...where, uploadId }),
 	errors: [...COMPUTER_CALL_ERRORS, "file_changed"],
 	response: oneEntry,
@@ -391,7 +391,8 @@ export const cancelWorkspaceUploadEndpoint = defineEndpoint({
 	name: "cancelWorkspaceUpload",
 	method: "DELETE",
 	path: "/api/v3/workspaces/uploads",
-	summary: "Drop an upload and its partial file.",
+	summary:
+		"Drop an upload and its partial file. It never removes a file in place: once a finish has put it there, is doing so, or got `computer_did_not_answer` and so may have, this answers `conflict`.",
 	query: z.object({ ...where, uploadId }),
 	status: 204,
 	errors: COMPUTER_CALL_ERRORS,

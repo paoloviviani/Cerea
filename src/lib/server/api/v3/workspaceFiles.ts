@@ -49,9 +49,10 @@ interface Upload {
 	workspaceId: string;
 	/** For the audit row. */
 	path: string;
-	received: number;
-	/** Set once finished, to answer a repeated finish. */
-	entry?: FileEntry;
+	/** The one commit under way or done: every finish waits for it, so only one is ever sent. */
+	finishing?: Promise<FileEntry>;
+	/** A commit's answer was lost: the file may be in place. */
+	unanswered?: boolean;
 	until: number;
 }
 
@@ -62,12 +63,7 @@ const keyOf = (deviceId: string, uploadId: string) => `${deviceId}/${uploadId}`;
 export function trackUpload(deviceId: string, uploadId: string, workspaceId: string, path: string) {
 	const now = Date.now();
 	for (const [key, upload] of uploads) if (upload.until < now) uploads.delete(key);
-	uploads.set(keyOf(deviceId, uploadId), {
-		workspaceId,
-		path,
-		received: 0,
-		until: now + UPLOAD_KEPT_MS,
-	});
+	uploads.set(keyOf(deviceId, uploadId), { workspaceId, path, until: now + UPLOAD_KEPT_MS });
 }
 
 /** The upload of this computer and workspace, or a `not_found`. */
@@ -80,8 +76,66 @@ export function uploadOf(deviceId: string, uploadId: string, workspaceId: string
 	return upload;
 }
 
-export const forgetUpload = (deviceId: string, uploadId: string) =>
+const forgetUpload = (deviceId: string, uploadId: string) =>
 	void uploads.delete(keyOf(deviceId, uploadId));
+
+/** A commit that was sent cannot be taken back, nor the file added to. */
+function refuseIfFinishing(upload: Upload) {
+	if (upload.finishing) {
+		throw new ApiProblem("conflict", "This upload is being finished, or is finished.");
+	}
+}
+
+/**
+ * The commit's answer, sent by the first call and shared with the others. It is not tied to that
+ * caller's request, so it is kept even when their connection goes.
+ */
+export function finishUpload(
+	deviceId: string,
+	uploadId: string,
+	upload: Upload,
+	commit: () => Promise<{ entry: FileEntry }>
+): Promise<FileEntry> {
+	upload.finishing ??= callOp(async () => {
+		try {
+			return (await commit()).entry;
+		} catch (err) {
+			// The computer refused and dropped it; with no answer it may still hold it, or have finished.
+			if (err instanceof OpError && err.code !== "unavailable") {
+				forgetUpload(deviceId, uploadId);
+			} else {
+				upload.finishing = undefined;
+				if (err instanceof OpError && err.details?.linkLost) upload.unanswered = true;
+			}
+			throw err;
+		}
+	});
+	return upload.finishing;
+}
+
+/** Drops an upload that is not finished. */
+export async function cancelUpload(
+	deviceId: string,
+	uploadId: string,
+	upload: Upload,
+	abort: () => Promise<unknown>
+): Promise<void> {
+	refuseIfFinishing(upload);
+	if (upload.unanswered) {
+		throw new ApiProblem(
+			"conflict",
+			"The computer did not answer a finish, so the file may be in place. Finish again, or look at the file."
+		);
+	}
+	// Gone before the computer is asked, so that no finish overtakes the cancel.
+	forgetUpload(deviceId, uploadId);
+	try {
+		await abort();
+	} catch (err) {
+		uploads.set(keyOf(deviceId, uploadId), upload);
+		throw err;
+	}
+}
 
 /** A piece's bytes, refused as soon as they pass the most one may hold. */
 export async function readPiece(request: Request): Promise<Buffer> {
@@ -103,8 +157,15 @@ export async function readPiece(request: Request): Promise<Buffer> {
 	return Buffer.concat(chunks);
 }
 
-/** galopin's words for a piece that does not start where its file ends. */
+/** An older galopin says it only in words. */
 const WRONG_OFFSET = /chunk offset \d+, expected (\d+)/;
+
+/** What the computer holds, when it refused a piece that does not start where its file ends. */
+function heldBytes(err: OpError): number | undefined {
+	if (typeof err.details?.received === "number") return err.details.received;
+	const said = WRONG_OFFSET.exec(err.message)?.[1];
+	return said === undefined ? undefined : Number(said);
+}
 
 /** Sends a piece and returns how many bytes the computer now holds. */
 export async function sendPiece(
@@ -115,6 +176,7 @@ export async function sendPiece(
 	offset: number,
 	bytes: Buffer
 ): Promise<number> {
+	refuseIfFinishing(upload);
 	return callOp(async () => {
 		try {
 			const { received } = await link.filesUploadChunk({
@@ -122,16 +184,15 @@ export async function sendPiece(
 				offset,
 				content: bytes.toString("base64"),
 			});
-			upload.received = received;
 			return received;
 		} catch (err) {
 			if (!(err instanceof OpError)) throw err;
-			if (err.code === "not_found") forgetUpload(deviceId, uploadId);
-			const expected = err.code === "invalid" ? WRONG_OFFSET.exec(err.message)?.[1] : undefined;
-			if (expected === undefined) throw err;
-			upload.received = Number(expected);
+			// A finish sent meanwhile is why the computer no longer has it.
+			if (err.code === "not_found" && !upload.finishing) forgetUpload(deviceId, uploadId);
+			const received = err.code === "invalid" ? heldBytes(err) : undefined;
+			if (received === undefined) throw err;
 			throw new ApiProblem("conflict", "The computer holds another number of bytes.", {
-				details: { received: upload.received },
+				details: { received },
 			});
 		}
 	});
