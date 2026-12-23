@@ -1,5 +1,6 @@
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { z } from "zod";
+import { SETTINGS_MAX_SAVE_BYTES } from "#lib/api/v3/settings.ts";
 import { locationSettingsFields } from "#lib/utils/location.ts";
 import { paletteFields, palettePatch } from "#lib/server/paletteSettings.ts";
 import { localeFields, localePatch, localeUnset } from "#lib/server/localeSettings.ts";
@@ -8,12 +9,11 @@ import { authCondition, loginEnabled } from "#lib/server/auth.ts";
 import { GLOBAL_SYSTEM_PROMPT_MAX } from "#lib/types/CustomModel.ts";
 import { DEFAULT_SETTINGS, type SettingsEditable } from "#lib/types/Settings.ts";
 import { resolveStreamingMode } from "#lib/utils/messageUpdates.ts";
-import { onRelaySwitchChanged, relayedCoordinationOn } from "#lib/server/code/relay/switch.ts";
+import { withRelaySwitch } from "#lib/server/code/relay/switch.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { updateSettings } from "#lib/server/settingsStore.ts";
 
-/** Settings are a handful of flags per model; nothing legitimate comes near these. */
-const SETTINGS_MAX_BODY_BYTES = 64 * 1024;
+/** Flags per model, and instructions; nothing legitimate comes near these. */
 const SETTINGS_RECORD_MAX_KEYS = 500;
 
 function boundedRecord<V extends z.ZodTypeAny>(value: V) {
@@ -84,9 +84,9 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	}
 
 	const declared = Number(request.headers.get("content-length") ?? 0);
-	if (declared > SETTINGS_MAX_BODY_BYTES) error(413, "Settings body too large");
+	if (declared > SETTINGS_MAX_SAVE_BYTES) error(413, "Settings body too large");
 	const text = await request.text();
-	if (text.length > SETTINGS_MAX_BODY_BYTES) error(413, "Settings body too large");
+	if (Buffer.byteLength(text) > SETTINGS_MAX_SAVE_BYTES) error(413, "Settings body too large");
 	let body: unknown;
 	try {
 		body = JSON.parse(text);
@@ -102,35 +102,26 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		streamingMode,
 	} satisfies SettingsEditable;
 
-	// The relayed-coordination switch: a change is audited, and turning it off deletes the user's
-	// open approval tickets (ADR 0121).
-	const userId = locals.user?._id;
-	const switchBefore =
-		userId && parsedSettings.relayedCoordinationEnabled !== undefined
-			? await relayedCoordinationOn(userId)
-			: undefined;
-	await updateSettings(
-		authCondition(locals),
-		{
-			$set: {
-				...settings,
-				...palettePatch({ accent, sidebar, background }),
-				...localePatch({ locale }),
-				updatedAt: new Date(),
+	await withRelaySwitch(locals.user?._id, parsedSettings.relayedCoordinationEnabled, () =>
+		updateSettings(
+			authCondition(locals),
+			{
+				$set: {
+					...settings,
+					...palettePatch({ accent, sidebar, background }),
+					...localePatch({ locale }),
+					updatedAt: new Date(),
+				},
+				$setOnInsert: {
+					createdAt: new Date(),
+				},
+				...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
 			},
-			$setOnInsert: {
-				createdAt: new Date(),
-			},
-			...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
-		},
-		{
-			upsert: true,
-		}
+			{
+				upsert: true,
+			}
+		)
 	);
-	if (userId && switchBefore !== undefined) {
-		const switchAfter = parsedSettings.relayedCoordinationEnabled !== false;
-		if (switchAfter !== switchBefore) await onRelaySwitchChanged(userId, switchAfter);
-	}
 	// return ok response
 	return new Response();
 };

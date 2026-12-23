@@ -3,7 +3,9 @@
 The public API (ADR 0169 section 11) names every file of a chat and every version of it by an id.
 Nothing was migrated: the ids are computed from what is stored, or are a stored row's own id.
 Code: `src/lib/server/files/fileIds.ts` (the ids, pure) and `conversationFiles.ts` (the lookups).
-Not exposed over HTTP. Moving chat files into the file registry (ADR 0152 step 3) is a separate
+Over HTTP: `GET /api/v3/conversations/{id}/files`, `/files/{fileId}` and
+`/files/{fileId}/versions/{versionId}/content` (`files/serveVersion.ts`: ranges, `ETag` from
+`contentKey`, an attachment; `?thumb=` for images). Moving chat files into the file registry (ADR 0152 step 3) is a separate
 job.
 
 ## What a "file" is today
@@ -75,7 +77,7 @@ no recorded message, named like a paste (`pasted-1.txt`), in a chat where one br
 and another has not. On the branch without the paste the result is a file of its own; the list of
 the whole chat has it only as a version of the paste.
 
-## For the endpoints that come later
+## For the endpoints
 
 - **A version id does not name fixed bytes** while a turn runs: a turn rewrites its own version,
   keeping its id. The endpoint that saves over a version must require the version id **and** its
@@ -109,6 +111,9 @@ the whole chat has it only as a version of the paste.
   themselves is not recorded on the row, so it reads as `tool`.
 - A shared copy of a chat, whose bytes belong to the original, lists what its messages name and
   answers `unavailable`.
+
+A privacy-withheld file answers `file_withheld`. The owner's download of it stays a web-page
+action: its rule rests on headers only a browser vouches for, so no app token is offered it.
 
 ## Is the assistant working on a file?
 

@@ -711,7 +711,8 @@ Full reference: [docs/dev/app-sign-in.md](docs/dev/app-sign-in.md).
 problem documents, and a committed OpenAPI file (`npm run api-schema`). Changes to it must stay
 compatible; CI compares it with the last release's.
 
-Full reference: [docs/dev/public-api.md](docs/dev/public-api.md).
+Full reference: [docs/dev/public-api.md](docs/dev/public-api.md). Uploads for users (tus, then
+`takeUploads` at send): [docs/dev/uploads.md](docs/dev/uploads.md).
 
 ### Compaction of long chats (ADR 0171)
 

@@ -38,7 +38,18 @@ export const meEndpoint = defineEndpoint({
 			maxMessageAttachmentsBytes: z.number().int(),
 			maxDocumentBytes: z.number().int().describe("A file added to a project or knowledge base."),
 			messagesPerMinute: z.number().int().nullable().describe("Null when there is no limit."),
+			maxTranscriptionBytes: z.number().int().describe("A recording sent for dictation."),
+			codeRunTimeoutSeconds: z
+				.number()
+				.int()
+				.describe("How long a run of the model's code may take."),
 		}),
+		caveat: z
+			.string()
+			.nullable()
+			.describe(
+				"The line the operator wants shown under the message field. Null: the app shows its own."
+			),
 		features: z
 			.record(z.string(), z.boolean())
 			.describe(

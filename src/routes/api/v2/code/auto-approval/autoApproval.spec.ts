@@ -20,11 +20,12 @@ vi.mock("#lib/server/codeDevices.ts", async (importOriginal) => ({
 vi.mock("#lib/server/logger.ts", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-vi.mock("#lib/server/visibleModels.ts", () => ({
-	visibleModels: vi.fn(async () =>
+vi.mock("#lib/server/visibleModels.ts", () => {
+	const list = vi.fn(async () =>
 		state.catalogue.map((id) => ({ id, name: id, displayName: id.split("/")[1] }))
-	),
-}));
+	);
+	return { visibleModels: list, webModels: list };
+});
 vi.mock("#lib/server/agentReviewModels.ts", () => ({
 	probeDecisionModels: vi.fn(async () => ({
 		models: state.models,

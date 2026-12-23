@@ -111,7 +111,7 @@ describe("what a bearer request can be refused with", () => {
 			expect(challenge["description"]).toContain("max_age");
 			expect(responses["503"]["headers"]).toHaveProperty("Retry-After");
 			// No limit is applied to a bearer request: only an endpoint's own.
-			if (!entry.errors.includes("rate_limited")) expect(responses).not.toHaveProperty("429");
+			expect("429" in responses, entry.name).toBe(entry.errors.includes("rate_limited"));
 		}
 	});
 
@@ -315,5 +315,45 @@ describe("implied errors", () => {
 		const responses = doc.paths["/api/v3/thing"]["post"]["responses"] as Json;
 		expect(responses["403"]["description"]).toContain("forbidden_origin");
 		expect(build({}).paths["/api/v3/thing"]["post"]["responses"]).not.toHaveProperty("403");
+	});
+});
+
+describe("what an app's generated client can decode of messages", () => {
+	const doc = buildOpenApi(ENDPOINTS) as Json;
+	const schemas = schemasOf(doc) as unknown as Record<string, unknown>;
+
+	/** Every schema reached from these names. */
+	function reached(names: string[]) {
+		const found = new Set(names);
+		for (const name of found) {
+			for (const node of objects(schemas[name])) {
+				if (typeof node.$ref === "string") found.add(node.$ref.split("/").at(-1) as string);
+			}
+		}
+		return [...found];
+	}
+
+	// A generated decoder fails the whole answer on a union member or an enum value it lacks, and
+	// neither swift-openapi-generator nor openapi-generator has a fallback both accept.
+	it("holds no union, closed enum or constant anywhere in a message or an update", () => {
+		for (const name of reached(["Message", "Update", "Part", "PartStart"])) {
+			for (const node of objects(schemas[name])) {
+				expect(
+					["oneOf", "anyOf", "discriminator", "enum", "const"].filter((key) => key in node),
+					name
+				).toEqual([]);
+			}
+		}
+	});
+
+	it("requires of an update only what a kind yet to come has too", () => {
+		const required = (schemas.Update as { required: string[] }).required;
+		expect(required).toEqual(["type", "id", "afterPart"]);
+		expect((schemas.Part as { required: string[] }).required).toEqual([
+			"type",
+			"id",
+			"text",
+			"complete",
+		]);
 	});
 });

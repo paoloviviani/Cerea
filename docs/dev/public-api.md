@@ -36,6 +36,10 @@ Approvals, the event stream and the limits on streams: [public-api-feed.md](publ
    of the app a step or a place outside the API. The same holds for any new, renamed or removed
    route, in or outside `/api/v3`: `routeTable.spec.ts` fails until the table agrees.
 
+A `raw` entry is for a request or an answer that is not JSON (a file's bytes, tus): the handler
+reads the body and answers its own `Response` after the usual checks of the caller, path and query;
+`raw` describes the headers and media types for the OpenAPI file.
+
 `ownResponse: true` lets a handler answer its own `Response`, unparsed: only for a body built once
 from code, as `openapi.json` is, never for anything of a user's.
 
@@ -44,6 +48,33 @@ A handler that needs a web session refuses when `locals.appSignIn` is set (see `
 `locals.token` is the user's full gateway token, for an app's request as for the web's. A v3 route
 never forwards it to a gateway administration endpoint and never derives administrator rights from
 it: an app has none, even when its user is an administrator.
+
+## Models, settings and dictation
+
+- **Model and connector ids hold slashes** (`org/name`), so they never go in a path: many
+  proxies change an encoded slash. One model is `GET /models?id=`, and a connector is switched
+  with its id in the body of `PATCH /connectors`.
+- **A default the user may not use** is `defaultModelId: null`. A gateway 403 on the user's model
+  list means the billing account grants nothing, unlike an outage, which lists the whole catalogue.
+  The web's pages (`webModels`) list the whole catalogue for both, as a chat needs a model to draw.
+- A model's `abilities` already include the user's own switches in the settings.
+- **`PATCH /settings`** changes the fields sent in one write. The per-model records change per
+  model id (null removes one) and are written only if unchanged since they were read, so two
+  devices do not undo each other. The web interface still saves its whole copy through
+  `/settings`, which can overwrite a change made elsewhere since its page was loaded.
+- **A settings row has a size limit** in bytes (`settings_too_large`), well below what the web's
+  save of the whole row accepts.
+- **A route's own refusals that need no body** (a feature off, a missing token, a rate limit) go
+  in `apiRoute`'s `before`, which runs before the body is read.
+- **Connectors** are switched per user (ADR 0104): there is no switch per tool or per chat.
+  Turning on a computer's connector asks for a recent sign-in: only some requests need it, so the
+  entry lists `reauth_required` and the route calls `requireRecentSignIn`.
+- **Left out of the settings**, as only the web page uses them: `accent`, `sidebar`, `background`,
+  `streamingMode`, `directPaste`, `hapticsEnabled`, `hidePromptExamples` and
+  `pyodidePyPiInstallEnabled` (Python in the browser).
+- **Left out of `me.features`**, of what the web reads: sign-in and administrator flags, the task
+  model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
+- **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
 
 ## Writing schemas
 
@@ -57,6 +88,11 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
   published as `<id>Input` too.
 - **Unions of objects** are `z.discriminatedUnion`, and every member has `.meta({ id })`. A plain
   union of objects would lose fields when the response is parsed.
+- **No union of kinds that may grow in a response.** A generated client fails to decode the whole
+  answer at a member it does not know, and there is no fallback form that both
+  swift-openapi-generator (an `anyOf` around the `oneOf`) and openapi-generator (no `anyOf` in its
+  Swift and Kotlin generators) accept. Publish one object with an open `type` and one optional field
+  per kind, as `updateSchema` does (`events.ts`), and check the required ones on the server.
 
 - Lists use `pageQuery` and `pageOf` (`pagination.ts`), with `encodeCursor` and `decodeCursor` on
   the server.
@@ -75,6 +111,8 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
 - An app sends no token to a public address (discovery, `openapi.json`). One that is sent is checked
   all the same, so those entries publish its refusals too. The two OAuth routes skip the bearer
   check.
+
+Reading a chat's messages and following a reply: [public-api-stream.md](public-api-stream.md).
 
 ## Compatibility
 

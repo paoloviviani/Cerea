@@ -14,9 +14,37 @@ import {
 } from "./conversations.ts";
 import type { Endpoint } from "./define.ts";
 import { discoveryEndpoint } from "./discovery.ts";
-import { getEventsEndpoint } from "./events.ts";
+import {
+	getConversationFileEndpoint,
+	getFileVersionContentEndpoint,
+	listConversationFilesEndpoint,
+} from "./files.ts";
 import { meEndpoint } from "./me.ts";
+import { listMessagesEndpoint } from "./messages.ts";
 import { openApiEndpoint } from "./openapi.ts";
+import { messageEventsEndpoint, messageToolUpdatesEndpoint } from "./replyEvents.ts";
+import {
+	appendUploadEndpoint,
+	createUploadEndpoint,
+	deleteUploadEndpoint,
+	getUploadEndpoint,
+	headUploadEndpoint,
+} from "./uploads.ts";
+import { getEventsEndpoint } from "./events.ts";
+// Models, settings and dictation.
+import { listBillingAccountsEndpoint, listDocumentReadersEndpoint } from "./billing.ts";
+import { listConnectorsEndpoint, updateConnectorEndpoint } from "./connectors.ts";
+import {
+	createCustomModelEndpoint,
+	deleteCustomModelEndpoint,
+	getCustomModelEndpoint,
+	listCustomModelsEndpoint,
+	updateCustomModelEndpoint,
+} from "./customModels.ts";
+import { listModelsEndpoint } from "./models.ts";
+import { listProjectsEndpoint } from "./projects.ts";
+import { getSettingsEndpoint, updateSettingsEndpoint } from "./settings.ts";
+import { createTranscriptionEndpoint } from "./transcriptions.ts";
 import {
 	backgroundSubAgentEndpoint,
 	cancelTaskEndpoint,
@@ -32,6 +60,35 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	openApiEndpoint,
 	tokenEndpoint,
 	revokeEndpoint,
+	// A chat's messages and replies.
+	listMessagesEndpoint,
+	messageEventsEndpoint,
+	messageToolUpdatesEndpoint,
+	// Files and uploads.
+	listConversationFilesEndpoint,
+	getConversationFileEndpoint,
+	getFileVersionContentEndpoint,
+	createUploadEndpoint,
+	getUploadEndpoint,
+	headUploadEndpoint,
+	appendUploadEndpoint,
+	deleteUploadEndpoint,
+	// Models, settings and dictation.
+	listModelsEndpoint,
+	listCustomModelsEndpoint,
+	createCustomModelEndpoint,
+	getCustomModelEndpoint,
+	updateCustomModelEndpoint,
+	deleteCustomModelEndpoint,
+	getSettingsEndpoint,
+	updateSettingsEndpoint,
+	listBillingAccountsEndpoint,
+	listDocumentReadersEndpoint,
+	createTranscriptionEndpoint,
+	// Connectors and projects.
+	listConnectorsEndpoint,
+	updateConnectorEndpoint,
+	listProjectsEndpoint,
 	// Conversations, approvals, helpers and the event stream.
 	listConversationsEndpoint,
 	createConversationEndpoint,

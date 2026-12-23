@@ -81,6 +81,18 @@ describe("me", () => {
 		expect(body.limits.maxAttachmentBytes).toBe(30 * 1024 * 1024);
 		expect(body.features).toMatchObject({ serverPython: false, serverPreviews: false });
 		expect(typeof body.features["knowledge"]).toBe("boolean");
+		for (const feature of [
+			"deviceDictation",
+			"backgroundTasks",
+			"toolApprovalAuto",
+			"codeExecution",
+			"runnableCodeBlocks",
+		]) {
+			expect(typeof body.features[feature], feature).toBe("boolean");
+		}
+		expect(body.limits.maxTranscriptionBytes).toBe(25 * 1024 * 1024);
+		expect(body.limits.codeRunTimeoutSeconds).toBeGreaterThan(0);
+		expect(body.caveat).toBeNull();
 	});
 
 	it("names the app when the request is an app sign-in", async () => {
