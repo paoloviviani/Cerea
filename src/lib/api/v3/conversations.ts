@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { defineEndpoint } from "./define.ts";
-import { messageSchema } from "./messages.ts";
+import { markReadFlag, messageSchema } from "./messages.ts";
 import { webOnly } from "./replyEvents.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
@@ -202,9 +202,11 @@ export const getConversationEndpoint = defineEndpoint({
 	area: "conversations",
 	access: "user",
 	recentSignIn: false,
-	summary: "One conversation's settings and state, without its messages. Marks it read.",
+	summary:
+		"One conversation's settings and state, without its messages. Marks it read, unless `markRead=false`; the answer's `unread` is from before that.",
 	errors: ["not_found"],
 	params: conversationParams,
+	query: z.object({ markRead: markReadFlag }),
 	response: conversationSchema,
 });
 

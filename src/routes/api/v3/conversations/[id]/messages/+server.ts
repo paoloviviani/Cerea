@@ -54,7 +54,7 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 	const { runs: runsBefore } = await turnRecords(conversationId);
 	const conversation = await collections.conversations.findOne(owned);
 	if (!conversation) throw notFound();
-	if (!query.cursor && "scheduledUnread" in conversation)
+	if (query.markRead !== false && !query.cursor && "scheduledUnread" in conversation)
 		await markConversationRead(locals, conversation._id);
 
 	let nodes = tree(conversation.messages, Boolean(conversation.rootMessageId));

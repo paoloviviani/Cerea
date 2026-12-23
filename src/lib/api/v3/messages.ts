@@ -89,6 +89,15 @@ export const messageSchema = z
 
 export type ApiMessage = z.output<typeof messageSchema>;
 
+/** A read that may leave the chat unread, for an app that refreshes out of sight. */
+export const markReadFlag = z
+	.enum(["true", "false"])
+	.transform((value) => value === "true")
+	.optional()
+	.describe(
+		"Send `false` to leave the chat unread, as for a refresh the user does not see. Left out, reading marks it read."
+	);
+
 export const listMessagesEndpoint = defineEndpoint({
 	name: "listMessages",
 	method: "GET",
@@ -97,9 +106,10 @@ export const listMessagesEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"A chat's messages, the newest first: the whole tree, or with `leaf` only the branch that ends there.",
+		"A chat's messages, the newest first: the whole tree, or with `leaf` only the branch that ends there. The first page marks the chat read, unless `markRead=false`.",
 	params: z.object({ id: z.string() }),
 	query: z.object({
+		markRead: markReadFlag,
 		leaf: z.string().min(1).max(200).optional(),
 		...pageQuery(),
 		all: z
