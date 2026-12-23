@@ -154,6 +154,12 @@ see:
   old routes ask. So with the switch on, a user granted neither still has the connectors rows,
   although `me.features.agents` and `me.features.localConnectors` are both false: `localConnectors`
   is the user's own grant, not whether `/computers` answers.
+- **An app that ships galopin** finds its own computer by `machineId`. Nothing starts a pairing over
+  the API, as the web starts none: galopin signs in at the identity provider by itself (`galopin
+enroll --cerea … --loopback`, with `GALOPIN_NO_BROWSER=1` to be handed the address), and the
+  computer appears once `galopin run` connects. A coding-agent computer then waits for
+  `POST /computers/confirm`; a connectors one does not, and starts with its shared folders and
+  browser off until the user turns them on (`PATCH /connectors`).
 - Without the right to coding agents, `PATCH` of `agents` or `neverReview` answers `forbidden`,
   upgrade answers `upgrade_unavailable`, and a computer the user does not see is `not_found`;
   `computer_not_for_agents` is about the computer. Switching agents off also needs the user's `local_connectors`, or the computer

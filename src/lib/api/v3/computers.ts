@@ -179,6 +179,11 @@ const computer = z
 	.object({
 		id: z.string(),
 		name: z.string(),
+		machineId: z
+			.string()
+			.describe(
+				"The id galopin gave itself when it was enrolled, in the file `machine-id` of its folder: how an app finds the computer it runs on. A name is not unique."
+			),
 		kind: openEnum(["computer", "cloud_environment", "browser"]),
 		system: z
 			.string()
