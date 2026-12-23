@@ -1,4 +1,5 @@
 /** Discovery, `me` and the served OpenAPI file, through the real request hook. */
+import { API_REVISION } from "#lib/api/v3/version.ts";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { discoveryEndpoint } from "#lib/api/v3/discovery.ts";
 import { meEndpoint } from "#lib/api/v3/me.ts";
@@ -39,7 +40,7 @@ describe("discovery", () => {
 		expect(res.status).toBe(200);
 		const body = await res.json();
 		expect(discoveryEndpoint.response.strict().safeParse(body).success).toBe(true);
-		expect(body.versions).toEqual([{ version: "v3", status: "preview", revision: 1 }]);
+		expect(body.versions).toEqual([{ version: "v3", status: "preview", revision: API_REVISION }]);
 		expect(body.apiBasePath).toBe("/api/v3");
 		// No sign-in routes yet: nothing for an app to open.
 		expect(body.signIn).toEqual({ available: false });
