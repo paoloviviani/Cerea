@@ -12712,7 +12712,7 @@
 					},
 					"hostAvailable": {
 						"type": "boolean",
-						"description": "The server that hosts environments answered. When false, creating and starting fail for now."
+						"description": "The server that hosts environments answered and is ready. When false, creating and starting fail for now."
 					},
 					"gatewayAccess": {
 						"description": "Whether an environment of this user would reach the models. Not available while `enabled` is false.",

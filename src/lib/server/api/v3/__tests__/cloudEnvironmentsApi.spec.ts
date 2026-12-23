@@ -77,6 +77,7 @@ const { ready } = database;
 const db = () => database.collections;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
+const { ENROLMENT_TTL_MS } = await import("#lib/server/code/cloud/environments.ts");
 const v3 = await import("../../../../../routes/api/v3/cloud-environments/+server.ts");
 const v3Start = await import("../../../../../routes/api/v3/cloud-environments/start/+server.ts");
 const v3Stop = await import("../../../../../routes/api/v3/cloud-environments/stop/+server.ts");
@@ -660,6 +661,9 @@ describe("/api/v3/cloud-environments", () => {
 		const app = api(who.app);
 		await app.create();
 		expect((await app.list()).body.hostAvailable).toBe(true);
+		state.adopted = false;
+		expect((await app.list()).body.hostAvailable).toBe(false);
+		state.adopted = true;
 		state.hung = true;
 		const asked = Date.now();
 		const listed = await app.list();
@@ -669,6 +673,56 @@ describe("/api/v3/cloud-environments", () => {
 		state.machines = false;
 		expect((await app.list()).body.hostAvailable).toBe(false);
 	}, 45_000);
+
+	it("says plainly that there is nothing to stop on when no manager is deployed", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = (await app.create()).body.id;
+		await settled(id);
+		state.machines = false;
+		expect(await app.stop(id)).toMatchObject({
+			status: 409,
+			body: { code: "cloud_environments_unavailable" },
+		});
+		expect(await oldApi(who).stop(id)).toMatchObject({
+			status: 404,
+			body: { error: { code: "not_available" } },
+		});
+	});
+
+	it("calls a busy manager unavailable", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = await stopped(app);
+		state.fail = { "POST start": [503, "busy"], "POST stop": [503, "busy"] };
+		for (const call of [() => app.start(id), () => app.stop(id)]) {
+			expect(await call()).toMatchObject({
+				status: 503,
+				body: { code: "unavailable", details: { reason: "host_unavailable" } },
+			});
+		}
+	});
+
+	// Cerea stopped in the middle of a start: the row still says it is on its way up, and the
+	// manager still says the container before it ended.
+	it("shows an exited environment with a start in flight as starting, and keeps it on delete", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = await stopped(app);
+		state.exited = true;
+		await db().cloudEnvironments.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { status: "creating", startedAt: new Date(Date.now() - ENROLMENT_TTL_MS - 1000) } }
+		);
+		expect((await app.list()).body.environments).toMatchObject([
+			{ state: "starting", creating: true, stopped: null },
+		]);
+		state.calls.length = 0;
+		expect((await app.del(id)).status).toBe(409);
+		expect(state.calls).toEqual([]);
+		const row = await db().cloudEnvironments.findOne({});
+		expect(row?.credential?.revokedAt).toBeUndefined();
+	});
 
 	it("will not start an environment that has lost its access", async () => {
 		const who = await person();

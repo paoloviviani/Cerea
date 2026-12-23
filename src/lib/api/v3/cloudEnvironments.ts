@@ -91,7 +91,7 @@ const list = z
 		hostAvailable: z
 			.boolean()
 			.describe(
-				"The server that hosts environments answered. When false, creating and starting fail for now."
+				"The server that hosts environments answered and is ready. When false, creating and starting fail for now."
 			),
 		gatewayAccess: gatewayAccess.describe(
 			"Whether an environment of this user would reach the models. Not available while `enabled` is false."

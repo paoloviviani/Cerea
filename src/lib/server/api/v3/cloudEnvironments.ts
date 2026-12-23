@@ -106,7 +106,8 @@ export async function listCloudEnvironments(locals: App.Locals): Promise<CloudEn
 	);
 	return {
 		enabled,
-		hostAvailable: manager?.reachable === true,
+		// A manager still reading its machines back refuses a create and a start.
+		hostAvailable: manager?.reachable === true && manager.ready,
 		reason,
 		gatewayAccess,
 		limit,

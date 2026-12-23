@@ -1056,12 +1056,12 @@ describe("what a stopped environment says about who stopped it", () => {
 				state: "starting",
 				creating: true,
 			});
-			// its container ended: it is not being made any more
+			// an ended container does not change that: Start would still answer "already starting"
 			const key = `${p.user._id.toHexString()}/${env.id}`;
 			state.manager.machines.set(key, { state: "stopped", exited: true });
 			expect((await a.status(env.id)).data.environment).toMatchObject({
-				state: "stopped",
-				creating: false,
+				state: "starting",
+				creating: true,
 				stopped: null,
 			});
 			state.manager.machines.set(key, { state: "stopped" });

@@ -158,6 +158,14 @@ function busyError(
 	return new CloudError(409, "environment_busy", message);
 }
 
+/**
+ * The row says a create or a start is in flight, whatever the manager lists meanwhile. Bounded, so
+ * one cut short by a restart of Cerea does not hold the environment for good.
+ */
+const inFlight = (env: CloudEnvironment) =>
+	env.status === "creating" &&
+	Date.now() - (env.startedAt ?? env.createdAt).getTime() < CREATE_MACHINE_TIMEOUT_MS;
+
 const alreadyStarting = () =>
 	busyError("This environment is already starting. Wait until it is ready.");
 
@@ -193,6 +201,12 @@ function managerFailure(err: unknown): CloudError {
 			return new CloudError(409, "disk_full", "The environment's disk is over its limit.");
 		if (err.status === 0)
 			return new CloudError(503, "manager_unavailable", "The sandbox manager did not answer.");
+		if (err.status === 503 && err.code === "busy")
+			return new CloudError(
+				503,
+				"manager_unavailable",
+				"The server that hosts cloud environments is busy. Try again in a moment."
+			);
 		if (err.status === 503 && err.code === "starting")
 			return new CloudError(
 				503,
@@ -282,11 +296,10 @@ function viewOf(
 	const adminOff = off !== null;
 	const online = device ? isMachineOnline(device._id.toHexString()) : false;
 	const sinceStart = Date.now() - (env.startedAt ?? env.createdAt).getTime();
-	// The manager lists a machine it is still making as stopped (it has no running container yet):
-	// a create or start it has not answered is on its way up. Bounded, so one cut short by a restart
-	// of Cerea does not hide what the manager says for good.
-	const beingMade =
-		env.status === "creating" && machine?.exited !== true && sinceStart < CREATE_MACHINE_TIMEOUT_MS;
+	// The manager lists a machine it is still making as stopped (it has no running container yet),
+	// and as ended until a new start replaces the container before it: a create or start it has not
+	// answered is on its way up, and Start and Delete refuse it too.
+	const beingMade = inFlight(env);
 	const state: EnvironmentView["state"] = adminOff
 		? env.status === "failed"
 			? "failed"
@@ -623,6 +636,10 @@ async function machineFailure(userId: ObjectId, id: ObjectId, err: unknown): Pro
 }
 
 export async function stopFor(userId: ObjectId, id: string): Promise<EnvironmentView> {
+	// The administrator's switch does not come into it: what runs can still be stopped.
+	if (!machinesDeployed()) {
+		throw new CloudError(404, "not_available", "Cloud environments are not available here.");
+	}
 	const env = await ownEnvironment(userId, id);
 	await refuseWhileCreating(userId, id);
 	try {
@@ -650,13 +667,7 @@ export async function startFor(userId: ObjectId, id: string): Promise<Environmen
 	}
 	// A new code would not reach a container that is already on its way up with the old one.
 	if ((await statusFor(userId, id)).creating) throw alreadyStarting();
-	// The row says a create or a start is in flight, whatever the manager lists meanwhile.
-	if (
-		env.status === "creating" &&
-		Date.now() - (env.startedAt ?? env.createdAt).getTime() < CREATE_MACHINE_TIMEOUT_MS
-	) {
-		throw alreadyStarting();
-	}
+	if (inFlight(env)) throw alreadyStarting();
 	// An environment that never enrolled gets a fresh code (the earlier one stops working); one
 	// that did needs none: its credential is on its volume.
 	const minted = env.enrolledAt ? undefined : await mintEnrolment();
@@ -802,6 +813,8 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 	const env = await ownEnvironment(userId, id);
 	// Before the credential is taken away: a refused delete must leave the environment working.
 	await refuseWhileCreating(userId, id);
+	// The manager would answer busy to a delete under a start, with the credential already gone.
+	if (inFlight(env)) throw busyError();
 	// The credential goes first: whatever happens to the container, it can no longer reach anything.
 	await unpair(env);
 	// No manager to ask: the removal is recorded for the day there is one, as account erasure does.
