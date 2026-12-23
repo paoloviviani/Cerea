@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **The chat no longer starts a coding session on another model than the user's default.** When the computer does not offer the default model, nothing is started and the chat asks which of the computer's models to use. A computer reads its model list again when galopin restarts. No action needed on update.
 - **A model that cannot use tools no longer claims it did.** When a chat's model lost its tools, for example after its alias was pointed at another model, it could say it had retried a coding session or that one failed to start. It is now told it has no tools and says so. No action needed on update.
 - **A misspelled connector name no longer stops the assistant.** It is shown the closest names and can try again. No action needed on update.
 - **A cloud environment that failed to start no longer uses up a user's limit unseen.** When a create failed half-way, or a delete reached a sandbox host that had just restarted, the host could keep the environment while Cerea no longer listed it, and users were told they had reached their limit. Such environments are now removed. When the host still refuses a create that Cerea has room for, the message says whether it holds leftovers or has a lower `SANDBOX_MACHINES_PER_USER`, and the chat's log names the leftovers. Ones left by an earlier version are not removed by themselves. Where the sandbox host is a separate machine, update it too. No other action needed on update.

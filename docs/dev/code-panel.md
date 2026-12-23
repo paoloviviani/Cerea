@@ -17,7 +17,8 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   Change it there so the two cannot drift.
 - The user's defaults for new sessions (`sessionStartStep`, `sessionStartModel`, ADR 0106 amendment
   2026-12-14): `agentReview.ts` (`sessionStartDefaultsFor`) and `startSession` in `agentSessionTools.ts`
-  (`sessionModel` falls back to the computer's default with a note). There is no per-project target.
+  (`sessionModel` starts nothing when the computer does not offer the default, and lists what it does offer).
+  There is no per-project target.
 - The shapes both sides share: `src/lib/types/AgentSession.ts` and `MessageAgentSessionUpdate`.
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day
   sign-in refusal; `agent_send` never changes a session's permission word; every start and send

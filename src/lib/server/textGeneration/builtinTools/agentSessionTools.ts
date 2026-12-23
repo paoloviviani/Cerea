@@ -6,7 +6,7 @@ import { collections } from "#lib/server/database.ts";
 import { codeAgentsAccessFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
-import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
+import { allowsModel, filterModels, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
 import {
 	AgentStepError,
 	busyReason,
@@ -81,6 +81,7 @@ const TRANSCRIPT_MESSAGES = 200;
 const MAX_LISTED_SESSIONS = 20;
 const MAX_LISTED_MACHINES = 10;
 const MAX_TITLE = 120;
+const MAX_LISTED_MODELS = 20;
 
 export const SIGN_IN_REFUSAL =
 	"The user's sign-in is older than 7 days, so machines cannot be driven from the chat until they sign in again " +
@@ -312,8 +313,8 @@ async function singleTarget(
 }
 
 /**
- * The model for a new session (ADR 0106, 2026-12-14): the one the model asked for, else the user's
- * default when this computer offers it, else the computer's own default, with a plain note.
+ * The model for a new session (ADR 0106): the one the model asked for, else the user's default when
+ * this computer offers it, else none is chosen for them: the call is refused, so the user chooses.
  */
 async function sessionModel(
 	link: MachineLink,
@@ -321,26 +322,40 @@ async function sessionModel(
 	workspaceId: string,
 	explicit: string | undefined,
 	preferred: string | null
-): Promise<{ modelId: string | undefined; note?: string }> {
+): Promise<{ modelId: string | undefined } | { error: string }> {
 	if (explicit) return { modelId: explicit };
 	if (!preferred) return { modelId: undefined };
 	// Offered by this computer itself (a gateway id is not trusted until the computer lists it),
 	// and drivable under its policy.
-	let models: Awaited<ReturnType<MachineLink["backendModels"]>>["models"] = [];
+	let models: Awaited<ReturnType<MachineLink["backendModels"]>>["models"];
 	try {
 		models = (await link.backendModels({ workspaceId })).models;
-	} catch {
-		/* unreachable: treated as not offered, the call itself will say if the machine is gone */
+	} catch (err) {
+		return {
+			error:
+				`No session was started. The list of models on ${device.name} could not be read, so it is not known ` +
+				`whether the user's default model (${preferred}) is available there (${opMessage(err, "listing models")}). ` +
+				"Tell the user, and try again in a moment.",
+		};
 	}
 	const offered = models.find((m) => m.id === preferred);
 	if (offered && allowsModel(device, offered) && isGatewayModel(offered)) {
 		return { modelId: preferred };
 	}
-	const fallback = models.find((m) => m.isDefault);
-	const used = fallback?.label || fallback?.id;
+	const usable = filterModels(device, models).models;
+	const listed = usable
+		.slice(0, MAX_LISTED_MODELS)
+		.map((m) => `${clip(m.label || m.id, MAX_TITLE)} (modelId ${m.id})`)
+		.join("; ");
+	const more = usable.length - MAX_LISTED_MODELS;
 	return {
-		modelId: undefined,
-		note: `Your default model is not available on ${device.name}; it uses ${used ?? "the computer's default model"}.`,
+		error:
+			`No session was started. The user's default model (${preferred}) is not available on ${device.name}. ` +
+			(usable.length
+				? `Models it offers that can be used: ${listed}${more > 0 ? `; and ${more} more` : ""}. ` +
+					"Ask the user which to use, then call agent_start again with modelId set to the model the user chose; do not choose one yourself."
+				: "It offers no model that can be used from here. Tell the user.") +
+			" The computer reads its model list again when galopin restarts.",
 	};
 }
 
@@ -386,6 +401,7 @@ async function startSession(
 	}
 
 	const chosen = await sessionModel(link, device, workspaceId, input.modelId, defaults.modelId);
+	if ("error" in chosen) return chosen;
 	const modelId = chosen.modelId;
 	const title = input.title ?? clip(input.prompt.split("\n")[0], 80);
 	const audit = {
@@ -451,9 +467,7 @@ async function startSession(
 			machine: device.name,
 			workspace,
 			permissionMode: word,
-			...(chosen.note ? { modelNote: chosen.note } : {}),
 			note:
-				(chosen.note ? `${chosen.note} ` : "") +
 				"The prompt was sent; the session is working on it. Do not wait. " +
 				(wakesAvailable() && !askAccess
 					? "When it finishes or fails this chat is picked up again with a message naming the session: read the result then with agent_read."

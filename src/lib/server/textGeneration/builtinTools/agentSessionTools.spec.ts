@@ -352,7 +352,6 @@ describe("agent_start", () => {
 			expect(machine.model.sessions.find((x) => x.id === out.sessionId)?.modelId).toBe(
 				"pystino/beta"
 			);
-			expect(out.modelNote).toBeUndefined();
 		});
 
 		it("is not set when there is none: the computer's default runs", async () => {
@@ -364,15 +363,44 @@ describe("agent_start", () => {
 			).toBeNull();
 		});
 
-		it("falls back to the computer's default, and says so in plain words", async () => {
-			offer(["pystino/alpha", true]);
+		it("starts nothing when the computer does not offer it, and lists what it does offer", async () => {
+			offer(["pystino/alpha", true], ["pystino/beta", false], ["opencode/free", false]);
 			await saveUserReviewSettings(person.user._id, { sessionStartModel: "pystino/missing" });
-			const out = parse(await start());
-			expect(ops("session.setModel")).toHaveLength(0);
-			expect(out.modelNote).toBe(
-				"Your default model is not available on build box; it uses alpha."
+			expect(errorOf(await start())).toBe(
+				"No session was started. The user's default model (pystino/missing) is not available on build box. " +
+					"Models it offers that can be used: alpha (modelId pystino/alpha); beta (modelId pystino/beta). " +
+					"Ask the user which to use, then call agent_start again with modelId set to the model the user chose; do not choose one yourself. " +
+					"The computer reads its model list again when galopin restarts."
 			);
-			expect(String(out.note)).toContain("Your default model is not available on build box");
+			expect(ops("session.create")).toHaveLength(0);
+			expect(ops("session.prompt")).toHaveLength(0);
+			expect(await auditRows()).toEqual([]);
+		});
+
+		it("lists no more than twenty models", async () => {
+			offer(...Array.from({ length: 23 }, (_, i): [string, boolean] => [`pystino/m${i}`, false]));
+			await saveUserReviewSettings(person.user._id, { sessionStartModel: "pystino/missing" });
+			const error = errorOf(await start());
+			expect(error).toContain("(modelId pystino/m19); and 3 more.");
+			expect(error).not.toContain("pystino/m20");
+		});
+
+		it("says when the computer offers no model that can be used", async () => {
+			offer(["opencode/free", true]);
+			await saveUserReviewSettings(person.user._id, { sessionStartModel: "pystino/missing" });
+			expect(errorOf(await start())).toContain("It offers no model that can be used from here.");
+			expect(ops("session.create")).toHaveLength(0);
+		});
+
+		it("says the list could not be read, rather than that the model is not there", async () => {
+			await saveUserReviewSettings(person.user._id, { sessionStartModel: "pystino/beta" });
+			machine.onOp("backend.models", () => {
+				throw new OpError("backend", "boom");
+			});
+			const error = errorOf(await start());
+			expect(error).toContain("could not be read");
+			expect(error).not.toContain("is not available");
+			expect(ops("session.create")).toHaveLength(0);
 		});
 
 		it("is beaten by a model the model names", async () => {
@@ -389,7 +417,6 @@ describe("agent_start", () => {
 			expect(machine.model.sessions.find((x) => x.id === out.sessionId)?.modelId).toBe(
 				"pystino/gamma"
 			);
-			expect(out.modelNote).toBeUndefined();
 		});
 	});
 

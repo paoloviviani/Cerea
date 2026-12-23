@@ -124,6 +124,8 @@ list your computers, workspaces and sessions, start a session, send one a prompt
   sessions are also listed under **Background work** in the chat's [**In this chat** panel](artifacts.md#the-artifacts-panel).
 - A new session begins with your **New coding sessions** defaults. The chat never changes an existing
   session's permission step, and cannot choose yours.
+- If the computer does not offer your default model, nothing is started: the chat lists the models it does offer
+  and asks which to use. A computer reads its model list again when galopin restarts.
 - Starting and sending follow the chat's tool approval setting; listing and reading never ask. A scheduled chat
   set to ask refuses to start or send.
 - It reaches only your computers, needs a sign-in from the last 7 days, and records each start and send.
