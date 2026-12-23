@@ -322,8 +322,9 @@ Never write a conversation's `messages` array back from an earlier read: see
   and the manager's owner string only); retried until gone, never erased with an account
 - `codeDevices` - Paired coding-agent machines. Pairing records
   only: name, the machine's own `machineId`, its OIDC `sub`/`iss`, one owner,
-  the backends/policy/credential health it last reported. Nothing
-  capability-bearing; a revoked machine stays as a tombstone. No agent state
+  the backends/policy/credential health it last reported. One secret: its
+  last access token, sealed, kept only so that removal can ask for its sign-in to be ended
+  (`code/endSignIn.ts`); a revoked machine stays as a tombstone. No agent state
 
 ## Environment Setup
 

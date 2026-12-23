@@ -370,9 +370,9 @@ export interface CodeChanges {
  * A paired machine: somebody's own box, running `galopin`, dialled in
  * over the machine link (`reports/2026-09-24-thin-agent-protocol.md`).
  *
- * Nothing capability-bearing lives here — the row names a machine and records
- * what it last reported about itself; the only thing that can actually reach
- * it is a live socket in the in-process registry (`#lib/server/code/machines.ts`),
+ * Nothing here can reach a machine — the row names it and records what it last
+ * reported about itself (and keeps its sealed token, `signIn`, to end its
+ * sign-in on removal); the only thing that can actually reach it is a live socket in the in-process registry (`#lib/server/code/machines.ts`),
  * which a Mongo dump cannot hold. Revoking is real: the socket is closed
  * (4403) and a `machineId` marked `revoked` is refused at the next connect,
  * unlike the old daemon capability tuple this replaces.
@@ -465,6 +465,20 @@ export interface CodeDevice {
 	/** The owner switched coding agents off for this computer (`code/agentUse.ts`): it stays paired
 	 * as connectors-only, whatever mode its hello says, until they switch them on again. */
 	agentsOffAt?: Date;
+	/** The last token this computer presented, sealed (`secretBox`), so removing it can end its
+	 * sign-in at the identity provider (`code/endSignIn.ts`). Server only: no view carries it.
+	 * `endBy` is set by the removal: the end is retried until then, not before `nextTry`, with
+	 * `tries` counting the unanswered requests. */
+	signIn?: {
+		sealed: string;
+		hint: "access_token" | "refresh_token";
+		at: Date;
+		endBy?: Date;
+		nextTry?: Date;
+		tries?: number;
+	};
+	/** On a removed computer: SHA-256 of the last tokens it presented, which are refused. */
+	refusedTokenHashes?: string[];
 }
 
 /** A working directory the daemon serves agents from. Lives on the daemon. */

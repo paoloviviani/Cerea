@@ -3,12 +3,13 @@
  * plus the typed request/response layer (`MachineLink`) and the event
  * fan-out the SSE bridge subscribes to.
  *
- * Nothing here is a capability at rest — the registry is a plain in-memory
- * `Map`, lost on restart, and the only thing a Mongo dump of `codeDevices`
- * yields is names and ids (review C4). A `MachineLink` for an offline
- * machine still constructs and still answers every call: instantly, with an
- * `unavailable` rejection, never a hang (R1) — the registry is checked
- * first, and nothing here ever attempts a connection outward.
+ * The registry is a plain in-memory `Map`, lost on restart: nothing in a Mongo
+ * dump of `codeDevices` can reach a machine (review C4). The row's sealed
+ * `signIn` is kept only to end a removed computer's sign-in (`endSignIn.ts`).
+ * A `MachineLink` for an offline machine still constructs and still answers
+ * every call: instantly, with an `unavailable` rejection, never a hang (R1) —
+ * the registry is checked first, and nothing here ever attempts a connection
+ * outward.
  */
 
 import { revokeDeviceTickets } from "#lib/server/transfer/tickets.ts";
@@ -28,6 +29,7 @@ import {
 import { PLAYWRIGHT_BROWSER_SERVER } from "#lib/server/browser/contract.ts";
 import { browserEnabled } from "#lib/server/browser/settings.ts";
 import { consumeAppPairing } from "#lib/server/code/appPairing.ts";
+import { retrySignInEnds, sealedSignIn, storeSignIn } from "#lib/server/code/endSignIn.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ownerKeysForUserId, windowWriteKeyForUserId } from "#lib/server/identity/personKey.ts";
 import {
@@ -249,6 +251,11 @@ const registry = new Map<string, ConnectionState>();
 
 export function isMachineOnline(deviceId: string): boolean {
 	return registry.has(deviceId);
+}
+
+/** The latest token a connected computer presented (`endSignIn.ts`). */
+export function liveMachineToken(deviceId: string): string | undefined {
+	return registry.get(deviceId)?.token;
 }
 
 /** Listeners of one device's online/offline transitions — what lets the
@@ -539,7 +546,7 @@ let stopRevalidation: (() => void) | null = null;
 export function startMachineRevalidationLoop(): void {
 	stopRevalidation ??= every(
 		GATEWAY_REVALIDATION_INTERVAL_MS,
-		revalidateLiveMachineConnections,
+		() => Promise.all([revalidateLiveMachineConnections(), retrySignInEnds()]),
 		"machine link: revalidation tick failed"
 	);
 }
@@ -1687,6 +1694,7 @@ export function acceptMachineConnection(
 			}
 			case "auth": {
 				void revalidateMachineAuth(frame.token, state.principal.sub, state.principal.machineId, {
+					userId: state.principal.userId,
 					cloud: endpoint !== "browser",
 				})
 					.then((validated) => {
@@ -1694,6 +1702,13 @@ export function acceptMachineConnection(
 						state.principal = { ...state.principal, exp: validated.exp, iss: validated.iss };
 						state.token = frame.token;
 						scheduleAuthDeadline(state);
+						if (
+							registry.get(state.deviceId) === state &&
+							!state.principal.cloudEnvironmentId &&
+							!isBrowserConnection(state)
+						) {
+							void storeSignIn(new ObjectId(state.deviceId), frame.token);
+						}
 					})
 					.catch((err) => {
 						logger.warn({ err, deviceId: state?.deviceId }, "machine link: auth renewal rejected");
@@ -1825,6 +1840,16 @@ async function onHello(
 	}
 
 	const now = new Date();
+	// Kept so that removing the computer can end its sign-in. It goes in the hello's own write, so
+	// a removal cannot fall between the two.
+	let signIn: CodeDevice["signIn"];
+	if (!principal.cloudEnvironmentId && !isBrowser) {
+		try {
+			signIn = sealedSignIn(token);
+		} catch (err) {
+			logger.warn({ err }, "machine link: failed to keep the computer's sign-in");
+		}
+	}
 	// What is stored and held as the machine: the effective mode, not the claimed one.
 	const machine =
 		mode === helloMode
@@ -1948,6 +1973,7 @@ async function onHello(
 							credentialState: hello.credential.state,
 							lastSeenAt: now,
 							updatedAt: now,
+							...(signIn && !existing.cloudEnvironmentId ? { signIn } : {}),
 							...(hello.agent.upgrade ? { agentUpgrade: hello.agent.upgrade } : {}),
 							...(hello.agent.runMode ? { agentRunMode: hello.agent.runMode } : {}),
 						},
@@ -2017,6 +2043,7 @@ async function onHello(
 					...(hello.machine ? { machine: hello.machine } : {}),
 					policy: hello.policy,
 					credentialState: hello.credential.state,
+					...(signIn ? { signIn } : {}),
 					lastSeenAt: now,
 					createdAt: now,
 					updatedAt: now,

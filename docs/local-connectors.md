@@ -63,6 +63,11 @@ connectors leave your chats, and it must be enrolled again to come back. On a co
 coding agents, removing it ends those agents too. A cloud environment has no button here: delete it in
 the Agents sidebar, which removes its container as well.
 
+Cerea also asks where you sign in to end that computer's sign-in, also when the computer is off. Whether
+and when that ends it depends on that provider (one without a revocation endpoint is not asked), so if the
+computer is lost, end the sign-in there too. For a [browser extension](browser-extension.md) it asks only
+while the extension is connected.
+
 Enrolling a computer again adds a new entry, so two can carry the same name. Each card says when it
 was added.
 

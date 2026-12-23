@@ -16,6 +16,7 @@ vi.mock("#lib/server/codeEnabled.ts", () => ({
 vi.mock("#lib/server/code/machines.ts", () => ({
 	dropMachineConnection: vi.fn(),
 	notifyDevicePaired: vi.fn(),
+	liveMachineToken: vi.fn(),
 }));
 
 import { POST as upload, GET as list } from "./[key]/+server";

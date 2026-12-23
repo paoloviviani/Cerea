@@ -302,10 +302,13 @@ describe("the browser endpoint's authentication (§10.9)", () => {
 			false
 		);
 		await expect(
-			revalidateMachineAuth("cloud-credential", sub, "machine-1")
+			revalidateMachineAuth("cloud-credential", sub, "machine-1", { userId: user._id })
 		).resolves.toMatchObject({ sub });
 		await expect(
-			revalidateMachineAuth("cloud-credential", sub, "machine-1", { cloud: false })
+			revalidateMachineAuth("cloud-credential", sub, "machine-1", {
+				userId: user._id,
+				cloud: false,
+			})
 		).rejects.toBeInstanceOf(MachineAuthError);
 		cloudToken.current = null;
 	});

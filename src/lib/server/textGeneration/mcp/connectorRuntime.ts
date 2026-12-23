@@ -63,6 +63,33 @@ export interface TurnConnectorRuntime extends ConnectorRuntime {
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+const MAX_SUGGESTIONS = 3;
+
+/** Levenshtein distance: the fewest one-character insertions, deletions and substitutions. */
+function editDistance(a: string, b: string): number {
+	let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i += 1) {
+		const next = [i];
+		for (let j = 1; j <= b.length; j += 1) {
+			const substitution = row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);
+			next.push(Math.min(substitution, row[j] + 1, next[j - 1] + 1));
+		}
+		row = next;
+	}
+	return row[b.length];
+}
+
+/** The names a mistyped one is close to, closest first: at most one edit in every five characters. */
+function closeNames(asked: string, names: string[]): string[] {
+	const want = norm(asked);
+	return [...new Set(names)]
+		.map((name) => ({ name, distance: editDistance(want, norm(name)) }))
+		.filter((c) => c.distance <= Math.floor(Math.max(want.length, norm(c.name).length) / 5))
+		.sort((a, b) => a.distance - b.distance)
+		.slice(0, MAX_SUGGESTIONS)
+		.map((c) => c.name);
+}
+
 export function createConnectorRuntime(options: ConnectorRuntimeOptions): TurnConnectorRuntime {
 	const { connectors, blocked, servers, mapping, tools, mcpTools, builtinNames } = options;
 	const loaded = new Set(options.loadedKeys);
@@ -152,7 +179,16 @@ export function createConnectorRuntime(options: ConnectorRuntimeOptions): TurnCo
 				if (!connector) {
 					const stopped = blocked.find((b) => norm(b.name) === norm(name) || b.key === name);
 					reports.push(
-						stopped ? { name: stopped.name, status: stopped.reason } : { name, status: "unknown" }
+						stopped
+							? { name: stopped.name, status: stopped.reason }
+							: {
+									name,
+									status: "unknown",
+									suggestions: closeNames(
+										name,
+										connectors.map((c) => c.name)
+									),
+								}
 					);
 					continue;
 				}
