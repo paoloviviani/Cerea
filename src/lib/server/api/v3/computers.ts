@@ -140,7 +140,7 @@ async function item(device: CodeDevice, caller: Caller): Promise<ComputerItem> {
 			browser: local?.browser ?? null,
 			browserDefault: local?.browserDefault === true,
 			offered: local !== null,
-			browserRetired: local?.browserRetired === true,
+			browserReason: local?.browserRetired ? "outdated" : null,
 		},
 	};
 }

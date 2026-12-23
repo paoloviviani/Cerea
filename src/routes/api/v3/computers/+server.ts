@@ -9,7 +9,7 @@ import {
 	removeComputer,
 	updateComputer,
 } from "#lib/server/api/v3/computers.ts";
-import { apiMethodNotAllowed, apiRoute, requireRecentSignIn } from "#lib/server/api/v3/route.ts";
+import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 
 const before = async ({ locals }: { locals: App.Locals }) => void (await computersCaller(locals));
 
@@ -19,11 +19,7 @@ export const GET = apiRoute(listComputersEndpoint, ({ locals, query }) =>
 
 export const PATCH = apiRoute(
 	updateComputerEndpoint,
-	({ locals, body }) => {
-		// What gives the computer or the reviewer more to do; taking away does not ask.
-		if (body.agents === true || body.neverReview === false) requireRecentSignIn(locals);
-		return updateComputer(locals, body);
-	},
+	({ locals, body }) => updateComputer(locals, body),
 	{ before }
 );
 

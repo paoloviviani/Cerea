@@ -85,12 +85,12 @@ const connectors = z
 		offered: z
 			.boolean()
 			.describe(
-				"It is one of the computers that offer connectors, even while `servers` is empty. False without the right to them."
+				"It is one of the computers that offer connectors, even while `servers` is empty. False when connectors on computers are off for the server."
 			),
-		browserRetired: z
-			.boolean()
+		browserReason: openEnum(["outdated"])
+			.nullable()
 			.describe(
-				"Its browser is an old one that chats cannot use: `galopin browser setup` on the computer replaces it."
+				"Why its browser cannot be used, when known, while `browser` is `problem` or `offline`. `outdated`: it is an old one that chats cannot use; `galopin browser setup` on the computer replaces it."
 			),
 	})
 	.meta({ id: "ComputerConnectors" });
@@ -116,7 +116,9 @@ const computer = z
 		createdAt: z.string(),
 		updatedAt: z
 			.string()
-			.describe("When anything about it last changed. The web lists connectors' computers by it."),
+			.describe(
+				"For ordering only: when the computer's record was last written, which every connection does. Not when something shown here changed: its connectors, its default browser and whether it is online can change without moving it."
+			),
 		galopin: galopin.optional().describe("Absent for a browser, and without coding agents."),
 		agents,
 		connectors,
@@ -149,8 +151,8 @@ export const updateComputerEndpoint = defineEndpoint({
 	method: "PATCH",
 	path: "/api/v3/computers",
 	summary:
-		"Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
-	recentSignIn: false,
+		"Change one computer. Only the fields sent change. Every change needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
+	recentSignIn: true,
 	body: z.object({
 		id,
 		agents: z
@@ -164,7 +166,6 @@ export const updateComputerEndpoint = defineEndpoint({
 		"not_found",
 		"forbidden",
 		"conflict",
-		"reauth_required",
 		"computer_not_confirmed",
 		"computer_not_for_agents",
 		"connectors_unavailable",

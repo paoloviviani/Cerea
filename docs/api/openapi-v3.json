@@ -1112,7 +1112,7 @@
 			},
 			"patch": {
 				"operationId": "updateComputer",
-				"summary": "Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
+				"summary": "Change one computer. Only the fields sent change. Every change needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
 				"tags": [
 					"computers"
 				],
@@ -1121,7 +1121,7 @@
 						"appToken": []
 					}
 				],
-				"x-recent-sign-in": false,
+				"x-recent-sign-in": true,
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -1171,7 +1171,7 @@
 						}
 					},
 					"401": {
-						"description": "Codes: reauth_required, unauthenticated, invalid_token.",
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
 						"headers": {
 							"WWW-Authenticate": {
 								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
@@ -11776,7 +11776,7 @@
 					},
 					"updatedAt": {
 						"type": "string",
-						"description": "When anything about it last changed. The web lists connectors' computers by it."
+						"description": "For ordering only: when the computer's record was last written, which every connection does. Not when something shown here changed: its connectors, its default browser and whether it is online can change without moving it."
 					},
 					"galopin": {
 						"description": "Absent for a browser, and without coding agents.",
@@ -11873,11 +11873,17 @@
 					},
 					"offered": {
 						"type": "boolean",
-						"description": "It is one of the computers that offer connectors, even while `servers` is empty. False without the right to them."
+						"description": "It is one of the computers that offer connectors, even while `servers` is empty. False when connectors on computers are off for the server."
 					},
-					"browserRetired": {
-						"type": "boolean",
-						"description": "Its browser is an old one that chats cannot use: `galopin browser setup` on the computer replaces it."
+					"browserReason": {
+						"description": "Why its browser cannot be used, when known, while `browser` is `problem` or `offline`. `outdated`: it is an old one that chats cannot use; `galopin browser setup` on the computer replaces it.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"outdated"
+						]
 					}
 				},
 				"required": [
@@ -11885,7 +11891,7 @@
 					"browser",
 					"browserDefault",
 					"offered",
-					"browserRetired"
+					"browserReason"
 				]
 			},
 			"ComputerGalopin": {

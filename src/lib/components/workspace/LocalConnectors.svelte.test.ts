@@ -69,7 +69,7 @@ function computer(view: LocalMachineView) {
 			servers: view.servers,
 			browser: view.browser ?? null,
 			browserDefault: view.browserDefault === true,
-			browserRetired: view.browserRetired === true,
+			browserReason: view.browserRetired ? "outdated" : null,
 			offered: true,
 		},
 	};

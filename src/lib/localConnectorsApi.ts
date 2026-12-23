@@ -69,7 +69,7 @@ function toMachine(computer: ComputerItem): LocalMachineView {
 		...(connectors.browser
 			? { browser: connectors.browser as NonNullable<LocalMachineView["browser"]> }
 			: {}),
-		...(connectors.browserRetired ? { browserRetired: true as const } : {}),
+		...(connectors.browserReason === "outdated" ? { browserRetired: true as const } : {}),
 		...(connectors.browserDefault ? { browserDefault: true } : {}),
 	};
 }

@@ -352,28 +352,44 @@ describe("another user, signed out and an administrator", () => {
 });
 
 describe("recent sign-in", () => {
-	it("is needed to confirm, upgrade, switch agents on and let the reviewer back", async () => {
+	it("is needed to confirm, upgrade and for every change, from an app and from the web", async () => {
 		const agent = await machine("agent", outdated());
 		const stale = await staleApp(owner);
 		for (const res of [
 			await call(confirm.POST, stale, { body: { id: agent.id } }),
 			await call(upgrade.POST, stale, { body: { id: agent.id } }),
-			await call(computers.PATCH, stale, { body: { id: agent.id, agents: true } }),
-			await call(computers.PATCH, stale, { body: { id: agent.id, neverReview: false } }),
 		]) {
 			expect(res.body.code).toBe("reauth_required");
 		}
 		expect((await row(agent.id))?.status).toBe("pending");
+
+		await post(confirm, agent.id);
+		// The web's cookie session, signed in as long ago.
+		await db().sessions.updateOne(
+			{ sessionId: owner.locals.sessionId },
+			{ $set: { authTime: new Date(Date.now() - 8 * 24 * 3_600_000) } }
+		);
+		for (const caller of [stale, owner]) {
+			for (const change of [
+				{ agents: false },
+				{ agents: true },
+				{ neverReview: true },
+				{ neverReview: false },
+			]) {
+				const res = await call(computers.PATCH, caller, { body: { id: agent.id, ...change } });
+				expect(res.body.code).toBe("reauth_required");
+			}
+		}
+		const kept = await row(agent.id);
+		expect(kept?.agentsOffAt).toBeUndefined();
+		expect(kept?.neverReview).toBeUndefined();
 	});
 
-	it("is not needed to switch off, keep the reviewer away or remove", async () => {
+	it("is not needed to read or remove", async () => {
 		const agent = await machine("agent");
 		await post(confirm, agent.id);
 		const stale = await staleApp(owner);
-		const off = await call(computers.PATCH, stale, {
-			body: { id: agent.id, agents: false, neverReview: true },
-		});
-		expect(off.status).toBe(200);
+		expect((await call(computers.GET, stale)).status).toBe(200);
 		expect((await call(computers.DELETE, stale, { query: `id=${agent.id}` })).status).toBe(204);
 	});
 });
@@ -835,7 +851,7 @@ describe("what the web interface's screens draw and send", () => {
 	it("says which computers offer connectors, and when each last changed", async () => {
 		const bare = await machine("bare");
 		const [item] = await items();
-		expect(item.connectors).toMatchObject({ offered: false, browserRetired: false });
+		expect(item.connectors).toMatchObject({ offered: false, browserReason: null });
 		expect(item.updatedAt).toBe((await row(bare.id))?.updatedAt.toISOString());
 	});
 
