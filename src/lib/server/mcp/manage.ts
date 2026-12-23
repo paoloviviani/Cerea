@@ -493,8 +493,9 @@ export async function reprobeConnector(
 		update.lastError = result.reason;
 	}
 	await collections.mcpConnectors.updateOne(
-		// Not after an edit of the address: the answers are the old server's.
-		{ _id: connector._id, url: connector.url },
+		// Not after an edit: this was decided from the row as it was, and would undo what the
+		// user saved while the server was answering.
+		{ _id: connector._id, url: connector.url, revision: connector.revision ?? { $exists: false } },
 		{ $set: update, ...(Object.keys(unset).length ? { $unset: unset } : {}) }
 	);
 	ringConnectors(userId);

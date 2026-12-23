@@ -6,7 +6,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 
@@ -72,7 +72,7 @@ const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
 const { logger } = await import("#lib/server/logger.ts");
-const { seal } = await import("#lib/server/mcp/secretBox.ts");
+const { open, seal } = await import("#lib/server/mcp/secretBox.ts");
 const { ringConnectors } = await import("#lib/server/bus/channels.ts");
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
@@ -1284,5 +1284,121 @@ describe("what is left of a sign-in that an edit or a sign-out overtook", () => 
 		mockAt.origin = await openServer();
 		await reprobeConnector((await row(id)) as McpConnector, admin.user._id);
 		expect(await row(id)).toMatchObject({ auth: "oauth", oauth: expect.anything() });
+	});
+
+	it("leaves nothing on a new sign-in of one stored between its delete and its write", async () => {
+		const who = await testCaller();
+		const added = await add(who.app, { name: "OAuth", url: "https://mock.test/mcp" });
+		const { id } = await added.json();
+		const path = await consented(who, id);
+		const real = collections.mcpTokens.deleteMany.bind(collections.mcpTokens);
+		vi.spyOn(collections.mcpTokens, "deleteMany").mockImplementationOnce(async (...args) => {
+			const result = await real(...args);
+			// A late exchange for another address stores its row here.
+			await tokenFor(who, id, { url: MOVED_URL, refreshTokenSealed: seal("other-refresh") });
+			return result;
+		});
+		mockAt.origin = await tokenServerThat(async () => {});
+		await who.web(callback.GET, path);
+		vi.mocked(collections.mcpTokens.deleteMany).mockRestore();
+		const stored = await collections.mcpTokens.find({}).toArray();
+		expect(stored.map((t) => t.url)).toEqual(["https://mock.test/mcp"]);
+		expect(stored[0].refreshTokenSealed).toBeUndefined();
+	});
+
+	it("keeps a client saved while a Re-check was listing the tools", async () => {
+		const who = await testCaller();
+		const oauth = {
+			issuer: "https://mock.test",
+			authorizationEndpoint: "https://mock.test/authorize",
+			tokenEndpoint: "https://mock.test/token",
+			resource: "https://mock.test/mcp",
+			supportsS256: true,
+		};
+		const id = await seed(who, { auth: "oauth", oauth });
+		mockAt.origin = await openServer();
+		const real = collections.mcpTokens.countDocuments.bind(collections.mcpTokens);
+		vi.spyOn(collections.mcpTokens, "countDocuments").mockImplementationOnce(async (...args) => {
+			await editConnector((await row(id)) as McpConnector, who.user._id, {
+				clientId: "mine",
+				clientSecret: "sk-mine",
+			});
+			return real(...args);
+		});
+		const res = await post(who.app, check, "/check", { id });
+		vi.mocked(collections.mcpTokens.countDocuments).mockRestore();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ auth: { type: "oauth", ownClient: true } });
+		expect(await row(id)).toMatchObject({
+			auth: "oauth",
+			oauth,
+			registration: { clientId: "mine" },
+		});
+	});
+
+	/** What a new sign-in does to the row while a refresh is under way. */
+	const signInOver = () =>
+		collections.mcpTokens.updateOne(
+			{},
+			{
+				$set: {
+					accessTokenSealed: seal("new-access"),
+					refreshTokenSealed: seal("new-refresh"),
+					signedInAt: new Date(),
+					expiresAt: new Date(Date.now() + 3_600_000),
+				},
+			}
+		);
+	const answer = (res: ServerResponse, status: number, body: object) => {
+		res.writeHead(status, { "content-type": "application/json" });
+		res.end(JSON.stringify(body));
+	};
+
+	it.each([
+		["answered", 200, { access_token: "old-access", token_type: "Bearer" }],
+		["refused", 400, { error: "invalid_grant" }],
+	])(
+		"neither overwrites nor deletes a newer sign-in when a refresh is %s",
+		async (_n, status, body) => {
+			const who = await testCaller();
+			const id = await signedIn(who);
+			await expire();
+			mockAt.origin = await serve((_req, res) => {
+				void signInOver().then(() => answer(res, status, body));
+			});
+			const bearer = await bearerFor({
+				connector: (await row(id)) as McpConnector,
+				userId: who.user._id,
+			});
+			expect(bearer).toBe("new-access");
+			const stored = await collections.mcpTokens.findOne({});
+			expect(open(stored?.refreshTokenSealed as string)).toBe("new-refresh");
+		}
+	);
+
+	it("stays signed in through two refreshes at once, keeping the rotated token", async () => {
+		const who = await testCaller();
+		const id = await signedIn(who);
+		await expire();
+		let asked = 0;
+		mockAt.origin = await serve((_req, res) => {
+			// The refresh token is good once; the refusal of its second use comes back first.
+			if (asked++) return answer(res, 400, { error: "invalid_grant" });
+			setTimeout(
+				() =>
+					answer(res, 200, {
+						access_token: "a2",
+						refresh_token: "r2",
+						expires_in: 9999,
+						token_type: "Bearer",
+					}),
+				300
+			);
+		});
+		const connector = (await row(id)) as McpConnector;
+		const call = () => bearerFor({ connector, userId: who.user._id });
+		expect(await Promise.all([call(), call()])).toEqual(["a2", "a2"]);
+		const stored = await collections.mcpTokens.findOne({});
+		expect(open(stored?.refreshTokenSealed as string)).toBe("r2");
 	});
 });
