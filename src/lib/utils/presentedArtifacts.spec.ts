@@ -227,7 +227,11 @@ describe("a shown file with the computer offline", () => {
 		)?.versions[0];
 
 	it("says so when it was never read, rather than that it is being read", () => {
-		for (const live of [{}, { "out/a.md": { state: "ok" as const, revision: "r1" } }]) {
+		const cases: Record<string, PresentedLive>[] = [
+			{},
+			{ "out/a.md": { state: "ok", revision: "r1" } },
+		];
+		for (const live of cases) {
 			expect(version(live, true)).toMatchObject({
 				complete: true,
 				presented: { state: "offline" },
