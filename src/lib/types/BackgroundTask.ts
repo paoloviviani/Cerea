@@ -32,11 +32,13 @@ export interface BackgroundTask extends Timestamps {
 	/** The assistant message the task was started in: the branch the result is reported to. */
 	originMessageId?: string;
 	/**
-	 * The `sessionId` of the app that started it, or else first sent it a message (ADR 0169): its
-	 * runs, and the turn their end starts, get a token only while that sign-in lasts. Absent on a
-	 * task no app has spoken to.
+	 * The `sessionId` of the app the task is held to (ADR 0169): its runs, and the turn their end
+	 * starts, get a token only while that sign-in lasts. The app that started it, or on a task the
+	 * web started the app that last prompted it; absent when the web did.
 	 */
 	appSession?: string;
+	/** An app started it: it stays held to that app, whoever prompts it later. */
+	appStarted?: true;
 	title: string;
 	/** The brief the first run started from. */
 	task: string;
@@ -62,7 +64,7 @@ export interface BackgroundTask extends Timestamps {
 	heartbeatAt?: Date;
 	/** Messages sent to a running task, taken at its next round. */
 	pending?: string[];
-	/** The app that sent one of them: it becomes `appSession` when the message is taken up. */
+	/** The app that sent the last of them: it becomes `appSession` when they are taken up. */
 	pendingAppSession?: string;
 	progress?: { steps: number; activity?: string };
 	finishedAt?: Date;

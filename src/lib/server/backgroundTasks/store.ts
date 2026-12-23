@@ -89,7 +89,7 @@ export async function createTask(input: {
 		userId: await writeOwnerKey(input.userId),
 		conversationId: input.conversationId,
 		...(input.originMessageId ? { originMessageId: input.originMessageId } : {}),
-		...(input.appSession ? { appSession: input.appSession } : {}),
+		...(input.appSession ? { appSession: input.appSession, appStarted: true as const } : {}),
 		title: input.title,
 		task: input.task,
 		...(input.model ? { model: input.model } : {}),
@@ -167,14 +167,14 @@ export async function saveThread(
 }
 
 /**
- * Messages queued for a running task: taken and cleared at its next round. An app that sent one
- * holds the task from then on, unless another already does.
+ * Messages queued for a running task: taken and cleared at its next round. The app that last sent
+ * one, if no web message came after it, holds the task from then on.
  */
 export async function takePending(taskId: ObjectId, runId: string): Promise<string[]> {
 	const row = await collections.backgroundTasks.findOneAndUpdate(
 		{ _id: taskId, runId, state: "running", "pending.0": { $exists: true } },
 		[
-			{ $set: { pending: [], appSession: { $ifNull: ["$appSession", "$pendingAppSession"] } } },
+			{ $set: { pending: [], appSession: { $ifNull: ["$pendingAppSession", "$appSession"] } } },
 			{ $unset: "pendingAppSession" },
 		],
 		{ returnDocument: "before", projection: { pending: 1 } }
@@ -317,19 +317,28 @@ export async function deleteConversationTasks(
 	await collections.backgroundTasks.deleteMany({ conversationId: { $in: ids } });
 }
 
-/** A message sent to a running task: it takes it at its next round. False when it is not running. */
+/**
+ * A message sent to a running task: it takes it at its next round. False when it is not running.
+ * On a task started on the web, a message from an app is what will hold it, and one from the web
+ * ends any hold at once, so that the message is acted on even if that app is removed meanwhile.
+ */
 export async function queueMessage(
-	userId: OwnerKey,
-	id: ObjectId,
+	task: Pick<BackgroundTask, "_id" | "userId" | "appStarted">,
 	message: string,
 	/** The app whose reply sends it. */
 	appSession?: string
 ): Promise<boolean> {
 	const res = await collections.backgroundTasks.updateOne(
-		{ _id: id, userId: await ownerFilterValue(userId), state: "running" },
+		{ _id: task._id, userId: await ownerFilterValue(task.userId), state: "running" },
 		{
 			$push: { pending: message },
-			$set: { updatedAt: new Date(), ...(appSession ? { pendingAppSession: appSession } : {}) },
+			$set: {
+				updatedAt: new Date(),
+				...(!task.appStarted && appSession ? { pendingAppSession: appSession } : {}),
+			},
+			...(!task.appStarted && !appSession
+				? { $unset: { appSession: "" as const, pendingAppSession: "" as const } }
+				: {}),
 		}
 	);
 	return res.matchedCount > 0;
@@ -340,13 +349,14 @@ export async function queueMessage(
  * kept, the run counter goes up, and the last run's outcome is cleared. The per-user cap is
  * settled after the claim, like a start: past it the task goes back to how it was. Returns null
  * when the task is running, or not the user's; throws `TaskLimitError` past the cap.
- * `appSession` holds the task to the app whose message this is, from this same write.
+ * `hold`, from this same write, gives the task to the app whose message this is, or with `null` to
+ * none; left out, it stays as it is.
  */
 export async function claimResume(
 	userId: OwnerKey,
 	id: ObjectId,
 	thread: ChatCompletionMessageParam[],
-	appSession?: string
+	hold?: string | null
 ): Promise<{ task: BackgroundTask; runId: string } | null> {
 	const now = new Date();
 	const runId = new ObjectId().toHexString();
@@ -361,9 +371,17 @@ export async function claimResume(
 			updatedAt: now,
 			pending: [],
 			progress: { steps: 0 },
-			...(appSession ? { appSession } : {}),
+			...(hold ? { appSession: hold } : {}),
 		},
-		unset: ["result", "error", "blocked", "finishedAt", "archivedAt", "pendingAppSession"],
+		unset: [
+			"result",
+			"error",
+			"blocked",
+			"finishedAt",
+			"archivedAt",
+			"pendingAppSession",
+			...(hold === null ? ["appSession" as const] : []),
+		],
 		returnDocument: "before",
 	});
 	if (!prior) return null;
@@ -374,10 +392,12 @@ export async function claimResume(
 	});
 	if (running > limit) {
 		// Back to how it was, if the claim is still ours.
-		if (appSession && !prior.appSession) {
+		if (hold !== undefined) {
 			await collections.backgroundTasks.updateOne(
 				{ _id: id, runId },
-				{ $unset: { appSession: "" } }
+				prior.appSession
+					? { $set: { appSession: prior.appSession } }
+					: { $unset: { appSession: "" } }
 			);
 		}
 		await lease.release(

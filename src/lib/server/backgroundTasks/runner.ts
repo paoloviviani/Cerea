@@ -368,8 +368,13 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 				...ended.thread,
 				...(ended.pending ?? []).map((text) => ({ role: "user" as const, content: text })),
 			]);
-			const sender = ended.appSession ? undefined : ended.pendingAppSession;
-			const next = await claimResume(ended.userId, ended._id, thread, sender).catch(() => null);
+			// A web message has ended the hold already; only an app's still waits to be applied.
+			const next = await claimResume(
+				ended.userId,
+				ended._id,
+				thread,
+				ended.pendingAppSession
+			).catch(() => null);
 			if (next) {
 				startRun(next.task, next.runId, { ...env, withinTurn: false });
 				return;

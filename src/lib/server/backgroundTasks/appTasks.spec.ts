@@ -295,27 +295,27 @@ describe("a task an app started", () => {
 	});
 });
 
-describe("a web task an app's reply sends a message to", () => {
-	const message = (id: ObjectId) => ({ task_id: id.toString(), message: "go on" });
-	/** The next model call waits for `release`; `asked` settles once it is made. */
-	function holdModel(answer: object = { content: "First answer." }) {
-		let release: () => void = () => {};
-		let reached: () => void = () => {};
-		const held = new Promise<void>((resolve) => (release = resolve));
-		const asked = new Promise<void>((resolve) => (reached = resolve));
-		vi.mocked(openai.chat.completions.create).mockImplementationOnce((async () => {
-			reached();
-			await held;
-			return { choices: [{ finish_reason: "stop", message: answer }], usage: { total_tokens: 1 } };
-		}) as never);
-		return { asked, release };
-	}
-	async function startedHeld() {
-		const answer = await toolsFor().start.execute({ task: "Find the sky colour" }, ctx());
-		const id = /task (\w{24})/.exec((answer as { resultText: string }).resultText)?.[1] ?? "";
-		return new ObjectId(id);
-	}
+const message = (id: ObjectId) => ({ task_id: id.toString(), message: "go on" });
+/** The next model call waits for `release`; `asked` settles once it is made. */
+function holdModel(answer: object = { content: "First answer." }) {
+	let release: () => void = () => {};
+	let reached: () => void = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	const asked = new Promise<void>((resolve) => (reached = resolve));
+	vi.mocked(openai.chat.completions.create).mockImplementationOnce((async () => {
+		reached();
+		await held;
+		return { choices: [{ finish_reason: "stop", message: answer }], usage: { total_tokens: 1 } };
+	}) as never);
+	return { asked, release };
+}
+async function startedHeld() {
+	const answer = await toolsFor().start.execute({ task: "Find the sky colour" }, ctx());
+	const id = /task (\w{24})/.exec((answer as { resultText: string }).resultText)?.[1] ?? "";
+	return new ObjectId(id);
+}
 
+describe("a web task an app's reply sends a message to", () => {
 	it("is held to the app from the run that takes the message", async () => {
 		const row = await started();
 		const appSession = await app();
@@ -382,6 +382,118 @@ describe("a web task an app's reply sends a message to", () => {
 		const after = await collections.backgroundTasks.findOne({ _id: row._id });
 		expect(after).toMatchObject({ state: "done" });
 		expect(after).not.toHaveProperty("appSession");
+		await collections.backgroundTasks.deleteMany({ state: "running" });
+	});
+});
+
+describe("a web task the web prompts after an app", () => {
+	const askForSearch = {
+		content: null,
+		tool_calls: [{ id: "c1", type: "function", function: { name: "web_search", arguments: "{}" } }],
+	};
+	const rowOf = (id: ObjectId) => collections.backgroundTasks.findOne({ _id: id });
+
+	it("is not refused once that app was removed, and is held to none", async () => {
+		const row = await started();
+		await toolsFor(await app()).send.execute(message(row._id), ctx());
+		await settled(row._id.toString(), 2);
+		await remove();
+		mocks.refresh.mockClear();
+
+		const answer = await toolsFor().send.execute(message(row._id), ctx());
+
+		expect(answer).toHaveProperty("resultText");
+		const after = await settled(row._id.toString(), 3);
+		expect(after).toMatchObject({ state: "done" });
+		expect(after).not.toHaveProperty("appSession");
+		expect(mocks.refresh).toHaveBeenLastCalledWith(person.user._id, { forSchedule: true });
+	});
+
+	it("goes to whichever app prompts it next", async () => {
+		const row = await started();
+		await toolsFor(await app()).send.execute(message(row._id), ctx());
+		await settled(row._id.toString(), 2);
+		await remove();
+		const second = await app();
+
+		await toolsFor(second).send.execute(message(row._id), ctx());
+
+		expect(await settled(row._id.toString(), 3)).toMatchObject({
+			state: "done",
+			appSession: second,
+		});
+	});
+
+	it("goes to the app whose message the running run takes", async () => {
+		const row = await started();
+		const model = holdModel(askForSearch);
+		await toolsFor(await app()).send.execute(message(row._id), ctx());
+		await model.asked;
+		const second = await app();
+		await toolsFor(second).send.execute(message(row._id), ctx());
+
+		model.release();
+
+		expect(await settled(row._id.toString(), 2)).toMatchObject({ appSession: second });
+	});
+
+	it.each([
+		["at the running run's next step", askForSearch, 2],
+		["in a run after it", { content: "First answer." }, 3],
+	])(
+		"acts on a web message %s although the app was removed meanwhile",
+		async (_name, answer, runs) => {
+			const row = await started();
+			const model = holdModel(answer);
+			await toolsFor(await app()).send.execute(message(row._id), ctx());
+			await model.asked;
+			await toolsFor().send.execute(message(row._id), ctx());
+			await remove();
+
+			model.release();
+
+			const after = await settled(row._id.toString(), runs);
+			expect(after).toMatchObject({ state: "done" });
+			expect(after).not.toHaveProperty("appSession");
+		}
+	);
+
+	it.each([
+		["at the running run's next step", askForSearch, 1],
+		["in a run after it", { content: "First answer." }, 2],
+	])("drops a waiting app's hold for a web message taken %s", async (_name, answer, runs) => {
+		const model = holdModel(answer);
+		const id = await startedHeld();
+		await model.asked;
+		await toolsFor(await app()).send.execute(message(id), ctx());
+		await toolsFor().send.execute(message(id), ctx());
+		await remove();
+
+		model.release();
+
+		const after = await settled(id.toString(), runs);
+		expect(after).toMatchObject({ state: "done" });
+		expect(after).not.toHaveProperty("appSession");
+		expect(await rowOf(id)).not.toHaveProperty("pendingAppSession");
+	});
+
+	it("keeps the app's hold when its own resume is refused for the running limit", async () => {
+		const row = await started();
+		const appSession = await app();
+		await toolsFor(appSession).send.execute(message(row._id), ctx());
+		const held = await settled(row._id.toString(), 2);
+		for (let i = 0; i < 3; i += 1) {
+			await collections.backgroundTasks.insertOne({
+				...held,
+				_id: new ObjectId(),
+				state: "running",
+			});
+		}
+
+		const answer = await toolsFor().send.execute(message(row._id), ctx());
+
+		expect(answer).toHaveProperty("error");
+		expect(await rowOf(row._id)).toMatchObject({ state: "done", appSession });
 		await collections.backgroundTasks.deleteMany({ state: "running" });
 	});
 });
