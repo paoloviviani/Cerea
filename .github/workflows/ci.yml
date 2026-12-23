@@ -73,7 +73,8 @@ jobs:
   check:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # About 28 minutes on a usual runner; slow ones took over 40.
+    timeout-minutes: 60
     services:
       mongo:
         # mongo:8 (8.0.x) refuses to boot on Linux kernel 6.19+ (SERVER-121912,
