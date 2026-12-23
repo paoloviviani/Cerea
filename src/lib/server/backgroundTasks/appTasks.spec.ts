@@ -295,6 +295,97 @@ describe("a task an app started", () => {
 	});
 });
 
+describe("a web task an app's reply sends a message to", () => {
+	const message = (id: ObjectId) => ({ task_id: id.toString(), message: "go on" });
+	/** The next model call waits for `release`; `asked` settles once it is made. */
+	function holdModel(answer: object = { content: "First answer." }) {
+		let release: () => void = () => {};
+		let reached: () => void = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const asked = new Promise<void>((resolve) => (reached = resolve));
+		vi.mocked(openai.chat.completions.create).mockImplementationOnce((async () => {
+			reached();
+			await held;
+			return { choices: [{ finish_reason: "stop", message: answer }], usage: { total_tokens: 1 } };
+		}) as never);
+		return { asked, release };
+	}
+	async function startedHeld() {
+		const answer = await toolsFor().start.execute({ task: "Find the sky colour" }, ctx());
+		const id = /task (\w{24})/.exec((answer as { resultText: string }).resultText)?.[1] ?? "";
+		return new ObjectId(id);
+	}
+
+	it("is held to the app from the run that takes the message", async () => {
+		const row = await started();
+		const appSession = await app();
+		mocks.refresh.mockClear();
+
+		await toolsFor(appSession).send.execute(message(row._id), ctx());
+
+		expect(await settled(row._id.toString(), 2)).toMatchObject({ appSession });
+		expect(mocks.refresh).toHaveBeenCalledWith(person.user._id, { forSchedule: true, appSession });
+	});
+
+	it("is held to it when the message is resumed after the run it arrived in", async () => {
+		const model = holdModel();
+		const id = await startedHeld();
+		await model.asked;
+		const appSession = await app();
+		await toolsFor(appSession).send.execute(message(id), ctx());
+		expect((await collections.backgroundTasks.findOne({ _id: id }))?.appSession).toBeUndefined();
+
+		model.release();
+
+		const row = await settled(id.toString(), 2);
+		expect(row).toMatchObject({ appSession });
+		expect(row).not.toHaveProperty("pendingAppSession");
+		expect(mocks.refresh).toHaveBeenLastCalledWith(person.user._id, {
+			forSchedule: true,
+			appSession,
+		});
+	});
+
+	it("is held to it when the running run takes the message at its next step", async () => {
+		const model = holdModel({
+			content: null,
+			tool_calls: [
+				{ id: "c1", type: "function", function: { name: "web_search", arguments: "{}" } },
+			],
+		});
+		const id = await startedHeld();
+		await model.asked;
+		const appSession = await app();
+		await toolsFor(appSession).send.execute(message(id), ctx());
+
+		model.release();
+
+		expect(await settled(id.toString())).toMatchObject({ appSession });
+		await queued();
+		await wake();
+		expect(turnSession()).toBe(appSession);
+	});
+
+	it("is left as it was when the resume is refused for the running limit", async () => {
+		const row = await started();
+		for (let i = 0; i < 3; i += 1) {
+			await collections.backgroundTasks.insertOne({
+				...row,
+				_id: new ObjectId(),
+				state: "running",
+			});
+		}
+
+		const answer = await toolsFor(await app()).send.execute(message(row._id), ctx());
+
+		expect(answer).toHaveProperty("error");
+		const after = await collections.backgroundTasks.findOne({ _id: row._id });
+		expect(after).toMatchObject({ state: "done" });
+		expect(after).not.toHaveProperty("appSession");
+		await collections.backgroundTasks.deleteMany({ state: "running" });
+	});
+});
+
 describe("a task started on the web", () => {
 	it("is held to no sign-in", async () => {
 		const row = await started();

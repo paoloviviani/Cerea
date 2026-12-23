@@ -321,7 +321,7 @@ export function createBackgroundTaskTools(
 				return { error: `The message is too long (limit ${TASK_MAX_CHARS} characters).` };
 			}
 			if (task.state === "running") {
-				const queued = await queueMessage(task.userId, task._id, message);
+				const queued = await queueMessage(task.userId, task._id, message, deps.appSession);
 				if (queued) {
 					return {
 						resultText: `Sent to task ${task._id.toString()}: it takes the message at its next step. You will be woken when it ends.`,
@@ -340,7 +340,8 @@ export function createBackgroundTaskTools(
 			const thread = compactThread([...task.thread, { role: "user", content: message }]);
 			let claimed: Awaited<ReturnType<typeof claimResume>>;
 			try {
-				claimed = await claimResume(task.userId, task._id, thread);
+				const sender = task.appSession ? undefined : deps.appSession;
+				claimed = await claimResume(task.userId, task._id, thread, sender);
 			} catch (err) {
 				if (err instanceof TaskLimitError) return { error: err.message };
 				logger.warn({ err: String(err) }, "[task] could not resume a background task");

@@ -368,7 +368,8 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 				...ended.thread,
 				...(ended.pending ?? []).map((text) => ({ role: "user" as const, content: text })),
 			]);
-			const next = await claimResume(ended.userId, ended._id, thread).catch(() => null);
+			const sender = ended.appSession ? undefined : ended.pendingAppSession;
+			const next = await claimResume(ended.userId, ended._id, thread, sender).catch(() => null);
 			if (next) {
 				startRun(next.task, next.runId, { ...env, withinTurn: false });
 				return;

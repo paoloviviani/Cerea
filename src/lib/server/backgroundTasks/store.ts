@@ -166,11 +166,17 @@ export async function saveThread(
 	);
 }
 
-/** Messages queued for a running task: taken and cleared at its next round. */
+/**
+ * Messages queued for a running task: taken and cleared at its next round. An app that sent one
+ * holds the task from then on, unless another already does.
+ */
 export async function takePending(taskId: ObjectId, runId: string): Promise<string[]> {
 	const row = await collections.backgroundTasks.findOneAndUpdate(
 		{ _id: taskId, runId, state: "running", "pending.0": { $exists: true } },
-		{ $set: { pending: [] } },
+		[
+			{ $set: { pending: [], appSession: { $ifNull: ["$appSession", "$pendingAppSession"] } } },
+			{ $unset: "pendingAppSession" },
+		],
 		{ returnDocument: "before", projection: { pending: 1 } }
 	);
 	return row?.pending ?? [];
@@ -315,11 +321,16 @@ export async function deleteConversationTasks(
 export async function queueMessage(
 	userId: OwnerKey,
 	id: ObjectId,
-	message: string
+	message: string,
+	/** The app whose reply sends it. */
+	appSession?: string
 ): Promise<boolean> {
 	const res = await collections.backgroundTasks.updateOne(
 		{ _id: id, userId: await ownerFilterValue(userId), state: "running" },
-		{ $push: { pending: message }, $set: { updatedAt: new Date() } }
+		{
+			$push: { pending: message },
+			$set: { updatedAt: new Date(), ...(appSession ? { pendingAppSession: appSession } : {}) },
+		}
 	);
 	return res.matchedCount > 0;
 }
@@ -329,11 +340,13 @@ export async function queueMessage(
  * kept, the run counter goes up, and the last run's outcome is cleared. The per-user cap is
  * settled after the claim, like a start: past it the task goes back to how it was. Returns null
  * when the task is running, or not the user's; throws `TaskLimitError` past the cap.
+ * `appSession` holds the task to the app whose message this is, from this same write.
  */
 export async function claimResume(
 	userId: OwnerKey,
 	id: ObjectId,
-	thread: ChatCompletionMessageParam[]
+	thread: ChatCompletionMessageParam[],
+	appSession?: string
 ): Promise<{ task: BackgroundTask; runId: string } | null> {
 	const now = new Date();
 	const runId = new ObjectId().toHexString();
@@ -342,8 +355,15 @@ export async function claimResume(
 		owner: runId,
 		ttlMs: 0,
 		now,
-		set: { state: "running", thread, updatedAt: now, pending: [], progress: { steps: 0 } },
-		unset: ["result", "error", "blocked", "finishedAt", "archivedAt"],
+		set: {
+			state: "running",
+			thread,
+			updatedAt: now,
+			pending: [],
+			progress: { steps: 0 },
+			...(appSession ? { appSession } : {}),
+		},
+		unset: ["result", "error", "blocked", "finishedAt", "archivedAt", "pendingAppSession"],
 		returnDocument: "before",
 	});
 	if (!prior) return null;
@@ -354,6 +374,12 @@ export async function claimResume(
 	});
 	if (running > limit) {
 		// Back to how it was, if the claim is still ours.
+		if (appSession && !prior.appSession) {
+			await collections.backgroundTasks.updateOne(
+				{ _id: id, runId },
+				{ $unset: { appSession: "" } }
+			);
+		}
 		await lease.release(
 			collections.backgroundTasks,
 			RUN,
