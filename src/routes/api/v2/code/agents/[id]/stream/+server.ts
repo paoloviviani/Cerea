@@ -14,8 +14,9 @@
  * the seam a fixed cursor makes safe to filter by identity rather than
  * content.
  *
- * SSE `id` is `<epoch>:<seq>:<newest message the client has>`, and only a frame
- * that leaves the client whole up to that point carries one: the last frame of
+ * SSE `id` is `<epoch>:<seq>:<newest message the client has>:<reasoning part
+ * whose block is open on it, if any>`, and only a frame that leaves the client
+ * whole up to that point carries one: the last frame of
  * each live or replayed envelope, and the `historyDone` that ends the history.
  * `EventSource` keeps the last id it saw, so a connection cut anywhere else
  * resumes from before what it cut. `<epoch>:-1` asks for the snapshot again: it
@@ -65,6 +66,7 @@ import {
 	type PermissionRequest,
 	type Transcript,
 } from "#lib/types/machineProtocol.ts";
+import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { logger } from "#lib/server/logger.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 import { padded } from "#lib/server/ssePad.ts";
@@ -166,12 +168,15 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 	const lastEventId = request.headers.get("last-event-id");
 	let clientEpoch: string | undefined;
 	let clientSeq = 0;
-	let clientLast: string | undefined;
-	const [epochPart, seqPart, lastPart] = (lastEventId ?? "").split(":");
-	if (epochPart && Number.parseInt(seqPart, 10) >= 0) {
+	let clientLast = "";
+	let clientOpen = "";
+	const [epochPart, seqPart, lastPart, openPart] = (lastEventId ?? "").split(":");
+	// An id without all four fields says too little to resume from.
+	if (epochPart && Number.parseInt(seqPart, 10) >= 0 && openPart !== undefined) {
 		clientEpoch = epochPart;
 		clientSeq = Number.parseInt(seqPart, 10);
 		clientLast = lastPart;
+		clientOpen = openPart;
 	}
 
 	const pagingCapable = device.backends.some((b) => b.capabilities.historyPaging === true);
@@ -194,23 +199,41 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		newest = messageId;
 	};
 	// Asks that can still change on the client: a parent's or a subagent's
-	// approval (the reviewer may still say something), and which cards are a
-	// subagent's and unanswered.
+	// approval (the reviewer may still say something), with the hold and the note
+	// its card last went out with, and which cards are a subagent's and unanswered.
 	const liveAsks = new Map<
 		string,
-		{ request: PermissionRequest; child?: ChildContext; held: boolean }
+		{ request: PermissionRequest; child?: ChildContext; held?: boolean; note?: string }
 	>();
 	const childCards = new Set<string>();
 	const noteApproval = (request: PermissionRequest, child?: ChildContext) => {
-		liveAsks.set(request.id, { request, child, held: isAskHeld(request.id) });
+		liveAsks.set(request.id, { request, child });
 		if (child) childCards.add(request.id);
 	};
+	/** An approval card as it stands now: history reads and file lookups lie between building
+	 * a frame and sending it, and the reviewer does not wait for them. */
+	const asItStands = (update: AgentStreamUpdate): AgentStreamUpdate => {
+		if (
+			update.type !== MessageUpdateType.Elicitation ||
+			update.subtype !== MessageElicitationUpdateType.Request
+		)
+			return update;
+		const id = update.request.elicitationId;
+		const ask = liveAsks.get(id);
+		const note = reviewNoteFor(id);
+		// An allowed ask is settled by the machine's reply, not by a fresh card.
+		if (!ask || note?.allowed) return update;
+		ask.held = isAskHeld(id);
+		ask.note = note?.text;
+		return permissionRequestToUpdate(ask.request, ask.child);
+	};
 	/** Where the client stands once it has everything up to `seq`: what a resume starts from. */
-	const cursor = (epoch: string, seq: number): string | null => {
-		if (childCards.size > 0) return partialId(epoch);
-		// A delta still waiting for its part is not on the client yet.
-		if (thinking.held.size > 0) return null;
-		return `${epoch}:${seq}${newest ? `:${encodeURIComponent(newest)}` : ""}`;
+	const cursor = (epoch: string, seq: number): string => {
+		// A delta still waiting for its part is not on the client, and what went
+		// out after it would be sent twice by a replay.
+		if (childCards.size > 0 || thinking.held.size > 0) return partialId(epoch);
+		const last = encodeURIComponent(newest ?? "");
+		return `${epoch}:${seq}:${last}:${encodeURIComponent(thinking.openPart ?? "")}`;
 	};
 
 	// A resume is replayed only when that is certain to show what a fresh load
@@ -248,16 +271,17 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					? transcriptAtCursor(
 							current.snapshot,
 							gap.map((e) => e.event),
-							clientLast
+							clientLast,
+							clientOpen
 						)
 					: null;
 				if (atCursor) {
 					resumed = current.snapshot;
-					seedThinking(atCursor, thinking);
-					lastAssistantError = lastAssistantErrorOf(atCursor);
+					seedThinking(atCursor.transcript, thinking, atCursor.openPart);
+					lastAssistantError = lastAssistantErrorOf(atCursor.transcript);
 					userMessageIds = userMessageIdsOf(current.snapshot);
 					commandMarkers = commandMarkersOf(current.snapshot);
-					for (const { message } of atCursor.messages) has(message.id);
+					for (const { message } of atCursor.transcript.messages) has(message.id);
 				} else {
 					sync = current;
 				}
@@ -471,7 +495,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 			// A frame with no id leaves the client's last event id where the
 			// last frame that had one put it.
 			const emit = (id: string | null, update: AgentStreamUpdate) =>
-				sse.send("update", padded(update), id ?? undefined);
+				sse.send("update", padded(asItStands(update)), id ?? undefined);
 			// A reset travels the ordinary `update` channel (a frame the
 			// client already knows how to route to `consumeAgentUpdates`'s
 			// fold), not a distinct SSE event type — one fewer thing the
@@ -525,13 +549,13 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 				const askAgain = (requestId: string) => {
 					const ask = liveAsks.get(requestId);
 					if (sse.closed || !ask || reviewNoteFor(requestId)?.allowed) return;
-					ask.held = isAskHeld(requestId);
 					emit(null, permissionRequestToUpdate(ask.request, ask.child));
 				};
-				// Released before anything listened, or while the history was read.
-				const askReleased = () => {
+				// Released or noted after its card went out and before anything listened.
+				const askChanged = () => {
 					for (const [requestId, ask] of liveAsks) {
-						if (ask.held && !isAskHeld(requestId)) askAgain(requestId);
+						const released = ask.held && !isAskHeld(requestId);
+						if (released || ask.note !== reviewNoteFor(requestId)?.text) askAgain(requestId);
 					}
 				};
 				// Each teardown is registered where its subscription is made: `onClose`
@@ -544,7 +568,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					})
 				);
 				sse.onClose(onAskReleased(askAgain));
-				askReleased();
+				askChanged();
 				// A re-sync (below) covers every envelope up to its own cursor.
 				let coveredEpoch: string | null = null;
 				let coveredSeq = -1;
@@ -618,7 +642,6 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					emit(partialId(fresh.epoch), { type: "reset" });
 					for (const update of framed) emit(null, update);
 					emit(cursor(fresh.epoch, fresh.seq), { type: "historyDone" });
-					askReleased();
 					return true;
 				};
 				const requestResync = async (): Promise<boolean> => {

@@ -120,7 +120,7 @@ describe("agent stream (bytes)", () => {
 			`id: ${id}\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
 		expect(await text).toBe(
 			frame("e1:-1", padded({ type: "user", text: "hi", messageId: "m1" })) +
-				frame("e1:3", padded({ type: "historyDone" })) +
+				frame("e1:3::", padded({ type: "historyDone" })) +
 				": heartbeat\n\n"
 		);
 		// Every subscription made is released.

@@ -973,9 +973,9 @@ function answeredQuestionFromPart(part: Part): AgentStreamUpdate[] {
 	];
 }
 
-/** The reasoning part a running turn is still writing: the last part of the
- * last message, when the session is busy. Its block is open on any client
- * that has seen it. */
+/** The reasoning part a snapshot leaves open: the last part of the last
+ * message, when the session is busy, so the deltas that follow continue its
+ * block. */
 function trailingReasoning(transcript: Transcript): string | null {
 	if (transcript.status !== "busy" && transcript.status !== "retry") return null;
 	const last = (transcript.messages ?? []).at(-1);
@@ -985,9 +985,13 @@ function trailingReasoning(transcript: Transcript): string | null {
 
 /** Seed live part routing from a transcript the client holds: each part's type,
  * so a delta for a part announced before it still routes, its text, so a later
- * replacement is seen as one, and the open block of a reasoning part still being
- * written (the caller leaves it open too). */
-export function seedThinking(transcript: Transcript, state: ThinkingState): void {
+ * replacement is seen as one, and the reasoning part whose block is open on the
+ * client, if any. */
+export function seedThinking(
+	transcript: Transcript,
+	state: ThinkingState,
+	openPart: string | null
+): void {
 	for (const { parts } of transcript.messages ?? []) {
 		for (const part of parts ?? []) {
 			if (part.role === "user") continue;
@@ -996,7 +1000,7 @@ export function seedThinking(transcript: Transcript, state: ThinkingState): void
 			if (part.text) state.routed.set(part.id, part.text);
 		}
 	}
-	state.openPart = trailingReasoning(transcript);
+	state.openPart = openPart;
 }
 
 /**
@@ -1006,19 +1010,30 @@ export function seedThinking(transcript: Transcript, state: ThinkingState): void
  * only for answer text and thinking, after what the client has: anything else
  * in the gap (a user's prompt, a tool or other part, a message announced again,
  * text that replaces text) takes a reset. `last` is the newest message the
- * client has, URI-encoded as its cursor carries it.
+ * client has and `open` the reasoning part whose block is open on it (empty:
+ * none), both URI-encoded as its cursor carries them; the latter comes back as
+ * `openPart`, and an unknown one takes a reset.
  */
 export function transcriptAtCursor(
 	current: Transcript,
 	gap: NormalizedEvent[],
-	last: string | undefined
-): Transcript | null {
+	last: string,
+	open: string
+): { transcript: Transcript; openPart: string | null } | null {
 	const messages = current.messages ?? [];
 	const count = messages.findIndex((m) => encodeURIComponent(m.message.id) === last) + 1;
 	// Not on the newest page: more was missed than it holds, or it was removed.
 	if (last ? count === 0 : current.hasMore) return null;
 	const held = messages.slice(0, count);
 	const has = new Set(held.map((m) => m.message.id));
+	let openPart: string | null = null;
+	if (open) {
+		const part = held
+			.flatMap(({ parts }) => parts ?? [])
+			.find((p) => p.type === "reasoning" && encodeURIComponent(p.id) === open);
+		if (!part) return null;
+		openPart = part.id;
+	}
 	// Only the newest of them can still take more.
 	const closed = new Set(held.slice(0, -1).map((m) => m.message.id));
 	const arrived = new Set<string>();
@@ -1061,9 +1076,7 @@ export function transcriptAtCursor(
 			}),
 	}));
 	if (found !== appended.size) return null;
-	// The session was running if the gap changes its status at all.
-	const status = gap.some((event) => event.kind === "status") ? "busy" : current.status;
-	return { ...current, status, messages: atCursor };
+	return { transcript: { ...current, messages: atCursor }, openPart };
 }
 
 /** A transcript's messages → the panel's message frames, in order — the one
@@ -1141,7 +1154,7 @@ export function snapshotToUpdates(
 		// What the snapshot below sends is every part's whole text, so that is
 		// what the client holds for it.
 		thinking.routed.clear();
-		seedThinking(transcript, thinking);
+		seedThinking(transcript, thinking, trailingReasoning(transcript));
 	}
 	const openPart = thinking?.openPart ?? null;
 	// The task plan goes where it last changed: right after the message that

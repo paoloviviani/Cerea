@@ -17,7 +17,7 @@ import {
 } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest, TEST_ORIGIN } from "#lib/server/__tests__/testRequest.ts";
 import { acceptMachineConnection } from "#lib/server/code/machines.ts";
-import { holdAsk, releaseAsk } from "#lib/server/review/wording.ts";
+import { holdAsk, releaseAsk, setReviewNote } from "#lib/server/review/wording.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { OpError, type Envelope, type Transcript } from "#lib/types/machineProtocol.ts";
 import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
@@ -158,6 +158,8 @@ function galopin(machine: FakeMachine, agentId: string) {
 	let during: (() => void) | undefined;
 	/** Runs once, before the sync reads anything. */
 	let ahead: (() => void) | undefined;
+	/** Runs once, while a subagent's history is being read. */
+	let childRead: (() => void) | undefined;
 	/** How many newest messages a snapshot holds, when it is a page. */
 	let page: number | undefined;
 	const answerSync = (args: unknown) => {
@@ -171,6 +173,8 @@ function galopin(machine: FakeMachine, agentId: string) {
 		};
 		if (sessionId !== agentId) {
 			const snapshot = machine.model.transcripts.get(sessionId);
+			childRead?.();
+			childRead = undefined;
 			return { epoch: machine.model.epoch, seq: 0, snapshot };
 		}
 		const seq = stuckAt ?? machine.model.seq.get(agentId) ?? 0;
@@ -328,12 +332,14 @@ function galopin(machine: FakeMachine, agentId: string) {
 		say,
 		tool,
 		child,
+		record,
 		emit,
 		drop,
 		later,
 		redial,
 		restart,
 		beforeNextSync: (fn: () => void) => (ahead = fn),
+		duringNextChildSync: (fn: () => void) => (childRead = fn),
 		setPage: (n: number) => (page = n),
 		stick: (seq: number) => (stuckAt = seq),
 		setAway: (value: boolean) => (away = value),
@@ -424,6 +430,7 @@ function browser(agentId: string, deviceId: string) {
 			return lastEventId;
 		},
 		forget: () => (feed = []),
+		resumeFrom: (id: string) => (lastEventId = id),
 	};
 }
 
@@ -1270,5 +1277,161 @@ describe("asks across a timeline stream's resets and resumes", () => {
 
 		expect(types(frames)[0]).toBe("reset");
 		expect(asked(frames, "perm-9")).toBe(0);
+	});
+});
+
+describe("a timeline stream resumed with the thinking block as the client has it", () => {
+	const reasoning = [
+		busy,
+		message("m2"),
+		part("m2", "r", "", "reasoning"),
+		delta("m2", "r", "hmm"),
+	];
+	const answer = [part("m2", "p", ""), delta("m2", "p", "Answer")];
+	const usage = (used: number) =>
+		({
+			kind: "usage",
+			usage: { contextUsed: used, input: 1, output: 1, cacheRead: 0, reasoning: 0 },
+		}) as Envelope["event"];
+
+	/** `before` reaches the client live, `gap` is missed: what is shown after the resume. */
+	async function resume(before: Envelope["event"][], gap: Envelope["event"][]) {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		await client.connect((frame) => {
+			if (done(frame)) {
+				setTimeout(() => {
+					before.forEach(host.emit);
+					host.emit(usage(99));
+				}, 0);
+			}
+			return frame.update.type === "usage" && frame.update.usage.used === 99;
+		});
+		gap.forEach(host.emit);
+		const frames = await client.connect(done);
+		return { frames, shown: await client.shown() };
+	}
+
+	it.each([
+		[
+			"a retry closed it",
+			[...reasoning, { kind: "status", status: "retry" } as Envelope["event"]],
+			[busy, part("m2", "s", "", "reasoning"), delta("m2", "s", "again"), ...answer],
+			`${thought("hmm")}${thought("again")}Answer`,
+		],
+		[
+			"its message announced again closed it",
+			[...reasoning, message("m2")],
+			[delta("m2", "r", " more")],
+			`${thought("hmm")}${THINK_OPEN} more`,
+		],
+		[
+			"a prompt announced again closed it",
+			[...reasoning, message("m1", "user")],
+			answer,
+			`${thought("hmm")}Answer`,
+		],
+		[
+			"it is still open behind an empty answer part",
+			[...reasoning, part("m2", "p", ""), usage(1)],
+			[delta("m2", "p", "Answer")],
+			`${thought("hmm")}Answer`,
+		],
+	])("when %s", async (_, before, gap, expected) => {
+		const { frames, shown } = await resume(before, gap);
+
+		expect(types(frames)).not.toContain("reset");
+		expect(shown).toEqual(["user: one", `assistant: ${expected}`]);
+	});
+
+	it("carries a part id of any characters", async () => {
+		const id = "r:1 %é/";
+		const { frames, shown } = await resume(
+			[busy, message("m2"), part("m2", id, "", "reasoning"), delta("m2", id, "hmm")],
+			[delta("m2", id, " more")]
+		);
+
+		expect(types(frames)).not.toContain("reset");
+		expect(shown).toContain(`assistant: ${THINK_OPEN}hmm more`);
+	});
+
+	it.each([2, 3])("answers a cursor of %i fields with a reset", async (fields) => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		await client.connect(done);
+		client.resumeFrom(client.lastEventId.split(":").slice(0, fields).join(":"));
+
+		const frames = await client.connect(done);
+
+		expect(types(frames)[0]).toBe("reset");
+	});
+
+	it("repeats nothing when cut while a delta waits for its part", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		[busy, message("m2"), part("m2", "p", ""), delta("m2", "p", "A")].forEach(host.emit);
+		await client.connect((frame) => {
+			if (done(frame)) {
+				setTimeout(() => {
+					// The machine holds the part; its announcement has not gone out.
+					host.record(part("m2", "q", ""));
+					host.emit(delta("m2", "q", "X"));
+					host.emit(delta("m2", "p", "y"));
+				}, 0);
+			}
+			return frame.update.type === "stream" && frame.update.token === "y";
+		});
+
+		await client.connect(done);
+
+		expect(await client.shown()).toEqual(["user: one", "assistant: AyX"]);
+	});
+});
+
+describe("asks released or noted while a timeline stream reads its history", () => {
+	afterEach(() => releaseAsk("held-1"));
+
+	/** The card for "held-1" after the reset, the ask changing while a subagent is read. */
+	async function changedDuringReset(change: () => void) {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		host.child("child-1", "perm-c");
+		let histories = 0;
+		const frames = await client.connect((frame) => {
+			if (done(frame) && ++histories === 1) {
+				setTimeout(() => {
+					holdAsk("held-1");
+					host.duringNextChildSync(change);
+					host.drop(message("m2"));
+					host.emit(ask("held-1"));
+				}, 0);
+			}
+			return histories === 2;
+		});
+		return frames
+			.slice(types(frames).indexOf("reset"))
+			.flatMap((f) =>
+				f.update.type === "elicitation" &&
+				f.update.subtype === "request" &&
+				f.update.request.elicitationId === "held-1"
+					? [f.update.request]
+					: []
+			);
+	}
+
+	it("puts up the card of an ask released meanwhile", async () => {
+		const shown = await changedDuringReset(() => releaseAsk("held-1"));
+
+		expect(shown.map((r) => !!r.reviewing)).toEqual([false]);
+	});
+
+	it("carries the reviewer's note that arrived meanwhile", async () => {
+		const shown = await changedDuringReset(() => {
+			setReviewNote("held-1", { allowed: false, text: "Looks destructive" });
+			releaseAsk("held-1");
+		});
+
+		expect(JSON.stringify(shown.at(-1))).toContain("Looks destructive");
+		expect(shown.at(-1)?.reviewing).toBeFalsy();
 	});
 });
