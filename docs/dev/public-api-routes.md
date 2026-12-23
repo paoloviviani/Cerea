@@ -113,10 +113,10 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/approvals`                                                      | GET                   | what waits for an answer                    | 1     |
 | `/api/v3/conversations/[id]/approvals/[approvalId]`                      | POST                  | answer it                                   | 1     |
 | `/api/v3/conversations/[id]/subagents`                                   | GET                   | a conversation's helpers                    | 1     |
-| `/api/v3/conversations/[id]/subagents/[uuid]`                            | GET                   | what one did                                | 1     |
+| `/api/v3/conversations/[id]/subagents/[uuid]`                            | GET PATCH DELETE      | what one did; archive; delete               | 1     |
 | `/api/v3/conversations/[id]/subagents/[uuid]/background`                 | POST                  | move it to the background                   | 1     |
 | `/api/v3/conversations/[id]/tasks`                                       | GET                   | background tasks                            | 1     |
-| `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET                   | one task with its thread                    | 1     |
+| `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET PATCH DELETE      | one task; archive; delete                   | 1     |
 | `/api/v3/conversations/[id]/tasks/[taskId]/cancel`                       | POST                  | stop a task                                 | 1     |
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
 
@@ -176,11 +176,11 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message                                | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost                               | 1                          |
 | `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title                            | 1                          |
-| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET PATCH DELETE          | what a sub-agent did; archive; delete           | 1                          |
-| `/api/v2/conversations/[id]/subagents/[uuid]/background` | POST                      | move it to the background                       | 1                          |
-| `/api/v2/conversations/[id]/tasks`                       | GET                       | background tasks                                | 1                          |
-| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET PATCH DELETE          | one task with its thread; archive; delete       | 1                          |
-| `/api/v2/conversations/[id]/tasks/[taskId]/cancel`       | POST                      | stop a task                                     | 1                          |
+| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET PATCH DELETE          | what a sub-agent did; archive; delete †         | 1                          |
+| `/api/v2/conversations/[id]/subagents/[uuid]/background` | POST                      | move it to the background †                     | 1                          |
+| `/api/v2/conversations/[id]/tasks`                       | GET                       | background tasks †                              | 1                          |
+| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET PATCH DELETE          | one task with its thread; archive; delete †     | 1                          |
+| `/api/v2/conversations/[id]/tasks/[taskId]/cancel`       | POST                      | stop a task †                                   | 1                          |
 | `/api/v2/generations/live`                               | GET, stream               | replies running or waiting                      | 1                          |
 | `/api/v2/browse/approvals`                               | GET                       | pending browsing approvals                      | 1                          |
 

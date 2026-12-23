@@ -4,6 +4,7 @@ import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { getTask, parseTaskId, toView } from "#lib/server/backgroundTasks/store.ts";
 import { toDetail } from "#lib/server/backgroundTasks/view.ts";
+import { transcriptUnchanged } from "#lib/server/subAgentTranscripts/unchanged.ts";
 import type { SubAgentTranscript, TranscriptEntry } from "#lib/types/SubAgentTranscript.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
@@ -47,9 +48,22 @@ export async function listSubAgents(
 export async function readSubAgent(
 	conversationId: ObjectId,
 	uuid: string,
-	query: { cursor?: string; limit: number }
+	query: { cursor?: string; limit: number; since?: string }
 ) {
-	const row = await collections.subAgentTranscripts.findOne({ conversationId, uuid });
+	const key = { conversationId, uuid };
+	if (query.since && (await transcriptUnchanged(key, Date.parse(query.since)))) {
+		const held = await collections.subAgentTranscripts.findOne(key, {
+			projection: { entries: 0 },
+		});
+		if (held) {
+			return {
+				subAgent: subAgentView(held),
+				transcript: { items: [], nextCursor: null },
+				unchanged: true,
+			};
+		}
+	}
+	const row = await collections.subAgentTranscripts.findOne(key);
 	if (!row) throw new ApiProblem("not_found", "Transcript not found.");
 	return {
 		subAgent: subAgentView(row),

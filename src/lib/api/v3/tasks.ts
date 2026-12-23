@@ -52,6 +52,11 @@ const task = z
 		createdAt: z.string(),
 		updatedAt: z.string(),
 		finishedAt: z.string().optional(),
+		archived: z.boolean().optional().describe("The user took it off the list."),
+		movedFrom: z
+			.string()
+			.optional()
+			.describe("The `uuid` of the sub-agent it was before it moved to the background."),
 	})
 	.meta({ id: "BackgroundTask" });
 
@@ -77,8 +82,50 @@ export const getSubAgentEndpoint = defineEndpoint({
 	summary: "One sub-agent and a page of its transcript. Read again while it runs.",
 	errors: ["not_found", "invalid_cursor"],
 	params: subAgentParams,
-	query: z.object({ ...pageQuery(50, 200) }),
-	response: z.object({ subAgent, transcript: pageOf(entry) }),
+	query: z.object({
+		...pageQuery(50, 2000),
+		since: z.iso
+			.datetime()
+			.optional()
+			.describe(
+				"The `updatedAt` of the sub-agent already held: when nothing is newer, `unchanged` is true and the transcript is empty."
+			),
+	}),
+	response: z.object({
+		subAgent,
+		transcript: pageOf(entry),
+		unchanged: z.boolean().optional().describe("Nothing is newer than `since`."),
+	}),
+});
+
+const archiving = z.object({
+	archived: z.boolean().describe("True takes it off the list, false puts it back."),
+});
+
+export const updateSubAgentEndpoint = defineEndpoint({
+	...base,
+	name: "updateSubAgent",
+	method: "PATCH",
+	path: "/api/v3/conversations/{id}/subagents/{uuid}",
+	status: 204,
+	summary: "Archive a finished sub-agent, or bring it back. `conflict` while it is working.",
+	errors: ["not_found", "conflict"],
+	params: subAgentParams,
+	body: archiving,
+	maxBodyBytes: 1024,
+	response: z.undefined(),
+});
+
+export const deleteSubAgentEndpoint = defineEndpoint({
+	...base,
+	name: "deleteSubAgent",
+	method: "DELETE",
+	path: "/api/v3/conversations/{id}/subagents/{uuid}",
+	status: 204,
+	summary: "Delete a finished sub-agent and its transcript. `conflict` while it is working.",
+	errors: ["not_found", "conflict"],
+	params: subAgentParams,
+	response: z.undefined(),
 });
 
 export const backgroundSubAgentEndpoint = defineEndpoint({
@@ -114,7 +161,7 @@ export const getTaskEndpoint = defineEndpoint({
 	summary: "One background task, how it ended, and a page of its transcript.",
 	errors: ["not_found", "invalid_cursor"],
 	params: taskParams,
-	query: z.object({ ...pageQuery(50, 200) }),
+	query: z.object({ ...pageQuery(50, 2000) }),
 	response: z.object({
 		task,
 		result: z.string().optional(),
@@ -132,4 +179,30 @@ export const cancelTaskEndpoint = defineEndpoint({
 	errors: ["not_found"],
 	params: taskParams,
 	response: task,
+});
+
+export const updateTaskEndpoint = defineEndpoint({
+	...base,
+	name: "updateTask",
+	method: "PATCH",
+	path: "/api/v3/conversations/{id}/tasks/{taskId}",
+	summary: "Archive a background task, or bring it back. `conflict` while it is working.",
+	errors: ["not_found", "conflict"],
+	params: taskParams,
+	body: archiving,
+	maxBodyBytes: 1024,
+	response: task,
+});
+
+export const deleteTaskEndpoint = defineEndpoint({
+	...base,
+	name: "deleteTask",
+	method: "DELETE",
+	path: "/api/v3/conversations/{id}/tasks/{taskId}",
+	status: 204,
+	summary:
+		"Delete a background task with its transcript and result. `conflict` while it is working.",
+	errors: ["not_found", "conflict"],
+	params: taskParams,
+	response: z.undefined(),
 });

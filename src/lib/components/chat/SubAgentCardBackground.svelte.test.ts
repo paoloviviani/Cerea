@@ -50,7 +50,7 @@ describe("Continue in background", () => {
 			.click();
 		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
 		expect(fetchMock.mock.calls[0]).toEqual([
-			"/api/v2/conversations/conv1/subagents/card%201/background",
+			"/api/v3/conversations/conv1/subagents/card%201/background",
 			{ method: "POST" },
 		]);
 		screen.unmount();
