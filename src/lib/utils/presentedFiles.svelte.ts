@@ -192,7 +192,8 @@ export class PresentedFilesStore {
 		const version = artifact?.versions.find((v) => v.sha256 === sha256);
 		if (!artifact || !version) return;
 		const key = copyKey(artifact.id, sha256);
-		if (this.texts[key]) return;
+		// A read that failed is tried again when the file is opened again.
+		if (this.texts[key] && !this.texts[key].failed) return;
 		const pending = this.#reading.get(key);
 		if (pending) return pending;
 		const run = (async () => {

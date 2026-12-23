@@ -1621,9 +1621,10 @@
 	<!-- body -->
 	<div class="relative min-h-0 flex-1 bg-surface">
 		<!-- A file the coding agent showed (/code): what the preview can't tell by itself -->
-		{#if version?.presented?.state === "error"}
+		<!-- In place of a preview of nothing; never over an edit under way. -->
+		{#if version?.presented?.state === "error" && !agentSession}
 			<p
-				class="absolute inset-x-0 top-0 z-10 p-4 text-sm text-ink-muted"
+				class="absolute inset-0 z-10 bg-surface p-4 text-sm text-ink-muted"
 				data-testid="presented-unreadable"
 			>
 				{m["code.present.unreadable"]()}

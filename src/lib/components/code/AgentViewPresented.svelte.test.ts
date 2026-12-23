@@ -482,6 +482,22 @@ describe("an agent shows the user other kinds of file", () => {
 		await expect.element(screen.getByText("All good.")).toBeVisible();
 	});
 
+	it("covers the empty table of a file it could not read with the reason", async () => {
+		fake.files = { "t.csv": { revision: "t1", text: "a,b", size: 50 << 20 } };
+		const screen = await mount();
+		await arrive(presentedFrames({ path: "t.csv", kind: "csv", title: "Parts", revision: "t1" }));
+		await press(screen.getByRole("button", { name: "Open file: Parts" }));
+		const note = screen.getByTestId("presented-unreadable");
+		await expect.element(note).toBeVisible();
+		const box = note.element().getBoundingClientRect();
+		const top = document.elementFromPoint(box.x + box.width / 2, box.y + 24);
+		expect(top).toBe(note.element());
+		expect(box.height).toBeCloseTo(
+			note.element().parentElement?.getBoundingClientRect().height ?? 0,
+			0
+		);
+	});
+
 	it("opens a source file as code", async () => {
 		fake.files = { "tool.py": { revision: "c1", text: 'print("hello from the agent")' } };
 		const screen = await mount();

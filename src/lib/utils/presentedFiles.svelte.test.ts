@@ -161,6 +161,26 @@ describe("PresentedFilesStore", () => {
 		expect(store.live["index.html"]?.text).toBe("<p>two</p>");
 	});
 
+	it("reads a kept copy again after a failed read", async () => {
+		const sha256 = "a".repeat(64);
+		const note: PresentedFile = { ...page, path: "n.md", kind: "markdown" };
+		const store = new PresentedFilesStore("d", "w", "s");
+		store.copies["n.md"] = {
+			id: "f1",
+			path: "n.md",
+			versions: [{ sha256, callId: "c" }],
+		} as unknown as AgentArtifact;
+		const fetched = vi.fn(async () => new Response("down", { status: 502 }));
+		vi.stubGlobal("fetch", fetched);
+		await store.readCopy(note, sha256);
+		expect(Object.values(store.texts)[0]).toMatchObject({ failed: true });
+		fetched.mockImplementation(async () => new Response("# back"));
+		await store.readCopy(note, sha256);
+		expect(Object.values(store.texts)[0]).toEqual({ text: "# back" });
+		await store.readCopy(note, sha256);
+		expect(fetched).toHaveBeenCalledTimes(2);
+	});
+
 	function cerea(artifacts: unknown[] = [], prune?: unknown, postStatus = 200) {
 		const posts: Record<string, unknown>[] = [];
 		vi.stubGlobal(
