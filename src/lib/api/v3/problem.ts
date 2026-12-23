@@ -53,6 +53,7 @@ export const ERROR_CODES = {
 	unavailable: { status: 503, title: "Temporarily unavailable" },
 	gateway_unavailable: { status: 503, title: "Gateway unreachable" },
 	upstream_timeout: { status: 504, title: "Upstream timed out" },
+	computer_did_not_answer: { status: 504, title: "The computer did not answer" },
 	settings_too_large: { status: 413, title: "Settings too large" },
 } as const;
 
@@ -78,7 +79,7 @@ export const problemSchema = z.object({
 		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
-			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`."
+			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`."
 		),
 });
 

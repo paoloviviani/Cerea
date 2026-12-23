@@ -30,7 +30,7 @@ export const meEndpoint = defineEndpoint({
 			.datetime()
 			.nullable()
 			.describe(
-				"Until when the sign-in is recent enough for what asks for one (agents, computers, terminals, schedules). Null: it is not; sign in again for those."
+				"Until when the sign-in is recent enough for what asks for one (agents, computers, terminals, schedules). Null: it is not; sign in again for those. Always null on a server without sign-in, where what asks for a recent one is not available."
 			),
 		version: z.string().describe("The Cerea version."),
 		client: z.object({

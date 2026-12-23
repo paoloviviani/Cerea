@@ -8,6 +8,7 @@ import { collections } from "#lib/server/database.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
 import { issuerFor, signInInfo } from "#lib/server/api/v3/signIn.ts";
+import { signIn } from "#lib/server/appSignIn/testSignIn.ts";
 import { APP_VERSION } from "#lib/utils/appVersion.ts";
 import { GET as discovery } from "../../../../../routes/api/v3/discovery/+server.ts";
 import { GET as me } from "../../../../../routes/api/v3/me/+server.ts";
@@ -82,6 +83,19 @@ describe("me", () => {
 			{ $set: { authTime: new Date(Date.now() - 8 * 24 * 3_600_000) } }
 		);
 		expect(await until()).toBeNull();
+	});
+
+	it("says it for an app's sign-in too, by that sign-in's own time", async () => {
+		const { user } = await createTestUser();
+		const until = async (authTime: Date) => {
+			const boundUntil = new Date(Date.now() + 3_600_000);
+			const { accessToken } = await signIn(user._id, { boundUntil, authTime });
+			const headers = { authorization: `Bearer ${accessToken}` };
+			return (await (await get(me, "/api/v3/me", { headers })).json()).recentSignInUntil;
+		};
+		const at = new Date(Date.now() - 3_600_000);
+		expect(await until(at)).toBe(new Date(at.getTime() + 7 * 24 * 3_600_000).toISOString());
+		expect(await until(new Date(Date.now() - 8 * 24 * 3_600_000))).toBeNull();
 	});
 
 	it("gives the user with an opaque id, the version, the limits and the features", async () => {

@@ -23,13 +23,29 @@ describe("callOp", () => {
 		["unsupported", 404, "not_supported_by_computer", 409],
 		["conflict", 409, "conflict", 409],
 		["too_large", 413, "file_too_large", 413],
-		["unavailable", 502, "computer_offline", 409],
+		["unavailable", 502, "upstream_error", 502],
 		["backend", 502, "upstream_error", 502],
 	])("%s: %i for the web, %s for an app", async (code, status, apiCode, apiStatus) => {
 		const thrown = await thrownBy(new OpError(code, "Said."));
 		expect(isHttpError(thrown, status) && thrown.body).toEqual({ message: "Said.", status });
 		const problem = toProblem(thrown);
 		expect([problem.code, problem.status, problem.message]).toEqual([apiCode, apiStatus, "Said."]);
+	});
+
+	it.each<[string, Record<string, unknown>, string, number]>([
+		["never sent", { notConnected: true }, "computer_offline", 409],
+		["sent, no answer", { linkLost: true }, "computer_did_not_answer", 504],
+	])("unavailable, %s: 502 for the web, its own code for an app", async (_, details, code, at) => {
+		const thrown = await thrownBy(new OpError("unavailable", "Said.", details));
+		expect(isHttpError(thrown, 502) && thrown.body).toEqual({ message: "Said.", status: 502 });
+		const problem = toProblem(thrown);
+		expect([problem.code, problem.status, problem.details]).toEqual([code, at, undefined]);
+	});
+
+	it("says a file that is gone from the computer changed, with no revision", async () => {
+		const gone = toProblem(await thrownBy(new OpError("conflict", "Changed.", { revision: null })));
+		expect([gone.code, gone.details]).toEqual(["file_changed", { revision: null }]);
+		expect(toProblem(await thrownBy(new OpError("conflict", "Busy.", {}))).code).toBe("conflict");
 	});
 
 	it("keeps what a client needs of a save conflict and a failed commit hook, and no more", async () => {

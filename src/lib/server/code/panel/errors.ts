@@ -24,9 +24,16 @@ export async function withWorkspaceFallback<T>(
 	});
 }
 
-/** What one `OpError` of a machine means: the status the browser sees, and why. `unavailable`
- * covers both an offline machine (the registry rejects instantly, R1) and a per-op deadline
- * expiring. */
+/** `unavailable` is said of three things: a request never sent (no live link), one sent whose
+ * answer never came (a deadline, a lost link), and whatever the computer itself could not
+ * classify. An app may repeat the first safely, and must not repeat the second blindly. */
+function unavailableCode(err: OpError): RefusalCode {
+	if (err.details?.linkLost === true) return "computer_did_not_answer";
+	if (err.details?.notConnected === true) return "computer_offline";
+	return "upstream_error";
+}
+
+/** What one `OpError` of a machine means: the status the browser sees, and why. */
 export function opRefusal(err: OpError): { status: number; message: string } & PanelRefusal {
 	const answer = (
 		status: number,
@@ -51,7 +58,7 @@ export function opRefusal(err: OpError): { status: number; message: string } & P
 			default:
 				return answer(
 					502,
-					err.code === "unavailable" ? "computer_offline" : "upstream_error",
+					err.code === "unavailable" ? unavailableCode(err) : "upstream_error",
 					readableBackendMessage(err.message)
 				);
 		}
@@ -67,7 +74,8 @@ export function opRefusal(err: OpError): { status: number; message: string } & P
 			details: { output, reason: reason === "timeout" ? "timeout" : "failed" },
 		};
 	}
-	if (err.code === "conflict" && typeof revision === "string") {
+	// Null is what a computer says of a file that is no longer there.
+	if (err.code === "conflict" && (typeof revision === "string" || revision === null)) {
 		return { ...refusal, code: "file_changed", details: { revision } };
 	}
 	return refusal;

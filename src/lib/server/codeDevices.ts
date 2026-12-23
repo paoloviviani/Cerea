@@ -192,9 +192,15 @@ export async function getPairedDevice(
 ): Promise<CodeDevice> {
 	const device = await getOwnedDevice(locals, deviceId);
 	if (device.status !== "paired") {
-		refuse(409, "computer_not_confirmed", "That device is not paired yet.", {
-			detail: "That computer is not confirmed yet.",
-		});
+		const old = "That device is not paired yet.";
+		if (device.status === "revoked") {
+			// A removed computer is gone to an app; one the gateway revoked waits to be enrolled again.
+			if ((device as CodeDevice & DeviceIdentityFields).revokedAt) {
+				refuse(409, "conflict", old, { detail: "That computer must be enrolled again first." });
+			}
+			refuse(409, "not_found", old, { detail: "No such computer." });
+		}
+		refuse(409, "computer_not_confirmed", old, { detail: "That computer is not confirmed yet." });
 	}
 	// Nothing of the Agents panel's reaches a connectors machine: it answers every non-mcp op
 	// `unsupported` (PROTOCOL.md §10.2), so the panel does not poll it at all.

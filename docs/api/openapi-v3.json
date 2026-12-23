@@ -9049,7 +9049,7 @@
 											]
 										},
 										"recentSignInUntil": {
-											"description": "Until when the sign-in is recent enough for what asks for one (agents, computers, terminals, schedules). Null: it is not; sign in again for those.",
+											"description": "Until when the sign-in is recent enough for what asks for one (agents, computers, terminals, schedules). Null: it is not; sign in again for those. Always null on a server without sign-in, where what asks for a recent one is not available.",
 											"type": [
 												"string",
 												"null"
@@ -15026,6 +15026,7 @@
 							"unavailable",
 							"gateway_unavailable",
 							"upstream_timeout",
+							"computer_did_not_answer",
 							"settings_too_large"
 						]
 					},
@@ -15040,7 +15041,7 @@
 						}
 					},
 					"details": {
-						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`.",
+						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`.",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"
