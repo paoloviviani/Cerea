@@ -45,9 +45,10 @@ export interface Transport {
 /**
  * Called on a doorbell, and also whenever the bus goes up or down: "look again
  * now", so a reader drains once after a reconnect and drops to the short poll the
- * moment the connection is lost. A spurious call costs one read.
+ * moment the connection is lost. A spurious call costs one read. `state` tells those
+ * calls from a doorbell, for a listener to whom a spurious one costs more.
  */
-export type Listener = () => void;
+export type Listener = (state?: "up" | "down") => void;
 
 export type BusStatus = "unconfigured" | "down" | "up";
 
@@ -74,7 +75,7 @@ export class Bus {
 			if (up === this.up && !up) return;
 			if (!up) {
 				this.up = false;
-				for (const set of this.listeners.values()) this.call(set);
+				for (const set of this.listeners.values()) this.call(set, "down");
 				return;
 			}
 			// Up means the subscriptions are live again: say so once they are, so a reader that
@@ -82,7 +83,7 @@ export class Bus {
 			const markUp = () => {
 				if (this.up || !this.transport?.isUp()) return;
 				this.up = true;
-				for (const set of this.listeners.values()) this.call(set);
+				for (const set of this.listeners.values()) this.call(set, "up");
 			};
 			if (this.listeners.size === 0) return markUp();
 			void Promise.allSettled([...this.listeners.keys()].map((c) => this.wire(c))).then(markUp);
@@ -152,10 +153,10 @@ export class Bus {
 		if (set) this.call(set);
 	}
 
-	private call(set: Set<Listener>): void {
+	private call(set: Set<Listener>, state?: "up" | "down"): void {
 		for (const listener of [...set]) {
 			try {
-				listener();
+				listener(state);
 			} catch (err) {
 				logger.error(err, "[bus] a doorbell listener threw");
 			}

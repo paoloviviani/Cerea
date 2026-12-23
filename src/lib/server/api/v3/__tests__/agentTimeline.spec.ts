@@ -42,6 +42,7 @@ const oldUnrevert =
 const { followTimings } = await import("../agentAccess.ts");
 const { agentToolUpdates } = await import("../agentTimeline.ts");
 const { MachineLink } = await import("#lib/server/code/machines.ts");
+const { onReverted, ringReverted } = await import("#lib/server/code/reverted.ts");
 const { setBusForTests } = await import("#lib/server/bus/index.ts");
 const subagents = await import("../../../../../routes/api/v3/agents/subagents/+server.ts");
 const content = await import("../../../../../routes/api/v3/agents/attachments/content/+server.ts");
@@ -1013,6 +1014,128 @@ describe("a revert", () => {
 			);
 		}
 	});
+
+	it("shares one reset with the reverts that follow it within the window", async () => {
+		const s = await start();
+		for (const step of turn(1)) s.emit(step);
+		const stream = await connect(s);
+		const client = harness.v3Client();
+		await read(stream, client, ready);
+		const syncs = () => s.machine.opLog.filter((e) => e.op === "session.sync").length;
+		const opened = syncs();
+		const rung = async () => {
+			ringReverted(s.deviceId, s.agentId);
+			await new Promise((r) => setTimeout(r, 100));
+		};
+		await rung();
+		expect(syncs()).toBe(opened + 1);
+		await rung();
+		await rung();
+		expect(syncs()).toBe(opened + 1);
+		for (let i = 0; i < 2; i++) {
+			await read(stream, client, (e) => e.event === "reset");
+			await read(stream, client, ready);
+		}
+		expect(syncs()).toBe(opened + 2);
+		stream.cancel();
+	}, 30_000);
+
+	it("rings unless the computer refused it outright, and once more when it answers late", async () => {
+		const { OpError } = await import("#lib/types/machineProtocol.ts");
+		const s = await start();
+		const link = new MachineLink(s.deviceId);
+		const rung = vi.fn();
+		const off = onReverted(s.deviceId, s.agentId, rung);
+		const revertIt = () =>
+			link.sessionRevert({ sessionId: s.agentId, messageId: "u1" }).catch(() => undefined);
+		const answers = (code?: "invalid" | "unsupported" | "backend") =>
+			s.machine.onOp("session.revert", () => {
+				if (code) throw new OpError(code, "no");
+				return {};
+			});
+		for (const code of ["invalid", "unsupported"] as const) {
+			answers(code);
+			await revertIt();
+		}
+		expect(rung).toHaveBeenCalledTimes(0);
+		answers("backend");
+		await revertIt();
+		answers();
+		await revertIt();
+		expect(rung).toHaveBeenCalledTimes(2);
+
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+		try {
+			for (const late of [true, false]) {
+				rung.mockClear();
+				let answer: (value: object) => void = () => undefined;
+				s.machine.onOp("session.revert", () => new Promise((resolve) => (answer = resolve)));
+				const sent = revertIt();
+				await vi.advanceTimersByTimeAsync(16_000);
+				await sent;
+				expect(rung).toHaveBeenCalledTimes(1);
+				if (late) {
+					answer({});
+					await vi.waitFor(() => expect(rung).toHaveBeenCalledTimes(2));
+				} else await vi.advanceTimersByTimeAsync(31_000);
+				expect(rung).toHaveBeenCalledTimes(2);
+				await vi.advanceTimersByTimeAsync(31_000);
+				expect(rung).toHaveBeenCalledTimes(2);
+			}
+		} finally {
+			vi.useRealTimers();
+			off();
+		}
+	});
+
+	it("is not heard in the bus going and coming, unless another process rang meanwhile", async () => {
+		const { Bus } = await import("#lib/server/bus/index.ts");
+		const { FakeHub, FakeTransport } = await import("#lib/server/bus/fakeTransport.ts");
+		const hub = new FakeHub();
+		const mine = new FakeTransport(hub);
+		const theirs = new FakeTransport(hub);
+		setBusForTests(new Bus(mine));
+		const other = new Bus(theirs);
+		mine.setUp(true);
+		theirs.setUp(true);
+		try {
+			const s = await start();
+			for (const step of turn(1)) s.emit(step);
+			const streams = [await connect(s), await connect(s), await connect(s)];
+			const clients = streams.map(() => harness.v3Client());
+			for (const i of [0, 1, 2]) await read(streams[i], clients[i], ready);
+			const syncs = () => s.machine.opLog.filter((e) => e.op === "session.sync").length;
+			const opened = syncs();
+
+			mine.setUp(false);
+			mine.setUp(true);
+			mine.setUp(true);
+			await new Promise((r) => setTimeout(r, 200));
+			expect(syncs()).toBe(opened);
+
+			const channel = `agent-reverted:${s.deviceId}:${s.agentId}`;
+			const all = async () => {
+				for (const i of [0, 1, 2]) {
+					await read(streams[i], clients[i], (e) => e.event === "reset");
+					await read(streams[i], clients[i], ready);
+				}
+			};
+			other.publish(channel);
+			await all();
+			expect(syncs()).toBe(opened + 3);
+
+			// Rung while this process could not hear.
+			mine.setUp(false);
+			await theirs.hashSet(`cerea:reverted:${channel}`, "mark", "theirs", 60_000);
+			other.publish(channel);
+			mine.setUp(true);
+			await all();
+			expect(syncs()).toBe(opened + 6);
+			for (const stream of streams) stream.cancel();
+		} finally {
+			setBusForTests(undefined);
+		}
+	}, 30_000);
 
 	it("is heard over the bus from another process", async () => {
 		const { Bus } = await import("#lib/server/bus/index.ts");

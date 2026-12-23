@@ -752,9 +752,11 @@ async function subscribeAndSync(
 			for (;;) {
 				if (sse.closed) return;
 				if (reverted) {
-					// What the client holds is a history that is gone.
+					// What the client holds is a history that is gone. Reverts that follow
+					// one another within a window share its reset.
+					reverted = false;
 					holed = true;
-					await resync();
+					await requestResync();
 				} else if (resetDue) await resync();
 				if (sse.closed) return;
 				const next = buffered.shift();
