@@ -180,6 +180,7 @@ personal tokens off; the other presets write no key.
 | `CHAT_IMAGE_MODEL`         | first image model         | See [Images](#images).                                         |
 | `CHAT_TRANSCRIPTION_MODEL` | first transcription model | See [Transcription](#transcription).                           |
 | `CHAT_DICTATION`           | from the old settings     | `browser`, `model` or `off` ([Transcription](#transcription)). |
+| `CHAT_SPEECH_MODEL`        | first speech model        | See [Speech](#speech).                                         |
 
 ### Files and pages
 
@@ -372,3 +373,11 @@ transcribe only) and `off` mean the same with or without that pair. The older va
 | unset or `fallback` | browser button | recorder only               |
 | `yes`               | browser button | recorder and browser button |
 | `no`                | nothing        | recorder                    |
+
+## Speech
+
+**Tools → Speech** turns text into audio with a gateway speech model, as the signed-in user. The model
+is `CHAT_SPEECH_MODEL` for users who may use that model, else the first one the user may use; a user
+who may use several can pick. There
+is no setting for it under Administration. It needs a Pystino version with speech support: with an
+older one the page says that no speech model is set up.
