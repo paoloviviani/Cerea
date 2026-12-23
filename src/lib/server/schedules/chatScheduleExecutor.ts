@@ -14,9 +14,8 @@
  * an edit keeps the one the schedule has); later runs post into it like "continue". A dedicated
  * chat that was deleted is made again on the next run and does not switch the schedule off.
  *
- * **A run** is the conversation route's own turn (`routes/conversation/[id]`), driven
- * by a request this file builds: the same pipeline as a chat message, rate limits,
- * persistence, resumable log and all. Only the identity differs: the schedule's
+ * **A run** is a turn of the pipeline a chat message goes through (`driveTurn`, `chatTurn.ts`):
+ * rate limits, persistence, resumable log and all. Only the identity differs: the schedule's
  * own gateway key stands in for the session token, and `locals.scheduledRun` tells
  * the pipeline nobody is watching, so the browser sandbox, questions and the
  * `schedule` tool are withheld and a tool that needs approval is refused (as a
@@ -79,7 +78,6 @@ import {
 	driveTurn,
 	httpMessage,
 	objectId,
-	readTurn,
 	releaseTurnSlot,
 	takeTurnSlot,
 	type TurnReport,
@@ -184,26 +182,19 @@ async function createChatFor(input: {
 	projectId?: string;
 	title: string;
 }): Promise<ObjectId> {
-	const { POST } = await import("../../../routes/conversation/+server");
+	// Loaded here, as the pipeline is: it pulls in modules that import this one's.
+	const { createConversation } = await import("#lib/server/conversation/create.ts");
 	const locals: App.Locals = {
 		sessionId: `schedule:${input.scheduleId.toString()}`,
 		user: input.user,
 		isAdmin: false,
 		...(input.token ? { token: input.token } : {}),
 	};
-	const response = await POST({
-		locals,
-		request: new Request("http://localhost/conversation", {
-			method: "POST",
-			body: JSON.stringify({
-				model: input.model,
-				...(input.projectId ? { projectId: input.projectId } : {}),
-			}),
-		}),
-	} as unknown as Parameters<typeof POST>[0]);
-	const body = (await response.json()) as { conversationId?: string };
-	const id = objectId(body.conversationId);
-	if (!id) throw new Error("The new chat could not be made.");
+	const created = await createConversation(locals, {
+		model: input.model,
+		...(input.projectId ? { projectId: input.projectId } : {}),
+	});
+	const id = new ObjectId(created.conversationId);
 	await collections.conversations.updateOne({ _id: id }, { $set: { title: input.title } });
 	return id;
 }
@@ -475,9 +466,9 @@ registerExecutor({
 				result,
 			};
 		}
-		let response: Response;
+		let started: Awaited<ReturnType<typeof driveTurn>>;
 		try {
-			response = await driveTurn({
+			started = await driveTurn({
 				user,
 				token,
 				sessionId: `schedule:${schedule._id.toString()}`,
@@ -500,7 +491,7 @@ registerExecutor({
 			return { status: "failed", detail: httpMessage(err).message, result };
 		}
 
-		const turn = readTurn(response).finally(() => {
+		const turn = started.ended.finally(() => {
 			releaseTurnSlot();
 		});
 		const early = await Promise.race([

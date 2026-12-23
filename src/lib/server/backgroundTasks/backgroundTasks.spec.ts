@@ -29,6 +29,7 @@ vi.mock("#lib/server/backgroundTasks/limits.ts", () => ({
 vi.mock("#lib/server/schedules/chatTurn.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/schedules/chatTurn.ts")>()),
 	backgroundToken: async () => flags.token,
+	driveTurn: async (input: unknown) => flags.turn(input),
 }));
 vi.mock("#lib/server/mcp/httpClient.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/mcp/httpClient.ts")>()),
@@ -38,11 +39,9 @@ vi.mock("#lib/server/mcp/httpClient.ts", async (original) => ({
 }));
 vi.mock("#lib/server/mcp/clientPool.ts", () => ({ getClient: async () => ({}) }));
 vi.mock("#lib/server/push/notify.ts", () => ({ notifyUser: flags.notify }));
-vi.mock("../../../routes/conversation/[id]/+server", () => ({
-	POST: (event: unknown) => flags.turn(event),
-}));
 vi.mock("../../../routes/conversation/+server", () => ({ POST: vi.fn() }));
 
+const { scriptedTurn } = await import("#lib/server/schedules/testTurn.ts");
 const { createBackgroundTaskTools } =
 	await import("#lib/server/textGeneration/builtinTools/backgroundTaskTools.ts");
 const { recoverTasks, abortRunsOf, BACKGROUND_REFUSED, CONNECTOR_AUTH_FAILURE } =
@@ -50,6 +49,7 @@ const { recoverTasks, abortRunsOf, BACKGROUND_REFUSED, CONNECTOR_AUTH_FAILURE } 
 const { deleteConversationTasks, markInterrupted, finishRun, listTasks, takePending } =
 	await import("./store");
 const { runDueWakes, wakeHeader, wakeParent } = await import("#lib/server/code/chatWake.ts");
+import type { driveTurn } from "#lib/server/schedules/chatTurn.ts";
 import type { NestedAgentDeps } from "#lib/server/textGeneration/builtinTools/nestedAgent.ts";
 import type {
 	BuiltinTool,
@@ -220,11 +220,7 @@ beforeAll(async () => {
 beforeEach(async () => {
 	flags.max = 3;
 	flags.token = { ok: true, token: undefined };
-	flags.turn
-		.mockReset()
-		.mockImplementation(
-			async () => new Response(JSON.stringify({ type: "status", status: "finished" }) + "\n")
-		);
+	flags.turn.mockReset().mockImplementation(async () => scriptedTurn());
 	flags.notify.mockClear();
 	await cleanupTestData();
 	await collections.backgroundTasks.deleteMany({});
@@ -676,17 +672,13 @@ describe("the wake", () => {
 		await until(async () => (await stateOf(id)) === "done");
 		expect(await runDueWakes(new Date(Date.now() + 120_000))).toBe(1);
 		expect(flags.turn).toHaveBeenCalledTimes(1);
-		const event = flags.turn.mock.calls[0][0] as { request: Request; params: { id: string } };
-		const data = JSON.parse(String((await event.request.formData()).get("data"))) as {
-			inputs: string;
-			id: string;
-		};
-		expect(event.params.id).toBe(conversationId.toString());
+		const turn = flags.turn.mock.calls[0][0] as Parameters<typeof driveTurn>[0];
+		expect(turn.conversationId.toString()).toBe(conversationId.toString());
 		// a1 started it: its branch's newest message is a3.
-		expect(data.id).toBe("a3");
-		expect(data.inputs).toContain('Background task "Sky" finished');
-		expect(data.inputs).toContain("task_read");
-		expect(data.inputs).not.toContain("Answer.");
+		expect(turn.parentMessageId).toBe("a3");
+		expect(turn.text).toContain('Background task "Sky" finished');
+		expect(turn.text).toContain("task_read");
+		expect(turn.text).not.toContain("Answer.");
 	});
 
 	it("drops a task that was resumed or cancelled before the wake ran", async () => {
@@ -1050,8 +1042,8 @@ describe("with the re-key on, on rows keyed by the person (ADR 0161)", () => {
 
 		expect(await runDueWakes(new Date(Date.now() + 120_000))).toBe(1);
 		expect(flags.turn).toHaveBeenCalledTimes(1);
-		const event = flags.turn.mock.calls[0][0] as { locals: App.Locals };
-		expect(event.locals.user?._id).toStrictEqual(person.user._id);
+		const turn = flags.turn.mock.calls[0][0] as Parameters<typeof driveTurn>[0];
+		expect(turn.user._id).toStrictEqual(person.user._id);
 		expect((await collections.chatWakes.findOne({ conversationId }))?.result).toBe("turn");
 	});
 });
