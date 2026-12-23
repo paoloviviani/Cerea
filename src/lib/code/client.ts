@@ -68,8 +68,6 @@ type CallInput<E extends CodeEndpoint> =
 
 interface CallOptions {
 	signal?: AbortSignal;
-	/** The raw bytes of an upload chunk. */
-	bytes?: Blob;
 }
 
 /** The URL of an endpoint for these inputs, under this app's base. */
@@ -92,11 +90,8 @@ export function request<E extends CodeEndpoint>(
 		return options.signal ? fetch(url, { signal: options.signal }) : fetch(url);
 	const init: RequestInit = { method: entry.method };
 	if (entry.method === "POST") {
-		init.headers = {
-			"content-type": entry.raw ? "application/octet-stream" : "application/json",
-		};
-		if (entry.raw) init.body = options.bytes;
-		else if (input.body !== undefined) init.body = JSON.stringify(input.body);
+		init.headers = { "content-type": "application/json" };
+		if (input.body !== undefined) init.body = JSON.stringify(input.body);
 	}
 	if (options.signal) init.signal = options.signal;
 	return fetch(url, init);
