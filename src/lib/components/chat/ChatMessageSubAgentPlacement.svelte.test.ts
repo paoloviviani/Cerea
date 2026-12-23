@@ -120,7 +120,7 @@ describe("sub-agent cards inside a message", () => {
 			},
 		]);
 		expect(cards(view)).toHaveLength(0);
-		expect(text(view)).toContain("Error calling tool");
+		expect(text(view)).toContain("Could not delegate a task");
 	});
 
 	it("the research preset shows its card the same way", async () => {

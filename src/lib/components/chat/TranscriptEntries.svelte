@@ -6,6 +6,7 @@
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import type { TranscriptEntry, TranscriptOutcome } from "#lib/types/SubAgentTranscript.ts";
+	import { toolStep } from "#lib/utils/toolStep.ts";
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
 	import LucideCheck from "~icons/lucide/check";
 	import LucideX from "~icons/lucide/x";
@@ -40,6 +41,20 @@
 			pending: live ? m["chat.transcript.outcome_working"] : m["chat.transcript.outcome_none"],
 		})[outcome]();
 
+	/** The call in words, as the chat's own rows name it; the server's label for any other tool. */
+	const stepOf = (entry: Extract<TranscriptEntry, { kind: "call" }>) => {
+		let args: Record<string, unknown> = {};
+		try {
+			const parsed: unknown = JSON.parse(entry.args);
+			if (parsed && typeof parsed === "object") args = parsed as Record<string, unknown>;
+		} catch {
+			// Arguments cut off or left out: the form without an object.
+		}
+		const state =
+			entry.outcome === "ok" ? "done" : entry.outcome === "pending" ? "running" : "failed";
+		return toolStep(entry.tool, args, state);
+	};
+
 	const HEADINGS = {
 		asked: m["chat.background.asked"],
 		wrote: m["chat.background.wrote"],
@@ -52,6 +67,7 @@
 		<li class="min-w-0 text-xs" data-kind={entry.kind}>
 			{#if entry.kind === "call"}
 				{@const bad = entry.outcome === "error" || entry.outcome === "refused"}
+				{@const step = stepOf(entry)}
 				<div class="overflow-hidden rounded-lg border border-line" data-outcome={entry.outcome}>
 					<button
 						type="button"
@@ -64,7 +80,10 @@
 								? 'rotate-90'
 								: ''}"
 						/>
-						<span class="min-w-0 flex-1 font-mono break-words text-ink">{entry.label}</span>
+						<span
+							class="min-w-0 flex-1 break-words text-ink {step ? '' : 'font-mono'}"
+							title={step?.title}>{step?.label ?? entry.label}</span
+						>
 						<span class="flex shrink-0 items-center gap-1 {bad ? 'text-warn' : 'text-ink-faint'}">
 							{#if entry.outcome === "ok"}
 								<LucideCheck class="size-3 text-ok" />
@@ -83,6 +102,12 @@
 					{/if}
 					{#if open[key]}
 						<div class="space-y-1 border-t border-line px-2 py-1.5">
+							{#if step}
+								<p class="text-ink-muted">
+									{m["chat.step.tool_name"]()}
+									<code class="font-mono">{entry.tool}</code>
+								</p>
+							{/if}
 							<p class="font-medium text-ink-muted">{m["chat.transcript.arguments"]()}</p>
 							<pre
 								class="scrollbar-custom max-h-48 overflow-auto rounded-md bg-sunken p-2 font-mono break-words whitespace-pre-wrap text-ink"
