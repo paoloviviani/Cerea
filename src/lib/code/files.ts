@@ -29,6 +29,7 @@ import type { CodeDirectory, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 import { CodeApiError } from "#lib/code/client.ts";
 import { codeError, codeV3, where } from "#lib/code/v3.ts";
 import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { base } from "#lib/utils/base.ts";
 
 type Page = z.output<typeof listWorkspacesEndpoint.response>;
@@ -65,13 +66,25 @@ export async function createWorkspace(
 	input:
 		{ path: string; title?: string } | { worktree: { from: string; branch: string; base?: string } }
 ): Promise<{ workspace: CodeWorkspace }> {
-	const workspace = await codeV3<CodeWorkspace>("/workspaces", {
-		method: "POST",
-		body: { computerId: deviceId, ...input },
-		badInput:
-			"Expected { path, title? } with an absolute path, or { worktree: { from, branch, base? }, title? }.",
-	});
-	return { workspace };
+	try {
+		const workspace = await apiV3<CodeWorkspace>("/workspaces", {
+			method: "POST",
+			body: { computerId: deviceId, ...input },
+		});
+		return { workspace };
+	} catch (err) {
+		throw codeError(err, badWorkspace(err));
+	}
+}
+
+/** What the user typed wrong, by the field refused. */
+function badWorkspace(err: unknown): string {
+	const fields = err instanceof ApiV3Error ? err.fields : [];
+	if (fields.includes("body.path")) return m["code.workspace_dialog.not_a_folder_path"]();
+	if (fields.some((f) => f === "body.worktree.branch" || f === "body.worktree.base")) {
+		return m["code.git.not_a_branch_name"]();
+	}
+	return m["code.workspace_dialog.could_not"]();
 }
 
 const files = (path: string, computerId: string, rest: Record<string, string | undefined>) =>
@@ -204,7 +217,10 @@ export async function uploadWorkspaceFile(
 		while (sent < file.size) {
 			const end = Math.min(sent + UPLOAD_CHUNK_BYTES, file.size);
 			const query = where(deviceId, { workspaceId, uploadId, offset: String(sent) });
-			await sendPiece(query, file.slice(sent, end), opts.signal);
+			// A refused piece says why itself: only a start or a finish finds the file there.
+			await sendPiece(query, file.slice(sent, end), opts.signal).catch((err) => {
+				throw codeError(err);
+			});
 			sent = end;
 			opts.onProgress?.(sent, file.size);
 		}

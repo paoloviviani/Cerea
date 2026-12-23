@@ -135,6 +135,17 @@ describe("an upload over /api/v3", () => {
 		}
 	});
 
+	it("does not call a refused piece an existing file", async () => {
+		stubFetch(
+			answers({ uploadId: "u" }, 201),
+			problem(409, "conflict", "The upload is being finished."),
+			none()
+		);
+		const err = await failure(uploadWorkspaceFile("d", "w", ".", "big", file));
+		expect(err).not.toBeInstanceOf(FileConflictError);
+		expect(err.message).toBe("The upload is being finished.");
+	});
+
 	it("drops the partial file when a piece is refused", async () => {
 		const calls = stubFetch(
 			answers({ uploadId: "u" }, 201),
