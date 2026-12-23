@@ -200,3 +200,61 @@ describe("the files an edit keeps", () => {
 		});
 	});
 });
+
+const txt = (name: string) => new File(["x"], name, { type: "text/plain" });
+const madeUpload = (id: string) =>
+	new Response(null, { status: 201, headers: { location: `/api/v3/uploads/${id}` } });
+const removed = () =>
+	calls.filter((call) => call.method === "DELETE").map((call) => call.url.split("/").pop());
+
+describe("the files of one message", () => {
+	it("are counted before anything goes up", async () => {
+		const files = Array.from({ length: 501 }, (_, i) => txt(`${i}.txt`));
+
+		await expect(uploadAttachments(files, signal)).rejects.toThrow(
+			"A message takes up to 500 files."
+		);
+		expect(calls).toEqual([]);
+	});
+
+	it("stop going up at the first refusal, which shows at once", async () => {
+		let dropped = false;
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+			const method = init.method ?? "GET";
+			calls.push({ url, method, body: init.body, headers: new Headers(init.headers) });
+			if (method === "POST") return madeUpload(`up${posts().length}`);
+			if (url.endsWith("/up1")) {
+				if (method !== "PATCH") return new Response(null, { status: 204 });
+				return problem(415, "unsupported_file_type", "Not a file it takes.");
+			}
+			if (method !== "PATCH") return new Response(null, { status: 204 });
+			// This one would take for ever.
+			return new Promise<Response>((_, reject) =>
+				init.signal?.addEventListener("abort", () => {
+					dropped = true;
+					reject(new DOMException("aborted", "AbortError"));
+				})
+			);
+		});
+
+		await expect(uploadAttachments([txt("a"), txt("b")], signal)).rejects.toThrow(
+			"Not a file it takes."
+		);
+		expect(dropped).toBe(true);
+		await vi.waitFor(() => expect(removed()).toContain("up2"));
+	});
+
+	it("leave nothing behind when cancelled before their creation is answered", async () => {
+		let answer: (response: Response) => void = () => {};
+		answers = [() => new Promise<Response>((resolve) => (answer = resolve)) as never];
+		const stop = new AbortController();
+		const going = uploadAttachments([txt("a")], stop.signal);
+		await vi.waitFor(() => expect(posts()).toHaveLength(1));
+
+		stop.abort();
+		await expect(going).rejects.toMatchObject({ name: "AbortError" });
+		answer(madeUpload("late"));
+
+		await vi.waitFor(() => expect(removed()).toEqual(["late"]));
+	});
+});

@@ -697,16 +697,13 @@ describe("uploads at the edges", () => {
 	it("holds the limit for creates made at once, and the first ones win", async () => {
 		const user = await createTestUser();
 		const results = await Promise.allSettled(
-			Array.from({ length: 70 }, () =>
-				createUpload(user.user._id, small)
-			)
+			Array.from({ length: 70 }, () => createUpload(user.user._id, small))
 		);
 		expect(results.map((r) => r.status === "fulfilled")).toEqual(
 			Array.from({ length: 70 }, (_, i) => i < MAX_OPEN_UPLOADS)
 		);
 		expect(await collections.transferTickets.countDocuments({})).toBe(MAX_OPEN_UPLOADS);
 	}, 60000);
-
 
 	it("is not held up by a lock another process left behind", async () => {
 		const user = await createTestUser();

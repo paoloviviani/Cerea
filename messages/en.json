@@ -1923,6 +1923,7 @@
 	"chat.page.attachments_not_kept": "The files attached to your unsent message were not kept. Attach them again when you send it.",
 	"chat.page.not_found": "Message not found",
 	"chat.page.stop_failed": "Could not stop the reply. Try again.",
+	"chat.page.too_many_files": "A message takes up to {max} files.",
 	"chat.page.write_target_missing": "Message to write to not found",
 	"chat.pane_nav.next": "Next",
 	"chat.pane_nav.next_named": "Next: {label}",

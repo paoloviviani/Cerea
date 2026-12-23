@@ -693,14 +693,66 @@ describe("files attached for the next message", () => {
 });
 
 describe("a posted send left before its response", () => {
-	it("keeps its text: the server may never have received it", async () => {
-		const { type, leave, box } = await mount();
+	/** An answer that is given when the returned function is called. */
+	function held() {
+		let answer: (script: ReplyScript) => void = () => {};
+		respond = () => new Promise<ReplyScript>((resolve) => (answer = resolve));
+		return () => answer(running());
+	}
+
+	it("keeps its text until then: the server may never have received it", async () => {
+		const { type, leave } = await mount();
 		respond = unanswered;
 		type("two");
 		await vi.waitFor(() => expect(posts).toHaveLength(1));
-		leave("c1");
-		await vi.waitFor(() => expect(box().value).toBe("two"));
+		leave("c2");
+		await settle();
 		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+
+	it("is not cancelled, and the draft goes once the server has it", async () => {
+		const { type, switchTo } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		switchTo("c2");
+		await settle();
+		expect(sent[0].signal?.aborted ?? false).toBe(false);
+
+		answer();
+
+		await vi.waitFor(() => expect(readComposerDraft(chatDraftKey("c1"))).toBeNull());
+	});
+
+	it("keeps what was typed after it", async () => {
+		const { type, write, leave, box } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		leave("c2");
+		await vi.waitFor(() => expect(box().value).toBe("two"));
+		write("two\n\nthree");
+
+		answer();
+
+		await vi.waitFor(() => expect(box().value).toBe("three"));
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three");
+	});
+
+	it("is stopped once the server has it, when Stop was pressed before leaving", async () => {
+		const { type, stop, switchTo } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await stop();
+		switchTo("c2");
+		await settle();
+		expect(stops).toEqual([]);
+
+		answer();
+
+		await vi.waitFor(() => expect(stops).toEqual(["c1"]));
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
 	});
 });
 

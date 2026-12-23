@@ -14,7 +14,9 @@
 	import { beforeNavigate, goto } from "$app/navigation";
 	import {
 		chatDraftKey,
+		clearSentComposerDraft,
 		keepUnsentSendAsDraft,
+		readComposerDraft,
 		restoresSendText,
 		writeComposerDraft,
 	} from "#lib/utils/composerDraft.ts";
@@ -34,11 +36,12 @@
 	import {
 		postMessage,
 		sendRefusalSentence,
+		sendRefused,
 		storedFileRefs,
 		uploadAttachments,
 		type SendRequest,
 	} from "#lib/utils/apiSend.ts";
-	import { removeUploads } from "#lib/utils/apiUpload.ts";
+	import { removeUploads, uploadsSent } from "#lib/utils/apiUpload.ts";
 	import { answeredReply } from "#lib/stores/answeredReply.ts";
 	import { consumeMessageUpdates } from "#lib/utils/consumeMessageUpdates.ts";
 	import { MessageCodeExecutionUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
@@ -99,6 +102,8 @@
 		replyId: string;
 		/** The text to keep as the chat's draft; null once it is in the thread or back in a box. */
 		text: string | null;
+		/** The text as it went into the draft, to take out again if the server has it after all. */
+		kept?: string;
 		/** It takes files from the composer, which empties when the chat changes. */
 		hasFiles: boolean;
 		/** Waiting for the last turn's refresh. */
@@ -274,7 +279,27 @@
 			here && draft ? draft : undefined
 		);
 		if (here) draft = kept;
+		send.kept = send.text;
 		send.text = null;
+	}
+
+	/** The server has a send whose text was kept when the user left: it is no longer unsent. */
+	function dropKept(send: Send) {
+		const sent = send.kept;
+		if (!sent) return;
+		send.kept = undefined;
+		const key = chatDraftKey(send.chat);
+		const here = !destroyed && page.params.id === send.chat;
+		const now = here ? draft : (readComposerDraft(key) ?? "");
+		// Text typed since was put after it.
+		if (now.startsWith(`${sent}\n\n`)) {
+			const rest = now.slice(sent.length + 2);
+			writeComposerDraft(key, rest);
+			if (here) draft = rest;
+			return;
+		}
+		clearSentComposerDraft(key, sent);
+		if (here && now.trim() === sent.trim()) draft = "";
 	}
 
 	/**
@@ -581,6 +606,7 @@
 				}
 
 				send.posted = true;
+				if (uploads) uploadsSent(uploads);
 				// Only while the person chose "From this device"; never otherwise.
 				const location = $settings.locationMode === "device" ? currentDeviceLocation() : undefined;
 				await postMessage(
@@ -617,9 +643,10 @@
 					resyncAndResend = true;
 					return;
 				}
-				if (uploads) removeUploads(uploads);
+				// Once posted, the server may be using them: only its refusal gives them back.
+				if (uploads && (!send.posted || sendRefused(err))) removeUploads(uploads);
 				// A user abort rejects the request; that is not an error worth a toast
-				if (!aborted && !$isAborted) {
+				if (!aborted && !$isAborted && !send.left) {
 					const text = sendRefusalSentence(err);
 					error.set(text);
 					if (err instanceof ApiV3Error && err.code === "model_gone") modelGoneMessage = text;
@@ -633,6 +660,7 @@
 			}
 			accepted = true;
 			send.text = null;
+			dropKept(send);
 
 			// Clear only attachments this send actually consumed: a direct fix
 			// request (artifact "ask to fix") empties `files` around its call and
@@ -1013,6 +1041,19 @@
 			await Promise.all([named(), ...others.map((reply) => stopOther(reply.id))]);
 		};
 
+		// A reload or a closed tab ends the wait for a posted send's answer, and with it the Stop
+		// below: it is sent as the page goes, and outlives it.
+		const onPageHide = () => {
+			if (!sending?.posted) return;
+			for (const id of [sending.replyId, ...others.map((reply) => reply.id)]) {
+				void apiV3(
+					`/conversations/${encodeURIComponent(stoppedConvId)}/messages/${encodeURIComponent(id)}/stop`,
+					{ method: "POST", body: id === sending.replyId ? { lastEvent: 0 } : {}, keepalive: true }
+				).catch(() => {});
+			}
+		};
+		if (sending) window.addEventListener("pagehide", onPageHide);
+
 		// Losing this request entirely means the server never learns about the stop, so
 		// retry with backoff instead of giving up after a single transient failure.
 		const done = (async () => {
@@ -1038,6 +1079,7 @@
 			}
 			return false;
 		})();
+		void done.finally(() => window.removeEventListener("pagehide", onPageHide));
 
 		await refreshAfterStop(stoppedConvId, sending?.replyId ?? lastAssistant?.id, done);
 	}
@@ -1290,8 +1332,8 @@
 		const stays = to?.params?.id === chat && to.route.id === page.route.id;
 		const here = [...sends].filter((send) => send.chat === chat && !send.left);
 		const unposted = here.filter((send) => !send.posted);
-		// The same chat again: a send that has not gone out yet goes on.
-		if (stays && unposted.length) return;
+		// The same chat again: a send on its way goes on.
+		if (stays && (unposted.length || owner?.chat === chat)) return;
 
 		// What is uploading for another page is dropped once the user is really gone.
 		void complete?.then(
@@ -1309,14 +1351,12 @@
 			send.left = !stays;
 			keepText(send);
 		}
-		const current = owner;
 		if (!stays && owner?.chat === chat) release(owner);
 
 		// Stop consuming here; the generation keeps running server-side and this or
 		// another tab reattaches to it on the next visit.
 		$isAborted = true;
 		$loading = false;
-		if (!held) current?.request.abort();
 		reattachController?.abort();
 		reattachController = undefined;
 		if (!owner) pending = false;
@@ -1325,7 +1365,9 @@
 		// page unloads ("leave"): the browser's own prompt may still let the user go.
 		complete?.catch((err: Error) => {
 			if (type === "leave" || err.message !== "navigation cancelled" || !unposted.length) return;
-			unposted.forEach((send, i) => Object.assign(send, { left: false, text: texts[i] }));
+			unposted.forEach((send, i) =>
+				Object.assign(send, { left: false, text: texts[i], kept: undefined })
+			);
 			draft = typed;
 			writeComposerDraft(chatDraftKey(chat), typed);
 			if (!held) return;

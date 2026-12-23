@@ -25,7 +25,7 @@ import {
 	type ReplyScript,
 } from "#lib/components/__tests__/fakeSendApi.ts";
 import { FakeReplyStream } from "#lib/components/__tests__/fakeReplyStream.ts";
-import type { SendRequest } from "#lib/utils/apiSend.ts";
+import { sendRetry, type SendRequest } from "#lib/utils/apiSend.ts";
 import { pendingComposerPayload } from "#lib/stores/pendingComposerPayload.ts";
 import { error } from "#lib/stores/errors.ts";
 import { m } from "#lib/paraglide/messages.js";
@@ -104,6 +104,8 @@ const data = () => ({
 
 let posts: SendRequest[];
 let stops: string[];
+/** Each stop call as it was made. */
+let stopCalls: { id: string; keepalive?: boolean; body: unknown }[];
 let requests: string[];
 let respond: (post: SendRequest) => Response | ReplyScript | Promise<Response | ReplyScript>;
 let patch: (signal?: AbortSignal | null) => Response | Promise<Response>;
@@ -113,6 +115,7 @@ beforeEach(() => {
 	error.set(undefined);
 	posts = [];
 	stops = [];
+	stopCalls = [];
 	requests = [];
 	respond = () => finished("ok");
 	patch = () => new Response(null, { status: 204 });
@@ -126,6 +129,11 @@ beforeEach(() => {
 			const stop = url.match(/\/messages\/([^/]+)\/stop$/);
 			if (stop) {
 				stops.push(stop[1]);
+				stopCalls.push({
+					id: stop[1],
+					keepalive: init?.keepalive,
+					body: JSON.parse(String(init?.body)),
+				});
 				return Response.json({});
 			}
 			if (url.includes("/messages?leaf=u0")) {
@@ -341,5 +349,71 @@ describe("a send that fails", () => {
 		expect(posts[1]).toEqual(posts[0]);
 		expect(get(error)).toBeUndefined();
 		expect(appNavigation().invalidate).toHaveBeenCalled();
+	});
+});
+
+const pageHide = () => window.dispatchEvent(new PageTransitionEvent("pagehide"));
+const deletes = () => requests.filter((r) => r.startsWith("DELETE /api/v3/uploads/"));
+
+describe("the files of a message that went out", () => {
+	it.each([
+		["got no answer", () => new TypeError("Failed to fetch")],
+		["was cut off", () => new DOMException("aborted", "AbortError")],
+	])("are left to the server when the send %s", async (_, failure) => {
+		sendRetry.delaysMs = [0];
+		respond = () => {
+			throw failure();
+		};
+		const { type, attach } = await mount();
+		await attach("notes.txt");
+
+		type("two");
+
+		await vi.waitFor(() => expect(posts.length).toBeGreaterThan(0));
+		await settle(300);
+		pageHide();
+		expect(deletes()).toEqual([]);
+	});
+
+	it("are removed when the server refuses the send", async () => {
+		respond = () => problem(409, "limit_reached", "This chat is full.");
+		const { type, attach } = await mount();
+		await attach("notes.txt");
+
+		type("two");
+
+		await vi.waitFor(() => expect(deletes()).toEqual(["DELETE /api/v3/uploads/up1"]));
+	});
+});
+
+describe("closing the page", () => {
+	it("removes the files still going up", async () => {
+		patch = () => new Promise(() => {});
+		const { type, attach } = await mount();
+		await attach("notes.txt");
+		type("two");
+		await vi.waitFor(() => expect(requests).toContain("PATCH /api/v3/uploads/up1"));
+
+		pageHide();
+
+		expect(deletes()).toEqual(["DELETE /api/v3/uploads/up1"]);
+	});
+
+	it("sends a Stop that still waits for its send's answer, and only then", async () => {
+		const { type, stop } = await mount();
+		let answer = () => {};
+		respond = () => new Promise((resolve) => (answer = () => resolve(running())));
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await stop();
+
+		pageHide();
+
+		expect(stopCalls).toEqual([{ id: posts[0].replyId, keepalive: true, body: { lastEvent: 0 } }]);
+		answer();
+		await vi.waitFor(() => expect(stopCalls).toHaveLength(2));
+		await settle();
+		pageHide();
+		expect(stopCalls).toHaveLength(2);
 	});
 });

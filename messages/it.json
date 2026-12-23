@@ -1943,6 +1943,7 @@
 	"chat.page.attachments_not_kept": "I file allegati al messaggio non inviato non sono stati conservati. Allegali di nuovo quando lo invii.",
 	"chat.page.not_found": "Messaggio non trovato",
 	"chat.page.stop_failed": "Impossibile fermare la risposta. Riprova.",
+	"chat.page.too_many_files": "Un messaggio può contenere al massimo {max} file.",
 	"chat.page.write_target_missing": "Messaggio in cui scrivere non trovato",
 	"chat.pane_nav.next": "Avanti",
 	"chat.pane_nav.next_named": "Avanti: {label}",

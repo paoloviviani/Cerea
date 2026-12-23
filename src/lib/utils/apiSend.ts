@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import type { ApiMessage } from "#lib/api/v3/messages.ts";
 import type { sendMessageEndpoint } from "#lib/api/v3/send.ts";
+import { MAX_WEB_FILES } from "#lib/api/v3/uploads.ts";
 import { m } from "#lib/paraglide/messages.js";
 import { attachmentSizeRefusal, attachmentsTotalRefusal } from "#lib/constants/mime.ts";
 import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
@@ -33,18 +34,36 @@ const onlyMessage = async (chat: string, id: string, signal?: AbortSignal) => {
  */
 export async function uploadAttachments(files: File[], signal: AbortSignal): Promise<string[]> {
 	const kept = files.filter((file) => file.size > 0);
+	if (kept.length > MAX_WEB_FILES) {
+		const detail = m["chat.page.too_many_files"]({ max: MAX_WEB_FILES });
+		throw new ApiV3Error(413, { code: "too_many_uploads", detail }, "");
+	}
 	const refusal =
 		attachmentsTotalRefusal(kept.map((file) => file.size)) ??
 		kept.map(attachmentSizeRefusal).find((text) => text !== null);
 	if (refusal) throw new ApiV3Error(413, { code: "file_too_large", detail: refusal }, "");
-	const settled = await Promise.allSettled(kept.map((file) => uploadAttachment(file, signal)));
-	const ids = settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-	const failed = settled.find((result) => result.status === "rejected");
-	if (failed) {
-		removeUploads(ids);
-		throw failed.reason;
+	// The first refusal stops the others, so that it shows at once.
+	const stop = new AbortController();
+	const cancel = () => stop.abort(signal.reason);
+	signal.addEventListener("abort", cancel, { once: true });
+	if (signal.aborted) cancel();
+	const done: string[] = [];
+	try {
+		return await Promise.all(
+			kept.map(async (file) => {
+				const id = await uploadAttachment(file, stop.signal);
+				if (stop.signal.aborted) removeUploads([id]);
+				else done.push(id);
+				return id;
+			})
+		);
+	} catch (err) {
+		stop.abort();
+		removeUploads(done);
+		throw err;
+	} finally {
+		signal.removeEventListener("abort", cancel);
 	}
-	return ids;
 }
 
 /** The files of a stored message, as an edit names them. */
@@ -71,6 +90,10 @@ function unanswered(err: unknown): boolean {
 	if (err.code) return err.code === "unavailable";
 	return [408, 502, 503, 504].includes(err.status);
 }
+
+/** The server said no, so it stored nothing: without that, it may be using what the send named. */
+export const sendRefused = (err: unknown): boolean =>
+	err instanceof ApiV3Error && !unanswered(err) && (err.code !== undefined || err.status < 500);
 
 /**
  * Sends the message. A send that got no answer is repeated with the same ids while `again` allows;
