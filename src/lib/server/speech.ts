@@ -1,5 +1,5 @@
 /** Text to speech through the gateway, as the signed-in user. */
-import { isQuotaError } from "#lib/server/gatewayErrors.ts";
+import { isQuotaError, routingRefusal } from "#lib/server/gatewayErrors.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import {
 	gateway,
@@ -75,16 +75,23 @@ export async function probeSpeechModels(token: string): Promise<{
 	}
 }
 
-/** Resolve an explicitly chosen model, then the environment default, then the first available one. */
+/**
+ * The model used when none is picked. A listed catalogue decides which models the user may use, so
+ * the environment's model counts only when it is one of them; an unreachable one cannot say.
+ */
+function defaultSpeechModel(probe: { models: string[]; reachable: boolean }): string | null {
+	const configured = envSpeechModel();
+	if (!probe.reachable) return configured;
+	if (configured && probe.models.includes(configured)) return configured;
+	return probe.models[0] ?? null;
+}
+
+/** An explicitly chosen model, else the default. */
 export async function resolveSpeechModel(
 	token: string,
 	requested?: string | null
 ): Promise<string | null> {
-	const chosen = requested?.trim();
-	if (chosen) return chosen;
-	const configured = envSpeechModel();
-	if (configured) return configured;
-	return (await probeSpeechModels(token)).models[0] ?? null;
+	return requested?.trim() || defaultSpeechModel(await probeSpeechModels(token));
 }
 
 export async function speechStatus(token: string | undefined): Promise<SpeechStatus> {
@@ -98,8 +105,7 @@ export async function speechStatus(token: string | undefined): Promise<SpeechSta
 		};
 	}
 	const probe = await probeSpeechModels(token);
-	// Such a gateway cannot speak with the configured model either.
-	const defaultModel = probe.unsupported ? null : envSpeechModel() || probe.models[0] || null;
+	const defaultModel = defaultSpeechModel(probe);
 	return {
 		available: defaultModel !== null,
 		reachable: probe.reachable,
@@ -115,6 +121,17 @@ export interface SpeechVoices {
 	defaultVoice: string | null;
 }
 
+/** A UUID or a long run of letters and digits: nothing a user can read. */
+const OPAQUE_ID =
+	/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?=.*\d)[a-z0-9]{16,})$/i;
+
+/** The name, with the ID in brackets only when it tells the user something more. */
+function voiceLabel(id: string, name: string | null | undefined): string {
+	if (!name) return id;
+	if (name.toLowerCase().includes(id.toLowerCase()) || OPAQUE_ID.test(id)) return name;
+	return `${name} (${id})`;
+}
+
 /** The voices a model offers, as the gateway lists them. */
 export async function listSpeechVoices(token: string, model: string): Promise<SpeechVoices> {
 	const answer = await gateway.get<{
@@ -123,7 +140,7 @@ export async function listSpeechVoices(token: string, model: string): Promise<Sp
 	}>(token, `audio/voices?model=${encodeURIComponent(model)}`, { timeoutMs: 10_000 });
 	const voices = (answer.voices ?? []).map((entry) => {
 		if (typeof entry === "string") return { id: entry, label: entry };
-		return { id: entry.id, label: entry.name ? `${entry.name} (${entry.id})` : entry.id };
+		return { id: entry.id, label: voiceLabel(entry.id, entry.name) };
 	});
 	return { voices, defaultVoice: answer.default_voice ?? null };
 }
@@ -149,6 +166,16 @@ const EXTENSIONS: Record<string, SpeechFormat> = {
 	"audio/l16": "pcm",
 };
 
+/** What to serve bytes of no stated type as: without a real type Safari will not play them. */
+const FORMAT_TYPES: Record<SpeechFormat, string> = {
+	mp3: "audio/mpeg",
+	wav: "audio/wav",
+	opus: "audio/ogg",
+	flac: "audio/flac",
+	aac: "audio/aac",
+	pcm: "audio/pcm",
+};
+
 /** Named for what came back: some models answer WAV whatever format was asked for. */
 function speechFilename(contentType: string, asked: SpeechFormat): string {
 	return `speech.${EXTENSIONS[contentType] ?? asked}`;
@@ -163,6 +190,8 @@ export interface SynthesizeOptions {
 	format: SpeechFormat;
 	model?: string | null;
 	billHeaders?: Record<string, string>;
+	/** Cancelled when the user gives up. */
+	signal?: AbortSignal;
 }
 
 /** Validate and synthesize one audio file as the calling user. */
@@ -170,7 +199,7 @@ export async function synthesizeSpeech(options: SynthesizeOptions): Promise<Spee
 	const { token, input, speed, format } = options;
 	const voice = options.voice?.trim() ?? "";
 	if (!token) {
-		return failure(401, "Sign in to use speech synthesis.", "no-credential");
+		return failure(401, "Sign in to use text to speech.", "no-credential");
 	}
 	if (!input.trim()) return failure(400, "Enter some text to speak.");
 	if (input.length > SPEECH_MAX_CHARACTERS) {
@@ -184,15 +213,14 @@ export async function synthesizeSpeech(options: SynthesizeOptions): Promise<Spee
 	}
 	if (!SPEECH_FORMATS.includes(format)) return failure(400, "Choose a supported audio format.");
 
-	const model = await resolveSpeechModel(token, options.model);
+	const requested = options.model?.trim();
+	const probe = await probeSpeechModels(token);
+	const model = requested || defaultSpeechModel(probe);
 	if (!model) {
 		return failure(503, "No speech model is set up. An administrator can add one.", "no-model");
 	}
-	if (options.model) {
-		const probe = await probeSpeechModels(token);
-		if (probe.reachable && !probe.models.includes(model)) {
-			return failure(400, `The speech model "${model}" is not available to you.`, "refused");
-		}
+	if (requested && probe.reachable && !probe.models.includes(model)) {
+		return failure(400, `The speech model "${model}" is not available to you.`, "refused");
 	}
 
 	try {
@@ -200,9 +228,10 @@ export async function synthesizeSpeech(options: SynthesizeOptions): Promise<Spee
 			token,
 			"audio/speech",
 			{ model, input, ...(voice ? { voice } : {}), speed, response_format: format },
-			{ timeoutMs: SPEECH_TIMEOUT_MS, headers: options.billHeaders }
+			{ timeoutMs: SPEECH_TIMEOUT_MS, headers: options.billHeaders, signal: options.signal }
 		);
-		const contentType = audioType(answer.contentType);
+		const answered = audioType(answer.contentType);
+		const contentType = answered === "application/octet-stream" ? FORMAT_TYPES[format] : answered;
 		if (!contentType) {
 			logger.warn({ model, contentType: answer.contentType }, "speech_answer_not_audio");
 			return failure(
@@ -223,16 +252,29 @@ export async function synthesizeSpeech(options: SynthesizeOptions): Promise<Spee
 		const status = err instanceof GatewayCallFailed ? err.status : 502;
 		let kind = "unreachable";
 		let reason = "The speech service could not be reached. Try again in a moment.";
-		if (status === 403) {
+		const privacy = routingRefusal(err);
+		const code = err instanceof GatewayCallFailed ? err.code : undefined;
+		if (privacy || code === "content_blocked") {
+			kind = "refused";
+			reason = "A privacy rule does not allow this text to be sent.";
+			if (privacy && privacy.rule !== "unnamed") {
+				const pipeline = privacy.pipeline ? ` (pipeline '${privacy.pipeline}')` : "";
+				reason += ` Withheld by the privacy rule '${privacy.rule}'${pipeline}.`;
+			}
+		} else if (status === 403) {
 			kind = "refused";
 			reason = `The speech model ${model} is not available to your groups.`;
 		} else if (isQuotaError(err)) {
-			reason = "Speech synthesis is unavailable because your usage quota is used up.";
+			reason = "Text to speech is unavailable because your usage quota is used up.";
 		} else if (status === 429 || status >= 500) {
-			reason = `The speech model ${model} is unavailable right now (the provider answered ${status}).`;
+			reason = `The speech model ${model} is unavailable right now. Try again in a moment.`;
 		} else if (err instanceof GatewayCallFailed) {
 			kind = "refused";
-			reason = err.message || reason;
+			// The stand-in for an answer with no message of its own is not worth showing.
+			reason =
+				err.message === `The gateway answered ${status}.`
+					? "Could not create the audio. Try again."
+					: err.message || reason;
 		}
 		logger.warn({ model, status, err }, "speech_synthesis_failed");
 		return failure(status, reason, kind);

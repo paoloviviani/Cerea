@@ -17,7 +17,7 @@ function gatewayFailure(err: unknown): { status: number; reason: string } {
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	requireAuth(locals);
-	if (!locals.user || !locals.token) return refusal(401, "Sign in to use speech synthesis.");
+	if (!locals.user || !locals.token) return refusal(401, "Sign in to use text to speech.");
 	const model = url.searchParams.get("model")?.trim() ?? "";
 	if (!model) return refusal(400, "Choose a speech model first.");
 	try {
@@ -31,7 +31,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	requireAuth(locals);
-	if (!locals.user || !locals.token) return refusal(401, "Sign in to use speech synthesis.");
+	if (!locals.user || !locals.token) return refusal(401, "Sign in to use text to speech.");
 	const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
 	if (!body) return refusal(400, "Send text and a speaking speed as JSON.");
 	const input = typeof body.input === "string" ? body.input : "";
@@ -49,6 +49,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		format,
 		model,
 		billHeaders: billToHeader(locals.billingOrganization),
+		signal: request.signal,
 	});
 	if (!result.ok) {
 		logger.info({ kind: result.kind, status: result.status }, "tools_speech_failed");

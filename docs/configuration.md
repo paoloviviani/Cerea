@@ -377,6 +377,7 @@ transcribe only) and `off` mean the same with or without that pair. The older va
 ## Speech
 
 **Tools → Speech** turns text into audio with a gateway speech model, as the signed-in user. The model
-is `CHAT_SPEECH_MODEL`, else the first one the user may use; a user who may use several can pick. There
+is `CHAT_SPEECH_MODEL` for users who may use that model, else the first one the user may use; a user
+who may use several can pick. There
 is no setting for it under Administration. It needs a Pystino version with speech support: with an
 older one the page says that no speech model is set up.

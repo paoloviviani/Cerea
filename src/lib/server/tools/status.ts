@@ -1,8 +1,8 @@
 /**
- * What the standalone tools (Tools → Document extraction, Transcription) can do for this user right
- * now: the models they may pick and the default that would read their file. The page reads it to
- * enable a section or to explain why it cannot work, and the routes never trust it: they resolve
- * the same things again when a file arrives.
+ * What the standalone tools (Tools → Document extraction, Transcription, Speech) can do for this
+ * user right now: the models they may pick and the default used when they pick none. The page reads
+ * it to enable a section or to explain why it cannot work, and the routes never trust it: they
+ * resolve the same things again when a file or text arrives.
  */
 import { directOcrConfigured, resolveExtractorModel } from "#lib/server/files/extractDocument.ts";
 import { readerModelsFor } from "#lib/server/knowledge/readers.ts";

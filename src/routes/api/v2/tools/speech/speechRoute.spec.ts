@@ -51,22 +51,25 @@ describe("tools speech route", () => {
 			contentType: "audio/mpeg",
 			filename: "speech.mp3",
 		});
-		const response = await POST({
-			locals,
-			request: request({
-				input: "Hello",
-				model: "speech-a",
-				voice: "alto",
-				speed: 1.5,
-				response_format: "mp3",
-			}),
-		} as never);
+		const incoming = request({
+			input: "Hello",
+			model: "speech-a",
+			voice: "alto",
+			speed: 1.5,
+			response_format: "mp3",
+		});
+		const response = await POST({ locals, request: incoming } as never);
 		expect(response.status).toBe(200);
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
 		expect(response.headers.get("content-type")).toBe("audio/mpeg");
 		expect(response.headers.get("content-disposition")).toContain("speech.mp3");
 		expect(synthesize).toHaveBeenCalledWith(
-			expect.objectContaining({ input: "Hello", voice: "alto", speed: 1.5 })
+			expect.objectContaining({
+				input: "Hello",
+				voice: "alto",
+				speed: 1.5,
+				signal: incoming.signal,
+			})
 		);
 	});
 
