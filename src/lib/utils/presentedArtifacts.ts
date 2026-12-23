@@ -83,7 +83,9 @@ export const presentedCardKey = (callId: string) => artifactOpKey(`presented:${c
 export function buildPresentedRegistry(
 	shown: PresentedFile[],
 	live: Record<string, PresentedLive | undefined>,
-	kept?: PresentedCopies
+	kept?: PresentedCopies,
+	/** The computer is offline and Cerea's copies are known: what is not here will not come. */
+	offline = false
 ): ArtifactRegistry {
 	const registry: ArtifactRegistry = { artifacts: new Map(), byMessageOp: new Map() };
 	// The latest call per path names the artifact and sets the revision "shown".
@@ -95,7 +97,9 @@ export function buildPresentedRegistry(
 		const now = live[path];
 		const identifier = presentedIdentifier(path);
 		const loaded = now?.text !== undefined;
-		const settled = loaded || now?.state === "gone" || now?.state === "error";
+		const known = loaded || now?.state === "gone" || now?.state === "error";
+		const unreachable = offline && !known;
+		const settled = known || unreachable;
 		const changed =
 			now?.state === "ok" && now.revision !== undefined && now.revision !== p.revision;
 		const content = now?.text ?? "";
@@ -128,7 +132,11 @@ export function buildPresentedRegistry(
 				...(cv.author === "user" ? { author: "user" as const } : { agentOn: kept?.machine }),
 				presented: {
 					path,
-					...(cv.changedSinceShown ? { state: "changed" as const } : {}),
+					...(text?.failed
+						? { state: "error" as const }
+						: cv.changedSinceShown
+							? { state: "changed" as const }
+							: {}),
 					...(text?.notLoaded?.length ? { notLoaded: text.notLoaded.map((n) => n.ref) } : {}),
 				},
 			});
@@ -156,9 +164,11 @@ export function buildPresentedRegistry(
 						? { state: "gone" as const }
 						: now?.state === "error"
 							? { state: "error" as const }
-							: changed
-								? { state: "changed" as const }
-								: {}),
+							: unreachable
+								? { state: "offline" as const }
+								: changed
+									? { state: "changed" as const }
+									: {}),
 					...(now?.notLoaded?.length ? { notLoaded: now.notLoaded.map((n) => n.ref) } : {}),
 					...(notKept ? { notKept: true as const } : {}),
 				},

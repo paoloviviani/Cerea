@@ -254,6 +254,30 @@ describe("the jump arrows and a waiting card, at 360 by 640", () => {
 	});
 });
 
+describe("a card drawn inside a session's card", () => {
+	it("keeps the jump arrows off its buttons without moving the view", async () => {
+		const container = document.createElement("div");
+		container.style.cssText = "height: 400px; width: 360px; overflow-y: auto";
+		container.innerHTML =
+			'<div style="height: 600px"></div><div><button style="height: 40px">Allow once</button></div>';
+		document.body.append(container);
+		const scroll = new ChatScroll();
+		const attached = scroll.attach(container);
+		container.scrollTop = 0;
+		await settle();
+		const stop = scroll.keepClearOfAsk(container.querySelector("button") as HTMLElement);
+		await settle();
+		expect(container.scrollTop).toBe(0);
+		expect(scroll.askOnScreen).toBe(false);
+		container.scrollTop = 240;
+		await vi.waitFor(() => expect(scroll.askOnScreen).toBe(true));
+		stop();
+		expect(scroll.askOnScreen).toBe(false);
+		attached.destroy();
+		container.remove();
+	});
+});
+
 describe("how far a waiting card may move the view", () => {
 	it("leaves a reader of a long reply in a wide window where they are", async () => {
 		const { screen, scroller, show, hidden } = await mount(1000, 640);

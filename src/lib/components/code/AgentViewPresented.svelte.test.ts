@@ -367,6 +367,15 @@ describe("an agent shows the user a page", () => {
 		await vi.waitFor(() => expect(frame.getAttribute("srcdoc") ?? "").toContain("Annual numbers"));
 	});
 
+	it("says so in the panel when the file is too large to read", async () => {
+		fake.files = { "out/report.html": { revision: "r1", text: PAGE, size: 50 << 20 } };
+		const screen = await mount();
+		await arrive(presentedFrames({ revision: "r1" }));
+		await press(screen.getByRole("button", { name: "Open file: Quarterly report" }));
+		await expect.element(screen.getByTestId("presented-unreadable")).toBeVisible();
+		expect(document.querySelector("aside")?.textContent).not.toContain("Generating");
+	});
+
 	it("says which files a page refers to were not loaded", async () => {
 		const withCss =
 			'<html><head><link rel="stylesheet" href="style.css"></head><body><img src="https://x.example/a.png"><img src="../up.png">x</body></html>';
@@ -471,6 +480,22 @@ describe("an agent shows the user other kinds of file", () => {
 		);
 		await press(screen.getByRole("button", { name: "Open file: Findings" }));
 		await expect.element(screen.getByText("All good.")).toBeVisible();
+	});
+
+	it("covers the empty table of a file it could not read with the reason", async () => {
+		fake.files = { "t.csv": { revision: "t1", text: "a,b", size: 50 << 20 } };
+		const screen = await mount();
+		await arrive(presentedFrames({ path: "t.csv", kind: "csv", title: "Parts", revision: "t1" }));
+		await press(screen.getByRole("button", { name: "Open file: Parts" }));
+		const note = screen.getByTestId("presented-unreadable");
+		await expect.element(note).toBeVisible();
+		const box = note.element().getBoundingClientRect();
+		const top = document.elementFromPoint(box.x + box.width / 2, box.y + 24);
+		expect(top).toBe(note.element());
+		expect(box.height).toBeCloseTo(
+			note.element().parentElement?.getBoundingClientRect().height ?? 0,
+			0
+		);
 	});
 
 	it("opens a source file as code", async () => {
@@ -686,7 +711,10 @@ describe("a copy in Cerea of what the agent showed (ADR 0150 item 3)", () => {
 		await arrive(presentedFrames());
 		await press(screen.getByRole("button", { name: "Open file: Quarterly report" }));
 		await vi.waitFor(() => expect(cerea.served.length).toBeGreaterThan(0));
-		expect(cerea.posts).toEqual([]);
+		// Only this file: a copy an earlier test's view was still making can land here.
+		expect(
+			cerea.posts.filter((post) => (post as { path: string }).path === "out/report.html")
+		).toEqual([]);
 	});
 
 	it("opens a copied page with the computer offline, bundling the files kept with it", async () => {
