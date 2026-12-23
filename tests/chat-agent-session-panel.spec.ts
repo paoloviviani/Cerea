@@ -92,6 +92,18 @@ for (const { name, viewport } of [
 		await card.getByRole("button", { name: "Follow Fix coupon rounding here" }).click();
 		const pane = page.getByTestId("agent-session-pane");
 		await expect(pane.getByText("SAVE10 coupon takes 10 euro")).toBeVisible({ timeout: 30_000 });
+		// The permission step and its shield sit on one row, whole, in the narrow column.
+		const step = (await pane.getByTestId("permission-mode").boundingBox()) ?? undefined;
+		const shield = (await pane.getByTestId("permission-details").boundingBox()) ?? undefined;
+		const column = (await pane.boundingBox()) ?? undefined;
+		expect(step && shield && column).toBeTruthy();
+		if (step && shield && column) {
+			expect(Math.abs(step.y + step.height / 2 - (shield.y + shield.height / 2))).toBeLessThan(4);
+			expect(shield.x + shield.width).toBeLessThanOrEqual(column.x + column.width);
+			const send = await pane.locator('button[type="submit"]').boundingBox();
+			if (name === "phone" && send) expect(shield.x + shield.width).toBeLessThanOrEqual(send.x);
+		}
+		await page.screenshot({ path: `/tmp/pane-${name}.png` });
 		await sendFromPane(page, "Also add a test for it");
 		await expect.poll(() => prompts.join(), { timeout: 30_000 }).toContain("Also add a test");
 		expect(page.url()).toContain(`/conversation/${conversationId}`);
