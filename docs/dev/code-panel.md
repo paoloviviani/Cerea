@@ -43,6 +43,18 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   sign-in refusal; `agent_send` never changes a session's permission word; every start, send, stop
   and delete writes an audit row with the conversation id.
 
+## A chat's sessions: one place to answer, and the side panel
+
+- `src/lib/stores/codeAsks.svelte.ts` is the only reader of waiting approvals and questions and holds both
+  answer paths. Every surface subscribes with `useCodeAsks()`: one poller and one tail stream per session per
+  page. Do not poll `listPendingApprovals` from a component.
+- `CodeAskCard.svelte` draws one ask, for the inbox and for `AgentSessionCard`. Only the newest card of a
+  session in the owning chat has buttons (`utils/agentSessionChat.ts`, set by `ChatWindow` alone), and none
+  while the side panel shows that session.
+- The side panel is `AgentView` with `embedded`, under the sidePane view `agentSession`. Embedded, it must not
+  read or change the page address, open panes, set the phone header, claim the chat's artifacts context or
+  share the chat's draft and quotes. Keep that in mind when adding to `AgentView`.
+
 ## The /code Agents panel
 
 `agent/PROTOCOL.md` is the wire protocol, binding for both this app and the Go
