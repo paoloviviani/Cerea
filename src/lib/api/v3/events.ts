@@ -15,16 +15,53 @@ const task = z.object({
 	state: openEnum(["running", "needs_user", "done", "failed", "cancelled", "interrupted"]),
 });
 
+const agent = z.object({
+	computerId: z.string(),
+	agentId: z.string().describe("The top session; its sub-agents count towards it."),
+	state: openEnum(
+		["running", "waiting_approval", "error", "idle", "gone"],
+		"`waiting_approval`: it or a sub-agent asks for an approval or an answer. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected."
+	),
+});
+const agentApproval = z.object({
+	id: z.string().describe("As in `GET /agents/approvals`: unique only within its session."),
+	computerId: z.string(),
+	agentId: z.string().describe("The session that asks, a sub-agent's included."),
+});
+
 export const eventSchemas = {
 	/** The first event of every connection. It replaces whatever the client held. */
 	snapshot: z.object({
 		replies: z.array(reply).describe("The replies running or waiting."),
 		approvals: z.array(approval).describe("Those waiting for an answer."),
 		tasks: z.array(task).describe("The background tasks running or needing the user."),
+		agents: z
+			.array(agent)
+			.optional()
+			.describe(
+				"The agent sessions that are not idle, on the computers connected now. Only for a sign-in from the last 7 days."
+			),
+		agentApprovals: z
+			.array(agentApproval)
+			.optional()
+			.describe("What agent sessions wait to be answered. As `agents`."),
 	}),
 	reply,
 	approval: approval.extend({ state: openEnum(["open", "closed"]) }),
 	task,
+	agent: agent.describe(
+		"An agent session changed state. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these."
+	),
+	agent_approval: agentApproval
+		.extend({ state: openEnum(["open", "closed"]) })
+		.describe(
+			"An agent session asks, or no longer does: read `GET /agents/approvals`. An ask an automatic reviewer is deciding is not reported. Only for a sign-in from the last 7 days."
+		),
+	reauth_required: z
+		.object({ code: z.literal("reauth_required") })
+		.describe(
+			"The sign-in is older than 7 days now: no more agent or schedule events come on this stream, which stays open. Sign in again for them."
+		),
 	schedule_run: z
 		.object({
 			scheduleId: z.string(),

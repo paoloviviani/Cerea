@@ -17266,6 +17266,15 @@
 					"task": {
 						"$ref": "#/components/schemas/Event_streamEvents_task"
 					},
+					"agent": {
+						"$ref": "#/components/schemas/Event_streamEvents_agent"
+					},
+					"agent_approval": {
+						"$ref": "#/components/schemas/Event_streamEvents_agent_approval"
+					},
+					"reauth_required": {
+						"$ref": "#/components/schemas/Event_streamEvents_reauth_required"
+					},
 					"schedule_run": {
 						"$ref": "#/components/schemas/Event_streamEvents_schedule_run"
 					},
@@ -17281,7 +17290,7 @@
 				},
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `connector`: `#/components/schemas/Event_streamEvents_connector`\n- `computer`: `#/components/schemas/Event_streamEvents_computer`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `agent`: `#/components/schemas/Event_streamEvents_agent`\n- `agent_approval`: `#/components/schemas/Event_streamEvents_agent_approval`\n- `reauth_required`: `#/components/schemas/Event_streamEvents_reauth_required`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `connector`: `#/components/schemas/Event_streamEvents_connector`\n- `computer`: `#/components/schemas/Event_streamEvents_computer`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -31665,6 +31674,66 @@
 				},
 				"description": "The engine's counters: replace what you hold."
 			},
+			"Event_streamEvents_agent": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"agentId": {
+						"type": "string",
+						"description": "The top session; its sub-agents count towards it."
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"waiting_approval",
+							"error",
+							"idle",
+							"gone"
+						],
+						"description": "`waiting_approval`: it or a sub-agent asks for an approval or an answer. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected. Known values: running, waiting_approval, error, idle, gone. More may be added."
+					}
+				},
+				"required": [
+					"computerId",
+					"agentId",
+					"state"
+				],
+				"description": "An agent session changed state. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these."
+			},
+			"Event_streamEvents_agent_approval": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "As in `GET /agents/approvals`: unique only within its session."
+					},
+					"computerId": {
+						"type": "string"
+					},
+					"agentId": {
+						"type": "string",
+						"description": "The session that asks, a sub-agent's included."
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"open",
+							"closed"
+						],
+						"description": "Known values: open, closed. More may be added."
+					}
+				},
+				"required": [
+					"id",
+					"computerId",
+					"agentId",
+					"state"
+				],
+				"description": "An agent session asks, or no longer does: read `GET /agents/approvals`. An ask an automatic reviewer is deciding is not reported. Only for a sign-in from the last 7 days."
+			},
 			"Event_streamEvents_approval": {
 				"type": "object",
 				"properties": {
@@ -31745,6 +31814,19 @@
 					"conversationId",
 					"change"
 				]
+			},
+			"Event_streamEvents_reauth_required": {
+				"type": "object",
+				"properties": {
+					"code": {
+						"type": "string",
+						"const": "reauth_required"
+					}
+				},
+				"required": [
+					"code"
+				],
+				"description": "The sign-in is older than 7 days now: no more agent or schedule events come on this stream, which stays open. Sign in again for them."
 			},
 			"Event_streamEvents_reply": {
 				"type": "object",
@@ -31878,6 +31960,63 @@
 							]
 						},
 						"description": "The background tasks running or needing the user."
+					},
+					"agents": {
+						"description": "The agent sessions that are not idle, on the computers connected now. Only for a sign-in from the last 7 days.",
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"computerId": {
+									"type": "string"
+								},
+								"agentId": {
+									"type": "string",
+									"description": "The top session; its sub-agents count towards it."
+								},
+								"state": {
+									"type": "string",
+									"x-extensible-enum": [
+										"running",
+										"waiting_approval",
+										"error",
+										"idle",
+										"gone"
+									],
+									"description": "`waiting_approval`: it or a sub-agent asks for an approval or an answer. `idle`: nothing is going on. `gone`: the session was deleted, or its computer is no longer connected. Known values: running, waiting_approval, error, idle, gone. More may be added."
+								}
+							},
+							"required": [
+								"computerId",
+								"agentId",
+								"state"
+							]
+						}
+					},
+					"agentApprovals": {
+						"description": "What agent sessions wait to be answered. As `agents`.",
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string",
+									"description": "As in `GET /agents/approvals`: unique only within its session."
+								},
+								"computerId": {
+									"type": "string"
+								},
+								"agentId": {
+									"type": "string",
+									"description": "The session that asks, a sub-agent's included."
+								}
+							},
+							"required": [
+								"id",
+								"computerId",
+								"agentId"
+							]
+						}
 					}
 				},
 				"required": [

@@ -65,16 +65,19 @@ the approval sweeper once the answer is a minute old.
 `GET /api/v3/events` is one `text/event-stream` per user: ids and states, never text. Read the
 details with the other endpoints.
 
-| Event          | Data                                                                        |
-| -------------- | --------------------------------------------------------------------------- |
-| `snapshot`     | first on every connection: `replies`, `approvals`, `tasks` now open         |
-| `reply`        | `conversationId`, `messageId`, `state`                                      |
-| `approval`     | `id`, `conversationId`, `state` (`open`, `closed`)                          |
-| `task`         | `id`, `conversationId`, `state`                                             |
-| `schedule_run` | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days       |
-| `conversation` | `conversationId`, `change`: created, renamed, archived, unarchived, deleted |
-| `connector`    | `connectorId`, `change`: created, changed, deleted                          |
-| `computer`     | `computerId`: added, confirmed, changed, removed, online or offline         |
+| Event             | Data                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`        | first on every connection: `replies`, `approvals`, `tasks` now open, and, for a sign-in from the last 7 days, `agents` and `agentApprovals` |
+| `reply`           | `conversationId`, `messageId`, `state`                                                                                                      |
+| `approval`        | `id`, `conversationId`, `state` (`open`, `closed`)                                                                                          |
+| `task`            | `id`, `conversationId`, `state`                                                                                                             |
+| `schedule_run`    | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days                                                                       |
+| `conversation`    | `conversationId`, `change`: created, renamed, archived, unarchived, deleted                                                                 |
+| `connector`       | `connectorId`, `change`: created, changed, deleted                                                                                          |
+| `computer`        | `computerId`: added, confirmed, changed, removed, online or offline                                                                         |
+| `agent`           | `computerId`, `agentId` (the top session), `state`: running, waiting_approval, error, idle, gone                                            |
+| `agent_approval`  | `id`, `computerId`, `agentId` (the session that asks), `state` (`open`, `closed`)                                                           |
+| `reauth_required` | `code`: the sign-in grew older than 7 days during the stream                                                                                |
 
 There is no history: after a reconnect, the new snapshot replaces what the client held. Nothing is
 replayed, so no marker is needed: every event after the `snapshot` is new. Connectors, computers and
@@ -114,8 +117,28 @@ no event. Like the conversation list it is read on its doorbell
 every 60 seconds, which is how an administrator's change arrives. It is not in the snapshot: after
 a reconnect, list the connectors again.
 
-A new kind of thing, agent sessions next, is one more source: a field of the snapshot and an event
-kind, added without changing the others.
+A new kind of thing is one more source: a field of the snapshot and an event kind, added without
+changing the others.
+
+### Agent sessions
+
+Only for a sign-in from the last 7 days, as the agent endpoints need: the snapshot of an older one
+has no `agents` and no `agentApprovals`, and when a sign-in grows old during a stream,
+`reauth_required` is sent once and agent events stop (as schedule runs do); the stream stays open.
+No right is looked at, as for `computer`: these are ids of the user's own computers.
+
+They are not records. `server/code/agentFeed.ts` holds in memory, for each confirmed computer on
+the link that runs agents, the sessions that are not idle and the asks not yet answered. It is
+filled with `session.list` and `permissions.pending` when the computer connects (nothing waits for
+that; a failed question is repeated, three times) and kept by the events of every session, which
+also ring `agents:{owner}`. What arrived while the computer was being asked is applied again to its
+answer. A deleted session or an archived folder sends no event, so the functions that do them
+(`deleteCodeSession`, `archiveWorkspace`) tell the table. A link that drops, for any reason, takes
+everything of the computer with it. At most 1000 sessions and asks are held for one user.
+
+Agents are reported as they are now, not every step between two looks. An ask the reviewer is
+deciding, or has allowed, is left out, as in `GET /agents/approvals`; `id` and `agentId` are those
+of that list. As with everything about a link, this is right only in the process that holds it.
 
 ## Streams of every kind
 

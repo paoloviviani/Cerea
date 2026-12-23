@@ -1,4 +1,5 @@
 /** What the two routes that archive a workspace share. */
+import { refreshAgentFeed } from "#lib/server/code/agentFeed.ts";
 import type { MachineLink } from "#lib/server/code/machines.ts";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import { callOp, opRefusal } from "./errors.ts";
@@ -35,4 +36,6 @@ export async function archiveWorkspace(
 			throw err;
 		}
 	});
+	// Its sessions went with it, and the computer sends no event for that.
+	refreshAgentFeed(link.deviceId);
 }

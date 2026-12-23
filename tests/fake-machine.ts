@@ -357,6 +357,20 @@ export class FakeMachine {
 		this.overrides.set(op, handler as (args: unknown) => unknown);
 	}
 
+	/**
+	 * Waits for the two reads the event feed makes of a confirmed computer when it connects, then
+	 * forgets every op so far, so that a spec sees only what its own calls sent.
+	 */
+	async settled(): Promise<void> {
+		const reads = ["session.list", "permissions.pending"];
+		const end = Date.now() + 10_000;
+		while (!reads.every((op) => this.opLog.some((sent) => sent.op === op))) {
+			if (Date.now() > end) throw new Error("the computer was not asked what it has going");
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		this.opLog.length = 0;
+	}
+
 	/** Push a normalized event for one session, auto-incrementing its seq
 	 * within this machine's current epoch. `rootSessionId` tags the
 	 * envelope's tree root (itself when omitted) — the field a real

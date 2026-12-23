@@ -149,6 +149,7 @@ async function machine(options: Options = {}, userOf: User = owner) {
 	const { deviceId } = await m.hello();
 	const row = await db().codeDevices.findOne({ _id: new ObjectId(deviceId) });
 	if (row && row.status === "pending") await confirmPendingDevice(row);
+	if (options.machine?.mode !== "connectors") await m.settled();
 	m.model.workspaces.push({
 		id: "ws1",
 		name: "proj",

@@ -131,6 +131,7 @@ async function paired() {
 	await settle();
 	const live = agent();
 	await live.hello();
+	await live.settled();
 	return { deviceId, machine: live };
 }
 
@@ -573,7 +574,8 @@ describe("stopping the agent work of a computer switched off", () => {
 		await back.hello();
 		await revalidateLiveMachineConnections();
 		await settle(50);
-		expect(back.opLog).toEqual([]);
+		// Only what the event feed reads of any computer that connects: nothing that stops.
+		expect(back.opLog.map((o) => o.op)).toEqual(["session.list", "permissions.pending"]);
 	});
 
 	it("sends no agent op to a computer that says connectors-only, switched off or not", async () => {
