@@ -7,9 +7,11 @@
 import { directOcrConfigured, resolveExtractorModel } from "#lib/server/files/extractDocument.ts";
 import { readerModelsFor } from "#lib/server/knowledge/readers.ts";
 import { probeTranscriptionModels, resolveTranscriptionModel } from "#lib/server/transcription.ts";
+import { speechStatus, type SpeechStatus } from "#lib/server/speech.ts";
 import { MAX_ATTACHMENT_BYTES, MAX_AUDIO_ATTACHMENT_BYTES } from "#lib/constants/mime.ts";
 
 export interface ToolsStatus {
+	speech: SpeechStatus;
 	transcription: {
 		/** A model would transcribe this user's file. */
 		available: boolean;
@@ -37,6 +39,7 @@ export async function toolsStatus(token: string | undefined): Promise<ToolsStatu
 	const extractionLimit = MAX_ATTACHMENT_BYTES;
 	if (!token) {
 		return {
+			speech: await speechStatus(undefined),
 			transcription: {
 				available: false,
 				reachable: false,
@@ -54,15 +57,17 @@ export async function toolsStatus(token: string | undefined): Promise<ToolsStatu
 			},
 		};
 	}
-	const [probe, defaultTranscription, readers, defaultReader] = await Promise.all([
+	const [probe, defaultTranscription, readers, defaultReader, speech] = await Promise.all([
 		probeTranscriptionModels(token).catch(() => ({ models: [], reachable: false })),
 		resolveTranscriptionModel(token)
 			.then((r) => r.model)
 			.catch(() => null),
 		readerModelsFor(token).catch(() => null),
 		resolveExtractorModel(token).catch(() => null),
+		speechStatus(token),
 	]);
 	return {
+		speech,
 		transcription: {
 			available: defaultTranscription !== null,
 			reachable: probe.reachable,

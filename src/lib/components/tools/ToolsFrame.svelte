@@ -34,6 +34,7 @@
 		schedules: { label: () => m["tools.section.schedules"](), icon: LucideCalendarClock },
 		extraction: { label: () => m["tools.section.extraction"](), icon: LucideScanText },
 		transcription: { label: () => m["tools.section.transcription"](), icon: LucideAudioLines },
+		speech: { label: () => m["tools.section.speech"](), icon: LucideAudioLines },
 	} satisfies Record<ToolsSection, { label: () => string; icon: unknown }>;
 
 	const sections = $derived(availableToolsSections(flags));

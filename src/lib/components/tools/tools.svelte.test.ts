@@ -95,6 +95,7 @@ describe("Tools frame", () => {
 			"/tools/schedules",
 			"/tools/extraction",
 			"/tools/transcription",
+			"/tools/speech",
 		]);
 		expect(tabs.textContent).toContain("Document extraction");
 		expect(tabs.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe(
@@ -116,6 +117,7 @@ describe("Tools frame", () => {
 		expect([...tabs.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
 			"/tools/extraction",
 			"/tools/transcription",
+			"/tools/speech",
 		]);
 	});
 
