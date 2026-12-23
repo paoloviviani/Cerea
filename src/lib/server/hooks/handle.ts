@@ -381,7 +381,9 @@ async function handleInContext(
 	return runWithRequestContext(
 		async () => {
 			await ready.then(() => {
-				config.checkForUpdates();
+				config.checkForUpdates().catch((err) => {
+					logger.warn({ err }, "Could not check for configuration changes");
+				});
 			});
 
 			logger.debug(

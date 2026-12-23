@@ -22,6 +22,24 @@ const PORT = E2E_APP_PORT + 1000;
 const DB_NAME = `${E2E_DB_NAME}-shutdown`;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
+/** An event stream over a kept-alive connection that asks for more once the stream has ended. */
+async function eventStream(): Promise<Socket> {
+	const socket = connect(PORT, "127.0.0.1");
+	socket.on("error", () => undefined);
+	const get = (path: string) =>
+		`GET ${E2E_APP_BASE}${path} HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\n\r\n`;
+	socket.write(get("/api/v2/generations/live"));
+	const [reply] = (await once(socket, "data")) as [Buffer];
+	expect(reply.toString()).toContain("text/event-stream");
+	socket.on("data", (chunk: Buffer) => {
+		// The empty chunk that ends a chunked response.
+		if (chunk.toString().endsWith("0\r\n\r\n")) {
+			setTimeout(() => socket.write(get("/api/v2/user")), 1_000);
+		}
+	});
+	return socket;
+}
+
 /** An open WebSocket whose other end never answers a close, as after a silent network drop. */
 async function silentWebSocket(): Promise<Socket> {
 	const socket = connect(PORT, "127.0.0.1");
@@ -48,14 +66,14 @@ test.describe("stopping the server", () => {
 	test.describe.configure({ timeout: 90_000 });
 
 	let server: ChildProcess | undefined;
-	let socket: Socket | undefined;
+	const sockets: Socket[] = [];
 
 	test.afterEach(() => {
-		socket?.destroy();
+		for (const socket of sockets.splice(0)) socket.destroy();
 		if (server?.exitCode === null) server.kill("SIGKILL");
 	});
 
-	test("it exits by itself, with a WebSocket open and another server's migrations to wait for", async ({
+	test("it exits by itself, with connections open and another server's migrations to wait for", async ({
 		mongoClient,
 	}) => {
 		// As left by a server that was killed while it migrated.
@@ -97,7 +115,7 @@ test.describe("stopping the server", () => {
 				{ timeout: 45_000 }
 			)
 			.toBe(true);
-		socket = await silentWebSocket();
+		sockets.push(await silentWebSocket(), await eventStream());
 
 		server.kill("SIGTERM");
 		const result = await Promise.race([

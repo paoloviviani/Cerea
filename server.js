@@ -148,7 +148,13 @@ function closeUpgradedSockets() {
 	for (const socket of upgradedSockets) socket.destroy();
 }
 
-process.on("cerea:exitHandlersDone", closeUpgradedSockets);
+// Requests are of no use either once the database is closed, and a kept-alive connection would
+// take more of them: drop each as soon as its response is out.
+process.on("cerea:exitHandlersDone", () => {
+	closeUpgradedSockets();
+	server.server.closeIdleConnections();
+	setInterval(() => server.server.closeIdleConnections(), 100).unref();
+});
 
 process.on("SIGTERM", gracefulShutdown);
 process.on("SIGINT", gracefulShutdown);
