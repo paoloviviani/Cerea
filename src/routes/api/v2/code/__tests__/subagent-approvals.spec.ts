@@ -371,7 +371,9 @@ describe("the parent stream over a session tree", () => {
 		expect(childFrame.id).toBeUndefined();
 		machine.pushEvent(agent.id, { kind: "status", status: "busy" }, agent.id);
 		const parentFrame = await readRawFrameUntil(reader, (data) => data.type !== "childActivity");
-		expect(parentFrame.id).toMatch(/^.+:\d+$/);
+		// With the child's card unanswered, a resume asks for the whole page: the
+		// child's own events are not replayed.
+		expect(parentFrame.id).toMatch(/^.+:-1$/);
 
 		controller.abort();
 		await reader.cancel().catch(() => {});

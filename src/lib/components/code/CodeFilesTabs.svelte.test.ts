@@ -325,6 +325,40 @@ describe("tabs", () => {
 		await expect.poll(() => editorText(screen)).toContain("c changed");
 	});
 
+	it("on a phone the list of open files covers the viewer's toolbar, so every file can be closed", async () => {
+		const screen = await mount();
+		// Open both while wide: on a phone the way back to the tree is in the panel's own header.
+		await openFile(screen, "a.txt");
+		await screen.getByRole("button", { name: "Back to files" }).click();
+		await openFile(screen, "b.txt");
+		await page.viewport(390, 900);
+
+		/** What a tap in the middle of the file's close button lands on. */
+		const closeIsOnTop = (name: string) => {
+			const close = tabClose(screen, name) as HTMLElement;
+			const box = close.getBoundingClientRect();
+			return close.contains(
+				document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+			);
+		};
+		const switcher = screen.getByTestId("file-tabs-switcher");
+		await switcher.click();
+		await expect
+			.poll(() => shownTabs(screen).map((t) => t.dataset.path))
+			.toEqual(["a.txt", "b.txt"]);
+		expect(closeIsOnTop("a.txt")).toBe(true);
+		expect(closeIsOnTop("b.txt")).toBe(true);
+		await click(tabClose(screen, "a.txt"));
+		await expect.element(switcher).toMatchTextContent("1");
+
+		// The only file left is the first row, right where the toolbar is.
+		await switcher.click();
+		await expect.poll(() => tabNamed(screen, "b.txt")).toBeTruthy();
+		expect(closeIsOnTop("b.txt")).toBe(true);
+		await click(tabClose(screen, "b.txt"));
+		await expect.poll(() => switcher.query()).toBeNull();
+	});
+
 	it("on a phone the changed-on-disk notice puts its buttons under the text, not beside it", async () => {
 		await page.viewport(390, 900);
 		const screen = await mount();

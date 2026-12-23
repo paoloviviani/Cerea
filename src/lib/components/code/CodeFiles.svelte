@@ -1105,9 +1105,11 @@
 		</div>
 	{/if}
 
+	<!-- isolate: the viewer's sticky toolbar (z-20) must stay under the phone list of
+	     open files, which drops over this area from the row above. -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		class="relative min-h-0 flex-1 overflow-auto {gitOpen ? 'hidden' : ''}"
+		class="relative isolate min-h-0 flex-1 overflow-auto {gitOpen ? 'hidden' : ''}"
 		ondragover={onDragOver}
 		ondragleave={() => (dragging = false)}
 		ondrop={onDrop}

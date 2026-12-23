@@ -100,7 +100,7 @@ running `galopin`, and `docs/agent-engines.md` the engines; what matters when ch
   resource under `routes/api/v2/code/v1/` (ADR 0165), each mapping one
   permitted browser path to exactly one typed op (spec §6); the paths, query,
   bodies and answers of all of them are the contract in `src/lib/codeContract.ts`,
-  which `codeApi.ts` calls through `call(entry, input)`. `routes/api/v2/code/[...path]`
+  which the client modules under `src/lib/code/` call through `call(entry, input)`. `routes/api/v2/code/[...path]`
   only refuses what no route serves.
   Every route file exports only `codeRoute(...)` handlers and `fallback = codeFallback`
   (`__tests__/route-wrapping.spec.ts` checks it), so no handler skips `requireCodeAgents`.
@@ -144,7 +144,12 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   route, pages of 40, converted by the same per-message code as the snapshot)
   and prepends the page through the column's anchored prepend, so the visible
   message does not move. One fetch at a time; one started before a rebuild
-  (rollback, new epoch) is discarded. The head of the list says "Loading
+  (rollback, new epoch) is discarded. When a `reset` or a fresh replay brings
+  a newest page again, the older messages on screen stay if it joins them
+  (`utils/keepOlderMessages.ts`: same ids in the same order, the join at the
+  page's start, or at its first prompt when the screen already has all of the
+  turn above it); otherwise, and when in doubt, they are dropped and page in
+  again, as when one running turn fills the whole new page. The head of the list says "Loading
   earlier messages…", "Couldn't load earlier messages. Retry" or "Start of the
   session".
 - **Recent sessions reopen from an in-memory cache, then refresh.**
