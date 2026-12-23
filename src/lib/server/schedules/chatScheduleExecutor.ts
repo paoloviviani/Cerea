@@ -181,26 +181,19 @@ async function createChatFor(input: {
 	projectId?: string;
 	title: string;
 }): Promise<ObjectId> {
-	const { POST } = await import("../../../routes/conversation/+server");
+	// Loaded here, as the pipeline is: it pulls in modules that import this one's.
+	const { createConversation } = await import("#lib/server/conversation/create.ts");
 	const locals: App.Locals = {
 		sessionId: `schedule:${input.scheduleId.toString()}`,
 		user: input.user,
 		isAdmin: false,
 		...(input.token ? { token: input.token } : {}),
 	};
-	const response = await POST({
-		locals,
-		request: new Request("http://localhost/conversation", {
-			method: "POST",
-			body: JSON.stringify({
-				model: input.model,
-				...(input.projectId ? { projectId: input.projectId } : {}),
-			}),
-		}),
-	} as unknown as Parameters<typeof POST>[0]);
-	const body = (await response.json()) as { conversationId?: string };
-	const id = objectId(body.conversationId);
-	if (!id) throw new Error("The new chat could not be made.");
+	const created = await createConversation(locals, {
+		model: input.model,
+		...(input.projectId ? { projectId: input.projectId } : {}),
+	});
+	const id = new ObjectId(created.conversationId);
 	await collections.conversations.updateOne({ _id: id }, { $set: { title: input.title } });
 	return id;
 }

@@ -17,7 +17,6 @@ const flags = vi.hoisted(() => ({
 	refresh: vi.fn(),
 	revoke: vi.fn(),
 	turn: vi.fn(),
-	create: vi.fn(),
 	notify: vi.fn(async () => ({})),
 	groups: [] as string[],
 }));
@@ -45,9 +44,8 @@ vi.mock("#lib/server/schedules/chatTurn.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/schedules/chatTurn.ts")>()),
 	driveTurn: async (input: unknown) => flags.turn(input),
 }));
-vi.mock("../../../routes/conversation/+server", () => ({
-	POST: (event: unknown) => flags.create(event),
-}));
+// Watched, not replaced: the chat is really made.
+vi.mock("#lib/server/conversation/create.ts", { spy: true });
 vi.mock("./limits", async (original) => ({
 	...(await original<typeof import("./limits")>()),
 	schedulesEnabled: () => true,
@@ -69,6 +67,7 @@ import { runNow } from "./scheduler";
 import { createSchedule, deleteSchedule, getSchedule, scheduleView, updateSchedule } from "./store";
 import type { driveTurn } from "./chatTurn";
 import { scriptedTurn } from "./testTurn";
+import { createConversation } from "#lib/server/conversation/create.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
@@ -108,7 +107,6 @@ const failedWith = (statusCode?: number, message = "boom") => ({
 	...(statusCode ? { statusCode } : {}),
 });
 
-const createdWith: unknown[] = [];
 let person: Awaited<ReturnType<typeof createTestUser>>;
 let conversationId: ObjectId;
 
@@ -166,7 +164,6 @@ beforeEach(async () => {
 	flags.groups = [];
 	chatRunConfig.maxConcurrent = 4;
 	vi.clearAllMocks();
-	createdWith.length = 0;
 	flags.gateway = true;
 	chatRunConfig.earlyWindowMs = 5_000;
 	flags.refresh.mockResolvedValue({
@@ -480,27 +477,20 @@ describe("a run in the same chat", () => {
 });
 
 describe("a run in a new chat", () => {
-	beforeEach(() => {
-		flags.create.mockImplementation(async (event: { request: Request }) => {
-			const body = (await event.request.json()) as { model: string };
-			createdWith.push(body);
-			const _id = await seedConversation({ model: body.model, title: "New Chat" });
-			return new Response(JSON.stringify({ conversationId: _id.toString() }));
-		});
-	});
-
 	it("starts a conversation on the schedule's model, titled by the run, and posts into it", async () => {
 		const schedule = await make({ mode: "new", model: "other-model" });
 		const run = await runNow(person.user._id, schedule._id.toString());
 
 		expect(run).toMatchObject({ status: "sent" });
-		const created = flags.create.mock.calls[0][0] as { request: Request; locals: App.Locals };
-		expect(created.locals.token).toBe(ACCESS);
-		expect(createdWith).toEqual([{ model: "other-model" }]);
+		const [locals, input] = vi.mocked(createConversation).mock.calls[0];
+		expect(locals.token).toBe(ACCESS);
+		expect(input).toEqual({ model: "other-model" });
 		const id = new ObjectId(run.result?.ids.conversationId);
 		const conv = await collections.conversations.findOne({ _id: id });
 		expect(conv?.title).toMatch(/^Weekly news · \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
 		expect(conv?.scheduledUnread).toBe(true);
+		expect(conv).toMatchObject({ model: "other-model", userId: person.user._id });
+		expect(conv?.messages).toEqual([expect.objectContaining({ from: "system" })]);
 		const turn = flags.turn.mock.calls[0][0] as TurnArgs;
 		expect(turn.conversationId.toString()).toBe(id.toString());
 	});
@@ -509,24 +499,15 @@ describe("a run in a new chat", () => {
 		const schedule = await make({ mode: "new", model: "test-model" });
 		const first = await runNow(person.user._id, schedule._id.toString());
 		await liveGeneration(new ObjectId(first.result?.ids.conversationId));
-		flags.create.mockClear();
+		vi.mocked(createConversation).mockClear();
 		const second = await runNow(person.user._id, schedule._id.toString());
 
 		expect(second.status).toBe("skipped-still-running");
-		expect(flags.create).not.toHaveBeenCalled();
+		expect(createConversation).not.toHaveBeenCalled();
 	});
 });
 
 describe("a run in a dedicated chat", () => {
-	beforeEach(() => {
-		flags.create.mockImplementation(async (event: { request: Request }) => {
-			const body = (await event.request.json()) as { model: string };
-			createdWith.push(body);
-			const _id = await seedConversation({ model: body.model, title: "New Chat" });
-			return new Response(JSON.stringify({ conversationId: _id.toString() }));
-		});
-	});
-
 	it("the first run creates the chat, named after the schedule, and stores it on the schedule", async () => {
 		const schedule = await make({ mode: "dedicated", model: "test-model" });
 		const run = await runNow(person.user._id, schedule._id.toString());
@@ -550,11 +531,11 @@ describe("a run in a dedicated chat", () => {
 	it("later runs post into the same chat and make no new one", async () => {
 		const schedule = await make({ mode: "dedicated", model: "test-model" });
 		const first = await runNow(person.user._id, schedule._id.toString());
-		flags.create.mockClear();
+		vi.mocked(createConversation).mockClear();
 		const second = await runNow(person.user._id, schedule._id.toString());
 
 		expect(second.status).toBe("sent");
-		expect(flags.create).not.toHaveBeenCalled();
+		expect(createConversation).not.toHaveBeenCalled();
 		expect(second.result?.ids.conversationId).toBe(first.result?.ids.conversationId);
 		const turn = flags.turn.mock.calls[1][0] as TurnArgs;
 		expect(turn.conversationId.toString()).toBe(first.result?.ids.conversationId);
@@ -564,10 +545,10 @@ describe("a run in a dedicated chat", () => {
 		const schedule = await make({ mode: "dedicated", model: "test-model" });
 		const first = await runNow(person.user._id, schedule._id.toString());
 		await liveGeneration(new ObjectId(first.result?.ids.conversationId));
-		flags.create.mockClear();
+		vi.mocked(createConversation).mockClear();
 		const second = await runNow(person.user._id, schedule._id.toString());
 		expect(second.status).toBe("skipped-still-running");
-		expect(flags.create).not.toHaveBeenCalled();
+		expect(createConversation).not.toHaveBeenCalled();
 	});
 
 	it("makes the chat again when it was deleted, and does not switch the schedule off", async () => {
@@ -790,13 +771,6 @@ describe("a new chat in a project", () => {
 		} as never);
 		return _id;
 	}
-	beforeEach(() => {
-		flags.create.mockImplementation(async () => {
-			const _id = await seedConversation({ title: "New Chat" });
-			return new Response(JSON.stringify({ conversationId: _id.toString() }));
-		});
-	});
-
 	it("runs in a project shared with one of the person's groups, which a groupless check would refuse", async () => {
 		const other = await createTestUser();
 		const project = await projectFor(other, [{ kind: "group", name: "team" }]);
@@ -822,7 +796,7 @@ describe("a new chat in a project", () => {
 
 		expect(run.status).toBe("failed");
 		expect(run.detail).toMatch(/no longer have access/);
-		expect(flags.create).not.toHaveBeenCalled();
+		expect(createConversation).not.toHaveBeenCalled();
 		expect((await getSchedule(person.user._id, schedule._id.toString())).enabled).toBe(false);
 	});
 
