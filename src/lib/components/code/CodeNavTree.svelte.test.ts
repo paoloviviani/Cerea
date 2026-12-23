@@ -19,6 +19,7 @@ const apiMock = vi.hoisted(() => ({
 	getPermissionRules: vi.fn(),
 	getDelegateProfiles: vi.fn(),
 	listProviderModels: vi.fn(),
+	listProviders: vi.fn(),
 	setNeverReview: vi.fn(async () => ({ neverReview: true })),
 }));
 
@@ -39,6 +40,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	getPermissionRules: apiMock.getPermissionRules,
 	getDelegateProfiles: apiMock.getDelegateProfiles,
 	listProviderModels: apiMock.listProviderModels,
+	listProviders: apiMock.listProviders,
 	setNeverReview: apiMock.setNeverReview,
 }));
 
@@ -571,6 +573,34 @@ describe("CodeNavTree machine rows", () => {
 });
 
 describe("CodeNavTree workspace rows", () => {
+	it("an empty workspace offers Create session in its rail, one with sessions does not", async () => {
+		apiMock.listAgents.mockImplementation(async (id: string) => ({
+			agents: id === "d2" ? [] : (AGENTS[id] ?? []),
+		}));
+		// another computer is open: the dialog must still be for the one pressed
+		go("?device=d1&ws=w1");
+		apiMock.listProviders.mockReset().mockResolvedValue({
+			providers: [{ id: "opencode", available: true }],
+		});
+		apiMock.listProviderModels.mockReset().mockResolvedValue({ models: [] });
+		const screen = await mount();
+		const create = screen.getByRole("button", { name: "Create session" });
+		await expect.element(create).toBeVisible();
+		await expect.element(screen.getByText("Agent a1")).toBeVisible();
+		expect(create.elements()).toHaveLength(1);
+		const rail = create.element().closest('[data-testid="workspace-rail"]');
+		expect(rail?.parentElement?.textContent).toContain("beta");
+		// its label starts where a session's row does
+		const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
+		const session = screen.getByText("Agent a1").element().closest("a") as Element;
+		expect(left(create.element())).toBe(left(session));
+		await create.click();
+		await expect.element(screen.getByRole("dialog")).toBeVisible();
+		await vi.waitFor(() => expect(apiMock.listProviderModels).toHaveBeenCalled());
+		expect(apiMock.listProviderModels.mock.calls[0]?.[0]).toBe("d2");
+		expect(apiMock.listProviderModels.mock.calls[0]?.[2]).toBe("w2");
+	});
+
 	it("a workspace row links to its screen, with no session in the address", async () => {
 		go("");
 		const screen = await mount([device("d1")]);
