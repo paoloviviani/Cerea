@@ -70,6 +70,7 @@ details with the other endpoints.
 | `schedule_run` | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days       |
 | `conversation` | `conversationId`, `change`: created, renamed, archived, unarchived, deleted |
 | `connector`    | `connectorId`, `change`: created, changed, deleted                          |
+| `computer`     | `computerId`: added, confirmed, changed, removed, online or offline         |
 
 There is no history: after a reconnect, the new snapshot replaces what the client held. Ignore
 kinds and states you do not know. The server closes the stream after 10 minutes.

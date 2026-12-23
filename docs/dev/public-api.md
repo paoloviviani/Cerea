@@ -105,7 +105,8 @@ it: an app has none, even when its user is an administrator.
 - **Check** on an `oauth` connector with a usable sign-in only lists its tools. A probe alone never
   turns `oauth` into `none`. A re-check does when the user holds no sign-in and the server lists its
   tools without one; `PATCH` with `auth` `none` does when asked.
-- **A computer's connector** is listed and switched only; every other call answers `conflict`.
+- **A computer's connector** is listed, switched, read (with the tools its computer lists, or why
+  not) and signed in to; every other call answers `conflict`, as the web has no such action.
 - **Signing in** (`POST /connectors/sign-in`) returns the address to open in the system browser,
   which must be signed in to Cerea as the same user. The callback ends on `/mcp/signed-in`
   instead of the chat. That page and `/mcp/callback` are open to a signed-out browser: nothing is
@@ -123,6 +124,30 @@ it: an app has none, even when its user is an administrator.
   an app needs a time limit on its wait.
 - **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
 - **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the web's route.
+
+## Computers
+
+`/api/v3/computers` is one list of what the Agents panel and Resources > Connectors show
+(`code/computers.ts`). Each right has its web list's gate, and a user acts only on a computer they
+see:
+
+| Rights           | Sees                                                         | May                                                                  |
+| ---------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| coding agents    | agent computers, one the gateway revoked included            | confirm, remove, upgrade, `agents`, `neverReview`                    |
+| local connectors | connectors computers, paired agent computers with `mcp.json` | confirm (connectors computers), remove, connector detail and sign-in |
+| both             | both sets                                                    | all of the above                                                     |
+| neither          | `not_found`                                                  | nothing                                                              |
+
+- "Coding agents" is `codeAgentsAllowedFor`; "local connectors" is the deployment switch, as the
+  old routes ask. Switching agents off also needs the user's `local_connectors`, or the computer
+  would be left with nothing.
+- A recent sign-in is asked for what gives a computer or the reviewer more to do: confirm, upgrade,
+  `agents` on, `neverReview` off. The web's `/api/v2/code/` asks it of every call, unchanged.
+- **Confirming from an app** has no browser click behind it: it is as safe as the app's token, held
+  to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
+- The `computer` event is read from the rows and the machine registry, rung on `computers:{owner}`;
+  one computer is reported at most every 5 seconds. Online is what this process's registry holds,
+  as in the list.
 
 ## Writing schemas
 
