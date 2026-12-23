@@ -8,6 +8,9 @@ import {
 	type SseWriter,
 } from "./sse.ts";
 
+const onExitMock = vi.hoisted(() => vi.fn((_cb: () => void, _opts?: object) => () => undefined));
+vi.mock("#lib/server/exitHandler.ts", () => ({ onExit: onExitMock }));
+
 async function readAll(res: Response): Promise<string> {
 	return await res.text();
 }
@@ -305,6 +308,28 @@ describe("sseResponse", () => {
 			{ lifetimeMs: 1000 }
 		);
 		expect(await readAll(res)).toBe("event: a\ndata: 1\n\n");
+	});
+
+	it("closes when the server stops, and leaves no handler behind when it closed before", async () => {
+		const handlers: (() => void)[] = [];
+		const forget = vi.fn();
+		onExitMock.mockImplementationOnce((cb) => {
+			handlers.push(cb);
+			return forget;
+		});
+		let writer!: SseWriter;
+		sseResponse(
+			new AbortController().signal,
+			(sse) => {
+				writer = sse;
+			},
+			{ lifetimeMs: 60_000, closeOnReturn: false }
+		);
+		expect(handlers).toHaveLength(1);
+		expect(writer.closed).toBe(false);
+		handlers[0]();
+		expect(writer.closed).toBe(true);
+		expect(forget).toHaveBeenCalledTimes(1);
 	});
 });
 

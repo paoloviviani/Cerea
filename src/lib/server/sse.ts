@@ -16,6 +16,7 @@
  *   `closeOnReturn: false`, and register their teardown with `sse.onClose`.
  */
 
+import { onExit } from "#lib/server/exitHandler.ts";
 import { logger } from "#lib/server/logger.ts";
 
 export interface SseFrame {
@@ -233,6 +234,9 @@ export function sseResponse(
 				},
 				close,
 			};
+
+			// A stream left open would hold the stopping server until its drain deadline.
+			closers.push(onExit(close, { last: true }));
 
 			const idle = options.idleHeartbeat;
 			if (idle) {
