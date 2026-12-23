@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -846,7 +847,13 @@ func (m *Materializer) resync(ctx context.Context, workspaceDir, sessionID strin
 		return
 	}
 	st.lastResyncAt = fetchedAt
+	before := st.snapshot().Messages
 	reseedKeepingLiveLocked(st, tr, fetchedAt)
+	if changedSilently(before, st.snapshot().Messages) {
+		// a number no event carries, ahead of the tool parts announced below:
+		// an older cursor gets a snapshot
+		st.seq++
+	}
 	var envs []Envelope
 	for _, entry := range tr.Messages {
 		for _, p := range entry.Parts {
@@ -867,6 +874,36 @@ func (m *Materializer) resync(ctx context.Context, workspaceDir, sessionID strin
 	for _, env := range envs {
 		m.publish(env)
 	}
+}
+
+// changedSilently reports whether a resync changed something its events will
+// not say: a message's info, any part that is not a tool call, or a tool call
+// that is gone. Tool calls that are there are all announced again (see resync).
+func changedSilently(before, after []backend.TranscriptEntry) bool {
+	silent := func(entries []backend.TranscriptEntry) ([]backend.TranscriptEntry, map[string]bool) {
+		out := make([]backend.TranscriptEntry, 0, len(entries))
+		tools := map[string]bool{}
+		for _, e := range entries {
+			kept := backend.TranscriptEntry{Message: e.Message}
+			for _, p := range e.Parts {
+				if p.Type == backend.PartTool {
+					tools[partKey(p.MessageID, p.ID)] = true
+				} else {
+					kept.Parts = append(kept.Parts, p)
+				}
+			}
+			out = append(out, kept)
+		}
+		return out, tools
+	}
+	was, wasTools := silent(before)
+	is, isTools := silent(after)
+	for key := range wasTools {
+		if !isTools[key] {
+			return true
+		}
+	}
+	return !reflect.DeepEqual(was, is)
 }
 
 // publish is best-effort (see Events's doc): a full channel drops the live
@@ -1447,6 +1484,8 @@ func (m *Materializer) TrackedIDs() []string {
 // from scratch answers with a snapshot re-read from the backend: after a
 // revert the stored history no longer matches the session. seq keeps
 // counting, so no cursor ever goes backwards; a client resyncs from scratch.
+// No event says what changed, so seq moves on by one: a cursor that was up to
+// date gets the snapshot too.
 func (m *Materializer) Reseed(sessionID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1455,6 +1494,9 @@ func (m *Materializer) Reseed(sessionID string) {
 		return
 	}
 	st.generation++
+	if st.seeded || len(st.messages) > 0 {
+		st.seq++
+	}
 	st.seeded = false
 	st.ring = nil
 	st.messageOrder = nil

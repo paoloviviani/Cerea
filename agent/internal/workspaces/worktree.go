@@ -22,6 +22,10 @@ func (r *Registry) CreateWorktree(ctx context.Context, from Workspace, branch, b
 	if err != nil {
 		return Workspace{}, err
 	}
+	// git would read a leading "-" as an option, not as a commit.
+	if strings.HasPrefix(base, "-") {
+		return Workspace{}, fmt.Errorf("base %q must not start with \"-\"", base)
+	}
 
 	repoRoot, err := gitOutput(ctx, from.Path, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -99,6 +103,9 @@ func sanitizeBranchPath(branch string) (string, error) {
 	}
 	if strings.Contains(branch, "..") {
 		return "", fmt.Errorf("branch name %q must not contain \"..\"", branch)
+	}
+	if strings.HasPrefix(branch, "-") {
+		return "", fmt.Errorf("branch name %q must not start with \"-\"", branch)
 	}
 	if strings.HasPrefix(branch, "/") || strings.HasSuffix(branch, "/") {
 		return "", fmt.Errorf("branch name %q must not start or end with \"/\"", branch)

@@ -34,9 +34,9 @@ func (s *Service) Delete(root, rel string, baseRevision *string) error {
 		return err
 	}
 	defer r.Close()
-	dirRoot, err := r.OpenRoot(path.Dir(rel))
+	dirRoot, _, err := s.openParent(r, rel)
 	if err != nil {
-		return mapFSErr(err)
+		return err
 	}
 	defer dirRoot.Close()
 	base := path.Base(rel)
