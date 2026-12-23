@@ -11,7 +11,6 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";

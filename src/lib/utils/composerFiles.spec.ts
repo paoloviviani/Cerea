@@ -1,12 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import superjson from "superjson";
+import { describe, expect, it } from "vitest";
 
-import {
-	CLIPBOARD_MIME,
-	LONG_PASTE_CHARS,
-	pastedAttachments,
-	uploadComposerFiles,
-} from "./composerFiles";
+import { CLIPBOARD_MIME, LONG_PASTE_CHARS, pastedAttachments } from "./composerFiles";
 
 /** Enough of a DataTransfer for a paste: its text, and its files. */
 function clipboard(text: string, files: File[] = []): DataTransfer {
@@ -61,39 +55,5 @@ describe("pastedAttachments", () => {
 
 	it("tolerates a paste with no clipboard data", () => {
 		expect(pastedAttachments(null, { mimeTypes: [] }).files).toEqual([]);
-	});
-});
-
-describe("uploadComposerFiles", () => {
-	it("posts messageId and each file, and returns the stored references", async () => {
-		const stored = [{ type: "hash", value: "abc", mime: "image/png", name: "a.png" }];
-		const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
-			const form = init?.body as FormData;
-			expect(form.get("messageId")).toBe("msg-1");
-			expect(form.getAll("files")).toHaveLength(1);
-			return new Response(superjson.stringify({ files: stored }));
-		});
-		await expect(
-			uploadComposerFiles("/up", "msg-1", [png], fetchImpl as unknown as typeof fetch)
-		).resolves.toEqual(stored);
-		expect(fetchImpl).toHaveBeenCalledWith("/up", expect.objectContaining({ method: "POST" }));
-	});
-
-	it("does not call the endpoint with nothing to upload", async () => {
-		const fetchImpl = vi.fn();
-		await expect(
-			uploadComposerFiles("/up", "m", [], fetchImpl as unknown as typeof fetch)
-		).resolves.toEqual([]);
-		expect(fetchImpl).not.toHaveBeenCalled();
-	});
-
-	it("surfaces the server's refusal", async () => {
-		const fetchImpl = async () =>
-			new Response(JSON.stringify({ message: "File too large, should be <30MB" }), {
-				status: 413,
-			});
-		await expect(
-			uploadComposerFiles("/up", "m", [png], fetchImpl as unknown as typeof fetch)
-		).rejects.toThrow("File too large");
 	});
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { page as browserPage } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { render } from "vitest-browser-svelte";
 import MobileNav from "#lib/components/MobileNav.svelte";
@@ -51,6 +51,9 @@ const fake = vi.hoisted(() => ({
 	/** Calls the rollback test expects the view to make. */
 	reverts: [] as string[],
 	sends: [] as string[],
+	sendIds: [] as string[],
+	/** How many sends get no answer before one does. */
+	sendsLost: 0,
 	/** Every `respondPermission` call's arguments, as the view made it. */
 	replies: [] as unknown[][],
 	/** What each model list read answers, in order; the last one repeats. */
@@ -146,8 +149,11 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 		fake.replies.push(args);
 		return { ok: true };
 	},
-	sendFollowUp: async (_device: string, _agent: string, text: string) => {
+	messageArrived: async () => false,
+	sendFollowUp: async (_device: string, _agent: string, text: string, messageId: string) => {
 		fake.sends.push(text);
+		fake.sendIds.push(messageId);
+		if (fake.sendsLost-- > 0) throw new TypeError("offline");
 		return { ok: true };
 	},
 	listWorkspaces: async () => ({ workspaces: [] }),
@@ -222,6 +228,8 @@ beforeEach(() => {
 	fake.wake = null;
 	fake.reverts = [];
 	fake.sends = [];
+	fake.sendIds = [];
+	fake.sendsLost = 0;
 	fake.modelLists = [[]];
 	fake.snapshotFailures = 0;
 	fake.modelId = null;
@@ -602,6 +610,31 @@ describe("AgentView background banner", () => {
 		await expect
 			.element(screen.getByText("A subagent is still running in the background."))
 			.not.toBeInTheDocument();
+	});
+});
+
+describe("AgentView send with no answer", () => {
+	it("keeps the draft, and sends the same message under the same id", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.sendsLost = 1;
+		const screen = await mount();
+		await arrive([]);
+		await expect.element(screen.getByPlaceholder("Follow up with the agent…")).toBeInTheDocument();
+		// As in the permission selector's test: this harness has no shell that takes the pointer.
+		const box = screen
+			.getByPlaceholder("Follow up with the agent…")
+			.element() as HTMLTextAreaElement;
+		box.value = "do it";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toEqual(["do it"]));
+		await vi.waitFor(() => expect(box.value).toBe("do it"));
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toHaveLength(2));
+		expect(fake.sendIds[0]).toMatch(/^[0-9a-f-]{36}$/);
+		expect(fake.sendIds[1]).toBe(fake.sendIds[0]);
 	});
 });
 

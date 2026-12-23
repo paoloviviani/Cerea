@@ -91,6 +91,7 @@
 		listWorkspaces,
 		respondPermission,
 		respondQuestion,
+		messageArrived,
 		sendFollowUp,
 		revertAgent,
 	} from "#lib/codeApi.ts";
@@ -104,7 +105,10 @@
 	import { error as errorToast } from "#lib/stores/errors.ts";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
-	import { uploadComposerFiles } from "#lib/utils/composerFiles.ts";
+	import { uploadAttachments } from "#lib/utils/apiSend.ts";
+	import { removeUploads, uploadsSent } from "#lib/utils/apiUpload.ts";
+	import { mayHaveArrived } from "#lib/code/agentCall.ts";
+	import { codeError } from "#lib/code/v3.ts";
 	import { keepReportedUsage } from "#lib/utils/agentUsage.ts";
 	import {
 		dropTranscript,
@@ -1586,12 +1590,7 @@
 		// The send is the request to see the exchange — same contract as chat.
 		column?.notifySend();
 		try {
-			// Files go up first, under the id the prompt then carries: the server
-			// finds them by it, hands them to the machine, and the transcript
-			// renders them from the store after the machine echoes the id back.
-			const messageId = crypto.randomUUID();
-			if (files.length) await uploadComposerFiles(attachmentsUrl, messageId, files);
-			await sendFollowUp(deviceId, agentId, text, messageId);
+			await deliver(text, files);
 		} catch (err) {
 			pending = false;
 			// A 401 here is the forwarder's own word that the daemon's
@@ -1603,6 +1602,55 @@
 			failure = err instanceof Error ? err.message : m["code.view.could_not_send"]();
 			// Tell the composer it did not land, so it keeps the draft.
 			throw err;
+		}
+	}
+
+	/** A message whose answer was lost and which the session did not show: sending the same again
+	 * uses the same id, so that it is never sent twice. */
+	let unanswered: { key: string; messageId: string } | null = null;
+
+	async function deliver(text: string, files: File[]) {
+		const [computer, session] = [deviceId, agentId];
+		const key = JSON.stringify([
+			computer,
+			session,
+			text,
+			files.map((file) => [file.name, file.size, file.lastModified]),
+		]);
+		const again = unanswered?.key === key ? unanswered.messageId : null;
+		// It may have turned up since: waiting for the running turn, or in the transcript.
+		if (
+			again &&
+			(queued.some((entry) => entry.id === again) ||
+				(await messageArrived(computer, session, again)))
+		) {
+			unanswered = null;
+			return;
+		}
+		const messageId = again ?? crypto.randomUUID();
+		let uploads: string[] = [];
+		try {
+			// Files go up first; the message takes them.
+			if (files.length) uploads = await uploadFiles(files);
+			await sendFollowUp(computer, session, text, messageId, uploads);
+			uploadsSent(uploads);
+			unanswered = null;
+		} catch (err) {
+			if (mayHaveArrived(err)) {
+				unanswered = { key, messageId };
+			} else {
+				unanswered = null;
+				removeUploads(uploads);
+			}
+			throw err;
+		}
+	}
+
+	async function uploadFiles(files: File[]): Promise<string[]> {
+		try {
+			return await uploadAttachments(files, new AbortController().signal);
+		} catch (err) {
+			throw codeError(err);
 		}
 	}
 

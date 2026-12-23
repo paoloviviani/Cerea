@@ -18,44 +18,39 @@ import {
 } from "#lib/stores/codeReauth.svelte.ts";
 import type { CodeDeviceView } from "#lib/server/codeDevices.ts";
 import {
-	agentsArchive,
-	agentsCancel,
-	agentsChanges,
 	agentsCommand,
-	agentsCommands,
-	agentsCompact,
 	agentsCreate,
-	agentsDelete,
-	agentsDequeue,
-	agentsDiff,
 	agentsEffort,
-	agentsGet,
 	agentsHandoff,
-	agentsHistory,
-	agentsList,
 	agentsMessages,
 	agentsMode,
 	agentsModel,
 	agentsName,
 	agentsPermissionMode,
 	agentsPermissionReply,
-	agentsPermissionRules,
 	agentsQuestionReply,
-	agentsRemoveApproval,
-	agentsReviewMarks,
-	agentsRevert,
+	agentsHistory,
 	agentsSaveReviewMark,
 	agentsSubagentTimeline,
-	agentsSubagents,
-	agentsUnrevert,
 	permissionsPending,
-	profilesGet,
 	profilesSet,
-	providersList,
-	providersModels,
-	providersModes,
-	workspacesAgents,
 } from "#lib/codeContract.ts";
+import { agentV3, mayHaveArrived, panelRefusal } from "#lib/code/agentCall.ts";
+import { where } from "#lib/code/v3.ts";
+import {
+	changes,
+	command,
+	fileChanges,
+	sessionRow,
+	subagent,
+	type AgentRow,
+	type ChangesAnswer,
+	type CommandRow,
+	type SubagentRow,
+} from "#lib/code/sessionRow.ts";
+import type { AgentModelItem } from "#lib/api/v3/agentSessions.ts";
+import type { getAgentProfilesEndpoint } from "#lib/api/v3/agentSettings.ts";
+import type { getAgentRulesEndpoint } from "#lib/api/v3/agentApprovals.ts";
 import type {
 	AgentStreamUpdate,
 	CodeAgentSession,
@@ -206,13 +201,9 @@ export async function getSessionConnectors(
 	deviceId: string,
 	sessionId?: string
 ): Promise<{ options: AgentConnectorOption[]; selected: string[] }> {
-	const query = new URLSearchParams({
-		device: deviceId,
-		...(sessionId ? { session: sessionId } : {}),
+	return agentV3(`/agents/session-connectors?${where(deviceId, { agentId: sessionId })}`, {
+		signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
 	});
-	return unwrap(
-		await fetch(`${root()}/connectors?${query}`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
-	);
 }
 
 export async function setSessionConnectors(
@@ -220,14 +211,11 @@ export async function setSessionConnectors(
 	sessionId: string,
 	keys: string[]
 ): Promise<{ selected: string[] }> {
-	return unwrap(
-		await fetch(`${root()}/connectors`, {
-			method: "PUT",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ deviceId, sessionId, keys }),
-			signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
-		})
-	);
+	return agentV3("/agents/session-connectors", {
+		method: "PUT",
+		body: { computerId: deviceId, agentId: sessionId, keys },
+		signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
+	});
 }
 
 /** Whether a reviewer stands behind Auto here, and the user's own rows. */
@@ -245,9 +233,9 @@ export async function getAutoApproval(): Promise<{
 		modelId: string | null;
 	};
 }> {
-	return unwrap(
-		await fetch(`${root()}/auto-approval`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
-	);
+	return agentV3("/agents/auto-approval/status", {
+		signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
+	});
 }
 
 /** Switch coding agents off for one of your computers (it stays for its connectors), or on again. */
@@ -295,7 +283,27 @@ export async function revokeDevice(
 export async function listAgents(
 	deviceId: string
 ): Promise<{ agents: CodeAgentSession[]; complete?: boolean }> {
-	return call(agentsList, { query: { device: deviceId } });
+	return sessionList(deviceId);
+}
+
+/** All the pages of a computer's sessions, or of one of its folders. */
+async function sessionList(
+	deviceId: string,
+	workspaceId?: string
+): Promise<{ agents: CodeAgentSession[]; complete?: boolean }> {
+	let complete = true;
+	let rows: AgentRow[];
+	try {
+		rows = await allPages<AgentRow, { complete: boolean }>(
+			"/agents",
+			where(deviceId, { workspaceId, limit: "500" }),
+			{},
+			(page) => (complete &&= page.complete)
+		);
+	} catch (err) {
+		throw panelRefusal(err);
+	}
+	return { agents: rows.map(sessionRow), ...(complete ? {} : { complete }) };
 }
 
 /** Coding sessions in one workspace. Live on the daemon; never cached here. */
@@ -303,7 +311,7 @@ export async function listWorkspaceAgents(
 	deviceId: string,
 	workspaceId: string
 ): Promise<{ agents: CodeAgentSession[] }> {
-	return call(workspacesAgents, { params: { id: workspaceId }, query: { device: deviceId } });
+	return sessionList(deviceId, workspaceId);
 }
 
 /** The backend ids this machine actually runs, from `hello` (spec §5).
@@ -311,7 +319,11 @@ export async function listWorkspaceAgents(
 export async function listProviders(
 	deviceId: string
 ): Promise<{ providers: Array<{ id: string; available: boolean; enrollmentExpired: boolean }> }> {
-	return call(providersList, { query: { device: deviceId } });
+	const { items, enrollmentExpired } = await agentV3<{
+		items: Array<{ id: string }>;
+		enrollmentExpired: boolean;
+	}>(`/agents/engines?${where(deviceId)}`);
+	return { providers: items.map(({ id }) => ({ id, available: true, enrollmentExpired })) };
 }
 
 /** Whether a device's credential is answering as good: `"ok"` when the
@@ -323,18 +335,16 @@ export async function listProviders(
 export type EnrollmentCheck = "ok" | "expired" | "unreachable";
 
 /** The backend's modes — its own permission vocabulary (opencode: plan,
- * build, …), as the machine lists it. */
-/** The backend's modes, as the machine lists them. With a workspace named, an engine lists what
+ * build, …), as the machine lists it. With a workspace named, an engine lists what
  * it knows for that folder first (ACP engines answer per folder); none otherwise. */
 export async function listProviderModes(
 	deviceId: string,
 	provider: string,
 	workspaceId?: string
 ): Promise<{ modes: CodeProviderMode[] }> {
-	return call(providersModes, {
-		params: { provider },
-		query: { device: deviceId, workspace: workspaceId || undefined },
-	});
+	const query = where(deviceId, { engineId: provider, workspaceId: workspaceId || undefined });
+	const { items } = await agentV3<{ items: CodeProviderMode[] }>(`/agents/engines/modes?${query}`);
+	return { modes: items };
 }
 
 /** The provider's models, as the daemon reports them (selectable only). */
@@ -343,16 +353,25 @@ export async function listProviderModels(
 	provider: string,
 	workspaceId?: string
 ): Promise<{ models: CodeProviderModel[]; hidden?: number }> {
-	return call(providersModels, {
-		params: { provider },
-		query: { device: deviceId, workspace: workspaceId || undefined },
-	});
+	const query = where(deviceId, { engineId: provider, workspaceId: workspaceId || undefined });
+	const { items, hidden } = await agentV3<{ items: AgentModelItem[]; hidden: number }>(
+		`/agents/engines/models?${query}`
+	);
+	// Only an affirmed true: the composer's image picker fails closed.
+	const models = items.map(({ id, label, isDefault, images, efforts }) => ({
+		id,
+		label,
+		...(isDefault ? { isDefault } : {}),
+		...(images ? { images } : {}),
+		...(efforts.length ? { efforts } : {}),
+	}));
+	return { models, hidden };
 }
 
 /** The machine's delegate profiles (a name and a model each, one default). A
  * galopin that predates them answers 404, an offline one 502. */
 export async function getDelegateProfiles(deviceId: string): Promise<DelegateProfiles> {
-	return call(profilesGet, { query: { device: deviceId } });
+	return profilesOf(await agentV3<Profiles>(`/agents/profiles?${where(deviceId)}`));
 }
 
 /** Replace the machine's delegate profiles, whole; the machine validates and
@@ -361,8 +380,24 @@ export async function setDelegateProfiles(
 	deviceId: string,
 	set: DelegateProfiles
 ): Promise<DelegateProfiles> {
-	return call(profilesSet, { query: { device: deviceId }, body: set });
+	const saved = await agentV3<Profiles>("/agents/profiles", {
+		method: "PUT",
+		body: {
+			computerId: deviceId,
+			defaultProfile: set.default,
+			profiles: set.profiles.map(({ name, model }) => ({ name, modelId: model })),
+		},
+		badInput: profilesSet.bodyError,
+	});
+	return profilesOf(saved);
 }
+
+type Profiles = z.output<typeof getAgentProfilesEndpoint.response>;
+
+const profilesOf = ({ defaultProfile, profiles }: Profiles): DelegateProfiles => ({
+	default: defaultProfile,
+	profiles: profiles.map(({ name, modelId }) => ({ name, model: modelId })),
+});
 
 /** A new coding session on the daemon, scoped to one of its workspaces. */
 export async function createAgent(
@@ -374,7 +409,18 @@ export async function createAgent(
 		workspaceId: string;
 	}
 ): Promise<{ agent: CodeAgentSession }> {
-	return call(agentsCreate, { query: { device: deviceId }, body: input });
+	const { agent } = await agentV3<{ agent: AgentRow }>("/agents", {
+		method: "POST",
+		body: {
+			computerId: deviceId,
+			workspaceId: input.workspaceId,
+			engineId: input.provider,
+			modeId: input.posture === "build" ? "build" : "plan",
+			title: input.title,
+		},
+		badInput: agentsCreate.bodyError,
+	});
+	return { agent: sessionRow(agent) };
 }
 
 /** One agent's current record (title, provider, state, the session's
@@ -389,14 +435,23 @@ export async function getAgent(
 	 * read fresh alongside this snapshot. */
 	enrollmentExpired: boolean;
 }> {
-	return call(agentsGet, { params: { id: agentId }, query: { device: deviceId } });
+	const answer = await agentV3<{ agent: AgentRow; cwd?: string; enrollmentExpired: boolean }>(
+		`/agents/detail?${where(deviceId, { agentId })}`
+	);
+	return {
+		agent: sessionRow(answer.agent),
+		cwd: answer.cwd ?? "",
+		enrollmentExpired: answer.enrollmentExpired,
+	};
 }
 
 export async function getAgentDiff(
 	deviceId: string,
 	agentId: string
 ): Promise<{ files: CodeFileChange[] }> {
-	return call(agentsDiff, { params: { id: agentId }, query: { device: deviceId } });
+	const query = where(deviceId, { agentId, scope: "uncommitted" });
+	const { files } = await agentV3<ChangesAnswer>(`/agents/changes?${query}`);
+	return { files: fileChanges(files) };
 }
 
 /** One file's Keep/Revert marks (stored per user by Cerea, so they follow the user). */
@@ -414,7 +469,13 @@ export async function getReviewMarks(
 	agentId: string,
 	turn: string
 ): Promise<{ marks: Record<string, CodeReviewMark> }> {
-	return call(agentsReviewMarks, { params: { id: agentId }, query: { device: deviceId, turn } });
+	let rows: Array<CodeReviewMark & { path: string }>;
+	try {
+		rows = await allPages("/agents/review-marks", where(deviceId, { agentId, turn, limit: "500" }));
+	} catch (err) {
+		throw panelRefusal(err);
+	}
+	return { marks: Object.fromEntries(rows.map(({ path, ...mark }) => [path, mark])) };
 }
 
 export async function saveReviewMark(
@@ -424,10 +485,10 @@ export async function saveReviewMark(
 	path: string,
 	mark: CodeReviewMark
 ): Promise<void> {
-	await call(agentsSaveReviewMark, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: { turn, path, ...mark },
+	await agentV3("/agents/review-marks", {
+		method: "PUT",
+		body: { computerId: deviceId, agentId, turn, path, ...mark },
+		badInput: agentsSaveReviewMark.bodyError,
 	});
 }
 
@@ -438,10 +499,8 @@ export async function getAgentChanges(
 	agentId: string,
 	messageId?: string
 ): Promise<CodeChanges> {
-	return call(agentsChanges, {
-		params: { id: agentId },
-		query: { device: deviceId, messageId },
-	});
+	const query = where(deviceId, { agentId, scope: messageId ? "turn" : "session", messageId });
+	return changes(await agentV3<ChangesAnswer>(`/agents/changes?${query}`));
 }
 
 /**
@@ -453,7 +512,10 @@ export async function listSubagents(
 	deviceId: string,
 	agentId: string
 ): Promise<{ subagents: CodeSubagent[] }> {
-	return call(agentsSubagents, { params: { id: agentId }, query: { device: deviceId } });
+	const { items } = await agentV3<{ items: SubagentRow[] }>(
+		`/agents/subagents?${where(deviceId, { agentId })}`
+	);
+	return { subagents: items.map((row) => subagent(agentId, row)) };
 }
 
 /** The open agent's slash commands from the machine (PROTOCOL.md §6
@@ -464,7 +526,46 @@ export async function listAgentCommands(
 	deviceId: string,
 	agentId: string
 ): Promise<{ commands: CodeCommand[] }> {
-	return call(agentsCommands, { params: { id: agentId }, query: { device: deviceId } });
+	const { items } = await agentV3<{ items: CommandRow[] }>(
+		`/agents/commands?${where(deviceId, { agentId })}`
+	);
+	return { commands: items.map(command) };
+}
+
+/** Whether the session holds the message sent with this id, so it must not go again. */
+export async function messageArrived(
+	deviceId: string,
+	agentId: string,
+	messageId: string
+): Promise<boolean> {
+	try {
+		const { items } = await agentV3<{ items: Array<{ id: string }> }>(
+			`/agents/messages?${where(deviceId, { agentId, limit: "50" })}`
+		);
+		return items.some((item) => item.id === messageId);
+	} catch {
+		return false;
+	}
+}
+
+/** A send whose answer was lost succeeded if the session holds the message. */
+async function send(
+	deviceId: string,
+	agentId: string,
+	messageId: string,
+	what: Record<string, unknown>,
+	badInput: string
+): Promise<{ ok: boolean }> {
+	try {
+		await agentV3("/agents/messages", {
+			method: "POST",
+			body: { computerId: deviceId, agentId, messageId, ...what },
+			badInput,
+		});
+	} catch (err) {
+		if (!mayHaveArrived(err) || !(await messageArrived(deviceId, agentId, messageId))) throw err;
+	}
+	return { ok: true };
 }
 
 /** Run one slash command in the open agent (PROTOCOL.md §6
@@ -477,7 +578,8 @@ export async function runAgentCommand(
 	agentId: string,
 	input: { name: string; arguments: string; messageId?: string; templateHash?: string }
 ): Promise<{ ok: boolean }> {
-	return call(agentsCommand, { params: { id: agentId }, query: { device: deviceId }, body: input });
+	const { messageId = crypto.randomUUID(), ...command } = input;
+	return send(deviceId, agentId, messageId, { command }, agentsCommand.bodyError);
 }
 
 /**
@@ -544,15 +646,31 @@ export async function sendFollowUp(
 	deviceId: string,
 	agentId: string,
 	text: string,
-	/** The client's own id for the user message this creates — the key
-	 * attachments (images/files) will key off once the attachment store
-	 * lands. Left unset, the server mints one. */
-	messageId?: string
+	/** The client's own id for the user message this creates. */
+	messageId: string = crypto.randomUUID(),
+	/** Files already up at `/api/v3/uploads`. */
+	uploads: string[] = []
 ): Promise<{ ok: boolean }> {
-	return call(agentsMessages, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: { text, ...(messageId ? { messageId } : {}) },
+	return send(
+		deviceId,
+		agentId,
+		messageId,
+		{ text, ...(uploads.length ? { uploads } : {}) },
+		agentsMessages.bodyError
+	);
+}
+
+/** One setting of a session, changed. */
+async function update(
+	deviceId: string,
+	agentId: string,
+	change: Record<string, unknown>,
+	badInput: string
+): Promise<void> {
+	await agentV3("/agents", {
+		method: "PATCH",
+		body: { computerId: deviceId, agentId, ...change },
+		badInput,
 	});
 }
 
@@ -563,11 +681,8 @@ export async function setAgentMode(
 	agentId: string,
 	modeId: string
 ): Promise<{ ok: boolean; notice: string | null }> {
-	return call(agentsMode, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: { modeId },
-	});
+	await update(deviceId, agentId, { mode: modeId }, agentsMode.bodyError);
+	return { ok: true, notice: null };
 }
 
 /** Switch the open agent's model (`null` resets to the provider's default). */
@@ -576,17 +691,15 @@ export async function setAgentModel(
 	agentId: string,
 	modelId: string | null
 ): Promise<{ ok: boolean }> {
-	return call(agentsModel, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: { modelId },
-	});
+	// Nothing to send: a machine keeps the model until another is named.
+	if (modelId) await update(deviceId, agentId, { model: modelId }, agentsModel.bodyError);
+	return { ok: true };
 }
 
 /** Set the session's blanket Deny / Ask / Allow, until changed. The machine
  * decides what it means (the ceiling still caps it, the untouched set keeps its
  * own rules) and refuses a subagent's id: it follows its root. The answer is
- * only the POST's receipt: the selector claims the new mode when the refreshed
+ * only the receipt: the selector claims the new mode when the refreshed
  * agent snapshot agrees, never from this call. */
 export async function setPermissionMode(
 	deviceId: string,
@@ -595,20 +708,29 @@ export async function setPermissionMode(
 	/** ADR 0109: `ask` with `auto` is the Auto step (Cerea adds the user's per-class map). */
 	opts: { auto?: boolean } = {}
 ): Promise<{ ok: boolean }> {
-	return call(agentsPermissionMode, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: opts.auto ? { mode, auto: true } : { mode },
-	});
+	const permissions = opts.auto && mode === "ask" ? "auto" : mode;
+	await update(deviceId, agentId, { permissions }, agentsPermissionMode.bodyError);
+	return { ok: true };
+}
+
+/** An act on a session that answers nothing. */
+async function act(
+	path: string,
+	deviceId: string,
+	agentId: string,
+	more: Record<string, unknown> = {}
+): Promise<{ ok: boolean }> {
+	await agentV3(path, { method: "POST", body: { computerId: deviceId, agentId, ...more } });
+	return { ok: true };
 }
 
 /** Stop the agent's live turn — the way out of a runaway run and of a
- * permission prompt nobody wants to answer. The answer is the POST's
+ * permission prompt nobody wants to answer. The answer is the
  * receipt, nothing more: the turn's end (`turn_canceled`) and the denied
  * resolutions of any outstanding permission requests arrive on the
  * transcript stream, which is the source of truth. */
 export async function cancelAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return call(agentsCancel, { params: { id: agentId }, query: { device: deviceId }, body: {} });
+	return act("/agents/stop", deviceId, agentId);
 }
 
 /** Withdraw a follow-up the machine is still holding for the running turn
@@ -620,11 +742,10 @@ export async function dequeueAgentMessage(
 	agentId: string,
 	id: string
 ): Promise<{ ok: boolean }> {
-	return call(agentsDequeue, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: { id },
+	await agentV3(`/agents/messages?${where(deviceId, { agentId, messageId: id })}`, {
+		method: "DELETE",
 	});
+	return { ok: true };
 }
 
 /** Manual context compaction ("Compact now", M3). The transcript records the
@@ -633,7 +754,7 @@ export async function dequeueAgentMessage(
  * the backend has no `compact` capability — the meter hides the button in
  * that case, so a caller reaching this without checking is the exception. */
 export async function compactAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return call(agentsCompact, { params: { id: agentId }, query: { device: deviceId }, body: {} });
+	return act("/agents/compact", deviceId, agentId);
 }
 
 /** Set the thinking effort sent with the agent's prompts; null = the model's default. */
@@ -642,11 +763,8 @@ export async function setAgentEffort(
 	agentId: string,
 	effort: string | null
 ): Promise<{ ok: boolean }> {
-	return call(agentsEffort, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: { effort },
-	});
+	await update(deviceId, agentId, { effort }, agentsEffort.bodyError);
+	return { ok: true };
 }
 
 /** Roll the agent back to just before one of its user messages (retry and
@@ -656,16 +774,12 @@ export async function revertAgent(
 	agentId: string,
 	messageId: string
 ): Promise<{ ok: boolean }> {
-	return call(agentsRevert, {
-		params: { id: agentId },
-		query: { device: deviceId },
-		body: { messageId },
-	});
+	return act("/agents/revert", deviceId, agentId, { messageId });
 }
 
 /** Undo the last rollback, before any new prompt. */
 export async function unrevertAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return call(agentsUnrevert, { params: { id: agentId }, query: { device: deviceId }, body: {} });
+	return act("/agents/revert", deviceId, agentId, { messageId: null });
 }
 
 /** Answer a waiting permission request. Blocking: the agent holds until this lands.
@@ -699,8 +813,17 @@ export async function getPermissionRules(
 	deviceId: string,
 	agentId: string
 ): Promise<PermissionRulesResult> {
-	return call(agentsPermissionRules, { params: { id: agentId }, query: { device: deviceId } });
+	const { permissions, exceptions, ...rules } = await agentV3<AgentRules>(
+		`/agents/rules?${where(deviceId, { agentId })}`
+	);
+	return {
+		...rules,
+		...(permissions ? { mode: permissions } : {}),
+		savedApprovals: exceptions.map(({ agentId: sessionId, ...saved }) => ({ ...saved, sessionId })),
+	} as PermissionRulesResult;
 }
+
+type AgentRules = z.output<typeof getAgentRulesEndpoint.response>;
 
 /** Forget one exception (an "Always allow" on a card), so that command asks
  * again. A tightening, like nothing else here that touches permissions. */
@@ -709,10 +832,10 @@ export async function removeSavedApproval(
 	agentId: string,
 	approvalId: string
 ): Promise<{ ok: boolean }> {
-	return call(agentsRemoveApproval, {
-		params: { id: agentId, approvalId },
-		query: { device: deviceId },
+	await agentV3(`/agents/rules?${where(deviceId, { agentId, ruleId: approvalId })}`, {
+		method: "DELETE",
 	});
+	return { ok: true };
 }
 
 /** The user-question tool design's own approval — the SAME "accept"/
@@ -740,22 +863,23 @@ export async function respondQuestion(
 
 // -- archival: leaving the daemon's active lists ------------------------------
 //
-// Both removals are the daemon's own archive operations, named by the path
-// alone (no body). An archived session disappears from every daemon listing
-// — which is where the tree reads from — with its transcript archived on the
-// daemon, and nothing on the person's disk changes; a deleted workspace goes
-// the same way and takes its sessions with it. Callers confirm first and
-// redraw the tree from the daemon afterwards.
+// Both removals are the daemon's own archive operations. An archived session
+// disappears from every daemon listing — which is where the tree reads from —
+// with its transcript archived on the daemon, and nothing on the person's disk
+// changes; a deleted workspace goes the same way and takes its sessions with
+// it. Callers confirm first and redraw the tree from the daemon afterwards.
 
-/** Archive one session. The row leaves the tree when the daemon is re-read. */
+/** Archive one session. The row leaves the tree when the daemon is re-read.
+ * The computer's archive is its delete. */
 export async function archiveAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return call(agentsArchive, { params: { id: agentId }, query: { device: deviceId } });
+	return deleteAgent(deviceId, agentId);
 }
 
 /** Delete a session for good: unlike archive, its attachments go with it.
  * The row leaves the tree when the daemon is re-read. */
 export async function deleteAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return call(agentsDelete, { params: { id: agentId }, query: { device: deviceId } });
+	await agentV3(`/agents?${where(deviceId, { agentId })}`, { method: "DELETE" });
+	return { ok: true };
 }
 
 /**
@@ -781,7 +905,13 @@ export async function handoffAgent(
 		native?: boolean;
 	}
 ): Promise<{ agent: CodeAgentSession; deviceId: string }> {
-	return call(agentsHandoff, { params: { id: agentId }, query: { device: deviceId }, body: input });
+	const { targetDevice, ...rest } = input;
+	const answer = await agentV3<{ computerId: string; agent: AgentRow }>("/agents/handoff", {
+		method: "POST",
+		body: { computerId: deviceId, agentId, targetComputerId: targetDevice, ...rest },
+		badInput: agentsHandoff.bodyError,
+	});
+	return { agent: sessionRow(answer.agent), deviceId: answer.computerId };
 }
 
 /** Rename an agent: the daemon's updateAgent name. */
@@ -790,7 +920,8 @@ export async function renameAgent(
 	agentId: string,
 	name: string
 ): Promise<{ ok: true }> {
-	return call(agentsName, { params: { id: agentId }, query: { device: deviceId }, body: { name } });
+	await update(deviceId, agentId, { name }, agentsName.bodyError);
+	return { ok: true };
 }
 
 /** What the gateway metered for this session, and for one turn when `turn`
@@ -802,9 +933,7 @@ export async function getAgentGatewayUsage(
 	agentId: string,
 	turn: TurnSpan | null = null
 ): Promise<GatewayUsageResponse> {
-	return unwrap(
-		await fetch(
-			`${root()}/agents/${encodeURIComponent(agentId)}/usage?device=${encodeURIComponent(deviceId)}${turnQuery(turn, Date.now())}`
-		)
-	);
+	return agentV3(
+		`/agents/usage?${where(deviceId, { agentId })}${turnQuery(turn, Date.now())}`
+	) as Promise<GatewayUsageResponse>;
 }
