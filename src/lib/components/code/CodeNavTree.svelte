@@ -468,10 +468,10 @@
 		page.data.localConnectorsEnabled === true && !page.data.localConnectorsDenied
 	);
 
-	async function handleRevoke(id: string) {
+	async function handleRevoke({ id, cloudEnvironmentId }: CodeDeviceView) {
 		// A failure propagates to the confirm dialog, which stays open with the
 		// reason under it (and a retry) rather than closing on a silent banner.
-		await revokeDevice(id);
+		await revokeDevice(id, cloudEnvironmentId);
 		leaveDevice(id);
 	}
 
@@ -1539,7 +1539,7 @@
 			busyLabel={request.device.status === "pending"
 				? m["code.nav.revoking"]()
 				: m["code.nav.removing"]()}
-			onconfirm={() => handleRevoke(request.device.id)}
+			onconfirm={() => handleRevoke(request.device)}
 			onclose={() => (confirmRequest = null)}
 		/>
 	{:else if request.kind === "agents-off"}

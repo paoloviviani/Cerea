@@ -101,7 +101,7 @@ describe("the Resources panel", () => {
 	it("draws the On your machines section under Connectors only when LOCAL_CONNECTORS_ENABLED is on (ADR 0102)", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ machines: [], data: [] }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null, data: [] }))
 		);
 		const off = await mountWorkspace("?tab=mcp", { localConnectorsEnabled: false });
 		expect(off.baseElement.textContent).not.toContain("On your computers");

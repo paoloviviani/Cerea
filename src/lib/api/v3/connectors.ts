@@ -300,7 +300,7 @@ export const signInConnectorEndpoint = defineEndpoint({
 		id,
 		next: z
 			.string()
-			.max(512)
+			.max(2000)
 			.optional()
 			.describe(
 				"For the web interface only: the path to come back to. Ignored with an app's token."

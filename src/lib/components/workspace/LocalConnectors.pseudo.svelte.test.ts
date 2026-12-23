@@ -61,7 +61,17 @@ function mount(list: unknown[]) {
 							}))
 						)
 					)
-				: Response.json({ machines: list })
+				: Response.json({
+						items: (list as typeof machines).map((machine) => ({
+							...machine,
+							kind: "computer",
+							pending: machine.status === "pending",
+							updatedAt: machine.createdAt,
+							agents: { used: machine.mode !== "connectors", switchable: false },
+							connectors: { servers: machine.servers, offered: true },
+						})),
+						nextCursor: null,
+					})
 		)
 	);
 	return renderWithApp(LocalConnectors, {} as never, {

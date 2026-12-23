@@ -53,6 +53,31 @@ function connectorsOf(machines: LocalMachineView[]): McpConnectorView[] {
 	);
 }
 
+/** The machine as `GET /api/v3/computers` lists it. */
+function computer(view: LocalMachineView) {
+	return {
+		id: view.id,
+		name: view.name,
+		kind: view.cloud ? "cloud_environment" : view.extension ? "browser" : "computer",
+		pending: view.status === "pending",
+		online: view.online,
+		lastSeenAt: view.lastSeenAt ?? null,
+		createdAt: view.createdAt,
+		updatedAt: view.createdAt,
+		agents: { used: view.mode === "agent", switchable: view.canUseForAgents === true },
+		connectors: {
+			servers: view.servers,
+			browser: view.browser ?? null,
+			browserDefault: view.browserDefault === true,
+			browserReason: view.browserRetired ? "outdated" : null,
+			offered: true,
+		},
+	};
+}
+
+const refusal = (code: string, detail = "old") =>
+	Response.json({ status: 401, code, detail }, { status: 401 });
+
 interface Seen {
 	method: string;
 	url: string;
@@ -73,7 +98,9 @@ function stubApi(
 				body: init?.body as string,
 			};
 			if (call.url.includes(LIST_URL)) return connectorListing(connectorsOf(list()));
-			if (call.method === "GET") return Response.json({ machines: list() });
+			if (call.method === "GET") {
+				return Response.json({ items: list().map(computer), nextCursor: null });
+			}
 			seen.push(call);
 			return answer(call) ?? Response.json({});
 		})
@@ -243,7 +270,7 @@ describe("LocalConnectors", () => {
 			() => [machine({ id: "m1", status: approved ? "paired" : "pending" })],
 			seen,
 			(call) => {
-				if (call.method === "PATCH") approved = true;
+				if (call.method === "POST") approved = true;
 				return undefined;
 			}
 		);
@@ -252,9 +279,9 @@ describe("LocalConnectors", () => {
 		await expect.element(screen.getByText("Waiting for approval (1)")).toBeInTheDocument();
 		await screen.getByRole("button", { name: "Approve" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
-		expect(seen[0].method).toBe("PATCH");
-		expect(seen[0].url).toContain("/api/v2/local-connectors/machines/m1");
-		expect(JSON.parse(seen[0].body as string)).toEqual({ action: "confirm" });
+		expect(seen[0].method).toBe("POST");
+		expect(seen[0].url).toContain("/api/v3/computers/confirm");
+		expect(JSON.parse(seen[0].body as string)).toEqual({ id: "m1" });
 		await expect.element(screen.getByRole("heading", { name: "laptop" })).toBeInTheDocument();
 	});
 
@@ -262,10 +289,7 @@ describe("LocalConnectors", () => {
 		stubApi(
 			() => [machine({ id: "m1", status: "pending" })],
 			[],
-			(call) =>
-				call.method === "PATCH"
-					? Response.json({ code: "reauth_required", message: "old" }, { status: 401 })
-					: undefined
+			(call) => (call.method === "POST" ? refusal("reauth_required") : undefined)
 		);
 		const screen = await mount();
 		await screen.getByRole("button", { name: "Approve" }).click();
@@ -352,7 +376,7 @@ describe("LocalConnectors", () => {
 		await screen.getByRole("button", { name: "Remove computer" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
 		expect(seen[0]).toMatchObject({ method: "DELETE" });
-		expect(seen[0].url).toContain("/machines/m1");
+		expect(seen[0].url).toContain("/api/v3/computers?id=m1");
 		expect(screen.baseElement.querySelector('[data-testid="local-machine-managed"]')).toBeNull();
 	});
 
@@ -380,7 +404,7 @@ describe("LocalConnectors", () => {
 		await screen.getByRole("button", { name: "Remove computer" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
 		expect(seen[0]).toMatchObject({ method: "DELETE" });
-		expect(seen[0].url).toContain("/machines/m2");
+		expect(seen[0].url).toContain("/api/v3/computers?id=m2");
 		expect(asked[0]).toContain("ends coding agents on that computer");
 		await vi.waitFor(() => expect(codeDeviceList.devices.map((d) => d.id)).toEqual(["other"]));
 		codeDeviceList.devices = [];
@@ -398,7 +422,7 @@ describe("LocalConnectors", () => {
 			],
 			seen,
 			(call) => {
-				on = call.url.includes("/api/v2/code/devices");
+				on = call.url.includes("/api/v3/computers");
 				return undefined;
 			}
 		);
@@ -406,10 +430,9 @@ describe("LocalConnectors", () => {
 		await expect.element(screen.getByText("Connectors only")).toBeInTheDocument();
 		await screen.getByRole("button", { name: "Use for agents" }).click();
 		await expect.element(screen.getByText("Coding agents and connectors")).toBeInTheDocument();
-		const patch = seen.find((call) => call.url.includes("/api/v2/code/devices"));
-		expect(patch).toMatchObject({ method: "PATCH" });
-		expect(patch?.url).toContain("?id=m1");
-		expect(JSON.parse(patch?.body ?? "")).toEqual({ action: "agent-use", value: true });
+		const patch = seen.find((call) => call.method === "PATCH");
+		expect(patch?.url).toContain("/api/v3/computers");
+		expect(JSON.parse(patch?.body ?? "")).toEqual({ id: "m1", agents: true });
 		expect(
 			screen.baseElement.querySelector('[data-testid="local-machine-use-for-agents"]')
 		).toBeNull();
@@ -419,7 +442,7 @@ describe("LocalConnectors", () => {
 		stubApi(
 			() => [machine({ id: "m1", canUseForAgents: true })],
 			[],
-			() => new Response(JSON.stringify({ json: { code: "reauth_required" } }), { status: 401 })
+			() => refusal("reauth_required")
 		);
 		const screen = await mount();
 		await screen.getByRole("button", { name: "Use for agents" }).click();

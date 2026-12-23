@@ -154,10 +154,19 @@ see:
   upgrade answers `upgrade_unavailable`, and a computer the user does not see is `not_found`;
   `computer_not_for_agents` is about the computer. Switching agents off also needs the user's `local_connectors`, or the computer
   would be left with nothing.
-- A recent sign-in is asked for what gives a computer or the reviewer more to do: confirm, upgrade,
-  `agents` on, `neverReview` off. The web's `/api/v2/code/` asks it of every call, unchanged.
+- A recent sign-in is asked for confirm, upgrade and every `PATCH` (`agents` and `neverReview`,
+  each way), from the web's cookie session too (ADR 0169 section 6). Reading and `DELETE` do not ask:
+  the old Connectors list and removal (`/api/v2/local-connectors`) asked for none. The web's
+  `/api/v2/code/` asks it of every call, unchanged.
 - **Confirming from an app** has no browser click behind it: it is as safe as the app's token, held
   to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
+- **The web interface** draws Resources > Connectors from this list (`localConnectorsApi.ts`):
+  the computers with `connectors.offered`, newest `updatedAt` first. Both its screens change a
+  computer here. The Agents panel still lists from `/api/v2/code/devices`, whose rows carry what an
+  agent session needs (backends, the machine's capabilities and policy, its credential), and a
+  cloud environment's computer is still removed there.
+- **What only the web's cookie session gets**: `next` on a computer's sign-in, as for any other
+  connector. An app's sign-in ends on `/mcp/signed-in`.
 - The `computer` event is not filtered by the two rights: the shared reader would have to ask the
   gateway with the token of whichever stream started it. It carries the id of the user's own
   computer and no more; what they may see is decided when they read the list. A
