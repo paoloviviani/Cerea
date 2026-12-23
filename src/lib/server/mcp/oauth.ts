@@ -225,6 +225,27 @@ const unchanged = (row: ReadSignIn, url: string) => ({
 });
 
 /**
+ * Delete a refused sign-in: the row that was read, while unchanged, and the one the user may still
+ * have under their other key during the re-key (ADR 0161). A row written since `readAt` is a later
+ * sign-in and stays.
+ */
+async function dropRefused(
+	row: ReadSignIn,
+	readAt: Date,
+	connector: McpConnector,
+	userId: OwnerKey
+): Promise<void> {
+	await collections.mcpTokens.deleteOne(unchanged(row, connector.url));
+	await collections.mcpTokens.deleteMany({
+		_id: { $ne: row._id },
+		connectorId: connector._id,
+		userId: await ownerFilterValue(userId),
+		updatedAt: { $lt: readAt },
+		...signInAt(connector.url),
+	});
+}
+
+/**
  * `OAuthClientProvider` over Cerea's per-user stores: `mcpConnectors`
  * (registration), `mcpOauthPending` (state and verifier) and `mcpTokens`
  * (sealed tokens). One instance serves one person's one connector.
@@ -235,6 +256,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	private verifierRead = false;
 	/** The sign-in last read, which is the only one a refresh may write or delete. */
 	private heldRow?: ReadSignIn;
+	private heldAt = new Date();
 
 	constructor(
 		private readonly connector: McpConnector,
@@ -310,11 +332,13 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	saveDiscoveryState(): void {}
 
 	async tokens(): Promise<StoredOAuthTokens | undefined> {
+		const readAt = new Date();
 		const row = await findOwnedRow(collections.mcpTokens, this.userId, {
 			connectorId: this.connector._id,
 		});
 		if (!row || !signInIsFor(row, this.connector)) return undefined;
 		this.heldRow = row;
+		this.heldAt = readAt;
 		return {
 			access_token: open(row.accessTokenSealed),
 			token_type: "Bearer",
@@ -393,7 +417,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 		// already holds because that one exchange was refused.
 		if (this.mode.kind === "complete" || !this.heldRow) return;
 		if (scope === "all" || scope === "tokens") {
-			await collections.mcpTokens.deleteOne(unchanged(this.heldRow, this.connector.url));
+			await dropRefused(this.heldRow, this.heldAt, this.connector, this.userId);
 		}
 	}
 }
@@ -694,6 +718,7 @@ export async function bearerFor(options: {
 		return connector.tokenSealed ? open(connector.tokenSealed) : null;
 	}
 
+	const readAt = new Date();
 	const row = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
 	if (!row || !signInIsFor(row, connector)) return null;
 	// A user's own key does not expire here; one the server refused is not sent again.
@@ -704,7 +729,7 @@ export async function bearerFor(options: {
 	if (stillGood) return open(row.accessTokenSealed);
 
 	if (!row.refreshTokenSealed || !connector.oauth || !connector.registration) {
-		await collections.mcpTokens.deleteOne(unchanged(row, connector.url));
+		await dropRefused(row, readAt, connector, userId);
 		return null;
 	}
 
@@ -713,7 +738,7 @@ export async function bearerFor(options: {
 	const flight = `${row._id}:${row.refreshTokenSealed}:${connector.url}`;
 	let refreshing = refreshes.get(flight);
 	if (!refreshing) {
-		refreshing = refresh(connector, userId, row).finally(() => refreshes.delete(flight));
+		refreshing = refresh(connector, userId, row, readAt).finally(() => refreshes.delete(flight));
 		refreshes.set(flight, refreshing);
 	}
 	return refreshing;
@@ -724,7 +749,8 @@ const refreshes = new Map<string, Promise<string | null>>();
 async function refresh(
 	connector: McpConnector,
 	userId: ObjectId,
-	row: McpToken
+	row: McpToken,
+	readAt: Date
 ): Promise<string | null> {
 	try {
 		const result = await auth(new ConnectorOAuthProvider(connector, userId, { kind: "refresh" }), {
@@ -742,7 +768,7 @@ async function refresh(
 			{ ...oauthErrorFields(err), connector: connector.name },
 			"mcp_oauth_refresh_failed"
 		);
-		await collections.mcpTokens.deleteOne(unchanged(row, connector.url));
+		await dropRefused(row, readAt, connector, userId);
 		// What is stored now may be newer: another process's refresh, or a new sign-in.
 		const now = await findOwnedRow(collections.mcpTokens, userId, {
 			connectorId: connector._id,
