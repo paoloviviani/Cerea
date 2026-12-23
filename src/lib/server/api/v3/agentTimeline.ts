@@ -7,6 +7,7 @@ import type { MachineLink } from "#lib/server/code/machines.ts";
 import {
 	joinedThinking,
 	newThinkingState,
+	parseBackgroundTaskXml,
 	snapshotToUpdates,
 	transcriptMessagesToUpdates,
 } from "#lib/server/code/machineTimeline.ts";
@@ -77,8 +78,23 @@ export async function agentMessages({
 	};
 }
 
-/** Older pages are read this many at a time to reach a message. */
+/** A tool call is looked for this many messages at a time, on the page asked for and a few older. */
 const LOOKBACK_PAGE = 100;
+const LOOKBACK_PAGES = 5;
+/** What is read from the computer for one call stops here, as JSON characters. */
+const LOOKBACK_BYTES = 32 * 1024 * 1024;
+
+type Messages = Transcript["messages"];
+
+/** What tells that the background task `id` ended, without the messages around it. */
+const taskEnds = (messages: Messages, id: string): Messages =>
+	messages.flatMap(({ message, parts }) => {
+		const ends = (parts ?? []).filter(
+			(part) =>
+				part.type === "text" && part.synthetic && parseBackgroundTaskXml(part.text)?.id === id
+		);
+		return ends.length ? [{ message, parts: ends }] : [];
+	});
 
 /** One tool call's or background task's updates, whole, from what the computer holds. */
 export async function agentToolUpdates({
@@ -88,7 +104,9 @@ export async function agentToolUpdates({
 	agentId,
 	messageId,
 	id,
+	before,
 	web,
+	signal,
 }: {
 	device: CodeDevice;
 	deviceId: string;
@@ -96,8 +114,11 @@ export async function agentToolUpdates({
 	agentId: string;
 	messageId: string;
 	id: string;
+	before?: string;
 	web: boolean;
+	signal?: AbortSignal;
 }): Promise<AgentUpdate[]> {
+	const holds = (messages: Messages) => messages.some(({ message }) => message.id === messageId);
 	const sync = await callOp(() =>
 		link.sessionSync({
 			sessionId: agentId,
@@ -106,18 +127,38 @@ export async function agentToolUpdates({
 	);
 	const snapshot = "snapshot" in sync ? sync.snapshot : undefined;
 	let messages = snapshot?.messages ?? [];
-	let before = snapshot?.hasMore ? snapshot.before : undefined;
-	// Back to the message, keeping what came after it: a background task ends in a later one.
-	while (before !== undefined && !messages.some(({ message }) => message.id === messageId)) {
-		const cursor = before;
-		const page = await callOp(() =>
-			link.sessionHistory({ sessionId: agentId, before: cursor, limit: LOOKBACK_PAGE })
+	// Of the pages passed, only what ends the task asked for is kept: it ends in a later message.
+	let ends: Messages = [];
+	let read = 0;
+	let cursor = before ?? (snapshot?.hasMore ? snapshot.before : undefined);
+	for (let page = 0; !holds(messages); page++) {
+		read += JSON.stringify(messages).length;
+		ends = [...taskEnds(messages, id), ...ends];
+		messages = [];
+		if (cursor === undefined || page === LOOKBACK_PAGES || read > LOOKBACK_BYTES) break;
+		if (signal?.aborted) break;
+		const previous = cursor;
+		const older = await callOp(() =>
+			link.sessionHistory({ sessionId: agentId, before: previous, limit: LOOKBACK_PAGE })
 		);
-		messages = [...(page.messages ?? []), ...messages];
-		before = page.hasMore && page.messages?.length ? page.before : undefined;
+		messages = older.messages ?? [];
+		cursor = older.hasMore && older.before !== previous ? older.before : undefined;
+	}
+	if (!holds(messages)) {
+		throw new ApiProblem(
+			"not_found",
+			cursor === undefined
+				? "No such tool call in this message."
+				: "Not in the messages looked at: pass `before` of the page that holds the message."
+		);
 	}
 	const transcript = new AgentTranscript({ sessionId: agentId, web, full: true });
-	const updates = transcriptMessagesToUpdates({ messages }, agentImageUrl(deviceId, agentId));
+	const updates = joinedThinking(
+		transcriptMessagesToUpdates(
+			{ messages: [...messages, ...ends] },
+			agentImageUrl(deviceId, agentId)
+		)
+	);
 	await transcript.apply(updates.map((update) => ({ update })));
 	const found = transcript
 		.messages()

@@ -6,13 +6,14 @@ import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 
 export const GET = agentRoute(
 	agentToolUpdatesEndpoint,
-	async ({ locals, device, deviceId, link, query }) => ({
+	async ({ event, locals, device, deviceId, link, query }) => ({
 		updates: await agentToolUpdates({
 			...query,
 			device,
 			deviceId,
 			link,
 			web: isWebSession(locals),
+			signal: event.request.signal,
 		}),
 	})
 );

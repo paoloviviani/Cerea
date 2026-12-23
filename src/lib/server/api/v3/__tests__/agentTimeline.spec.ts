@@ -40,6 +40,8 @@ const oldRevert =
 const oldUnrevert =
 	await import("../../../../../routes/api/v2/code/v1/agents/[id=codeId]/unrevert/+server.ts");
 const { followTimings } = await import("../agentAccess.ts");
+const { agentToolUpdates } = await import("../agentTimeline.ts");
+const { MachineLink } = await import("#lib/server/code/machines.ts");
 const { setBusForTests } = await import("#lib/server/bus/index.ts");
 const subagents = await import("../../../../../routes/api/v3/agents/subagents/+server.ts");
 const content = await import("../../../../../routes/api/v3/agents/attachments/content/+server.ts");
@@ -1154,6 +1156,12 @@ describe("what the computer gets wrong", () => {
 
 describe("a tool call with nothing cut", () => {
 	const long = "x".repeat(40_000);
+	const toolQuery = (s: Session) => ({
+		deviceId: s.deviceId,
+		agentId: s.agentId,
+		messageId: "a0",
+		id: "c1",
+	});
 	const whole = (s: Session, messageId: string, id: string) =>
 		call(toolUpdates.GET, token, { query: query(s, { messageId, id }) });
 
@@ -1174,6 +1182,99 @@ describe("a tool call with nothing cut", () => {
 		expect(JSON.stringify(updates)).toContain(long);
 		expect((await whole(s, "a0", "c2")).body.code).toBe("not_found");
 		expect((await whole(s, "nope", "c1")).body.code).toBe("not_found");
+	});
+
+	it("looks a bounded way back, and reaches an older message with its page's `before`", async () => {
+		const s = await start({ backends: [paging(true)] });
+		for (const step of [msg("a0"), toolPart("a0", "c1", { output: long })]) s.emit(step);
+		for (let i = 0; i < 700; i++) s.emit(msg(`m${i}`));
+		const asked = () => s.machine.opLog.filter((e) => e.op === "session.history").length;
+		const far = await whole(s, "a0", "c1");
+		expect([far.status, far.body.code]).toEqual([404, "not_found"]);
+		expect(far.body.detail).toContain("before");
+		expect(asked()).toBe(5);
+
+		let before = (await pages(s, { limit: "100" })).before;
+		let holding = before;
+		while (before) {
+			holding = before;
+			const page = await pages(s, { limit: "100", before });
+			before = page.before;
+		}
+		const sent = asked();
+		const res = await call(toolUpdates.GET, token, {
+			query: query(s, { messageId: "a0", id: "c1", before: holding as string }),
+		});
+		expect(res.status).toBe(200);
+		expect(JSON.stringify(res.body.updates)).toContain(long);
+		expect(asked()).toBe(sent + 1);
+	}, 60_000);
+
+	it("stops reading older pages that lead nowhere, too much, or to nobody", async () => {
+		const s = await start({ backends: [paging(true)] });
+		for (let i = 0; i < 300; i++) s.emit(msg(`m${i}`));
+		let history = 0;
+		const page = (text: string, next: string) => {
+			history++;
+			return {
+				messages: [
+					{
+						message: { id: `h${history}`, role: "assistant", createdAt: harness.AT },
+						parts: [{ id: "p", messageId: "h", role: "assistant", type: "text", text }],
+					},
+				],
+				hasMore: true,
+				before: next,
+			};
+		};
+		s.machine.onOp("session.history", ({ before }: { before: string }) => page("", before));
+		await whole(s, "a0", "c1");
+		expect(history).toBe(1);
+
+		history = 0;
+		const huge = "y".repeat(12 * 1024 * 1024);
+		s.machine.onOp("session.history", () => page(huge, `h${history}`));
+		expect((await whole(s, "a0", "c1")).body.detail).toContain("before");
+		expect(history).toBe(3);
+
+		history = 0;
+		s.machine.onOp("session.history", () => page("", `h${history}`));
+		const gone = new AbortController();
+		gone.abort();
+		await agentToolUpdates({
+			...toolQuery(s),
+			device: (await database.collections.codeDevices.findOne({
+				_id: new ObjectId(s.deviceId),
+			})) as never,
+			link: new MachineLink(s.deviceId),
+			web: false,
+			signal: gone.signal,
+		}).catch(() => undefined);
+		expect(history).toBe(0);
+	}, 60_000);
+
+	it("is the page's own update, apart from the values that were cut", async () => {
+		const s = await start();
+		for (const step of [
+			msg("a1"),
+			part("a1", "r1", "reasoning", "One."),
+			part("a1", "r2", "reasoning", "Two."),
+			part("a1", "t1", "text", "Then."),
+			toolPart("a1", "c1", { output: long }),
+		]) {
+			s.emit(step);
+		}
+		type Shown = Record<string, unknown> & { tool?: { result?: { outputs?: unknown } } };
+		const bare = (update: Shown) => {
+			const copy = structuredClone(update);
+			delete copy.truncated;
+			delete (copy.tool as { truncated?: boolean } | undefined)?.truncated;
+			if (copy.tool?.result) delete copy.tool.result.outputs;
+			return copy;
+		};
+		const [message] = (await pages(s)).items as unknown as { updates: Shown[] }[];
+		const updates = (await whole(s, "a1", "c1")).body.updates as Shown[];
+		expect(updates.map(bare)).toEqual(message.updates.map(bare));
 	});
 
 	it("gives a background task's whole result", async () => {

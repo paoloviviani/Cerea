@@ -31,7 +31,10 @@ renderer draws both. The differences:
 - A user message has `messageId`, the one it was sent with. After `computer_did_not_answer`, look
   for it in the messages and in `queued` before sending again.
 - `tool` and `backgroundTask` updates carry long values cut short (`truncated`), as a chat's do.
-  `/agents/tool-updates?messageId&id` asks the computer for that one with nothing cut.
+  `/agents/tool-updates?messageId&id` asks the computer for that one with nothing cut. It looks
+  at the newest messages and five pages of 100 back, within a size limit. For a message on a page
+  you read with `before`, send the same `before`: it looks there first. Else it answers
+  `not_found`.
 - A picture's `url` in a tool result is `/agents/images`; send the sign-in with it.
 
 ## Following a session

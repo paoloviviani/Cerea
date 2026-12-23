@@ -242,12 +242,18 @@ export const agentToolUpdatesEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/agents/tool-updates",
 	summary:
-		"One tool call, or one background task, of a message with nothing cut, for an update marked `truncated`: its `tool` or `backgroundTask` updates, as the computer has them now.",
+		"One tool call, or one background task, of a message with nothing cut, for an update marked `truncated`: its `tool` or `backgroundTask` updates, as the computer has them now. It looks in the newest messages and a bounded way back; for an older message pass `before`, else it answers `not_found`.",
 	query: z.object({
 		computerId,
 		agentId,
 		messageId: z.string().min(1).max(200).describe("The `id` of the message that holds it."),
 		id: z.string().min(1).max(500).describe("The update's `id`."),
+		before: z
+			.string()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe("The `before` that gave the page holding the message, for an older one."),
 	}),
 	response: z.object({ updates: z.array(agentUpdateSchema) }),
 	errors: COMPUTER_CALL_ERRORS,

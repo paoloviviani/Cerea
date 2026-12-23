@@ -4423,7 +4423,7 @@
 		"/api/v3/agents/tool-updates": {
 			"get": {
 				"operationId": "getAgentToolUpdates",
-				"summary": "One tool call, or one background task, of a message with nothing cut, for an update marked `truncated`: its `tool` or `backgroundTask` updates, as the computer has them now.",
+				"summary": "One tool call, or one background task, of a message with nothing cut, for an update marked `truncated`: its `tool` or `backgroundTask` updates, as the computer has them now. It looks in the newest messages and a bounded way back; for an older message pass `before`, else it answers `not_found`.",
 				"tags": [
 					"agents"
 				],
@@ -4476,6 +4476,17 @@
 							"minLength": 1,
 							"maxLength": 500,
 							"description": "The update's `id`."
+						}
+					},
+					{
+						"name": "before",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "The `before` that gave the page holding the message, for an older one.",
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 200
 						}
 					}
 				],
