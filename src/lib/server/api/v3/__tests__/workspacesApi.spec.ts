@@ -479,6 +479,7 @@ describe("git", () => {
 			query: q({ ...ids, path: "big" }),
 		});
 		expect(big.body).toMatchObject({ large: true, before: "", after: "", comparedWith: "index" });
+		expect(big.body.reason).toContain("a file is compared up to 1048576 bytes");
 		expect(asked).toEqual([
 			{ workspaceId, path: "a.ts", staged: true },
 			{ workspaceId, path: "big", staged: false },
