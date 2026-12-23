@@ -240,7 +240,7 @@ In the Agents panel, where a user pairs a computer, there is **Create cloud envi
 environments are on for that user. At the limit, pressing it says so.
 
 - While it is being created (creating, starting, pairing, ready), **Stop** and **Delete** are unavailable. If
-  it never comes up they work again after ten minutes, and a failed one can always be deleted.
+  it never comes up they work again after ten to fifteen minutes, and a failed one can always be deleted.
 - Once ready: **Stop**, **Start**, **Rename** and **Delete cloud environment** from its menu.
 - A new one has one workspace, `/home/galopin/workspace`, and terminals open `bash`.
 - Its row shows whether it is running, stopped or failed, and its disk use.

@@ -615,8 +615,7 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 		if (!(err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine"))) {
 			// The manager's own refusal (the window closed on us between the check and the call) is
 			// not a failed delete: do not mark the environment failed.
-			if (err instanceof SandboxError && (err.code === "environment_busy" || err.code === "busy"))
-				throw busyError();
+			if (err instanceof SandboxError && err.code === "environment_busy") throw busyError();
 			await collections.cloudEnvironments.updateOne(
 				{ _id: env._id },
 				{

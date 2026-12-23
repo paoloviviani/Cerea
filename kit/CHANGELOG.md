@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **An empty workspace in the Agents panel now offers "Create session" under its name**, where the session will appear. No action needed on update.
+- **An empty workspace in the Agents panel now offers "Create session" under its name**, where the session will appear. Starting a session from a workspace's row also no longer uses the open computer when the workspace is on another one. No action needed on update.
 - **The notice about the limit of cloud environments no longer stays in the Agents panel.** It appears for a few seconds when a user at the limit presses the button, and so does the reason when a create, start, stop or delete fails. The notice to sign in again shows when the user has a cloud environment or tries to create one. No action needed on update.
 - **A new cloud environment no longer shows as "Stopped after 60 minutes idle" while it is being created.** Its card appeared twice, once as stopped with a Start button and once as "Creating". It is now one card that shows the progress. An environment that ended by itself (a crash, or a restart of its host) now says "Stopped", without blaming the idle timer; where the sandbox host is a separate machine, this needs it updated too. No other action needed on update.
 - **Users can archive and delete helpers and background tasks.** Finished ones have a **⋯** menu in the **In this chat** panel. Archived ones move under **Archived** in the same panel and can be brought back. Deleting asks first and removes the stored transcript; the messages in the chat stay as they are, with any result the assistant already read or reported. No configuration to change.

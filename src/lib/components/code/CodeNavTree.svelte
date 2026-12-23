@@ -141,7 +141,7 @@
 	const sk = delayedLoading(() => codeDeviceList.loading);
 	let pairingOpen = $state(false);
 	let workspaceDialogFor = $state<string | null>(null);
-	let agentDialogFor = $state<CodeWorkspace | null>(null);
+	let agentDialogFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 	/** The workspace whose rename dialog is open, with its device. */
 	let renameFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 	/** The repo workspace a "New worktree…" dialog is open for, with its device. */
@@ -1063,7 +1063,7 @@
 											class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover hover:text-accent"
 											title={m["code.nav.start_session_title"]()}
 											aria-label={m["code.nav.start_session_title"]()}
-											onclick={() => (agentDialogFor = ws)}
+											onclick={() => (agentDialogFor = { device, workspace: ws })}
 										>
 											<LucidePlus class="size-3.5" />
 										</button>
@@ -1080,7 +1080,10 @@
 													{ws.path || ws.name}
 												</DropdownMenu.GroupHeading>
 											</DropdownMenu.Group>
-											<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (agentDialogFor = ws)}>
+											<DropdownMenu.Item
+												class={MENU_ITEM}
+												onSelect={() => (agentDialogFor = { device, workspace: ws })}
+											>
 												<LucidePlus class="size-4 opacity-90 dark:opacity-80" />
 												{m["code.nav.new_session"]()}
 											</DropdownMenu.Item>
@@ -1375,7 +1378,7 @@
 													{/if}
 												</div>
 											{/each}
-											{#if wsSessionCount === 0}
+											{#if !tree?.agents.some((a) => a.workspaceId === ws.id)}
 												<!-- An empty workspace offers its first session where that
 												     session's row will be. -->
 												<div class="nav-row flex items-center gap-1 pr-1">
@@ -1383,7 +1386,8 @@
 														type="button"
 														class="min-w-0 {row(false)}"
 														data-testid="workspace-create-session"
-														onclick={() => (agentDialogFor = ws)}
+														aria-label="{m['code.nav.create_session']()} · {wsLabel}"
+														onclick={() => (agentDialogFor = { device, workspace: ws })}
 													>
 														<LucidePlus class="size-3.5 shrink-0" />
 														<span class="min-w-0 flex-1 truncate"
@@ -1445,13 +1449,9 @@
 {/if}
 
 {#if agentDialogFor}
-	{@const dialogWorkspace = agentDialogFor}
-	{@const dialogDevice =
-		selectedDeviceId ??
-		codeDeviceList.devices.find((d) =>
-			trees[d.id]?.workspaces.some((w) => w.id === dialogWorkspace.id)
-		)?.id ??
-		""}
+	<!-- The computer whose row was pressed, which need not be the one that is open. -->
+	{@const dialogWorkspace = agentDialogFor.workspace}
+	{@const dialogDevice = agentDialogFor.device.id}
 	<AgentDialog
 		deviceId={dialogDevice}
 		workspace={dialogWorkspace}
@@ -1464,12 +1464,10 @@
 			const deviceId = dialogDevice;
 			const workspaceId = dialogWorkspace.id;
 			agentDialogFor = null;
-			if (deviceId) {
-				void reloadDevice(deviceId);
-				void goto(`${base}/code?device=${deviceId}&ws=${workspaceId}&agent=${agent.id}`, {
-					reset: false,
-				});
-			}
+			void reloadDevice(deviceId);
+			void goto(`${base}/code?device=${deviceId}&ws=${workspaceId}&agent=${agent.id}`, {
+				reset: false,
+			});
 		}}
 	/>
 {/if}

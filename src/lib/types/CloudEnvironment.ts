@@ -107,7 +107,7 @@ export interface EnvironmentView {
 	state: "starting" | "ready" | "stopped" | "failed";
 	/**
 	 * Being created: Stop and Delete are refused (409 `environment_busy`) until it is ready. Only for
-	 * the first ten minutes of an environment's creation or start, so one that never comes up is
+	 * the first ten minutes after its start, or fifteen while the manager is still making it, so one that never comes up is
 	 * never trapped.
 	 */
 	creating: boolean;

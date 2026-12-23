@@ -19,6 +19,7 @@ const apiMock = vi.hoisted(() => ({
 	getPermissionRules: vi.fn(),
 	getDelegateProfiles: vi.fn(),
 	listProviderModels: vi.fn(),
+	listProviders: vi.fn(),
 	setNeverReview: vi.fn(async () => ({ neverReview: true })),
 }));
 
@@ -39,6 +40,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	getPermissionRules: apiMock.getPermissionRules,
 	getDelegateProfiles: apiMock.getDelegateProfiles,
 	listProviderModels: apiMock.listProviderModels,
+	listProviders: apiMock.listProviders,
 	setNeverReview: apiMock.setNeverReview,
 }));
 
@@ -575,6 +577,12 @@ describe("CodeNavTree workspace rows", () => {
 		apiMock.listAgents.mockImplementation(async (id: string) => ({
 			agents: id === "d2" ? [] : (AGENTS[id] ?? []),
 		}));
+		// another computer is open: the dialog must still be for the one pressed
+		go("?device=d1&ws=w1");
+		apiMock.listProviders.mockReset().mockResolvedValue({
+			providers: [{ id: "opencode", available: true }],
+		});
+		apiMock.listProviderModels.mockReset().mockResolvedValue({ models: [] });
 		const screen = await mount();
 		const create = screen.getByRole("button", { name: "Create session" });
 		await expect.element(create).toBeVisible();
@@ -588,6 +596,9 @@ describe("CodeNavTree workspace rows", () => {
 		expect(left(create.element())).toBe(left(session));
 		await create.click();
 		await expect.element(screen.getByRole("dialog")).toBeVisible();
+		await vi.waitFor(() => expect(apiMock.listProviderModels).toHaveBeenCalled());
+		expect(apiMock.listProviderModels.mock.calls[0]?.[0]).toBe("d2");
+		expect(apiMock.listProviderModels.mock.calls[0]?.[2]).toBe("w2");
 	});
 
 	it("a workspace row links to its screen, with no session in the address", async () => {

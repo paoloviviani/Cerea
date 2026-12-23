@@ -51,8 +51,9 @@ export interface MachineEnv {
 	settling?: boolean;
 	busy: boolean;
 	/**
-	 * Stopped, but not by a stop of the user or the idle timer: the container ended by itself, or a
-	 * start failed. Cleared by a completed stop and by a start that works.
+	 * Stopped, but not by a stop of the user or the idle timer: the container ended by itself, or
+	 * `settle` could not replace it. Cleared by a completed stop and by a start that works; a start
+	 * that fails leaves it. After a manager restart it is known only while the container is there.
 	 */
 	exited: boolean;
 	/** The home's size (MB) when it was last read: at a stop, or by the reaper. A start is refused above the disk limit. */
