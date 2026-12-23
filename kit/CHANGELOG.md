@@ -33,6 +33,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **Tapping the notice for a skipped or failed scheduled chat now opens the chat schedules.** It opened the list of agent schedules. No action needed on update.
 - **Upgrading galopin now names the right npm package for an opencode you installed yourself.** The note suggested `opencode-ai`, which is opencode 1 and which galopin does not start; it is `@opencode/cli`. No action needed on update, unless you followed that note: then install `@opencode/cli` at the version the upgrade names.
 - **`./configure --set` now warns when nothing reads the variable.** It wrote it and said nothing, and the setting had no effect. The value is still written and the command still succeeds; the warning shows how to pass it to the chat in `compose.override.yaml`. No action needed on update.
+- **The chat now stops by itself when it is told to.** It used to stay up until Docker ended it by force after 10 seconds, or without end where nothing did, and logged database errors meanwhile. Updates and restarts are a few seconds quicker. No action needed on update.
 
 ## v0.96.0 — 2026-12-22
 

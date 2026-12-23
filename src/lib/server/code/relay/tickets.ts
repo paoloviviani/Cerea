@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { logger } from "#lib/server/logger.ts";
+import { every } from "#lib/server/jobs/index.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import type { CodeRelayTicket, RelayCardFacts } from "#lib/types/CodeRelay.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
@@ -198,13 +198,7 @@ export async function sweepExpiredTickets(now = Date.now()): Promise<number> {
 	return n;
 }
 
-/** Start the loop that audits expiries; unref'd so it never holds the process open. */
+/** Start the loop that audits expiries, until exit; it never holds the process open. */
 export function startRelaySweepLoop(everyMs = 60_000): () => void {
-	const timer = setInterval(() => {
-		sweepExpiredTickets().catch((err) =>
-			logger.warn({ err: String(err) }, "relay: ticket sweep failed")
-		);
-	}, everyMs);
-	(timer as { unref?: () => void }).unref?.();
-	return () => clearInterval(timer);
+	return every(everyMs, () => sweepExpiredTickets(), "relay: ticket sweep failed");
 }
