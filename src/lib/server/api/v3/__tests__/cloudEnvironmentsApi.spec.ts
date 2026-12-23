@@ -643,6 +643,29 @@ describe("/api/v3/cloud-environments", () => {
 		}
 	});
 
+	it("keeps the web interface's own sentences for its users", async () => {
+		const who = await person();
+		const id = await stopped(api(who.app));
+		const start = () =>
+			read(
+				who.web(v3Start.POST, `${URL_V3}/start`, {
+					method: "POST",
+					body: { environmentId: id },
+				})
+			);
+		state.fail = { "POST start": [500, "docker_error"] };
+		const inOldWords = (await oldApi(who).start(id)).body.error.message;
+		expect((await start()).body.detail).toBe(inOldWords);
+		expect((await api(who.app).start(id)).body.detail).not.toBe(inOldWords);
+
+		state.fail = { DELETE: [500, "docker_error"] };
+		await api(who.app).del(id);
+		const listed = await read(who.web(v3.GET, URL_V3, { method: "GET" }));
+		const row = await db().cloudEnvironments.findOne({ _id: new ObjectId(id) });
+		expect(row?.lastError).toEqual(expect.any(String));
+		expect(listed.body.environments[0].error).toBe(row?.lastError);
+	});
+
 	it("reads the live state after a rename", async () => {
 		const who = await person();
 		const app = api(who.app);

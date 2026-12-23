@@ -186,7 +186,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                     |
 | `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                     |
 | `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                     |
-| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats     | 3                                     |
+| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats †   | 3                                     |
 | `/api/v2/user/app-sign-ins`      | GET            | connected apps, for Settings              | outside: web session only             |
 | `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only             |
 | `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                     |
@@ -401,19 +401,19 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/cloud-environments`       | GET POST PATCH DELETE | the user's environments: list, create, rename, delete | 3                |
 | `/api/v3/cloud-environments/start` | POST                  | start                                                 | 3                |
 | `/api/v3/cloud-environments/stop`  | POST                  | stop                                                  | 3                |
-| `/api/v2/code/cloud`               | GET POST              | list, create                                          | 3                |
-| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE      | status, rename, delete                                | 3                |
-| `/api/v2/code/cloud/[id]/start`    | POST                  | start                                                 | 3                |
-| `/api/v2/code/cloud/[id]/stop`     | POST                  | stop                                                  | 3                |
-| `/api/v2/code/cloud/availability`  | GET                   | are they on and healthy                               | 3                |
+| `/api/v2/code/cloud`               | GET POST              | list, create †                                        | 3                |
+| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE      | status, rename, delete †                              | 3                |
+| `/api/v2/code/cloud/[id]/start`    | POST                  | start †                                               | 3                |
+| `/api/v2/code/cloud/[id]/stop`     | POST                  | stop †                                                | 3                |
+| `/api/v2/code/cloud/availability`  | GET                   | are they on and healthy †                             | 3                |
 | `/api/v2/code/cloud/enrol`         | POST                  | environment enrols                                    | outside: galopin |
 | `/api/v2/code/cloud/token`         | POST                  | environment refreshes its token                       | outside: galopin |
 | `/api/v2/code/cloud/revoke`        | POST                  | environment revokes its token                         | outside: galopin |
-| `/api/v2/code/schedules`           | GET POST              | list, create                                          | 3                |
-| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE      | read, change, delete                                  | 3                |
-| `/api/v2/code/schedules/[id]/run`  | POST                  | run now                                               | 3                |
-| `/api/v2/code/schedules/[id]/runs` | GET                   | history                                               | 3                |
-| `/api/v2/code/schedules/preview`   | POST                  | next run times                                        | 3                |
+| `/api/v2/code/schedules`           | GET POST              | list, create †                                        | 3                |
+| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE      | read, change, delete †                                | 3                |
+| `/api/v2/code/schedules/[id]/run`  | POST                  | run now †                                             | 3                |
+| `/api/v2/code/schedules/[id]/runs` | GET                   | history †                                             | 3                |
+| `/api/v2/code/schedules/preview`   | POST                  | next run times †                                      | 3                |
 | `/api/v3/schedules`                | GET POST PATCH DELETE | schedules: list, make, change, delete                 | 3                |
 | `/api/v3/schedules/detail`         | GET                   | one schedule                                          | 3                |
 | `/api/v3/schedules/run`            | POST                  | run now                                               | 3                |

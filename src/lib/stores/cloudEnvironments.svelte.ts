@@ -2,8 +2,7 @@ import {
 	CloudApiError,
 	createEnvironment,
 	deleteEnvironment,
-	listEnvironments,
-	loadAvailability,
+	loadCloud,
 	renameEnvironment,
 	startEnvironment,
 	stopEnvironment,
@@ -109,26 +108,21 @@ export async function refreshCloud(opts: { availability?: boolean } = {}): Promi
 	if (codeReauth.required) return;
 	const mine = ++epoch;
 	try {
-		if (opts.availability || !cloud.loaded) {
-			const a = await loadAvailability();
-			if (mine !== epoch) return;
-			// Not an availability answer at all: leave the feature hidden.
-			if (typeof a?.enabled !== "boolean") return;
-			cloud.enabled = a.enabled;
-			cloud.reason = a.reason;
-			cloud.gatewayAccess = a.gatewayAccess;
-			cloud.signInAgain = a.enabled && a.gatewayAccess.reason === "sign_in_again";
-			if (!cloud.signInAgain) cloud.signInAsked = false;
-			cloud.limit = a.limit;
-			cloud.used = a.used;
-			if (!a.enabled) {
-				apply(a.environments, a.limit);
-				return;
-			}
-		}
-		if (!cloud.enabled) return;
-		const list = await listEnvironments();
+		const full = opts.availability || !cloud.loaded;
+		if (!full && !cloud.enabled) return;
+		const list = await loadCloud();
 		if (mine !== epoch) return;
+		if (full) {
+			// Not an availability answer at all: leave the feature hidden.
+			if (typeof list?.enabled !== "boolean") return;
+			cloud.enabled = list.enabled;
+			cloud.reason = list.reason;
+			cloud.gatewayAccess = list.gatewayAccess;
+			cloud.signInAgain = list.enabled && list.gatewayAccess.reason === "sign_in_again";
+			if (!cloud.signInAgain) cloud.signInAsked = false;
+			cloud.limit = list.limit;
+			cloud.used = list.used;
+		}
 		apply(list.environments, list.limit);
 	} catch (err) {
 		// A refusal (the feature is off for this account, or no coding agents): hide it quietly.

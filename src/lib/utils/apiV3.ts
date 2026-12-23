@@ -9,6 +9,8 @@ export class ApiV3Error extends Error {
 	readonly code: ErrorCode | undefined;
 	/** For `invalid_request`: the fields that failed, such as `body.name`. */
 	readonly fields: string[];
+	/** More about the refusal, for the codes that document it. */
+	readonly details: Record<string, unknown> | undefined;
 
 	constructor(status: number, problem: Partial<Problem> | null, fallback: string) {
 		super(problem?.detail || fallback || `status ${status}`);
@@ -16,6 +18,7 @@ export class ApiV3Error extends Error {
 		this.status = status;
 		this.code = problem?.code as ErrorCode | undefined;
 		this.fields = problem?.fields ?? [];
+		this.details = problem?.details;
 	}
 }
 

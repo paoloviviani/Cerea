@@ -3,6 +3,8 @@
 import superjson from "superjson";
 import { base } from "#lib/utils/base.ts";
 import { flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import { apiV3, ApiV3Error, type ApiV3Options } from "#lib/utils/apiV3.ts";
+import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 import { type CodeEndpoint, type CodeInput, type CodeResponse } from "#lib/codeContract.ts";
 
 export class CodeApiError extends Error {
@@ -14,6 +16,27 @@ export class CodeApiError extends Error {
 	) {
 		super(message);
 		this.name = "CodeApiError";
+	}
+}
+
+export const STALE_SIGN_IN = "Your sign-in is older than 7 days. Sign in again.";
+
+/** A refusal of `/api/v3` as the panel's own error; a stale sign-in also hides the panel. */
+export function panelError(err: unknown): unknown {
+	if (!(err instanceof ApiV3Error)) return err;
+	if (err.code === "reauth_required") {
+		flagCodeReauth();
+		return new CodeApiError(STALE_SIGN_IN, 401, err.code);
+	}
+	const message = errorSentence(err, "", (status) => `The request failed with status ${status}.`);
+	return new CodeApiError(message, err.status, err.code);
+}
+
+export async function codeV3<T = void>(path: string, options?: ApiV3Options): Promise<T> {
+	try {
+		return await apiV3<T>(path, options);
+	} catch (err) {
+		throw panelError(err);
 	}
 }
 
@@ -33,7 +56,7 @@ export async function unwrap<T>(response: Response): Promise<T> {
 	// drops what it holds and shows the one card, whichever call noticed first.
 	if (response.status === 401 && isReauthBody(text)) {
 		flagCodeReauth();
-		throw new CodeApiError("Your sign-in is older than 7 days. Sign in again.", 401);
+		throw new CodeApiError(STALE_SIGN_IN, 401);
 	}
 	if (!response.ok) {
 		let message = text || `The request failed with status ${response.status}.`;
