@@ -42,10 +42,17 @@ You can also create a computer in the cloud from the sidebar where your deployme
 
 ## Sessions
 
+With no session open, the page lists your sessions: **Waiting for you**, **Working** and the latest
+others under **Recent**, each with its computer and workspace, and a **New session** button.
+
 Start a session from a workspace, or with **New session**. The dialog asks for a **Mode** (the
 permission step, preset from your defaults), a model and an optional title. Set your defaults under
 **Resources → Agents → New coding sessions** (**Begin in** and **Model**). If the computer does not
 offer your default model, the session uses the computer's own and says so.
+
+An open session shows its own title at the top, with its workspace beside it where there is room.
+Each step the agent takes is named in words ("Read cart.py", "Ran a command"); open a step to see the
+tool's own name, what it was given and what came back.
 
 A session reads like a chat. A long one opens on its newest messages and loads earlier ones as you
 scroll up. While a turn works, a model that is rate limited or overloaded shows "Retrying —" with

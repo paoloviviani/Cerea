@@ -46,6 +46,8 @@
 
 	interface Props {
 		name: string;
+		/** The folder the session works in, shown smaller beside the name where there is room. */
+		folder?: string;
 		path?: string;
 		turnState: CodeTurnState | null;
 		/** The state's word ("done"). */
@@ -60,8 +62,18 @@
 		phone?: boolean;
 	}
 
-	let { name, path, turnState, stateLabel, engine, items, onselect, onopenpanels, phone }: Props =
-		$props();
+	let {
+		name,
+		folder,
+		path,
+		turnState,
+		stateLabel,
+		engine,
+		items,
+		onselect,
+		onopenpanels,
+		phone,
+	}: Props = $props();
 
 	const phoneQuery = new MediaQuery("(max-width: 639px)");
 	let isPhone = $derived(phone ?? phoneQuery.current);
@@ -136,6 +148,14 @@
 	<LucideCodeXml class="size-4 shrink-0 text-ink-muted" />
 	{#if name}
 		<span class="min-w-0 truncate text-sm font-medium text-ink" title={path}>{name}</span>
+	{/if}
+	{#if folder && folder !== name && !inBar}
+		<!-- Gives way to the name first. -->
+		<span
+			class="min-w-0 shrink-[3] truncate text-xs text-ink-faint max-sm:hidden"
+			title={path}
+			data-testid="header-folder">{folder}</span
+		>
 	{/if}
 	{#if turnState}
 		<span class="inline-flex shrink-0 items-center" data-status>

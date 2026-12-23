@@ -1701,7 +1701,8 @@
 			</a>
 		{/if}
 		<AgentHeaderRow
-			name={workspaceName}
+			name={codeNav.agentTitle}
+			folder={workspaceName}
 			path={workspace?.path}
 			turnState={agent ? shownState : null}
 			stateLabel={STATE_LABELS[shownState]()}
