@@ -48,6 +48,7 @@ import {
 	cloudEnvironmentsOffReason,
 	cloudEnvironmentsPerUser,
 	cloudGatewayUrl,
+	machinesDeployed,
 } from "./settings";
 import { removeCloudMachine } from "./removals";
 import { ownerFilterValue, writeOwnerKey, userIdOfOwner } from "#lib/server/identity/personKey.ts";
@@ -70,6 +71,8 @@ export type CloudErrorCode =
 	| "not_deployed"
 	| "limit"
 	| "environment_busy"
+	| "delete_pending"
+	| "machine_gone"
 	| "sign_in_again"
 	| "disk_full"
 	| "capacity"
@@ -149,13 +152,14 @@ function parseId(raw: string): ObjectId {
 	return new ObjectId(raw);
 }
 
-function busyError(): CloudError {
-	return new CloudError(
-		409,
-		"environment_busy",
-		"This environment is still being created. Stop and Delete are available once it is ready."
-	);
+function busyError(
+	message = "This environment is still being created. Stop and Delete are available once it is ready."
+): CloudError {
+	return new CloudError(409, "environment_busy", message);
 }
+
+const alreadyStarting = () =>
+	busyError("This environment is already starting. Wait until it is ready.");
 
 /** Stop and Delete wait for a creating environment: the manager refuses them too (a second tab or an old page cannot race this). */
 async function refuseWhileCreating(userId: ObjectId, id: string): Promise<void> {
@@ -182,12 +186,19 @@ function managerFailure(err: unknown): CloudError {
 				"not_deployed",
 				"Hosted environments are not enabled on this server."
 			);
-		if (err.code === "environment_busy" || (err.status === 409 && err.code === "busy"))
-			return busyError();
+		if (err.code === "environment_busy") return busyError();
+		if (err.status === 409 && err.code === "busy")
+			return busyError("This environment is changing state. Try again in a moment.");
 		if (err.code === "disk_full")
 			return new CloudError(409, "disk_full", "The environment's disk is over its limit.");
 		if (err.status === 0)
 			return new CloudError(503, "manager_unavailable", "The sandbox manager did not answer.");
+		if (err.status === 503 && err.code === "starting")
+			return new CloudError(
+				503,
+				"manager_unavailable",
+				"The server that hosts cloud environments is still starting. Try again in a moment."
+			);
 	}
 	logger.warn({ err: String(err) }, "cloud environment: the manager failed a call");
 	return new CloudError(502, "manager_error", "The sandbox manager could not do that.");
@@ -217,6 +228,9 @@ async function managerHealth(): Promise<NonNullable<Availability["manager"]>> {
 	}
 }
 
+/** How long a polled answer waits for a manager that hangs: as long as for its health. */
+const POLL_WAIT_MS = 5_000;
+
 /** `live`: with the manager's view of each environment, one call more. */
 export async function availabilityFor(
 	userId: ObjectId,
@@ -241,7 +255,7 @@ export async function availabilityFor(
 	const [health, grant, environments] = await Promise.all([
 		managerHealth(),
 		hasGrant(userId),
-		listFor(userId, { live }),
+		listFor(userId, { live, timeoutMs: POLL_WAIT_MS }),
 	]);
 	const gatewayAccess: Availability["gatewayAccess"] = !cloudGatewayUrl()
 		? { available: false, reason: "no_gateway" }
@@ -269,7 +283,7 @@ function viewOf(
 	const online = device ? isMachineOnline(device._id.toHexString()) : false;
 	const sinceStart = Date.now() - (env.startedAt ?? env.createdAt).getTime();
 	// The manager lists a machine it is still making as stopped (it has no running container yet):
-	// a create it has not answered is on its way up. Bounded, so a create cut short by a restart
+	// a create or start it has not answered is on its way up. Bounded, so one cut short by a restart
 	// of Cerea does not hide what the manager says for good.
 	const beingMade =
 		env.status === "creating" && machine?.exited !== true && sinceStart < CREATE_MACHINE_TIMEOUT_MS;
@@ -338,7 +352,7 @@ function viewOf(
 /** All of this user's environments, oldest first, with the manager's live view when asked (one call for the lot). */
 export async function listFor(
 	userId: ObjectId,
-	options: { live?: boolean } = {}
+	options: { live?: boolean; timeoutMs?: number } = {}
 ): Promise<EnvironmentView[]> {
 	const envs = await collections.cloudEnvironments
 		.find({ userId: await ownerFilterValue(userId) })
@@ -354,7 +368,7 @@ export async function listFor(
 	let machines = new Map<string, SandboxMachine>();
 	if (options.live !== false && cloudEnvironmentsEnabled()) {
 		const list = await manager()
-			.machines(owner(userId))
+			.machines(owner(userId), { timeoutMs: options.timeoutMs })
 			.catch(() => [] as SandboxMachine[]);
 		machines = new Map(list.map((m) => [m.id, m]));
 	}
@@ -371,7 +385,7 @@ export async function listFor(
 export async function statusFor(
 	userId: ObjectId,
 	id: string,
-	options: { live?: boolean } = {}
+	options: { live?: boolean; timeoutMs?: number } = {}
 ): Promise<EnvironmentView> {
 	const env = await ownEnvironment(userId, id);
 	const device = await collections.codeDevices.findOne({
@@ -381,7 +395,7 @@ export async function statusFor(
 	let machine: SandboxMachine | null = null;
 	if (options.live !== false && cloudEnvironmentsEnabled()) {
 		machine = await manager()
-			.machine(owner(userId), env._id.toHexString())
+			.machine(owner(userId), env._id.toHexString(), { timeoutMs: options.timeoutMs })
 			.catch(() => null);
 	}
 	return viewOf(env, device, machine);
@@ -591,13 +605,30 @@ async function ownEnvironment(userId: ObjectId, id: string): Promise<CloudEnviro
 	return env;
 }
 
+/** `managerFailure` for a call about one machine, which the manager may no longer have. */
+async function machineFailure(userId: ObjectId, id: ObjectId, err: unknown): Promise<CloudError> {
+	if (!(err instanceof SandboxError) || err.code !== "no_such_machine") return managerFailure(err);
+	// A manager that has just started says the same of every machine until it has read them back.
+	if (await machineIsGone(userId, id))
+		return new CloudError(
+			410,
+			"machine_gone",
+			"The server no longer has this environment or its files. Delete it."
+		);
+	return new CloudError(
+		503,
+		"manager_unavailable",
+		"The server that hosts cloud environments is still starting. Try again in a moment."
+	);
+}
+
 export async function stopFor(userId: ObjectId, id: string): Promise<EnvironmentView> {
 	const env = await ownEnvironment(userId, id);
 	await refuseWhileCreating(userId, id);
 	try {
 		await manager().stopMachine(owner(userId), id);
 	} catch (err) {
-		throw managerFailure(err);
+		throw await machineFailure(userId, env._id, err);
 	}
 	await collections.cloudEnvironments.updateOne(
 		{ _id: env._id },
@@ -610,21 +641,56 @@ export async function stopFor(userId: ObjectId, id: string): Promise<Environment
 export async function startFor(userId: ObjectId, id: string): Promise<EnvironmentView> {
 	const { cerea } = requireDeployable();
 	const env = await ownEnvironment(userId, id);
+	if (env.credential?.revokedAt) {
+		throw new CloudError(
+			409,
+			"delete_pending",
+			"This environment can no longer connect. Delete it again to remove it, then create a new one."
+		);
+	}
+	// A new code would not reach a container that is already on its way up with the old one.
+	if ((await statusFor(userId, id)).creating) throw alreadyStarting();
+	// The row says a create or a start is in flight, whatever the manager lists meanwhile.
+	if (
+		env.status === "creating" &&
+		Date.now() - (env.startedAt ?? env.createdAt).getTime() < CREATE_MACHINE_TIMEOUT_MS
+	) {
+		throw alreadyStarting();
+	}
 	// An environment that never enrolled gets a fresh code (the earlier one stops working); one
 	// that did needs none: its credential is on its volume.
-	let enrolment: { code: string; url: string } | undefined;
-	if (!env.enrolledAt) {
-		const minted = await mintEnrolment();
-		await collections.cloudEnvironments.updateOne(
-			{ _id: env._id },
-			{ $set: minted.update as Partial<CloudEnvironment> }
-		);
-		enrolment = { code: minted.code, url: cerea };
-	}
+	const minted = env.enrolledAt ? undefined : await mintEnrolment();
+	const startedAt = new Date();
+	// One write, and only over what was read: of two starts at once, one finds the row changed.
+	const claimed = await collections.cloudEnvironments.updateOne(
+		{
+			_id: env._id,
+			status: env.status,
+			startedAt: env.startedAt ?? { $exists: false },
+			"credential.revokedAt": { $exists: false },
+		},
+		{ $set: { status: "creating", startedAt, updatedAt: startedAt, ...minted?.update } }
+	);
+	if (claimed.matchedCount === 0) throw alreadyStarting();
 	try {
-		await manager().startMachine(owner(userId), id, enrolment);
+		await manager().startMachine(owner(userId), id, minted && { code: minted.code, url: cerea });
 	} catch (err) {
-		throw managerFailure(err);
+		// With no answer the container may still come up with the new code: that one is kept.
+		const refused = err instanceof SandboxError && err.status > 0 && err.code !== "error";
+		const restore: Partial<CloudEnvironment> = { status: env.status, updatedAt: new Date() };
+		const unset: Record<string, ""> = {};
+		if (env.startedAt) restore.startedAt = env.startedAt;
+		else unset.startedAt = "";
+		if (minted && refused) {
+			if (env.enrolment) restore.enrolment = env.enrolment;
+			else unset.enrolment = "";
+		}
+		// Not over a container that enrolled meanwhile.
+		await collections.cloudEnvironments.updateOne(
+			{ _id: env._id, status: "creating", startedAt },
+			{ $set: restore, ...(Object.keys(unset).length ? { $unset: unset } : {}) }
+		);
+		throw await machineFailure(userId, env._id, err);
 	}
 	await collections.cloudEnvironments.updateOne(
 		{ _id: env._id },
@@ -704,12 +770,8 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 	}
 }
 
-export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
-	const env = await ownEnvironment(userId, id);
-	// Before the credential is taken away: a refused delete must leave the environment working.
-	await refuseWhileCreating(userId, id);
-	// The credential goes first: whatever happens to the container, it can no longer reach anything.
-	await unpair(env);
+/** Asks the manager to remove the machine; a failure leaves the row, marked, to be deleted again. */
+async function removeForDelete(userId: ObjectId, id: string, env: CloudEnvironment): Promise<void> {
 	try {
 		await manager().deleteMachine(owner(userId), id);
 	} catch (err) {
@@ -734,6 +796,17 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 			throw managerFailure(err);
 		}
 	}
+}
+
+export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
+	const env = await ownEnvironment(userId, id);
+	// Before the credential is taken away: a refused delete must leave the environment working.
+	await refuseWhileCreating(userId, id);
+	// The credential goes first: whatever happens to the container, it can no longer reach anything.
+	await unpair(env);
+	// No manager to ask: the removal is recorded for the day there is one, as account erasure does.
+	if (!machinesDeployed()) await removeCloudMachine(env._id, owner(userId));
+	else await removeForDelete(userId, id, env);
 	await collections.cloudEnvironments.deleteOne({ _id: env._id });
 	await audit(userId, "cloud.delete", { outcome: "ok" });
 }

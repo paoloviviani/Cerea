@@ -80,7 +80,7 @@ export const problemSchema = z.object({
 		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
-			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `not_configured`, `runsc_unavailable` or `manager_unavailable`."
+			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`."
 		),
 });
 

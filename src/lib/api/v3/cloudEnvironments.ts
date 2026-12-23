@@ -46,7 +46,7 @@ const environment = z
 			),
 		state: openEnum(
 			["starting", "ready", "stopped", "failed"],
-			"`starting`: made, not connected yet. `ready`: its computer is connected."
+			"`starting`: made, not connected yet. `ready`: its computer is connected. The last known one when the host did not answer (`hostAvailable`)."
 		),
 		creating: z
 			.boolean()
@@ -88,6 +88,11 @@ const list = z
 	.object({
 		enabled: z.boolean().describe("Environments can be created and started on this server."),
 		reason: openEnum(["not_deployed", "admin_off"]).nullable().describe("Why not."),
+		hostAvailable: z
+			.boolean()
+			.describe(
+				"The server that hosts environments answered. When false, creating and starting fail for now."
+			),
 		gatewayAccess: gatewayAccess.describe(
 			"Whether an environment of this user would reach the models. Not available while `enabled` is false."
 		),
@@ -168,9 +173,9 @@ export const startCloudEnvironmentEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/cloud-environments/start",
 	summary:
-		"Start a stopped environment. The answer comes once it is asked to run; list again until it is `ready`.",
+		"Start a stopped environment. The answer comes once it is asked to run; list again until it is `ready`. `conflict` while it is already being created or started, or when a delete did not finish: delete it again. `gone`: the host no longer has it, delete it.",
 	body: ref,
-	errors: hostErrors,
+	errors: [...hostErrors, "gone"],
 	response: environment,
 });
 
@@ -179,9 +184,9 @@ export const stopCloudEnvironmentEndpoint = defineEndpoint({
 	name: "stopCloudEnvironment",
 	method: "POST",
 	path: "/api/v3/cloud-environments/stop",
-	summary: "Stop an environment. Its files are kept.",
+	summary: "Stop an environment. Its files are kept. `gone`: the host no longer has it, delete it.",
 	body: ref,
-	errors: hostErrors,
+	errors: [...hostErrors, "gone"],
 	response: environment,
 });
 

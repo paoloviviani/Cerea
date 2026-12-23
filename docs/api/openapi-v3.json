@@ -1475,7 +1475,7 @@
 		"/api/v3/cloud-environments/start": {
 			"post": {
 				"operationId": "startCloudEnvironment",
-				"summary": "Start a stopped environment. The answer comes once it is asked to run; list again until it is `ready`.",
+				"summary": "Start a stopped environment. The answer comes once it is asked to run; list again until it is `ready`. `conflict` while it is already being created or started, or when a delete did not finish: delete it again. `gone`: the host no longer has it, delete it.",
 				"tags": [
 					"agents"
 				],
@@ -1567,6 +1567,16 @@
 					},
 					"409": {
 						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -1639,7 +1649,7 @@
 		"/api/v3/cloud-environments/stop": {
 			"post": {
 				"operationId": "stopCloudEnvironment",
-				"summary": "Stop an environment. Its files are kept.",
+				"summary": "Stop an environment. Its files are kept. `gone`: the host no longer has it, delete it.",
 				"tags": [
 					"agents"
 				],
@@ -1731,6 +1741,16 @@
 					},
 					"409": {
 						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -12495,7 +12515,7 @@
 							"stopped",
 							"failed"
 						],
-						"description": "`starting`: made, not connected yet. `ready`: its computer is connected. Known values: starting, ready, stopped, failed. More may be added."
+						"description": "`starting`: made, not connected yet. `ready`: its computer is connected. The last known one when the host did not answer (`hostAvailable`). Known values: starting, ready, stopped, failed. More may be added."
 					},
 					"creating": {
 						"type": "boolean",
@@ -12690,6 +12710,10 @@
 							"admin_off"
 						]
 					},
+					"hostAvailable": {
+						"type": "boolean",
+						"description": "The server that hosts environments answered. When false, creating and starting fail for now."
+					},
 					"gatewayAccess": {
 						"description": "Whether an environment of this user would reach the models. Not available while `enabled` is false.",
 						"$ref": "#/components/schemas/CloudEnvironmentGatewayAccess"
@@ -12717,6 +12741,7 @@
 				"required": [
 					"enabled",
 					"reason",
+					"hostAvailable",
 					"gatewayAccess",
 					"limit",
 					"used",
@@ -16130,7 +16155,7 @@
 						}
 					},
 					"details": {
-						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `not_configured`, `runsc_unavailable` or `manager_unavailable`.",
+						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`.",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"

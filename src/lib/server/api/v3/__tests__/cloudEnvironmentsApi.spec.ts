@@ -20,6 +20,15 @@ const state = vi.hoisted(() => ({
 	fail: {} as Record<string, [number, string]>,
 	rows: new Map<string, "running" | "stopped">(),
 	calls: [] as string[],
+	/** The one-time codes the manager was handed, in order. */
+	codes: [] as string[],
+	/** Set, a create or a start waits here before the manager answers. */
+	hold: undefined as Promise<void> | undefined,
+	exited: false,
+	/** The manager has read its machines back. */
+	adopted: true,
+	/** It takes connections and never answers. */
+	hung: false,
 }));
 
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
@@ -46,7 +55,9 @@ vi.mock("#lib/server/code/cloud/settings.ts", () => ({
 }));
 vi.mock("#lib/server/sandbox/cloudBoot.ts", () => ({
 	cloudSettings: () => ({
-		config: { mode: "remote", url: "http://manager.test", token: "manager-token-0123456789" },
+		config: state.machines
+			? { mode: "remote", url: "http://manager.test", token: "manager-token-0123456789" }
+			: null,
 		mode: "remote",
 		problems: [],
 	}),
@@ -84,7 +95,15 @@ function stubManager() {
 		const owner = new Headers(init?.headers).get("x-sandbox-owner");
 		const method = init?.method ?? "GET";
 		const json = (status: number, b: unknown) => new Response(JSON.stringify(b), { status });
+		if (state.hung) {
+			return new Promise<Response>((_, reject) =>
+				init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+			);
+		}
+		const sent = init?.body ? JSON.parse(String(init.body)) : undefined;
+		if (sent?.enrolment) state.codes.push(sent.enrolment.code);
 		const view = (id: string) => ({
+			exited: state.exited,
 			kind: "machine",
 			owner,
 			id,
@@ -98,7 +117,7 @@ function stubManager() {
 		if (url.pathname === "/v1/health") {
 			return json(200, {
 				status: "ok",
-				machines_detail: { enabled: true, ready: true, runsc_registered: state.runsc },
+				machines_detail: { enabled: true, ready: state.adopted, runsc_registered: state.runsc },
 			});
 		}
 		const [, , , id, action] = url.pathname.split("/");
@@ -106,6 +125,7 @@ function stubManager() {
 		if (what !== "GET") state.calls.push(what);
 		const failure = state.fail[what];
 		if (failure) return json(failure[0], { error: { code: failure[1], message: "x" } });
+		if (what === "create" || what === "POST start") await state.hold;
 		if (what === "create") {
 			const env = JSON.parse(String(init?.body)).environment;
 			state.rows.set(`${owner}/${env}`, "running");
@@ -138,7 +158,12 @@ async function person() {
 async function read(response: Response | Promise<Response>) {
 	const res = await response;
 	const text = await res.text();
-	return { status: res.status, body: (text ? JSON.parse(text) : undefined) as any };
+	const retryAfter = res.headers.get("retry-after");
+	return {
+		status: res.status,
+		body: (text ? JSON.parse(text) : undefined) as any,
+		...(retryAfter ? { retryAfter } : {}),
+	};
 }
 
 /** The six calls, as `send` (an app, a browser, nobody). */
@@ -231,9 +256,14 @@ beforeEach(() => {
 		runsc: true,
 		creating: false,
 		fail: {},
+		hold: undefined,
+		exited: false,
+		adopted: true,
+		hung: false,
 	});
 	state.rows.clear();
 	state.calls.length = 0;
+	state.codes.length = 0;
 	stubManager();
 });
 afterEach(async () => {
@@ -375,10 +405,12 @@ describe("/api/v3/cloud-environments", () => {
 		expect(await app.create()).toMatchObject(refused(409, "conflict", "sign_in_again"));
 		state.grant = true;
 		state.gateway = false;
-		expect(await app.create()).toMatchObject(refused(503, "unavailable", "not_configured"));
+		const unset = await app.create();
+		expect(unset).toMatchObject(refused(409, "cloud_environments_unavailable"));
+		expect(unset).not.toHaveProperty("retryAfter");
 		state.gateway = true;
 		state.runsc = false;
-		expect(await app.create()).toMatchObject(refused(503, "unavailable", "runsc_unavailable"));
+		expect(await app.create()).toMatchObject(refused(503, "unavailable", "host_unsafe"));
 		state.runsc = true;
 		state.fail = { create: [429, "quota_exceeded"] };
 		expect(await app.create()).toMatchObject(refused(503, "unavailable", "capacity"));
@@ -398,13 +430,16 @@ describe("/api/v3/cloud-environments", () => {
 		state.fail = { "POST stop": [500, "docker_error"] };
 		expect(await app.stop(id)).toMatchObject({
 			status: 502,
-			body: { code: "upstream_error", detail: "The sandbox manager could not do that." },
+			body: {
+				code: "upstream_error",
+				detail: "The server that hosts cloud environments could not do that. Try again.",
+			},
 		});
 		state.fail = { DELETE: [500, "docker_error"] };
 		expect(await app.del(id)).toMatchObject(refused(502, "upstream_error"));
 		expect((await app.list()).body.environments[0]).toMatchObject({ state: "failed" });
 		vi.stubGlobal("fetch", () => Promise.reject(new Error("down")));
-		expect(await app.stop(id)).toMatchObject(refused(503, "unavailable", "manager_unavailable"));
+		expect(await app.stop(id)).toMatchObject(refused(503, "unavailable", "host_unavailable"));
 		stubManager();
 		state.fail = {};
 
@@ -467,5 +502,212 @@ describe("/api/v3/cloud-environments", () => {
 			["cloud.delete", "ok"],
 		]);
 		expect(after).toEqual(before);
+	});
+
+	/** Settled, stopped by the user, then ready to be asked to start. */
+	const stopped = async (app: ReturnType<typeof api>) => {
+		const id = (await app.create()).body.id as string;
+		await settled(id);
+		expect((await app.stop(id)).status).toBe(200);
+		state.calls.length = 0;
+		return id;
+	};
+	const rowOf = (id: string) => db().cloudEnvironments.findOne({ _id: new ObjectId(id) });
+	/** Holds the manager's next answer to a create or a start. */
+	const holdManager = () => {
+		let release = () => {};
+		state.hold = new Promise<void>((resolve) => (release = resolve));
+		return () => {
+			state.hold = undefined;
+			release();
+		};
+	};
+	const reached = (call: string) => vi.waitFor(() => expect(state.calls).toContain(call));
+
+	it("deletes when hosted environments are no longer deployed", async () => {
+		const who = await person();
+		const ids = [(await api(who.app).create()).body.id, (await api(who.app).create()).body.id];
+		state.machines = false;
+		expect((await api(who.app).del(ids[0])).status).toBe(204);
+		expect((await oldApi(who).del(ids[1])).status).toBe(200);
+		expect(await db().cloudEnvironments.countDocuments({})).toBe(0);
+		// kept for the day a manager is configured again
+		expect(await db().cloudRemovals.countDocuments({})).toBe(2);
+		expect(await db().codeAudit.countDocuments({ action: "cloud.delete", outcome: "ok" })).toBe(2);
+	});
+
+	it("does not replace the code a container holds: no start during a create or a start", async () => {
+		const who = await person();
+		const app = api(who.app);
+		let release = holdManager();
+		const creating = app.create();
+		await reached("create");
+		const made = (await db().cloudEnvironments.findOne({}))?._id.toHexString() ?? "";
+		const early = await app.start(made);
+		expect(early).toMatchObject({
+			status: 409,
+			body: { code: "conflict", details: { reason: "environment_busy" } },
+		});
+		expect(early.body.detail).not.toContain("created");
+		release();
+		expect((await creating).status).toBe(201);
+		expect((await app.start(made)).status).toBe(409);
+		expect(state.codes).toHaveLength(1);
+
+		await settled(made);
+		await app.stop(made);
+		// The container before it ended by itself, which the manager says until the new one runs.
+		state.exited = true;
+		state.calls.length = 0;
+		release = holdManager();
+		const first = app.start(made);
+		await reached("POST start");
+		expect((await app.start(made)).status).toBe(409);
+		release();
+		expect((await first).status).toBe(200);
+		expect(state.codes).toHaveLength(2);
+	});
+
+	it("lets only one of two starts at once through", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = await stopped(app);
+		state.codes.length = 0;
+		const both = await Promise.all([app.start(id), app.start(id)]);
+		expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+		expect(state.codes).toHaveLength(1);
+		expect((await rowOf(id))?.status).toBe("running");
+	});
+
+	it("puts the row back when the manager refuses a start", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = await stopped(app);
+		const before = await rowOf(id);
+		state.fail = { "POST start": [409, "disk_full"] };
+		expect((await app.start(id)).status).toBe(409);
+		const after = await rowOf(id);
+		expect(after).toMatchObject({
+			status: "stopped",
+			startedAt: before?.startedAt,
+			enrolment: before?.enrolment,
+		});
+	});
+
+	it("says nothing of the server's insides in a failure", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const inside = /sandbox|manager|container|docker|runsc|volume|galopin/i;
+		const id = await stopped(app);
+
+		state.fail = { "POST start": [409, "busy"] };
+		const busy = await app.start(id);
+		expect(busy).toMatchObject({
+			status: 409,
+			body: { code: "conflict", details: { reason: "environment_busy" } },
+		});
+		expect(busy.body.detail).not.toContain("created");
+		expect((await oldApi(who).start(id)).body.error.message).toBe(busy.body.detail);
+
+		state.fail = { "POST start": [503, "starting"] };
+		const starting = await app.start(id);
+		expect(starting).toMatchObject({
+			status: 503,
+			body: { code: "unavailable", details: { reason: "host_unavailable" } },
+		});
+
+		const bodies = [busy.body, starting.body];
+		for (const fail of [
+			{ "POST start": [500, "docker_error"] },
+			{ "POST start": [429, "quota_exceeded"] },
+			{ "POST start": [503, "network_not_isolated"] },
+		] as Record<string, [number, string]>[]) {
+			state.fail = fail;
+			bodies.push((await app.start(id)).body);
+		}
+		state.fail = {};
+		state.runsc = false;
+		bodies.push((await app.create()).body);
+		state.runsc = true;
+		state.fail = { DELETE: [500, "docker_error"] };
+		bodies.push((await app.del(id)).body);
+		const listed = (await app.list()).body;
+		expect(listed.environments[0].error).toEqual(expect.any(String));
+		bodies.push(listed.environments[0].error);
+		vi.stubGlobal("fetch", () => Promise.reject(new Error("down")));
+		bodies.push((await app.create()).body);
+		for (const body of bodies) {
+			const text = typeof body === "string" ? body : `${body.detail} ${body.details?.reason}`;
+			expect(text).not.toMatch(inside);
+		}
+	});
+
+	it("reads the live state after a rename", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = (await app.create()).body.id;
+		await settled(id);
+		for (const key of state.rows.keys()) state.rows.set(key, "stopped");
+		expect((await app.rename(id, "Home")).body).toMatchObject({
+			name: "Home",
+			state: "stopped",
+			stopped: "idle",
+		});
+	});
+
+	it("says whether the host answered, without waiting long for one that hangs", async () => {
+		const who = await person();
+		const app = api(who.app);
+		await app.create();
+		expect((await app.list()).body.hostAvailable).toBe(true);
+		state.hung = true;
+		const asked = Date.now();
+		const listed = await app.list();
+		expect(Date.now() - asked).toBeLessThan(10_000);
+		expect(listed.body).toMatchObject({ hostAvailable: false, used: 1 });
+		state.hung = false;
+		state.machines = false;
+		expect((await app.list()).body.hostAvailable).toBe(false);
+	}, 45_000);
+
+	it("will not start an environment that has lost its access", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = await stopped(app);
+		state.fail = { DELETE: [500, "docker_error"] };
+		expect((await app.del(id)).status).toBe(502);
+		state.fail = {};
+		state.calls.length = 0;
+		const refused = await app.start(id);
+		expect(refused).toMatchObject({
+			status: 409,
+			body: { code: "conflict", details: { reason: "delete_pending" } },
+		});
+		expect(refused.body.detail).toContain("Delete it again");
+		expect((await oldApi(who).start(id)).body.error.code).toBe("delete_pending");
+		expect(state.calls).toEqual([]);
+		expect((await app.del(id)).status).toBe(204);
+	});
+
+	it("says when the machine is gone, once the manager has read its machines", async () => {
+		const who = await person();
+		const app = api(who.app);
+		const id = await stopped(app);
+		state.rows.clear();
+		state.adopted = false;
+		for (const call of [() => app.start(id), () => app.stop(id)]) {
+			expect(await call()).toMatchObject({ status: 503, body: { code: "unavailable" } });
+		}
+		state.adopted = true;
+		for (const call of [() => app.start(id), () => app.stop(id)]) {
+			const gone = await call();
+			expect(gone).toMatchObject({ status: 410, body: { code: "gone" } });
+			expect(gone.body.detail).toContain("Delete it");
+		}
+		expect(await oldApi(who).stop(id)).toMatchObject({
+			status: 410,
+			body: { error: { code: "machine_gone" } },
+		});
+		expect((await app.del(id)).status).toBe(204);
 	});
 });

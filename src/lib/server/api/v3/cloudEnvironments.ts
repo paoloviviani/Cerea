@@ -11,6 +11,7 @@ import {
 	deleteFor,
 	renameFor,
 	startFor,
+	statusFor,
 	stopFor,
 	type CloudErrorCode,
 } from "#lib/server/code/cloud/environments.ts";
@@ -25,10 +26,13 @@ const CODES: Record<CloudErrorCode, ErrorCode> = {
 	not_deployed: "cloud_environments_unavailable",
 	limit: "limit_reached",
 	environment_busy: "conflict",
+	delete_pending: "conflict",
+	machine_gone: "gone",
 	sign_in_again: "conflict",
 	disk_full: "conflict",
 	capacity: "unavailable",
-	not_configured: "unavailable",
+	// Not something waiting mends: the operator has to finish setting it up.
+	not_configured: "cloud_environments_unavailable",
 	runsc_unavailable: "unavailable",
 	manager_unavailable: "unavailable",
 	manager_error: "upstream_error",
@@ -36,12 +40,27 @@ const CODES: Record<CloudErrorCode, ErrorCode> = {
 	refused: "forbidden",
 };
 
+// Where the old sentence or code speaks of how the server is built, what an app's user reads.
+const DETAILS: Partial<Record<CloudErrorCode, string>> = {
+	not_configured: "Cloud environments are not fully set up on this server.",
+	runsc_unavailable: "Cloud environments cannot run safely on this server right now.",
+	manager_unavailable:
+		"The server that hosts cloud environments is not available right now. Try again in a few minutes.",
+	manager_error: "The server that hosts cloud environments could not do that. Try again.",
+};
+const REASONS: Partial<Record<CloudErrorCode, string>> = {
+	runsc_unavailable: "host_unsafe",
+	manager_unavailable: "host_unavailable",
+};
+
 function problem(err: CloudError): ApiProblem {
 	const code = CODES[err.code];
-	return new ApiProblem(code, err.message, {
+	return new ApiProblem(code, DETAILS[err.code] ?? err.message, {
 		...(code === "invalid_request" ? { fields: ["body.name"] } : {}),
 		// One code for several causes: an app that treats them apart reads which.
-		...(code === "conflict" || code === "unavailable" ? { details: { reason: err.code } } : {}),
+		...(code === "conflict" || code === "unavailable"
+			? { details: { reason: REASONS[err.code] ?? err.code } }
+			: {}),
 	});
 }
 
@@ -65,8 +84,14 @@ export type MachineIsMapped = AssertNever<
 	>
 >;
 
-function toItem({ deviceId, machine, ...view }: EnvironmentView): CloudEnvironmentItem {
-	return { ...view, computerId: deviceId, ...(machine ? { machine } : {}) };
+function toItem({ deviceId, machine, error, ...view }: EnvironmentView): CloudEnvironmentItem {
+	return {
+		...view,
+		// Only a delete that did not finish leaves one.
+		error: error && "Deleting this environment did not finish. Delete it again.",
+		computerId: deviceId,
+		...(machine ? { machine } : {}),
+	};
 }
 
 /** Signed out is refused before this; only an instance without sign-in has no user here. */
@@ -76,11 +101,12 @@ function userIdOf(locals: App.Locals) {
 }
 
 export async function listCloudEnvironments(locals: App.Locals): Promise<CloudEnvironmentList> {
-	const { enabled, reason, gatewayAccess, limit, used, environments } = await translated(
+	const { enabled, reason, manager, gatewayAccess, limit, used, environments } = await translated(
 		availabilityFor(userIdOf(locals), { live: true })
 	);
 	return {
 		enabled,
+		hostAvailable: manager?.reachable === true,
 		reason,
 		gatewayAccess,
 		limit,
@@ -92,8 +118,12 @@ export async function listCloudEnvironments(locals: App.Locals): Promise<CloudEn
 export const createCloudEnvironment = async (locals: App.Locals, name?: string) =>
 	toItem(await translated(createFor(userIdOf(locals), name)));
 
-export const renameCloudEnvironment = async (locals: App.Locals, id: string, name: string) =>
-	toItem(await translated(renameFor(userIdOf(locals), id, name)));
+export async function renameCloudEnvironment(locals: App.Locals, id: string, name: string) {
+	const userId = userIdOf(locals);
+	await translated(renameFor(userId, id, name));
+	// The old route answers without asking the host; an app shows the state it is given.
+	return toItem(await translated(statusFor(userId, id, { timeoutMs: 5_000 })));
+}
 
 export const startCloudEnvironment = async (locals: App.Locals, id: string) =>
 	toItem(await translated(startFor(userIdOf(locals), id)));
