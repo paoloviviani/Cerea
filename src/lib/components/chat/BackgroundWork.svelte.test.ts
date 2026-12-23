@@ -307,6 +307,27 @@ describe("archiving and deleting a background task", () => {
 		api.listChatTasks.mockResolvedValue([done({ archived: true })]);
 		loading.set(false);
 		await expect.element(screen.getByRole("button", { name: "Archived (1)" })).toBeInTheDocument();
+		// Once on opening, once when the turn ended.
+		expect(api.listChatTasks).toHaveBeenCalledTimes(2);
+		screen.unmount();
+	});
+
+	it("keeps an archive error, and leaves the schedules, when a turn ends", async () => {
+		loading.set(true);
+		api.listChatTasks.mockReset().mockResolvedValue([done()]);
+		api.archiveChatTask.mockReset().mockResolvedValue("busy");
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByTestId("entry-archive").click();
+		await expect.element(screen.getByRole("alert")).toBeVisible();
+		const [tasksRead, schedulesRead] = [api.listChatTasks, api.listSchedules].map(
+			(read) => read.mock.calls.length
+		);
+		loading.set(false);
+		await vi.waitFor(() => expect(api.listChatTasks).toHaveBeenCalledTimes(tasksRead + 1));
+		await settled();
+		await expect.element(screen.getByRole("alert")).toBeVisible();
+		expect(api.listSchedules).toHaveBeenCalledTimes(schedulesRead);
 		screen.unmount();
 	});
 

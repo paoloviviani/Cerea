@@ -494,7 +494,12 @@ export function getEnabledBuiltinTools(params: {
 
 	// The chat's sub-agents and background tasks, to tidy them on the user's request.
 	if (params.toolsEnabled && params.delegation) {
-		tools.push(createHelpersTool({ tasks: params.backgroundTasks === true }));
+		tools.push(
+			createHelpersTool({
+				tasks: params.backgroundTasks === true,
+				unattended: params.unattended,
+			})
+		);
 	}
 
 	// The assistant may propose a schedule; it exists only once the person confirms it on the

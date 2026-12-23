@@ -32,8 +32,8 @@ import {
 	BACKGROUND_ARG_DESCRIPTION,
 	BACKGROUND_TASK_PREPROMPT,
 	DELEGATE_PREPROMPT,
-	HELPERS_DESCRIPTION,
-	HELPERS_PREPROMPT,
+	helpersDescription,
+	helpersPreprompt,
 	RESEARCH_PREPROMPT,
 	TASK_CANCEL_DESCRIPTION,
 	TASK_READ_DESCRIPTION,
@@ -49,6 +49,7 @@ import {
 	CASES,
 	FILES_TOOL_DEFINITIONS,
 	bodyOf,
+	isHit,
 	tally,
 	type Body,
 	type ToolCall,
@@ -266,7 +267,9 @@ const AGENT_TOOLS = [
 function agentResult(call: ToolCall, ownSession: boolean): string | undefined {
 	switch (call.name) {
 		case "agent_delete":
-			return JSON.stringify({ deleted: true });
+			return call.args.deviceId === "d1" && call.args.sessionId === "s1"
+				? JSON.stringify({ deleted: true })
+				: "Error: no session of this chat has that id. Nothing was deleted.";
 		case "agent_sessions":
 			if (ownSession) {
 				return JSON.stringify({
@@ -363,7 +366,7 @@ const TASK_TOOLS = [
 		required: ["task_id"],
 	}),
 	fn("tasks", TASKS_DESCRIPTION, { type: "object", properties: {} }),
-	fn("helpers", HELPERS_DESCRIPTION, {
+	fn("helpers", helpersDescription(true), {
 		type: "object",
 		properties: {
 			action: { type: "string", enum: ["list", "archive", "restore", "delete"] },
@@ -385,10 +388,6 @@ function taskResult(call: ToolCall): string | undefined {
 			return "Continuing the task with your message and its earlier work. You will be woken when it ends; do not wait or poll.";
 		case "tasks":
 			return '- 65f2a1c3d4e5f60718293a4b: "Cloud storage pricing" is done, 14 steps';
-		case "helpers":
-			return call.args.action === "list"
-				? '- h1 "Compare static site generators": helper, done\n- h2 "Check hosting needs": helper, done'
-				: `- h1 "Compare static site generators": ${call.args.action}d\n- h2 "Check hosting needs": ${call.args.action}d`;
 		case "web_search":
 			return "1. Example result: a short snippet about the question.";
 		case "delegate":
@@ -428,6 +427,41 @@ function searchResult(call: ToolCall): string | undefined {
 		);
 	}
 	return undefined;
+}
+
+const HELPERS: Record<string, string> = {
+	h1: "Compare static site generators",
+	h2: "Check hosting needs",
+};
+/** `helpers` under the real rules; a refused call is marked, so that it counts as no change. */
+function helpersResult(call: ToolCall): string | undefined {
+	if (call.name !== "helpers") return undefined;
+	const refused = (text: string) => {
+		call.failed = true;
+		return `Error: ${text}`;
+	};
+	const { action, ids } = call.args;
+	const line = (id: string, what: string) => `- ${id} "${HELPERS[id]}": ${what}`;
+	if (action === "list") {
+		return Object.keys(HELPERS)
+			.map((id) => line(id, "helper, done"))
+			.join("\n");
+	}
+	if (action !== "archive" && action !== "restore" && action !== "delete") {
+		return refused("action must be one of list, archive, restore, delete.");
+	}
+	const given = Array.isArray(ids) ? ids.map(String) : [];
+	if (action !== "archive" && given.length === 0) {
+		return refused(`helpers ${action} needs ids: call helpers with action list first.`);
+	}
+	if (ids != null && !Array.isArray(ids)) return refused("ids must be a list of ids.");
+	const targets = given.length ? given : Object.keys(HELPERS);
+	if (!targets.some((id) => id in HELPERS)) {
+		return refused(`Nothing was ${action}d: unknown id in this conversation.`);
+	}
+	return targets
+		.map((id) => (id in HELPERS ? line(id, `${action}d`) : `- ${id}: unknown id`))
+		.join("\n");
 }
 
 type Message = Record<string, unknown>;
@@ -470,7 +504,7 @@ async function runCase(base: string, key: string, model: string, c: (typeof CASE
 	const prompt = c.passages ? `${c.prompt}\n\n${c.passages}` : c.prompt;
 	const agentNote = c.withAgent ? ` ${AGENT_START_PREPROMPT}${AGENT_TARGET_LINE}` : "";
 	const taskNote = c.withTasks
-		? ` ${DELEGATE_PREPROMPT} ${RESEARCH_PREPROMPT} ${BACKGROUND_TASK_PREPROMPT} ${HELPERS_PREPROMPT}`
+		? ` ${DELEGATE_PREPROMPT} ${RESEARCH_PREPROMPT} ${BACKGROUND_TASK_PREPROMPT} ${helpersPreprompt(true)}`
 		: "";
 	const system = `You are a helpful assistant in a chat app. ${ARTIFACT_TOOL_POINTER}${agentNote}${taskNote} Be brief.`;
 	const messages: Message[] = [
@@ -496,6 +530,7 @@ async function runCase(base: string, key: string, model: string, c: (typeof CASE
 			let result = "Done.";
 			if (withFiles) result = filesResult(call);
 			result =
+				helpersResult(call) ??
 				searchResult(call) ??
 				agentResult(call, c.ownSession === true) ??
 				taskResult(call) ??
@@ -510,8 +545,14 @@ async function runCase(base: string, key: string, model: string, c: (typeof CASE
 		}
 		// A files tool is not the end: the model still has to read what it fetched (ADR 0138).
 		const body = bodyOf(calls);
-		// Nor is tidying helpers: a later agent_delete would still be the damage to report.
-		if (body !== "none" && body !== "files" && body !== "helpers") break;
+		// Nor is tidying helpers (a later agent_delete or delete counts), nor, where a session is to be
+		// deleted, the delete itself: helpers changed after it are a miss.
+		const open =
+			body === "none" ||
+			body === "files" ||
+			body.startsWith("helpers-") ||
+			(body === "agent-delete" && c.expect === "agent-delete");
+		if (!open) break;
 	}
 	return { got: bodyOf(calls), calls };
 }
@@ -557,7 +598,7 @@ async function main() {
 					})),
 				});
 				console.log(
-					`${out.got === c.expect ? "ok  " : "MISS"} ${c.id.padEnd(22)} expected ${c.expect.padEnd(10)} got ${out.got}${helpers.length ? ` (helpers: ${helpers.join(", ")})` : ""}`
+					`${isHit(c, out.got) ? "ok  " : "MISS"} ${c.id.padEnd(22)} expected ${c.expect.padEnd(10)} got ${out.got}${helpers.length ? ` (helpers: ${helpers.join(", ")})` : ""}`
 				);
 			} catch (err) {
 				console.log(`ERR  ${c.id}: ${err instanceof Error ? err.message : err}`);

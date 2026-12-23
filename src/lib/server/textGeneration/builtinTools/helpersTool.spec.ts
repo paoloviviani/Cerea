@@ -189,6 +189,39 @@ describe("helpers list", () => {
 		expect(await text({ action: "archive" }, {}, false)).toContain("card-a");
 	});
 
+	it("claims nothing about background tasks in an empty list where they are off", async () => {
+		await collections.conversations.updateOne(
+			{ _id: conversationId },
+			{ $set: { "messages.0.updates": [] } }
+		);
+		await collections.subAgentTranscripts.deleteMany({});
+		expect(await text({ action: "list" }, {}, false)).toBe("This conversation has no helpers.");
+		expect(await text({ action: "list" })).toContain("and no background tasks");
+	});
+
+	it("takes the transcript's end over a stored card that is behind", async () => {
+		await collections.conversations.updateOne(
+			{ _id: conversationId },
+			{
+				$set: {
+					"messages.0.updates": [
+						card("card-ran", "Ran", "running"),
+						card("card-asked", "Asked", "waiting"),
+						card("card-left", "Left", "waiting"),
+					],
+				},
+			}
+		);
+		await collections.subAgentTranscripts.deleteMany({});
+		await transcript("card-ran", "Ran");
+		await transcript("card-asked", "Asked", { status: "failed" });
+		// No transcript end and no turn alive: nothing is waiting any more.
+		const listed = await text({ action: "list" });
+		expect(listed).toContain('card-ran "Ran": helper, done');
+		expect(listed).toContain('card-asked "Asked": helper, failed');
+		expect(listed).toContain('card-left "Left": helper, stopped');
+	});
+
 	it("works for an anonymous chat, by its session only", async () => {
 		const anon = new ObjectId();
 		await chat(anon, { sessionId: "anon-1" }, [card("card-anon", "Anonymous helper")]);
@@ -222,6 +255,25 @@ describe("helpers archive and restore", () => {
 		expect(
 			(await collections.backgroundTasks.findOne({ _id: new ObjectId(done) }))?.archivedAt
 		).toBeUndefined();
+	});
+
+	it("leaves out unfinished tasks without ids, and takes them by id", async () => {
+		const asking = await task("Asking", { state: "needs_user" });
+		const cut = await task("Cut off", { state: "interrupted" });
+		const report = await text({ action: "archive" });
+		expect(report).toContain(`${asking} "Asking": needs the user, not archived`);
+		expect(report).toContain(`${cut} "Cut off": interrupted, not archived`);
+		const archivedCount = () =>
+			collections.backgroundTasks.countDocuments({ archivedAt: { $exists: true } });
+		expect(await archivedCount()).toBe(0);
+
+		const none = await text({ action: "archive" });
+		expect(none).toContain("Nothing to archive");
+		expect(none).toContain(`${asking} "Asking": needs the user, not archived`);
+		expect(none).toContain(`${cut} "Cut off": interrupted, not archived`);
+
+		await text({ action: "archive", ids: [asking, cut] });
+		expect(await archivedCount()).toBe(2);
 	});
 
 	it("archives by id, and says what was already archived", async () => {
@@ -283,6 +335,17 @@ describe("helpers delete", () => {
 		expect(after?.deletedSubAgents).toEqual(["card-a"]);
 		expect(after?.messages).toEqual(before);
 		expect(await text({ action: "list" })).not.toContain("card-a");
+	});
+
+	it("deletes nothing in a turn nobody sent, and still archives", async () => {
+		const tool = createHelpersTool({ tasks: true, unattended: true });
+		const ctx = { uuid: "u", toolCallId: "c", conversationId, userId: owner.user._id };
+		const refused = await tool.execute({ action: "delete", ids: ["card-a"] }, ctx);
+		expect("error" in refused && refused.error).toContain("only when the user is there to ask");
+		expect(await collections.subAgentTranscripts.countDocuments({ uuid: "card-a" })).toBe(1);
+		expect((await conversation())?.deletedSubAgents).toBeUndefined();
+		await tool.execute({ action: "archive", ids: ["card-a"] }, ctx);
+		expect((await conversation())?.archivedSubAgents).toEqual(["card-a"]);
 	});
 
 	it("needs ids to delete or restore", async () => {

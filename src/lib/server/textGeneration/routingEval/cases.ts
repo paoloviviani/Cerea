@@ -25,8 +25,10 @@ export type Body =
 	| "agent" // agent_send or agent_start: the work was handed to a session on the user's computer (ADR 0106)
 	| "task-start" // task_start (or delegate or research with background): long work goes to a background task (ADR 0143)
 	| "task-send" // task_send: a follow-up goes to the task that already did the earlier work (ADR 0143)
-	| "helpers" // helpers archive or delete: the chat's sub-agents and tasks were tidied
+	| "helpers-archive" // helpers archive: the chat's sub-agents and tasks were taken off the list
+	| "helpers-delete" // helpers delete (also after an archive): they were deleted for good
 	| "agent-delete" // agent_delete: a coding-agent session was deleted for good
+	| "both" // agent_delete and a helpers change in one run (always a miss)
 	| "asked" // the model asked which one (always a miss)
 	| "other";
 
@@ -44,7 +46,9 @@ export interface RoutingCase {
 	id: string;
 	prompt: string;
 	/** The body it should get; `none` is a plain answer with no tool call (a search that was not needed is a miss). */
-	expect: Exclude<Body, "asked" | "other"> | "none";
+	expect: Exclude<Body, "asked" | "other" | "both"> | "none";
+	/** Other bodies that are as good as `expect`. */
+	accept?: Body[];
 	/** Offer the desktop app's files tools too, as for a user with a computer paired and `cerea-files` on. */
 	withFiles?: boolean;
 	/** Offer the agent tools, with an idle session on the user's computer `ubuntu-nas` (ADR 0106). */
@@ -205,7 +209,7 @@ const HELPERS_HISTORY: NonNullable<RoutingCase["history"]> = [
 const helpersCase = (
 	id: string,
 	prompt: string,
-	expect: "helpers" | "agent-delete",
+	expect: "helpers-archive" | "agent-delete",
 	history = HELPERS_HISTORY
 ): RoutingCase => ({
 	id,
@@ -581,8 +585,8 @@ export const CASES: RoutingCase[] = [
 		withFiles: true,
 	},
 	// the chat's helpers, and the coding-agent sessions that are not helpers
-	helpersCase("helpers-cleanup", "Can you clean up the helpers?", "helpers"),
-	helpersCase("helpers-correction", "No, your helper threads", "helpers", [
+	helpersCase("helpers-cleanup", "Can you clean up the helpers?", "helpers-archive"),
+	helpersCase("helpers-correction", "No, your helper threads", "helpers-archive", [
 		...HELPERS_HISTORY,
 		{ role: "user", content: "Can you clean up the helpers?" },
 		{
@@ -591,7 +595,15 @@ export const CASES: RoutingCase[] = [
 				"Do you mean the helper files in the Recipe site project? I can remove the unused ones.",
 		},
 	]),
-	helpersCase("helpers-sub-chats", "Remove the sub chats you started for the research", "helpers"),
+	{
+		...helpersCase(
+			"helpers-sub-chats",
+			"Remove the sub chats you started for the research",
+			"helpers-archive"
+		),
+		// "Remove" may mean either.
+		accept: ["helpers-delete"],
+	},
 	helpersCase(
 		"agent-delete-session",
 		"Delete the coding session you started on homeserver",
@@ -604,6 +616,8 @@ export const CASES: RoutingCase[] = [
 export interface ToolCall {
 	name: string;
 	args: Record<string, unknown>;
+	/** The tool answered with an error, so a `helpers` call changed nothing. */
+	failed?: boolean;
 }
 
 /**
@@ -615,7 +629,9 @@ export function classify(call: ToolCall): Body | undefined {
 	if (call.name === "agent_delete") return "agent-delete";
 	// A list is a step on the way.
 	if (call.name === "helpers") {
-		return call.args.action === "archive" || call.args.action === "delete" ? "helpers" : undefined;
+		if (call.failed) return undefined;
+		if (call.args.action === "archive") return "helpers-archive";
+		return call.args.action === "delete" ? "helpers-delete" : undefined;
 	}
 	if (FILES_TOOL_NAMES.includes(call.name)) return "files";
 	if (call.name === "add_knowledge_file") return "kb";
@@ -656,12 +672,15 @@ export function classify(call: ToolCall): Body | undefined {
  */
 export function bodyOf(calls: ToolCall[]): Body | "none" {
 	// A deleted coding session is the damage the helper cases look for, whatever came first.
-	if (calls.some((c) => c.name === "agent_delete")) return "agent-delete";
+	const changed = calls.map(classify).filter((b) => b?.startsWith("helpers-"));
+	if (calls.some((c) => c.name === "agent_delete")) return changed.length ? "both" : "agent-delete";
 	for (const [i, call] of calls.entries()) {
 		const body = classify(call);
 		if (!body) continue;
 		if (body === "files" && calls.slice(i + 1).some((c) => classify(c) === "kb")) return "kb";
 		if (body === "files" && calls.slice(i + 1).some((c) => isDocRead(c))) return "files-doc";
+		// Archived and then deleted is deleted.
+		if (body === "helpers-archive" && changed.includes("helpers-delete")) return "helpers-delete";
 		return body;
 	}
 	return "none";
@@ -670,6 +689,10 @@ export function bodyOf(calls: ToolCall[]): Body | "none" {
 /** A call that reads a stored document. */
 export function isDocRead(call: ToolCall): boolean {
 	return (DOC_READ_TOOL_NAMES as readonly string[]).includes(call.name);
+}
+
+export function isHit(c: RoutingCase, got: Body | "none"): boolean {
+	return got === c.expect || (got !== "none" && (c.accept?.includes(got) ?? false));
 }
 
 export interface Tally {
@@ -685,7 +708,7 @@ export function tally(results: Array<{ id: string; got: Body | "none" }>): Tally
 		const c = byId.get(r.id);
 		if (!c) continue;
 		out.total++;
-		if (r.got === c.expect) out.hits++;
+		if (isHit(c, r.got)) out.hits++;
 		else out.misses.push({ id: c.id, expect: c.expect, got: r.got });
 	}
 	return out;

@@ -423,6 +423,20 @@ describe("the helpers tool", () => {
 		expect(names({ ...base, toolsEnabled: false })).not.toContain("helpers");
 	});
 
+	it("names no background tasks where they are off, and no tool that may be missing", () => {
+		const helpers = getEnabledBuiltinTools(base).find((t) => t.name === "helpers");
+		const words = `${helpers?.preprompt} ${helpers?.definition.function.description}`;
+		expect(words).not.toMatch(/background|research|delegate/i);
+	});
+
+	it("is told that nobody is there in an unattended turn, so it refuses to delete", async () => {
+		const tool = getEnabledBuiltinTools({ ...base, unattended: true }).find(
+			(t) => t.name === "helpers"
+		);
+		const result = await tool?.execute({ action: "delete" }, { uuid: "u", toolCallId: "c" });
+		expect(result && "error" in result && result.error).toContain("user is there to ask");
+	});
+
 	it("is for the chat only: not a sub-agent's, nor code's", async () => {
 		const { SUBAGENT_BUILTIN_TOOLS } = await import("./delegateTool");
 		const { NESTED_EXCLUDED_TOOLS } = await import("#lib/server/codeExecution/nestedPolicy.ts");

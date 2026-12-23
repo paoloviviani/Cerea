@@ -2,7 +2,7 @@ import type { ObjectId } from "mongodb";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 import { singleLine } from "./delegateTool";
 import { STATE_WORDS } from "./backgroundTaskTools";
-import { HELPERS_DESCRIPTION, HELPERS_PREPROMPT } from "./backgroundTaskPrompt";
+import { helpersDescription, helpersPreprompt } from "./backgroundTaskPrompt";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
@@ -45,6 +45,8 @@ interface Helper {
 	archived: boolean;
 	/** It has work to do, so it is neither archived nor deleted. */
 	working: boolean;
+	/** A task not finished though nothing runs: archived only when named. */
+	held?: "needs the user" | "interrupted";
 	/** The row of a background task. */
 	task?: Pick<BackgroundTask, "_id" | "userId">;
 }
@@ -90,17 +92,33 @@ async function listHelpers(
 		.sort({ createdAt: 1 })
 		.toArray();
 	for (const row of transcripts) {
-		if (found.has(row.uuid)) continue;
-		const phase = row.status === "running" || row.status === "waiting" ? "stopped" : row.status;
-		found.set(row.uuid, { title: row.title, phase });
+		// How the transcript ended, if it has.
+		const ended = row.status === "running" || row.status === "waiting" ? undefined : row.status;
+		const known = found.get(row.uuid);
+		if (!known) {
+			found.set(row.uuid, { title: row.title, phase: ended ?? "stopped" });
+		} else if (
+			ended &&
+			ended !== "background" &&
+			!["done", "failed", "background"].includes(known.phase)
+		) {
+			// A stored message is a snapshot: the transcript may have ended since.
+			known.phase = ended;
+		}
 	}
 
 	const helpers: Helper[] = [];
 	for (const [uuid, { title, phase }] of found) {
 		if (phase === "background" || deleted.has(uuid) || movedToTask.has(uuid)) continue;
 		const working = await isSubAgentUnfinished(conversationId, uuid);
-		// One paused on an approval is not finished; a "running" one whose turn is gone is stopped.
-		const shown: SubAgentPhase = !working ? phase : phase === "waiting" ? "waiting" : "working";
+		// One paused on an approval is not finished; one whose turn is gone is stopped.
+		const shown: SubAgentPhase = working
+			? phase === "waiting"
+				? "waiting"
+				: "working"
+			: phase === "waiting"
+				? "stopped"
+				: phase;
 		helpers.push({
 			id: uuid,
 			title,
@@ -118,6 +136,11 @@ async function listHelpers(
 			state: STATE_WORDS[task.state],
 			archived: !!task.archivedAt,
 			working: task.state === "running",
+			...(task.state === "needs_user"
+				? { held: "needs the user" as const }
+				: task.state === "interrupted"
+					? { held: "interrupted" as const }
+					: {}),
 			task,
 		});
 	}
@@ -126,8 +149,10 @@ async function listHelpers(
 
 const name = (helper: Helper) => `${helper.id} "${singleLine(helper.title, TITLE_SHOWN)}"`;
 
-function listing(helpers: Helper[]): string {
-	if (helpers.length === 0) return "This conversation has no helpers and no background tasks.";
+function listing(helpers: Helper[], withTasks: boolean): string {
+	if (helpers.length === 0) {
+		return `This conversation has no helpers${withTasks ? " and no background tasks" : ""}.`;
+	}
 	// Archived ones last, newest last: what is left out past the cap is the oldest of them.
 	const ordered = [...helpers.filter((h) => h.archived), ...helpers.filter((h) => !h.archived)];
 	const shown = ordered.slice(-MAX_LISTED);
@@ -175,14 +200,18 @@ async function change(
 	return { outcome: "changed", text: `${action}d` };
 }
 
-export function createHelpersTool(params: { tasks: boolean }): BuiltinTool {
+export function createHelpersTool(params: {
+	tasks: boolean;
+	/** Nobody sent this turn (a scheduled run, a woken chat): nothing is deleted. */
+	unattended?: boolean;
+}): BuiltinTool {
 	return {
 		name: HELPERS_TOOL_NAME,
 		definition: {
 			type: "function",
 			function: {
 				name: HELPERS_TOOL_NAME,
-				description: HELPERS_DESCRIPTION,
+				description: helpersDescription(params.tasks),
 				parameters: {
 					type: "object",
 					properties: {
@@ -193,10 +222,16 @@ export function createHelpersTool(params: { tasks: boolean }): BuiltinTool {
 				},
 			},
 		},
-		preprompt: HELPERS_PREPROMPT,
+		preprompt: helpersPreprompt(params.tasks),
 		async execute(args, ctx): Promise<BuiltinToolResult> {
 			const action = ACTIONS.find((a) => a === args.action);
 			if (!action) return { error: `action must be one of ${ACTIONS.join(", ")}.` };
+			if (action === "delete" && params.unattended) {
+				return {
+					error:
+						"helpers delete works only when the user is there to ask, and nobody is in this run. Nothing was deleted; archive is possible.",
+				};
+			}
 			const ids = Array.isArray(args.ids)
 				? [...new Set(args.ids.filter((id): id is string => typeof id === "string" && !!id))]
 				: [];
@@ -213,18 +248,23 @@ export function createHelpersTool(params: { tasks: boolean }): BuiltinTool {
 			const found = await listHelpers(ctx, params.tasks);
 			if (!found) return { error: "There is no such conversation." };
 			const { conversationId, helpers } = found;
-			if (action === "list") return { resultText: listing(helpers) };
+			if (action === "list") return { resultText: listing(helpers, params.tasks) };
 
 			const targets = ids.length
 				? ids.map((id) => ({ id, helper: helpers.find((h) => h.id === id) }))
 				: helpers
-						.filter((h) => !h.archived && !h.working)
+						.filter((h) => !h.archived && !h.working && !h.held)
 						.map((helper) => ({ id: helper.id, helper }));
+			// Without ids, what was passed over is said.
+			const passed = ids.length
+				? []
+				: helpers
+						.filter((h) => !h.archived && (h.working || h.held))
+						.map((h) => `- ${name(h)}: ${h.working ? "still working" : h.held}, not archived`);
 			if (targets.length === 0) {
-				const working = helpers.filter((h) => !h.archived && h.working).length;
-				return {
-					resultText: `Nothing to archive: there is no finished helper that is not already archived${working ? ` (${working} still working)` : ""}. Nothing was changed.`,
-				};
+				const nothing =
+					"Nothing to archive: there is no finished helper that is not already archived. Nothing was changed.";
+				return { resultText: [nothing, ...passed].join("\n") };
 			}
 
 			const lines: string[] = [];
@@ -236,12 +276,7 @@ export function createHelpersTool(params: { tasks: boolean }): BuiltinTool {
 				counts[done.outcome]++;
 				lines.push(`- ${helper ? name(helper) : singleLine(id, TITLE_SHOWN)}: ${done.text}`);
 			}
-			// Without ids, what is still working was passed over, and is said.
-			if (!ids.length) {
-				for (const h of helpers.filter((x) => !x.archived && x.working)) {
-					lines.push(`- ${name(h)}: still working, not archived`);
-				}
-			}
+			lines.push(...passed);
 			const report = lines.join("\n");
 			if (counts.changed + counts["as-asked"] === 0) {
 				return { error: `Nothing was ${action}d.\n${report}` };

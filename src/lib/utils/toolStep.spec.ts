@@ -138,9 +138,10 @@ describe("toolStep", () => {
 	it("words the helpers tool by what it was asked to do", () => {
 		const step = (action: string) => toolStep("helpers", { action }, "done")?.label;
 		expect(step("list")).toBe("Checked this chat's helpers");
-		expect(step("archive")).toBe("Archived finished helpers");
-		expect(step("restore")).toBe("Restored helpers");
-		expect(step("delete")).toBe("Deleted helpers");
+		// A call can end with nothing changed, so "done" claims no change.
+		for (const action of ["archive", "restore", "delete"]) {
+			expect(step(action)).toBe("Went through this chat's helpers");
+		}
 		expect(toolStep("helpers", {}, "done")).toBeNull();
 	});
 });

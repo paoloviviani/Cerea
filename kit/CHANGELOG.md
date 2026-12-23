@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **Users can ask the chat to tidy its helpers.** Asked to clean up its helpers or sub chats, the assistant can now archive, restore or delete the chat's helpers and background tasks, with no confirmation card; a delete cannot be undone. It no longer deletes a coding-agent session when the request could mean something else. No action needed on update.
+- **Users can ask the chat to tidy its helpers.** Asked to clean up its helpers or sub chats, the assistant can now archive, restore or delete the chat's helpers and background tasks, with no confirmation card; a delete cannot be undone. Scheduled runs and turns the chat starts by itself cannot delete them. The assistant is also told to ask first, instead of deleting a coding-agent session, when the request could mean something else (an instruction to the model, not a check). No action needed on update.
 - **Tools has a Speech page.** Users turn text into an audio file, with a choice of voice and speed, and play or download it. It needs a Pystino version with speech models, and a speech model granted to the user's group. `CHAT_SPEECH_MODEL` (optional) names the default model. No action needed on update.
 - **A file a coding agent showed no longer says "Generating…" for ever.** Files not opened yet show their kind. An opened file says "Reading the file…" while it loads, and says so when it could not be read. No action needed on update.
 - **Error notices with a long word or path fit the screen of a phone.** No action needed on update.

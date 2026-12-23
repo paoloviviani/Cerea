@@ -115,6 +115,7 @@ its background tasks, when the user asks. Sub-agents come from the stored `SubAg
 message (all branches, unlike the panel, which lists the visible one) plus the transcript rows of
 calls not yet stored. It uses the panel's own code (`marks.ts`, `backgroundTasks/store.ts`) and
 rules: a working one is refused. No approval card; its wording is in `backgroundTaskPrompt.ts`.
+In a turn nobody sent (a scheduled run or a woken chat, `params.unattended`) `delete` is refused.
 
 ## Approvals
 

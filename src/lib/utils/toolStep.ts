@@ -340,19 +340,20 @@ const WORDS = {
 		done: m["chat.step.helpers.list.done"],
 		failed: m["chat.step.helpers.list.failed"],
 	},
+	// One "done" for the three changes: a call can end with nothing changed.
 	helpers_archive: {
 		running: m["chat.step.helpers.archive.running"],
-		done: m["chat.step.helpers.archive.done"],
+		done: m["chat.step.helpers.change.done"],
 		failed: m["chat.step.helpers.archive.failed"],
 	},
 	helpers_restore: {
 		running: m["chat.step.helpers.restore.running"],
-		done: m["chat.step.helpers.restore.done"],
+		done: m["chat.step.helpers.change.done"],
 		failed: m["chat.step.helpers.restore.failed"],
 	},
 	helpers_delete: {
 		running: m["chat.step.helpers.delete.running"],
-		done: m["chat.step.helpers.delete.done"],
+		done: m["chat.step.helpers.change.done"],
 		failed: m["chat.step.helpers.delete.failed"],
 	},
 	task_send: {

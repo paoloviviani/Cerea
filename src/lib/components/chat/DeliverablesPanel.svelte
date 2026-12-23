@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDateTime, formatNumber } from "#lib/i18n/format.ts";
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
 
@@ -32,6 +32,7 @@
 	} from "#lib/backgroundTasksApi.ts";
 	import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 	import { loading } from "#lib/stores/loading.ts";
+	import { get } from "svelte/store";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import { listSchedules } from "#lib/codeApi.ts";
 	import { taskIsLive } from "#lib/utils/backgroundWork.ts";
@@ -283,8 +284,6 @@
 	$effect(() => {
 		if (!(sidePane.open && sidePane.view === "library" && conversationId)) return;
 		const id = conversationId;
-		// Also read when a turn starts or ends: the assistant may have changed them (`helpers`).
-		void $loading;
 		archiveError = null;
 		void loadTasks(id);
 		void loadSchedules(id);
@@ -292,6 +291,19 @@
 			if (allTasks.some((task) => taskIsLive(task.state))) void loadTasks(id);
 		}, BACKGROUND_POLL_MS);
 		return () => clearInterval(timer);
+	});
+
+	// Read the tasks again when a turn starts or ends: the assistant may have changed them
+	// (`helpers`). Opening the panel is the effect above.
+	let readAtLoading = get(loading);
+	$effect(() => {
+		if ($loading === readAtLoading) return;
+		readAtLoading = $loading;
+		untrack(() => {
+			if (sidePane.open && sidePane.view === "library" && conversationId) {
+				void loadTasks(conversationId);
+			}
+		});
 	});
 
 	function downloadUrl(sha256: string): string {
