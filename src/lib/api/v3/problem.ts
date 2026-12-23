@@ -23,6 +23,7 @@ export const ERROR_CODES = {
 	refused_by_computer: { status: 403, title: "The computer does not allow this" },
 	file_changed: { status: 409, title: "The file changed on the computer" },
 	commit_failed: { status: 409, title: "The commit failed" },
+	worktree_has_changes: { status: 409, title: "The worktree has unsaved work" },
 	computer_busy: { status: 409, title: "The computer's browser is busy" },
 	computer_not_confirmed: { status: 409, title: "The computer is not confirmed yet" },
 	computer_not_pending: { status: 409, title: "The computer is not waiting for confirmation" },

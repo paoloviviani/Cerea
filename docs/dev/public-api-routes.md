@@ -124,6 +124,13 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET PATCH DELETE      | one task; archive; delete                   | 1     |
 | `/api/v3/conversations/[id]/tasks/[taskId]/cancel`                       | POST                  | stop a task                                 | 1     |
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
+| `/api/v3/workspaces`                                                     | GET POST PATCH DELETE | a computer's workspaces: list, open, rename | 3     |
+| `/api/v3/workspaces/folders`                                             | GET                   | folder suggestions                          | 3     |
+| `/api/v3/workspaces/git`                                                 | GET                   | the branch and changed files                | 3     |
+| `/api/v3/workspaces/git/diff`                                            | GET                   | one file's two sides                        | 3     |
+| `/api/v3/workspaces/git/branches`                                        | GET POST              | list, switch or create a branch             | 3     |
+| `/api/v3/workspaces/git/stage`                                           | POST                  | stage and unstage                           | 3     |
+| `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
 
 ### Sign-in and account
 
