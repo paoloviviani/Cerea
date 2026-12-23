@@ -245,7 +245,7 @@ describe("auto-approval", () => {
 			expect([asked, sent]).toEqual([1, []]);
 			release();
 			expect(await Promise.all([older, newer])).toEqual([200, 200]);
-			// The map is read again for each session: the older save no longer sends the older rows.
+			// The map is read again for each session, so a save sends what is stored when its turn comes.
 			// (This computer goes on reporting its old map, so the newer save sends it too.)
 			expect(sent).toEqual(["ask", "ask"]);
 		}
