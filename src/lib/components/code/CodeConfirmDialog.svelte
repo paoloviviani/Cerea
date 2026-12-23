@@ -23,6 +23,8 @@
 		message: string;
 		confirmLabel: string;
 		busyLabel?: string;
+		/** The question's tile and button icon; a removal's bin by default. */
+		icon?: typeof LucideTrash2;
 		/** An extra opt-in the question can carry, e.g. "also remove the
 		 * worktree" — unset when the question has nothing beyond the removal
 		 * itself. `onconfirm` receives whatever it was last set to. */
@@ -37,6 +39,7 @@
 		message,
 		confirmLabel,
 		busyLabel,
+		icon: Icon = LucideTrash2,
 		checkboxLabel,
 		onconfirm,
 		onclose,
@@ -78,7 +81,7 @@
 			<!-- The tile shape is the strip tile's; the wash is the danger tone,
 				because the question is not an accent-coloured one. -->
 			<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-danger/15">
-				<LucideTrash2 class="size-5 text-danger" />
+				<Icon class="size-5 text-danger" />
 			</div>
 			<div>
 				<h2 id="code-confirm-title" class={s.TITLE}>{title}</h2>

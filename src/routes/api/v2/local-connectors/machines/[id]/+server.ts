@@ -69,9 +69,12 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 export const DELETE: RequestHandler = async ({ locals, params }) => {
 	const { userId } = requireLocalConnectors(locals);
 	const device = await ownedMachine(userId, params.id ?? "");
-	if (device.cloudEnvironmentId) {
-		error(409, "This is a cloud environment. Delete it from the Agents sidebar.");
+	const removed = await removeOwnedDevice(userId, device._id.toString(), { refuseCloud: true });
+	if (!removed.ok) {
+		if (removed.reason === "cloud_environment") {
+			error(409, "This is a cloud environment. Delete it from the Agents sidebar.");
+		}
+		error(404, "No such computer.");
 	}
-	if (!(await removeOwnedDevice(userId, device._id))) error(404, "No such computer.");
 	return json({ revoked: true });
 };
