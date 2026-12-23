@@ -13,6 +13,15 @@ export const signedInPage = () => `${base}/mcp/signed-in`;
  */
 export const APP_STATE_PREFIX = "app.";
 
+/**
+ * The address a callback sends the browser to for `next`, which has a path of this app's: dot
+ * segments can resolve to `//host`, which a browser reads as another server.
+ */
+export function returnUrl(next: string): URL {
+	const asked = new URL(next, "http://placeholder");
+	return asked.pathname.startsWith("//") ? new URL(`${base}/`, asked) : asked;
+}
+
 /*
  * A callback that needs a sign-in first is kept in a cookie, so that its `code` and `state` stay
  * out of the addresses of the pages in between. Each flow has its own cookie, named after its

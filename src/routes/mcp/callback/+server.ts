@@ -39,6 +39,7 @@ import {
 	APP_STATE_PREFIX,
 	keepReturn,
 	resumePath,
+	returnUrl,
 	signedInPage,
 	takeReturn,
 } from "#lib/server/mcp/signedInPage.ts";
@@ -50,9 +51,7 @@ function back(
 	detail?: string,
 	connectorId?: string
 ): never {
-	const asked = new URL(next, "http://placeholder");
-	// Dot segments can resolve to `//host`, which a browser reads as another server.
-	const url = asked.pathname.startsWith("//") ? new URL(`${base}/`, asked) : asked;
+	const url = returnUrl(next);
 	url.searchParams.set("mcp", outcome);
 	if (detail) url.searchParams.set("mcpDetail", detail);
 	// Which connector, so the browser can switch it on rather than leaving
