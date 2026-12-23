@@ -23,6 +23,7 @@ import type { Conversation } from "#lib/types/Conversation.ts";
 import { logger } from "#lib/server/logger.ts";
 import { rejectMemoryBases } from "#lib/server/knowledge/memoryBases.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
+import { ringChats } from "#lib/server/bus/channels.ts";
 import { deleteDerived } from "#lib/server/knowledge/deleteDerived.ts";
 import { deleteProjectDocuments } from "#lib/server/projectDocuments.ts";
 import {
@@ -112,6 +113,7 @@ export const DELETE: RequestHandler = async ({ locals, params, url }) => {
 	if (ownedIds.length > 0) {
 		await collections.conversations.deleteMany({ _id: { $in: ownedIds } });
 		await deleteConversationStorage(ownedIds);
+		ringChats(locals);
 	}
 	if (detachIds.length > 0) {
 		await collections.conversations.updateMany(

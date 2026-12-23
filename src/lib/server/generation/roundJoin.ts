@@ -1,3 +1,4 @@
+import type { McpElicitation } from "#lib/types/McpElicitation.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -128,6 +129,18 @@ export async function roundBlocker(
 }
 
 /**
+ * The parked call with the identity of whoever answered it. Their sign-in replaces the asker's
+ * whole: a stored time never goes with another session.
+ */
+export function answeredPending<P extends object>(
+	pending: P,
+	by: (NonNullable<McpElicitation["serverResume"]> & McpElicitation["answeredBy"]) | undefined
+): P & { sessionId?: string; authTime?: Date; userId?: ObjectId } {
+	if (!by?.sessionId) return { ...pending, ...by };
+	return { ...pending, authTime: undefined, ...by };
+}
+
+/**
  * Record that a tool approval was answered so the SERVER applies it: a parked
  * row of kind `approval`, due now. The sweeper runs the approved call (or
  * records the refusal) and, when the round is complete, the model. Idempotent on
@@ -141,10 +154,11 @@ export async function queueApprovalResume(row: {
 	pending: { messageId: string; toolCallId: string; toolUuid: string; tool?: string } & {
 		userId?: ObjectId;
 		sessionId?: string;
+		authTime?: Date;
 	};
 }): Promise<void> {
 	const now = new Date();
-	await collections.parkedCalls.updateOne(
+	const queued = collections.parkedCalls.updateOne(
 		{ parkedCallId: row.elicitationId, kind: "approval" },
 		{
 			$setOnInsert: {
@@ -161,6 +175,7 @@ export async function queueApprovalResume(row: {
 				reason: `tool approval${row.pending.tool ? `: ${row.pending.tool}` : ""}`,
 				...(row.pending.userId ? { userId: await writeOwnerKey(row.pending.userId) } : {}),
 				...(row.pending.sessionId ? { sessionId: row.pending.sessionId } : {}),
+				...(row.pending.authTime ? { authTime: row.pending.authTime } : {}),
 				attempts: 0,
 				createdAt: now,
 				updatedAt: now,
@@ -168,30 +183,41 @@ export async function queueApprovalResume(row: {
 		},
 		{ upsert: true }
 	);
+	// Two processes upserting at once: the unique index lets one insert, and the row is there.
+	await queued.catch((err) => {
+		if ((err as { code?: number }).code !== 11000) throw err;
+	});
 }
 
 /**
- * One-off at startup, for the upgrade: an approval answered on the code that preceded server-side
- * application (resolved, never consumed, no parked row) would otherwise be lost, because a
- * browser's resume request for it is now refused. Queues the row for each such approval answered
- * in the last 24 hours; idempotent, and cheap when there are none.
+ * At startup and then regularly: an answer that was stored but never queued would otherwise be lost. That is an
+ * approval answered on the code that preceded server-side application (a browser's resume request
+ * for it is now refused), or a process that stopped between storing an answer and queueing it, for
+ * an approval or for any ask answered through `/api/v3`. A web answer of a question or a form is
+ * left alone: its page asks for the reply to go on. Covers the last 24 hours; idempotent, and cheap
+ * when there are none. `minAgeMs` leaves the newest to the request that is still queueing them.
  */
-export async function backfillApprovalResumes(): Promise<number> {
+export async function backfillApprovalResumes({ minAgeMs = 0 } = {}): Promise<number> {
 	const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
 	const rows = await collections.mcpElicitations
 		.find({
 			status: "resolved",
-			"pending.kind": "tool-approval",
+			$or: [
+				{ "pending.kind": "tool-approval" },
+				{ serverResume: { $exists: true }, pending: { $exists: true } },
+			],
 			"pending.codeRun": { $exists: false },
 			consumedAt: { $exists: false },
-			resolvedAt: { $gte: since },
+			stopped: { $ne: true },
+			resolvedAt: { $gte: since, $lte: new Date(Date.now() - minAgeMs) },
 		})
+		.sort({ resolvedAt: -1 })
 		.limit(500)
 		.toArray();
 	let queued = 0;
 	for (const row of rows) {
 		const pending = row.pending;
-		if (!pending || pending.kind !== "tool-approval") continue;
+		if (!pending) continue;
 		const exists = await collections.parkedCalls.countDocuments({
 			parkedCallId: row.elicitationId,
 		});
@@ -200,7 +226,7 @@ export async function backfillApprovalResumes(): Promise<number> {
 			elicitationId: row.elicitationId,
 			conversationId: row.conversationId,
 			...(row.generationId ? { generationId: row.generationId } : {}),
-			pending,
+			pending: answeredPending(pending, row.answeredBy ?? row.serverResume),
 		});
 		queued += 1;
 	}

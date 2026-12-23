@@ -162,14 +162,15 @@
   "signal": "=",
   "abortedAlready": false
 }
-[15] update {
+[15] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[16] update {
   "type": "stream",
   "token": "I couldn't reach an answer this time. Try narrowing the request or breaking it into smaller steps."
 }
-[16] update {
+[17] update {
   "type": "finalAnswer",
   "text": "I couldn't reach an answer this time. Try narrowing the request or breaking it into smaller steps.",
   "interrupted": false
 }
-[17] browser leases released null
-[18] returned "completed"
+[18] browser leases released null
+[19] returned "completed"

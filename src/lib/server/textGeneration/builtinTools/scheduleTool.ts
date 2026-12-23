@@ -13,7 +13,7 @@ import {
 	MAX_PROMPT_LENGTH,
 	ScheduleError,
 } from "#lib/server/schedules/store.ts";
-import { authTimeFresh } from "#lib/server/code/stepUp.ts";
+import { userSignInFresh } from "#lib/server/code/stepUp.ts";
 import { userApprovalPolicy } from "#lib/server/schedules/permission.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import type { Recurrence } from "#lib/types/Schedule.ts";
@@ -169,15 +169,14 @@ export async function createScheduleFromApproval(input: {
 	userId: ObjectId | undefined;
 	/** The approving person's own session token: the key a chat schedule runs with is made with it. */
 	token: string | undefined;
+	/** The approving session, whose sign-in is judged: an app's by its own, never a web one. */
+	sessionId?: string;
 }): Promise<{ text: string } | { error: string }> {
 	if (!input.userId) return { error: "Scheduling needs a signed-in account." };
 	// The same gates as the schedules API: the switch, and a sign-in within the 7-day window.
 	if (!schedulesEnabled()) return { error: "Scheduled actions are switched off here." };
-	const session = await collections.sessions
-		.find({ userId: await ownerFilterValue(input.userId) })
-		.sort({ updatedAt: -1 })
-		.next();
-	if (!authTimeFresh(session?.authTime)) {
+	const fresh = await userSignInFresh(input.userId, input.sessionId);
+	if (!fresh) {
 		return {
 			error:
 				"The person's sign-in is older than 7 days: they need to sign in again before a schedule can be made.",

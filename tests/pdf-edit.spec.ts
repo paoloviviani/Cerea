@@ -3,6 +3,7 @@
  * answered here: the bytes the page sends are read back with pdf.js and stored as the next
  * version, the way the server answers.
  */
+import superjson from "superjson";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Dialog, Locator, Page, Route } from "playwright/test";
@@ -965,6 +966,152 @@ async function shot(page: Page, name: string) {
 	await page.screenshot({ path: `${dir}/${name}.png` });
 }
 
+/** Records, on every frame, how the Needs-you bar is positioned. */
+async function watchBar(page: Page) {
+	await page.evaluate(() => {
+		const seen: string[] = [];
+		const look = () => {
+			const bar = document.querySelector('[data-testid="needs-you-inbox"]');
+			const position = bar ? getComputedStyle(bar).position : "gone";
+			if (!seen.includes(position)) seen.push(position);
+			requestAnimationFrame(look);
+		};
+		look();
+		Object.assign(window, { barSeen: seen });
+	});
+}
+
+/** An agent on a computer that asks for something, and stops asking, when the test says so. */
+async function agentAsks(page: Page) {
+	const pending: unknown[] = [];
+	const answer = (data: unknown) => (route: Route) =>
+		route.fulfill({ contentType: "application/json", body: superjson.stringify(data) });
+	await page.route(
+		"**/api/v2/code/devices",
+		answer({ devices: [{ id: "srv_e2e", name: "e2e box", status: "paired", online: true }] })
+	);
+	await page.route("**/api/v2/code/v1/permissions/pending?*", (route) =>
+		answer({ permissions: pending, questions: [] })(route)
+	);
+	await page.route("**/api/v2/code/v1/agents?*", answer({ agents: [] }));
+	await page.route("**/api/v2/code/v1/workspaces?*", answer({ workspaces: [] }));
+	return {
+		ask: () =>
+			pending.push({
+				sessionId: "agent_1",
+				workspaceId: "ws_1",
+				sessionTitle: "elsewhere",
+				request: {
+					id: "perm-1",
+					sessionId: "agent_1",
+					tool: "bash",
+					title: "Run it",
+					patterns: [],
+					metadata: {},
+					always: [],
+				},
+			}),
+		done: () => pending.splice(0),
+	};
+}
+
+test("an agent that asks, or stops asking, does not move the page under the pen", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	test.setTimeout(120_000);
+	const agent = await agentAsks(page);
+	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
+	await interceptSave(page, db, cid);
+	const viewer = await startEditing(page, cid);
+	await viewer.getByRole("button", { name: "Draw" }).click();
+	const box = await pageBox(viewer);
+	const area = await watchArea(page);
+	const draw = await pen(page, false);
+	const bar = page.getByTestId("needs-you-inbox");
+
+	await draw.down(box.x + 40, box.y + 60);
+	await draw.move(box.x + 80, box.y + 60);
+	agent.ask();
+	await expect(bar).toBeVisible({ timeout: 30_000 });
+	await draw.move(box.x + 120, box.y + 60);
+	await area.still("an agent asked during a stroke");
+	agent.done();
+	await expect(bar).toHaveCount(0, { timeout: 30_000 });
+	await draw.move(box.x + 160, box.y + 60);
+	await draw.up();
+	await area.still("the agent stopped asking");
+
+	// It floats over the chat: it opens, can be answered, and still moves nothing.
+	agent.ask();
+	await expect(bar).toBeVisible({ timeout: 30_000 });
+	await expect(bar).toHaveCSS("position", "absolute");
+	await bar.getByRole("button", { name: /waiting for you/ }).click();
+	const allow = bar.getByRole("button", { name: "Allow once" });
+	await expect(allow).toBeVisible();
+	const onTop = (target: Locator) =>
+		target.evaluate((element) => {
+			const { x, y, width, height } = element.getBoundingClientRect();
+			return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+		});
+	expect(await onTop(allow)).toBe(true);
+	await area.still("the bar opened");
+
+	// The pane covers it, also over the whole column.
+	const pane = page.locator("aside", { has: viewer });
+	const barBox = await bar.boundingBox();
+	const paneBox = await pane.boundingBox();
+	if (!barBox || !paneBox) throw new Error("no boxes");
+	expect(barBox.x + barBox.width).toBeLessThanOrEqual(paneBox.x);
+	// No view that shows a PDF offers Expand today, so the expanded pane's own box is put on it.
+	const style = await pane.getAttribute("style");
+	await pane.evaluate((element) => {
+		element.style.cssText =
+			"position: absolute; inset: 0.375rem 0; height: auto; margin: 0; width: auto; min-width: 0; max-width: none;";
+	});
+	expect(await onTop(allow)).toBe(false);
+	await pane.evaluate((element, style) => (element.style.cssText = style ?? ""), style);
+	await expect.poll(() => onTop(allow)).toBe(true);
+	await bar.getByRole("button", { name: /waiting for you/ }).click();
+	await bar.getByRole("button", { name: /waiting for you/ }).click();
+
+	// A save opens the new version: the bar does not come back into the flow in between.
+	// (The expanded box above did move the page: watch anew.)
+	const after = await watchArea(page);
+	await watchBar(page);
+	await viewer.getByTestId("pdf-save").click();
+	await expect(viewer.getByText(SAVED)).toBeVisible({ timeout: 30_000 });
+	await expect(viewer.locator(".textLayer").first()).toContainText("Page 1");
+	await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+	expect(await page.evaluate(() => (window as unknown as { barSeen: string[] }).barSeen)).toEqual([
+		"absolute",
+	]);
+	await after.still("a save with the bar up");
+
+	// The pane as wide as it goes: the bar narrows to the chat left beside it.
+	const grip = pane.getByRole("separator");
+	const gripBox = await grip.boundingBox();
+	if (!gripBox) throw new Error("no grip");
+	await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + 100);
+	await page.mouse.down();
+	await page.mouse.move(0, gripBox.y + 100, { steps: 5 });
+	await page.mouse.up();
+	await expect
+		.poll(async () => {
+			const [left, right] = [await bar.boundingBox(), await pane.boundingBox()];
+			return !!left && !!right && left.x + left.width <= right.x && left.width < 300;
+		})
+		.toBe(true);
+	await allow.scrollIntoViewIfNeeded();
+	expect(await onTop(allow)).toBe(true);
+
+	// Editing over: the bar is back in the flow, still open.
+	await viewer.getByRole("button", { name: "Stop editing" }).click();
+	await expect(bar).toHaveCSS("position", "relative");
+	await expect(allow).toBeVisible();
+});
+
 test.describe("an attached PDF, saved for real", () => {
 	const contract = () =>
 		Buffer.from(minimalPdf(1, { text: { 1: "highlight this line" }, field: "Ada" }));
@@ -1016,6 +1163,34 @@ test.describe("an attached PDF, saved for real", () => {
 			timeout: 30_000,
 		});
 	}
+
+	test("the Needs-you bar floats while an attachment is edited", async ({ page }) => {
+		const agent = await agentAsks(page);
+		await attach(page, contract());
+		const viewer = await openChip(page);
+		agent.ask();
+		const bar = page.getByTestId("needs-you-inbox");
+		await expect(bar).toHaveCSS("position", "relative", { timeout: 30_000 });
+		await edit(viewer);
+		await expect(bar).toHaveCSS("position", "absolute");
+		// On a narrower window too, the chat's own top row stays free (a trial click hits it).
+		await page.setViewportSize({ width: 1024, height: 720 });
+		await page
+			.getByRole("button", { name: "Open the In this chat panel" })
+			.last()
+			.click({ trial: true, timeout: 10_000 });
+		// A save moves from the preview to the file panel: the bar floats through it.
+		await highlight(page, viewer);
+		await watchBar(page);
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByText(SAVED)).toBeVisible({ timeout: 30_000 });
+		await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+		expect(await page.evaluate(() => (window as unknown as { barSeen: string[] }).barSeen)).toEqual(
+			["absolute"]
+		);
+		await viewer.getByRole("button", { name: "Stop editing" }).click();
+		await expect(bar).toHaveCSS("position", "relative");
+	});
 
 	async function highlight(page: Page, viewer: Locator) {
 		await highlightTool(viewer);

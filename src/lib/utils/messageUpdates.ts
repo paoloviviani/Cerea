@@ -17,6 +17,7 @@ import {
 	type MessagePlanUpdate,
 	type MessageSubAgentUpdate,
 	type MessageBrowseUpdate,
+	type MessageCompactionUpdate,
 	type MessageMemoryUpdate,
 	type MessageBackgroundTaskUpdate,
 	type MessageAgentSessionUpdate,
@@ -456,6 +457,10 @@ export const isMessageSubAgentUpdate = (update: MessageUpdate): update is Messag
 
 export const isMessageBrowseUpdate = (update: MessageUpdate): update is MessageBrowseUpdate =>
 	update.type === MessageUpdateType.Browse;
+
+export const isMessageCompactionUpdate = (
+	update: MessageUpdate
+): update is MessageCompactionUpdate => update.type === MessageUpdateType.Compaction;
 
 export const isMessageMemoryUpdate = (update: MessageUpdate): update is MessageMemoryUpdate =>
 	update.type === MessageUpdateType.Memory;
