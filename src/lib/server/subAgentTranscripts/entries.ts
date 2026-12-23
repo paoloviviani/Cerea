@@ -123,7 +123,11 @@ const prettyArgs = (raw: string): string => {
 	}
 };
 
-export function buildEntries(thread: ChatCompletionMessageParam[]): TranscriptEntry[] {
+export function buildEntries(
+	thread: ChatCompletionMessageParam[],
+	/** The names that were Cerea's own tools in this run: a connector never offers one of them. */
+	builtins: ReadonlySet<string> = new Set()
+): TranscriptEntry[] {
 	const out: TranscriptEntry[] = [];
 	// Calls still waiting for their result, by id. Some providers reuse ids between rounds, so a
 	// result always answers the latest call of its id.
@@ -155,6 +159,7 @@ export function buildEntries(thread: ChatCompletionMessageParam[]): TranscriptEn
 					kind: "call",
 					id: call.id,
 					tool: name,
+					...(builtins.has(name) ? { builtin: true as const } : {}),
 					label: cleanText(describeCall(name, args).label, 200),
 					args: cleanText(prettyArgs(args), ARGS_MAX),
 					outcome: "pending",

@@ -7,6 +7,11 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Approvals of a chat's coding sessions are answered on the session's own card.** The large card above the message box is gone: one thin line says which session needs the user, and its **Answer** button opens the session in the side panel. Sessions from elsewhere stay in the bar at the top. No action needed on update.
+- **Users can follow and write to a coding session inside the chat.** **Follow here** on a session's card opens it in the side panel, live, with its approvals and a message box. Files, changes and the terminal stay on the Agents page. No action needed on update.
+- **Steps read in plain words.** "Used tool `read`" is now "Read cart.py", and a command shows as "Ran a command" with the command itself. The tool's own name shows when a step is opened. Tools of connectors, and steps of chats from before this version, keep the earlier text. No action needed on update.
+- **The Agents page opens on a list of sessions:** those waiting for the user, those working and the recent ones, with **New session**. An open session now shows its own name at the top. No action needed on update.
+- **Smaller fixes to wording.** A session waiting for the user no longer says "Still working", Transcription and Document extraction say when their service cannot be reached instead of "not set up", and empty Projects and Schedules pages show one **New** button. No action needed on update.
 - **Approval cards say what a shell command does instead of quoting it.** The title is now a sentence worked out from the command, such as "Read .env in the virtual machine sandbox", and the command itself is under **Show details**. A command Cerea cannot describe in full is titled "Run a command that Cerea can't describe". Some cards now also carry **Changes files** or **Internet**, so **Always allow** may ask for a second click where it did not. No action needed on update.
 
 ## v0.97.0 — 2026-12-23

@@ -40,6 +40,7 @@ describe("toolsStatus", () => {
 			},
 			extraction: {
 				available: true,
+				reachable: true,
 				readers: [{ id: "markitdown", local: true }],
 				default: "markitdown",
 				pdfOnly: false,
@@ -55,7 +56,12 @@ describe("toolsStatus", () => {
 		mocks.resolveExtractor.mockResolvedValue(null);
 		const status = await toolsStatus("tok");
 		expect(status.transcription).toMatchObject({ available: false, reachable: false, models: [] });
-		expect(status.extraction).toMatchObject({ available: false, readers: [], default: null });
+		expect(status.extraction).toMatchObject({
+			available: false,
+			reachable: false,
+			readers: [],
+			default: null,
+		});
 	});
 
 	it("survives a failing lookup instead of failing the page", async () => {

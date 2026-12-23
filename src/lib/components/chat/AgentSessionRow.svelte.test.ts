@@ -91,7 +91,7 @@ beforeEach(() => {
 });
 
 describe("AgentSessionRow", () => {
-	it("shows the title, computer, workspace, tile and state, and opens it in /code", async () => {
+	it("shows the title, computer, workspace, tile and state, and opens it in Agents", async () => {
 		machines([{ id: "d1", online: true }]);
 		const screen = await mountRow();
 		await expect.element(screen.getByText(SESSION.title)).toBeVisible();
@@ -105,7 +105,7 @@ describe("AgentSessionRow", () => {
 			.element(screen.getByTestId("agent-session-row-state"))
 			.toMatchTextContent("Working");
 		await expect
-			.element(screen.getByRole("link", { name: /Open .* in \/code/ }))
+			.element(screen.getByRole("link", { name: /Open .* in Agents/ }))
 			.toHaveAttribute("href", "/code?device=d1&ws=w1&agent=ses%201");
 	});
 

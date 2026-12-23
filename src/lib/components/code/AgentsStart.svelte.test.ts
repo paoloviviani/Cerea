@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPending, publishPending } from "#lib/stores/codeNeedsYou.svelte.ts";
+import { page } from "vitest/browser";
+import { renderWithApp, unmountRendered } from "#lib/components/__tests__/renderWithApp.ts";
+import { codeDeviceList, type CodeDeviceView } from "#lib/stores/codeDeviceList.svelte.ts";
+import { codeTreeCache } from "#lib/stores/codeTreeCache.svelte.ts";
+import AgentsStart from "./AgentsStart.svelte";
+
+const api = vi.hoisted(() => ({ agents: vi.fn(), workspaces: vi.fn() }));
+
+vi.mock("$env/dynamic/public", () => ({
+	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
+}));
+
+vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
+	listAgents: api.agents,
+	listWorkspaces: api.workspaces,
+}));
+
+const device = (online: boolean) =>
+	({ id: "d1", name: "Laptop", status: "paired", online }) as CodeDeviceView;
+const agent = (id: string, title: string, state: string) => ({
+	id,
+	title,
+	state,
+	workspaceId: "w1",
+	updatedAt: new Date().toISOString(),
+});
+const mount = () => renderWithApp(AgentsStart, { onopenpanel: () => {} });
+
+beforeEach(async () => {
+	vi.clearAllMocks();
+	codeTreeCache.trees = {};
+	codeTreeCache.fetchedAt = {};
+	codeDeviceList.devices = [device(true)];
+	api.workspaces.mockResolvedValue({
+		workspaces: [{ id: "w1", name: "site", path: "/w/site", isGitRepo: false }],
+	});
+	api.agents.mockResolvedValue({
+		agents: [
+			agent("a1", "Ask me", "waiting-permission"),
+			agent("a2", "Busy one", "running"),
+			agent("a3", "Older one", "idle"),
+		],
+	});
+	await page.viewport(390, 800);
+});
+afterEach(async () => {
+	await unmountRendered();
+	codeDeviceList.devices = [];
+	codeTreeCache.trees = {};
+});
+
+describe("the Agents start page", () => {
+	it("lists the sessions by what they need, each linking to its session", async () => {
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start-waiting")).toMatchTextContent("Ask me");
+		await expect.element(screen.getByTestId("agents-start-working")).toMatchTextContent("Busy one");
+		await expect.element(screen.getByTestId("agents-start-recent")).toMatchTextContent("Older one");
+		await expect
+			.element(screen.getByRole("link", { name: /Ask me/ }))
+			.toHaveAttribute("href", "/code?device=d1&ws=w1&agent=a1");
+		await expect
+			.element(screen.getByRole("link", { name: /Ask me/ }))
+			.toMatchTextContent(/Laptop · site/);
+		await expect.element(screen.getByRole("button", { name: "New session" })).toBeEnabled();
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+	});
+
+	it("says when there is no session", async () => {
+		api.agents.mockResolvedValue({ agents: [] });
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start-empty")).toBeVisible();
+	});
+
+	it("says when every computer is offline, and offers no new session", async () => {
+		codeDeviceList.devices = [device(false)];
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start-offline")).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "New session" })).toBeDisabled();
+		expect(api.agents).not.toHaveBeenCalledWith("d1");
+	});
+
+	it("lists a session under Waiting for you when its subagent asks", async () => {
+		publishPending([{ deviceId: "d1", sessionId: "child", rootId: "a3" }]);
+		const screen = await mount();
+		await expect
+			.element(screen.getByTestId("agents-start-waiting"))
+			.toMatchTextContent("Older one");
+		clearPending();
+	});
+	it("lists a session that carries no time, without one", async () => {
+		api.agents.mockResolvedValue({
+			agents: [{ ...agent("a1", "Untimed", "idle"), updatedAt: undefined }],
+		});
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start-recent")).toMatchTextContent("Untimed");
+		expect(document.querySelector("time")).toBeNull();
+	});
+
+	it("shows a placeholder until the first read answers", async () => {
+		api.agents.mockReturnValue(new Promise(() => {}));
+		api.workspaces.mockReturnValue(new Promise(() => {}));
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start")).toBeVisible();
+		expect(screen.getByTestId("agents-start-empty").elements()).toHaveLength(0);
+	});
+});
