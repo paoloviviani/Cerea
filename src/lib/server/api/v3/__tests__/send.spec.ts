@@ -804,6 +804,36 @@ describe("a send that lost its claim and then goes on", () => {
 		expect(model.runs).toHaveLength(0);
 	});
 
+	it("removes what the first call stored while the one that took over was giving up", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const held = pause();
+		const first = await held.next("storing", () => send(id, body));
+		await expireClaim();
+		vi.spyOn(collections.generationEvents, "insertMany").mockRejectedValueOnce(
+			new Error("no disk")
+		);
+		// The first call goes on just before the second frees the claim: after the second looked
+		// for messages, and while its claim still stands.
+		const free = collections.messageSendClaims.deleteOne.bind(collections.messageSendClaims);
+		const late: Awaited<ReturnType<typeof send>>[] = [];
+		vi.spyOn(collections.messageSendClaims, "deleteOne").mockImplementationOnce(async (filter) => {
+			first.go();
+			late.push(await first.answer);
+			return free(filter);
+		});
+
+		expect((await send(id, body)).status).toBe(500);
+
+		expect(late.map((answer) => answer.status)).toEqual([503]);
+		expect((await conversation(id)).messages).toHaveLength(1);
+		for (const collection of RECORDS()) expect(await collection.countDocuments()).toBe(0);
+		// Nothing is left in the way of a repeat.
+		expect((await send(id, body)).status).toBe(202);
+		await ended(body.replyId);
+		await onePair(id, body);
+	});
+
 	it.each(PAUSES)("leaves no record of a chat deleted after '%s'", async (step) => {
 		const { id, _id } = await chat();
 		const body = newSend({ uploads: [await upload(owner, "file text")] });

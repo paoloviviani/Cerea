@@ -534,12 +534,22 @@ async function undo(
 	);
 	// A send or an edit also made the user message the reply answers.
 	const made = send.mode === "retry" ? claim.replyId : (send.messageId ?? claim.replyId);
-	const deleted =
-		conv && (await deleteMessageSubtree(conversationId, made, carries(claim.replyId, runs)));
-	if (!conv || deleted) await deleteRunRecords(conversationId, claim.replyId, runs);
+	// Only messages that carry one of these runs, so never those of a later call with the same ids.
+	const remove = async () => {
+		const deleted =
+			conv && (await deleteMessageSubtree(conversationId, made, carries(claim.replyId, runs)));
+		if (!conv || deleted) await deleteRunRecords(conversationId, claim.replyId, runs);
+	};
+	await remove();
 	await progress.taken?.release();
 	if (held) {
-		await collections.messageSendClaims.deleteOne({ _id: claim._id, holder: claim.holder });
+		const { deletedCount } = await collections.messageSendClaims.deleteOne({
+			_id: claim._id,
+			holder: claim.holder,
+		});
+		// Once more: an earlier holder that stored its messages after the first pass saw this
+		// claim and left them to it.
+		if (deletedCount) await remove();
 	}
 	return held;
 }
