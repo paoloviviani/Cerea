@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { changeChat } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import type { ProviderRecovery } from "#lib/utils/providerCredit.ts";
 	import { modelLabel, settingsModelId } from "#lib/utils/customModelEntries.ts";
@@ -735,12 +737,10 @@
 			settings.instantSet({ activeModel: id });
 			return true;
 		}
-		const response = await fetch(`${base}/conversation/${convId}`, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ model: id }),
-		});
-		if (!response.ok) {
+		try {
+			await changeChat(convId, { model: id });
+		} catch (err) {
+			if (!(err instanceof ApiV3Error)) throw err;
 			error.set(m["chat.window.switch_failed"]());
 			return false;
 		}
@@ -761,12 +761,10 @@
 			settings.instantSet({ reasoningEffortOverrides: next });
 			return;
 		}
-		const response = await fetch(`${base}/conversation/${convId}`, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ reasoningEffort: value }),
-		});
-		if (!response.ok) {
+		try {
+			await changeChat(convId, { reasoningEffort: value });
+		} catch (err) {
+			if (!(err instanceof ApiV3Error)) throw err;
 			error.set(m["chat.window.effort_failed"]());
 			return;
 		}
@@ -944,6 +942,7 @@
 		readOnly={isReadOnly}
 		showPlaceholder={showPendingPlaceholder}
 		conversationKey={page.params?.id}
+		drawNewestOnly
 		{onretry}
 		onchangeeffort={changeEffort}
 		{providerRecovery}

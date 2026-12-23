@@ -145,7 +145,20 @@ describe("/api/v3/connectors", () => {
 		expect((await list(who.app)).items.find((c) => c.id === "base:Search")?.locked).toBe(true);
 	});
 
-	it("needs a recent sign-in to turn a computer's connector on, not off", async () => {
+	it("does not ask the web's session for a recent sign-in, as the web never did", async () => {
+		const who = await testCaller();
+		const key = "local:machine:folders";
+		computers.set(String(who.user._id), key);
+		const res = await who.web(connectors.PATCH, "/api/v3/connectors", {
+			method: "PATCH",
+			body: { id: key, enabled: true },
+			locals: { authTime: new Date(Date.now() - 8 * 24 * 3_600_000) },
+		});
+		expect(res.status).toBe(200);
+		expect(await collections.connectorSwitches.countDocuments()).toBe(1);
+	});
+
+	it("needs a recent sign-in from an app to turn a computer's connector on, not off", async () => {
 		const who = await testCaller();
 		const key = "local:machine:folders";
 		computers.set(String(who.user._id), key);

@@ -2,7 +2,7 @@
  * The Customize models tab: the global system prompt, and creating, editing
  * and deleting custom models.
  *
- * The component talks to `/api/v2/custom-models` with `fetch`, so the tests
+ * The component talks to `/api/v3/custom-models` with `fetch`, so the tests
  * script that and assert on the requests it makes, then on what is drawn.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
@@ -52,6 +52,10 @@ function settingsContext(extra: Record<string, unknown> = {}) {
 type Call = { url: string; method: string; body?: Record<string, unknown> };
 
 /** A fetch that records requests and answers the way the API does. */
+/** A refusal as the public API words it. */
+const problem = (status: number, code: string, detail: string, fields?: string[]) =>
+	Response.json({ status, code, detail, ...(fields ? { fields } : {}) }, { status });
+
 function stubApi(handler: (call: Call) => Response | Promise<Response>) {
 	const calls: Call[] = [];
 	vi.stubGlobal(
@@ -144,13 +148,11 @@ describe("Customize models", () => {
 			call.method === "POST"
 				? Response.json(
 						{
-							data: {
-								id: "custom:bbbbbbbbbbbbbbbbbbbbbbbb",
-								name: "Reviewer",
-								baseModelId: "test/kimi",
-								systemPrompt: "You review code.",
-								description: "Strict",
-							},
+							id: "custom:bbbbbbbbbbbbbbbbbbbbbbbb",
+							name: "Reviewer",
+							baseModelId: "test/kimi",
+							systemPrompt: "You review code.",
+							description: "Strict",
 						},
 						{ status: 201 }
 					)
@@ -167,7 +169,7 @@ describe("Customize models", () => {
 
 		await vi.waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
 		const post = calls.find((c) => c.method === "POST");
-		expect(post?.url).toBe("/api/v2/custom-models");
+		expect(post?.url).toBe("/api/v3/custom-models");
 		expect(post?.body).toEqual({
 			name: "Reviewer",
 			baseModelId: "test/kimi",
@@ -194,9 +196,7 @@ describe("Customize models", () => {
 	});
 
 	it("keeps Create disabled until there is a name and a prompt, and shows the API's refusal", async () => {
-		stubApi(() =>
-			Response.json({ message: "You already have a custom model with that name." }, { status: 409 })
-		);
+		stubApi(() => problem(409, "conflict", "You already have a custom model with that name."));
 		await mount([]);
 		await page.getByRole("button", { name: "New custom model" }).first().click();
 
@@ -214,10 +214,47 @@ describe("Customize models", () => {
 		await expect.element(page.getByLabelText("Name")).toHaveValue("Dupe");
 	});
 
+	it.each([
+		[["body.name"], "Give it a name."],
+		[["body.systemPrompt"], "Write a system prompt."],
+		[["body"], "Could not save that custom model. Try again."],
+	])("says what to do when the API refuses the fields %j", async (fields, expected) => {
+		stubApi(() =>
+			problem(400, "invalid_request", "The request does not match the contract.", fields)
+		);
+		await mount([EXISTING]);
+		await page.getByRole("button", { name: "Edit" }).click();
+		await page.getByRole("button", { name: "Save changes" }).click();
+
+		await expect.element(page.getByRole("alert")).toHaveTextContent(expected);
+	});
+
+	it("words an unreachable gateway itself, not in the server's English", async () => {
+		stubApi(() => problem(503, "gateway_unavailable", "The gateway cannot be reached."));
+		await mount([EXISTING]);
+		await page.getByRole("button", { name: "Edit" }).click();
+		await page.getByRole("button", { name: "Save changes" }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Something went wrong (503). Try again.");
+	});
+
+	it("shows the status when something other than Cerea answered", async () => {
+		stubApi(() => new Response("<html>Bad gateway</html>", { status: 502 }));
+		await mount([EXISTING]);
+		await page.getByRole("button", { name: "Edit" }).click();
+		await page.getByRole("button", { name: "Save changes" }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Something went wrong (502). Try again.");
+	});
+
 	it("edits a custom model: PATCHes the changed fields and updates the card", async () => {
 		const calls = stubApi((call) =>
 			call.method === "PATCH"
-				? Response.json({ data: { ...EXISTING, systemPrompt: "You plan dinners." } })
+				? Response.json({ ...EXISTING, systemPrompt: "You plan dinners." })
 				: Response.json({})
 		);
 		await mount([EXISTING]);
@@ -230,7 +267,7 @@ describe("Customize models", () => {
 
 		await vi.waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
 		const patch = calls.find((c) => c.method === "PATCH");
-		expect(patch?.url).toBe("/api/v2/custom-models/custom:aaaaaaaaaaaaaaaaaaaaaaaa");
+		expect(patch?.url).toBe("/api/v3/custom-models/custom%3Aaaaaaaaaaaaaaaaaaaaaaaaa");
 		expect(patch?.body).toMatchObject({ name: "Menu helper", systemPrompt: "You plan dinners." });
 		await vi.waitFor(() => expect(cards()).toHaveLength(1));
 	});
@@ -249,7 +286,7 @@ describe("Customize models", () => {
 
 		await vi.waitFor(() =>
 			expect(calls.find((c) => c.method === "DELETE")?.url).toBe(
-				"/api/v2/custom-models/custom:aaaaaaaaaaaaaaaaaaaaaaaa"
+				"/api/v3/custom-models/custom%3Aaaaaaaaaaaaaaaaaaaaaaaaa"
 			)
 		);
 		await vi.waitFor(() => expect(cards()).toHaveLength(0));

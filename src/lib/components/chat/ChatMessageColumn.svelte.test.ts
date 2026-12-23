@@ -1,9 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
+import { tick } from "svelte";
 import { markdownPoolReady } from "#lib/utils/markdownWorkerPool.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import ChatMessageColumnTestHost from "./ChatMessageColumnTestHost.svelte";
 import type { Message } from "#lib/types/Message.ts";
-import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import {
+	MessageElicitationUpdateType,
+	MessageUpdateType,
+	type MessageUpdate,
+} from "#lib/types/MessageUpdate.ts";
 
 const user = (id: string, text: string): Message => ({
 	id,
@@ -297,3 +302,538 @@ function first_wrapper(scrollEl: HTMLElement): HTMLElement | null {
 	}
 	return null;
 }
+
+describe("drawing only the newest turns of a long chat", () => {
+	/** `count` turns of two one-line messages: `<prefix>u0`, `<prefix>a0`, … */
+	const chat = (prefix: string, count: number): Message[] =>
+		Array.from({ length: count }, (_, i) => [
+			user(`${prefix}u${i}`, `${prefix} prompt ${i}`),
+			assistant(`${prefix}a${i}`, `${prefix} answer ${i}`),
+		]).flat();
+
+	type Host = {
+		setConversationKey(key: string): void;
+		setMessages(messages: Message[]): void;
+		append(...messages: Message[]): void;
+	};
+
+	const nodes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-message-id]")];
+	const ids = (root: HTMLElement) => nodes(root).map((n) => n.dataset.messageId as string);
+	const node = (root: HTMLElement, id: string) =>
+		root.querySelector<HTMLElement>(`[data-message-id="${id}"]`) as HTMLElement;
+	const offset = (el: HTMLElement, target: HTMLElement) =>
+		target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+
+	/** Scrolls as a reader does: with a wheel behind it. */
+	function scrollAsReader(el: HTMLElement, top: number) {
+		el.dispatchEvent(new WheelEvent("wheel", { deltaY: -500, bubbles: true, cancelable: true }));
+		el.scrollTop = top;
+	}
+
+	async function open(initial: Message[], extra: Record<string, unknown> = {}) {
+		const view = await renderWithApp(ChatMessageColumnTestHost, {
+			initial,
+			page: [],
+			drawNewestOnly: true,
+			...extra,
+		});
+		const el = scroller(view.container);
+		await rested(el);
+		return { view, el, host: view.component as unknown as Host, root: view.container };
+	}
+
+	it("opens on the newest turns, at the bottom", async () => {
+		const { el, root } = await open(chat("l", 60));
+		expect(ids(root)).toHaveLength(40);
+		expect(ids(root)[0]).toBe("lu40");
+		expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBeLessThan(2);
+	});
+
+	it("leaves a caller that does not ask for it (the agent panel) with everything mounted", async () => {
+		const { el, root } = await open(chat("l", 60), { drawNewestOnly: false });
+		expect(ids(root)).toHaveLength(120);
+		scrollAsReader(el, 0);
+		await settled();
+		expect(ids(root)).toHaveLength(120);
+	});
+
+	it("draws older turns near the top, holding the visible message and keeping its node", async () => {
+		const { el, root } = await open(chat("l", 60));
+		const anchor = node(root, "lu40");
+		const last = node(root, "la59");
+		// Just inside the near-top zone, so one batch is enough.
+		scrollAsReader(el, 300);
+		const before = offset(el, anchor);
+		await vi.waitFor(() => expect(ids(root)).toHaveLength(80));
+		await rested(el);
+		expect(ids(root)[0]).toBe("lu20");
+		expect(node(root, "lu40")).toBe(anchor);
+		expect(node(root, "la59")).toBe(last);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+
+		scrollAsReader(el, 0);
+		await vi.waitFor(() => expect(ids(root)).toHaveLength(120));
+		expect(ids(root)[0]).toBe("lu0");
+	});
+
+	it("fills a window too short to scroll without being asked", async () => {
+		const { el, root } = await open(chat("l", 60), { height: 2500 });
+		await vi.waitFor(() => expect(ids(root).length).toBeGreaterThan(40));
+		await rested(el);
+		expect(ids(root).length === 120 || el.scrollTop > el.clientHeight).toBe(true);
+		// Still following the end.
+		expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBeLessThan(2);
+	});
+
+	it.each([
+		["short to long", chat("s", 2), chat("l", 60), 40],
+		["long to short", chat("l", 60), chat("s", 2), 4],
+		["long to long", chat("m", 90), chat("l", 60), 40],
+	])(
+		"switches %s, key first and messages after, without mounting more or less than the window",
+		async (_, from, to, expected) => {
+			const { el, root, host } = await open(from);
+			const fresh = new Set(to.map((m) => m.id));
+			const mounted = new Set<string>();
+			const observer = new MutationObserver(() => {
+				for (const id of ids(root)) if (fresh.has(id)) mounted.add(id);
+			});
+			observer.observe(root, { childList: true, subtree: true });
+			host.setConversationKey("other");
+			await settled();
+			host.setMessages(to);
+			await rested(el);
+			observer.disconnect();
+			expect(mounted.size).toBe(expected);
+			expect(ids(root)).toHaveLength(expected);
+		}
+	);
+
+	it("keeps the drawn turns when new ones arrive", async () => {
+		const { el, root, host } = await open(chat("l", 60));
+		const first = node(root, "lu40");
+		host.append(...chat("n", 25));
+		await rested(el);
+		expect(ids(root)).toHaveLength(90);
+		expect(node(root, "lu40")).toBe(first);
+	});
+
+	it("does not pull the view back from a message sent right after a reveal", async () => {
+		const { el, root, host } = await open(chat("l", 60));
+		scrollAsReader(el, 0);
+		await vi.waitFor(() => expect(ids(root).length).toBeGreaterThan(40));
+		await rested(el);
+		(host as Host & { send(...messages: Message[]): void }).send(...chat("n", 1));
+		await rested(el);
+		await vi.waitFor(
+			() => expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBeLessThan(2),
+			{
+				timeout: 5000,
+			}
+		);
+	});
+
+	it("draws more for the previous-message button at the first drawn turn", async () => {
+		const { view, el, root } = await open(chat("l", 60));
+		scrollAsReader(el, el.scrollHeight - el.clientHeight - 800);
+		const button = await vi.waitFor(() => {
+			const found = view.container.querySelector<HTMLButtonElement>(
+				'button[aria-label="Scroll to previous message"]'
+			);
+			if (!found) throw new Error("no button yet");
+			return found;
+		});
+		expect(ids(root)).toHaveLength(40);
+		// Clicked before the scroll event of this move is delivered.
+		scrollAsReader(el, 0);
+		button.click();
+		expect(ids(root)).toHaveLength(80);
+		await vi.waitFor(() => expect(Math.abs(offset(el, node(root, "lu39")))).toBeLessThan(80), {
+			timeout: 5000,
+		});
+	});
+
+	it.each([
+		["ctrlKey", { ctrlKey: true }],
+		["metaKey", { metaKey: true }],
+	])("draws everything for the browser's find (%s), holding the position", async (_, mod) => {
+		const { el, root } = await open(chat("l", 60));
+		scrollAsReader(el, el.scrollHeight - el.clientHeight - 500);
+		await settled();
+		const anchor = node(root, "la55");
+		const before = offset(el, anchor);
+		const event = new KeyboardEvent("keydown", {
+			key: "f",
+			bubbles: true,
+			cancelable: true,
+			...mod,
+		});
+		document.body.dispatchEvent(event);
+		// At once: the find box searches what is there when it opens.
+		expect(ids(root)).toHaveLength(120);
+		expect(event.defaultPrevented).toBe(false);
+		await rested(el);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+	});
+});
+
+describe("holding the view while older turns take their height", () => {
+	/** Markdown that is much taller rendered than as its plain fallback, and
+	 * distinct per message (identical text would come from the render cache). */
+	const rich = (label: string) =>
+		[
+			`## Heading ${label}`,
+			`| ${label} | value |\n| --- | --- |\n| one ${label} | 1 |\n| two ${label} | 2 |`,
+			`\`\`\`js\nconst a = "${label}";\nconsole.log(a);\n\`\`\``,
+			`- first ${label}\n- second ${label}\n- third ${label}`,
+		].join("\n\n");
+
+	const richChat = (prefix: string, count: number): Message[] =>
+		Array.from({ length: count }, (_, i) => [
+			user(`${prefix}u${i}`, `${prefix} prompt ${i}`),
+			assistant(`${prefix}a${i}`, rich(`${prefix}${i}`)),
+		]).flat();
+
+	type Host = {
+		setMessages(messages: Message[]): void;
+		switchBranch(messages: Message[]): void;
+	};
+
+	const node = (root: HTMLElement, id: string) =>
+		root.querySelector<HTMLElement>(`[data-message-id="${id}"]`) as HTMLElement;
+	const count = (root: HTMLElement) => root.querySelectorAll("[data-message-id]").length;
+	const offset = (el: HTMLElement, target: Element) =>
+		target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+	const frames = async (n = 3) => {
+		for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
+	};
+	const wheel = (el: HTMLElement) =>
+		el.dispatchEvent(new WheelEvent("wheel", { deltaY: -500, bubbles: true, cancelable: true }));
+	/** The first message that starts inside the view: the one being read. */
+	const reading = (el: HTMLElement) =>
+		[...el.querySelectorAll<HTMLElement>("[data-message-id]")].find(
+			(m) => offset(el, m) >= 0
+		) as HTMLElement;
+
+	async function open(initial: Message[]) {
+		const view = await renderWithApp(ChatMessageColumnTestHost, {
+			initial,
+			page: [],
+			drawNewestOnly: true,
+		});
+		const el = scroller(view.container);
+		await rested(el);
+		// Safari has no native scroll anchoring to absorb any of this.
+		(first_wrapper(el) as HTMLElement).style.overflowAnchor = "none";
+		return { el, root: view.container, host: view.component as unknown as Host };
+	}
+
+	/** The reader goes near the top, and one more batch is drawn. */
+	async function reveal(el: HTMLElement, root: HTMLElement) {
+		wheel(el);
+		el.scrollTop = 300;
+		await vi.waitFor(() => expect(count(root)).toBe(80), { interval: 5 });
+	}
+
+	it("does not pull back a reader who scrolls on with no new input event", async () => {
+		const { el, root } = await open(richChat("a", 60));
+		await reveal(el, root);
+		await rested(el);
+		// A touch flick or a dragged scrollbar: only scroll events.
+		el.scrollTop += 700;
+		await frames();
+		const seen = reading(el);
+		const before = offset(el, seen);
+		node(root, "aa59").style.paddingBottom = "37px";
+		await frames();
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+	});
+
+	it("keeps holding after a wheel tick while the new markdown lands", async () => {
+		const { el, root } = await open(richChat("b", 60));
+		await reveal(el, root);
+		wheel(el);
+		const anchor = node(root, "bu40");
+		const before = offset(el, anchor);
+		const height = el.scrollHeight;
+		await rested(el);
+		// The markdown did land late (and here is shorter than its fallback).
+		expect(Math.abs(el.scrollHeight - height)).toBeGreaterThan(200);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+	});
+
+	it("holds what a reader in the new batch sees, whatever grows above or below", async () => {
+		const { el, root } = await open(richChat("c", 60));
+		await reveal(el, root);
+		await rested(el);
+		wheel(el);
+		el.scrollTop -= 900;
+		await frames();
+		const seen = reading(el);
+		expect(Number(seen.dataset.messageId?.slice(2))).toBeLessThan(40);
+		const before = offset(el, seen);
+
+		node(root, "ca20").style.paddingBottom = "53px";
+		await frames();
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+		node(root, "ca59").style.paddingBottom = "41px";
+		await frames();
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+
+		// Inside the message that crosses the top edge, above that edge.
+		const parts = [...el.querySelectorAll<HTMLElement>("[data-message-id] h2")];
+		const above = parts.filter((h) => offset(el, h) < 0).at(-1) as HTMLElement;
+		const after = parts.find((h) => offset(el, h) >= 0) as HTMLElement;
+		const straddling = above.closest("[data-message-id]") as HTMLElement;
+		expect(offset(el, straddling)).toBeLessThan(0);
+		const heading = offset(el, after);
+		above.style.paddingBottom = "29px";
+		await frames();
+		expect(Math.abs(offset(el, after) - heading)).toBeLessThan(2);
+	});
+
+	it.each([
+		["its text", 40],
+		["its bottom padding", 6],
+	])("holds what is below a message as its markdown lands, the top edge in %s", async (_, px) => {
+		const p = `k${px}`;
+		const { el, root } = await open(richChat(p, 60));
+		await reveal(el, root);
+		// A little into the newest of the messages just drawn, not rendered yet.
+		const straddling = node(root, `${p}a39`);
+		el.scrollTop += offset(el, straddling) + straddling.offsetHeight - px;
+		const below = node(root, `${p}u40`);
+		const before = offset(el, below);
+		const height = straddling.offsetHeight;
+		await rested(el);
+		expect(Math.abs(straddling.offsetHeight - height)).toBeGreaterThan(20);
+		expect(Math.abs(offset(el, below) - before)).toBeLessThan(2);
+	});
+
+	it.each([
+		["a branch switch", "switchBranch"],
+		["a regenerate", "setMessages"],
+	] as const)("keeps the message in view over %s onto a shorter path", async (_, how) => {
+		const prefix = how === "switchBranch" ? "d" : "e";
+		const all = richChat(prefix, 60);
+		const { el, root, host } = await open(all);
+		wheel(el);
+		el.scrollTop = node(root, `${prefix}u45`).offsetTop;
+		await frames();
+		const anchor = node(root, `${prefix}a45`);
+		const before = offset(el, anchor);
+		host[how]([...all.slice(0, 109), assistant(`${prefix}new`, rich(`${prefix} new`))]);
+		await rested(el);
+		expect(node(root, `${prefix}new`)).not.toBeNull();
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+		expect(count(root)).toBe(30);
+	});
+
+	it.each(
+		[150, 300, 450].flatMap((distance) => [
+			["a prepended page", distance],
+			["the browser's find", distance],
+		])
+	)(
+		"keeps a reader in place over %s that shrinks above them, %i px from the end",
+		async (how, distance) => {
+			const paged = how === "a prepended page";
+			const prefix = `${paged ? "p" : "q"}${distance}`;
+			const all = richChat(prefix, 60);
+			const view = await renderWithApp(ChatMessageColumnTestHost, {
+				initial: paged ? all.slice(80) : all,
+				page: paged ? all.slice(0, 80) : [],
+				drawNewestOnly: !paged,
+			});
+			const el = scroller(view.container);
+			await rested(el);
+			(first_wrapper(el) as HTMLElement).style.overflowAnchor = "none";
+			const fromEnd = () => el.scrollHeight - el.clientHeight - el.scrollTop;
+			wheel(el);
+			el.scrollTop = el.scrollHeight - el.clientHeight - Number(distance);
+			await frames();
+			// The message crossing the top edge: this near the end none may start in view.
+			const read = [...el.querySelectorAll<HTMLElement>("[data-message-id]")].find(
+				(m) => m.getBoundingClientRect().bottom > el.getBoundingClientRect().top
+			) as HTMLElement;
+			const id = read.dataset.messageId as string;
+			const before = offset(el, node(view.container, id));
+			if (paged) (view.component as unknown as { prependPage(): void }).prependPage();
+			else
+				document.body.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true })
+				);
+			await rested(el);
+			expect(count(view.container)).toBe(120);
+			expect(Math.abs(offset(el, node(view.container, id)) - before)).toBeLessThan(2);
+			expect(fromEnd()).toBeGreaterThan(Number(distance) - 2);
+		}
+	);
+
+	it("opens an edit where the message was, also while the view is held", async () => {
+		const { el, root } = await open(richChat("m", 60));
+		await reveal(el, root);
+		await rested(el);
+		el.scrollTop += offset(el, node(root, "mu40")) + 4;
+		await frames();
+		expect(el.style.overflowAnchor).toBe("none");
+		const before = offset(el, node(root, "mu40"));
+		const edit = node(root, "mu40").querySelector<HTMLElement>('[title="Edit"]');
+		if (!edit) throw new Error("no edit button");
+		edit.click();
+		await vi.waitFor(() => expect(node(root, "mu40").querySelector("textarea")).not.toBeNull());
+		await frames(5);
+		expect(Math.abs(offset(el, node(root, "mu40")) - before)).toBeLessThan(2);
+	});
+
+	it("leaves a reader who jumps far where they landed when a height changes in that frame", async () => {
+		const { el, root } = await open(richChat("z", 60));
+		await reveal(el, root);
+		await rested(el);
+		wheel(el);
+		el.scrollTop = 1000;
+		const seen = reading(el);
+		const before = offset(el, seen);
+		// Above where the reader was, below where they are now.
+		node(root, "za35").style.paddingBottom = "60px";
+		expect(offset(el, node(root, "za35"))).toBeGreaterThan(el.clientHeight);
+		await frames(4);
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+	});
+
+	it("holds the place of a reader who jumps down when a height above changes in that frame", async () => {
+		const { el, root } = await open(richChat("y", 60));
+		await reveal(el, root);
+		await rested(el);
+		wheel(el);
+		el.scrollTop += 3 * el.clientHeight;
+		const seen = reading(el);
+		const before = offset(el, seen);
+		node(root, "ya22").style.paddingBottom = "60px";
+		await frames(4);
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+	});
+
+	it("does not drift over many small height changes above", async () => {
+		const { el, root } = await open(richChat("i", 60));
+		await reveal(el, root);
+		await rested(el);
+		const seen = reading(el);
+		const before = offset(el, seen);
+		const above = node(root, "ia30");
+		for (let i = 1; i <= 60; i++) {
+			above.style.paddingBottom = `${i * 0.4}px`;
+			await frames(2);
+		}
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(1);
+	});
+
+	it("writes nothing while only the reader scrolls, where positions are whole pixels", async () => {
+		const { el, root } = await open(richChat("j", 60));
+		const real = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+		if (!real?.set || !real.get) throw new Error("no scrollTop");
+		await reveal(el, root);
+		await rested(el);
+		let writes = 0;
+		// As WebKit does: the fraction of a written position is dropped.
+		Object.defineProperty(el, "scrollTop", {
+			configurable: true,
+			get: () => real.get?.call(el),
+			set: (top: number) => {
+				writes += 1;
+				real.set?.call(el, Math.trunc(top));
+			},
+		});
+		node(root, "ja30").style.paddingBottom = "20.7px";
+		await vi.waitFor(() => expect(writes).toBe(1));
+		for (let i = 0; i < 8; i++) {
+			real.set.call(el, el.scrollTop + 10);
+			await frames(2);
+		}
+		expect(writes).toBe(1);
+		Reflect.deleteProperty(el, "scrollTop");
+	});
+
+	it("turns native anchoring off for the hold and back on after it", async () => {
+		const { el, root } = await open(richChat("f", 60));
+		await reveal(el, root);
+		expect(el.style.overflowAnchor).toBe("none");
+		await rested(el);
+		await vi.waitFor(() => expect(el.style.overflowAnchor).toBe("auto"), { timeout: 8000 });
+	});
+
+	it("draws one batch at a time under a finger when the position write is lost", async () => {
+		const { el, root } = await open(richChat("g", 80));
+		const real = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+		if (!real?.set || !real.get) throw new Error("no scrollTop");
+		const touch = new Touch({ identifier: 1, target: el, clientX: 200, clientY: 100 });
+		el.dispatchEvent(new TouchEvent("touchstart", { touches: [touch], bubbles: true }));
+		wheel(el);
+		el.scrollTop = 0;
+		// As iOS does under a finger: writes are dropped.
+		Object.defineProperty(el, "scrollTop", {
+			configurable: true,
+			get: () => real.get?.call(el),
+			set: () => {},
+		});
+		await vi.waitFor(() => expect(count(root)).toBe(80));
+		// The finger keeps moving: scroll events away from anything written here.
+		for (let i = 0; i < 20; i++) {
+			const move = new Touch({ identifier: 1, target: el, clientX: 200, clientY: 100 + i * 5 });
+			el.dispatchEvent(new TouchEvent("touchmove", { touches: [move], bubbles: true }));
+			real.set.call(el, i % 2 ? 0 : 40);
+			await new Promise((r) => setTimeout(r, 30));
+		}
+		expect(count(root)).toBe(80);
+		Reflect.deleteProperty(el, "scrollTop");
+		el.dispatchEvent(new TouchEvent("touchend", { touches: [], bubbles: true }));
+	});
+
+	const asking = (message: Message): Message => ({
+		...message,
+		updates: [
+			{
+				type: MessageUpdateType.Elicitation,
+				subtype: MessageElicitationUpdateType.Request,
+				request: {
+					elicitationId: "ask",
+					toolCallId: "call",
+					serverName: "Server",
+					toolName: "tool",
+					message: "Go on?",
+					mode: "form",
+					fields: [],
+				},
+			} as unknown as MessageUpdate,
+		],
+	});
+
+	it("draws nothing for a card that is gone again before it could be drawn", async () => {
+		const all = richChat("j", 60);
+		const { root, host } = await open(all);
+		host.setMessages([...all.slice(0, 61), asking(all[61]), ...all.slice(62)]);
+		await tick();
+		host.setMessages([...all]);
+		await frames();
+		expect(count(root)).toBe(40);
+	});
+
+	it("draws a card that turns up above the window, holding the view", async () => {
+		const all = richChat("h", 60);
+		const { el, root, host } = await open(all);
+		wheel(el);
+		el.scrollTop = node(root, "hu50").offsetTop;
+		await frames();
+		const anchor = node(root, "ha50");
+		const before = offset(el, anchor);
+		host.setMessages([
+			...all.slice(0, 61),
+			asking(all[61]),
+			...all.slice(62),
+			user("hmore", "more"),
+		]);
+		await vi.waitFor(() => expect(node(root, "hu30")).not.toBeNull());
+		await rested(el);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+	});
+});

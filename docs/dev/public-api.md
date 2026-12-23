@@ -67,8 +67,9 @@ it: an app has none, even when its user is an administrator.
 - **A route's own refusals that need no body** (a feature off, a missing token, a rate limit) go
   in `apiRoute`'s `before`, which runs before the body is read.
 - **Connectors** are switched per user (ADR 0104): there is no switch per tool or per chat.
-  Turning on a computer's connector asks for a recent sign-in: only some requests need it, so the
-  entry lists `reauth_required` and the route calls `requireRecentSignIn`.
+  With an app's token, turning on a computer's connector asks for a recent sign-in; the web's
+  cookie session is not asked, as the web never did. Only some requests need it, so the entry
+  lists `reauth_required` and the route calls `requireRecentSignIn`.
 - **Left out of the settings**, as only the web page uses them: `accent`, `sidebar`, `background`,
   `streamingMode`, `directPaste`, `hapticsEnabled`, `hidePromptExamples` and
   `pyodidePyPiInstallEnabled` (Python in the browser).

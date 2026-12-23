@@ -385,6 +385,14 @@ be added to `EXTERNAL_BUILTIN_TOOLS`. Approvals are unchanged. A connector tool'
 
 Full reference: [docs/dev/mcp-connectors.md](docs/dev/mcp-connectors.md).
 
+### Long chats
+
+The chat mounts only its newest turns and draws older ones as the reader goes up,
+so a message's component may not exist. Don't depend on it for anything that must
+happen unseen.
+
+Full reference: [docs/dev/long-chats.md](docs/dev/long-chats.md).
+
 ### Sidebar and signing out
 
 Tree contents load when opened, never on page load; `--nav-width` is one

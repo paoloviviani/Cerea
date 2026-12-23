@@ -3,14 +3,14 @@ import { render } from "vitest-browser-svelte";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 
 /** The wake is a POST, so what reaches the server is the assertion worth making. */
-let sent: Array<{ url: string; body: Record<string, unknown> }>;
+let sent: Array<{ url: string; method?: string }>;
 let respond: () => Response;
 
 beforeEach(() => {
 	sent = [];
-	respond = () => new Response(JSON.stringify({ ok: true }), { status: 200 });
+	respond = () => Response.json({});
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-		sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+		sent.push({ url: String(url), method: init?.method });
 		return respond();
 	});
 });
@@ -42,8 +42,8 @@ describe("the wait pill", () => {
 		wakeButton(baseElement)?.click();
 
 		await vi.waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0].url).toContain("/conversation/conv-1/wake");
-		expect(sent[0].body).toEqual({ messageId: "msg-1" });
+		expect(sent[0].url).toContain("/api/v3/conversations/conv-1/messages/msg-1/wake");
+		expect(sent[0].method).toBe("POST");
 	});
 
 	it("stops counting down once the wake is accepted", async () => {
