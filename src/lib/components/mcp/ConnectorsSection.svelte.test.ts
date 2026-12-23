@@ -660,3 +660,169 @@ describe("ConnectorsSection: what a failed sign-in callback says", () => {
 			.toBeInTheDocument();
 	});
 });
+
+describe("ConnectorsSection: what each action sends", () => {
+	beforeEach(() => {
+		vi.unstubAllGlobals();
+		connectors.set([]);
+		allMcpServers.set([]);
+		setPage({ url: "/chat/resources" });
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	type Call = { method: string; url: string; body?: unknown };
+
+	async function shown(view: McpConnectorView, answer: () => Response = () => Response.json({})) {
+		const calls: Call[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = String(input);
+				const method = init?.method ?? "GET";
+				if (method === "GET") return connectorListing([view]);
+				calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+				return answer();
+			})
+		);
+		const screen = await mount();
+		await expect.element(screen.getByText(view.name, { exact: true })).toBeInTheDocument();
+		return { screen, calls };
+	}
+
+	const button = (root: HTMLElement, text: string) =>
+		[...root.querySelectorAll("button")].find(
+			(b) => b.textContent?.trim() === text
+		) as HTMLButtonElement;
+	/** Once it is drawn as usable: a click on a disabled button does nothing. */
+	const press = async (root: HTMLElement, text: string) => {
+		await vi.waitFor(() => expect(button(root, text)?.disabled).toBe(false));
+		button(root, text).click();
+	};
+	const type = (field: Element | null, value: string) => {
+		const input = field as HTMLInputElement;
+		input.value = value;
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	};
+	const found = (root: HTMLElement, selector: string) =>
+		vi.waitFor(() => {
+			const element = root.querySelector(selector);
+			expect(element).not.toBeNull();
+			return element as HTMLElement;
+		});
+	const sent = async (calls: Call[]) => {
+		await vi.waitFor(() => expect(calls).toHaveLength(1));
+		return calls[0];
+	};
+
+	const oauth = (extra: Partial<McpConnectorView> = {}) =>
+		connector({ id: "o", name: "Oauth", auth: "oauth", ...extra });
+	const post = (path: string, body: object) => ({
+		method: "POST",
+		url: `/api/v3/connectors/${path}`,
+		body,
+	});
+	const patch = (body: object) => ({ method: "PATCH", url: "/api/v3/connectors", body });
+
+	it("sign in: the page to come back to", async () => {
+		const { screen, calls } = await shown(oauth({ connected: false, canAuthorize: true }), () =>
+			Response.json({ authorizeUrl: "#consent" })
+		);
+		await press(screen.baseElement, "Sign in");
+		expect(await sent(calls)).toEqual(
+			post("sign-in", { id: "connector:o", next: "/chat/resources" })
+		);
+	});
+
+	it("check and disconnect", async () => {
+		const { screen, calls } = await shown(oauth());
+		await press(screen.baseElement, "Check");
+		await sent(calls);
+		await press(screen.baseElement, "Disconnect");
+		await vi.waitFor(() => expect(calls).toHaveLength(2));
+		expect(calls).toEqual([
+			post("check", { id: "connector:o" }),
+			post("sign-out", { id: "connector:o" }),
+		]);
+	});
+
+	it("edit: the changed scopes, and no unchanged address", async () => {
+		const { screen, calls } = await shown(oauth({ scopes: ["a"] }));
+		await press(screen.baseElement, "Edit");
+		type(await found(screen.baseElement, "form textarea"), "a b");
+		await press(screen.baseElement, "Save changes");
+		expect(await sent(calls)).toEqual(
+			patch({ id: "connector:o", name: "Oauth", scopes: ["a", "b"] })
+		);
+	});
+
+	it("edit: a changed address, and removing the saved key", async () => {
+		const { screen, calls } = await shown(connector({ id: "k", name: "Keyed", auth: "token" }));
+		await press(screen.baseElement, "Edit");
+		type(await found(screen.baseElement, 'form input[type="url"]'), "https://new.test/mcp");
+		const remove = [...screen.baseElement.querySelectorAll("label")].find((label) =>
+			label.textContent?.includes("Remove the saved access key")
+		);
+		remove?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+		await press(screen.baseElement, "Save changes");
+		expect(await sent(calls)).toEqual(
+			patch({
+				id: "connector:k",
+				name: "Keyed",
+				url: "https://new.test/mcp",
+				auth: { type: "none" },
+			})
+		);
+	});
+
+	it("add app details: the client and its secret", async () => {
+		const { screen, calls } = await shown(oauth({ connected: false }));
+		await press(screen.baseElement, "Add app details");
+		const id = await found(screen.baseElement, 'form input[placeholder="Client ID"]');
+		type(id, "mine");
+		type(screen.baseElement.querySelector('form input[type="password"]'), "hush");
+		type(screen.baseElement.querySelector("form textarea"), "read");
+		await press(screen.baseElement, "Save");
+		expect(await sent(calls)).toEqual(
+			patch({
+				id: "connector:o",
+				auth: { type: "oauth_client", clientId: "mine", clientSecret: "hush" },
+				scopes: ["read"],
+			})
+		);
+	});
+
+	const ownKey = () =>
+		connector({ id: "u", name: "Own", auth: "user-key", scope: "deployment", manageable: false });
+	const keyUrl = { method: "PUT", url: "/api/v3/connectors/key" };
+
+	it("save, check and remove the user's own key", async () => {
+		vi.stubGlobal("confirm", () => true);
+		const { screen, calls } = await shown(ownKey());
+		await press(screen.baseElement, "Replace key");
+		type(await found(screen.baseElement, '[data-testid="key-form"] input'), " sk ");
+		await press(screen.baseElement, "Save");
+		await vi.waitFor(() =>
+			expect(screen.baseElement.querySelector('[data-testid="key-form"]')).toBeNull()
+		);
+		await press(screen.baseElement, "Check key");
+		await vi.waitFor(() => expect(calls).toHaveLength(2));
+		await press(screen.baseElement, "Remove key");
+		await vi.waitFor(() => expect(calls).toHaveLength(3));
+		expect(calls).toEqual([
+			{ ...keyUrl, body: { id: "connector:u", key: "sk" } },
+			{ ...keyUrl, body: { id: "connector:u" } },
+			post("sign-out", { id: "connector:u" }),
+		]);
+	});
+
+	it("says a name is taken only for a conflict about the name", async () => {
+		const { screen } = await shown(oauth(), () =>
+			Response.json({ code: "conflict", detail: "It changed meanwhile." }, { status: 409 })
+		);
+		await press(screen.baseElement, "Edit");
+		await found(screen.baseElement, "form textarea");
+		await press(screen.baseElement, "Save changes");
+		await expect.element(screen.getByText("It changed meanwhile.")).toBeInTheDocument();
+		expect(screen.baseElement.querySelector('[data-testid="name-error"]')).toBeNull();
+	});
+});

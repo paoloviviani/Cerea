@@ -1126,6 +1126,7 @@
 	"app.file_drop.remove": "Remove {name}",
 	"app.file_drop.too_big": "Too big to add: {files}",
 	"app.gateway.answered": "Something went wrong ({status}). Try again.",
+	"app.signed_out": "You are signed out. Sign in again.",
 	"app.home.attachments_failed": "Could not load {count} attachment(s).",
 	"app.home.no_models": "No models available",
 	"app.home.no_models_detail": "No models are available yet. Ask your administrator to set one up, then reload this page.",

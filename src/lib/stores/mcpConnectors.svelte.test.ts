@@ -109,7 +109,7 @@ describe("setConnectorEnabled", () => {
 		);
 
 		await expect(setConnectorEnabled("connector:a", false)).rejects.toThrow(
-			"The request failed (401)."
+			"You are signed out. Sign in again."
 		);
 	});
 
@@ -193,12 +193,86 @@ describe("refreshConnectors", () => {
 				view("unchecked", { updatedAt: "2026-01-02T00:00:00.000Z" }),
 				view("empty", {
 					checkedAt: "2026-01-01T00:00:00.000Z",
+					updatedAt: "2026-01-01T12:00:00.000Z",
+				}),
+				view("failed", {
+					checkedAt: "2026-01-01T00:00:00.000Z",
 					updatedAt: "2026-01-01T00:00:00.000Z",
+					lastError: "it broke",
 				}),
 			])
 		);
 		await refreshConnectors();
-		expect(get(connectors).map((c) => c.tools)).toEqual([undefined, []]);
+		expect(get(connectors).map((c) => c.tools)).toEqual([undefined, [], undefined]);
+	});
+
+	it("gives the screens every field back as the old route did", async () => {
+		const at = (day: string) => `2026-01-${day}T00:00:00.000Z`;
+		const remote = (id: string, extra: Partial<McpConnectorView>) =>
+			view(id, { appsAllowed: true, scopesSupported: [], ...extra });
+		const views: McpConnectorView[] = [
+			remote("own", {
+				updatedAt: at("03"),
+				auth: "oauth",
+				connected: false,
+				canAuthorize: true,
+				appsAllowed: false,
+				nameClash: true,
+				description: "Notes.",
+				clientId: "by-hand",
+				registrationSource: "static",
+				issuer: "https://issuer.test",
+				scopes: ["read"],
+				scopesSupported: ["read", "write"],
+				tools: [{ name: "look", description: "Look." }, { name: "bare" }],
+				lastError: "it broke",
+				checkedAt: at("02"),
+			}),
+			remote("shared", {
+				updatedAt: at("02"),
+				scope: "deployment",
+				mode: "locked",
+				manageable: false,
+				enabled: false,
+				auth: "token",
+				tokenHeader: "X-K",
+				clientId: "registered",
+				registrationSource: "dcr",
+			}),
+			remote("keyed", {
+				updatedAt: at("01"),
+				scope: "deployment",
+				mode: "on",
+				auth: "user-key",
+				connected: false,
+				keyRefused: true,
+				keyHelpText: "Make one.",
+				keyHelpUrl: "https://help.test",
+			}),
+			view("local:d1:web", {
+				key: "local:d1:web",
+				url: "",
+				updatedAt: "",
+				auth: "oauth",
+				manageable: false,
+				connected: false,
+				canAuthorize: true,
+				tools: [],
+				local: {
+					deviceId: "d1",
+					machineName: "laptop",
+					server: "web",
+					transport: "http",
+					state: "needs-login",
+					description: "Web.",
+					detail: "Sign in.",
+					allowedTools: [],
+				},
+			}),
+		];
+		stub(() => connectorListing(views));
+		await refreshConnectors();
+		expect(get(connectors)).toEqual(views);
 	});
 
 	it("is a failed, empty list for a signed-out visitor", async () => {
@@ -235,10 +309,16 @@ describe("addConnector", () => {
 			})
 		).toEqual({ ...named, auth: { type: "key", key: "t", header: "X-K", prefix: "" } });
 		expect(
-			await bodyFor({ ...named, authMode: "oauth_static", clientId: "id", scopes: "a, b\nc" })
+			await bodyFor({
+				...named,
+				authMode: "oauth_static",
+				clientId: "id",
+				clientSecret: "s",
+				scopes: "a, b\nc",
+			})
 		).toEqual({
 			...named,
-			auth: { type: "oauth_client", clientId: "id" },
+			auth: { type: "oauth_client", clientId: "id", clientSecret: "s" },
 			scopes: ["a", "b", "c"],
 		});
 	});

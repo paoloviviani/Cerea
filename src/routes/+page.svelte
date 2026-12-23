@@ -105,9 +105,11 @@
 				});
 			} catch (err) {
 				if (!(err instanceof ApiV3Error)) throw err;
-				const errorMessage = errorSentence(err, ERROR_MESSAGES.default, (status) =>
-					status === 401 ? ERROR_MESSAGES.authOnly : ERROR_MESSAGES.default
-				);
+				// This page had its own sentence for a lost sign-in already.
+				const errorMessage =
+					err.status === 401
+						? ERROR_MESSAGES.authOnly
+						: errorSentence(err, ERROR_MESSAGES.default, () => ERROR_MESSAGES.default);
 				error.set(errorMessage);
 				console.error("Error while creating conversation: ", errorMessage);
 				// A failed send keeps its draft: the composer already cleared,

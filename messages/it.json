@@ -1136,6 +1136,7 @@
 	"app.file_drop.remove": "Rimuovi {name}",
 	"app.file_drop.too_big": "Troppo grandi per essere aggiunti: {files}",
 	"app.gateway.answered": "Qualcosa è andato storto ({status}). Riprova.",
+	"app.signed_out": "Sei stato disconnesso. Accedi di nuovo.",
 	"app.home.attachments_failed": "Impossibile caricare {count} allegato/i.",
 	"app.home.no_models": "Nessun modello disponibile",
 	"app.home.no_models_detail": "Non ci sono ancora modelli disponibili. Chiedi al tuo amministratore di configurarne uno, poi ricarica questa pagina.",

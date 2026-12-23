@@ -294,7 +294,8 @@
 			const key = editToken.trim();
 			await update(editing, {
 				name: editName.trim(),
-				url: editUrl.trim(),
+				// Only when changed, so that an address the contract would refuse stays as it is.
+				...(editUrl.trim() !== editing.url ? { url: editUrl.trim() } : {}),
 				...(clearEditToken
 					? { auth: { type: "none" } }
 					: key

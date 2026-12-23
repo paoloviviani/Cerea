@@ -22,9 +22,10 @@ const AUTH = { none: "none", key: "token", oauth: "oauth", own_key: "user-key" }
 function toView(item: ListedConnectorItem): McpConnectorView {
 	const { detail, computer } = item;
 	const deployment = item.kind === "deployment";
-	// An empty list means "none" only once the connector was checked.
+	// An empty list means "none" only after a check that worked, or where a computer allows none.
+	const known = detail ? detail.checkedAt && !detail.lastError : computer?.allowedTools;
 	const tools =
-		item.tools.length || detail?.checkedAt
+		item.tools.length || known
 			? item.tools.map(({ name, description }) => ({
 					name,
 					...(description ? { description } : {}),
@@ -57,7 +58,7 @@ function toView(item: ListedConnectorItem): McpConnectorView {
 				transport: computer.transport as "stdio" | "http" | "sse",
 				state: computer.state as NonNullable<McpConnectorView["local"]>["state"],
 				...(computer.description ? { description: computer.description } : {}),
-				...(computer.detail ? { detail: computer.detail } : {}),
+				...(computer.reason ? { detail: computer.reason } : {}),
 				...(computer.allowedTools ? { allowedTools: computer.allowedTools } : {}),
 			},
 		};
