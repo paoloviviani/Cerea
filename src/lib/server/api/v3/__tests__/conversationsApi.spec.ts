@@ -407,6 +407,98 @@ describe("one conversation", () => {
 	});
 });
 
+describe("a chat stored by an earlier version", () => {
+	const fields = [
+		"title",
+		"model",
+		"createdAt",
+		"updatedAt",
+		"lastActivityAt",
+		"toolApprovalOverride",
+		"reasoningEffort",
+		"knowledgeBaseIds",
+	];
+	const cases = fields.flatMap((field) => [
+		[field, "missing"],
+		[field, "null"],
+	]);
+
+	it.each(cases)("is changed, read and listed with %s %s", async (field, how) => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		await collections.conversations.updateOne(
+			{ _id },
+			how === "null" ? { $set: { [field]: null } } : { $unset: { [field]: "" } }
+		);
+		const params = { id: _id.toString() };
+		const changed = await call(one.PATCH, owner, { params, body: { webSearch: true } });
+		const read = await call(one.GET, owner, { params });
+		const listed = await call(list.GET, owner);
+		expect([changed.status, read.status, listed.status]).toEqual([200, 200, 200]);
+		expect(listed.body.items).toHaveLength(1);
+	});
+
+	it("says what stands in for what it lacks", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner, {
+			title: null,
+			model: null,
+			createdAt: null,
+			updatedAt: null,
+			lastActivityAt: null,
+		});
+		const res = await call(one.PATCH, owner, {
+			params: { id: _id.toString() },
+			body: { toolApproval: "always-allow" },
+		});
+		const made = _id.getTimestamp().toISOString();
+		expect(res.body).toMatchObject({
+			title: "",
+			model: "",
+			createdAt: made,
+			updatedAt: made,
+			lastActivityAt: made,
+			toolApproval: "always-allow",
+		});
+		const [row] = (await call(list.GET, owner)).body.items;
+		expect(row).toMatchObject({ title: "", model: "", updatedAt: made, lastActivityAt: made });
+
+		const later = new Date("2026-02-01T00:00:00Z");
+		await collections.conversations.updateOne({ _id }, { $set: { lastActivityAt: later } });
+		const read = await call(one.GET, owner, { params: { id: _id.toString() } });
+		expect(read.body.updatedAt).toBe(later.toISOString());
+	});
+
+	it("is paged over once, with or without an update time", async () => {
+		const { owner } = await twoUsers();
+		const stamp = new Date("2026-01-02T00:00:00Z");
+		for (const [title, updatedAt] of [
+			["dated", stamp],
+			["null", null],
+			["missing", undefined],
+			["null too", null],
+		] as const) {
+			const _id = await conversationOf(owner, { title, updatedAt, lastActivityAt: stamp });
+			if (updatedAt === undefined) {
+				await collections.conversations.updateOne({ _id }, { $unset: { updatedAt: "" } });
+			}
+		}
+		const seen: string[] = [];
+		let cursor = "";
+		for (let i = 0; i < 6; i++) {
+			const page = await call(list.GET, owner, {
+				query: `limit=1${cursor ? `&cursor=${cursor}` : ""}`,
+			});
+			expect(page.status).toBe(200);
+			seen.push(...page.body.items.map((c: { title: string }) => c.title));
+			cursor = page.body.nextCursor;
+			if (!cursor) break;
+		}
+		expect(seen[0]).toBe("dated");
+		expect([...seen].sort()).toEqual(["dated", "missing", "null", "null too"]);
+	});
+});
+
 describe("sub-agents and tasks", () => {
 	it("lists and pages a transcript", async () => {
 		const { owner } = await twoUsers();
