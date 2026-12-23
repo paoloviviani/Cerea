@@ -186,7 +186,12 @@ test("a card that follows a long message in the panel has its buttons in view", 
 	});
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
+	// An event pushed before the panel's stream is open would be lost.
+	const live = page.waitForResponse(
+		(r) => r.url().includes(`/agents/${sessionId}/stream`) && r.status() === 200
+	);
 	await page.getByRole("button", { name: `Follow ${own?.title} here` }).click();
+	await live;
 	const pane = page.getByTestId("agent-session-pane");
 	await expect(pane.getByRole("combobox")).toBeVisible({ timeout: 30_000 });
 	await sendFromPane(page, text);
