@@ -56,7 +56,7 @@ send, and what the first call stored stands.
 
 - Same ids and content: the first answer, or 410 `gone` once the reply was deleted. While the first
   call is still storing, the repeat waits a few seconds, then answers 503 with `Retry-After`.
-- Same `replyId`, other content: 409 `send_mismatch`.
+- Same `replyId`, other content: 409 `send_mismatch` (but see "A call that was only slow").
 - A call that stops renewing its lease (30 s) is taken over by the next repeat. Messages that carry
   one of the claim's run ids are its own: they are not added again, the old run's records are removed
   (nothing ran) and a new run is started. Uploads are taken and confirmed again.
@@ -87,7 +87,9 @@ keeps no turn record.
 A call that took over and then fails does not delete the claim, because the earlier call may still
 store its messages. It leaves the claim with no holder: the next repeat takes it at once, knows any
 such messages as its own and goes on with them instead of answering `id_in_use`. Other content with
-that `replyId` is still `send_mismatch`.
+that `replyId` is not held to it, since nothing was sent: it deletes the claim and is a new send, and the
+earlier call, if it goes on, removes only its own messages and answers `send_mismatch`. Where the
+earlier call's messages are already there, the new send is 409 `id_in_use`: new ids send it.
 
 ## Stopping
 
@@ -114,25 +116,26 @@ A run renews its gateway token from the background grant (`textGeneration/utils/
 app's run it asks only while the app's sign-in is active, and of the grant that sign-in was allowed
 over. A removed app's running reply goes on with the token it has and gets no new one.
 
-A background task keeps the `sessionId` of the app that started it (`appSession`): the app's reply
-that called for it, or the app that moved a web reply's sub-agent to the background. A task that no
-app started takes it from the first app's reply that sends it a message (`task_send`): at once when
-the task is not running, otherwise when the message is taken up. A coding-agent session keeps the
-`appSession` of the reply that last started or prompted it (`agent_start`, `agent_send`); a prompt
-from the web removes it. An approved call counts as made by whoever answered the approval. A sign-in
+A background task that an app started is held to that app's `sessionId` (`appSession`, with
+`appStarted`) from then on: the app's reply that called for it, or the app that moved a web reply's
+sub-agent to the background. A task the web started is held to whoever last sent it a message
+(`task_send`): an app's reply gives it that app, at once when the task is not running and otherwise
+when the message is taken up; a web reply ends the hold, at once, and is never refused. A coding-agent
+session keeps the `appSession` of the reply that last started or prompted it (`agent_start`,
+`agent_send`); a prompt from the web, by a reply or typed in the session's own page, removes it. An approved call counts as made by whoever answered the approval. A sign-in
 ends when the app is removed, lapses, or the grant it was allowed over is gone
 (`appSignIn/runSignIn.ts`).
 
 - Every run of the task checks the sign-in before it takes a token, also a follow-up (`task_send`,
-  which is refused outright). Once it has ended the task fails with "The app that started this task
+  which is refused outright for a task an app started). Once it has ended the task fails with "The app that started this task
   is no longer signed in." and takes no token. A run already going renews as before.
 - The turn that an end starts (`code/chatWake.ts`), of a task or of a session, runs under the app's
   `sessionId`. With the sign-in ended there is no turn: the chat is marked unread and the user is
   notified. Tasks and sessions of ended sign-ins are left out of a wake that reports others.
 - A wake that mixes web and app work runs as the user's own turn.
 
-Not held to any sign-in: tasks and sessions that no app's reply started or sent anything to, and
-those started on the web or by a schedule.
+Not held to any sign-in: tasks and sessions started on the web or by a schedule that no app's reply
+sent anything to since the web last did.
 
 What removing an app does not stop:
 
