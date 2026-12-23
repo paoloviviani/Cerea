@@ -4,7 +4,7 @@
  *
  * An entry holds the method, the path (a builder), and zod schemas for the path parameters, the
  * query, the body and the response. The routes parse their input with it (`codeRoute`,
- * `#lib/server/code/panel/route.ts`) and the client's `call(entry, input)` (`codeApi.ts`) takes its
+ * `#lib/server/code/panel/route.ts`) and the client's `call(entry, input)` (`code/client.ts`) takes its
  * types from it, so a path or body that changes fails type checking on both sides.
  *
  * Nothing here is new on the wire: the paths, methods, bodies, status codes and error messages are
