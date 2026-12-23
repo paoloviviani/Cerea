@@ -10,7 +10,8 @@ import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { conversationOwnerFilter } from "#lib/server/customModels.ts";
-import { turnModelFor } from "#lib/server/turnModel.ts";
+import { turnModelFor, UNREACHABLE } from "#lib/server/turnModel.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { ERROR_MESSAGES } from "#lib/stores/errors.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
@@ -40,6 +41,7 @@ export type TurnRefusal =
 	| "rate_limited"
 	| "too_many_messages"
 	| "model_gone"
+	| "model_unreachable"
 	| "no_parked_message"
 	| "server_resumed"
 	| "message_not_found"
@@ -212,6 +214,9 @@ export async function resolveTurnModel(
 	// that is gone falls back instead of failing the turn.
 	const model = await turnModelFor(locals, conv.model, await conversationOwnerFilter(conv));
 
+	if (model === UNREACHABLE) {
+		refuse("model_unreachable", 503, m["chat.errors.model_check_failed"]());
+	}
 	if (!model) {
 		refuse("model_gone", 410, "Model not available anymore");
 	}

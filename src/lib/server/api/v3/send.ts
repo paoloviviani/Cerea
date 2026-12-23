@@ -85,6 +85,7 @@ const REFUSALS: Record<TurnRefusal, ErrorCode> = {
 	rate_limited: "rate_limited",
 	too_many_messages: "limit_reached",
 	model_gone: "gone",
+	model_unreachable: "gateway_unavailable",
 	no_parked_message: "not_found",
 	server_resumed: "conflict",
 	message_not_found: "not_found",
@@ -96,7 +97,12 @@ const REFUSALS: Record<TurnRefusal, ErrorCode> = {
 const refuse: Refuse = (reason, _status, message) => {
 	throw new ApiProblem(
 		REFUSALS[reason],
-		reason === "parent_gone" ? "There is no such message." : message,
+		// For an app's author, in English.
+		reason === "parent_gone"
+			? "There is no such message."
+			: reason === "model_unreachable"
+				? "The model could not be checked just now. Try again."
+				: message,
 		reason === "message_too_long" ? { fields: ["body.text"] } : {}
 	);
 };

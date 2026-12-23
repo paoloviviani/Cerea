@@ -70,7 +70,7 @@ vi.mock("#lib/server/visibleModels.ts", async () => {
 	const { models } = await import("#lib/server/models.ts");
 	const own = { id: "my/private", name: "my/private", getEndpoint: async () => ({}) };
 	return {
-		modelsFor: async (locals: App.Locals, id: string) =>
+		askedModelsFor: async (locals: App.Locals, id: string) =>
 			id.startsWith("my/") && locals.token ? [...models, own] : models,
 	};
 });

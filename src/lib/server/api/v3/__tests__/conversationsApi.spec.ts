@@ -24,6 +24,7 @@ vi.mock("#lib/server/visibleModels.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/visibleModels.ts")>()),
 	isSelectableCatalogueId: async () => true,
 	modelsFor: async () => [],
+	askedModelsFor: async () => [],
 }));
 vi.mock("#lib/server/usageLimits.ts", () => ({ usageLimits: { conversations: 50 } }));
 vi.mock("#lib/server/textGeneration/title.ts", () => ({

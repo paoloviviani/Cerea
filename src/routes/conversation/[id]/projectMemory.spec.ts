@@ -36,6 +36,7 @@ vi.mock("#lib/server/customModels.ts", () => ({
 vi.mock("#lib/server/visibleModels.ts", () => ({
 	isSelectableCatalogueId: () => true,
 	modelsFor: async () => [],
+	askedModelsFor: async () => [],
 }));
 vi.mock("#lib/server/textGeneration/index.ts", () => ({
 	textGeneration: (ctx: { messages: { from: string; content: string }[] }) =>

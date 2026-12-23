@@ -46,6 +46,9 @@ soon as it has the answer. Any failure removes what was stored and frees the cla
 over (but see "A call that was only slow" for a call that had taken over). A run of `/api/v3` never
 goes on without its log.
 
+A chat on the user's own model (or a custom model based on one) whose list cannot be read from the
+gateway is refused with 503 `gateway_unavailable` and nothing is stored: no other model stands in.
+
 ### Repeats
 
 The client chooses the ids. `messageSendClaims` has one row per (conversation, `replyId`), with a

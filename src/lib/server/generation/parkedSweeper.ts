@@ -5,7 +5,7 @@ import {
 	withUsableFormerIds,
 } from "#lib/server/identity/personKey.ts";
 import { conversationOwnerFilter } from "#lib/server/customModels.ts";
-import { turnModelFor } from "#lib/server/turnModel.ts";
+import { turnModelFor, UNREACHABLE } from "#lib/server/turnModel.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
@@ -240,11 +240,12 @@ export async function abandon(
 	text: () => string = () => m["chat.errors.resume_failed"]()
 ): Promise<void> {
 	logger.warn({ parkedCallId: park.parkedCallId, reason }, "[parked] abandoning a parked call");
+	// Before the row changes: if this fails, the row is still there to be claimed again.
+	const message = await inOwnersLocale(park, text);
 	await collections.parkedCalls.updateOne(
 		{ _id: park._id },
 		{ $set: { status: "abandoned", abandonedReason: reason, updatedAt: new Date() } }
 	);
-	const message = await inOwnersLocale(park, text);
 	// Close the turn too: nothing will resume it, and a `waiting` state doc
 	// would read alive forever (see turnAbandoned). Persisting the terminal
 	// state into the message is what lets the next snapshot clear the wait
@@ -490,6 +491,13 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	locals.showRedactionValues = settings?.showRedactionValues === true;
 	// After the identity: a user's own model is listed only for their token.
 	const model = await turnModelFor(locals, conv.model, await conversationOwnerFilter(conv));
+	if (model === UNREACHABLE) {
+		// Before anything runs, so an approval is still unused when the gateway answers again.
+		if ((park.tokenWaits ?? 0) < MAX_TOKEN_WAITS) return deferClaim(park, "tokenWaits");
+		return abandon(park, `could not check model ${conv.model}`, () =>
+			m["chat.errors.resume_model_check_failed"]()
+		);
+	}
 	if (!model) {
 		return abandon(park, `model ${conv.model} is no longer available`, () =>
 			m["chat.errors.resume_model_gone"]()
