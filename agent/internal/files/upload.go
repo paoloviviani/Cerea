@@ -46,6 +46,20 @@ func cleanUploadPath(rel string) ([]string, error) {
 	return segs, nil
 }
 
+// ChunkOffsetError is a chunk that does not start where the upload stands.
+// Received goes on the wire as details; the sentence is also read by servers
+// that predate them, so it stays.
+type ChunkOffsetError struct {
+	Offset, Received int64
+}
+
+func (e *ChunkOffsetError) Error() string {
+	return fmt.Sprintf("invalid: chunk offset %d, expected %d", e.Offset, e.Received)
+}
+
+// Is makes errors.Is(err, ErrInvalid) hold.
+func (e *ChunkOffsetError) Is(target error) bool { return target == ErrInvalid }
+
 // upload is one in-flight chunked upload: a hidden temp file next to the
 // target, kept open until the commit renames it into place.
 type upload struct {
@@ -298,7 +312,7 @@ func (s *Service) UploadChunk(id string, offset int64, content string) (int64, e
 		return 0, fmt.Errorf("%w: no such upload (it may have timed out)", ErrNotFound)
 	}
 	if offset != u.received {
-		return u.received, fmt.Errorf("%w: chunk offset %d, expected %d", ErrInvalid, offset, u.received)
+		return u.received, &ChunkOffsetError{Offset: offset, Received: u.received}
 	}
 	if u.received+int64(len(body)) > u.size {
 		delete(s.up.byID, id)
