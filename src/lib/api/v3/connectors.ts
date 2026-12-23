@@ -200,7 +200,7 @@ export const updateConnectorEndpoint = defineEndpoint({
 		auth: changeAuth
 			.optional()
 			.describe(
-				"`none` drops a stored key; `key` without `key` changes only how it is sent. A `url` on another origin, for a connector with a stored key or client secret, needs `auth`: a new key or client, or `none`. It is never sent to the new server otherwise."
+				"`none` drops a stored key, and for `oauth` stops asking users to sign in (for a server that no longer does); `key` without `key` changes only how it is sent. For a connector with a stored key, a `url` on another origin needs `auth`: a new key or client, or `none`; the stored key is never sent there. For one with a client given by hand, any new `url` needs `auth`."
 			),
 		appsAllowed: z.boolean().optional(),
 	}),

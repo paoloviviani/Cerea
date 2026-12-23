@@ -9,6 +9,7 @@ import { collections } from "#lib/server/database.ts";
 import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import { usableBy } from "#lib/server/mcp/connectors.ts";
 import { resumePath } from "#lib/server/mcp/signedInPage.ts";
+import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
 import { base } from "#lib/utils/base.ts";
 
 export const csr = false;
@@ -37,10 +38,14 @@ export const load = async ({ url, locals }) => {
 	}
 	const id = url.searchParams.get("mcpConnector") ?? "";
 	const connector = user ? await usableBy(id, user._id) : null;
+	const row =
+		user && connector
+			? await findOwnedRow(collections.mcpTokens, user._id, { connectorId: connector._id })
+			: null;
 	const connected =
 		url.searchParams.get("mcp") === "connected" &&
-		user !== undefined &&
 		connector !== null &&
-		Boolean(await findOwnedRow(collections.mcpTokens, user._id, { connectorId: connector._id }));
+		row !== null &&
+		signInIsFor(row, connector);
 	return { connected, name: connector?.name ?? null, problem, signIn: undefined };
 };

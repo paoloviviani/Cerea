@@ -55,7 +55,7 @@ export async function checkConnectorTools(
 		};
 	}
 	await collections.mcpConnectors.updateOne(
-		{ _id: connector._id },
+		{ _id: connector._id, url: connector.url },
 		{
 			$set: {
 				checkedAt: new Date(),

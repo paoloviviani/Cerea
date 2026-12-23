@@ -126,15 +126,10 @@ export async function probe(endpoint: string): Promise<Probe> {
 		};
 	}
 
-	// A server that is failing or throttling has not said how it signs users in.
-	if (response.status >= 500 || response.status === 429) {
-		return { auth: "unknown", reason: `the server answered ${response.status}; try again later` };
-	}
-
 	if (response.status !== 401 && response.status !== 403) {
 		// Anything that is not a challenge means no OAuth in front of it. A 400
-		// is included on purpose: it is what a reachable MCP server says to an
-		// empty body, which is exactly the "no auth" case.
+		// or a 500 is included on purpose: it is what a reachable MCP server may
+		// say to an empty body, which is exactly the "no auth" case.
 		return { auth: "none" };
 	}
 

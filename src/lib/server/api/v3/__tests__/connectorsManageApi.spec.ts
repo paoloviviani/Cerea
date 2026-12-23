@@ -91,8 +91,13 @@ const key = await import(`${R}/api/v3/connectors/key/+server.ts`);
 const callback = await import(`${R}/mcp/callback/+server.ts`);
 const switches = await import(`${R}/api/v2/mcp/switches/+server.ts`);
 const oldOne = await import(`${R}/api/v2/mcp/connectors/[id]/+server.ts`);
-const { editConnector } = await import("#lib/server/mcp/manage.ts");
-const { bearerFor } = await import("#lib/server/mcp/oauth.ts");
+const { editConnector, reprobeConnector } = await import("#lib/server/mcp/manage.ts");
+const { bearerFor, beginAuthorization } = await import("#lib/server/mcp/oauth.ts");
+const { storeUserKey, checkUserKey } = await import("#lib/server/mcp/userKeys.ts");
+const { checkConnectorTools } = await import("#lib/server/mcp/check.ts");
+const { view } = await import("#lib/server/mcp/connectors.ts");
+const { resolveConnectors } = await import("#lib/server/mcp/turnConnectors.ts");
+const signedInPageLoad = await import(`${R}/mcp/signed-in/+page.server.ts`);
 
 type Caller = Awaited<ReturnType<typeof testCaller>>;
 
@@ -765,6 +770,374 @@ describe("the event feed", () => {
 		await signInAgain(who, id);
 		expect(await mine.next()).toEqual({ connectorId: id, change: "changed" });
 		mine.stop();
+	});
+});
+
+/** A server for the length of a test, at the address the fake HTTPS host leads to. */
+const servers: ReturnType<typeof createServer>[] = [];
+afterEach(() => {
+	mockAt.origin = mock.origin;
+	for (const server of servers.splice(0)) {
+		server.closeAllConnections();
+		server.close();
+	}
+});
+async function serve(handler: Parameters<typeof createServer>[1]) {
+	const server = createServer(handler);
+	servers.push(server);
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+const oid = (id: string) => new ObjectId(id.slice("connector:".length));
+const NEW_URL = "https://mock.test/new";
+
+/** A server with no sign-in: what it answers to the anonymous `{}` can be chosen. */
+async function openServer(probeStatus?: number) {
+	const plain = await startMockMcp(0);
+	servers.push({
+		closeAllConnections: () => {},
+		close: () => void plain.close(),
+	} as never);
+	return serve((req, res) => {
+		void (async () => {
+			let body = "";
+			for await (const chunk of req) body += chunk;
+			if (body === "{}" && probeStatus) return void res.writeHead(probeStatus).end();
+			// No listening stream: it would still be open when the servers close.
+			if (req.method === "GET") return void res.writeHead(405).end();
+			const answer = await fetch(`${plain.origin}${req.url}`, {
+				method: req.method,
+				headers: req.headers as Record<string, string>,
+				...(body ? { body } : {}),
+			});
+			res.writeHead(answer.status, {
+				"content-type": answer.headers.get("content-type") ?? "text/plain",
+			});
+			res.end(await answer.text());
+		})();
+	});
+}
+
+/** A token endpoint that, before it answers, lets the connector move. */
+const tokenServerThat = (meanwhile: () => Promise<unknown>) =>
+	serve((_req, res) => {
+		void meanwhile().then(() => {
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(JSON.stringify({ access_token: "old-server-token", token_type: "Bearer" }));
+		});
+	});
+
+/** What an edit of the address does to the row and its sign-ins. */
+const moveTo = async (id: string, url = NEW_URL) => {
+	await collections.mcpTokens.deleteMany({ connectorId: oid(id) });
+	await collections.mcpConnectors.updateOne({ _id: oid(id) }, { $set: { url } });
+};
+const tokenFor = async (who: Caller, id: string, fields: object = {}) =>
+	collections.mcpTokens.insertOne({
+		_id: new ObjectId(),
+		connectorId: oid(id),
+		userId: who.user._id,
+		accessTokenSealed: seal("t"),
+		createdAt: new Date(),
+		updatedAt: new Date(),
+		...fields,
+	} as never);
+const usable = async (who: Caller, id: string) => {
+	const connector = (await row(id)) as McpConnector;
+	const listed = await resolveConnectors(who.user._id);
+	const page = await signedInPageLoad.load({
+		url: new URL(`http://x/mcp/signed-in?mcp=connected&mcpConnector=${id.slice(10)}`),
+		locals: who.locals,
+	} as never);
+	return {
+		bearer: await bearerFor({ connector, userId: who.user._id }),
+		view: (await view(connector, who.user._id)).connected,
+		turn: listed.connectors.some((c) => c.key === id),
+		page: (page as { connected: boolean }).connected,
+	};
+};
+const none = { bearer: null, view: false, turn: false, page: false };
+
+describe("a sign-in belongs to the address it was made for", () => {
+	it("is not used, and not deleted, at another address; one from before the upgrade is", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "oauth" });
+		await tokenFor(who, id, { url: "https://mock.test/other" });
+		expect(await usable(who, id)).toEqual(none);
+		expect(await collections.mcpTokens.countDocuments()).toBe(1);
+		await collections.mcpTokens.updateOne({}, { $unset: { url: "" } });
+		expect(await usable(who, id)).toEqual({ bearer: "t", view: true, turn: true, page: true });
+	});
+
+	it("is stamped with the old address before the address changes", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "user-key", scope: "user" });
+		await tokenFor(who, id);
+		// As between the write of the edit and its delete of the sign-ins.
+		vi.spyOn(collections.mcpTokens, "deleteMany").mockResolvedValueOnce({} as never);
+		await editConnector((await row(id)) as McpConnector, who.user._id, { url: NEW_URL });
+		expect((await collections.mcpTokens.findOne({}))?.url).toBe("https://mock.test/mcp");
+		expect(await usable(who, id)).toEqual(none);
+		vi.restoreAllMocks();
+	});
+
+	it("is not taken from a refresh that was under way while the address changed", async () => {
+		const who = await testCaller();
+		const id = await signedIn(who);
+		await collections.mcpTokens.updateOne(
+			{},
+			{ $set: { expiresAt: new Date(0), refreshTokenSealed: seal("r") } }
+		);
+		const before = (await row(id)) as McpConnector;
+		mockAt.origin = await tokenServerThat(() => moveTo(id));
+		await bearerFor({ connector: before, userId: who.user._id });
+		mockAt.origin = mock.origin;
+		expect(await usable(who, id)).toEqual(none);
+	});
+
+	it("keeps a new sign-in when a refresh for the old address is refused", async () => {
+		const who = await testCaller();
+		const id = await signedIn(who);
+		await collections.mcpTokens.updateOne(
+			{},
+			{ $set: { expiresAt: new Date(0), refreshTokenSealed: seal("r") } }
+		);
+		const before = (await row(id)) as McpConnector;
+		mockAt.origin = await serve((_req, res) => {
+			void (async () => {
+				await moveTo(id);
+				await tokenFor(who, id, { url: NEW_URL });
+				res.writeHead(400, { "content-type": "application/json" });
+				res.end(JSON.stringify({ error: "invalid_grant" }));
+			})();
+		});
+		expect(await bearerFor({ connector: before, userId: who.user._id })).toBeNull();
+		mockAt.origin = mock.origin;
+		expect((await collections.mcpTokens.findOne({}))?.url).toBe(NEW_URL);
+	});
+
+	it("is not taken from a code exchange that was under way while the address changed", async () => {
+		const who = await testCaller();
+		const added = await add(who.app, { name: "OAuth", url: "https://mock.test/mcp" });
+		const { id } = await added.json();
+		const { authorizeUrl } = await (await post(who.app, signIn, "/sign-in", { id })).json();
+		const consent = await fetch(authorizeUrl.replace("https://mock.test", mock.origin), {
+			redirect: "manual",
+		});
+		const back = new URL(consent.headers.get("location") as string);
+		mockAt.origin = await tokenServerThat(() => moveTo(id));
+		await who.web(callback.GET, `${back.pathname}${back.search}`);
+		mockAt.origin = mock.origin;
+		expect(await usable(who, id)).toEqual(none);
+	});
+
+	it("is not taken from a key saved from a screen that showed the old address", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "user-key" });
+		const before = (await row(id)) as McpConnector;
+		await moveTo(id);
+		await storeUserKey(before, who.user._id, "sk-mine");
+		expect(await usable(who, id)).toEqual(none);
+		expect((await read(who.app, id).then((r) => r.json())).status).toBe("needs_sign_in");
+		// Its check of that key leaves a key stored for the new address alone.
+		await storeUserKey((await row(id)) as McpConnector, who.user._id, "sk-new");
+		mockAt.origin = keyed.origin;
+		await checkUserKey(before, who.user._id, "sk-mine");
+		expect((await collections.mcpTokens.findOne({}))?.refusedAt).toBeUndefined();
+	});
+
+	it("is not reported by the feed for another address", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "oauth" });
+		const stop = new AbortController();
+		const stream = eventStream(
+			new Request("http://localhost/api/v3/events", { signal: stop.signal }),
+			who.locals,
+			{ minGapMs: 0 }
+		);
+		const events = eventReader(stream);
+		await events.next();
+		await tokenFor(who, id, { url: "https://mock.test/other", signedInAt: new Date() });
+		ringConnectors(who.user._id);
+		await expect(events.next(1500)).rejects.toThrow("no event in time");
+		stop.abort();
+	});
+});
+
+describe("a write made from a row that has moved", () => {
+	const edited = async () => {
+		const who = await testCaller();
+		const id = await seed(who);
+		const before = (await row(id)) as McpConnector;
+		await collections.mcpConnectors.updateOne({ _id: oid(id) }, { $set: { url: NEW_URL } });
+		return { who, id, before };
+	};
+
+	it("leaves it alone after a check, a re-check or a tried key", async () => {
+		const { who, id, before } = await edited();
+		const as = await row(id);
+		await checkConnectorTools(before, who.user._id);
+		await reprobeConnector(before, who.user._id);
+		expect(await row(id)).toEqual(as);
+		mockAt.origin = keyed.origin;
+		await checkUserKey({ ...before, auth: "user-key" }, who.user._id, "sk-right-key");
+		expect(await row(id)).toEqual(as);
+	});
+
+	it("does not register it, nor sign in with what the edited row holds", async () => {
+		const { who, id, before } = await edited();
+		const added = await add(who.app, { name: "OAuth", url: "https://mock.test/mcp" });
+		const oauth = (await row((await added.json()).id))?.oauth;
+		const stale = { ...before, auth: "oauth" as const, oauth };
+		const start = () =>
+			beginAuthorization({ connector: stale, userId: who.user._id, sessionId: "s" });
+		await expect(start()).rejects.toThrow();
+		expect((await row(id))?.registration).toBeUndefined();
+		const registration = { clientId: "c", source: "static", registeredAt: new Date() };
+		await collections.mcpConnectors.updateOne({ _id: oid(id) }, {
+			$set: { registration },
+		} as never);
+		await expect(start()).rejects.toThrow();
+		expect(await collections.mcpOauthPending.countDocuments()).toBe(0);
+	});
+});
+
+describe("a server that answers an error to the anonymous request", () => {
+	it("is added and lists its tools", async () => {
+		const who = await testCaller();
+		for (const [name, status] of [
+			["Five", 500],
+			["Busy", 429],
+		] as const) {
+			mockAt.origin = await openServer(status);
+			const added = await (await add(who.app, { name, url: "https://mock.test/mcp" })).json();
+			expect(added).toMatchObject({ auth: { type: "none" }, lastError: null, status: "ready" });
+			expect(added.tools.length).toBeGreaterThan(0);
+		}
+	});
+});
+
+describe("a server that stopped asking for a sign-in", () => {
+	const oauth = {
+		issuer: "https://mock.test",
+		authorizationEndpoint: "https://mock.test/authorize",
+		tokenEndpoint: "https://mock.test/token",
+		resource: "https://mock.test/mcp",
+		supportsS256: true,
+	};
+
+	it("takes `none` when asked to", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "oauth", oauth });
+		mockAt.origin = await openServer();
+		const res = await patch(who.app, { id, auth: { type: "none" } });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ status: "ready" });
+		const stored = await row(id);
+		expect(stored).toMatchObject({ auth: "none" });
+		expect(stored?.oauth).toBeUndefined();
+		expect(stored?.tools?.length).toBeGreaterThan(0);
+	});
+
+	it("is repaired by the web's Re-check, only where nothing can be lost", async () => {
+		const who = await testCaller();
+		const reprobe = async (id: string) => {
+			const res = await who.web(oldOne.POST, `/api/v2/mcp/connectors/${id.slice(10)}`, {
+				method: "POST",
+				params: { id: id.slice(10) },
+				body: { action: "reprobe" },
+			});
+			expect(res.status).toBe(200);
+			return row(id);
+		};
+		const id = await seed(who, { auth: "oauth", oauth });
+		// It answers, but lists nothing without a credential.
+		mockAt.origin = await serve((_req, res) => res.writeHead(400).end());
+		expect((await reprobe(id))?.auth).toBe("oauth");
+		mockAt.origin = await openServer();
+		await tokenFor(who, id);
+		expect((await reprobe(id))?.auth).toBe("oauth");
+		await collections.mcpTokens.deleteMany({});
+		const repaired = await reprobe(id);
+		expect(repaired).toMatchObject({ auth: "none" });
+		expect(repaired?.oauth).toBeUndefined();
+		expect(repaired?.tools?.length).toBeGreaterThan(0);
+	});
+});
+
+describe("moving with a client of one's own", () => {
+	it("takes it in place of a stored key, which goes", async () => {
+		const who = await testCaller();
+		const id = await seed(who, {
+			url: "https://elsewhere.test/mcp",
+			auth: "token",
+			tokenSealed: seal("sk-stored"),
+			tokenHeader: "X-Key",
+			tokenPrefix: "",
+		});
+		const res = await patch(who.app, {
+			id,
+			url: "https://mock.test/mcp",
+			auth: { type: "oauth_client", clientId: "mine" },
+		});
+		expect(res.status).toBe(200);
+		const stored = await row(id);
+		expect(stored).toMatchObject({ auth: "oauth", registration: { clientId: "mine" } });
+		expect(Object.keys(stored ?? {})).not.toEqual(expect.arrayContaining(["tokenSealed"]));
+		expect([stored?.tokenHeader, stored?.tokenPrefix]).toEqual([undefined, undefined]);
+		// The new server was asked how it signs users in.
+		expect(stored?.oauth?.tokenEndpoint).toBe("https://mock.test/token");
+	});
+
+	it("needs `auth` for any new address where the client was given by hand", async () => {
+		const who = await testCaller();
+		const registration = { clientId: "by-hand", source: "static", registeredAt: new Date() };
+		const id = await seed(who, { auth: "oauth", registration });
+		const res = await patch(who.app, { id, url: "https://mock.test/other" });
+		expect([res.status, (await res.json()).fields]).toEqual([400, ["body.auth.clientId"]]);
+		expect((await row(id))?.registration?.clientId).toBe("by-hand");
+	});
+
+	it("keeps the failure of the probe that the edit just made", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "oauth", oauth: undefined });
+		mockAt.origin = await serve((_req, res) => res.writeHead(401).end());
+		for (const change of [{ token: "k" }, { clientId: "c" }]) {
+			await collections.mcpConnectors.updateOne(
+				{ _id: oid(id) },
+				{ $set: { auth: "oauth", url: "https://mock.test/mcp" } }
+			);
+			const writes = vi.spyOn(collections.mcpConnectors, "updateOne");
+			await editConnector((await row(id)) as McpConnector, who.user._id, {
+				url: NEW_URL,
+				...change,
+			});
+			expect(writes.mock.calls[0][1]).toHaveProperty("$set.lastError");
+			writes.mockRestore();
+		}
+	});
+});
+
+describe("replacing one's own key", () => {
+	it("is said by the feed", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "user-key" });
+		const connector = (await row(id)) as McpConnector;
+		await storeUserKey(connector, who.user._id, "first");
+		const stop = new AbortController();
+		const stream = eventStream(
+			new Request("http://localhost/api/v3/events", { signal: stop.signal }),
+			who.locals,
+			{ minGapMs: 0 }
+		);
+		const events = eventReader(stream);
+		await events.next();
+		await new Promise((done) => setTimeout(done, 5));
+		await storeUserKey(connector, who.user._id, "second");
+		ringConnectors(who.user._id);
+		const got = await events.next();
+		expect(got === "closed" ? got : got.data).toEqual({ connectorId: id, change: "changed" });
+		stop.abort();
 	});
 });
 

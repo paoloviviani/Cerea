@@ -21,9 +21,12 @@ import { checkUserKey, storeUserKey } from "#lib/server/mcp/userKeys.ts";
 import { clearPolicy, connectorKey } from "#lib/server/mcp/deploymentModes.ts";
 import { findNameClash } from "#lib/server/mcp/connectorNames.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import { isInternalMcpHttpUrl } from "#lib/server/urlSafety.ts";
 import { connectorNameTaken } from "#lib/utils/connectorName.ts";
 import { ringConnectors } from "#lib/server/bus/channels.ts";
+import { listTools } from "#lib/server/mcp/health.ts";
+import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 
 /**
@@ -202,6 +205,8 @@ export interface ConnectorChanges {
 	appsAllowed?: boolean;
 	keyHelpText?: string;
 	keyHelpUrl?: string;
+	/** An `oauth` connector whose server no longer asks for a sign-in: stop asking users. */
+	noSignIn?: boolean;
 }
 
 /**
@@ -289,7 +294,7 @@ async function writeEdit(
 		// Nobody's sign-in is carried to a new address: those tokens were issued by the old
 		// server's authorization server.
 		dropTokens = true;
-		if (connector.auth === "oauth") {
+		if (connector.auth === "oauth" || changes.clientId) {
 			// Ask the new server how it signs people in, so the row is not left saying "no
 			// sign-in needed" while every call is refused.
 			const result = await probe(changes.url);
@@ -301,6 +306,8 @@ async function writeEdit(
 				delete unset.oauth;
 			} else if (result.auth === "unknown") {
 				set.lastError = result.reason;
+			} else if (changes.clientId) {
+				set.lastError = NO_OAUTH;
 			}
 		}
 	}
@@ -339,8 +346,8 @@ async function writeEdit(
 		set.auth = "token";
 		relist = true;
 		// The recorded failure is almost always the anonymous probe's "it asks for
-		// authentication", which a token is the answer to.
-		unset.lastError = "";
+		// authentication", which a token is the answer to. A failure found just now stays.
+		if (!set.lastError) unset.lastError = "";
 		if (changes.tokenHeader) set.tokenHeader = changes.tokenHeader;
 		if (changes.tokenPrefix !== undefined) set.tokenPrefix = changes.tokenPrefix;
 	} else if (connector.auth === "token") {
@@ -361,14 +368,39 @@ async function writeEdit(
 			clientSecret: changes.clientSecret,
 		});
 		set.auth = "oauth";
+		if (connector.auth !== "user-key") {
+			// A stored key is not this client's, and was for the address as it was.
+			for (const field of ["tokenSealed", "tokenHeader", "tokenPrefix"]) {
+				delete set[field];
+				unset[field] = "";
+			}
+		}
 		// Any sign-in held under the old client id is void.
 		dropTokens = true;
 		// The recorded failure was "no way to register a client", which this answers.
+		if (!set.lastError) unset.lastError = "";
+	}
+
+	// With a new address the server is asked instead, above.
+	if (changes.noSignIn && connector.auth === "oauth" && !set.url) {
+		set.auth = "none";
+		unset.oauth = "";
 		unset.lastError = "";
+		if (connector.registration?.source === "dcr") unset.registration = "";
+		relist = true;
+		dropTokens = true;
 	}
 
 	// Mongo refuses one field in both `$set` and `$unset`.
 	if ("lastError" in unset) delete set.lastError;
+	// A sign-in without an address is taken for the connector's own: say which that was before it
+	// changes, so none is sent to the new one.
+	if (set.url) {
+		await collections.mcpTokens.updateMany(
+			{ connectorId: connector._id, url: { $exists: false } },
+			{ $set: { url: connector.url } }
+		);
+	}
 	const written = await collections.mcpConnectors.updateOne(
 		// `updatedAt` catches the other writers. Two edits are told apart by the count, since two
 		// writes in one millisecond carry the same time.
@@ -433,21 +465,47 @@ export async function reprobeConnector(
 	}
 	const result = await probe(connector.url);
 	const update: Record<string, unknown> = { probedAt: new Date(), updatedAt: new Date() };
+	const unset: Record<string, ""> = {};
 	if (result.auth === "oauth") {
 		update.auth = "oauth";
 		update.oauth = result.oauth;
 		update.lastError = undefined;
 	} else if (result.auth === "none" && connector.auth === "oauth") {
-		// One answer without a challenge does not unmake a sign-in: the row stays as it is.
-		update.lastError = connector.oauth ? undefined : NO_OAUTH;
+		// One answer without a challenge does not unmake a sign-in. A list of tools given to a
+		// user who holds none does: nothing of theirs is lost by taking the sign-in away.
+		const tools = await toolsWithoutSignIn(connector, userId);
+		if (tools) {
+			update.auth = "none";
+			update.tools = tools;
+			update.checkedAt = new Date();
+			unset.oauth = "";
+			unset.lastError = "";
+			if (connector.registration?.source === "dcr") unset.registration = "";
+		} else {
+			update.lastError = connector.oauth ? undefined : NO_OAUTH;
+		}
 	} else if (result.auth === "none") {
 		update.auth = "none";
 		update.lastError = undefined;
 	} else {
 		update.lastError = result.reason;
 	}
-	await collections.mcpConnectors.updateOne({ _id: connector._id }, { $set: update });
+	await collections.mcpConnectors.updateOne(
+		// Not after an edit of the address: the answers are the old server's.
+		{ _id: connector._id, url: connector.url },
+		{ $set: update, ...(Object.keys(unset).length ? { $unset: unset } : {}) }
+	);
 	ringConnectors(userId);
+}
+
+/** What the server lists to a user who holds no sign-in, or nothing. */
+async function toolsWithoutSignIn(connector: McpConnector, userId: ObjectId) {
+	const held = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
+	if (held && signInIsFor(held, connector)) return undefined;
+	const listed = await listTools(connector.url, {}, AUTO_CHECK_MS, null).catch(() => null);
+	return listed?.ok
+		? listed.tools.map(({ name, description }) => ({ name, description }))
+		: undefined;
 }
 
 /** The user's own sign-in or key goes; the connector stays. */

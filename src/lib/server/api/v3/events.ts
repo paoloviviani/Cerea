@@ -20,6 +20,7 @@ import {
 	loadSwitches,
 	policyIn,
 } from "#lib/server/mcp/deploymentModes.ts";
+import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
 import { authTimeFresh } from "#lib/server/code/stepUp.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
@@ -314,21 +315,24 @@ function connectorList(locals: App.Locals) {
 			const userId = await ownerFilterValue(user._id);
 			const [rows, tokens, switches, policies] = await Promise.all([
 				collections.mcpConnectors
-					.find({ $or: [{ userId }, { scope: "deployment" }] }, { projection: { updatedAt: 1 } })
+					.find(
+						{ $or: [{ userId }, { scope: "deployment" }] },
+						{ projection: { updatedAt: 1, url: 1 } }
+					)
 					.toArray(),
 				collections.mcpTokens
-					.find({ userId }, { projection: { connectorId: 1, refusedAt: 1, signedInAt: 1 } })
+					.find({ userId }, { projection: { connectorId: 1, url: 1, refusedAt: 1, signedInAt: 1 } })
 					.toArray(),
 				loadSwitches(user._id),
 				loadPolicies(),
 			]);
 			return () => {
-				const signIns = new Map(
-					tokens.map((t) => [
-						t.connectorId.toString(),
-						t.refusedAt ? "refused" : `held ${t.signedInAt?.getTime() ?? ""}`,
-					])
-				);
+				const signIns = new Map(tokens.map((t) => [t.connectorId.toString(), t]));
+				const signInState = (row: (typeof rows)[number]) => {
+					const t = signIns.get(row._id.toString());
+					if (!t || !signInIsFor(t, row)) return "";
+					return t.refusedAt ? "refused" : `held ${t.signedInAt?.getTime() ?? ""}`;
+				};
 				const switched = (key: string) =>
 					switches.off.has(key) ? "off" : switches.on.has(key) ? "on" : "";
 				const now = new Map<string, string>();
@@ -340,7 +344,7 @@ function connectorList(locals: App.Locals) {
 				for (const server of getMcpServers()) offer(baseKey(server.name), "");
 				for (const row of rows) {
 					const id = row._id.toString();
-					offer(connectorKey(id), `${row.updatedAt.getTime()} ${signIns.get(id) ?? ""}`);
+					offer(connectorKey(id), `${row.updatedAt.getTime()} ${signInState(row)}`);
 				}
 				const events: Event[] = [];
 				const changed = (connectorId: string, change: string) =>

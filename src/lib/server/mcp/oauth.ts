@@ -62,6 +62,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ssrfSafeFetch } from "#lib/server/urlSafety.ts";
 import { open, seal } from "./secretBox";
+import { signInAt, signInIsFor } from "./signInRow.ts";
 import { APP_STATE_PREFIX, signedInPage } from "./signedInPage.ts";
 import type { McpConnector, McpRegistration } from "#lib/types/McpConnector.ts";
 import { authorizationParams, requestedScopes, sendsResource } from "./providerQuirks";
@@ -294,7 +295,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 		const row = await findOwnedRow(collections.mcpTokens, this.userId, {
 			connectorId: this.connector._id,
 		});
-		if (!row) return undefined;
+		if (!row || !signInIsFor(row, this.connector)) return undefined;
 		return {
 			access_token: open(row.accessTokenSealed),
 			token_type: "Bearer",
@@ -309,7 +310,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
 	async saveTokens(tokens: StoredOAuthTokens): Promise<void> {
 		await storeTokens({
-			connectorId: this.connector._id,
+			connector: this.connector,
 			userId: this.userId,
 			body: tokens as unknown as Record<string, unknown>,
 			signedIn: this.mode.kind === "complete",
@@ -374,6 +375,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 			await collections.mcpTokens.deleteMany({
 				connectorId: this.connector._id,
 				userId: await ownerFilterValue(this.userId),
+				...signInAt(this.connector.url),
 			});
 		}
 	}
@@ -468,14 +470,17 @@ export async function beginAuthorization(options: {
 		// Two tabs may both get here; the first write wins and both use it, so
 		// the client id sent to the provider is the one that is stored.
 		const written = await collections.mcpConnectors.updateOne(
-			{ _id: connector._id, registration: { $exists: false } },
+			{ _id: connector._id, url: connector.url, registration: { $exists: false } },
 			{ $set: { registration, updatedAt: new Date() } }
 		);
 		if (written.modifiedCount === 1) {
 			connector = { ...connector, registration };
 		} else {
 			const current = await collections.mcpConnectors.findOne({ _id: connector._id });
-			if (!current?.registration) throw new Error("that connector is gone");
+			// A client registered for one address is not used with what an edit has put there since.
+			if (!current?.registration || current.url !== connector.url) {
+				throw new Error("the connector was changed or removed; try again");
+			}
 			connector = { ...connector, registration: current.registration };
 		}
 	}
@@ -585,19 +590,22 @@ export async function completeAuthorization(options: {
 }
 
 async function storeTokens(options: {
-	connectorId: ObjectId;
+	/** As read when the exchange or refresh began: its address goes on the row. */
+	connector: McpConnector;
 	userId: OwnerKey;
 	body: Record<string, unknown>;
 	/** From a code exchange, not a refresh. */
 	signedIn: boolean;
 }): Promise<void> {
-	const { connectorId, userId, body, signedIn } = options;
+	const { connector, userId, body, signedIn } = options;
+	const connectorId = connector._id;
 	const expiresIn = typeof body.expires_in === "number" ? body.expires_in : undefined;
 	const now = new Date();
 
 	const update = {
 		$set: {
 			accessTokenSealed: seal(String(body.access_token)),
+			url: connector.url,
 			// Kept only when given: a server that issues none means the
 			// person signs in again when it expires, which is correct
 			// rather than something to paper over.
@@ -637,7 +645,9 @@ export async function bearerFor(options: {
 	}
 
 	const row = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
-	if (!row) return null;
+	if (!row || !signInIsFor(row, connector)) return null;
+	// A sign-in made at another address meanwhile is not this call's to delete.
+	const thisRow = { _id: row._id, url: row.url ?? { $exists: false } };
 	// A user's own key does not expire here; one the server refused is not sent again.
 	if (connector.auth === "user-key") return row.refusedAt ? null : open(row.accessTokenSealed);
 
@@ -646,7 +656,7 @@ export async function bearerFor(options: {
 	if (stillGood) return open(row.accessTokenSealed);
 
 	if (!row.refreshTokenSealed || !connector.oauth || !connector.registration) {
-		await collections.mcpTokens.deleteOne({ _id: row._id });
+		await collections.mcpTokens.deleteOne(thisRow);
 		return null;
 	}
 
@@ -659,14 +669,14 @@ export async function bearerFor(options: {
 		const fresh = await findOwnedRow(collections.mcpTokens, userId, {
 			connectorId: connector._id,
 		});
-		if (!fresh) throw new SignInRequired();
+		if (!fresh || !signInIsFor(fresh, connector)) throw new SignInRequired();
 		return open(fresh.accessTokenSealed);
 	} catch (err) {
 		logger.info(
 			{ ...oauthErrorFields(err), connector: connector.name },
 			"mcp_oauth_refresh_failed"
 		);
-		await collections.mcpTokens.deleteOne({ _id: row._id });
+		await collections.mcpTokens.deleteOne(thisRow);
 		return null;
 	}
 }

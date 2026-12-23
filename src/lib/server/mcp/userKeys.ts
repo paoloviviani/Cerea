@@ -15,6 +15,7 @@ import type { McpConnector } from "#lib/types/McpConnector.ts";
 import { listTools } from "./health";
 import { keyHeader } from "./selection";
 import { seal } from "./secretBox";
+import { signInAt } from "./signInRow.ts";
 import { ownedRow, withOwnerSet, writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import type { McpToken } from "#lib/types/McpConnector.ts";
 
@@ -31,7 +32,8 @@ export async function storeUserKey(
 ): Promise<void> {
 	const now = new Date();
 	const update: UpdateFilter<McpToken> = {
-		$set: { accessTokenSealed: seal(key), updatedAt: now },
+		// `signedInAt` tells the event feed that a key was replaced.
+		$set: { accessTokenSealed: seal(key), url: connector.url, signedInAt: now, updatedAt: now },
 		$unset: { refusedAt: "", refreshTokenSealed: "", expiresAt: "", scope: "" },
 		$setOnInsert: { _id: new ObjectId(), connectorId: connector._id, userId, createdAt: now },
 	};
@@ -65,10 +67,13 @@ export async function checkUserKey(
 	}
 	if (result.ok) {
 		const own = await ownedRow(collections.mcpTokens, userId, { connectorId: connector._id });
-		await collections.mcpTokens.updateOne(own.filter, { $unset: { refusedAt: "" } });
+		await collections.mcpTokens.updateOne(
+			{ ...own.filter, ...signInAt(connector.url) },
+			{ $unset: { refusedAt: "" } }
+		);
 		if (!connector.tools?.length) {
 			await collections.mcpConnectors.updateOne(
-				{ _id: connector._id, "tools.0": { $exists: false } },
+				{ _id: connector._id, url: connector.url, "tools.0": { $exists: false } },
 				{
 					$set: {
 						tools: result.tools.map(({ name, description }) => ({ name, description })),
@@ -81,7 +86,10 @@ export async function checkUserKey(
 	}
 	if (result.authRequired) {
 		const own = await ownedRow(collections.mcpTokens, userId, { connectorId: connector._id });
-		await collections.mcpTokens.updateOne(own.filter, { $set: { refusedAt: new Date() } });
+		await collections.mcpTokens.updateOne(
+			{ ...own.filter, ...signInAt(connector.url) },
+			{ $set: { refusedAt: new Date() } }
+		);
 		return "refused";
 	}
 	return "unchecked";

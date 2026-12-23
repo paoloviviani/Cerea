@@ -58,24 +58,30 @@ export function newConnector(body: Create): NewConnector {
 
 const originOf = (url: string) => new URL(url).origin;
 
-/** A new address on another server must come with what that server may be sent. */
+/** A new address must come with what may be sent there. */
 function refuseCarriedSecret(body: Update, current: McpConnector): void {
 	const { auth } = body;
-	if (!body.url || originOf(body.url) === originOf(current.url)) return;
-	if (current.auth === "token" && current.tokenSealed) {
-		if (auth?.type === "none" || (auth?.type === "key" && auth.key)) return;
+	if (!body.url || body.url === current.url) return;
+	if (
+		current.auth === "token" &&
+		current.tokenSealed &&
+		originOf(body.url) !== originOf(current.url)
+	) {
+		if (auth?.type === "none" || auth?.type === "oauth_client") return;
+		if (auth?.type === "key" && auth.key) return;
 		throw new ApiProblem(
 			"invalid_request",
-			"The new address is another server: send its key, or `auth` of type `none`.",
+			"The new address is another server: send its key, its client, or `auth` of type `none`.",
 			{ fields: ["body.auth.key"] }
 		);
 	}
+	// A client the user registered is dropped with the old address, on the same server too.
 	const { registration } = current;
-	if (registration?.source === "static" && registration.clientSecretSealed && !auth) {
+	if (registration?.source === "static" && !auth) {
 		throw new ApiProblem(
 			"invalid_request",
-			"The new address is another server: send its client, or `auth` of type `none`.",
-			{ fields: ["body.auth.clientSecret"] }
+			"For a new address, send its client, or `auth` of type `none`.",
+			{ fields: [`body.auth.${registration.clientSecretSealed ? "clientSecret" : "clientId"}`] }
 		);
 	}
 }
@@ -83,7 +89,6 @@ function refuseCarriedSecret(body: Update, current: McpConnector): void {
 /** The changes `body` asks of the connector `current`. */
 export function connectorChanges(body: Update, current: McpConnector): ConnectorChanges {
 	const { auth } = body;
-	const moved = Boolean(body.url) && originOf(body.url as string) !== originOf(current.url);
 	refuseCarriedSecret(body, current);
 	refuseScopes(body.scopes, auth?.type ?? (current.auth === "token" ? "key" : undefined));
 	const changes: ConnectorChanges = {
@@ -94,12 +99,8 @@ export function connectorChanges(body: Update, current: McpConnector): Connector
 		appsAllowed: body.appsAllowed,
 	};
 	if (auth?.type === "none") {
-		// With a new server the old client goes, and the server is asked how it signs users in.
-		if (current.auth === "oauth" && !moved) {
-			throw new ApiProblem("invalid_request", "This server asks users to sign in.", {
-				fields: ["body.auth.type"],
-			});
-		}
+		// For a server that no longer asks for a sign-in. With a new address it is asked instead.
+		if (current.auth === "oauth") changes.noSignIn = true;
 		changes.clearToken = true;
 	} else if (auth?.type === "key") {
 		if (!auth.key && current.auth !== "token") {

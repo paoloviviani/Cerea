@@ -240,7 +240,12 @@ export interface McpToken extends Timestamps {
 	 * the connector is not offered in their chats until they replace it (which clears this).
 	 */
 	refusedAt?: Date;
-	/** When the user last signed in (OAuth). A refresh leaves it alone. */
+	/**
+	 * The connector's address when this was made (`mcp/signInRow.ts`). Absent on a row from
+	 * before it was kept.
+	 */
+	url?: string;
+	/** When the user last signed in, or saved their key. A refresh leaves it alone. */
 	signedInAt?: Date;
 	/** When the access token stops working; refreshed shortly before. */
 	expiresAt?: Date;
