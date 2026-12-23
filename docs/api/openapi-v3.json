@@ -1136,7 +1136,7 @@
 									},
 									"url": {
 										"type": "string",
-										"maxLength": 2000,
+										"maxLength": 8192,
 										"format": "uri",
 										"description": "Over HTTPS."
 									},
@@ -1151,7 +1151,7 @@
 										"items": {
 											"type": "string",
 											"minLength": 1,
-											"maxLength": 300,
+											"maxLength": 512,
 											"pattern": "^\\S+$"
 										},
 										"description": "Scopes to ask for at sign-in, for `oauth`. Empty: the advertised ones."
@@ -1334,7 +1334,7 @@
 									},
 									"url": {
 										"type": "string",
-										"maxLength": 2000,
+										"maxLength": 8192,
 										"format": "uri",
 										"description": "Over HTTPS."
 									},
@@ -1379,7 +1379,7 @@
 										"items": {
 											"type": "string",
 											"minLength": 1,
-											"maxLength": 300,
+											"maxLength": 512,
 											"pattern": "^\\S+$"
 										},
 										"description": "Scopes to ask for at sign-in, for `oauth`. Empty: the advertised ones."
@@ -11124,7 +11124,7 @@
 					"key": {
 						"type": "string",
 						"minLength": 1,
-						"maxLength": 4096,
+						"maxLength": 16384,
 						"pattern": "^[\\x20-\\x7e]*$"
 					},
 					"header": {
@@ -11156,7 +11156,7 @@
 						"description": "Absent: the stored key stays.",
 						"type": "string",
 						"minLength": 1,
-						"maxLength": 4096,
+						"maxLength": 16384,
 						"pattern": "^[\\x20-\\x7e]*$"
 					},
 					"header": {
@@ -11272,7 +11272,7 @@
 						],
 						"description": "`offline`: the computer is not connected."
 					},
-					"detail": {
+					"reason": {
 						"description": "Why it is not `ready`, when known.",
 						"type": [
 							"string",
@@ -11298,7 +11298,7 @@
 					"transport",
 					"description",
 					"state",
-					"detail",
+					"reason",
 					"allowedTools"
 				]
 			},

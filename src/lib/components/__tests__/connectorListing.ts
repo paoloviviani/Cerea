@@ -36,7 +36,7 @@ export function listedConnector(view: McpConnectorView, position = 0): ListedCon
 				transport: view.local.transport,
 				description: view.local.description ?? null,
 				state: view.local.state,
-				detail: view.local.detail ?? null,
+				reason: view.local.detail ?? null,
 				allowedTools: view.local.allowedTools ?? null,
 			},
 		};

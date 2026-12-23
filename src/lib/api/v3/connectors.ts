@@ -90,7 +90,7 @@ const connectorComputer = z
 		transport: openEnum(COMPUTER_TRANSPORTS),
 		description: z.string().nullable(),
 		state: openEnum(COMPUTER_STATES).describe("`offline`: the computer is not connected."),
-		detail: z.string().nullable().describe("Why it is not `ready`, when known."),
+		reason: z.string().nullable().describe("Why it is not `ready`, when known."),
 		allowedTools: z
 			.array(z.string())
 			.nullable()
@@ -122,7 +122,10 @@ const headerText = (max: number) =>
 		.trim()
 		.max(max)
 		.regex(/^[\x20-\x7e]*$/);
-const key = headerText(4096).min(1);
+// A connector's key: more than the usual limit of a server's request headers.
+const key = headerText(16_384).min(1);
+// A user's own key.
+const ownKey = headerText(4096).min(1);
 const header = z
 	.string()
 	.trim()
@@ -170,10 +173,10 @@ const changeAuth = z.discriminatedUnion("type", [authNone, authKeyChange, authCl
 
 const fields = {
 	name: z.string().trim().min(1).max(128),
-	url: z.string().trim().max(2000).url().describe("Over HTTPS."),
+	url: z.string().trim().max(8192).url().describe("Over HTTPS."),
 	description: z.string().trim().max(300).describe("What it is for. Empty means none."),
 	scopes: z
-		.array(z.string().trim().min(1).max(300).regex(/^\S+$/))
+		.array(z.string().trim().min(1).max(512).regex(/^\S+$/))
 		.max(100)
 		.describe("Scopes to ask for at sign-in, for `oauth`. Empty: the advertised ones."),
 };
@@ -226,7 +229,7 @@ export const createConnectorEndpoint = defineEndpoint({
 		auth: createAuth.optional().describe("Absent: `auto`, ask the server."),
 		scopes: fields.scopes.optional(),
 	}),
-	maxBodyBytes: 16_384,
+	maxBodyBytes: 32_768,
 	status: 201,
 	errors: ["forbidden", "conflict", "unavailable"],
 	response: connectorDetail,
@@ -253,7 +256,7 @@ export const updateConnectorEndpoint = defineEndpoint({
 			),
 		appsAllowed: z.boolean().optional(),
 	}),
-	maxBodyBytes: 16_384,
+	maxBodyBytes: 32_768,
 	errors: ["forbidden", "not_found", "conflict", "reauth_required", "unavailable"],
 	response: connector,
 });
@@ -324,7 +327,7 @@ export const putConnectorKeyEndpoint = defineEndpoint({
 	path: "/api/v3/connectors/key",
 	summary:
 		"The user's own key for a connector where each user brings one (`auth.type` `own_key`): stored, then tried. A refused key shows as `keyRefused`. Without `key`, the stored one is tried again.",
-	body: z.object({ id, key: key.optional() }),
+	body: z.object({ id, key: ownKey.optional() }),
 	maxBodyBytes: 8192,
 	errors: [...onOne, "unavailable"],
 	response: connectorDetail,

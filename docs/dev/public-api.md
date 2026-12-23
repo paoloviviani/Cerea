@@ -127,7 +127,8 @@ it: an app has none, even when its user is an administrator.
   `/connectors/detail` adds) or, for a computer's connector, `computer`. The web reads every page
   and draws from it (`utils/connectorsApi.ts`).
 - **What only the web's cookie session gets** (no app token), so that its screens did not change:
-  `next` on sign-in (the page to come back to; the callback keeps only its path and query), a
+  `next` on sign-in (the page to come back to; the callback keeps only its path and query, and ignores a path
+  that resolves to `//host`), a
   `PATCH` that moves a connector's address without restating its key or client, and its own
   sentences for "nothing can be stored here" and for a sign-in that could not start.
 
