@@ -451,7 +451,7 @@ describe("the escalate paths", () => {
 		expect(h.call).not.toHaveBeenCalled();
 		expect(h.reply).not.toHaveBeenCalled();
 		expect(h.push).toHaveBeenCalledWith(
-			"This kind of request always comes to you: it contains the value of a secret kept on this computer"
+			"This kind of request always comes to you: it could send a secret off this computer"
 		);
 	});
 
@@ -1095,7 +1095,7 @@ describe("plain reads: a machine-marked readOnly command is allowed by rule", ()
 		expect(h.reply).not.toHaveBeenCalled();
 		expect(h.call).not.toHaveBeenCalled();
 		expect(h.push).toHaveBeenCalledTimes(1);
-		expect(h.push.mock.calls[0][0]).toMatch(/value of a secret/);
+		expect(h.push.mock.calls[0][0]).toMatch(/could send a secret off this computer/);
 	});
 
 	it("a device opted out of the model still gets the rule", async () => {

@@ -380,7 +380,7 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 	// The machine found a secret in the call (C73): the rows decide, except that with outside access
 	// on Secret rules a secret leaving the computer is what that row asks the user about.
 	if (request.secretKey && settings.perClass.outside === "rules")
-		return esc(ruleNote("it contains the value of a secret kept on this computer"));
+		return esc(ruleNote("it could send a secret off this computer"));
 	const rule = staticEscalateReason({ tool: request.tool, targets: t.all });
 	if (rule) return esc(ruleNote(rule));
 
