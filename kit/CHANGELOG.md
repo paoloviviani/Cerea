@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Approval cards say what a shell command does instead of quoting it.** The title is now a sentence worked out from the command, such as "Read .env in the virtual machine sandbox", and the command itself is under **Show details**. A command Cerea cannot describe in full is titled "Run a command that Cerea can't describe". Some cards now also carry **Changes files** or **Internet**, so **Always allow** may ask for a second click where it did not. No action needed on update.
+
 ## v0.97.0 — 2026-12-23
 
 Pins: Cerea `0.97.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.47.0`, other images unchanged.
