@@ -194,9 +194,14 @@ describe("a provider that keeps refusing", () => {
 
 		const first = await refuse("/login?next=/chats");
 		expect(first.status).toBe(302);
-		const second = await browser.send(browser.keep(await refuse(browser.keep(first))));
+		const failed = browser.keep(await refuse(browser.keep(first)));
+		const second = await browser.send(failed);
 		expect(second.status).toBe(400);
 		expect((await second.json()).message).toContain("Sign-in could not be completed");
+
+		// Reloaded once the retry cookie has expired, the same address signs in afresh.
+		browser.jar.delete("hfChat-loginRetry");
+		expect(await browser.go(failed)).toContain(`${oidc.issuer}/authorize`);
 
 		const lines = warn.mock.calls.filter(([, event]) => event === "oidc_code_exchange_failed");
 		expect(lines.map(([fields]) => fields)).toMatchObject([

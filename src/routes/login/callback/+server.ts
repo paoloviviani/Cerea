@@ -154,6 +154,14 @@ export async function GET({ url, locals, cookies, request, getClientAddress }) {
 		} catch {
 			// Malformed state: resume without a return path or alternate redirect URI.
 		}
+		logger.warn(
+			{
+				stateValid: Boolean(validatedToken),
+				hasCodeVerifier: Boolean(codeVerifier),
+				retried: hasLoginRetryCookie(cookies),
+			},
+			"oidc_callback_not_from_this_sign_in"
+		);
 		return resumeSignIn(cookies, data?.next, data?.redirectUrl);
 	}
 

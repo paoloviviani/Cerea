@@ -1,5 +1,10 @@
 import { error, redirect } from "@sveltejs/kit";
-import { clearLoginRetryCookie, sanitizeReturnPath, triggerOauthFlow } from "#lib/server/auth.ts";
+import {
+	clearLoginRetryCookie,
+	hasLoginRetryCookie,
+	sanitizeReturnPath,
+	triggerOauthFlow,
+} from "#lib/server/auth.ts";
 import { base } from "#lib/utils/base.ts";
 
 export async function GET(event) {
@@ -10,7 +15,8 @@ export async function GET(event) {
 			clearLoginRetryCookie(cookies);
 			redirect(302, sanitizeReturnPath(url.searchParams.get("next")) ?? `${base}/`);
 		}
-		if (url.searchParams.get("failed") === "1") {
+		// Only while the retry is recent: reloading this address later signs in afresh.
+		if (url.searchParams.get("failed") === "1" && hasLoginRetryCookie(cookies)) {
 			error(400, "Sign-in could not be completed. Open the app again to sign in.");
 		}
 	}
