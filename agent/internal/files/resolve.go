@@ -141,7 +141,7 @@ func (s *Service) walk(r *os.Root, rel string, mode walkMode) (location, error) 
 				return location{}, fmt.Errorf("%w: too many links", ErrInvalid)
 			}
 			// The target is only a route: where it leads is walked and checked below.
-			target, err := os.Readlink(filepath.Join(here().Name(), seg.name))
+			target, err := os.Readlink(filepath.Join(r.Name(), filepath.FromSlash(real)))
 			if err != nil {
 				return location{}, mapFSErr(err)
 			}

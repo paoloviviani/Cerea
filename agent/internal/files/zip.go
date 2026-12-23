@@ -114,7 +114,7 @@ func (s *Service) walkZip(r *os.Root, dir string) (items []zipItem, skipped []zi
 					return err
 				}
 			case e.Type().IsRegular():
-				info, err := e.Info()
+				info, err := dirRoot.Lstat(e.Name())
 				if err != nil {
 					return mapFSErr(err)
 				}
