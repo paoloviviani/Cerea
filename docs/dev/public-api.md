@@ -236,6 +236,25 @@ export const GET = agentRoute(
 );
 ```
 
+## Files of a workspace
+
+`/api/v3/workspaces/files*` and `/uploads` (entries in `workspaceFiles.ts`) share their gates, calls
+and audit rows with the old routes (`server/code/panel/files.ts`, `upload.ts`). galopin alone decides
+what a path may reach: the workspace's root, links, and the computer's deny list.
+
+- **Writes are against a revision.** `PUT` and `DELETE …/content` take `baseRevision`; `file_changed`
+  answers `details.revision`, null when the file is gone.
+- **A piece of an upload is bytes** (`PATCH /workspaces/uploads`), so its ids are in the query. The
+  request hook lets `application/octet-stream` through for this one route. A piece at the wrong
+  offset answers `conflict` with `details.received`, read from galopin's words
+  (`chunk offset N, expected M`, `agent/internal/files/upload.go`): keep them.
+- **galopin knows an upload by its id alone**, so `/api/v3` remembers in memory which workspace
+  started it, and answers `not_found` for any other. Old and new upload calls do not mix.
+- **`as=image`** takes the type from the first bytes, not from the name.
+- **The file events** close when the sign-in or app access ends, when the computer's link changes,
+  and, at the next renewal (20 s), when the computer or the right to agents is gone. The right is
+  read from what Cerea last heard from the gateway: no call is made with a stored token.
+
 ## Writing schemas
 
 The builder (`document.ts`) fails on the first two and the last two of these, naming the entry.

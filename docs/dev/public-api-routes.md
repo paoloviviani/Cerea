@@ -124,6 +124,15 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET PATCH DELETE      | one task; archive; delete                   | 1     |
 | `/api/v3/conversations/[id]/tasks/[taskId]/cancel`                       | POST                  | stop a task                                 | 1     |
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
+| `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |
+| `/api/v3/workspaces/files/detail`                                        | GET                   | one file or folder                          | 3     |
+| `/api/v3/workspaces/files/status`                                        | GET                   | changed files                               | 3     |
+| `/api/v3/workspaces/files/content`                                       | GET PUT DELETE        | read, save, delete a file                   | 3     |
+| `/api/v3/workspaces/files/download`                                      | GET                   | a file, a folder as zip, or a picture       | 3     |
+| `/api/v3/workspaces/files/search`                                        | GET                   | find by name or in contents                 | 3     |
+| `/api/v3/workspaces/files/events`                                        | GET, stream           | changes to open folders                     | 3     |
+| `/api/v3/workspaces/uploads`                                             | POST PATCH DELETE     | start an upload, send a piece, cancel       | 3     |
+| `/api/v3/workspaces/uploads/finish`                                      | POST                  | put the uploaded file in place              | 3     |
 
 ### Sign-in and account
 

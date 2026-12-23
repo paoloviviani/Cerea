@@ -342,7 +342,11 @@ function unsupportedBody(event: RequestEvent): string | null {
 				// tus's bytes (`/api/v3/uploads`): not CORS-safelisted either, so as safe as above.
 				(event.route.id === "/api/v3/uploads/[id]" &&
 					event.request.method === "PATCH" &&
-					type === "application/offset+octet-stream");
+					type === "application/offset+octet-stream") ||
+				// A piece of a file for a computer (`/api/v3/workspaces/uploads`): raw bytes, likewise.
+				(event.route.id === "/api/v3/workspaces/uploads" &&
+					event.request.method === "PATCH" &&
+					type === "application/octet-stream");
 			if (!allowed) {
 				return "Unsupported Media Type: /api requests with a body need Content-Type: application/json (or multipart/form-data for uploads)";
 			}
