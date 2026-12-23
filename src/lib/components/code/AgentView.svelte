@@ -67,6 +67,7 @@
 	import { forkableMessageIds } from "#lib/utils/codeFork.ts";
 	import { shouldShowPendingPlaceholder } from "#lib/utils/pendingPlaceholder.ts";
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
+	import { keepOlderMessages } from "#lib/utils/keepOlderMessages.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
 	import {
 		CodeApiError,
@@ -862,11 +863,15 @@
 			if (!staged || swapped) return;
 			swapped = true;
 			const apply = () => {
-				// The cached copy's older pages are dropped here: the replay
-				// brings the newest page, and older ones page in again.
+				// The replay brings the newest page. Older pages already on screen
+				// stay when it joins them, else they are dropped and page in again.
+				const joined = freshHasMore ? keepOlderMessages(messages, target) : null;
+				if (joined) target.splice(0, target.length, ...joined);
 				messages = target;
-				historyHasMore = freshHasMore;
-				historyBefore = freshBefore;
+				if (!joined) {
+					historyHasMore = freshHasMore;
+					historyBefore = freshBefore;
+				}
 				historyFetching = false;
 				historyError = null;
 				pagingEpoch += 1;
