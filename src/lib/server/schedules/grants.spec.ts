@@ -23,6 +23,21 @@ const idp = vi.hoisted(() => ({
 	revoked: [] as string[],
 }));
 
+/** Runs once, just before the next lock is taken. */
+const beforeLock = vi.hoisted(() => ({ run: undefined as (() => Promise<unknown>) | undefined }));
+vi.mock("#lib/migrations/lock.ts", async (original) => {
+	const real = await original<typeof import("#lib/migrations/lock.ts")>();
+	return {
+		...real,
+		acquireLock: async (key: string) => {
+			const run = beforeLock.run;
+			beforeLock.run = undefined;
+			await run?.();
+			return real.acquireLock(key);
+		},
+	};
+});
+
 // `discovery` is faked below, but it is still asked for an issuer URL and a client id.
 vi.mock("#lib/server/appConfig.ts", async (original) => {
 	const real = await original<typeof import("#lib/server/appConfig.ts")>();
@@ -289,6 +304,28 @@ describe("refreshing without a stale token", () => {
 		const found = await findUser(sessions[0].sessionId, undefined, url);
 		expect(found.oauth?.token?.value).toBe("at-1");
 		expect(idp.calls).toEqual(["rt-1"]);
+	});
+});
+
+describe("a session that keeps its own refresh token", () => {
+	it("takes the token another request just refreshed, and does not spend the old one", async () => {
+		const saved = process.env.CHAT_SECRET_KEY;
+		delete process.env.CHAT_SECRET_KEY;
+		try {
+			const { sessions } = await login({ refresh: "rt-1", ageMs: 2 * 60_000 });
+			let other: Awaited<ReturnType<typeof findUser>> | undefined;
+			beforeLock.run = async () => {
+				other = await findUser(sessions[0].sessionId, undefined, url);
+			};
+			const found = await findUser(sessions[0].sessionId, undefined, url);
+
+			expect(other?.oauth?.token?.value).toBe("at-1");
+			expect(found).toMatchObject({ invalidateSession: false });
+			expect(found.oauth?.token?.value).toBe("at-1");
+			expect(idp.calls).toEqual(["rt-1"]);
+		} finally {
+			process.env.CHAT_SECRET_KEY = saved;
+		}
 	});
 });
 

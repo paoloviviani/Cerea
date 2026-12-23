@@ -340,37 +340,46 @@ export async function findUser(
 			});
 			if (lockId) {
 				try {
-					// Attempt to refresh the token
-					const newTokenSet = await refreshOAuthToken(
-						{ redirectURI: `${appConfig.PUBLIC_ORIGIN}${base}/login/callback` },
-						session.oauth.refreshToken,
-						url
-					);
+					// Read again: another request may have refreshed, and rotated the token, since.
+					const current = await collections.sessions.findOne({ sessionId });
+					if (!current) return { user: null, invalidateSession: false };
+					session.oauth = current.oauth;
+					if (
+						current.oauth?.refreshToken &&
+						differenceInMinutes(current.oauth.token.expiresAt, new Date()) < 5
+					) {
+						// Attempt to refresh the token
+						const newTokenSet = await refreshOAuthToken(
+							{ redirectURI: `${appConfig.PUBLIC_ORIGIN}${base}/login/callback` },
+							current.oauth.refreshToken,
+							url
+						);
 
-					if (!newTokenSet || !newTokenSet.access_token) {
-						// Token refresh failed, invalidate session
-						return { user: null, invalidateSession: true };
-					}
-
-					// Update session with new token information
-					const updatedOAuth = tokenSetToSessionOauth(newTokenSet);
-
-					if (!updatedOAuth) {
-						// Token refresh failed, invalidate session
-						return { user: null, invalidateSession: true };
-					}
-
-					await collections.sessions.updateOne(
-						{ sessionId },
-						{
-							$set: {
-								oauth: updatedOAuth,
-								updatedAt: new Date(),
-							},
+						if (!newTokenSet || !newTokenSet.access_token) {
+							// Token refresh failed, invalidate session
+							return { user: null, invalidateSession: true };
 						}
-					);
 
-					session.oauth = updatedOAuth;
+						// Update session with new token information
+						const updatedOAuth = tokenSetToSessionOauth(newTokenSet);
+
+						if (!updatedOAuth) {
+							// Token refresh failed, invalidate session
+							return { user: null, invalidateSession: true };
+						}
+
+						await collections.sessions.updateOne(
+							{ sessionId },
+							{
+								$set: {
+									oauth: updatedOAuth,
+									updatedAt: new Date(),
+								},
+							}
+						);
+
+						session.oauth = updatedOAuth;
+					}
 				} catch (err) {
 					logger.error(err, "Error during token refresh:");
 					return { user: null, invalidateSession: true };
