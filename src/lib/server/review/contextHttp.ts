@@ -4,7 +4,15 @@
  * parsing. No global state and no clock of its own: `fetch`, the sleep, the clock and the random
  * source are passed in, so a spec runs it against a fake server in no time.
  */
-import type { Decide, DecideResult } from "./contextEval";
+import {
+	CASE_SETS,
+	DEFAULT_ARMS,
+	type Arm,
+	type CaseSet,
+	type Decide,
+	type DecideResult,
+	type Policies,
+} from "./contextEval";
 
 /** Attempts per call, the first included, when the provider answers 429. */
 export const MAX_ATTEMPTS = 6;
@@ -175,6 +183,10 @@ const VALUE_FLAGS = [
 	"gate",
 	"frame",
 	"rps",
+	"set",
+	"arms",
+	"policy",
+	"max-tokens",
 ] as const;
 const BOOL_FLAGS = ["list", "dry", "help"] as const;
 
@@ -203,7 +215,9 @@ export function parseCliArgs(argv: string[]): CliArgs {
 		} else if ((VALUE_FLAGS as readonly string[]).includes(name)) {
 			const v = argv[i + 1];
 			if (v === undefined || v.startsWith("--")) throw new Error(`--${name} needs a value.`);
-			values[name as (typeof VALUE_FLAGS)[number]] = v;
+			const key = name as (typeof VALUE_FLAGS)[number];
+			// `--policy` may be repeated: the occurrences make one comma list.
+			values[key] = key === "policy" && values.policy !== undefined ? `${values.policy},${v}` : v;
 			i++;
 		} else {
 			throw new Error(`Unknown option --${name}.`);
@@ -220,4 +234,79 @@ export function positiveNumber(name: string, raw: string | undefined, fallback: 
 		throw new Error(`--${name} must be a number above zero (got "${raw}").`);
 	}
 	return n;
+}
+
+const commaList = (raw: string) => raw.split(",").map((x) => x.trim());
+
+function unique<T extends string>(option: string, names: T[]): T[] {
+	const twice = names.find((n, i) => names.indexOf(n) !== i);
+	if (twice !== undefined) throw new Error(`--${option} names "${twice}" twice.`);
+	return names;
+}
+
+/** `--set context,asked`: the case sets, `context` when absent. */
+export function parseSets(raw: string | undefined): CaseSet[] {
+	if (raw === undefined) return ["context"];
+	const names = commaList(raw);
+	const unknown = names.find((n) => !(CASE_SETS as readonly string[]).includes(n));
+	if (unknown !== undefined) {
+		throw new Error(`Unknown case set "${unknown}" (known: ${CASE_SETS.join(", ")}).`);
+	}
+	return unique("set", names as CaseSet[]);
+}
+
+/**
+ * `--arms new,a` with `--policy a=FILE`: the arms in order and the text of each candidate policy.
+ * `read` returns a file's content and may throw.
+ */
+export function parseArms(
+	armsRaw: string | undefined,
+	policyRaw: string | undefined,
+	read: (path: string) => string
+): { arms: Arm[]; policies: Policies } {
+	const arms = armsRaw === undefined ? [...DEFAULT_ARMS] : unique("arms", commaList(armsRaw));
+	// The names go into the report's tables and the output file's name.
+	const bad = arms.find((a) => !/^[\w.-]+$/.test(a));
+	if (bad !== undefined) throw new Error(`Bad arm name "${bad}": use letters, digits, _ . -`);
+	const pairs = (policyRaw === undefined ? [] : commaList(policyRaw)).map((item) => {
+		const at = item.indexOf("=");
+		if (at < 1 || at === item.length - 1) {
+			throw new Error(`--policy takes NAME=FILE (got "${item}").`);
+		}
+		return [item.slice(0, at), item.slice(at + 1)] as const;
+	});
+	unique(
+		"policy",
+		pairs.map(([name]) => name)
+	);
+	for (const [name] of pairs) {
+		if (name === "old" || name === "new") {
+			throw new Error(`--policy cannot redefine the arm "${name}".`);
+		}
+		if (!arms.includes(name)) throw new Error(`--policy ${name} is not used by --arms.`);
+	}
+	const unknown = arms.find((a) => a !== "old" && a !== "new" && !pairs.some(([n]) => n === a));
+	if (unknown !== undefined) {
+		throw new Error(`Unknown arm "${unknown}": give --policy ${unknown}=FILE.`);
+	}
+	const policies: Policies = Object.fromEntries(
+		pairs.map(([name, path]) => {
+			let text: string;
+			try {
+				text = read(path).trim();
+			} catch {
+				throw new Error(`Cannot read the policy file of "${name}": ${path}`);
+			}
+			if (!text) throw new Error(`The policy file of "${name}" is empty: ${path}`);
+			return [name, text];
+		})
+	);
+	return { arms, policies };
+}
+
+/** The output file's name without extension; a non-default run adds its sets and arms. */
+export function outputStem(model: string, sets: readonly CaseSet[], arms: readonly Arm[]): string {
+	const base = `reviewer-context-${model.replace(/[^\w.-]+/g, "_")}`;
+	const usual = sets.join() === "context" && arms.join() === DEFAULT_ARMS.join();
+	return usual ? base : `${base}-${sets.join("+")}-${arms.join("+")}`;
 }

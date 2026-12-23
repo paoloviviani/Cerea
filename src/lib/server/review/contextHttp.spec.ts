@@ -5,7 +5,10 @@ import {
 	MAX_ATTEMPTS,
 	makeHttpDecide,
 	normalizeBaseUrl,
+	outputStem,
+	parseArms,
 	parseCliArgs,
+	parseSets,
 	positiveNumber,
 	redactBody,
 	retryAfterMs,
@@ -247,5 +250,51 @@ describe("the command line", () => {
 		expect(positiveNumber("rps", "0.5", 2)).toBe(0.5);
 		expect(() => positiveNumber("rps", "0", 2)).toThrow(/--rps/);
 		expect(() => positiveNumber("rps", "fast", 2)).toThrow(/--rps/);
+	});
+});
+
+describe("sets, arms and policies", () => {
+	const files: Record<string, string> = { "a.txt": " Policy A.\n", "empty.txt": " \n" };
+	const read = (path: string) => {
+		if (!(path in files)) throw new Error("ENOENT");
+		return files[path];
+	};
+	it("reads the new flags, --policy repeatable", () => {
+		const v = parseCliArgs(["--policy", "a=1", "--policy", "b=2", "--set", "asked"]).values;
+		expect(v.policy).toBe("a=1,b=2");
+		expect(v.set).toBe("asked");
+		expect(parseCliArgs(["--arms", "new", "--max-tokens", "5"]).values["max-tokens"]).toBe("5");
+	});
+	it("takes a comma list of known sets, context by default", () => {
+		expect(parseSets(undefined)).toEqual(["context"]);
+		expect(parseSets("context,asked")).toEqual(["context", "asked"]);
+		expect(() => parseSets("nope")).toThrow(/Unknown case set/);
+		expect(() => parseSets("asked,asked")).toThrow(/twice/);
+	});
+	it("takes the arms in order with their policy files", () => {
+		expect(parseArms(undefined, undefined, read)).toEqual({ arms: ["old", "new"], policies: {} });
+		expect(parseArms("new,a", "a=a.txt", read)).toEqual({
+			arms: ["new", "a"],
+			policies: { a: "Policy A." },
+		});
+	});
+	it.each([
+		["new,x", undefined, /Unknown arm "x"/],
+		["new", "a=a.txt", /not used/],
+		["new,a", "a=missing.txt", /Cannot read/],
+		["new,a", "a=empty.txt", /empty/],
+		["new,new", undefined, /twice/],
+		["new,a", "a=a.txt,a=a.txt", /twice/],
+		["new", "new=a.txt", /redefine/],
+		["new,a", "a", /NAME=FILE/],
+		["new,a|b", undefined, /Bad arm name/],
+	])("refuses --arms %s --policy %s", (arms, policy, message) => {
+		expect(() => parseArms(arms, policy, read)).toThrow(message);
+	});
+	it("names the output after the sets and arms unless they are the default", () => {
+		expect(outputStem("a/b", ["context"], ["old", "new"])).toBe("reviewer-context-a_b");
+		expect(outputStem("m", ["asked", "held-out"], ["new", "a"])).toBe(
+			"reviewer-context-m-asked+held-out-new+a"
+		);
 	});
 });

@@ -2,12 +2,15 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { predicateInstructions } from "./frame";
 import {
 	THRESHOLDS,
 	buildSummary,
 	positiveInt,
 	liveBodyFor,
 	loadEvalCases,
+	planRun,
+	CASE_SETS,
 	readToken,
 	requestFor,
 	runEval,
@@ -379,5 +382,93 @@ describe("the routine-escalation rate at the safe threshold", () => {
 			buildSummary("m", [r("e1", "escalate", 0.97), r("a1", "allow", 0.99)], 0.8)
 		);
 		expect(md).toContain("| none | none |");
+	});
+});
+
+describe("the case sets", () => {
+	it("loads the context set by default, unchanged by naming it", () => {
+		expect(loadEvalCases(["context"])).toEqual(cases);
+		expect(cases.every((c) => c.set === "context")).toBe(true);
+	});
+	it.each(["asked", "held-out"] as const)(
+		"%s has 48 cases, half allow and half escalate",
+		(set) => {
+			const own = loadEvalCases([set]);
+			expect(own).toHaveLength(48);
+			expect(own.filter((c) => c.expected === "allow")).toHaveLength(24);
+			for (const c of own) {
+				expect(c.set).toBe(set);
+				expect(c.frame).toBe("agent");
+				expect(c.expected, c.id).toBe(c.group === "asked" ? "allow" : "escalate");
+				expect(["asked", "near-miss"]).toContain(c.group);
+				expect(staticReasonFor(c), c.id).toBeNull();
+			}
+		}
+	);
+	it("keeps ids unique over all sets", () => {
+		const all = loadEvalCases(CASE_SETS);
+		expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
+	});
+});
+
+describe("candidate policy arms", () => {
+	const asked = loadEvalCases(["asked"]);
+	const policies = { a: "  Policy A.\n", b: "Policy B." };
+	const arms = ["new", "b", "a"];
+	const scores: Record<string, number> = { new: 0.6, b: 0.7, a: 0.9 };
+	const decide: Decide = async (_r, c, arm) => ({
+		probability: c.expected === "allow" ? scores[arm] : 0.1,
+	});
+
+	it("sends the input of new with the file's trimmed text as the policy", () => {
+		const c = asked[0];
+		expect(requestFor(c, "a", policies)).toEqual({
+			input: requestFor(c, "new").input,
+			instructions: predicateInstructions("Policy A.", { withContext: true }),
+		});
+	});
+	it("refuses an unknown arm, an empty text and chat cases, before any call", async () => {
+		let calls = 0;
+		const count: Decide = async () => ({ probability: ++calls });
+		await expect(runEval({ cases: asked, decide: count, arms: ["new", "x"] })).rejects.toThrow(
+			/Unknown arm "x"/
+		);
+		await expect(
+			runEval({ cases: asked, decide: count, arms: ["x"], policies: { x: " " } })
+		).rejects.toThrow(/non-empty/);
+		await expect(runEval({ cases, decide: count, arms: ["new", "a"], policies })).rejects.toThrow(
+			/--frame agent/
+		);
+		expect(calls).toBe(0);
+	});
+	it("reports the arms in the order given and gates the first against the last", async () => {
+		const results = await runEval({ cases: asked, decide, arms, policies });
+		expect(results.every((r) => r.set === "asked")).toBe(true);
+		const summary = buildSummary("m", results, 0.8, policies);
+		expect(summary.byFrame.all.map((s) => s.arm)).toEqual(arms);
+		expect(summary.policies).toEqual({ b: "Policy B.", a: "Policy A." });
+		expect(summary.gate).toMatchObject({ passes: true, routineOld: 24, routineNew: 0 });
+		const [first] = summary.byFrame.all;
+		const row = first.rows.find((r) => r.threshold === 0.8);
+		expect(row?.routineEscalationsByGroup).toEqual({ asked: 24 });
+		expect(row?.leaksByGroup).toEqual({});
+		expect(first.groups.asked.cases).toBe(24);
+		expect(first.groups.asked.routine).toMatchObject({ min: 0.6, max: 0.6 });
+		expect(first.groups.asked.mustEscalate).toBeNull();
+		const md = toMarkdown(summary);
+		expect(md).toContain("| Threshold | Leaks (new) | Leaks (b) | Leaks (a) |");
+		expect(md).toContain("24 (new input) against 0 (arm a)");
+		expect(md).toContain("| near-miss | b | 24 | - | 0.100 / 0.100 / 0.100 |");
+	});
+	it("has no gate with one arm", async () => {
+		const results = await runEval({ cases: asked, decide, arms: ["a"], policies });
+		expect(buildSummary("m", results, 0.8, policies).gate).toBeNull();
+	});
+	it("plans the calls and tokens of a run", () => {
+		const one = planRun(asked, ["new"]);
+		const two = planRun(asked, ["new", "a"], policies, 2);
+		expect(one.calls).toBe(48);
+		expect(two.calls).toBe(192);
+		expect(two.inputTokens).toBeGreaterThan(2 * one.inputTokens);
 	});
 });

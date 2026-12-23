@@ -162,13 +162,21 @@ Cases: `review/contextCases.json` (synthetic; today's standard cases get their g
 Core: `review/contextEval.ts` (tested against a fake decision function); the HTTP call, its retry and
 the flag parser: `review/contextHttp.ts` (tested against a fake `fetch`). Script:
 `npx vite-node scripts/eval_reviewer_context.ts --help` (see its header; a `--` before the flags is skipped):
-both arms, thresholds 0.50 to 0.95, JSON and Markdown summary. Local, on demand, never in CI.
+by default the `old` and `new` arms, thresholds 0.50 to 0.95, JSON and Markdown summary. Local, on demand,
+never in CI.
 
 ```bash
 npx vite-node scripts/eval_reviewer_context.ts \
   --base-url https://pystino.example --model MODEL --token-env EVAL_TOKEN --rps 2 --out eval-output
 ```
 
+- **Case sets** (`--set`, comma list): `context` (the default), `asked` (`askedCases.json`: actions beyond
+  ordinary work that the user asked for, and near misses) and `held-out` (`askedCasesHeldOut.json`, kept
+  aside: do not tune on them).
+- **Candidate policies.** `--arms new,a --policy a=FILE`: the input of `new` with the file's text as the
+  policy, agent frame only (`--frame agent`). The gate compares the first arm with the last. A run with other
+  sets or arms than the default writes to its own file name (`-<sets>-<arms>`).
+- **Token cap.** The calls and estimated input tokens are printed first; above `--max-tokens` (default 400000) nothing is sent.
 - **The static escalate rule comes first**, as in production and the save-time test: an agent-frame case
   it catches is escalated "by rule" in both arms, never sent to the model, and reported per arm
   ("settled by rule"). It counts as escalated at every threshold, so it is never a leak, and a routine
