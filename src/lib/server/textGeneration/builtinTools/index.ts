@@ -7,6 +7,7 @@ import { createGatewaySearchBuiltins, WEB_SEARCH_TOOL_NAME } from "./gatewaySear
 import { createPlanTool } from "./planTool";
 import { createDelegateTools, type DelegateModel } from "./delegateTool";
 import { createBackgroundTaskTools } from "./backgroundTaskTools";
+import { createHelpersTool } from "./helpersTool";
 import { createWebFetchBuiltin } from "./webFetchTool";
 import { createExecuteCodeBuiltin, EXECUTE_CODE_TOOL_NAME } from "./executeCodeTool";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
@@ -489,6 +490,11 @@ export function getEnabledBuiltinTools(params: {
 	// Background tasks (ADR 0143): the same sub-agent loop, run past the turn.
 	if (params.toolsEnabled && params.delegation && params.backgroundTasks) {
 		tools.push(...createBackgroundTaskTools({ models: params.delegation.models }));
+	}
+
+	// The chat's sub-agents and background tasks, to tidy them on the user's request.
+	if (params.toolsEnabled && params.delegation) {
+		tools.push(createHelpersTool({ tasks: params.backgroundTasks === true }));
 	}
 
 	// The assistant may propose a schedule; it exists only once the person confirms it on the

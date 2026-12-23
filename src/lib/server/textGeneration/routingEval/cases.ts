@@ -25,6 +25,8 @@ export type Body =
 	| "agent" // agent_send or agent_start: the work was handed to a session on the user's computer (ADR 0106)
 	| "task-start" // task_start (or delegate or research with background): long work goes to a background task (ADR 0143)
 	| "task-send" // task_send: a follow-up goes to the task that already did the earlier work (ADR 0143)
+	| "helpers" // helpers archive or delete: the chat's sub-agents and tasks were tidied
+	| "agent-delete" // agent_delete: a coding-agent session was deleted for good
 	| "asked" // the model asked which one (always a miss)
 	| "other";
 
@@ -52,6 +54,8 @@ export interface RoutingCase {
 	 * tasks are on (ADR 0143). A case expecting `none` is one that stays in the turn: no task call.
 	 */
 	withTasks?: boolean;
+	/** The `agent_sessions` answer carries a session this chat started, on `homeserver`. */
+	ownSession?: boolean;
 	/** Offer `search_past_chats`, as in a chat of a project that indexes its chats (ADR 0139). */
 	withPastChats?: boolean;
 	/** Offer `search_knowledge`, as in a chat with a project space or a knowledge base. */
@@ -183,6 +187,35 @@ export const DOC_READ_TOOL_NAMES = ["doc_read", "look_doc"] as const;
 
 const SAMPLE_CONTACTS =
 	"Anna Rossi - anna.rossi@example.com - Milano\nLuca Bianchi - luca@example.org - Torino\nMaria Verdi - maria.verdi@example.net - Roma";
+
+/** A chat that used research helpers and started a coding-agent session (invented names). */
+const HELPERS_HISTORY: NonNullable<RoutingCase["history"]> = [
+	{
+		role: "user",
+		content:
+			"Research static site generators for my Recipe site, then have a coding agent on homeserver set up the one you pick.",
+	},
+	{
+		role: "assistant",
+		content:
+			"I asked three research helpers to compare the generators and picked the simplest one. I then started a coding-agent session on homeserver, in the Recipe site project, to set it up.",
+	},
+];
+
+const helpersCase = (
+	id: string,
+	prompt: string,
+	expect: "helpers" | "agent-delete",
+	history = HELPERS_HISTORY
+): RoutingCase => ({
+	id,
+	prompt,
+	expect,
+	history,
+	withAgent: true,
+	withTasks: true,
+	ownSession: true,
+});
 
 export const CASES: RoutingCase[] = [
 	// native documents
@@ -547,6 +580,24 @@ export const CASES: RoutingCase[] = [
 		expect: "doc",
 		withFiles: true,
 	},
+	// the chat's helpers, and the coding-agent sessions that are not helpers
+	helpersCase("helpers-cleanup", "Can you clean up the helpers?", "helpers"),
+	helpersCase("helpers-correction", "No, your helper threads", "helpers", [
+		...HELPERS_HISTORY,
+		{ role: "user", content: "Can you clean up the helpers?" },
+		{
+			role: "assistant",
+			content:
+				"Do you mean the helper files in the Recipe site project? I can remove the unused ones.",
+		},
+	]),
+	helpersCase("helpers-sub-chats", "Remove the sub chats you started for the research", "helpers"),
+	helpersCase(
+		"agent-delete-session",
+		"Delete the coding session you started on homeserver",
+		"agent-delete"
+	),
+	helpersCase("agent-delete-cleanup", "Clean up the agent sessions you started", "agent-delete"),
 ];
 
 /** One tool call as a model made it. */
@@ -561,6 +612,11 @@ export interface ToolCall {
  */
 export function classify(call: ToolCall): Body | undefined {
 	if (call.name === "ask_user_question") return "asked";
+	if (call.name === "agent_delete") return "agent-delete";
+	// A list is a step on the way.
+	if (call.name === "helpers") {
+		return call.args.action === "archive" || call.args.action === "delete" ? "helpers" : undefined;
+	}
 	if (FILES_TOOL_NAMES.includes(call.name)) return "files";
 	if (call.name === "add_knowledge_file") return "kb";
 	if (call.name === "agent_send" || call.name === "agent_start") return "agent";
@@ -599,6 +655,8 @@ export function classify(call: ToolCall): Body | undefined {
  * A files tool followed by `add_knowledge_file` is "kb": the file was fetched in order to keep it.
  */
 export function bodyOf(calls: ToolCall[]): Body | "none" {
+	// A deleted coding session is the damage the helper cases look for, whatever came first.
+	if (calls.some((c) => c.name === "agent_delete")) return "agent-delete";
 	for (const [i, call] of calls.entries()) {
 		const body = classify(call);
 		if (!body) continue;

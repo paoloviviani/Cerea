@@ -236,6 +236,13 @@ afterEach(async () => {
 });
 
 describe("task_start and the run", () => {
+	it("says that an empty list is about background tasks, not sub-agents", async () => {
+		const { list } = toolsFor({} as NestedAgentDeps);
+		expect(text(await list.execute({}, ctxFor(new ObjectId())))).toContain(
+			"sub-agents are listed by helpers"
+		);
+	});
+
 	it("returns at once, runs to the end, keeps the thread and wakes the chat", async () => {
 		const conversationId = await seedConversation();
 		const { openai } = scripted([

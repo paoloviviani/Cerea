@@ -410,3 +410,32 @@ describe("view_image", () => {
 		expect(names({})).not.toContain("view_image");
 	});
 });
+
+describe("the helpers tool", () => {
+	const base = { conv: { _id: new ObjectId() }, toolsEnabled: true, delegation: { models: [] } };
+	const names = (params: Parameters<typeof getEnabledBuiltinTools>[0]) =>
+		getEnabledBuiltinTools(params).map((tool) => tool.name);
+
+	it("is offered wherever delegate is, with or without background tasks", () => {
+		expect(names(base)).toContain("helpers");
+		expect(names({ ...base, backgroundTasks: true })).toContain("helpers");
+		expect(names({ ...base, delegation: undefined })).not.toContain("helpers");
+		expect(names({ ...base, toolsEnabled: false })).not.toContain("helpers");
+	});
+
+	it("is for the chat only: not a sub-agent's, nor code's", async () => {
+		const { SUBAGENT_BUILTIN_TOOLS } = await import("./delegateTool");
+		const { NESTED_EXCLUDED_TOOLS } = await import("#lib/server/codeExecution/nestedPolicy.ts");
+		expect(SUBAGENT_BUILTIN_TOOLS.has("helpers")).toBe(false);
+		expect(NESTED_EXCLUDED_TOOLS.has("helpers")).toBe(true);
+	});
+
+	it("tells the model the names users see, and that tasks is not the list of sub-agents", () => {
+		const tools = getEnabledBuiltinTools({ ...base, backgroundTasks: true });
+		const helpers = tools.find((t) => t.name === "helpers");
+		expect(helpers?.preprompt).toContain('"Helpers" in In this chat');
+		expect((helpers?.preprompt ?? "").length).toBeLessThan(800);
+		const tasks = tools.find((t) => t.name === "tasks");
+		expect(tasks?.definition.function.description).toContain("use helpers");
+	});
+});

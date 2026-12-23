@@ -335,6 +335,26 @@ const WORDS = {
 		done: m["chat.step.task_cancel.done"],
 		failed: m["chat.step.task_cancel.failed"],
 	},
+	helpers_list: {
+		running: m["chat.step.helpers.list.running"],
+		done: m["chat.step.helpers.list.done"],
+		failed: m["chat.step.helpers.list.failed"],
+	},
+	helpers_archive: {
+		running: m["chat.step.helpers.archive.running"],
+		done: m["chat.step.helpers.archive.done"],
+		failed: m["chat.step.helpers.archive.failed"],
+	},
+	helpers_restore: {
+		running: m["chat.step.helpers.restore.running"],
+		done: m["chat.step.helpers.restore.done"],
+		failed: m["chat.step.helpers.restore.failed"],
+	},
+	helpers_delete: {
+		running: m["chat.step.helpers.delete.running"],
+		done: m["chat.step.helpers.delete.done"],
+		failed: m["chat.step.helpers.delete.failed"],
+	},
 	task_send: {
 		running: m["chat.step.task_send.running"],
 		done: m["chat.step.task_send.done"],
@@ -480,6 +500,16 @@ const BUILTIN: Record<string, Resolver> = {
 	tasks: rule("task_list"),
 	task_cancel: rule("task_cancel"),
 	task_send: rule("task_send"),
+	helpers: (input) =>
+		input.action === "list"
+			? rule("helpers_list")
+			: input.action === "archive"
+				? rule("helpers_archive")
+				: input.action === "restore"
+					? rule("helpers_restore")
+					: input.action === "delete"
+						? rule("helpers_delete")
+						: null,
 };
 
 /**

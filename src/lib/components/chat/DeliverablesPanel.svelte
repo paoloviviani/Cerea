@@ -31,6 +31,7 @@
 		listChatTasks,
 	} from "#lib/backgroundTasksApi.ts";
 	import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
+	import { loading } from "#lib/stores/loading.ts";
 	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import { listSchedules } from "#lib/codeApi.ts";
 	import { taskIsLive } from "#lib/utils/backgroundWork.ts";
@@ -282,6 +283,8 @@
 	$effect(() => {
 		if (!(sidePane.open && sidePane.view === "library" && conversationId)) return;
 		const id = conversationId;
+		// Also read when a turn starts or ends: the assistant may have changed them (`helpers`).
+		void $loading;
 		archiveError = null;
 		void loadTasks(id);
 		void loadSchedules(id);

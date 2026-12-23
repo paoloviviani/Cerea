@@ -28,6 +28,7 @@ import { abortRun, startRun } from "#lib/server/backgroundTasks/runner.ts";
 import type { BackgroundTask } from "#lib/types/BackgroundTask.ts";
 import {
 	BACKGROUND_TASK_PREPROMPT,
+	NO_TASKS_TEXT,
 	TASK_CANCEL_DESCRIPTION,
 	TASK_READ_DESCRIPTION,
 	TASK_SEND_DESCRIPTION,
@@ -61,7 +62,7 @@ const MAX_LISTED = 25;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
-const STATE_WORDS: Record<BackgroundTask["state"], string> = {
+export const STATE_WORDS: Record<BackgroundTask["state"], string> = {
 	running: "working",
 	needs_user: "needs the user",
 	done: "done",
@@ -250,7 +251,7 @@ export function createBackgroundTaskTools(
 			const who = identity(ctx);
 			if ("error" in who) return who;
 			const tasks = await listTasks(who.userId, who.conversationId);
-			if (tasks.length === 0) return { resultText: "This conversation has no background tasks." };
+			if (tasks.length === 0) return { resultText: NO_TASKS_TEXT };
 			const shown = tasks.slice(-MAX_LISTED);
 			return { resultText: shown.map(line).join("\n") };
 		},

@@ -252,6 +252,7 @@ describe("the grant", () => {
 			"agent_stop",
 			"browse",
 			"execute_code",
+			"helpers",
 		]);
 	});
 

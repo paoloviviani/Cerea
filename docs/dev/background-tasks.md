@@ -47,6 +47,9 @@ under Archived; `claimResume` clears it) and `DELETE` removes the row. Both refu
 transcript that call left and marks its card (`deletedSubAgents`); older tasks match it by message and title. A queued wake for a deleted
 task is dropped (`stillEndedTasks`). A result the chat already read with `task_read` is part of the
 message and stays.
+The chat does the same on the user's request with the `helpers` tool
+([plan-and-subagents.md](plan-and-subagents.md#the-helpers-tool)); `tasks` lists tasks only, and says so
+when there is none. The panel reads its tasks again when a turn starts or ends.
 
 **Approvals.** (Auto, ADR 0147: the turn's `toolApproval.reviewer` also stands in front of a task's writing call, in `runNestedAgent`; a call it allows runs, one it sends on is refused as below. Its context (ADR 0156) is built the same way as a sub-agent's: the user's words are `deps.reviewUserMessages` of the turn whose deps started or resumed the run, the task's brief is labelled as written by a model.) A background task has no turn to park (a turn's sub-agent does:
 [plan-and-subagents.md](plan-and-subagents.md#approvals), ADR 0147), so its

@@ -26,6 +26,8 @@ describe("routing eval cases", () => {
 				"agent",
 				"task-start",
 				"task-send",
+				"helpers",
+				"agent-delete",
 				"none",
 			])
 		);
@@ -206,5 +208,25 @@ describe("the background task cases (ADR 0143)", () => {
 				{ name: "task_send", args: {} },
 			])
 		).toBe("task-send");
+	});
+});
+
+describe("the helper cases", () => {
+	it("offers the agent and task tools, with the chat's own session", () => {
+		const cases = CASES.filter((c) => ["helpers", "agent-delete"].includes(c.expect));
+		expect(cases.filter((c) => c.expect === "helpers")).toHaveLength(3);
+		expect(cases.filter((c) => c.expect === "agent-delete")).toHaveLength(2);
+		for (const c of cases) expect(c.withAgent && c.withTasks && c.ownSession, c.id).toBe(true);
+	});
+
+	it("reads archive and delete as helpers, and lets agent_delete win", () => {
+		const helpers = (action: string) => ({ name: "helpers", args: { action } });
+		expect(classify(helpers("archive"))).toBe("helpers");
+		expect(classify(helpers("delete"))).toBe("helpers");
+		expect(
+			bodyOf([helpers("list"), { name: "tasks", args: {} }, { name: "agent_sessions", args: {} }])
+		).toBe("none");
+		expect(bodyOf([helpers("list"), helpers("archive")])).toBe("helpers");
+		expect(bodyOf([helpers("archive"), { name: "agent_delete", args: {} }])).toBe("agent-delete");
 	});
 });

@@ -11,6 +11,7 @@ import BackgroundTaskPane from "./BackgroundTaskPane.svelte";
 import BackgroundTaskRow from "./BackgroundTaskRow.svelte";
 import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+import { loading } from "#lib/stores/loading.ts";
 import { exportConversation } from "#lib/stores/exportConversation.ts";
 import type { BackgroundTaskDetail, BackgroundTaskView } from "#lib/types/BackgroundTask.ts";
 import type { ScheduleView } from "#lib/types/Schedule.ts";
@@ -296,6 +297,18 @@ describe("A background task's side view", () => {
 
 describe("archiving and deleting a background task", () => {
 	const done = (over: Partial<BackgroundTaskView> = {}) => view({ state: "done", ...over });
+
+	it("reads the tasks again when a turn ends, as the assistant may have changed them", async () => {
+		loading.set(true);
+		api.listChatTasks.mockReset().mockResolvedValue([done()]);
+		const screen = await mount();
+		await expect.element(screen.getByTestId("background-task-row")).toBeInTheDocument();
+		// The assistant archived it during the turn; nothing is working, so nothing polls.
+		api.listChatTasks.mockResolvedValue([done({ archived: true })]);
+		loading.set(false);
+		await expect.element(screen.getByRole("button", { name: "Archived (1)" })).toBeInTheDocument();
+		screen.unmount();
+	});
 
 	it("offers the menu once the task is not working", async () => {
 		api.listChatTasks.mockResolvedValue([view(), done({ id: "t2", title: "Old read" })]);
