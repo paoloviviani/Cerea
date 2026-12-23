@@ -280,13 +280,30 @@ export async function createPdfViewer(
 		if (container.clientWidth > 0) viewer.currentScaleValue = FIT_WIDTH;
 	};
 	const fitting = () => !viewer.currentScaleValue || viewer.currentScaleValue === FIT_WIDTH;
+	// The place to go back to waits for every page of the file, which can take a while: a user
+	// who has moved in the meantime stays where they went.
 	let restoring: PdfViewState | undefined;
+	const moved = () => (restoring = undefined);
+	for (const type of ["wheel", "pointerdown", "keydown"]) {
+		container.addEventListener(type, moved, {
+			capture: true,
+			passive: true,
+			signal: events.signal,
+		});
+	}
+	/** The zoom needs no other page, so it does not wait. */
+	function rescale(): void {
+		const scale = restoring?.scale;
+		if (scale && scale !== FIT_WIDTH) viewer.currentScaleValue = scale;
+		else fitWidth();
+	}
 	function applyRestore(): void {
-		const state = restoring;
-		if (!state || !viewer.pagesCount) return;
-		restoring = undefined;
-		if (state.scale !== FIT_WIDTH && state.scale) viewer.currentScaleValue = state.scale;
+		if (!restoring || !viewer.pagesCount) return;
+		// Read in the frame itself: the user may move before it, and a busy machine draws it late.
 		requestAnimationFrame(() => {
+			const state = restoring;
+			if (!state) return;
+			restoring = undefined;
 			container.scrollTop = state.top;
 			container.scrollLeft = state.left;
 		});
@@ -299,7 +316,7 @@ export async function createPdfViewer(
 		// PDF text is the text layer's own handler and does not need it.
 		container.querySelector("#hiddenCopyElement")?.remove();
 		apply(pages);
-		fitWidth();
+		rescale();
 		// Every page has its size once they are all known: scrolling down lands where it did.
 		void viewer.pagesPromise?.then(applyRestore);
 	});
@@ -365,6 +382,7 @@ export async function createPdfViewer(
 
 	const zoom = (steps: number) => {
 		if (!viewer.pagesCount) return;
+		moved();
 		const scale = viewer.currentScale * 1.2 ** steps;
 		viewer.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 	};
@@ -379,16 +397,23 @@ export async function createPdfViewer(
 		}),
 		restore(state) {
 			restoring = state;
-			if (viewer.pagesCount) void viewer.pagesPromise?.then(applyRestore);
+			if (!viewer.pagesCount) return;
+			rescale();
+			void viewer.pagesPromise?.then(applyRestore);
 		},
 		goToPage(page) {
 			if (!viewer.pagesCount) return;
+			moved();
 			viewer.currentPageNumber = Math.min(doc.numPages, Math.max(1, page));
 		},
 		zoomIn: () => zoom(1),
 		zoomOut: () => zoom(-1),
-		fitWidth,
+		fitWidth() {
+			moved();
+			fitWidth();
+		},
 		find(query, { again = false, previous = false } = {}) {
+			moved();
 			eventBus.dispatch("find", {
 				source: null,
 				type: again ? "again" : "",
@@ -404,6 +429,7 @@ export async function createPdfViewer(
 			eventBus.dispatch("findbarclose", { source: null });
 		},
 		goToOutline(item) {
+			moved();
 			if (item.url) {
 				const safe = parsePdfLink(item.url);
 				if (safe) onExternalLink(safe);
