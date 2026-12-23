@@ -283,7 +283,11 @@ export async function* smoothStreamUpdates(
 
 	const producer = (async () => {
 		for await (const messageUpdate of iterator) {
-			if (messageUpdate.type !== MessageUpdateType.Stream) {
+			// A replacement is applied whole and where it is, like any update that is not text.
+			if (
+				messageUpdate.type !== MessageUpdateType.Stream ||
+				messageUpdate.replaceFrom !== undefined
+			) {
 				if (!isOutOfBand(messageUpdate)) flushPendingBuffer();
 				enqueue(messageUpdate);
 				continue;

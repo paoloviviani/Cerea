@@ -27,6 +27,22 @@ export interface ConsumeContext {
 	onTurnState?: (update: MessageTurnStateUpdate) => void;
 }
 
+/** The updates with their records of the text cut back to its first `length` characters. */
+function streamsUpTo(updates: MessageUpdate[], length: number): MessageUpdate[] {
+	let left = length;
+	return updates.flatMap((update): MessageUpdate[] => {
+		if (update.type !== MessageUpdateType.Stream) return [update];
+		const size = update.token ? update.token.length : (update.len ?? 0);
+		const kept = Math.min(size, left);
+		left -= kept;
+		if (kept === size) return [update];
+		if (kept === 0) return [];
+		return [
+			update.token ? { ...update, token: update.token.slice(0, kept) } : { ...update, len: kept },
+		];
+	});
+}
+
 /**
  * Apply a stream of MessageUpdates to the reactive $state `message` the UI renders.
  * Shared by the two ways updates arrive — the POST that starts a run and the reattach
@@ -87,6 +103,14 @@ export async function consumeMessageUpdates(
 		// Remove null padding added server-side (see the keylogging note there).
 		if (update.type === MessageUpdateType.Stream) {
 			update.token = update.token.replaceAll("\0", "");
+			// Text already shown changed: cut it back, then take the token as any other.
+			if (update.replaceFrom !== undefined) {
+				flushBuffer(new Date());
+				message.content = message.content.slice(0, update.replaceFrom);
+				updatesBuffer = streamsUpTo(updatesBuffer, update.replaceFrom);
+				updatesDirty = true;
+				delete update.replaceFrom;
+			}
 		}
 
 		// Numbers for the info dot: kept on the message, never in its update log,

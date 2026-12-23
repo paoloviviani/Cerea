@@ -107,6 +107,8 @@ export interface MessageStreamUpdate {
 	token: string;
 	/** Length of the original token. Used for compressed/persisted stream markers where token is empty. */
 	len?: number;
+	/** Live only, never stored: the content from this offset on is replaced by `token`. */
+	replaceFrom?: number;
 	/** The backend part this token belongs to (the code agent's own streams):
 	 * a later token of the same part keeps extending its text block even when a
 	 * row (a permission card, a tool) arrived in between, so a row never splits
