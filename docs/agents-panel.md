@@ -7,7 +7,7 @@
     [Permissions](agent-permissions.md), and handing work to other sessions is on
     [Delegating work](agent-delegation.md).
 
-The **Agents** side of the sidebar lists your computers and drives the coding agents on them. The
+**Computers** in the sidebar lists your computers and drives the coding agents on them. The
 agent runs on your computer under galopin and your code stays there: the chat shows you files and
 changes as you look at them.
 
@@ -96,8 +96,9 @@ is. Answering anywhere clears it everywhere.
 - As a bar at the top of every other page, collapsed ("2 need you"), only while something waits.
 - In a chat that started or prompted those sessions, on the session's card, with one line above the
   message box while something waits.
+- In the sidebar, as **Needs you** on that chat, or on the session itself if no chat started it.
 
-The **Agents** switch in the sidebar carries a count. To be told when the tab is closed, turn on
+To be told when the tab is closed, turn on
 [notifications](notifications.md): an agent needs you, a long turn finished, a scheduled run ended
 or a background task failed.
 
@@ -345,7 +346,7 @@ so if the computer is lost, end the sign-in there too. **Stop using for agents**
 since it enrolled) stays listed with the command to enroll again until you remove it.
 
 A computer that lost the coding-agent right, or a required group, is not revoked: it stays paired and
-reconnects when the right returns. Without the right, the Agents switch disappears and the page says
+reconnects when the right returns. Without the right, **Computers** disappears and the page says
 it is not available for your account.
 
 ## If something goes wrong

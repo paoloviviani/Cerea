@@ -1,6 +1,6 @@
 <!--
 	The Permissions sheet, opened from the shield beside the composer's Plan / Ask / Auto step (and
-	from a session's menu in the agents sidebar): what reaches the user on this machine, class by
+	from a session's menu in the sidebar): what reaches the user on this machine, class by
 	class (ADR 0107 section 3), from the machine's limits (its hello), the administrator's rows and
 	the reviewer's availability. Then the session's Exceptions (what "Always allow" on a card left
 	behind, with Remove). The exceptions are read from

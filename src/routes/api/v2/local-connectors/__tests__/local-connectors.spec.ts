@@ -689,7 +689,7 @@ describe("removing a computer that runs coding agents", () => {
 		expect(after?.browserDefault).toBeUndefined();
 	});
 
-	it("clears the same fields when removed from the Agents sidebar", async () => {
+	it("clears the same fields when removed under Computers in the sidebar", async () => {
 		const { deviceId } = await pairedAgent();
 		const res = await testRequest(devicesDELETE, {
 			method: "DELETE",
@@ -724,7 +724,7 @@ describe("removing a computer that runs coding agents", () => {
 
 		const res = await remove(deviceId);
 		expect(res.status).toBe(409);
-		expect((await res.json()).message).toContain("Agents sidebar");
+		expect((await res.json()).message).toContain("Computers in the sidebar");
 		expect((await row(deviceId))?.status).toBe("paired");
 		expect(isMachineOnline(deviceId)).toBe(true);
 	});

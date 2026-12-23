@@ -606,7 +606,7 @@ describe("ProjectsBranch: the header opens the list, the chevron opens the branc
 		expect(appNavigation().goto).not.toHaveBeenCalled();
 	});
 
-	it("keeps the branch and an open folder open across a remount (the Agents view and back)", async () => {
+	it("keeps the branch and an open folder open across a remount (the drawer closed and reopened)", async () => {
 		stubFetch(undefined, [existingChat]);
 		const first = await renderBranch("model-a");
 		await openBranch(first.container);

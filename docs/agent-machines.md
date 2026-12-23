@@ -5,7 +5,7 @@
     Pair your own computer and drive a coding agent on it from the chat. If you
     run the deployment, see [Running the Agents panel](code-panel.md).
 
-The **Agents** panel in the sidebar drives coding agents that run **on your own
+**Computers** in the sidebar drives coding agents that run **on your own
 computer**. Your code stays there. The agent sends what it needs to the model
 through your gateway, and the chat shows you files and changes as you look at
 them.
@@ -22,7 +22,7 @@ group has to be allowed to use them.
 ![The Pair a computer dialog with the command to run on the computer.](assets/screenshots/agents-pair-dialog.webp)
 
 1. **Sign in to the chat once.** Pairing identifies you by the same account.
-2. **Copy the command.** In the sidebar, open **Agents** and click **Pair** (or
+2. **Copy the command.** In the sidebar, open **Computers** and click **Pair** (or
    **Pair a computer** if you have none yet). Look through **Options for this
    computer**, then copy the command. On a fresh computer, tick **Install
    opencode**.

@@ -73,8 +73,8 @@ is the operator guide, `docs/agent-machines.md` the user's getting-started page,
 `docs/agent-permissions.md` and `docs/agent-delegation.md` the user's pages, `docs/galopin.md` installing and
 running `galopin`, and `docs/agent-engines.md` the engines; what matters when changing the code:
 
-- **`CODE_AGENTS_ENABLED` must be exactly `"true"`.** Off hides the
-  Chats/Agents switch, 404s `/code` in `+page.server.ts`, and refuses the
+- **`CODE_AGENTS_ENABLED` must be exactly `"true"`.** Off hides
+  **Computers** and **New session**, 404s `/code` in `+page.server.ts`, and refuses the
   pairing endpoints as a backstop.
 - **The machine link is a raw WebSocket upgrade, not a SvelteKit route.**
   `server.js` (production) and `vite.config.ts`'s dev plugin both forward
@@ -191,10 +191,10 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   `clearCodePanelCache()` beside the drafts, `bindCodeCacheOwner(user.id)`
   empties it on an account switch, and a stale sign-in drops it.
 - **The sidebar's Projects tree outlives the branch (stale-while-revalidate).**
-  `ProjectsBranch` unmounts whenever the Agents view is shown, so its projects,
+  `ProjectsBranch` is remounted with the sidebar, so its projects,
   per-folder chats and open/closed state live in
-  `stores/projectsTreeCache.svelte.ts`, not in component state. Returning to
-  Chats draws them in the first frame with no loading row; a read runs only
+  `stores/projectsTreeCache.svelte.ts`, not in component state. A remount
+  draws them in the first frame with no loading row; a read runs only
   when older than 8 s (`PROJECTS_CACHE_STALE_MS`) and folds in place
   (`utils/reconcileById.ts`). A failed read keeps the rows. Only the caller's
   own chats are in it (the endpoints list nothing else). `NavFooter`'s sign-out

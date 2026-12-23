@@ -2,10 +2,9 @@
 	All of the signed-in person's chats, as the `/chats` page, in the same shape
 	as the projects list: a header, a tinted strip, then cards.
 
-	The sidebar's Chats branch is the recent ones, grouped by day, and a chat
-	inside a project is shown under the project instead. This is the "find
-	anything" list: **every** chat, project chats included (marked with their
-	project), newest first, filtered on the server —
+	The sidebar's list is the latest ones, grouped by day, loaded as it scrolls.
+	This is the "find anything" list: **every** chat, project chats included
+	(marked with their project), newest first, filtered on the server —
 	`GET /api/v3/conversations?q=` — so a chat from last year is found without
 	scrolling to it. Titles match as you type; message text is searched too
 	(`content`) once the words are finished: the input ends with a space, Enter

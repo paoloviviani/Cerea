@@ -230,9 +230,9 @@ describe("GET /api/v2/feature-flags", () => {
 });
 
 /**
- * `codeAgentsEnabled` is the client's only source for the Chats | Recent | Agents
- * switch (the universal layout load spreads feature-flags over its data), so
- * this flag decides whether a person sees the switch at all. It answers per
+ * `codeAgentsEnabled` is the client's only source for the sidebar's agent parts
+ * (the universal layout load spreads feature-flags over its data), so this flag
+ * decides whether a user sees them at all. It answers per
  * person (ADR 0096): the gateway's `capabilities.code_agents` for the
  * caller's own token, deny until the gateway says true, the deployment switch
  * alone where there is no gateway. A deployment-wide answer here is the bug

@@ -59,7 +59,7 @@ export function isCodeTreeFresh(deviceId: string, now = Date.now()): boolean {
  */
 export function loadDeviceTree(deviceId: string, opts: { force?: boolean } = {}): Promise<void> {
 	// Every caller that asks while a read of this device is already on the wire
-	// (the tree, the Recent list, each chat card, a focus event) shares it: one
+	// (the tree, the sidebar's list, each chat card, a focus event) shares it: one
 	// request, not one per component. A `force` read (after a mutation, whose
 	// effect a read begun earlier may predate) starts its own and supersedes.
 	const running = inflight.get(deviceId);
@@ -125,7 +125,7 @@ function withUnlisted(
 	];
 }
 
-/** One interval for every mounted consumer (the nav tree, the Recent list, each
+/** One interval for every mounted consumer (the sidebar, each
  * chat's agent cards): it asks each device that any of them still wants once
  * per tick, however many are mounted, stops with the last one, and — being a
  * `visibleInterval` — asks nothing while the tab is hidden. */

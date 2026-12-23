@@ -4,11 +4,7 @@ import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { page as browserPage, userEvent } from "vitest/browser";
 import superjson from "superjson";
-import {
-	codeReauth,
-	resetCodeReauth,
-	flagCodeReauth,
-} from "#lib/stores/codeReauth.svelte.ts";
+import { codeReauth, resetCodeReauth, flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { clearCodePanelCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import { computersBranch } from "#lib/stores/codeComputers.svelte.ts";
 import { clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";

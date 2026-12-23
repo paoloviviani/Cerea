@@ -74,9 +74,9 @@
 
 	const openProject = (id?: string) => goto(`${base}/projects/${id ?? "new"}`);
 
-	// The lists live in a module cache, not here: this branch unmounts whenever
-	// the Agents view is shown, and rows held in component state began on a
-	// loading row at every return to Chats.
+	// The lists live in a module cache, not here: the sidebar is remounted (the
+	// drawer, the desktop column), and rows held in component state would begin
+	// on a loading row every time.
 	bindProjectsCacheOwner(page.data.user?.id);
 	$effect(() => bindProjectsCacheOwner(page.data.user?.id));
 	const cache = projectsTreeCache;

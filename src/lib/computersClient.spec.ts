@@ -289,7 +289,7 @@ describe("the Connectors tab's calls", () => {
 			() => revokeLocalMachine("d1"),
 			"conflict",
 			"x",
-			"This is a cloud environment. Delete it from the Agents sidebar.",
+			"This is a cloud environment. Delete it under Computers in the sidebar.",
 		],
 		["remove", () => revokeLocalMachine("d1"), "not_found", "x", "No such computer."],
 		[
