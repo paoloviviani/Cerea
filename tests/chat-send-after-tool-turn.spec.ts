@@ -41,12 +41,11 @@ test("a send right after a tool turn keeps one id per message and sends once", a
 	});
 
 	// The ids each send proposed, read off its request.
-	const proposed: { userMessageId?: string; assistantMessageId?: string }[] = [];
+	const proposed: { messageId?: string; replyId?: string }[] = [];
 	page.on("request", (request) => {
-		if (request.method() !== "POST" || !/\/conversation\/[a-f0-9]{24}$/.test(request.url())) return;
-		const body = request.postData() ?? "";
-		const match = body.match(/name="data"\r\n\r\n([^\r]*)/);
-		if (match) proposed.push(JSON.parse(match[1]));
+		if (request.method() !== "POST") return;
+		if (!/\/api\/v3\/conversations\/[a-f0-9]{24}\/messages$/.test(request.url())) return;
+		proposed.push(request.postDataJSON());
 	});
 
 	await page.goto(`${E2E_APP_BASE}/`);
@@ -89,8 +88,8 @@ test("a send right after a tool turn keeps one id per message and sends once", a
 	// The stored ids are the proposed ones: nothing for the tab to swap after a turn. (The
 	// first message of a new chat is created by another route, so only the second send counts.)
 	const second = proposed.at(-1);
-	expect(second?.userMessageId).toBe(messages[2].id);
-	expect(second?.assistantMessageId).toBe(messages[3].id);
+	expect(second?.messageId).toBe(messages[2].id);
+	expect(second?.replyId).toBe(messages[3].id);
 	expect(messages[3].ancestors).toEqual(
 		expect.arrayContaining([messages[0].id, messages[1].id, messages[2].id])
 	);

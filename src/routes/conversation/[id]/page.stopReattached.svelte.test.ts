@@ -137,13 +137,19 @@ let earlierStopStatus = 200;
 /** What each stop through the API named. */
 let stopBodies: unknown[];
 /** The reply stream of a send, fed by the test. */
-let reply: ReadableStreamDefaultController<Uint8Array> | undefined;
+/** The reply of the send made here, once the server has taken it. */
+let replyId: string | undefined;
 
-const line = (update: unknown) => new TextEncoder().encode(JSON.stringify(update) + "\n");
+const reply = () =>
+	FakeReplyStream.opened.find((stream) => stream.url.includes(`/messages/${replyId}/events`));
 /** A token and a keep-alive: the second makes the page show the first at once. */
+let number = 0;
 const say = (token: string) => {
-	reply?.enqueue(line({ type: "stream", token }));
-	reply?.enqueue(line({ type: "status", status: "keepAlive" }));
+	const stream = reply();
+	if (!number) stream?.replay("");
+	stream?.delta(token, ++number);
+	const status = { status: "keepAlive" };
+	stream?.emit("status", { type: "status", id: "status", afterPart: 1, status });
 };
 
 beforeEach(() => {
@@ -151,7 +157,8 @@ beforeEach(() => {
 	stopHeld = undefined;
 	stopStatus = 200;
 	earlierStopStatus = 200;
-	reply = undefined;
+	replyId = undefined;
+	number = 0;
 	stopBodies = [];
 	FakeReplyStream.reset();
 	vi.stubGlobal("EventSource", FakeReplyStream);
@@ -167,11 +174,9 @@ beforeEach(() => {
 				return new Response("{}", { status: stopStatus });
 			} else if (url.endsWith("/conversations/c1/messages?leaf=a0&limit=1")) {
 				return Response.json({ items: [{ status: saved ? "stopped" : "running" }] });
-			} else if (url.endsWith("/conversation/c1") && init?.method === "POST") {
-				return new Response(new ReadableStream({ start: (c) => void (reply = c) }), {
-					status: 200,
-					headers: { "Content-Type": "application/jsonl" },
-				});
+			} else if (url.endsWith("/conversations/c1/messages") && init?.method === "POST") {
+				replyId = (JSON.parse(String(init.body)) as { replyId: string }).replyId;
+				return Response.json({ messageId: "m", replyId, eventNumber: 0 }, { status: 202 });
 			}
 			return new Response("{}", { status: 200 });
 		})
@@ -273,16 +278,14 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 		await userEvent.fill(box, "another question");
 		await userEvent.keyboard("{Enter}");
 		release();
-		await vi.waitFor(() => expect(reply).toBeDefined(), { timeout: 8000 });
-		reply?.enqueue(line({ type: "status", status: "started" }));
+		await vi.waitFor(() => expect(reply()).toBeDefined(), { timeout: 8000 });
 		say("The first words");
 		await expect.element(screen.getByText("The first words")).toBeInTheDocument();
 		// Everything the stop was going to do has been done by now.
 		await vi.waitFor(() => expect(refreshed).toBe(1));
 		say(" and the rest");
 		await expect.element(screen.getByText("The first words and the rest")).toBeInTheDocument();
-		expect(calls("/conversation/c1")).toBe(1);
-		reply?.close();
+		expect(calls("/conversations/c1/messages")).toBe(1);
 		screen.unmount();
 	});
 
@@ -303,7 +306,7 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
 		await userEvent.fill(box, "another question");
 		await userEvent.keyboard("{Enter}");
-		await vi.waitFor(() => expect(reply).toBeDefined(), { timeout: 8000 });
+		await vi.waitFor(() => expect(reply()).toBeDefined(), { timeout: 8000 });
 		say("The first words");
 		await expect.element(screen.getByText("The first words")).toBeInTheDocument();
 		appNavigation().invalidate.mockClear();
@@ -313,7 +316,6 @@ describe("Stop on a reloaded page with a waiting approval", () => {
 			(navigation: unknown) => void,
 		][])
 			guard({ type: "link", to, complete: new Promise(() => {}) });
-		reply?.close();
 		await new Promise((ok) => setTimeout(ok, 300));
 		expect(appNavigation().invalidate).not.toHaveBeenCalled();
 		screen.unmount();

@@ -30,7 +30,7 @@ The ADR does not settle these.
 | Billing accounts, default document reader                          | 1       | They are settings.                                                  |
 | Schedule grant                                                     | 3       | It belongs to schedules.                                            |
 | Browsing approvals                                                 | 1       | Approvals are step 1; the choice of browser is step 2.              |
-| Code run in the page                                               | 1       | The web sends messages through `/api/v3` from step 1.               |
+| Code run in the page                                               | 1       | The web sends messages through `/api/v3`.                           |
 | Withheld download, fetch a URL                                     | 1       | Part of a chat's files.                                             |
 | File previews, Office editor, MCP app diagnostics                  | 4       | They go with drawn previews, documents and MCP apps.                |
 | Experiment dashboard status                                        | 4       | An extra of a reply, not needed to chat.                            |
@@ -166,9 +166,9 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | Route                                                    | Methods                   | For                                         | Place                      |
 | -------------------------------------------------------- | ------------------------- | ------------------------------------------- | -------------------------- |
 | `/conversation`                                          | GET POST                  | create a chat (`GET` redirects) †           | 1                          |
-| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue (the rest: †)         | 1                          |
+| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, edit, retry, continue †               | 1                          |
 | `/conversation/[id]/stream`                              | GET, stream               | follow a running reply †                    | 1                          |
-| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                | 1                          |
+| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply †                              | 1                          |
 | `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now              | 1                          |
 | `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question †          | 1                          |
 | `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from            | outside: debug information |

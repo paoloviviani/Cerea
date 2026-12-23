@@ -20,7 +20,6 @@
 	} from "#lib/utils/composerDraft.ts";
 	import { UrlDependency } from "#lib/types/UrlDependency.ts";
 	import { safeInvalidate } from "#lib/utils/safeInvalidate.ts";
-	import { PARENT_NOT_FOUND_MESSAGE } from "#lib/utils/sendRefusals.ts";
 	import { base } from "#lib/utils/base.ts";
 	import { ERROR_MESSAGES, error } from "#lib/stores/errors.ts";
 	import { keepChat, markAbandonedFirstChat } from "#lib/stores/abandonedChat.ts";
@@ -31,14 +30,18 @@
 	import { isAudioAttachmentMime } from "#lib/constants/mime.ts";
 	import { addChildren } from "#lib/utils/tree/addChildren.ts";
 	import { addSibling } from "#lib/utils/tree/addSibling.ts";
+	import { resolveStreamingMode, applyStreamingMode } from "#lib/utils/messageUpdates.ts";
 	import {
-		fetchMessageUpdates,
-		SendRefusedError,
-		resolveStreamingMode,
-		applyStreamingMode,
-	} from "#lib/utils/messageUpdates.ts";
+		postMessage,
+		sendRefusalSentence,
+		storedFileRefs,
+		uploadAttachments,
+		type SendRequest,
+	} from "#lib/utils/apiSend.ts";
+	import { removeUploads } from "#lib/utils/apiUpload.ts";
 	import { answeredReply } from "#lib/stores/answeredReply.ts";
 	import { consumeMessageUpdates } from "#lib/utils/consumeMessageUpdates.ts";
+	import { MessageCodeExecutionUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 	import { v4 } from "uuid";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
 	import { browser } from "$app/env";
@@ -86,41 +89,39 @@
 	// conversation id makes it survive invalidations; it expires when a new
 	// generation starts in this conversation.
 	let stopRequestedFor: string | null = $state(null);
-	/** The last Stop's request (`done` is false when every attempt failed) and the run it was for. */
-	let pendingStop:
-		| {
-				chat: string;
-				generationId: string | undefined;
-				messageId: string | undefined;
-				done: Promise<boolean>;
-		  }
-		| undefined;
 	/** The page was left for good: a wait that ends now must not send or poll. */
 	let destroyed = false;
 	onDestroy(() => (destroyed = true));
 	/** What one `writeMessage` call owns. It belongs to its chat, whatever is on screen later. */
 	type Send = {
 		chat: string;
-		/** Sent with the request and echoed by Stop, so the server can clamp the stopped reply. */
-		generationId: string;
+		/** The id this send gives its reply: what Stop names before the server has answered. */
+		replyId: string;
 		/** The text to keep as the chat's draft; null once it is in the thread or back in a box. */
 		text: string | null;
 		/** It takes files from the composer, which empties when the chat changes. */
 		hasFiles: boolean;
 		/** Waiting for the last turn's refresh. */
 		waiting: boolean;
+		/** The message went out (its files are up before that). */
 		posted: boolean;
 		/** The user left the chat: nothing more is posted or shown for it. */
 		left: boolean;
+		/** Stop was pressed while it was on its way. */
+		stopped: boolean;
+		/** Ends the uploads and the request. */
+		request: AbortController;
+		/** Whether the server has the message, once that is known. */
+		stored: Promise<boolean>;
+		settle: (stored: boolean) => void;
 	};
 	const sends = new Set<Send>();
-	/** The send that owns the shared stream state (`$loading`, `pending`, the abort controller). */
+	/** The send that owns the shared state (`$loading`, `pending`) until the server has answered. */
 	let owner: Send | undefined;
 	/** The composer's text, bound up from ChatWindow. */
 	let draft = $state("");
-	let messageUpdatesAbortController = new AbortController();
-	// Active reattach to a run this tab did not start. Aborted on navigation, stop, and
-	// conversation change.
+	// The stream of the one reply being followed, this tab's send or another's. Aborted on
+	// navigation, stop, a new send and conversation change.
 	let reattachController: AbortController | undefined;
 	// A re-attach that ends with nothing new must not re-run at once (see createReattachGuard).
 	const reattachGuard = createReattachGuard();
@@ -343,6 +344,7 @@
 		staleAt,
 		automatic = false,
 		resendFiles,
+		resendUploads,
 	}: {
 		prompt?: string;
 		/** Some of the prompt was spoken (see `Message.dictated`). */
@@ -357,19 +359,27 @@
 		automatic?: boolean;
 		/** The re-send's attachments: the ones the first send took. */
 		resendFiles?: File[];
+		/** Those already up. */
+		resendUploads?: string[];
 	}): Promise<void> {
 		const sendConvId = convId;
 		// This send's attachments: any added while it waits belong to the next message. A retry,
 		// or an edit takes none: what is in the composer is for the next message.
 		const sendFiles = isRetry ? [] : (resendFiles ?? [...(files ?? [])]);
+		let settle: Send["settle"] = () => {};
+		const stored = new Promise<boolean>((resolve) => (settle = resolve));
 		const send: Send = {
 			chat: sendConvId,
-			generationId: v4(),
+			replyId: v4(),
 			text: prompt && !automatic && restoresSendText({ prompt, isRetry }) ? prompt : null,
 			hasFiles: sendFiles.length > 0,
 			waiting: false,
 			posted: false,
 			left: false,
+			stopped: false,
+			request: new AbortController(),
+			stored,
+			settle,
 		};
 		const gone = () => send.left || !showing(sendConvId);
 		/** The user left before the request went out. */
@@ -405,13 +415,13 @@
 		explicitMessageId = serverIdFor(explicitMessageId, before);
 		const messageId = explicitMessageId ?? messagesPath.at(-1)?.id ?? undefined;
 		let resyncAndResend = false;
+		/** The server has the message: its reply is followed, which refreshes at the end. */
+		let accepted = false;
+		/** The files that are up, for the message or a re-send of it. */
+		let uploads = resendUploads;
 		modelGoneMessage = null;
 		// Retrying in place makes this chat the user's again.
 		if (isRetry) keepChat(sendConvId);
-		// True once the server accepted the request and its reply stream is
-		// open: from then on the message is in the thread, whatever happens to
-		// the stream.
-		let accepted = false;
 		try {
 			stopRequestedFor = null;
 			$isAborted = false;
@@ -419,20 +429,14 @@
 			pending = true;
 			owner = send;
 			// This tab may hold an open turn subscription (e.g. through an
-			// awaiting-input park). The POST response carries the new reply's
-			// updates; nothing else may be drawing meanwhile.
+			// awaiting-input park). The new reply is followed once the server has
+			// it; nothing else may be drawing meanwhile.
 			reattachController?.abort();
 			reattachController = undefined;
-			// Create the controller before any await: a Stop click during file
-			// encoding or MCP hydration must abort THIS request, not whichever
-			// stale controller a previous generation left behind.
-			messageUpdatesAbortController = new AbortController();
 			const base64Files = await Promise.all(
 				sendFiles.map((file) =>
-					// Every file travels as binary form data: base64 would add a third, and
-					// a 30 MB file would be copied as a 40 MB string on each side. Audio
-					// carries no base64 at all; the rest keep it only for the message on
-					// screen (its preview and download before the page reloads).
+					// For the message on screen (its preview and download before the page
+					// reloads). Audio carries none: it would be copied for nothing.
 					isAudioAttachmentMime(file.type, file.name)
 						? Promise.resolve({
 								type: "base64" as const,
@@ -453,14 +457,15 @@
 
 			// Left while the files were read: the messages on screen are another chat's.
 			if (gone()) return keepForLater();
+			if (send.stopped) return giveBack(send);
 
 			// The ids this send gives the messages it creates; the server stores exactly these
 			// (C156), so the thread needs no swap for the server's after the turn.
 			const userMessageId = v4();
-			const assistantMessageId = v4();
-			let sentUserId: string | undefined;
-			let sentAssistantId: string | undefined;
+			const assistantMessageId = send.replyId;
 			let messageToWriteToId: Message["id"] | undefined = undefined;
+			// What the server is asked for: a new message, another version of one, or of a reply.
+			let mode: SendRequest["mode"] = "send";
 			// used for building the prompt, subtree of the conversation that goes from the latest message to the root
 
 			if (isRetry && messageId) {
@@ -478,6 +483,7 @@
 				if (messageToRetry?.from === "user" && prompt) {
 					// add a sibling to this message from the user, with the alternative prompt
 					// add a children to that sibling, where we can write to
+					mode = "edit";
 					const newUserMessageId = addSibling(
 						{
 							messages,
@@ -501,11 +507,10 @@
 						newUserMessageId,
 						assistantMessageId
 					);
-					sentUserId = userMessageId;
-					sentAssistantId = assistantMessageId;
 				} else if (messageToRetry?.from === "assistant") {
 					// we're retrying an assistant message, to generate a new answer
 					// just add a sibling to the assistant answer where we can write to
+					mode = "retry";
 					messageToWriteToId = addSibling(
 						{
 							messages,
@@ -515,7 +520,6 @@
 						messageId,
 						assistantMessageId
 					);
-					sentAssistantId = assistantMessageId;
 				}
 			} else {
 				// just a normal linear conversation, so we add the user message
@@ -552,61 +556,81 @@
 					newUserMessageId,
 					assistantMessageId
 				);
-				sentUserId = userMessageId;
-				sentAssistantId = assistantMessageId;
 			}
 
-			const userMessage = messages.find((message) => message.id === messageId);
 			const messageToWriteTo = messages.find((message) => message.id === messageToWriteToId);
 			if (!messageToWriteTo) {
 				throw new Error(m["chat.page.write_target_missing"]());
 			}
 
-			const streamingMode = resolveStreamingMode($settings);
-
-			send.posted = true;
-			const messageUpdatesIterator = await fetchMessageUpdates(
-				sendConvId,
-				{
-					base,
-					inputs: prompt,
-					messageId,
-					isRetry,
-					dictated,
-					...(sentUserId ? { userMessageId: sentUserId } : {}),
-					...(sentAssistantId ? { assistantMessageId: sentAssistantId } : {}),
-					generationId: send.generationId,
-					files: isRetry ? userMessage?.files : base64Files,
-					timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-					// Only while the person chose "From this device"; never otherwise.
-					location: $settings.locationMode === "device" ? currentDeviceLocation() : undefined,
-					streamingMode,
-				},
-				messageUpdatesAbortController.signal
-			).catch((err) => {
-				// A user abort rejects the fetch; that is not an error worth a toast
-				if (!$isAborted && !(err instanceof DOMException && err.name === "AbortError")) {
-					// The server does not hold the parent this tab named: refresh below and
-					// send once more, quietly (a second refusal is shown like any other).
-					if (
-						err instanceof SendRefusedError &&
-						err.status === 409 &&
-						err.message === PARENT_NOT_FOUND_MESSAGE &&
-						!resentAfterSync
-					) {
-						resyncAndResend = true;
-						return;
-					}
-					error.set(err.message);
-					if (err instanceof SendRefusedError && err.status === 410) modelGoneMessage = err.message;
-					// The server never accepted this send (a rejected POST or a
-					// network failure before the stream opened): put a fresh
-					// send's text back, like every never-accepted path. Aborts
-					// stay out, and retries already live in the thread.
-					if (!send.left && send.text) giveBack(send);
+			try {
+				const signal = send.request.signal;
+				let again: SendRequest["files"];
+				if (mode === "edit" && messageId) {
+					// An edit names the files it keeps as the server knows them.
+					const kept = messages.find((message) => message.id === messageId)?.files;
+					if (kept?.length) again = await storedFileRefs(sendConvId, messageId, signal);
+				} else if (mode === "send" && sendFiles.length) {
+					uploads ??= await uploadAttachments(sendFiles, signal);
 				}
-			});
-			if (messageUpdatesIterator === undefined) return;
+				// Left or stopped while they went up: nothing is sent.
+				if (gone() || send.stopped) signal.throwIfAborted();
+				if (gone() || send.stopped) {
+					if (uploads) removeUploads(uploads);
+					return gone() ? keepForLater() : giveBack(send);
+				}
+
+				send.posted = true;
+				// Only while the person chose "From this device"; never otherwise.
+				const location = $settings.locationMode === "device" ? currentDeviceLocation() : undefined;
+				await postMessage(
+					sendConvId,
+					{
+						mode,
+						replyId: send.replyId,
+						...(mode === "retry" ? {} : { messageId: userMessageId }),
+						...(mode === "send"
+							? { parentId: messageId, ...(dictated ? { dictated: true } : {}) }
+							: { targetId: messageId }),
+						...(mode === "retry" ? {} : { text: prompt || undefined }),
+						...(uploads?.length ? { uploads } : {}),
+						...(again?.length ? { files: again } : {}),
+						timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+						...(location ? { location } : {}),
+						// The page runs Python itself.
+						abilities: ["python"],
+					},
+					{ signal, again: () => !send.stopped }
+				);
+			} catch (err) {
+				const aborted =
+					send.request.signal.aborted || (err instanceof DOMException && err.name === "AbortError");
+				// A message the server does not hold: refresh below and send once more, quietly
+				// (a second refusal is shown like any other). The uploads go with it.
+				if (
+					!aborted &&
+					!send.stopped &&
+					err instanceof ApiV3Error &&
+					err.code === "message_not_found" &&
+					!resentAfterSync
+				) {
+					resyncAndResend = true;
+					return;
+				}
+				if (uploads) removeUploads(uploads);
+				// A user abort rejects the request; that is not an error worth a toast
+				if (!aborted && !$isAborted) {
+					const text = sendRefusalSentence(err);
+					error.set(text);
+					if (err instanceof ApiV3Error && err.code === "model_gone") modelGoneMessage = text;
+				}
+				// The server never accepted this send: put a fresh send's text back. A Stop
+				// that cancelled its files does too; retries already live in the thread.
+				if (!send.left && send.text && (send.stopped || (!aborted && !$isAborted))) {
+					giveBack(send);
+				}
+				return;
+			}
 			accepted = true;
 			send.text = null;
 
@@ -618,67 +642,31 @@
 				files = files.filter((file) => !sendFiles.includes(file));
 			}
 			send.hasFiles = false;
-
-			await consumeMessageUpdates(messageUpdatesIterator, messageToWriteTo, {
-				streamingMode,
-				maxUpdateTime: updateDebouncer.maxUpdateTime,
-				isAborted: () => $isAborted,
-				onAbort: () => messageUpdatesAbortController.abort(),
-				onStreamStart: () => {
-					if (pending) streamStart();
-					pending = false;
-				},
-				onTitle: (title) => convsStore.update(sendConvId, { title }),
-				onTurnState: (update) => {
-					noteServerNow(update.serverNow);
-				},
-				onError: (update) => {
-					if (
-						update.statusCode === 401 &&
-						typeof update.message === "string" &&
-						/oauth authorization|has been revoked|requested scopes/i.test(update.message)
-					) {
-						// The stored OAuth token was revoked or no longer matches scopes.
-						// Restart the OAuth flow and return to this conversation afterwards.
-						const next = encodeURIComponent(`${base}/conversation/${sendConvId}`);
-						window.location.assign(`${base}/login?next=${next}`);
-					}
-					// Anything else is shown on the message itself (ChatMessage reads
-					// the same status update): a toast would cover the composer.
-				},
-			});
-			// A first send that died before any text arrived leaves an empty
-			// chat; the home page removes it when the next one is created.
-			if (
-				!isRetry &&
-				messages.length <= 2 &&
-				!messageToWriteTo.content &&
-				streamErrorOf(messageToWriteTo)
-			) {
-				markAbandonedFirstChat(sendConvId);
+			send.settle(true);
+			// A Stop pressed on the way is being sent now; there is nothing to follow.
+			if (send.stopped) return release(send);
+			if (gone()) {
+				release(send);
+				// Back in the chat before the answer came: what it loaded may lack the message.
+				if (!destroyed && page.params.id === sendConvId) {
+					void safeInvalidate(UrlDependency.Conversation);
+				}
+				return;
 			}
+			// `pending` stays on until the reply's first words, or the end of the follow.
+			if (owner === send) owner = undefined;
+			void followReply(messageToWriteTo, { isRetry });
 		} catch (err) {
 			if ($isAborted || (err instanceof DOMException && err.name === "AbortError")) {
 				// User-initiated abort, not an error
-			} else if (err instanceof Error && err.message.includes("overloaded")) {
-				$error = m["chat.page.overloaded"]();
-			} else if (err instanceof Error && err.message.includes("429")) {
-				$error = ERROR_MESSAGES.rateLimited;
 			} else if (err instanceof Error) {
 				$error = err.message;
 			} else {
 				$error = ERROR_MESSAGES.default;
 			}
-			// A fresh send that never reached the model puts its text back
-			// in the composer (ahead of anything typed since):
-			// the optimistic message stays in the thread with its retry,
-			// and the person gets an editable copy without retyping.
-			// Retries and aborts never restore — their
-			// content already lives in the thread. Nor does a send the server
-			// accepted whose reply stream broke afterwards (a dropped
-			// connection): the turn runs on and the message is sent, so
-			// restoring it would leave a sent message in the box.
-			if (!accepted && !send.left && send.text) giveBack(send);
+			// A send that never went out puts its text back in the composer (ahead of
+			// anything typed since).
+			if (!send.left && send.text) giveBack(send);
 			console.error(err);
 		} finally {
 			// The refresh below starts only after the stop bookkeeping, but the composer is
@@ -687,54 +675,32 @@
 			const sync = new Promise<void>((resolve) => {
 				syncDone = resolve;
 			});
-			postTurnSyncs.set(sendConvId, sync);
+			// An accepted send is refreshed when its reply ends, a stopped one by the Stop.
+			const refresh = !accepted && !send.stopped;
+			if (refresh) postTurnSyncs.set(sendConvId, sync);
 			// Aborted by leaving: what it had not handed over yet stays with its chat.
 			if (send.left) holdBack(send);
-			// The 409 re-send below still has the text to keep if the user leaves meanwhile.
+			// The re-send below still has the text to keep if the user leaves meanwhile.
 			else if (!resyncAndResend) send.text = null;
 			if (owner === send) $loading = false;
 			release(send);
+			send.settle(false);
 			try {
-				// Wait for the stop request to complete before refreshing data,
-				// so the abort marker is durably written before we poll for the
-				// terminal state below.
-				let stopFailed = false;
-				let stoppedMessageId: string | undefined;
-				const stop = pendingStop;
-				if (stop?.chat === sendConvId && stop.generationId === send.generationId) {
-					stoppedMessageId = stop.messageId;
-					stopFailed = !(await stop.done);
-					if (pendingStop === stop) pendingStop = undefined;
-				}
-				const stoppedHere = stopRequestedFor === sendConvId;
 				// Only re-run the loads that actually need fresh data: the
 				// conversation page (new messages) and the sidebar list
 				// (updated title / updatedAt via client-owned store refresh).
 				// Avoids the 5 redundant bootstrap requests (models, settings, user,
 				// public-config, feature-flags) that a full invalidateAll() would trigger.
-				// When this finally runs because beforeNavigate aborted the stream
+				// When this finally runs because beforeNavigate aborted the request
 				// ($isAborted set without a stop click), invalidating would cancel
 				// that very navigation (e.g. the "New Chat" click that triggered
 				// the abort) before the router even exposes it via `navigating`.
 				// Skip the refresh: the destination page loads its own data.
-				// A Stop that never reached the server is not a navigation: the turn still
-				// runs there, and the refresh is what follows it again.
-				const abortedByNavigation = $isAborted && !stoppedHere && !stopFailed;
-				if (!abortedByNavigation && !gone()) {
-					// stop-generating returns as soon as the abort marker is written,
-					// NOT when the generating pod has persisted interrupted:true.
-					// Invalidating right away would load a non-terminal snapshot that
-					// wipes the optimistic interrupted flag and shows a stuck
-					// streaming state. Wait (bounded) for the persisted state to
-					// become terminal before refreshing.
-					if (stoppedHere && stoppedMessageId) {
-						await waitForTerminalPersist(sendConvId, stoppedMessageId);
-					}
+				const abortedByNavigation = $isAborted && stopRequestedFor !== sendConvId;
+				if (refresh && !abortedByNavigation && !gone()) {
 					await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
 					// Let the effect that copies the load data into `messages` run.
 					await tick();
-					// A no-op when that effect already re-attached.
-					if (stopFailed) void reattachToRun();
 				}
 			} catch (err) {
 				console.error(err);
@@ -746,6 +712,7 @@
 			// The server asked this tab to sync: one more send, from the synced tree. In the
 			// finally because the early return above skips whatever follows it.
 			if (resyncAndResend && gone()) {
+				if (uploads) removeUploads(uploads);
 				keepForLater();
 			} else if (resyncAndResend) {
 				await writeMessage({
@@ -756,6 +723,7 @@
 					staleAt: before,
 					automatic,
 					resendFiles: sendFiles,
+					resendUploads: uploads,
 				});
 			}
 		}
@@ -781,11 +749,12 @@
 		return answered && isTurnSubscribable(answered) ? answered : last;
 	}
 
-	// Stream a turn this tab did not start (a returning tab, a second device, a run still
-	// in flight at load) into its message via the shared consumer. Resumes at the message's
-	// materialized cursor so no content is replayed twice. The subscription is keyed by the
-	// TURN, not the producer: a parked wait keeps the same connection, and the sweeper's
-	// resumed run continues the same sequence — there is no new identity to discover.
+	// Follow a reply the server is writing into its message via the shared consumer: this
+	// tab's send, or a turn it did not start (a returning tab, a second device, a run still
+	// in flight at load). Resumes at the message's materialized cursor so no content is
+	// replayed twice. The subscription is keyed by the TURN, not the producer: a parked wait
+	// keeps the same connection, and the sweeper's resumed run continues the same sequence —
+	// there is no new identity to discover.
 	async function reattachToRun() {
 		if (!browser || owner || reattachController) return;
 		const reply = replyToFollow();
@@ -810,6 +779,24 @@
 			return;
 		}
 
+		await followReply(reply);
+	}
+
+	/** Whether the reply has code out to be run that has no result yet. */
+	function awaitsCode(reply: Message): boolean {
+		const open = new Set<string>();
+		for (const update of reply.updates ?? []) {
+			if (update.type !== MessageUpdateType.CodeExecution) continue;
+			if (update.subtype === MessageCodeExecutionUpdateType.Request) open.add(update.executionId);
+			if (update.subtype === MessageCodeExecutionUpdateType.Resolved) {
+				open.delete(update.executionId);
+			}
+		}
+		return open.size > 0;
+	}
+
+	/** `sent`: the reply answers a send this tab just made. */
+	async function followReply(reply: Message, sent?: { isRetry: boolean }) {
 		const controller = new AbortController();
 		reattachController = controller;
 		followed = reply;
@@ -832,16 +819,46 @@
 					maxUpdateTime: updateDebouncer.maxUpdateTime,
 					isAborted: () => controller.signal.aborted,
 					onAbort: () => controller.abort(),
-					onStreamStart: () => {},
+					onStreamStart: () => {
+						if (!sent) return;
+						if (pending) streamStart();
+						pending = false;
+					},
 					eventNumber,
 					onDrawn: (number) => (drawn = { messageId: reply.id, eventNumber: number }),
 					discardBuffered: () => controller.signal.reason === "stop",
 					onTitle: (title) => convsStore.update(runConvId, { title }),
 					onTurnState: (update) => {
 						noteServerNow(update.serverNow);
+						// Parked before its first words: nothing is being written to wait for. Code
+						// the page is running is still the turn at work, so Stop stays.
+						if (
+							sent &&
+							!owner &&
+							(update.state === "waiting" ||
+								(update.state === "awaiting_input" && !awaitsCode(reply)))
+						) {
+							pending = false;
+						}
 					},
 					onError: (update) => {
-						$error = update.message ?? ERROR_MESSAGES.default;
+						// Of an older turn, followed again: shown, and no sign-in is started for it.
+						if (!sent) {
+							$error = update.message ?? ERROR_MESSAGES.default;
+							return;
+						}
+						if (
+							update.statusCode === 401 &&
+							typeof update.message === "string" &&
+							/oauth authorization|has been revoked|requested scopes/i.test(update.message)
+						) {
+							// The stored OAuth token was revoked or no longer matches scopes.
+							// Restart the OAuth flow and return to this conversation afterwards.
+							const next = encodeURIComponent(`${base}/conversation/${runConvId}`);
+							window.location.assign(`${base}/login?next=${next}`);
+						}
+						// Anything else is shown on the message itself (ChatMessage reads
+						// the same status update): a toast would cover the composer.
 					},
 				}
 			);
@@ -849,7 +866,23 @@
 			console.error(err);
 		} finally {
 			const aborted = controller.signal.aborted;
-			if (reattachController === controller) reattachController = undefined;
+			const mine = reattachController === controller;
+			if (mine) reattachController = undefined;
+			if (sent) {
+				// A newer send or follow owns `pending` by now.
+				if (!owner && (mine || !reattachController)) pending = false;
+				// A first send that died before any text arrived leaves an empty
+				// chat; the home page removes it when the next one is created.
+				if (
+					!sent.isRetry &&
+					convId === runConvId &&
+					messages.length <= 2 &&
+					!reply.content &&
+					streamErrorOf(reply)
+				) {
+					markAbandonedFirstChat(runConvId);
+				}
+			}
 			if (!aborted && end === "refused") {
 				// The stream could not be opened, with many tabs open say: the chat is read
 				// again now and then instead, and each reading tries the stream once more.
@@ -861,7 +894,17 @@
 				// Reconcile with the canonical message once the run ends. Skip on abort
 				// (navigation/stop refresh themselves) or if we have moved conversations.
 				if (convId === runConvId) {
-					await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
+					// A send in between waits: the refresh would drop its messages.
+					const sync = Promise.all([
+						safeInvalidate(UrlDependency.Conversation),
+						convsStore.refresh(),
+					]).then(() => tick());
+					postTurnSyncs.set(runConvId, sync);
+					try {
+						await sync;
+					} finally {
+						if (postTurnSyncs.get(runConvId) === sync) postTurnSyncs.delete(runConvId);
+					}
 				}
 			}
 		}
@@ -907,34 +950,32 @@
 	}
 
 	async function stopGeneration() {
-		const lastAssistant =
-			(reattachController ? followed : undefined) ??
-			(owner ? messages.findLast((m) => m.from === "assistant") : replyToFollow());
-		// A reply this tab sent streams from the send itself, which numbers nothing and may not
-		// be stored yet: the stop of the whole chat takes both.
-		const generationId = owner?.generationId;
-		const sentHere = owner !== undefined;
+		// A send still on its way has no reply on the server yet: it is named by the id it
+		// proposed, and stopped as soon as the server has it.
+		const sending = owner;
+		const lastAssistant = sending
+			? messages.find((m) => m.id === sending.replyId)
+			: ((reattachController ? followed : undefined) ?? replyToFollow());
+		if (sending) {
+			sending.stopped = true;
+			// Files still going up are cancelled; a message already posted is left to arrive.
+			if (!sending.posted) sending.request.abort();
+		}
 		// Snapshot the stop point first, so that the saved reply cannot "grow back" past what the
-		// user saw while the stop was in flight: the characters on screen for a send, else the
-		// number of the last event that was drawn.
-		const stopPoint =
-			generationId !== undefined && lastAssistant
-				? { generationId, seenContentLength: lastAssistant.content.length }
-				: undefined;
-		const lastEvent =
-			lastAssistant && drawn?.messageId === lastAssistant.id
+		// user saw while the stop was in flight: the number of the last event that was drawn.
+		const lastEvent = sending
+			? 0
+			: lastAssistant && drawn?.messageId === lastAssistant.id
 				? drawn.eventNumber
 				: (lastAssistant?.materializedSeq ?? (lastAssistant?.content ? undefined : 0));
 
 		stopRequestedFor = convId;
 		const stoppedConvId = convId;
-		// A turn this tab sent is refreshed when its send returns (writeMessage's finally).
-		const followedBySend = owner !== undefined;
 		$isAborted = true;
 		$loading = false;
-		messageUpdatesAbortController.abort();
 		reattachController?.abort("stop");
 		reattachController = undefined;
+		if (!owner) pending = false;
 
 		const wasInterrupted = lastAssistant?.interrupted;
 		// Mark the last assistant message as interrupted locally so
@@ -944,8 +985,7 @@
 			lastAssistant.interrupted = true;
 		}
 
-		// The other replies of the chat that run or wait: Stop ends them all, as the stop of the
-		// whole chat does for a send.
+		// The other replies of the chat that run or wait: Stop ends them all.
 		const others = messages.filter((m) => {
 			const state = turnStateOf(m)?.state;
 			return (
@@ -955,40 +995,26 @@
 		});
 
 		const sendStopRequest = async () => {
-			if (!sentHere && lastAssistant) {
-				const stop = (messageId: string, body: { lastEvent?: number }) =>
-					apiV3(
-						`/conversations/${encodeURIComponent(stoppedConvId)}/messages/${encodeURIComponent(messageId)}/stop`,
-						{ method: "POST", body }
-					);
-				await Promise.all([
-					stop(lastAssistant.id, lastEvent === undefined ? {} : { lastEvent }),
-					// One of the others that is gone has nothing left to stop.
-					...others.map((reply) =>
-						stop(reply.id, {}).catch((err) => {
-							if (!(err instanceof ApiV3Error && err.status === 404)) throw err;
-						})
-					),
-				]);
-				return;
-			}
-			const response = await fetch(`${base}/conversation/${stoppedConvId}/stop-generating`, {
-				method: "POST",
-				...(stopPoint && {
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(stopPoint),
-				}),
-			});
-			if (!response.ok) {
-				throw new Error(`Stop request failed: ${response.status}`);
-			}
+			const stop = (messageId: string, body: { lastEvent?: number }) =>
+				apiV3(
+					`/conversations/${encodeURIComponent(stoppedConvId)}/messages/${encodeURIComponent(messageId)}/stop`,
+					{ method: "POST", body }
+				);
+			// A reply that is gone has nothing left to stop.
+			const stopOther = (id: string) =>
+				stop(id, {}).catch((err) => {
+					if (!(err instanceof ApiV3Error && err.status === 404)) throw err;
+				});
+			const named = async () => {
+				const id = sending?.replyId ?? lastAssistant?.id;
+				if (!id || (sending && !(await sending.stored))) return;
+				await stop(id, lastEvent === undefined ? {} : { lastEvent });
+			};
+			await Promise.all([named(), ...others.map((reply) => stopOther(reply.id))]);
 		};
 
-		// Store the request so writeMessage's finally block can await it
-		// before refreshing data. Losing this request entirely means the server
-		// never learns about the stop (the abort marker is what cross-pod
-		// generation watchers act on), so retry with backoff instead of giving
-		// up after a single transient failure.
+		// Losing this request entirely means the server never learns about the stop, so
+		// retry with backoff instead of giving up after a single transient failure.
 		const done = (async () => {
 			const delays = [0, 300, 1000, 3000];
 			for (const [attempt, delay] of delays.entries()) {
@@ -1012,17 +1038,11 @@
 			}
 			return false;
 		})();
-		pendingStop = { chat: stoppedConvId, generationId, messageId: lastAssistant?.id, done };
 
-		if (followedBySend) {
-			await done;
-			return;
-		}
-		await refreshAfterStop(stoppedConvId, lastAssistant?.id, done);
+		await refreshAfterStop(stoppedConvId, sending?.replyId ?? lastAssistant?.id, done);
 	}
 
-	// A re-attached turn (after a reload, from another device) has no send to refresh it,
-	// and Stop has just closed its stream: what the stop changed, such as a card that was
+	// Stop has just closed the reply's stream: what the stop changed, such as a card that was
 	// waiting for an answer, only arrives by loading the conversation again.
 	// Not async up to `postTurnSync`: a send made while the stop request is still in flight
 	// must wait too, or this refresh lands on its stream.
@@ -1033,7 +1053,6 @@
 	) {
 		const sync = (async () => {
 			const stopped = await stopRequest;
-			if (pendingStop?.done === stopRequest) pendingStop = undefined;
 			if (!showing(id)) return;
 			if (stopped && messageId) await waitForTerminalPersist(id, messageId);
 			// A send that stopped waiting for us clears the stop: its stream is not to be replaced.
@@ -1254,11 +1273,7 @@
 	// already on screen finds the files when it starts its first run.
 	// It reads `messagesPath` (the branch on screen, not the whole tree: another branch's files are not
 	// here), so it comes after it.
-	trackAttachmentSource(() =>
-		convId
-			? { conversationId: convId, messages: messagesPath, generationId: owner?.generationId }
-			: null
-	);
+	trackAttachmentSource(() => (convId ? { conversationId: convId, messages: messagesPath } : null));
 	let messagesAlternatives = $derived(createMessagesAlternatives(messages));
 
 	$effect(() => {
@@ -1278,6 +1293,14 @@
 		// The same chat again: a send that has not gone out yet goes on.
 		if (stays && unposted.length) return;
 
+		// What is uploading for another page is dropped once the user is really gone.
+		void complete?.then(
+			() => {
+				for (const send of here) if (send.left && !send.posted) send.request.abort();
+			},
+			() => {}
+		);
+
 		const typed = draft;
 		const texts = unposted.map((send) => send.text);
 		const held = owner && !owner.posted ? owner : undefined;
@@ -1286,15 +1309,17 @@
 			send.left = !stays;
 			keepText(send);
 		}
+		const current = owner;
 		if (!stays && owner?.chat === chat) release(owner);
 
 		// Stop consuming here; the generation keeps running server-side and this or
 		// another tab reattaches to it on the next visit.
 		$isAborted = true;
 		$loading = false;
-		if (!held) messageUpdatesAbortController.abort();
+		if (!held) current?.request.abort();
 		reattachController?.abort();
 		reattachController = undefined;
+		if (!owner) pending = false;
 
 		// Another guard kept the user here: what was not posted yet carries on. Not when the
 		// page unloads ("leave"): the browser's own prompt may still let the user go.

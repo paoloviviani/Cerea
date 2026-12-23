@@ -1,5 +1,3 @@
-import { m } from "#lib/paraglide/messages.js";
-import type { MessageFile } from "#lib/types/Message.ts";
 import {
 	type MessageUpdate,
 	type MessageToolUpdate,
@@ -29,41 +27,6 @@ import {
 } from "#lib/types/MessageUpdate.ts";
 import type { StreamingMode } from "#lib/types/Settings.ts";
 
-/** A send the server refused before any reply stream opened; carries the HTTP status. */
-export class SendRefusedError extends Error {
-	constructor(
-		message: string,
-		readonly status: number
-	) {
-		super(message);
-		this.name = "SendRefusedError";
-	}
-}
-
-type MessageUpdateRequestOptions = {
-	base: string;
-	inputs?: string;
-	messageId?: string;
-	isRetry: boolean;
-	/** Some of `inputs` was spoken: the message is marked and the model is told. */
-	dictated?: boolean;
-	isContinue?: boolean;
-	/** Ids this tab minted for the messages the send creates; the server stores exactly them. */
-	userMessageId?: string;
-	assistantMessageId?: string;
-	/** Continue the tool call a durable elicitation parked, before generating. */
-	resumeElicitationId?: string;
-	// Client-chosen id for this generation run, echoed back by stop-generating
-	// so the server can match a stop point to the run it belongs to
-	generationId?: string;
-	files?: MessageFile[];
-	// User's IANA timezone (e.g. "America/New_York")
-	timezone?: string;
-	// Rounded device coordinates; the server uses them only if the setting is "device"
-	location?: { lat: number; lon: number; accuracy?: number };
-	streamingMode?: StreamingMode;
-};
-
 type ChunkDetector = (buffer: string) => string | null;
 
 type SmoothStreamConfig = {
@@ -77,67 +40,6 @@ type SmoothStreamConfig = {
 		detectChunk?: ChunkDetector;
 	};
 };
-
-export async function fetchMessageUpdates(
-	conversationId: string,
-	opts: MessageUpdateRequestOptions,
-	abortSignal: AbortSignal
-): Promise<AsyncGenerator<MessageUpdate>> {
-	const abortController = new AbortController();
-	abortSignal.addEventListener("abort", () => abortController.abort());
-
-	const form = new FormData();
-
-	const optsJSON = JSON.stringify({
-		inputs: opts.inputs || undefined,
-		id: opts.messageId,
-		is_retry: opts.isRetry,
-		...(opts.dictated ? { dictated: true } : {}),
-		...(opts.userMessageId ? { userMessageId: opts.userMessageId } : {}),
-		...(opts.assistantMessageId ? { assistantMessageId: opts.assistantMessageId } : {}),
-		...(opts.resumeElicitationId ? { resumeElicitationId: opts.resumeElicitationId } : {}),
-		is_continue: Boolean(opts.isContinue),
-		generationId: opts.generationId,
-		timezone: opts.timezone,
-		...(opts.location ? { location: opts.location } : {}),
-	});
-
-	opts.files?.forEach((file) => {
-		if (file.binary) {
-			form.append("files", new File([file.binary], "binary;" + file.name, { type: file.mime }));
-			return;
-		}
-		const name = file.type + ";" + file.name;
-
-		form.append("files", new File([file.value], name, { type: file.mime }));
-	});
-
-	form.append("data", optsJSON);
-
-	const response = await fetch(`${opts.base}/conversation/${conversationId}`, {
-		method: "POST",
-		body: form,
-		signal: abortController.signal,
-	});
-
-	if (!response.ok) {
-		const errorMessage = await response
-			.json()
-			.then((obj) => obj.message)
-			.catch(() =>
-				m["chat.errors.status_code"]({ status: response.status, text: response.statusText })
-			);
-		throw new SendRefusedError(errorMessage, response.status);
-	}
-	if (!response.body) {
-		throw Error(m["chat.errors.no_body"]());
-	}
-
-	return applyStreamingMode(
-		endpointStreamToIterator(response, abortController),
-		opts.streamingMode ?? "smooth"
-	);
-}
 
 export function applyStreamingMode(
 	iterator: AsyncGenerator<MessageUpdate>,
@@ -153,58 +55,6 @@ export function applyStreamingMode(
 
 export function resolveStreamingMode(s: { streamingMode?: unknown }): StreamingMode {
 	return s.streamingMode === "raw" || s.streamingMode === "smooth" ? s.streamingMode : "smooth";
-}
-
-async function* endpointStreamToIterator(
-	response: Response,
-	abortController: AbortController
-): AsyncGenerator<MessageUpdate> {
-	const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
-	if (!reader) throw Error(m["chat.errors.endpoint_no_body"]());
-
-	// Handle any cases where we must abort
-	reader.closed.then(() => abortController.abort());
-
-	// Handle logic for aborting
-	abortController.signal.addEventListener("abort", () => reader.cancel());
-
-	// ex) If the last response is => {"type": "stream", "token":
-	// It should be => {"type": "stream", "token": "Hello"} = prev_input_chunk + "Hello"}
-	let prevChunk = "";
-	while (!abortController.signal.aborted) {
-		const { done, value } = await reader.read();
-		if (done) {
-			abortController.abort();
-			break;
-		}
-		if (!value) continue;
-
-		const { messageUpdates, remainingText } = parseMessageUpdates(prevChunk + value);
-		prevChunk = remainingText;
-		for (const messageUpdate of messageUpdates) yield messageUpdate;
-	}
-}
-
-function parseMessageUpdates(value: string): {
-	messageUpdates: MessageUpdate[];
-	remainingText: string;
-} {
-	const inputs = value.split("\n");
-	const messageUpdates: MessageUpdate[] = [];
-	for (const input of inputs) {
-		try {
-			messageUpdates.push(JSON.parse(input) as MessageUpdate);
-		} catch (error) {
-			// in case of parsing error, we return what we were able to parse
-			if (error instanceof SyntaxError) {
-				return {
-					messageUpdates,
-					remainingText: inputs.at(-1) ?? "",
-				};
-			}
-		}
-	}
-	return { messageUpdates, remainingText: "" };
 }
 
 /** Time constant for the arrival-rate estimate: reacts within ~1s to pace changes. */

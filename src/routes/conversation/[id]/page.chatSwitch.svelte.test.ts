@@ -20,7 +20,18 @@ import {
 	ActiveGenerationsStore,
 	ACTIVE_GENERATIONS_CONTEXT_KEY,
 } from "#lib/stores/activeGenerations.svelte.ts";
-import { PARENT_NOT_FOUND_MESSAGE } from "#lib/utils/sendRefusals.ts";
+import {
+	answerSend,
+	answerUpload,
+	failing,
+	fakeReplies,
+	finished as answered,
+	problem,
+	running as open,
+	type ReplyScript,
+} from "#lib/components/__tests__/fakeSendApi.ts";
+import { FakeReplyStream } from "#lib/components/__tests__/fakeReplyStream.ts";
+import type { SendRequest } from "#lib/utils/apiSend.ts";
 import { chatDraftKey, readComposerDraft } from "#lib/utils/composerDraft.ts";
 
 /**
@@ -123,34 +134,19 @@ const dataFor = (chat: string) => ({
 	turnState: null,
 });
 
-const line = (update: unknown) => new TextEncoder().encode(JSON.stringify(update) + "\n");
-const jsonl = (body: ReadableStream<Uint8Array>) =>
-	new Response(body, { headers: { "Content-Type": "application/jsonl" } });
-const finished = (text: string) =>
-	jsonl(
-		new ReadableStream({
-			start(controller) {
-				controller.enqueue(line({ type: "stream", token: text }));
-				controller.enqueue(line({ type: "finalAnswer", text, interrupted: false }));
-				controller.enqueue(line({ type: "status", status: "finished" }));
-				controller.close();
-			},
-		})
-	);
+const finished = (text: string) => answered(text);
 /** A reply that stays open until the page aborts it. */
-const running = () =>
-	jsonl(
-		new ReadableStream({
-			start: (controller) => controller.enqueue(line({ type: "stream", token: "partial" })),
-		})
-	);
+const running = () => open();
+const parentGone = () => problem(404, "message_not_found");
 
 /** The route's parameters, reactive as the app's are. */
 const route = $state({ id: "c1" });
 let posts: { chat: string; inputs?: string }[];
 let stops: string[];
 let polls: number;
-let respond: (signal?: AbortSignal | null) => Response | Promise<Response>;
+let respond: (
+	signal?: AbortSignal | null
+) => Response | ReplyScript | Promise<Response | ReplyScript>;
 /** What each posted send carried. */
 let sent: { files: number; signal?: AbortSignal | null }[];
 let stopAnswer: () => Response;
@@ -170,30 +166,29 @@ beforeEach(() => {
 	reading = undefined;
 	Object.assign(navigating, { to: null });
 	error.set(undefined);
+	vi.stubGlobal("EventSource", fakeReplies());
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			const stop = url.match(/\/conversation\/(\w+)\/stop-generating$/);
+			const stop = url.match(/\/conversations\/(\w+)\/messages\/[^/]+\/stop$/);
 			if (stop) {
 				stops.push(stop[1]);
 				return stopAnswer();
 			}
 			if (url.includes("/conversations/c1/messages?leaf=")) {
 				polls++;
-				return Response.json({ items: [{ status: settled ? "done" : "running" }] });
+				return Response.json({ items: [{ status: settled ? "done" : "running", files: [] }] });
 			}
-			const chat = url.match(/\/conversation\/(\w+)$/)?.[1];
+			const chat = url.match(/\/conversations\/(\w+)\/messages$/)?.[1];
 			if (chat && init?.method === "POST") {
-				const form = init.body as FormData;
-				const post = JSON.parse(String(form.get("data"))) as { inputs?: string };
-				posts.push({ chat, inputs: post.inputs });
-				sent.push({
-					files: form.getAll("files").length,
-					signal: init.signal,
-				});
-				return respond(init.signal);
+				const body = JSON.parse(String(init.body)) as SendRequest;
+				posts.push({ chat, inputs: body.text });
+				sent.push({ files: body.uploads?.length ?? 0, signal: init.signal });
+				return answerSend(body, respond(init.signal));
 			}
+			const upload = answerUpload(url, init);
+			if (upload) return upload;
 			return new Response("{}", { status: 200 });
 		})
 	);
@@ -322,7 +317,7 @@ describe("a send that is still waiting when the user opens another chat", () => 
 
 	it("refused for a stale parent, is not re-sent in the other chat", async () => {
 		const { type, switchTo } = await mount();
-		respond = () => Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+		respond = () => parentGone();
 		const release = holdRefresh();
 		type("two");
 		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
@@ -605,7 +600,7 @@ async function edit(screen: Awaited<ReturnType<typeof mount>>["screen"], text: s
 }
 
 describe("a send the server refuses while the box has text", () => {
-	const refusal = () => Response.json({ message: "Too many requests" }, { status: 429 });
+	const refusal = () => problem(429, "rate_limited", "Too many requests");
 
 	it("comes back ahead of that text", async () => {
 		const { type, box } = await mount();
@@ -715,7 +710,7 @@ describe("the re-send after the server asked for a sync", () => {
 		await attach("first.txt");
 		respond = () => {
 			respond = () => finished("ok");
-			return Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+			return parentGone();
 		};
 		const release = holdRefresh();
 		type("two");
@@ -740,15 +735,7 @@ async function failedTurn() {
 	const page = await mount();
 	respond = () => {
 		respond = () => finished("ok");
-		return jsonl(
-			new ReadableStream({
-				start(controller) {
-					controller.enqueue(line({ type: "stream", token: "half" }));
-					controller.enqueue(line({ type: "status", status: "error", message: "it broke" }));
-					controller.close();
-				},
-			})
-		);
+		return failing("half", "it broke");
 	};
 	const release = holdRefresh();
 	page.type("two");
@@ -817,9 +804,9 @@ describe("a refresh that fails after a send", () => {
 		respond = running;
 		write("");
 		type("again");
-		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(1));
 		// A send still listed as not posted would keep this click from closing the stream.
 		leave("c1");
-		expect(sent[0].signal?.aborted).toBe(true);
+		expect(FakeReplyStream.opened.at(-1)?.readyState).toBe(FakeReplyStream.CLOSED);
 	});
 });
