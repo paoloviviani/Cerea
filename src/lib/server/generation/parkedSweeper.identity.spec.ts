@@ -9,6 +9,8 @@ const env = vi.hoisted(() => ({ userTokens: true }));
 const seen = vi.hoisted(() => ({
 	turns: [] as { token?: string; sessionId: string }[],
 	abilities: [] as (string[] | undefined)[],
+	/** What each run's `locals` took from its user, and the model it ran on. */
+	runs: [] as { timezone?: string; showRedactionValues?: boolean; model: string }[],
 	approvals: [] as { token?: string; sessionId?: string }[],
 	/** What `agent_sessions`, run as the approved call, answered. */
 	tools: [] as object[],
@@ -30,10 +32,14 @@ vi.mock("#lib/server/textGeneration/index.ts", () => ({
 	async *textGeneration({
 		locals,
 		clientAbilities,
+		model,
 	}: {
 		locals: App.Locals;
 		clientAbilities?: string[];
+		model: { id: string };
 	}) {
+		const { timezone, showRedactionValues } = locals;
+		seen.runs.push({ timezone, showRedactionValues, model: model.id });
 		seen.abilities.push(clientAbilities);
 		seen.turns.push({ token: locals.token, sessionId: locals.sessionId });
 		await seen.during?.(locals);
@@ -59,6 +65,15 @@ vi.mock("#lib/server/mcp/resumeElicitation.ts", () => ({
 vi.mock("#lib/server/models.ts", () => ({
 	models: [{ id: "test/model", name: "test/model", parameters: {}, getEndpoint: async () => ({}) }],
 }));
+// The user's own models are listed for their token alone.
+vi.mock("#lib/server/visibleModels.ts", async () => {
+	const { models } = await import("#lib/server/models.ts");
+	const own = { id: "my/private", name: "my/private", getEndpoint: async () => ({}) };
+	return {
+		modelsFor: async (locals: App.Locals, id: string) =>
+			id.startsWith("my/") && locals.token ? [...models, own] : models,
+	};
+});
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/codeEnabled.ts")>()),
 	codeAgentsEnabled: () => true,
@@ -96,6 +111,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	seen.turns.length = 0;
 	seen.abilities.length = 0;
+	seen.runs.length = 0;
 	seen.approvals.length = 0;
 	seen.tools.length = 0;
 	seen.during = undefined;
@@ -111,6 +127,8 @@ afterEach(async () => {
 			collections.generationEvents,
 			collections.conversations,
 			collections.mcpElicitations,
+			collections.settings,
+			collections.customModels,
 		].map((c) => c.deleteMany({}))
 	);
 });
@@ -200,6 +218,86 @@ describe("a resumed turn's client abilities", () => {
 		);
 		await sweepParkedCalls();
 		expect(seen.abilities).toEqual([[]]);
+	});
+});
+
+const reply = () =>
+	collections.conversations
+		.findOne({ _id: conversationId })
+		.then((conv) => conv?.messages.find((message) => message.id === "a"));
+const onModel = (model: string) =>
+	collections.conversations.updateOne({ _id: conversationId }, { $set: { model } });
+
+describe("a resumed turn's request", () => {
+	it("has the timezone stored on the reply, and the user's redaction switch", async () => {
+		await webSession(HOUR);
+		await park();
+		await collections.conversations.updateOne(
+			{ _id: conversationId, "messages.id": "a" },
+			{ $set: { "messages.$.timezone": "Europe/Rome" } }
+		);
+		await collections.settings.insertOne({
+			userId,
+			showRedactionValues: true,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		await sweepParkedCalls();
+		expect(seen.runs).toEqual([
+			{ timezone: "Europe/Rome", showRedactionValues: true, model: "test/model" },
+		]);
+	});
+});
+
+describe("a resumed turn's model", () => {
+	it("is the user's own model the chat is on", async () => {
+		await webSession(HOUR);
+		await park();
+		await onModel("my/private");
+		await sweepParkedCalls();
+		expect(seen.runs.map((run) => run.model)).toEqual(["my/private"]);
+		expect((await state())?.status).toBe("done");
+	});
+
+	it("is the user's own model a custom model is based on", async () => {
+		await webSession(HOUR);
+		await park();
+		const _id = new ObjectId();
+		await collections.customModels.insertOne({
+			_id,
+			userId,
+			name: "Mine",
+			baseModelId: "my/private",
+			systemPrompt: "p",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		await onModel(`custom:${_id}`);
+		await sweepParkedCalls();
+		expect(seen.runs.map((run) => run.model)).toEqual(["my/private"]);
+	});
+
+	it("that is gone ends an answered approval's turn, saying so", async () => {
+		await webSession(HOUR);
+		await park();
+		await onModel("gone/model");
+		await collections.mcpElicitations.insertOne({
+			_id: new ObjectId(),
+			elicitationId: "ask-1",
+			conversationId,
+			status: "resolved",
+			action: "accept",
+		} as never);
+		await sweepParkedCalls();
+		expect(seen.approvals).toEqual([]);
+		const error = expect.stringContaining("model of this chat is no longer available");
+		expect(await state()).toMatchObject({ status: "failed", error });
+		expect((await reply())?.updates).toContainEqual({
+			type: "status",
+			status: "error",
+			message: error,
+		});
+		expect((await collections.mcpElicitations.findOne({}))?.consumedAt).toBeInstanceOf(Date);
 	});
 });
 

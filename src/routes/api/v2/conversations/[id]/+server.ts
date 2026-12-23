@@ -66,7 +66,9 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 			conversation._id,
 			await withRunFiles(conversation._id, conversation.messages)
 		)
-	).map((message) => reconcileWithTurnState(message, turnState));
+	)
+		// The timezone is kept for a resume alone.
+		.map(({ timezone: _, ...message }) => reconcileWithTurnState(message, turnState));
 
 	return superjsonResponse({
 		messages,

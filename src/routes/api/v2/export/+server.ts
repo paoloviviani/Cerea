@@ -150,6 +150,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 											}
 										: {}),
 									updates: undefined,
+									timezone: undefined,
 								};
 							}),
 						};

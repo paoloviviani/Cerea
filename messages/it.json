@@ -1737,6 +1737,8 @@
 	"chat.errors.no_longer_waiting": "Questa richiesta non attende più una risposta.",
 	"chat.errors.resume_sign_in": "Cerea non ha potuto continuare questa risposta perché non ha più accesso al tuo account. Accedi di nuovo, poi ripeti la richiesta.",
 	"chat.errors.resume_provider_unreachable": "Cerea non ha potuto continuare questa risposta perché il servizio di accesso non ha risposto. Ripeti la richiesta tra qualche minuto.",
+	"chat.errors.resume_failed": "Cerea non ha potuto continuare questa risposta. Ripeti la richiesta.",
+	"chat.errors.resume_model_gone": "Cerea non ha potuto continuare questa risposta perché il modello di questa chat non è più disponibile. Scegli un altro modello, poi ripeti la richiesta.",
 	"chat.errors.approximate": "Anteprima approssimativa: questa presentazione usa funzioni che l'anteprima non può mostrare. Scaricala per vederla com'è davvero.",
 	"chat.errors.capture_failed": "impossibile acquisire l'immagine",
 	"chat.errors.capture_invalid": "l'immagine acquisita non è utilizzabile",

@@ -9,8 +9,8 @@ import type { ObjectId } from "mongodb";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
-import { modelsFor } from "#lib/server/visibleModels.ts";
-import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
+import { conversationOwnerFilter } from "#lib/server/customModels.ts";
+import { turnModelFor } from "#lib/server/turnModel.ts";
 import { ERROR_MESSAGES } from "#lib/stores/errors.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
@@ -210,13 +210,7 @@ export async function resolveTurnModel(
 	// is where `custom:<id>` stops, so everything below (the endpoint, the
 	// capability gates, the metrics) sees a catalogue model. A custom model
 	// that is gone falls back instead of failing the turn.
-	const model = (
-		await resolveConversationModel(
-			conv.model,
-			await conversationOwnerFilter(conv),
-			await modelsFor(locals, conv.model)
-		)
-	)?.model;
+	const model = await turnModelFor(locals, conv.model, await conversationOwnerFilter(conv));
 
 	if (!model) {
 		refuse("model_gone", 410, "Model not available anymore");
@@ -473,6 +467,9 @@ export async function prepareTurn(options: PrepareTurnOptions): Promise<Prepared
 	// Kept on the reply, so that a turn that parks goes on with the same abilities.
 	if (input.clientAbilities) message.clientAbilities = input.clientAbilities;
 	else delete message.clientAbilities;
+	// Likewise the user's timezone: a resume has no request to read it from. Never published.
+	if (input.timezone) message.timezone = input.timezone;
+	else delete message.timezone;
 
 	return {
 		conv,
@@ -500,6 +497,7 @@ export async function storeTurn(
 		const resumed = await startResumedTurn(conv._id, message.id, turn.generationId, {
 			scheduled: message.scheduledTurn === true,
 			clientAbilities: message.clientAbilities,
+			timezone: message.timezone,
 		});
 		if (!resumed) {
 			refuse("no_parked_message", 404, "No parked message to resume");

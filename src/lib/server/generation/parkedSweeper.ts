@@ -4,7 +4,8 @@ import {
 	userIdOfOwner,
 	withUsableFormerIds,
 } from "#lib/server/identity/personKey.ts";
-import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
+import { conversationOwnerFilter } from "#lib/server/customModels.ts";
+import { turnModelFor } from "#lib/server/turnModel.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
@@ -234,29 +235,36 @@ export async function wakeTurn(
 
 export async function abandon(
 	park: ParkedCall,
+	/** For the log; the user reads `text`. */
 	reason: string,
-	/** What the user reads instead of the reason, for a turn that may also be waiting on them. */
-	message?: string
+	text: () => string = () => m["chat.errors.resume_failed"]()
 ): Promise<void> {
 	logger.warn({ parkedCallId: park.parkedCallId, reason }, "[parked] abandoning a parked call");
 	await collections.parkedCalls.updateOne(
 		{ _id: park._id },
 		{ $set: { status: "abandoned", abandonedReason: reason, updatedAt: new Date() } }
 	);
+	const message = await inOwnersLocale(park, text);
 	// Close the turn too: nothing will resume it, and a `waiting` state doc
 	// would read alive forever (see turnAbandoned). Persisting the terminal
 	// state into the message is what lets the next snapshot clear the wait
 	// banner — and makes the failed turn eligible for the Resume affordance.
-	const failedUpdate = await turnAbandoned(
-		park.conversationId,
-		park.messageId,
-		message ?? `The turn was abandoned: ${reason}.`,
-		message ? ["waiting", "running", "awaiting_input"] : undefined
-	);
+	// `awaiting_input` too: an answered approval's turn still reads as waiting for it.
+	const failedUpdate = await turnAbandoned(park.conversationId, park.messageId, message, [
+		"waiting",
+		"running",
+		"awaiting_input",
+	]);
 	if (failedUpdate) {
+		// The status carries the text the chat shows; the turn state alone shows nothing.
+		const error = {
+			type: MessageUpdateType.Status,
+			status: MessageUpdateStatus.Error,
+			message,
+		};
 		await collections.conversations
 			.updateOne({ _id: park.conversationId, "messages.id": park.messageId }, {
-				$push: { "messages.$.updates": failedUpdate },
+				$push: { "messages.$.updates": { $each: [error, failedUpdate] } },
 				$set: { "messages.$.updatedAt": new Date(), updatedAt: new Date() },
 			} as never)
 			.catch((err) =>
@@ -266,6 +274,30 @@ export async function abandon(
 				)
 			);
 	}
+	// An approval nothing will apply no longer holds the round open.
+	if (park.kind === "approval") {
+		await collections.mcpElicitations
+			.updateOne(
+				{ elicitationId: park.parkedCallId, conversationId: park.conversationId },
+				{ $set: { consumedAt: new Date() } }
+			)
+			.catch((err) => logger.error({ err }, "[parked] failed to mark the approval consumed"));
+	}
+}
+
+/** `text` in the saved language of whoever the parked turn belongs to. */
+async function inOwnersLocale(park: ParkedCall, text: () => string): Promise<string> {
+	const accountId = park.userId ? await userIdOfOwner(park.userId) : null;
+	const locale = resolveLocale({
+		saved: await savedLocaleFor({
+			...(accountId ? { user: { _id: accountId } } : {}),
+			sessionId: park.sessionId ?? "",
+		} as App.Locals),
+		cookie: undefined,
+		acceptLanguage: null,
+		pseudo: pseudoLocaleEnabled(),
+	});
+	return runWithLocale(locale, appConfig.PUBLIC_ORIGIN || "http://localhost", text);
 }
 
 /**
@@ -369,27 +401,11 @@ export async function rebuildIdentity(park: ParkedCall, options: { forSchedule?:
 }
 
 /** End a turn that cannot be carried on for want of the user's token, saying what to do. */
-async function endWithoutToken(
-	park: ParkedCall,
-	why: "sign_in" | "later",
-	locals: App.Locals
-): Promise<void> {
-	const locale = resolveLocale({
-		saved: await savedLocaleFor(locals),
-		cookie: undefined,
-		acceptLanguage: null,
-		pseudo: pseudoLocaleEnabled(),
-	});
-	const text = runWithLocale(locale, appConfig.PUBLIC_ORIGIN || "http://localhost", () =>
+async function endWithoutToken(park: ParkedCall, why: "sign_in" | "later"): Promise<void> {
+	await abandon(park, `no token for the user (${why})`, () =>
 		why === "sign_in"
 			? m["chat.errors.resume_sign_in"]()
 			: m["chat.errors.resume_provider_unreachable"]()
-	);
-	await abandon(park, `no token for the user (${why})`, text);
-	if (park.kind !== "approval") return;
-	await collections.mcpElicitations.updateOne(
-		{ elicitationId: park.parkedCallId, conversationId: park.conversationId },
-		{ $set: { consumedAt: new Date() } }
 	);
 }
 
@@ -453,11 +469,6 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		return abandon(park, "no parked assistant message to resume");
 	}
 
-	// A custom model resumes on its base, like a fresh turn (`resolveConversationModel`).
-	const model = (await resolveConversationModel(conv.model, await conversationOwnerFilter(conv)))
-		?.model;
-	if (!model) return abandon(park, `model ${conv.model} is no longer available`);
-
 	// A turn that already ended (the user stopped it, or it failed) is never resumed by a late
 	// answer, an expiry or a sweep.
 	const ended = await collections.turnStates.findOne(
@@ -472,8 +483,18 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	if (unavailable === "later" && (park.tokenWaits ?? 0) < MAX_TOKEN_WAITS) {
 		return deferClaim(park, "tokenWaits");
 	}
-	if (unavailable) return endWithoutToken(park, unavailable, locals);
+	if (unavailable) return endWithoutToken(park, unavailable);
 	if (message.scheduledTurn) locals.forSchedule = true;
+	// What a fresh turn takes from its request and its user's settings.
+	if (message.timezone) locals.timezone = message.timezone;
+	locals.showRedactionValues = settings?.showRedactionValues === true;
+	// After the identity: a user's own model is listed only for their token.
+	const model = await turnModelFor(locals, conv.model, await conversationOwnerFilter(conv));
+	if (!model) {
+		return abandon(park, `model ${conv.model} is no longer available`, () =>
+			m["chat.errors.resume_model_gone"]()
+		);
+	}
 	// One per resumed turn: its helpers, the model call after them and the cost read share it.
 	const subAgentTime = createSubAgentTime();
 
