@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
+- **No more error page when a browser returns from the sign-in twice.** Some browsers send the return from the identity provider two times, and the second one showed "500" although the user was signed in. The user now goes on to the app, or signs in again if needed. If the provider refuses twice in a row, the page says so. No action needed on update.
 
 ## v0.97.0 — 2026-12-23
 

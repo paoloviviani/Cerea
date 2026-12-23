@@ -9,6 +9,7 @@ import {
 	setBackgroundCookie,
 	sanitizeReturnPath,
 	setLoginRetryCookie,
+	signInFailureFields,
 	validateAndParseCsrfToken,
 } from "#lib/server/auth.ts";
 import { z } from "zod";
@@ -159,7 +160,26 @@ export async function GET({ url, locals, cookies, request, getClientAddress }) {
 		codeVerifier,
 		iss,
 		url
-	);
+	).catch((err: unknown) => {
+		// Usually a code that was already spent: some browsers send the callback twice, and the other
+		// request signed the user in. That one's cookies are not on this request, so `/login` looks
+		// again (`resume`): a browser that is signed in by then goes to the app, another signs in
+		// afresh. Once, so a provider that always refuses ends in an error and not in a loop.
+		const retried = hasLoginRetryCookie(cookies);
+		const signedIn = Boolean(locals.user);
+		logger.warn({ ...signInFailureFields(err), retried, signedIn }, "oidc_code_exchange_failed");
+
+		if (signedIn) redirect(302, validatedToken.next ?? `${base}/`);
+		if (retried) error(400, "Sign-in could not be completed. Open the app again to sign in.");
+
+		setLoginRetryCookie(cookies);
+		const retry = new URLSearchParams({ resume: "1" });
+		if (validatedToken.next) retry.set("next", validatedToken.next);
+		if (isAlternativeRedirectUrl(appConfig.ALTERNATIVE_REDIRECT_URLS, validatedToken.redirectUrl)) {
+			retry.set("callback", validatedToken.redirectUrl);
+		}
+		redirect(302, `${base}/login?${retry}`);
+	});
 
 	// Filter by allowed user emails or domains
 	if (allowedUserEmails.length > 0 || allowedUserDomains.length > 0) {

@@ -230,6 +230,15 @@ export function clearLoginRetryCookie(cookies: Cookies) {
 	cookies.delete(loginRetryCookieName, { path: "/" });
 }
 
+/**
+ * What a failed code exchange may put in the log: which check failed and what the provider called it.
+ * Never the error itself, whose `cause` holds the provider's answer or the ID token's claims.
+ */
+export function signInFailureFields(err: unknown): Record<string, unknown> {
+	const { name, message, code, error, status } = (err ?? {}) as Record<string, unknown>;
+	return { name, message, code, error, status };
+}
+
 export function refreshSessionCookie(cookies: Cookies, sessionId: string) {
 	cookies.set(appConfig.COOKIE_NAME, sessionId, {
 		path: "/",

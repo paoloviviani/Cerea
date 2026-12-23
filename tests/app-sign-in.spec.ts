@@ -357,6 +357,38 @@ test("@smoke a signed-out user signs in at the provider, allows the app, and the
 	await context.close();
 });
 
+test("a browser that returns from the provider twice ends up signed in", async ({ browser }) => {
+	const user = newUser();
+	const { context, page } = await open(browser);
+	const statuses: number[] = [];
+	page.on("response", (res) => {
+		if (res.url().includes("/login/callback")) statuses.push(res.status());
+	});
+	// The same return, sent once more just before the page's own: that one finds the code spent.
+	await page.route(
+		/\/login\/callback\?/,
+		async (route) => {
+			const headers = await route.request().allHeaders();
+			const first = await fetch(route.request().url(), { headers, redirect: "manual" });
+			expect(first.status).toBe(302);
+			await context.addCookies(
+				first.headers.getSetCookie().flatMap((line) => {
+					const [, name, value] = /^([^=]+)=([^;]+)/.exec(line) ?? [];
+					return name === "app-sign-in-e2e" ? [{ name, value, url: origin }] : [];
+				})
+			);
+			await route.continue({ headers });
+		},
+		{ times: 1 }
+	);
+	await page.goto(`${server}/login?offline=1&next=${E2E_APP_BASE}/settings/connected-apps`);
+	await page.getByRole("button", { name: "Sign in", exact: true }).click();
+	await expect(page).toHaveURL(/\/settings\/connected-apps$/);
+	expect(statuses).toEqual([302]);
+	expect(await db.collection("users").countDocuments({ email: user.email })).toBe(1);
+	await context.close();
+});
+
 test("Cancel sends the app access_denied and no code", async ({ browser }) => {
 	newUser();
 	const client = await newClient();
