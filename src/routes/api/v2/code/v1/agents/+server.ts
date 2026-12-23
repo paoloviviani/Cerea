@@ -6,8 +6,10 @@ import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 import { error } from "@sveltejs/kit";
 
 export const GET = codeRoute(agentsList, async ({ link }) => {
-	const { sessions } = await callOp(() => link.sessionList());
-	return { agents: sessions.map(toSession) };
+	const { sessions, complete, fromMemory } = await callOp(() => link.sessionList());
+	// Either way a session missing here is not known to be gone.
+	const partial = complete === false || fromMemory === true;
+	return { agents: sessions.map(toSession), ...(partial ? { complete: false } : {}) };
 });
 
 export const POST = codeRoute(agentsCreate, async (ctx) => {

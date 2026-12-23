@@ -198,6 +198,31 @@ type BackendEvent struct {
 	Event        Event
 }
 
+// The two ways a DeleteSession fails that a caller tells apart from the engine
+// refusing it. Their text is what the user reads.
+var (
+	// ErrDeleteUnsupported: the engine has no way to delete a session. Nothing was done.
+	ErrDeleteUnsupported = errors.New("this engine cannot delete sessions, so the session was not deleted")
+	// ErrDeleteNoAnswer: the engine is not running or did not answer, so the
+	// delete may or may not have happened.
+	ErrDeleteNoAnswer = errors.New("the engine did not answer, so it is not known whether the session was deleted")
+)
+
+// CompleteLister is implemented by a backend that can say when a listing is not
+// whole. complete is false when it was cut (a page limit, a later page that
+// failed) or failed; on an error the sessions the backend still knows of may be
+// returned with it. ListSessions is the same listing without the flag.
+type CompleteLister interface {
+	ListSessionsComplete(ctx context.Context, workspaceDir string) (sessions []Session, complete bool, err error)
+}
+
+// MemoryLister is implemented by a backend whose engine cannot list sessions:
+// its listing is only what this process has seen, so a session it does not hold
+// may still exist.
+type MemoryLister interface {
+	ListsFromMemory() bool
+}
+
 // Differ is the optional "diff" capability (PROTOCOL.md §6 session.diff).
 type Differ interface {
 	Diff(ctx context.Context, workspaceDir, sessionID string) ([]FileDiff, error)

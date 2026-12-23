@@ -250,6 +250,12 @@ describe("agent_sessions", () => {
 		).toEqual([]);
 	});
 
+	it("says when the list is only what the computer has seen since it started", async () => {
+		machine.onOp("session.list", () => ({ sessions: [], fromMemory: true }));
+		const out = parse(await run(AGENT_SESSIONS_TOOL_NAME, {}));
+		expect((out.machines as Array<{ note?: string }>)[0].note).toContain("not known to be gone");
+	});
+
 	it("says a machine that is away is offline", async () => {
 		await machine.close();
 		await waitOffline(deviceId);
@@ -1895,6 +1901,102 @@ describe("agent_delete", () => {
 		machine.onOp("session.delete", () => later({}));
 		expect(errorOf(await del(session.id))).toContain("not known whether the session was deleted");
 		expect(deletes()).toEqual([session.id]);
+	});
+
+	/** A computer running another engine than opencode, whose older galopin answers `{}` to anything. */
+	const onAcp = () =>
+		collections.codeDevices.updateOne(
+			{ _id: new ObjectId(deviceId) },
+			{ $set: { backends: [{ id: "acp:goose" }] as never } }
+		);
+
+	it("does not take an older galopin's empty answer for a delete", async () => {
+		const session = await started();
+		await onAcp();
+		machine.onOp("session.delete", () => ({}));
+		const out = await del(session.id);
+		expect(errorOf(out)).toContain("could not confirm that the session was deleted");
+		expect(errorOf(out)).toContain("may come back");
+		expect(await rows()).toHaveLength(1);
+		expect(await lastAudit()).toMatchObject({ outcome: "unconfirmed" });
+	});
+
+	it("says deleted on another engine once the computer confirms", async () => {
+		const session = await started();
+		await onAcp();
+		machine.onOp("session.delete", () => ({ confirmed: true }));
+		expect(parse(await del(session.id))).toMatchObject({ deleted: true });
+		expect(await rows()).toEqual([]);
+	});
+
+	it("says an engine that cannot delete did not delete", async () => {
+		const session = await started();
+		machine.onOp("session.delete", () => {
+			throw new OpError("unsupported", "no delete here");
+		});
+		const error = errorOf(await del(session.id));
+		expect(error).toContain("NOT deleted");
+		expect(error).toContain("cannot delete sessions");
+		expect(await rows()).toHaveLength(1);
+	});
+
+	it("says it is not known when galopin says the engine did not answer", async () => {
+		const session = await started();
+		machine.onOp("session.delete", () => {
+			throw new OpError("unavailable", "the engine did not answer");
+		});
+		const error = errorOf(await del(session.id));
+		expect(error).toContain("not known whether the session was deleted");
+		expect(error).toContain("the engine did not answer");
+		expect(error).not.toContain("offline");
+		expect(await lastAudit()).toMatchObject({ outcome: "unknown" });
+	});
+
+	it("says NOT deleted when galopin could not look the session up to delete it", async () => {
+		const session = await started();
+		machine.onOp("session.delete", () => {
+			throw new OpError("unavailable", "not all listed", { reason: "listing_incomplete" });
+		});
+		const error = errorOf(await del(session.id));
+		expect(error).toContain("NOT deleted");
+		expect(error).toContain("could not be checked");
+		expect(error).not.toContain("offline");
+		expect(await rows()).toHaveLength(1);
+		expect(await lastAudit()).toMatchObject({ outcome: "failed" });
+	});
+
+	it("looks once more that it is idle, just before the delete", async () => {
+		const session = await started();
+		machine.onOp("workspace.list", () => {
+			session.status = "busy"; // set going again while the card's names are read
+			return { workspaces: machine.model.workspaces };
+		});
+		const error = errorOf(await del(session.id));
+		expect(error).toContain("NOT deleted");
+		expect(error).toContain("at work again");
+		expect(deletes()).toEqual([]);
+	});
+
+	it.each(["fails", "is not whole"] as const)(
+		"says the sessions it started could not be checked when the listing %s",
+		async (how) => {
+			const session = await started();
+			machine.onOp("session.list", () => {
+				if (how === "fails") throw new OpError("backend", "no");
+				return { sessions: [], complete: false };
+			});
+			expect(parse(await del(session.id)).note).toContain("could not all be checked");
+		}
+	);
+
+	it("takes galopin not being able to list its sessions for not known, not gone", async () => {
+		const session = await started();
+		machine.onOp("session.get", () => {
+			throw new OpError("unavailable", "not all listed", { reason: "listing_incomplete" });
+		});
+		expect(errorOf(await del(session.id))).toContain("not known");
+		expect(deletes()).toEqual([]);
+		expect(await rows()).toHaveLength(1);
 	});
 
 	it("is offered with the others and is not an acting tool", () => {

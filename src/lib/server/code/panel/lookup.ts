@@ -1,15 +1,16 @@
 /**
  * Looks a workspace or a reply target up on the machine a route is already scoped to.
  */
-import { error } from "@sveltejs/kit";
 import type { MachineLink } from "#lib/server/code/machines.ts";
 import type { Workspace } from "#lib/types/machineProtocol.ts";
-import { callOp } from "./errors.ts";
+import { OpError } from "#lib/types/machineProtocol.ts";
+import { callOp, opRefusal } from "./errors.ts";
+import { refuse } from "./refusal.ts";
 
 export async function resolveWorkspace(link: MachineLink, workspaceId: string): Promise<Workspace> {
 	const { workspaces } = await callOp(() => link.workspaceList());
 	const found = workspaces.find((workspace) => workspace.id === workspaceId);
-	if (!found) error(404, "No such workspace on this computer.");
+	if (!found) refuse(404, "not_found", "No such workspace on this computer.");
 	return found;
 }
 
@@ -25,13 +26,16 @@ export async function resolveReplyTarget(
 	childSessionId: string | undefined
 ): Promise<string> {
 	if (!childSessionId || childSessionId === parentSessionId) return parentSessionId;
-	// A child that lives nowhere on this machine is a 404 here, whatever
-	// the machine's own error code for it would have been — this route
-	// asked about a session it was never shown, not a malformed op.
+	// For the web, any failure is a 404 — this route asked about a session it was never shown, not
+	// a malformed op. An app is told why: a card still waiting while its computer sleeps must not
+	// look like one that is gone.
 	try {
 		const { session } = await link.sessionGet({ sessionId: childSessionId });
 		return session.id;
-	} catch {
-		error(404, "No such session on this computer.");
+	} catch (err) {
+		const sentence = "No such session on this computer.";
+		const why = err instanceof OpError ? opRefusal(err) : undefined;
+		const code = why?.code ?? "upstream_error";
+		refuse(404, code, sentence, { detail: code === "not_found" ? sentence : why?.detail });
 	}
 }

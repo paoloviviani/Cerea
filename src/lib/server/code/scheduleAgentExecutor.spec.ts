@@ -329,6 +329,16 @@ describe("a new session each run", () => {
 		const run = await runNow(person.user._id, row._id.toString());
 		expect(run.status).toBe("sent");
 	});
+
+	it("carries on when the computer cannot look the previous run's session up", async () => {
+		const row = await make();
+		await runNow(person.user._id, row._id.toString());
+		machine.onOp("session.get", () => {
+			throw new OpError("unavailable", "not all listed", { reason: "listing_incomplete" });
+		});
+		const run = await runNow(person.user._id, row._id.toString());
+		expect(run.status).toBe("sent");
+	});
 });
 
 describe("always this session", () => {
@@ -394,6 +404,19 @@ describe("always this session", () => {
 		const run = await runNow(person.user._id, row._id.toString());
 		expect(run.status).toBe("failed");
 		expect(run.detail).toBe('The session "Long-running" no longer exists.');
+	});
+
+	it("says the session could not be checked, not that the computer went offline", async () => {
+		const row = await make({}, { sessionMode: "existing", sessionId: "s1" });
+		machine.onOp("session.get", () => {
+			throw new OpError("unavailable", "not all listed", { reason: "listing_incomplete" });
+		});
+		const run = await runNow(person.user._id, row._id.toString());
+		expect(run.status).toBe("failed");
+		expect(run.detail).toBe(
+			'The session "Long-running" could not be checked: the computer could not list all its sessions.'
+		);
+		expect(ops("session.prompt")).toHaveLength(0);
 	});
 });
 

@@ -87,6 +87,11 @@ type Config struct {
 	Rewind bool
 	// Fork says the agent forks a session at a message (session/fork with message_id).
 	Fork bool
+	// DeleteExtension says the agent deletes a session with the _session/delete
+	// extension method when it does not advertise session/delete (Vibe 3.1.3). Its
+	// delete closes a live session itself and removes what that session saved, so no
+	// session/close goes first.
+	DeleteExtension bool
 	// Subagents says the agent reports its subagents as tool calls with _meta.effect_kind
 	// "subagent" and a child_session_id (Vibe): they become child sessions with a card.
 	Subagents bool

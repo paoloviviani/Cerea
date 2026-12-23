@@ -646,6 +646,10 @@ function startStopPass(state: ConnectionState): void {
 		});
 }
 
+/** A request that was never sent, so nothing was done (`linkLost` marks one that was). */
+const notConnected = (message: string) =>
+	new OpError("unavailable", message, { notConnected: true });
+
 /**
  * Typed methods, one per op in spec §6. A `MachineLink` is cheap to
  * construct for any deviceId — every method looks the live connection up in
@@ -664,12 +668,12 @@ export class MachineLink {
 	private call<TResult>(op: OpName, args: unknown): Promise<TResult> {
 		const state = registry.get(this.deviceId);
 		if (!state) {
-			return Promise.reject(new OpError("unavailable", "This machine is not connected."));
+			return Promise.reject(notConnected("This machine is not connected."));
 		}
 		// The browser routes already refuse an unpaired device; this is the same gate for the
 		// callers that start on the server (the reviewer, pushes), which have no browser to ask.
 		if (state.status !== "paired") {
-			return Promise.reject(new OpError("unavailable", "This machine is not confirmed yet."));
+			return Promise.reject(notConnected("This machine is not confirmed yet."));
 		}
 		// A browser extension answers no op at all (§10.9): its browser is run by Cerea.
 		if (isBrowserConnection(state)) {
@@ -766,7 +770,7 @@ export class MachineLink {
 	}
 	sessionList(
 		args: { workspaceId?: string } = {}
-	): Promise<{ sessions: Session[]; complete?: boolean }> {
+	): Promise<{ sessions: Session[]; complete?: boolean; fromMemory?: boolean }> {
 		return this.call("session.list", args);
 	}
 	sessionGet(args: { sessionId: string }): Promise<{ session: Session }> {
@@ -1324,7 +1328,7 @@ export function registerMcpChannel(
  * when the machine is not connected or the socket refuses it. */
 export function sendMcpMessage(deviceId: string, channelId: string, message: unknown): void {
 	const state = registry.get(deviceId);
-	if (!state) throw new OpError("unavailable", "This machine is not connected.");
+	if (!state) throw notConnected("This machine is not connected.");
 	if (isBrowserConnection(state)) {
 		sendBrowserMessage(deviceId, channelId, message);
 		return;

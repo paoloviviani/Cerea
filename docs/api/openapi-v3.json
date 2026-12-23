@@ -1000,6 +1000,18 @@
 							"minimum": 1,
 							"maximum": 100
 						}
+					},
+					{
+						"name": "include",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days.",
+							"type": "string",
+							"enum": [
+								"agents"
+							]
+						}
 					}
 				],
 				"responses": {
@@ -1043,7 +1055,7 @@
 						}
 					},
 					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"description": "Codes: reauth_required, unauthenticated, invalid_token.",
 						"headers": {
 							"WWW-Authenticate": {
 								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
@@ -9036,6 +9048,15 @@
 												"avatarUrl"
 											]
 										},
+										"recentSignInUntil": {
+											"description": "Until when the sign-in is recent enough for what asks for one (agents, computers, terminals, schedules). Null: it is not; sign in again for those. Always null on a server without sign-in, where what asks for a recent one is not available.",
+											"type": [
+												"string",
+												"null"
+											],
+											"format": "date-time",
+											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+										},
 										"version": {
 											"type": "string",
 											"description": "The Cerea version."
@@ -9146,6 +9167,7 @@
 									},
 									"required": [
 										"user",
+										"recentSignInUntil",
 										"version",
 										"client",
 										"limits",
@@ -11806,6 +11828,59 @@
 					"connectors"
 				]
 			},
+			"ComputerAgentDetail": {
+				"type": "object",
+				"properties": {
+					"machineId": {
+						"type": "string",
+						"description": "The id galopin enrolled with: how an app finds the computer it runs on."
+					},
+					"engines": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ComputerEngine"
+						}
+					},
+					"capabilities": {
+						"$ref": "#/components/schemas/ComputerCapabilities"
+					},
+					"policy": {
+						"description": "The computer's own say over what may be done there. It enforces this itself.",
+						"$ref": "#/components/schemas/ComputerPolicy"
+					},
+					"credential": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ok",
+							"expiring",
+							"expired"
+						],
+						"description": "Its sign-in to this server."
+					},
+					"runMode": {
+						"description": "How galopin is kept running there, when it says.",
+						"type": "string",
+						"x-extensible-enum": [
+							"service",
+							"system_service",
+							"terminal",
+							"mac_app",
+							"desktop_app",
+							"docker"
+						]
+					},
+					"cloudEnvironmentId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"machineId",
+					"engines",
+					"capabilities",
+					"policy",
+					"credential"
+				]
+			},
 			"ComputerAgents": {
 				"type": "object",
 				"properties": {
@@ -11836,6 +11911,10 @@
 					"neverReview": {
 						"type": "boolean",
 						"description": "The automatic reviewer never answers this computer's requests."
+					},
+					"detail": {
+						"description": "With `include=agents`, for a computer that runs coding agents, when they are available to the user.",
+						"$ref": "#/components/schemas/ComputerAgentDetail"
 					}
 				},
 				"required": [
@@ -11843,6 +11922,66 @@
 					"switchable",
 					"reason",
 					"neverReview"
+				]
+			},
+			"ComputerCapabilities": {
+				"type": "object",
+				"properties": {
+					"files": {
+						"type": "boolean",
+						"description": "Files can be browsed."
+					},
+					"fileSearch": {
+						"type": "boolean"
+					},
+					"fileWatch": {
+						"type": "boolean",
+						"description": "Changes of files can be followed."
+					},
+					"fileWrite": {
+						"type": "boolean",
+						"description": "Files can be saved."
+					},
+					"fileUpload": {
+						"type": "boolean"
+					},
+					"fileDownload": {
+						"type": "boolean"
+					},
+					"folderDownload": {
+						"type": "boolean",
+						"description": "A folder can be downloaded as a zip."
+					},
+					"fileDelete": {
+						"type": "boolean"
+					},
+					"git": {
+						"type": "boolean"
+					},
+					"terminal": {
+						"type": "boolean"
+					},
+					"sessionChanges": {
+						"type": "boolean",
+						"description": "It says what the agent changed in one turn."
+					},
+					"delegateProfiles": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"files",
+					"fileSearch",
+					"fileWatch",
+					"fileWrite",
+					"fileUpload",
+					"fileDownload",
+					"folderDownload",
+					"fileDelete",
+					"git",
+					"terminal",
+					"sessionChanges",
+					"delegateProfiles"
 				]
 			},
 			"ComputerConnectors": {
@@ -11895,6 +12034,92 @@
 					"browserReason"
 				]
 			},
+			"ComputerEngine": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"version": {
+						"type": "string"
+					},
+					"capabilities": {
+						"$ref": "#/components/schemas/ComputerEngineCapabilities"
+					}
+				},
+				"required": [
+					"id",
+					"version",
+					"capabilities"
+				]
+			},
+			"ComputerEngineCapabilities": {
+				"type": "object",
+				"properties": {
+					"files": {
+						"type": "boolean",
+						"description": "A prompt may carry files."
+					},
+					"images": {
+						"type": "boolean",
+						"description": "A prompt may carry pictures."
+					},
+					"usage": {
+						"type": "boolean",
+						"description": "It reports what a session used."
+					},
+					"compact": {
+						"type": "boolean",
+						"description": "A session can be compacted."
+					},
+					"revert": {
+						"type": "boolean",
+						"description": "A session can be taken back to before a message."
+					},
+					"revertFiles": {
+						"type": "boolean",
+						"description": "Doing so restores files too, in a git repository."
+					},
+					"unrevert": {
+						"type": "boolean",
+						"description": "It can be undone."
+					},
+					"fork": {
+						"type": "boolean",
+						"description": "A handoff can copy the session up to a turn."
+					},
+					"efforts": {
+						"type": "boolean",
+						"description": "A thinking effort can be set."
+					},
+					"steer": {
+						"type": "boolean",
+						"description": "A message sent during a turn joins it."
+					},
+					"queue": {
+						"type": "boolean",
+						"description": "A message sent during a turn waits for it to end."
+					},
+					"showUser": {
+						"type": "boolean",
+						"description": "The agent can show the user a file."
+					}
+				},
+				"required": [
+					"files",
+					"images",
+					"usage",
+					"compact",
+					"revert",
+					"revertFiles",
+					"unrevert",
+					"fork",
+					"efforts",
+					"steer",
+					"queue",
+					"showUser"
+				]
+			},
 			"ComputerGalopin": {
 				"type": "object",
 				"properties": {
@@ -11912,6 +12137,65 @@
 				"required": [
 					"version",
 					"upgrade"
+				]
+			},
+			"ComputerPolicy": {
+				"type": "object",
+				"properties": {
+					"files": {
+						"type": "string",
+						"x-extensible-enum": [
+							"read",
+							"off"
+						],
+						"description": "Known values: read, off. More may be added."
+					},
+					"fileWrite": {
+						"type": "string",
+						"x-extensible-enum": [
+							"allowed",
+							"denied"
+						],
+						"description": "Known values: allowed, denied. More may be added."
+					},
+					"terminal": {
+						"type": "string",
+						"x-extensible-enum": [
+							"allowed",
+							"denied"
+						],
+						"description": "Known values: allowed, denied. More may be added."
+					},
+					"agentTools": {
+						"type": "string",
+						"x-extensible-enum": [
+							"allowed",
+							"denied"
+						],
+						"description": "Known values: allowed, denied. More may be added."
+					},
+					"permissionCeiling": {
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {
+							"type": "string",
+							"x-extensible-enum": [
+								"ask",
+								"deny"
+							],
+							"description": "Known values: ask, deny. More may be added."
+						},
+						"description": "The most a session may be allowed there, by permission; `*` is every one not named. Empty: no limit known."
+					}
+				},
+				"required": [
+					"files",
+					"fileWrite",
+					"terminal",
+					"agentTools",
+					"permissionCeiling"
 				]
 			},
 			"ComputerServer": {
@@ -14708,6 +14992,10 @@
 							"conflict",
 							"too_many_uploads",
 							"computer_offline",
+							"not_supported_by_computer",
+							"refused_by_computer",
+							"file_changed",
+							"commit_failed",
 							"computer_busy",
 							"computer_not_confirmed",
 							"computer_not_pending",
@@ -14738,6 +15026,7 @@
 							"unavailable",
 							"gateway_unavailable",
 							"upstream_timeout",
+							"computer_did_not_answer",
 							"settings_too_large"
 						]
 					},
@@ -14750,6 +15039,14 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"details": {
+						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [

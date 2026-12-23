@@ -1,4 +1,4 @@
-import { error } from "@sveltejs/kit";
+import { refuse } from "./refusal.ts";
 
 /** Longest provider id the models and modes routes will compare. */
 const MAX_PROVIDER_ID = 200;
@@ -10,9 +10,10 @@ export function providerEngine(
 	device: { backends: Array<{ id: string }> },
 	provider: string
 ): string {
-	if (provider.length > MAX_PROVIDER_ID) error(404, "This machine has no such engine.");
+	if (provider.length > MAX_PROVIDER_ID)
+		refuse(404, "not_found", "This machine has no such engine.");
 	if (!device.backends.some((backend) => backend.id === provider)) {
-		error(404, `This machine has no engine ${provider}.`);
+		refuse(404, "not_found", `This machine has no engine ${provider}.`);
 	}
 	return provider;
 }
