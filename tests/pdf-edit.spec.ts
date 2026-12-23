@@ -1164,7 +1164,9 @@ test.describe("an attached PDF, saved for real", () => {
 		});
 	}
 
-	test("the Needs-you bar floats while an attachment is edited", async ({ page }) => {
+	test("the Needs-you bar floats while an attachment is edited", async ({ page, mockOpenAI }) => {
+		// Taken for its reset: another spec's scripted answer would come instead of the mock's own.
+		void mockOpenAI;
 		const agent = await agentAsks(page);
 		await attach(page, contract());
 		const viewer = await openChip(page);
