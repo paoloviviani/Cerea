@@ -1582,6 +1582,7 @@
 	"chat.agent_session.open": "Open in /code",
 	"chat.agent_session.open_label": "Open {title} in /code",
 	"chat.agent_session.route_ended": "Ended · {device} › {workspace}",
+	"chat.agent_session.route_deleted": "Deleted · {device} › {workspace}",
 	"chat.agent_session.route_prompted": "Prompted · {device} › {workspace}",
 	"chat.agent_session.route_started": "Started · {device} › {workspace}",
 	"chat.agent_session.state_archived": "Archived",

@@ -246,6 +246,7 @@ describe("the grant", () => {
 		const g = codeRunGrant({ userId: "u1" });
 		expect(g.runKind).toBe("nestedCode");
 		expect([...g.excluded].sort()).toEqual([
+			"agent_delete",
 			"agent_send",
 			"agent_start",
 			"agent_stop",

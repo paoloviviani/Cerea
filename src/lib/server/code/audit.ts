@@ -38,7 +38,7 @@ export interface CodeAuditInput {
 	mode?: string;
 	/** A schedule an agent's `schedule.*` call touched (its name rides in `name`). */
 	scheduleId?: string;
-	/** The chat conversation a chat-driven session action came from (`agent.start`, `agent.send`, `agent.stop`; ADR 0106). */
+	/** The chat conversation a chat-driven session action came from (`agent.start`, `agent.send`, `agent.stop`, `agent.delete`; ADR 0106). */
 	conversationId?: string;
 	/** A relayed call's target and join id (ADR 0121); ids only, never content, a title or a name. */
 	targetDeviceId?: string;

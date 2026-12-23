@@ -6,8 +6,8 @@ The chat can start, prompt, read and stop coding sessions on the user's own mach
 is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the operator view is
 "Starting agents from the chat" in `docs/agent-delegation.md`. Where it lives:
 
-- `src/lib/server/textGeneration/builtinTools/agentSessionTools.ts`: the five builtins
-  (`agent_sessions`, `agent_start`, `agent_send`, `agent_read`, `agent_stop`) and `runAgentSessionTool`, the one body
+- `src/lib/server/textGeneration/builtinTools/agentSessionTools.ts`: the six builtins
+  (`agent_sessions`, `agent_start`, `agent_send`, `agent_read`, `agent_stop`, `agent_delete`) and `runAgentSessionTool`, the one body
   behind both the tool's `execute` and the approval click (`mcp/resumeElicitation.ts`, which re-runs
   an approved `agent_start`/`agent_send` as the person). Enablement is `agentSessionsFor`, resolved in
   `runMcpFlow`. Approval gating of the two acting tools is in `toolInvocation.ts`; `agent_read` is in
@@ -28,10 +28,16 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   quiet. The whole call has one deadline. `chatWake.ts` forgets the session for this conversation only
   (`forgetSession`), and nothing when nothing was running. It has no archive: galopin's `session.archive`
   is its delete.
+- `agent_delete` (owner decision: no approval) reaches only sessions the conversation **started** (a `started`
+  card or an `agent.start` row), and refuses one another conversation prompted (`agent.send` rows and `prompted`
+  cards), checked again after a stop. Work running is stopped by `agent_stop`'s own `stopWork`; anything short
+  of stopped deletes nothing. The delete itself is `code/deleteSession.ts`, shared with the panel's route (run
+  tokens, attachments, review marks, origins, file copies). It emits a `deleted` `agentSession` update, which
+  the chat's earlier cards read and the side pane's lists drop, and writes an `agent.delete` row.
 - A saved default model is matched to a computer's list with `findOfferedModel` (`utils/activeModel.ts`).
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day
-  sign-in refusal; `agent_send` never changes a session's permission word; every start, send and stop
-  writes an audit row with the conversation id.
+  sign-in refusal; `agent_send` never changes a session's permission word; every start, send, stop
+  and delete writes an audit row with the conversation id.
 
 ## The /code Agents panel
 

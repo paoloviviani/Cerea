@@ -1653,6 +1653,7 @@
 	"chat.agent_session.open": "[Óþéń íń /ćóďé]",
 	"chat.agent_session.open_label": "[Óþéń {title} íń /ćóďé]",
 	"chat.agent_session.route_ended": "[Éńďéď · {device} › {workspace}]",
+	"chat.agent_session.route_deleted": "[Ďéľéťéď · {device} › {workspace}]",
 	"chat.agent_session.route_prompted": "[Þŕóḿþťéď · {device} › {workspace}]",
 	"chat.agent_session.route_started": "[Śťáŕťéď · {device} › {workspace}]",
 	"chat.agent_session.state_archived": "[Áŕćȟíǚéď]",

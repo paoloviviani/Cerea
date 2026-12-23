@@ -63,6 +63,7 @@
     "agent_send": "agent_send is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "agent_read": "agent_read is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "agent_stop": "agent_stop is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
+    "agent_delete": "agent_delete is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "task_start": "task_start is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "task_read": "task_read is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "tasks": "tasks is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",

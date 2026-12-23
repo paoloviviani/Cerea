@@ -597,7 +597,7 @@ export interface CodeAuditEntry {
 	/** The schedule an agent's `schedule.*` call touched. */
 	scheduleId?: string;
 	/** The chat conversation a session was started, prompted or stopped from (`agent.start`,
-	 * `agent.send`, `agent.stop`; ADR 0106). */
+	 * `agent.send`, `agent.stop`, `agent.delete`; ADR 0106). */
 	conversationId?: string;
 	/** A relayed `coord.*` call's target (ADR 0121): ids only, never a name, text or title. */
 	targetDeviceId?: string;

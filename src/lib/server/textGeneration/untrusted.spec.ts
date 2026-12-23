@@ -92,6 +92,7 @@ const BUILTIN_TABLE: Record<string, "external" | "internal"> = {
 	agent_start: "internal",
 	agent_send: "internal",
 	agent_stop: "internal",
+	agent_delete: "internal",
 	// What a background task wrote from the web (ADR 0143); starting and cancelling only act.
 	task_read: "external",
 	tasks: "external",

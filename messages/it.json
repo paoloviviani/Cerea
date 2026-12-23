@@ -1595,6 +1595,7 @@
 	"chat.agent_session.open": "Apri in /code",
 	"chat.agent_session.open_label": "Apri {title} in /code",
 	"chat.agent_session.route_ended": "Terminata · {device} › {workspace}",
+	"chat.agent_session.route_deleted": "Eliminata · {device} › {workspace}",
 	"chat.agent_session.route_prompted": "Prompt inviato · {device} › {workspace}",
 	"chat.agent_session.route_started": "Avviata · {device} › {workspace}",
 	"chat.agent_session.state_archived": "Archiviata",
