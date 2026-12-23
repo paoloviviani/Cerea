@@ -139,7 +139,7 @@ describe("Speech tool", () => {
 			response_format: "mp3",
 		});
 		await expect
-			.element(view.getByLabelText("Generated speech audio"))
+			.element(view.getByLabelText("Audio of your text"))
 			.toHaveAttribute("src", "blob:speech");
 		await expect
 			.element(view.getByTestId("speech-download"))
@@ -153,5 +153,85 @@ describe("Speech tool", () => {
 		await expect.element(view.getByText(/No speech model is set up for you/)).toBeVisible();
 		await expect.element(view.getByTestId("speech-unavailable")).toBeVisible();
 		expect(view.getByTestId("speech-form").elements()).toHaveLength(0);
+	});
+
+	/** A synthesis that answers only when told to, and fails as fetch does when aborted. */
+	function heldSynthesis() {
+		const held: { signal?: AbortSignal; sendBody?: () => void } = {};
+		fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+			if (init?.method !== "POST") return Promise.resolve(voicesReply(["alto"]));
+			held.signal = init.signal ?? undefined;
+			const response = audioReply();
+			Object.defineProperty(response, "blob", {
+				value: () => new Promise<Blob>((done) => (held.sendBody = () => done(new Blob(["a"])))),
+			});
+			return Promise.resolve(response);
+		});
+		return held;
+	}
+
+	async function submit() {
+		const view = await renderWithApp(SpeechTool, { status });
+		await view.getByLabelText("Text to speak").fill("Hello");
+		await view.getByTestId("speech-submit").click();
+		return view;
+	}
+
+	it("cancels the synthesis, showing neither audio nor an error", async () => {
+		const held = heldSynthesis();
+		const view = await submit();
+		await expect.element(view.getByTestId("speech-submit")).toHaveTextContent("Creating audio…");
+		await vi.waitFor(() => expect(held.sendBody).toBeDefined());
+		await view.getByRole("button", { name: "Cancel" }).click();
+		expect(held.signal?.aborted).toBe(true);
+		held.sendBody?.();
+		await expect.element(view.getByTestId("speech-submit")).toHaveTextContent("Create audio");
+		expect(view.getByTestId("speech-result").elements()).toHaveLength(0);
+		expect(view.getByTestId("speech-error").elements()).toHaveLength(0);
+		expect(view.getByTestId("speech-cancel").elements()).toHaveLength(0);
+		expect(URL.createObjectURL).not.toHaveBeenCalled();
+	});
+
+	it("aborts on leaving the page and makes no audio URL afterwards", async () => {
+		const held = heldSynthesis();
+		await submit();
+		await vi.waitFor(() => expect(held.sendBody).toBeDefined());
+		await unmountRendered();
+		expect(held.signal?.aborted).toBe(true);
+		held.sendBody?.();
+		await new Promise((done) => setTimeout(done, 50));
+		expect(URL.createObjectURL).not.toHaveBeenCalled();
+	});
+
+	it("shows its own words, not the browser's, when the request does not get through", async () => {
+		fetchMock.mockImplementation(async () => {
+			throw new TypeError("Failed to fetch");
+		});
+		const view = await submit();
+		await expect
+			.element(view.getByTestId("speech-error"))
+			.toHaveTextContent(
+				"The speech service could not be reached just now. Try again in a moment."
+			);
+		await expect.element(view.getByText(/The voice list could not be loaded/)).toBeVisible();
+		expect(document.body.textContent).not.toContain("Failed to fetch");
+	});
+
+	it("shows the server's message for a refused text, and its own for the voice list", async () => {
+		fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+			Response.json(
+				{ error: init?.method === "POST" ? "Not allowed here." : "getaddrinfo ENOTFOUND gw" },
+				{ status: 502 }
+			)
+		);
+		const view = await submit();
+		await expect.element(view.getByTestId("speech-error")).toHaveTextContent("Not allowed here.");
+		await expect.element(view.getByText(/The voice list could not be loaded/)).toBeVisible();
+		expect(document.body.textContent).not.toContain("ENOTFOUND");
+	});
+
+	it("writes the character limit as a formatted number", async () => {
+		const view = await renderWithApp(SpeechTool, { status });
+		await expect.element(view.getByText("Up to 10,000 characters per request.")).toBeVisible();
 	});
 });

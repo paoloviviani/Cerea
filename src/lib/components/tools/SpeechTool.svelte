@@ -3,6 +3,7 @@
 	import { onDestroy, onMount } from "svelte";
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
+	import { formatNumber } from "#lib/i18n/format.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 
 	interface Props {
@@ -66,18 +67,18 @@
 			const body = (await response.json().catch(() => null)) as {
 				voices?: Voice[];
 				defaultVoice?: string | null;
-				error?: string;
 			} | null;
 			if (request !== voicesRequest) return;
-			if (!response.ok) throw new Error(body?.error ?? m["tools.speech.voices_failed"]());
+			if (!response.ok) throw new Error();
 			voices = body?.voices ?? [];
 			if (voices.length) {
 				const preferred = voices.find((entry) => entry.id === body?.defaultVoice);
 				voice = (preferred ?? voices[0]).id;
 			}
-		} catch (err) {
+		} catch {
+			// The detail is in the server's log: the user gets what they can do instead.
 			if (request !== voicesRequest) return;
-			voicesError = err instanceof Error ? err.message : m["tools.speech.voices_failed"]();
+			voicesError = m["tools.speech.voices_failed"]();
 		} finally {
 			if (request === voicesRequest) voicesLoading = false;
 		}
@@ -87,7 +88,12 @@
 		if (!model) model = status.default ?? status.models[0] ?? "";
 		void loadVoices();
 	});
-	onDestroy(clearAudio);
+	/** The request in flight, cancelled by the button or by leaving the page. */
+	let controller: AbortController | undefined;
+	onDestroy(() => {
+		controller?.abort();
+		clearAudio();
+	});
 
 	function filenameFrom(header: string | null): string {
 		const match = /filename="?([^";]+)"?/i.exec(header ?? "");
@@ -101,6 +107,8 @@
 		busy = true;
 		error = null;
 		clearAudio();
+		controller = new AbortController();
+		const { signal } = controller;
 		try {
 			const response = await fetch(`${base}/api/v2/tools/speech`, {
 				method: "POST",
@@ -112,18 +120,23 @@
 					speed: request.speed,
 					response_format: format,
 				}),
+				signal,
 			});
 			if (!response.ok) {
 				const body = (await response.json().catch(() => null)) as { error?: string } | null;
-				throw new Error(body?.error ?? m["tools.speech.failed"]());
+				if (!signal.aborted) error = body?.error ?? m["tools.speech.failed"]();
+				return;
 			}
 			const blob = await response.blob();
+			// Cancelled or left while the audio was arriving: nothing would ever revoke its URL.
+			if (signal.aborted) return;
 			audioType = response.headers.get("content-type") || blob.type;
 			filename = filenameFrom(response.headers.get("content-disposition"));
 			made = request;
 			audioUrl = URL.createObjectURL(blob);
-		} catch (err) {
-			error = err instanceof Error ? err.message : m["tools.speech.failed"]();
+		} catch {
+			// The browser's own wording ("Failed to fetch") is not for users.
+			if (!signal.aborted) error = m["tools.speech.unreachable"]();
 		} finally {
 			busy = false;
 		}
@@ -142,7 +155,7 @@
 		</div>
 	{:else}
 		<p class="text-xs text-ink-muted">
-			{m["tools.speech.limit"]({ count: status.maxCharacters })}
+			{m["tools.speech.limit"]({ count: formatNumber(status.maxCharacters) })}
 		</p>
 		<form class="flex flex-col gap-4" onsubmit={run} data-testid="speech-form">
 			<div>
@@ -226,7 +239,7 @@
 			{#if !speedValid}
 				<p class={s.ERROR} role="alert">{m["tools.speech.speed_invalid"]()}</p>
 			{/if}
-			<div>
+			<div class="flex flex-wrap items-center gap-2">
 				<button
 					type="submit"
 					class={s.PRIMARY}
@@ -235,6 +248,16 @@
 				>
 					{busy ? m["tools.speech.working"]() : m["tools.speech.submit"]()}
 				</button>
+				{#if busy}
+					<button
+						type="button"
+						class={s.SECONDARY}
+						onclick={() => controller?.abort()}
+						data-testid="speech-cancel"
+					>
+						{m["app.cancel"]()}
+					</button>
+				{/if}
 			</div>
 		</form>
 

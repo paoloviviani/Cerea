@@ -1,10 +1,10 @@
 <!--
-	Tools: one sidebar entry with three sections, each its own address (`/tools/schedules`,
-	`/tools/extraction`, `/tools/transcription`). Same frame as Resources: a title, a tab row from
+	Tools: one sidebar entry with four sections, each its own address (`/tools/schedules`,
+	`/tools/extraction`, `/tools/transcription`, `/tools/speech`). Same frame as Resources: a title, a tab row from
 	`md` up and the phone's section switcher below it, and the section's page underneath, which
 	scrolls in its own pane.
 
-	Schedules leads and is left out when scheduled actions are switched off; the two standalone
+	Schedules leads and is left out when scheduled actions are switched off; the three standalone
 	tools always show and explain themselves on their page when nothing backs them. `/tools` itself
 	redirects to the first section.
 -->
