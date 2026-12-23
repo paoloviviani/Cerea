@@ -1,5 +1,5 @@
 import ChatWindow from "./ChatWindow.svelte";
-import { renderWithApp } from "../__tests__/renderWithApp";
+import { renderWithApp, unmountRendered } from "../__tests__/renderWithApp";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { writable } from "svelte/store";
 import { page as browserPage } from "vitest/browser";
@@ -8,6 +8,7 @@ import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import { codeReauth, resetCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";
+import { clearCodePanelCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import NeedsYouShell from "#lib/components/code/NeedsYouShell.svelte";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
@@ -61,63 +62,93 @@ vi.mock("#lib/stores/mcpConnectors.ts", async () => {
 	};
 });
 
-const fake = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+const fake = vi.hoisted(() => ({
+	calls: [] as unknown[][],
+	pending: [] as unknown[],
+	questions: [] as unknown[],
+	lists: 0,
+	streams: [] as string[],
+}));
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
+	loadCodeStatus: async () => undefined,
 	listDevices: async () => ({
 		devices: [{ id: "d1", name: "Box", status: "paired", online: true }],
 	}),
-	listPendingApprovals: async () => ({
-		permissions: [
-			{
-				sessionId: "a1",
-				workspaceId: "w1",
-				sessionTitle: "Mine",
-				request: {
-					id: "p1",
-					sessionId: "a1",
-					tool: "bash",
-					title: "Run it",
-					patterns: [],
-					metadata: {},
-					always: [],
-				},
-			},
-			{
-				sessionId: "other",
-				workspaceId: "w1",
-				sessionTitle: "Someone else's",
-				request: {
-					id: "p2",
-					sessionId: "other",
-					tool: "edit",
-					title: "Edit",
-					patterns: [],
-					metadata: {},
-					always: [],
-				},
-			},
-		],
-		questions: [],
+	listWorkspaces: async () => ({ workspaces: [{ id: "w1", name: "repo", path: "/repo" }] }),
+	listAgents: async () => ({
+		agents: ["a1", "a2"].map((id) => ({
+			id,
+			workspaceId: "w1",
+			title: id === "a1" ? "Mine" : "Second",
+			state: "idle",
+			provider: "p",
+		})),
 	}),
+	listPendingApprovals: async () => {
+		fake.lists += 1;
+		return {
+			permissions: structuredClone(fake.pending),
+			questions: structuredClone(fake.questions),
+		};
+	},
 	respondPermission: async (...args: unknown[]) => {
 		fake.calls.push(args);
+		fake.pending = fake.pending.filter(
+			(p) => (p as { request: { id: string } }).request.id !== args[2]
+		);
 		return { ok: true };
 	},
-	getAgent: async () => ({ agent: { permissionMode: "allow" } }),
+	respondQuestion: async (...args: unknown[]) => {
+		fake.calls.push(args);
+		fake.questions = [];
+		return { ok: true };
+	},
+	getAgent: async () => ({
+		agent: { id: "a1", workspaceId: "w1", title: "Mine", state: "idle", permissionMode: "ask" },
+		cwd: "/repo",
+	}),
+	listProviderModes: async () => ({ modes: [] }),
+	listProviderModels: async () => ({ models: [] }),
+	listSubagents: async () => ({ subagents: [] }),
+	getPermissionRules: async () => ({ rules: [], savedApprovals: [] }),
+	getAutoApproval: async () => null,
 }));
 vi.mock("#lib/codeAgentStream.ts", () => ({
 	agentStreamUrl: () => "",
-	async *codeAgentStream(_d: string, _a: string, signal: AbortSignal) {
+	async *codeAgentStream(_d: string, a: string, signal: AbortSignal) {
+		fake.streams.push(a);
 		await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
 	},
 }));
 
-beforeEach(() => {
+const ask = (sessionId: string, id: string, title: string) => ({
+	sessionId,
+	workspaceId: "w1",
+	sessionTitle: title,
+	request: {
+		id,
+		sessionId,
+		tool: "bash",
+		title: "Run it",
+		patterns: [],
+		metadata: {},
+		always: [],
+	},
+});
+
+beforeEach(async () => {
+	await browserPage.viewport(1200, 800);
 	sidePane.reset();
 	resetCodeReauth();
 	clearPending();
+	clearCodePanelCache();
+	localStorage.clear();
 	fake.calls = [];
+	fake.streams = [];
+	fake.lists = 0;
+	fake.questions = [];
+	fake.pending = [ask("a1", "p1", "Mine"), ask("other", "p2", "Someone else's")];
 	codeDeviceList.devices = [
 		{ id: "d1", name: "Box", status: "paired", online: true },
 	] as typeof codeDeviceList.devices;
@@ -125,22 +156,23 @@ beforeEach(() => {
 	codeReauth.checked = true;
 	vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
 });
-afterEach(() => {
+afterEach(async () => {
+	await unmountRendered();
 	vi.unstubAllGlobals();
 	sidePane.reset();
 	document.body.innerHTML = "";
 });
 
 const model = { id: "m", name: "M", providers: [] } as never;
-const sessionUpdate = {
+const sessionUpdate = (action = "started", sessionId = "a1", title = "Mine") => ({
 	type: MessageUpdateType.AgentSession,
-	action: "started",
+	action,
 	deviceId: "d1",
 	workspaceId: "w1",
-	sessionId: "a1",
-	title: "Mine",
+	sessionId,
+	title,
 	labels: { device: "Box", workspace: "repo" },
-};
+});
 
 function mount(updates: unknown[], codeAgentsEnabled = true) {
 	return renderWithApp(
@@ -157,7 +189,7 @@ function mount(updates: unknown[], codeAgentsEnabled = true) {
 		{
 			page: {
 				route: { id: "/conversation/[id]" },
-				params: { id: "conv-pinned" },
+				params: { id: "conv-sessions" },
 				data: { codeAgentsEnabled },
 			},
 			context: new Map<unknown, unknown>([
@@ -168,61 +200,138 @@ function mount(updates: unknown[], codeAgentsEnabled = true) {
 	);
 }
 
-const pinned = () => document.body.querySelector('[data-testid="needs-you-pinned"]');
-const items = () => [...document.body.querySelectorAll('[data-testid="needs-you-item"]')];
+const q = (testid: string) => [...document.body.querySelectorAll(`[data-testid="${testid}"]`)];
+const cards = () => q("agent-session-card") as HTMLElement[];
+const line = () => q("agent-needs-line")[0] as HTMLElement | undefined;
+const buttons = (root: ParentNode, name: string) =>
+	[...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === name);
+// The DOM click: in this bare mount the column's layers sit over one another (the e2e spec
+// clicks for real).
+const click = (el: Element | undefined) => (el as HTMLElement).click();
 
-describe("asks pinned above the composer", () => {
-	it("shows the asks of the sessions this chat started, expanded, and answers inline", async () => {
-		await browserPage.viewport(1200, 800);
-		await mount([sessionUpdate]);
-		await vi.waitFor(() => expect(pinned()).not.toBeNull());
-		// Only this chat's session, already open.
-		expect(items()).toHaveLength(1);
-		expect(pinned()?.textContent).toContain("Mine");
-		expect(pinned()?.textContent).not.toContain("Someone else's");
-		// Directly above the composer's form.
-		const form = document.body.querySelector("form");
-		expect(pinned()?.compareDocumentPosition(form as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-		// The DOM click, not a pointer click: the chat column's own layers sit over the
-		// composer in this bare mount (the e2e spec clicks it for real).
-		(
-			[...document.body.querySelectorAll("button")].find((b) =>
-				b.textContent?.includes("Allow once")
-			) as HTMLElement
-		).click();
+describe("a chat's waiting sessions", () => {
+	it("answers on the newest card of the session only, and clears everywhere", async () => {
+		await mount([sessionUpdate("started"), sessionUpdate("prompted")]);
+		await vi.waitFor(() => expect(cards()).toHaveLength(2));
+		await vi.waitFor(() => expect(buttons(cards()[1], "Allow once")).toHaveLength(1));
+		expect(buttons(cards()[0], "Allow once")).toHaveLength(0);
+		// No pinned card: one line above the box, one request's buttons on the page.
+		expect(q("needs-you-pinned")).toHaveLength(0);
+		expect(buttons(document.body, "Allow once")).toHaveLength(1);
+		expect(line()?.textContent).toContain("Mine needs you");
+		const form = document.body.querySelector("form") as Node;
+		expect(line()?.compareDocumentPosition(form)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(line()?.getBoundingClientRect().height).toBeLessThanOrEqual(36);
+
+		click(buttons(cards()[1], "Allow once")[0]);
 		await vi.waitFor(() => expect(fake.calls).toEqual([["d1", "a1", "p1", "once"]]));
-		await vi.waitFor(() => expect(pinned()).toBeNull());
+		await vi.waitFor(() => expect(line()).toBeUndefined());
+		expect(buttons(document.body, "Allow once")).toHaveLength(0);
 	});
 
-	it("takes those asks out of the app-wide bar: one question once per screen", async () => {
-		await browserPage.viewport(1200, 800);
+	it("answers a subagent's question on its parent's card, through the parent", async () => {
+		fake.pending = [];
+		fake.questions = [
+			{
+				sessionId: "child",
+				rootId: "a1",
+				workspaceId: "w1",
+				sessionTitle: "Helper",
+				request: {
+					id: "que-1",
+					sessionId: "child",
+					questions: [{ question: "Which one?", header: "Pick", options: [{ label: "Left" }] }],
+				},
+			},
+		];
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(cards()[0]?.textContent).toContain("Which one?"));
+		const card = cards()[0];
+		click([...card.querySelectorAll("button, label")].find((b) => b.textContent?.includes("Left")));
+		await vi.waitFor(() => {
+			click(buttons(card, "Submit")[0] ?? buttons(card, "Send")[0]);
+			expect(fake.calls[0]).toEqual(["d1", "a1", "que-1", "accept", [["Left"]], "child"]);
+		});
+		await vi.waitFor(() => expect(line()).toBeUndefined());
+	});
+
+	it("counts several waiting sessions on one line, with one poller and one tail each", async () => {
+		fake.pending = [ask("a1", "p1", "Mine"), ask("a2", "p3", "Second")];
+		await mount([sessionUpdate(), sessionUpdate("started", "a2", "Second")]);
+		await vi.waitFor(() => expect(line()?.textContent).toContain("2 sessions need you"));
+		expect(q("agent-needs-line")).toHaveLength(1);
+		await vi.waitFor(() => expect(buttons(document.body, "Allow once")).toHaveLength(2));
+		expect([...fake.streams].sort()).toEqual(["a1", "a2"]);
+		expect(fake.lists).toBeLessThanOrEqual(2);
+	});
+
+	it("takes those asks out of the app-wide bar, which keeps the rest", async () => {
 		await renderWithApp(
 			NeedsYouShell,
 			{ enabled: true },
 			{ page: { route: { id: "/" }, data: {} } }
 		);
+		const bar = () => q("needs-you-inbox")[0]?.textContent ?? "";
+		await vi.waitFor(() => expect(bar()).toContain("2 waiting for you"));
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(bar()).toContain("1 waiting for you"));
+	});
+
+	it("opens the session in the side panel, where alone it is then answered", async () => {
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(line()).toBeDefined());
+		click(buttons(line() as HTMLElement, "Answer")[0]);
+		await vi.waitFor(() => expect(q("agent-session-pane")).toHaveLength(1));
+		expect(sidePane.view).toBe("agentSession");
+		expect(q("agent-session-in-panel")).toHaveLength(1);
+		expect(buttons(cards()[0], "Allow once")).toHaveLength(0);
+		expect(line()).toBeUndefined();
+		// The embedded agent view: its composer, no panels of its own, and the pane stays.
+		const pane = q("agent-session-pane")[0];
+		await vi.waitFor(() => expect(pane.querySelector("textarea")).not.toBeNull());
+		expect(pane.querySelector('[data-testid="panels-button"]')).toBeNull();
+		expect(buttons(pane, "Changes")).toHaveLength(0);
+		expect(sidePane.open).toBe(true);
+		// Its message box is its own: the chat's draft is not in it.
+		const chatBox = document.body.querySelector("form textarea") as HTMLTextAreaElement;
+		chatBox.value = "for the chat";
+		chatBox.dispatchEvent(new Event("input", { bubbles: true }));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect((pane.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+
+		sidePane.close();
+		await vi.waitFor(() => expect(buttons(cards()[0], "Allow once")).toHaveLength(1));
+	});
+
+	it("says why when the session is no longer on the computer", async () => {
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(cards()).toHaveLength(1));
+		sidePane.openAgentSession({
+			deviceId: "d1",
+			workspaceId: "w1",
+			sessionId: "nope",
+			title: "Gone",
+		});
 		await vi.waitFor(() =>
-			expect(
-				document.body.querySelector('[data-testid="needs-you-inbox"]')?.textContent ?? ""
-			).toContain("2 waiting for you")
-		);
-		await mount([sessionUpdate]);
-		await vi.waitFor(() => expect(pinned()).not.toBeNull());
-		await vi.waitFor(() =>
-			expect(
-				document.body.querySelector('[data-testid="needs-you-inbox"]')?.textContent ?? ""
-			).toContain("1 waiting for you")
+			expect(q("agent-session-pane-note")[0]?.textContent).toContain("no longer on this computer")
 		);
 	});
 
-	it("is not drawn for a chat with no agent session, nor without /code", async () => {
-		await browserPage.viewport(1200, 800);
-		const plain = await mount([]);
+	it("shows the sign-in card in the pane when the sign-in is stale", async () => {
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(cards()).toHaveLength(1));
+		sidePane.openAgentSession({ deviceId: "d1", workspaceId: "w1", sessionId: "a1", title: "x" });
+		codeReauth.required = true;
+		await vi.waitFor(() => expect(q("agent-session-pane")[0]?.textContent).toContain("Sign in"));
+		expect(q("agent-session-pane")[0].querySelector("textarea")).toBeNull();
+	});
+
+	it("offers nothing without agent access", async () => {
+		await mount([sessionUpdate()], false);
 		await new Promise((resolve) => setTimeout(resolve, 150));
-		expect(pinned()).toBeNull();
-		plain.unmount();
-		await mount([sessionUpdate], false);
-		await new Promise((resolve) => setTimeout(resolve, 150));
-		expect(pinned()).toBeNull();
+		expect(line()).toBeUndefined();
+		expect(q("agent-session-follow")).toHaveLength(0);
+		expect(buttons(document.body, "Allow once")).toHaveLength(0);
+		expect(fake.lists).toBe(0);
 	});
 });
