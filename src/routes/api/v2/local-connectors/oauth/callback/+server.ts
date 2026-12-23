@@ -62,7 +62,11 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	const signedOut = !locals.user && loginEnabled;
 	// Signed out, only an app's flow is answered; any other is refused as the login wall would.
 	if (signedOut && !forApp) return json({ error: ERROR_MESSAGES.authOnly }, { status: 401 });
-	const failed = forApp && pending ? localConnectorId(pending.deviceId, pending.server) : undefined;
+	// Signed out, nobody has shown the flow is theirs: the address does not name the connector.
+	const failed =
+		forApp && pending && !signedOut
+			? localConnectorId(pending.deviceId, pending.server)
+			: undefined;
 
 	if (!localConnectorsEnabled()) back(home, "failed", "disabled", failed);
 	if (denied) {
