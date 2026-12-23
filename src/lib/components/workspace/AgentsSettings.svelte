@@ -470,12 +470,17 @@
 											{/if}
 										{/each}
 									</div>
-									{#if c === SECRET_RULES_CLASS}
+									{#if c === SECRET_RULES_CLASS && perClass[c] === "rules"}
 										<p
 											class="mt-1 text-xs text-ink-muted"
 											data-testid="agents-row-outside-rules-help"
 										>
 											{m["workspace.agents.row.rules_help"]()}
+										</p>
+									{/if}
+									{#if c === "secrets"}
+										<p class="mt-1 text-xs text-ink-muted" data-testid="agents-row-secrets-help">
+											{m["workspace.agents.row.secrets_help"]()}
 										</p>
 									{/if}
 									{#if noDecisionModel && perClass[c] === "reviewer"}

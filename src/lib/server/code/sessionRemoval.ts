@@ -1,17 +1,67 @@
-import { OpError } from "#lib/types/machineProtocol.ts";
+import type { MachineLink } from "#lib/server/code/machines.ts";
+import { OpError, type Session } from "#lib/types/machineProtocol.ts";
 
 /**
  * Archiving or deleting a coding-agent session that is no longer on the computer
  * (removed from /code, from another browser, or by the agent itself) is the state
- * the user asked for, not a failure. The machine answers it as `not_found`, or, from
- * an agent that passes the backend's refusal on, as a `backend` error carrying
- * opencode's `SessionNotFoundError` / a 404.
+ * the user asked for, not a failure. galopin goes on tracking a session deleted
+ * elsewhere, so the usual answer is the backend's own refusal passed on as a `backend`
+ * error: opencode's `SessionNotFoundError` / a 404, or ACP's `unknown session`.
+ * `not_found` only says galopin does not track the id: see `lookUpSession` before
+ * acting on it.
  */
 export function isSessionAlreadyGone(err: unknown): boolean {
 	if (!(err instanceof OpError)) return false;
 	if (err.code === "not_found") return true;
-	return /SessionNotFoundError|\bstatus 404\b/.test(err.message);
+	return /SessionNotFoundError|\bstatus 404\b|^acp: unknown session\b/.test(err.message);
 }
+
+export type SessionLookup =
+	| { state: "there"; session: Session }
+	| { state: "gone" }
+	/** The computer could not say: not to be treated as gone. */
+	| { state: "unknown"; err: unknown }
+	/** Reading it failed for another reason. */
+	| { state: "error"; err: unknown };
+
+/**
+ * Whether the session is on the computer. galopin answers `not_found` for any id it does not
+ * track, which after a start where listing a workspace failed includes live sessions: on that
+ * answer the sessions are listed again (which tracks them) and the session read once more. It is
+ * gone only if the listing succeeded, was not cut, and still does not have it.
+ */
+export async function lookUpSession(
+	link: Pick<MachineLink, "sessionGet" | "sessionList">,
+	sessionId: string,
+	wait: <T>(call: Promise<T>) => Promise<T> = (call) => call
+): Promise<SessionLookup> {
+	const read = async (): Promise<SessionLookup | { state: "untracked"; err: unknown }> => {
+		try {
+			return { state: "there", session: (await wait(link.sessionGet({ sessionId }))).session };
+		} catch (err) {
+			if (!isSessionAlreadyGone(err)) return { state: "error", err };
+			return isUntracked(err) ? { state: "untracked", err } : { state: "gone" };
+		}
+	};
+	const first = await read();
+	if (first.state !== "untracked") return first;
+	let listing: Awaited<ReturnType<MachineLink["sessionList"]>>;
+	try {
+		listing = await wait(link.sessionList());
+	} catch (err) {
+		return { state: "unknown", err };
+	}
+	if (listing.complete === false) return { state: "unknown", err: first.err };
+	const second = await read();
+	if (second.state !== "untracked") return second;
+	return listing.sessions.some((s) => s.id === sessionId)
+		? { state: "unknown", err: second.err }
+		: { state: "gone" };
+}
+
+/** The answer that says only that galopin does not track the id. */
+export const isUntracked = (err: unknown): boolean =>
+	err instanceof OpError && err.code === "not_found";
 
 /**
  * A backend refusal as a sentence a user can read: the raw

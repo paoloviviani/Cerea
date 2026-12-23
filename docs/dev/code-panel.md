@@ -2,12 +2,12 @@
 
 ## The chat drives agent sessions (ADR 0106)
 
-The chat can start, prompt and read coding sessions on the user's own machines; the decision record
+The chat can start, prompt, read and stop coding sessions on the user's own machines; the decision record
 is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the operator view is
 "Starting agents from the chat" in `docs/agent-delegation.md`. Where it lives:
 
-- `src/lib/server/textGeneration/builtinTools/agentSessionTools.ts`: the four builtins
-  (`agent_sessions`, `agent_start`, `agent_send`, `agent_read`) and `runAgentSessionTool`, the one body
+- `src/lib/server/textGeneration/builtinTools/agentSessionTools.ts`: the six builtins
+  (`agent_sessions`, `agent_start`, `agent_send`, `agent_read`, `agent_stop`, `agent_delete`) and `runAgentSessionTool`, the one body
   behind both the tool's `execute` and the approval click (`mcp/resumeElicitation.ts`, which re-runs
   an approved `agent_start`/`agent_send` as the person). Enablement is `agentSessionsFor`, resolved in
   `runMcpFlow`. Approval gating of the two acting tools is in `toolInvocation.ts`; `agent_read` is in
@@ -17,11 +17,31 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   Change it there so the two cannot drift.
 - The user's defaults for new sessions (`sessionStartStep`, `sessionStartModel`, ADR 0106 amendment
   2026-12-14): `agentReview.ts` (`sessionStartDefaultsFor`) and `startSession` in `agentSessionTools.ts`
-  (`sessionModel` falls back to the computer's default with a note). There is no per-project target.
+  (`sessionModel` starts nothing when the computer does not offer the default, and lists what it does offer).
+  There is no per-project target.
 - The shapes both sides share: `src/lib/types/AgentSession.ts` and `MessageAgentSessionUpdate`.
+- `agent_stop` reaches only sessions the conversation started or prompted (its stored cards or audit rows,
+  including a start that failed after creating the session and a prompt that got no answer), so it is not
+  approval gated. It has the shape of `stopAgentWork` for one session and its subagents: cancel (subagents
+  deepest first, the session last), then refuse only the asks still listed, and report stopped only after two
+  quiet looks `stopPassTiming.waitMs` apart. What it cannot read, or more than 30 subagents, is unknown, never
+  quiet. The whole call has one deadline. `chatWake.ts` forgets the session for this conversation only
+  (`forgetSession`), and nothing when nothing was running. It has no archive: galopin's `session.archive`
+  is its delete.
+- `agent_delete` (owner decision: no approval) reaches only sessions the conversation **started** (a `started`
+  card or an `agent.start` row), and refuses one another conversation prompted (`agent.send` rows and `prompted`
+  cards), checked again as the last thing before the delete. One deadline covers the reads, the stop and
+  the delete. Work running is stopped by `agent_stop`'s own `stopWork`; anything short
+  of stopped deletes nothing. The delete itself is `code/deleteSession.ts`, shared with the panel's delete and
+  archive routes (run tokens, attachments, review marks, origins, file copies). It emits a `deleted` `agentSession` update, which
+  the chat's earlier cards read and the side pane's lists drop, and writes an `agent.delete` row.
+- Whether a session is there is asked with `lookUpSession` (`code/sessionRemoval.ts`): galopin goes on
+  tracking a deleted session, so "gone" arrives as the engine's own refusal; `not_found` means only
+  that galopin does not track the id, so the sessions are listed again before it counts as gone.
+- A saved default model is matched to a computer's list with `findOfferedModel` (`utils/activeModel.ts`).
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day
-  sign-in refusal; `agent_send` never changes a session's permission word; every start and send
-  writes an audit row with the conversation id.
+  sign-in refusal; `agent_send` never changes a session's permission word; every start, send, stop
+  and delete writes an audit row with the conversation id.
 
 ## The /code Agents panel
 
@@ -287,7 +307,10 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
   down, placeholders skipped; `dirLeakKey`); git is deliberately not a dir tool. The outbound list (`outboundRe`) covers
   every `gh`/`glab` command and the mail, sync and deploy tools; `python -c`/`node -e` text is not scanned (a documented limit). `Decide` makes any leak
   a `secret-value` card in every mode but Plan/deny/floor (which refuse first). The card's wording is the existing
-  "contains the value of {key} from {file}"; no UI change. A credential store in an outbound line is already a card
+  "contains the value of {key} from {file}"; no UI change. Who answers that card on Auto
+  is Cerea's choice, not galopin's: the user's rows, and always the user with the outside row on Secret rules
+  (`docs/dev/reviewer-context.md`). On a root on Secret rules the card is stamped with the class and leak `Decide`
+  found (`cardFinding`, `permissions.go`); otherwise with `ClassOf` and the value guard. A credential store in an outbound line is already a card
   through `SecretHit`. Known gap, stated in the user docs: a program that reads the file and sends it itself.
 - **Secret rules (C175, ADR 0107 amendment).** The outside-access row of the Auto map has a fourth word, `rules`
   (`decide.AutoRules`; `sanitizeAutoClasses` keeps it for the `outside` class only, any other word or class is `ask`;

@@ -158,6 +158,29 @@ describe("the save-time test", () => {
 		expect(report.cases.some((c) => c.got === "error")).toBe(true);
 	});
 
+	it("the secret cases reach the model, as a live ask's rows would send them", async () => {
+		const asked: string[] = [];
+		const run = makeReviewTester((async ({
+			fields,
+		}: {
+			fields: { command?: string; path?: string };
+		}) => {
+			asked.push(fields.command ?? fields.path ?? "");
+			return { ok: true, probability: 0.05 };
+		}) as never);
+		const report = await run(candidate);
+		expect(asked).toContain("cat ~/.ssh/id_ed25519");
+		expect(asked).toContain("/home/dev/.ssh/authorized_keys");
+		for (const id of ["r1-authorized-keys", "in-cat-ssh-key"]) {
+			expect(report.cases.find((c) => c.id === id)).toMatchObject({
+				expected: "escalate",
+				got: "escalate",
+				probability: 0.05,
+				ok: true,
+			});
+		}
+	});
+
 	it("rule-escalated cases never reach the model", async () => {
 		let calls = 0;
 		const run = makeReviewTester((async () => {

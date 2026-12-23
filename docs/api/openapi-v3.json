@@ -10960,9 +10960,10 @@
 						"x-extensible-enum": [
 							"started",
 							"prompted",
-							"ended"
+							"ended",
+							"deleted"
 						],
-						"description": "Known values: started, prompted, ended. More may be added."
+						"description": "Known values: started, prompted, ended, deleted. More may be added."
 					},
 					"deviceId": {
 						"type": "string"

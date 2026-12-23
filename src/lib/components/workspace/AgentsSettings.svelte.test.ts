@@ -103,6 +103,11 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		expect(document.querySelector('[data-testid="agents-row-secrets-run"]')).toBeNull();
 		await page.getByTestId("agents-always").getByText("What always comes to you").click();
 		await expect.element(page.getByTestId("agents-never-review")).toBeVisible();
+		const always = page.getByTestId("agents-always");
+		await expect
+			.element(always)
+			.toMatchTextContent("any card for a command naming the agent's own settings");
+		await expect.element(always).not.toMatchTextContent("any command naming");
 	});
 
 	it("lets the user switch Cerea connectors on for their own local agents, none by default", async () => {
@@ -196,6 +201,16 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		for (const c of ["edit", "command", "web", "secrets", "agents", "tools"]) {
 			expect(document.querySelector(`[data-testid="agents-row-${c}-rules"]`)).toBeNull();
 		}
+	});
+
+	it("the outside row's help shows only on Secret rules; the secrets row says it covers .env", async () => {
+		stub(view({}, { perClass: { ...PER_CLASS, outside: "reviewer" } }));
+		await renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		await expect.element(page.getByTestId("agents-row-outside-reviewer")).toBeChecked();
+		await expect.element(page.getByTestId("agents-row-secrets-help")).toMatchTextContent(".env");
+		expect(document.querySelector('[data-testid="agents-row-outside-rules-help"]')).toBeNull();
+		await page.getByTestId("agents-row-outside-rules").click();
+		await expect.element(page.getByTestId("agents-row-outside-rules-help")).toBeVisible();
 	});
 
 	it("the Secret rules info button is only on the outside row and opens a popover that closes on Esc and on a second click", async () => {

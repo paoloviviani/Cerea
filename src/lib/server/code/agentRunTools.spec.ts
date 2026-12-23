@@ -239,9 +239,8 @@ describe("the session behind a token", () => {
 				gone.add(sessionId);
 				return {};
 			};
-			const spy = vi
-				.spyOn(MachineLink.prototype, action === "archive" ? "sessionArchive" : "sessionDelete")
-				.mockImplementation(end as never);
+			// Archiving is deleting: both send the delete.
+			const spy = vi.spyOn(MachineLink.prototype, "sessionDelete").mockImplementation(end as never);
 			const mine = await mint(ROOT);
 			const sub = await mint(SUB);
 			const res = await testRequest(dispatch, {

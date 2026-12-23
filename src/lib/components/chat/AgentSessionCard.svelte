@@ -29,7 +29,11 @@
 		loadDeviceTree,
 		useCodeTreePoll,
 	} from "#lib/stores/codeTreeCache.svelte.ts";
-	import { agentSessionRemovals, removalKey } from "#lib/stores/agentSessionRemovals.svelte.ts";
+	import {
+		agentSessionRemovals,
+		markAgentSessionRemoved,
+		removalKey,
+	} from "#lib/stores/agentSessionRemovals.svelte.ts";
 	import {
 		agentSessionGone,
 		agentSessionState,
@@ -52,8 +56,19 @@
 	let device = $derived(codeDeviceList.devices.find((d) => d.id === update.deviceId));
 	let tree = $derived(codeTreeCache.trees[update.deviceId]);
 	type State = AgentSessionState;
-	/** Archived or deleted from the chat's side pane in this browser. */
-	let storedRemoval = $derived(agentSessionRemovals[removalKey(update.deviceId, update.sessionId)]);
+	/** Deleted by the chat (this card says so), or archived or deleted from the chat's side pane in
+	 * this browser. */
+	let storedRemoval = $derived(
+		update.action === "deleted"
+			? "deleted"
+			: agentSessionRemovals[removalKey(update.deviceId, update.sessionId)]
+	);
+	// The chat's earlier cards of the session read it from here, also after a reload.
+	$effect(() => {
+		if (update.action === "deleted") {
+			markAgentSessionRemoved(update.deviceId, update.sessionId, "deleted");
+		}
+	});
 	/** A list of this computer's sessions read after the card appeared, with this session in none of
 	 * it: removed from /code or elsewhere. */
 	const shownAt = Date.now();
@@ -102,7 +117,9 @@
 			? m["chat.agent_session.route_started"]
 			: update.action === "ended"
 				? m["chat.agent_session.route_ended"]
-				: m["chat.agent_session.route_prompted"])({
+				: update.action === "deleted"
+					? m["chat.agent_session.route_deleted"]
+					: m["chat.agent_session.route_prompted"])({
 			device: update.labels.device,
 			workspace: update.labels.workspace,
 		})
@@ -113,7 +130,7 @@
 	// online, then a re-read while the session is moving. An offline machine is
 	// never asked.
 	function read() {
-		if (!live || codeReauth.required || !device?.online) return;
+		if (!live || codeReauth.required || !device?.online || update.action === "deleted") return;
 		if (!isCodeTreeFresh(update.deviceId)) void loadDeviceTree(update.deviceId);
 	}
 	onMount(() => {
