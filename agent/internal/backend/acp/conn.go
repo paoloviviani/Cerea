@@ -29,6 +29,25 @@ type rpcError struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
+	// lost marks an error this side made up: the connection ended before the
+	// agent answered.
+	lost bool
+}
+
+// text is the most telling of what the error carries: data (a string, or its
+// "details"), else the message.
+func (e *rpcError) text() string {
+	var s string
+	if json.Unmarshal(e.Data, &s) == nil && s != "" {
+		return s
+	}
+	var d struct {
+		Details string `json:"details"`
+	}
+	if json.Unmarshal(e.Data, &d) == nil && d.Details != "" {
+		return d.Details
+	}
+	return e.Message
 }
 
 func (e *rpcError) Error() string {
@@ -133,7 +152,7 @@ func (c *rpcConn) failPending(err error) {
 	c.pending = map[string]chan rpcMessage{}
 	c.mu.Unlock()
 	for _, ch := range pending {
-		ch <- rpcMessage{Error: &rpcError{Code: -32000, Message: err.Error()}}
+		ch <- rpcMessage{Error: &rpcError{Code: -32000, Message: err.Error(), lost: true}}
 	}
 }
 

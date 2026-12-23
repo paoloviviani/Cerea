@@ -23,13 +23,30 @@ var _ backend.Backend = (*Backend)(nil)
 const maxListPages = 20
 
 func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]backend.Session, error) {
+	out, _, err := b.ListSessionsComplete(ctx, workspaceDir)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListsFromMemory implements backend.MemoryLister.
+func (b *Backend) ListsFromMemory() bool {
+	b.infoMu.Lock()
+	defer b.infoMu.Unlock()
+	return !b.agentCaps.sessionList
+}
+
+// ListSessionsComplete implements backend.CompleteLister.
+func (b *Backend) ListSessionsComplete(ctx context.Context, workspaceDir string) ([]backend.Session, bool, error) {
 	b.infoMu.Lock()
 	canList := b.agentCaps.sessionList
 	b.infoMu.Unlock()
+	complete := true
 	if canList {
 		conn, err := b.currentConn()
 		if err != nil {
-			return nil, err
+			return b.held(workspaceDir), false, err
 		}
 		// session/list is filtered by cwd by the agent and paged by cursor
 		// (session-list.md). The agent's filter is not trusted alone: a cwd that
@@ -45,20 +62,24 @@ func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]back
 			cancel()
 			if err != nil {
 				if page > 0 {
-					break // a later page failing keeps what was listed
+					complete = false // a later page failing keeps what was listed
+					break
 				}
-				return nil, fmt.Errorf("acp: session/list: %w", err)
+				return b.held(workspaceDir), false, fmt.Errorf("acp: session/list: %w", err)
 			}
 			var m map[string]any
 			if err := json.Unmarshal(raw, &m); err != nil {
-				return nil, fmt.Errorf("acp: session/list: parsing response: %w", err)
+				return b.held(workspaceDir), false, fmt.Errorf("acp: session/list: parsing response: %w", err)
 			}
 			for _, sm := range asMaps(getSlice(m, "sessions")) {
 				id := getStr(sm, "sessionId", "id")
-				if id == "" || !sameDir(getStr(sm, "cwd"), workspaceDir) || b.reg.isGone(id) {
+				if id == "" || !sameDir(getStr(sm, "cwd"), workspaceDir) {
 					continue
 				}
-				st := b.reg.getOrCreate(id, workspaceDir)
+				st, ok := b.reg.getOrCreateListed(id, workspaceDir)
+				if !ok {
+					continue
+				}
 				st.mu.Lock()
 				if st.title == "" {
 					st.title = getStr(sm, "title")
@@ -75,6 +96,9 @@ func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]back
 			if cursor == "" {
 				break
 			}
+			if page == maxListPages-1 {
+				complete = false
+			}
 		}
 	}
 	// Whether or not session/list is advertised, the answer is built from
@@ -82,6 +106,11 @@ func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]back
 	// registry (populated by CreateSession/session/load) is the only
 	// source of truth this backend has (PROTOCOL.md/the task: "else keep
 	// an in-memory registry per cwd").
+	return b.held(workspaceDir), complete, nil
+}
+
+// held is this process's own sessions of a workspace, subagents apart.
+func (b *Backend) held(workspaceDir string) []backend.Session {
 	var out []backend.Session
 	for _, st := range b.reg.list(workspaceDir) {
 		st.mu.Lock()
@@ -92,7 +121,7 @@ func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]back
 		out = append(out, st.toSession(b.ID()))
 		st.mu.Unlock()
 	}
-	return out, nil
+	return out
 }
 
 func sameDir(a, b string) bool {
@@ -186,32 +215,12 @@ func (b *Backend) RenameSession(ctx context.Context, workspaceDir, sessionID, ti
 	return sess, nil
 }
 
-// DeleteSession is best effort: session/close if the agent advertised it,
-// otherwise this just forgets the session locally (PROTOCOL.md/the task).
+// DeleteSession deletes the session in the agent and only then forgets it here:
+// session/delete where advertised, else the engine's own extension method, else
+// backend.ErrDeleteUnsupported. On any error the session stays tracked and usable.
 func (b *Backend) DeleteSession(ctx context.Context, workspaceDir, sessionID string) error {
-	b.infoMu.Lock()
-	canClose := b.agentCaps.sessionClose
-	canDelete := b.agentCaps.sessionDelete
-	b.infoMu.Unlock()
-	// Close frees the agent's live resources; delete removes the session from
-	// its list (session-delete.md), so a session deleted here does not come
-	// back from session/list. -32002 (unknown session) counts as done.
-	if conn, err := b.currentConn(); err == nil {
-		for _, step := range []struct {
-			method string
-			on     bool
-		}{{"session/close", canClose}, {"session/delete", canDelete}} {
-			if !step.on {
-				continue
-			}
-			callCtx, cancel := context.WithTimeout(ctx, rpcCallTimeout)
-			_, callErr := conn.call(callCtx, step.method, map[string]any{"sessionId": sessionID})
-			cancel()
-			var re *rpcError
-			if callErr != nil && !(errors.As(callErr, &re) && re.Code == -32002) {
-				b.cfg.Logf("acp: %s %s: %v", step.method, sessionID, callErr)
-			}
-		}
+	if err := b.deleteInAgent(ctx, sessionID); err != nil {
+		return err
 	}
 	var kids []string
 	if st, ok := b.reg.get(sessionID); ok {
@@ -233,6 +242,81 @@ func (b *Backend) DeleteSession(ctx context.Context, workspaceDir, sessionID str
 	b.att.Forget(sessionID)
 	b.diffs.Forget(sessionID)
 	return nil
+}
+
+// deleteInAgent returns nil only when the agent confirmed the session is gone.
+func (b *Backend) deleteInAgent(ctx context.Context, sessionID string) error {
+	b.infoMu.Lock()
+	canClose := b.agentCaps.sessionClose
+	canDelete := b.agentCaps.sessionDelete
+	b.infoMu.Unlock()
+	method := ""
+	switch {
+	case canDelete:
+		method = "session/delete"
+	case b.cfg.DeleteExtension:
+		method = "_session/delete"
+	default:
+		return backend.ErrDeleteUnsupported
+	}
+	conn, err := b.currentConn()
+	if err != nil {
+		b.cfg.Logf("acp: %s %s: %v", method, sessionID, err)
+		return backend.ErrDeleteNoAnswer
+	}
+	call := func(m string) error {
+		callCtx, cancel := context.WithTimeout(ctx, rpcCallTimeout)
+		defer cancel()
+		_, err := conn.call(callCtx, m, map[string]any{"sessionId": sessionID})
+		return err
+	}
+	// Close frees the agent's live resources (a failure is not the delete's). An
+	// agent with the extension closes by itself, and needs the live session to
+	// know what it saved, so it is not closed first.
+	letGo := b.cfg.DeleteExtension
+	if canClose && !b.cfg.DeleteExtension {
+		if err := call("session/close"); err == nil {
+			letGo = true
+		} else if !isUnknownSession(err) {
+			b.cfg.Logf("acp: session/close %s: %v", sessionID, err)
+		}
+	}
+	err = call(method)
+	if err == nil || isUnknownSession(err) {
+		return nil
+	}
+	b.cfg.Logf("acp: %s %s: %v", method, sessionID, err)
+	var re *rpcError
+	answered := errors.As(err, &re) && !re.lost
+	// With the extension nothing was closed first, so an agent that does not know
+	// the method did nothing to the session.
+	if answered && re.Code == -32601 && b.cfg.DeleteExtension {
+		letGo = false
+	}
+	// The agent may hold the session no longer: the next prompt opens it again.
+	if st, ok := b.reg.get(sessionID); ok && letGo {
+		st.mu.Lock()
+		st.active = false
+		st.mu.Unlock()
+	}
+	switch {
+	case !answered:
+		return backend.ErrDeleteNoAnswer
+	case re.Code == -32601:
+		return backend.ErrDeleteUnsupported
+	}
+	return fmt.Errorf("the engine refused to delete the session: %s", re.text())
+}
+
+// isUnknownSession says the agent answered that it has no such session: ACP's
+// -32002, or, as goose 1.63 (-32603, data "Session not found") and Vibe 3.1.3
+// (-32603, data.details "Session not found: <id>") answer a delete, those words.
+func isUnknownSession(err error) bool {
+	var re *rpcError
+	if !errors.As(err, &re) || re.lost {
+		return false
+	}
+	return re.Code == -32002 || strings.HasPrefix(re.text(), "Session not found")
 }
 
 // Prompt sends session/prompt and returns as soon as it is on the wire

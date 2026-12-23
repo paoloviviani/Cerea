@@ -15,6 +15,8 @@ export interface DeviceSubtree {
 	/** The last read of the daemon behind this pairing failed. Any rows are
 	 * the last good ones, kept rather than blanked. */
 	off: boolean;
+	/** The computer could not list all its sessions: one missing here is not known to be gone. */
+	partial?: boolean;
 }
 
 /**
@@ -74,13 +76,14 @@ async function readDeviceTree(deviceId: string): Promise<void> {
 	const seq = (seqs.get(deviceId) ?? 0) + 1;
 	seqs.set(deviceId, seq);
 	const gen = generation;
-	let fresh: { workspaces: CodeWorkspace[]; agents: CodeAgentSession[] } | null = null;
+	let fresh: { workspaces: CodeWorkspace[]; agents: CodeAgentSession[]; partial: boolean } | null =
+		null;
 	try {
-		const [{ workspaces }, { agents }] = await Promise.all([
+		const [{ workspaces }, { agents, complete }] = await Promise.all([
 			listWorkspaces(deviceId),
 			listAgents(deviceId),
 		]);
-		fresh = { workspaces, agents };
+		fresh = { workspaces, agents, partial: complete === false };
 	} catch {
 		fresh = null;
 	}
@@ -97,10 +100,28 @@ async function readDeviceTree(deviceId: string): Promise<void> {
 		return;
 	}
 	const workspaces = reconcileById(prev.workspaces, fresh.workspaces);
-	const agents = reconcileById(prev.agents, fresh.agents);
+	const agents = reconcileById(
+		prev.agents,
+		fresh.partial ? withUnlisted(prev.agents, fresh) : fresh.agents
+	);
 	if (workspaces !== prev.workspaces) prev.workspaces = workspaces;
 	if (agents !== prev.agents) prev.agents = agents;
 	if (prev.off) prev.off = false;
+	if (!!prev.partial !== fresh.partial) prev.partial = fresh.partial;
+}
+
+/** A partial listing does not say a session is gone: keep the rows it left out,
+ * except those of a workspace that is itself no longer there. */
+function withUnlisted(
+	prev: CodeAgentSession[],
+	fresh: { workspaces: CodeWorkspace[]; agents: CodeAgentSession[] }
+): CodeAgentSession[] {
+	const listed = new Set(fresh.agents.map((a) => a.id));
+	const workspaces = new Set(fresh.workspaces.map((w) => w.id));
+	return [
+		...fresh.agents,
+		...prev.filter((a) => !listed.has(a.id) && workspaces.has(a.workspaceId)),
+	];
 }
 
 /** One interval for every mounted consumer (the nav tree, the Recent list, each
