@@ -36,17 +36,19 @@ const RECORDS = [
 ];
 
 let row: Body;
-let requests: { method: string; url: string; body: Body }[];
+let requests: { method: string; url: string; body: Body; init: RequestInit }[];
 /** What the next requests come to, in order; after that they succeed. */
 let outcomes: (number | "offline" | Promise<void>)[];
-/** Fields of the API that it refuses. */
+/** Fields of the API that it refuses by name. */
 let refused: string[];
+/** Fields of the API, any of which makes it refuse the whole change without naming it. */
+let failing: Record<string, number>;
 
 async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 	const url = String(input);
 	const method = init?.method ?? "GET";
 	const body = JSON.parse(String(init?.body)) as Body;
-	requests.push({ method, url, body });
+	requests.push({ method, url, body, init: init as RequestInit });
 	const outcome = outcomes.shift();
 	if (outcome === "offline") throw new TypeError("offline");
 	if (typeof outcome === "number") {
@@ -54,13 +56,26 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
 	}
 	if (url.endsWith("/api/v3/settings")) {
 		const fields = Object.keys(body)
-			.filter((name) => refused.includes(name))
-			.map((name) => `body.${name}`);
+			.filter((name) => refused.includes(name.split(".")[0]))
+			.map((name) =>
+				// The API names the entry of a record that it refuses.
+				RECORDS.includes(name) ? `body.${name}.org/m-1.5` : `body.${name}`
+			);
 		if (fields.length) {
 			return Response.json({ code: "invalid_request", detail: "No.", fields }, { status: 400 });
 		}
+		const status = Object.keys(body)
+			.map((name) => failing[name])
+			.find(Boolean);
+		if (status) return Response.json({ code: "internal", detail: "Broken." }, { status });
 	}
-	await outcome;
+	// A request given up is rejected, as `fetch` rejects it.
+	await Promise.race([
+		outcome,
+		new Promise((_, reject) =>
+			init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+		),
+	]);
 	if (url.endsWith("/api/v3/settings") && method === "PATCH") {
 		for (const [name, value] of Object.entries(body)) {
 			const field = API_FIELDS[name] ?? name;
@@ -74,7 +89,7 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
 			} else if (value === null) delete row[field];
 			else row[field] = value;
 		}
-		return Response.json({});
+		return new Response(null, { status: 204 });
 	}
 	if (url.endsWith("/settings") && (method === "POST" || method === "PATCH")) {
 		Object.assign(row, body);
@@ -105,6 +120,7 @@ beforeEach(() => {
 	requests = [];
 	outcomes = [];
 	refused = [];
+	failing = {};
 	vi.stubGlobal("fetch", vi.fn(server));
 });
 afterEach(() => {
@@ -286,9 +302,151 @@ describe("what the settings store sends", () => {
 		refused = ["locationPlace"];
 		const settings = createSettingsStore(initial());
 		await settings.instantSet({ locationPlace: "x", memoryEnabled: true });
-		expect(row.memoryEnabled).toBeUndefined();
+		expect(row.memoryEnabled).toBe(true);
 		await settings.instantSet({ showRedactionValues: true });
 		expect(row).toMatchObject({ memoryEnabled: true, showRedactionValues: true });
 		expect(row.locationPlace).toBeUndefined();
+	});
+
+	it("takes a refused entry of a record for the record's own, and sends the rest at once", async () => {
+		refused = ["reasoningEfforts"];
+		const settings = createSettingsStore(initial());
+		await settings.instantSet({
+			reasoningEffortOverrides: { "org/m-1.5": "high" },
+			memoryEnabled: true,
+		});
+		expect(row.memoryEnabled).toBe(true);
+		expect(row.reasoningEffortOverrides).toEqual({});
+	});
+
+	it("sends a refused value again when it is chosen again", async () => {
+		refused = ["locationPlace", "reasoningEfforts"];
+		const settings = createSettingsStore(initial());
+		const choose = () =>
+			settings.update((s) => ({
+				...s,
+				locationPlace: "x",
+				reasoningEffortOverrides: { "org/m-1.5": "high" },
+			}));
+		choose();
+		await debounce();
+		refused = [];
+		choose();
+		await debounce();
+		expect(row).toMatchObject({
+			locationPlace: "x",
+			reasoningEffortOverrides: { "org/m-1.5": "high" },
+		});
+	});
+
+	it("sends a billing choice to the web's route when the gateway cannot check it", async () => {
+		failing = { billingAccountId: 502 };
+		const settings = createSettingsStore(initial());
+		await settings.instantSet({ billingOrganization: "lab", memoryEnabled: true });
+		expect(row).toMatchObject({ billingOrganization: "lab", memoryEnabled: true });
+		expect(sent().at(-1)).toEqual(["PATCH", "/settings", { billingOrganization: "lab" }]);
+	});
+
+	it.each([409, 500, 502])(
+		"saves the fields one by one after a %i, so that only the bad one stays out",
+		async (status) => {
+			failing = { instructions: status };
+			const settings = createSettingsStore(initial());
+			await settings.instantSet({
+				globalSystemPrompt: "x",
+				memoryEnabled: true,
+				showRedactionValues: true,
+			});
+			expect(row).toMatchObject({ memoryEnabled: true, showRedactionValues: true });
+			expect(row.globalSystemPrompt).toBeUndefined();
+			// Kept for when it can be saved.
+			failing = {};
+			await settings.instantSet({ webSearchEnabled: false });
+			expect(row.globalSystemPrompt).toBe("x");
+		}
+	);
+
+	it.each([401, 429, 503])("does not try field by field after a %i", async (status) => {
+		outcomes = [status];
+		const settings = createSettingsStore(initial());
+		await settings.instantSet({ memoryEnabled: true, showRedactionValues: true });
+		expect(requests).toHaveLength(1);
+		await settings.instantSet({ webSearchEnabled: false });
+		expect(row).toMatchObject({ memoryEnabled: true, showRedactionValues: true });
+	});
+
+	it("asks the API not to answer with the settings", async () => {
+		const settings = createSettingsStore(initial());
+		await settings.instantSet({ memoryEnabled: true });
+		expect(new Headers(requests[0].init.headers).get("prefer")).toBe("return=minimal");
+	});
+
+	it("sends both halves at once, but not before a first save has answered", async () => {
+		let answer = () => {};
+		const held = () => new Promise<void>((resolve) => (answer = resolve));
+		outcomes = [held()];
+		const settings = createSettingsStore(initial());
+		const first = settings.instantSet({ memoryEnabled: true, accent: "teal" as never });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(requests).toHaveLength(1);
+		answer();
+		await first;
+		requests = [];
+		outcomes = [held()];
+		const second = settings.instantSet({ memoryEnabled: false, accent: "rose" as never });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(requests).toHaveLength(2);
+		answer();
+		await second;
+	});
+
+	it("gives up a save that is not answered, and the next one carries what it held", async () => {
+		outcomes = [new Promise<void>(() => {})];
+		const settings = createSettingsStore(initial());
+		const first = expect(settings.instantSet({ activeModel: "m2" })).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(20_000);
+		await first;
+		await settings.instantSet({ memoryEnabled: true });
+		expect(row).toMatchObject({ activeModel: "m2", memoryEnabled: true });
+	});
+});
+
+describe("leaving the page", () => {
+	let leave: () => void;
+	beforeEach(() => {
+		vi.stubGlobal("addEventListener", (type: string, listener: () => void) => {
+			if (type === "pagehide") leave = listener;
+		});
+		leave = () => {};
+	});
+
+	it("sends what waits for the pause, in requests that outlive the page", async () => {
+		const settings = createSettingsStore(initial());
+		settings.update((s) => ({ ...s, memoryEnabled: true, directPaste: true }));
+		leave();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(requests.map((r) => r.init.keepalive)).toEqual([true, true]);
+		expect(row).toMatchObject({ memoryEnabled: true, directPaste: true });
+		await debounce();
+		expect(requests).toHaveLength(2);
+	});
+
+	it("sends again what a running save holds, under newer values", async () => {
+		outcomes = [new Promise<void>(() => {})];
+		const settings = createSettingsStore(initial());
+		settings.update((s) => ({ ...s, memoryEnabled: true, webSearchEnabled: false }));
+		await debounce();
+		settings.update((s) => ({ ...s, webSearchEnabled: true }));
+		leave();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(requests.at(-1)?.body).toEqual({ memoryEnabled: true, webSearchEnabled: true });
+		expect(requests.at(-1)?.init.keepalive).toBe(true);
+	});
+
+	it("sends nothing when nothing waits", async () => {
+		createSettingsStore(initial());
+		leave();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(requests).toEqual([]);
 	});
 });

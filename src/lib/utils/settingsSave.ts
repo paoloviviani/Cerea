@@ -1,7 +1,7 @@
 /**
  * Saving the settings store: only what changed is sent, over the public API where it has the
  * setting and to the web's own route where it has not. One save runs at a time, and what a
- * failed one held goes out with the next.
+ * failed one held goes out with the next. A page that is closed sends the rest as it goes.
  */
 import type { SettingsPatch } from "#lib/api/v3/settings.ts";
 import { ApiV3Error, apiV3 } from "#lib/utils/apiV3.ts";
@@ -56,6 +56,18 @@ const WEB_WHEN_REFUSED = new Set(["activeModel", "billingOrganization"]);
 
 type Values = Record<string, unknown>;
 
+/** A save not answered by then counts as failed, so that later ones are not held up. */
+const SAVE_TIMEOUT_MS = 20_000;
+
+/** Bodies of requests that outlive the page share 64 KB; each of the two stays under half. */
+const KEEPALIVE_MAX_BYTES = 30_000;
+
+/** Refusals that would meet any field alike. */
+const NOT_ABOUT_A_FIELD = new Set([401, 429, 503]);
+
+/** In place of a noted value that was refused: it differs from any value. */
+const REFUSED = "\u0000refused";
+
 const copy = <T>(value: T): T =>
 	value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -80,6 +92,33 @@ function apiValue(field: string, value: unknown): unknown {
 	if (field === "globalSystemPrompt" || field === "locationPlace") return value;
 	return value ?? undefined;
 }
+
+/** Run a request that is given up after `SAVE_TIMEOUT_MS`. */
+async function timed<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+	const abort = new AbortController();
+	const timer = setTimeout(() => abort.abort(), SAVE_TIMEOUT_MS);
+	try {
+		return await request(abort.signal);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+const outlives = (body: object) =>
+	new TextEncoder().encode(JSON.stringify(body)).length <= KEEPALIVE_MAX_BYTES;
+
+const apiBody = (fields: Values) =>
+	Object.fromEntries(
+		Object.entries(fields)
+			.map(([field, value]) => [API_NAMES[field], apiValue(field, value)])
+			.filter(([, value]) => value !== undefined)
+	);
+
+/** Whether the refusal names the field, or an entry of it. */
+const names = (err: ApiV3Error, field: string) =>
+	err.fields.some(
+		(at) => at === `body.${API_NAMES[field]}` || at.startsWith(`body.${API_NAMES[field]}.`)
+	);
 
 export function createSettingsSaver(initial: object) {
 	/** The values as last noted: saved, or waiting to be. */
@@ -112,74 +151,155 @@ export function createSettingsSaver(initial: object) {
 		pending = over(failed, pending);
 	};
 
-	async function sendApi(fields: Values, web: Values): Promise<void> {
+	/** A refused value is not saved, so choosing it again has to send it again. */
+	function forget(field: string, sent: unknown): void {
+		if (!MODEL_RECORDS.has(field)) {
+			if (!(field in pending)) known[field] = REFUSED;
+			return;
+		}
+		const newer = (pending[field] ?? {}) as Values;
+		const entries = (known[field] ??= {}) as Values;
+		for (const id of Object.keys(sent as Values)) if (!(id in newer)) entries[id] = REFUSED;
+	}
+
+	/** A save has answered: the visitor has their cookie and their row, so two requests cannot make two. */
+	let rowMade = false;
+
+	/** Send `fields` to the API, adding to `web` those that have to go to the web's route. */
+	async function sendApi(fields: Values, web: Values, leaving: boolean): Promise<void> {
 		const left = { ...fields };
+		const toWeb = (field: string) => {
+			web[field] = left[field];
+			delete left[field];
+		};
 		for (;;) {
-			const body = Object.fromEntries(
-				Object.entries(left)
-					.map(([field, value]) => [API_NAMES[field], apiValue(field, value)])
-					.filter(([, value]) => value !== undefined)
-			);
+			const body = apiBody(left);
 			if (Object.keys(body).length === 0) return;
 			try {
-				await apiV3("/settings", { method: "PATCH", body });
+				await timed((signal) =>
+					apiV3("/settings", {
+						method: "PATCH",
+						body,
+						signal,
+						// Nothing is done with the settings it would answer, and they take a while.
+						headers: { Prefer: "return=minimal" },
+						keepalive: leaving && outlives(body),
+					})
+				);
+				rowMade = true;
 				return;
 			} catch (err) {
 				if (!(err instanceof ApiV3Error)) {
 					retry(left);
 					throw err;
 				}
-				const refused = Object.keys(left).filter((field) =>
-					err.fields.includes(`body.${API_NAMES[field]}`)
-				);
-				const theirs = refused.filter((field) => WEB_WHEN_REFUSED.has(field));
-				for (const field of theirs) web[field] = left[field];
-				// A value that cannot be saved must not hold back the others for good.
-				for (const field of refused) delete left[field];
-				if (theirs.length) continue;
-				retry(left);
-				return;
+				const refused = Object.keys(left).filter((field) => names(err, field));
+				if (refused.length) {
+					for (const field of refused) {
+						if (WEB_WHEN_REFUSED.has(field)) toWeb(field);
+						else {
+							forget(field, left[field]);
+							delete left[field];
+						}
+					}
+				} else if (err.status === 502 && left.billingOrganization) {
+					// The gateway, which checks the account, cannot be asked.
+					toWeb("billingOrganization");
+				} else if (NOT_ABOUT_A_FIELD.has(err.status) || Object.keys(left).length === 1) {
+					retry(left);
+					return;
+				} else {
+					return sendApart(left, web, leaving);
+				}
 			}
 		}
 	}
 
-	async function sendWeb(fields: Values): Promise<void> {
+	/** One field a request, so that only the one the API will not take stays out. */
+	async function sendApart(fields: Values, web: Values, leaving: boolean): Promise<void> {
+		// The billing account first: a default model is judged under it.
+		const order = Object.keys(fields).sort(
+			(a, b) => Number(b === "billingOrganization") - Number(a === "billingOrganization")
+		);
+		for (const [i, field] of order.entries()) {
+			try {
+				await sendApi({ [field]: fields[field] }, web, leaving);
+			} catch (err) {
+				retry(Object.fromEntries(order.slice(i + 1).map((f) => [f, fields[f]])));
+				throw err;
+			}
+		}
+	}
+
+	async function sendWeb(fields: Values, leaving: boolean): Promise<void> {
 		const body = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
 		if (Object.keys(body).length === 0) return;
 		try {
-			const response = await fetch(`${base}/settings`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(body),
-			});
-			if (!response.ok) retry(fields);
+			const response = await timed((signal) =>
+				fetch(`${base}/settings`, {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(body),
+					signal,
+					...(leaving && outlives(body) ? { keepalive: true } : {}),
+				})
+			);
+			if (response.ok) rowMade = true;
+			else retry(fields);
 		} catch (err) {
 			retry(fields);
 			throw err;
 		}
 	}
 
-	async function send(): Promise<void> {
-		const batch = pending;
-		pending = {};
+	async function send(batch: Values, leaving: boolean): Promise<void> {
 		const api: Values = {};
 		const web: Values = {};
 		for (const [field, value] of Object.entries(batch)) {
 			(field in API_NAMES ? api : web)[field] = value;
 		}
-		// One after the other: both may be what makes a visitor's row.
 		const failures: unknown[] = [];
-		await sendApi(api, web).catch((err) => failures.push(err));
-		await sendWeb(web).catch((err) => failures.push(err));
+		const failed = (err: unknown) => void failures.push(err);
+		if (rowMade || leaving) {
+			// A page that is going cannot wait for one answer before it sends the other.
+			const refusedByApi: Values = {};
+			await Promise.all([
+				sendApi(api, refusedByApi, leaving).catch(failed),
+				sendWeb(web, leaving).catch(failed),
+			]);
+			await sendWeb(refusedByApi, leaving).catch(failed);
+		} else {
+			// Either may be what gives a visitor their cookie and makes their row: one, then the other.
+			await sendApi(api, web, leaving).catch(failed);
+			await sendWeb(web, leaving).catch(failed);
+		}
 		if (failures.length) throw failures[0];
 	}
 
-	/** Send what is waiting, after any save still running. Rejects only when offline. */
+	/** What the running save holds. */
+	let sending: Values = {};
+
+	/** Send what is waiting, after any save still running. Rejects only when unanswered. */
 	function flush(): Promise<void> {
-		const run = queue.then(send);
+		const run = queue.then(async () => {
+			sending = pending;
+			pending = {};
+			try {
+				await send(sending, false);
+			} finally {
+				sending = {};
+			}
+		});
 		queue = run.catch(() => undefined);
 		return run;
 	}
 
-	return { note, flush };
+	/** The page is going: send all that is unanswered, at once, in requests that outlive it. */
+	function leave(): void {
+		const batch = over(sending, pending);
+		pending = {};
+		void send(batch, true).catch(() => undefined);
+	}
+
+	return { note, flush, leave };
 }

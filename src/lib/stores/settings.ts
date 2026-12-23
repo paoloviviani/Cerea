@@ -86,6 +86,14 @@ export function createSettingsStore(initialValue: Omit<SettingsStore, "recentlyS
 		}, 300);
 	}
 
+	// Closing the page must not lose a choice still waiting for the pause.
+	if (browser) {
+		globalThis.addEventListener?.("pagehide", () => {
+			clearTimeout(timeoutId);
+			saver.leave();
+		});
+	}
+
 	async function setSettings(settings: Partial<SettingsStore>) {
 		baseStore.update((s) => ({
 			...s,
