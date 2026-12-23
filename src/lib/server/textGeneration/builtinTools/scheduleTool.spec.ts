@@ -8,6 +8,17 @@ import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
 
 const gateway = vi.hoisted(() => ({ on: true }));
+const sandbox = vi.hoisted(() => ({ server: false }));
+vi.mock("#lib/server/codeExecution/backend.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/codeExecution/backend.ts")>();
+	return {
+		...real,
+		executionBackend: () =>
+			sandbox.server
+				? { ...real.executionBackend(), supportsUnattended: true }
+				: real.executionBackend(),
+	};
+});
 vi.mock("#lib/server/identity/gatewayLogin.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/identity/gatewayLogin.ts")>()),
 	isGatewayPreset: () => gateway.on,
@@ -44,6 +55,24 @@ const proposal = {
 	recurrence: { type: "weekly", day: 5, at: "16:00" },
 	timezone: "Europe/Rome",
 };
+
+describe("the tool's description", () => {
+	const description = () => createScheduleTool({}).definition.function.description ?? "";
+
+	it("says an unattended run has no Python sandbox where code runs in the browser", () => {
+		expect(description()).toContain("but no Python sandbox, and any tool that needs approval");
+	});
+
+	it("does not say so where a server sandbox runs unattended", () => {
+		sandbox.server = true;
+		try {
+			expect(description()).not.toContain("Python");
+			expect(description()).toContain("documents, but any tool that needs approval is refused");
+		} finally {
+			sandbox.server = false;
+		}
+	});
+});
 
 describe("parseScheduleToolArgs", () => {
 	it("accepts a complete proposal and defaults to continuing this chat", () => {

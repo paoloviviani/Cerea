@@ -138,6 +138,7 @@ describe("a background task failing", () => {
 describe("a scheduled run", () => {
 	const sent = (userId = me) => ({
 		status: "sent" as const,
+		kind: "agent" as const,
 		userId,
 		scheduleName: "Nightly report",
 		scheduleId: new ObjectId(),
@@ -205,15 +206,24 @@ describe("a scheduled run", () => {
 	});
 
 	it("tells a run skipped for want of background access, pointing at the schedules list", () => {
-		afterScheduleRun({ ...sent(), result: undefined, status: "skipped-no-access" }, deps);
+		// Only chat schedules are skipped this way.
+		const chat = { ...sent(), kind: "chat" as const, result: undefined };
+		afterScheduleRun({ ...chat, status: "skipped-no-access" }, deps);
 		expect(notify).toHaveBeenCalledTimes(1);
 		expect(firstCall()[2].title).toBe("Scheduled run skipped");
-		expect(firstCall()[2].path).toBe("/tools/schedules?kind=agent");
+		expect(firstCall()[2].path).toBe("/tools/schedules?kind=chat");
+	});
+
+	it("points a failed chat run with no conversation at the chat schedules", () => {
+		const chat = { ...sent(), kind: "chat" as const, result: undefined };
+		afterScheduleRun({ ...chat, status: "failed" }, deps);
+		expect(firstCall()[2].path).toBe("/tools/schedules?kind=chat");
 	});
 
 	it("sends a failed chat run to its conversation, not to the machines' list, and says nothing for a sent one", () => {
 		const chat = {
 			...sent(),
+			kind: "chat" as const,
 			result: { type: "chat", ids: { conversationId: "c0ffee" }, label: "Weekly" },
 		};
 		afterScheduleRun({ ...chat, status: "failed" }, deps);

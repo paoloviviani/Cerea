@@ -44,6 +44,7 @@ import {
 	cloudEnvironmentsPerUser,
 	cloudGatewayUrl,
 } from "./settings";
+import { removeCloudMachine } from "./removals";
 import { ownerFilterValue, writeOwnerKey, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -561,10 +562,8 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 		}
 	);
 	await collections.cloudEnvTokens.deleteMany({ environmentId: env._id });
-	const device = await collections.codeDevices.findOne({
-		userId: await ownerFilterValue(env.userId),
-		cloudEnvironmentId: env._id,
-	});
+	// By the environment alone: on a merge the machine's row may already be the other account's.
+	const device = await collections.codeDevices.findOne({ cloudEnvironmentId: env._id });
 	if (!device) return;
 	await collections.codeDevices.updateOne(
 		{ _id: device._id },
@@ -573,14 +572,19 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 			$unset: { browserDefault: "", browserDefaultAt: "" },
 		}
 	);
-	const accountId = await userIdOfOwner(env.userId);
+	// On a merge, both accounts: the row may have moved while its schedules have not yet.
+	const accounts = new Map<string, ObjectId>();
+	for (const key of [env.userId, device.userId]) {
+		const accountId = await userIdOfOwner(key);
+		if (accountId) accounts.set(accountId.toHexString(), accountId);
+	}
 	const id = device._id.toHexString();
 	dropMachineConnection(id, 4403, "the cloud environment was deleted");
-	if (accountId) void onDeviceRemoved(accountId, id);
 	void deleteCodeDeviceAttachments(id).catch((err) =>
 		logger.error({ err, deviceId: id }, "cloud environment: attachments not removed")
 	);
-	if (accountId) {
+	for (const accountId of accounts.values()) {
+		void onDeviceRemoved(accountId, id);
 		void disableSchedulesForDevice(accountId, id).catch((err) =>
 			logger.error({ err, deviceId: id }, "cloud environment: schedules not switched off")
 		);
@@ -617,27 +621,22 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 	await audit(userId, "cloud.delete", { outcome: "ok" });
 }
 
-/** For account erasure and merge: the same as a delete for every environment of the user, best effort, returning how many rows went. */
+/**
+ * For account erasure and merge: every environment of the user goes, returning how many rows did.
+ * The manager is asked to remove the machines whatever the administrator's switch says; what it
+ * cannot remove now is recorded and tried again (`removals.ts`). The tries run side by side, so a
+ * manager that does not answer holds the caller up only once.
+ */
 export async function deleteCloudEnvironmentFor(userId: ObjectId): Promise<number> {
 	const envs = await collections.cloudEnvironments
 		.find({ userId: await ownerFilterValue(userId) })
 		.toArray();
-	let removed = 0;
-	for (const env of envs) {
-		await unpair(env);
-		if (cloudEnvironmentsEnabled()) {
-			await manager()
-				.deleteMachine(owner(userId), env._id.toHexString())
-				.catch((err) =>
-					logger.warn(
-						{ err: String(err) },
-						"cloud environment: the manager did not remove it on erasure"
-					)
-				);
-		}
-		removed += (await collections.cloudEnvironments.deleteOne({ _id: env._id })).deletedCount ?? 0;
-	}
-	return removed;
+	for (const env of envs) await unpair(env);
+	await Promise.all(envs.map((env) => removeCloudMachine(env._id, owner(userId))));
+	const { deletedCount } = await collections.cloudEnvironments.deleteMany({
+		_id: { $in: envs.map((env) => env._id) },
+	});
+	return deletedCount;
 }
 
 // --- the container's side: enrol, token, revoke -----------------------------------------------

@@ -153,7 +153,9 @@
 					{/each}
 				</ul>
 			{/snippet}
-			{@render rows(options)}
+			{#if options.length > 0}
+				{@render rows(options)}
+			{/if}
 			{#each computers.filter((c) => c.options.length > 0) as computer (computer.deviceId)}
 				<div data-testid="local-agents-computer-{computer.deviceId}">
 					<h4 class="px-4 pt-3 text-sm font-medium">

@@ -6,11 +6,13 @@ import importlib.machinery
 import importlib.util
 import io
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -2231,7 +2233,7 @@ class TestEnvSafety(Deploy):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         before = (self.dir / ".env").read_text()
         with self.real_check(), self.docker_fails():
-            code, out, err = self.run_cli("--set", "CHAT_TITLE=Other")
+            code, out, err = self.run_cli("--set", "CHAT_APP_NAME=Other")
         self.assertEqual(code, 2)
         self.assertEqual((self.dir / ".env").read_text(), before)
         self.assertIn("line 617", err)
@@ -2240,7 +2242,7 @@ class TestEnvSafety(Deploy):
     def test_a_rolled_back_set_keeps_the_mode_and_leaves_nothing_behind(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         with self.real_check(), self.docker_fails():
-            self.assertEqual(self.run_cli("--set", "CHAT_TITLE=Other")[0], 2)
+            self.assertEqual(self.run_cli("--set", "CHAT_APP_NAME=Other")[0], 2)
         self.assertEqual(self.files(), [".env"])
         self.assertEqual(stat.S_IMODE((self.dir / ".env").stat().st_mode), 0o600)
 
@@ -2257,8 +2259,8 @@ class TestEnvSafety(Deploy):
 
     def test_a_successful_set_leaves_no_backup(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
-        self.assertEqual(self.run_cli("--set", "CHAT_TITLE=Other")[0], 0)
-        self.assertEqual(self.env()["CHAT_TITLE"], "Other")
+        self.assertEqual(self.run_cli("--set", "CHAT_APP_NAME=Other")[0], 0)
+        self.assertEqual(self.env()["CHAT_APP_NAME"], "Other")
         self.assertEqual(self.files(), [".env"])
 
     def test_a_successful_configure_over_an_existing_env_keeps_one_backup(self):
@@ -2276,7 +2278,7 @@ class TestEnvSafety(Deploy):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         with self.real_check(), mock.patch.object(cfg, "_run", side_effect=run):
-            self.assertEqual(self.run_cli("--set", "CHAT_TITLE=Other")[0], 0)
+            self.assertEqual(self.run_cli("--set", "CHAT_APP_NAME=Other")[0], 0)
         self.assertEqual(len(seen), 1)
         cmd, env_then = seen[0]
         self.assertIn("--env-file", cmd)
@@ -2288,7 +2290,7 @@ class TestEnvSafety(Deploy):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         before = (self.dir / ".env").read_text()
         with self.real_check(), mock.patch.object(cfg, "_run", side_effect=KeyboardInterrupt):
-            code, _, err = self.run_cli("--set", "CHAT_TITLE=Other")
+            code, _, err = self.run_cli("--set", "CHAT_APP_NAME=Other")
         self.assertEqual(code, 130)
         self.assertIn("interrupted; .env unchanged", err)
         self.assertNotIn("Traceback", err)
@@ -2298,7 +2300,7 @@ class TestEnvSafety(Deploy):
     def test_replacing_the_env_keeps_owner_and_group_access(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         os.chmod(self.dir / ".env", 0o640)
-        code, _, err = self.run_cli("--set", "CHAT_TITLE=Other")
+        code, _, err = self.run_cli("--set", "CHAT_APP_NAME=Other")
         self.assertEqual(code, 0)
         self.assertEqual(stat.S_IMODE((self.dir / ".env").stat().st_mode), 0o640)
         self.assertEqual(err, "")
@@ -2307,7 +2309,7 @@ class TestEnvSafety(Deploy):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         for wide, now in ((0o644, 0o640), (0o666, 0o660), (0o777, 0o660)):
             os.chmod(self.dir / ".env", wide)
-            code, _, err = self.run_cli("--set", f"CHAT_TITLE=T{wide}")
+            code, _, err = self.run_cli("--set", f"CHAT_APP_NAME=T{wide}")
             self.assertEqual(code, 0)
             self.assertEqual(stat.S_IMODE((self.dir / ".env").stat().st_mode), now, oct(wide))
             self.assertIn(f"was mode {wide:04o}", err)
@@ -2383,9 +2385,9 @@ class TestEnvSafety(Deploy):
         self.addCleanup(shutil.rmtree, elsewhere, True)
         shutil.move(str(self.dir / ".env"), str(elsewhere / "real.env"))
         (self.dir / ".env").symlink_to(elsewhere / "real.env")
-        self.assertEqual(self.run_cli("--set", "CHAT_TITLE=Other")[0], 0)
+        self.assertEqual(self.run_cli("--set", "CHAT_APP_NAME=Other")[0], 0)
         self.assertTrue((self.dir / ".env").is_symlink())
-        self.assertIn("CHAT_TITLE='Other'", (elsewhere / "real.env").read_text())
+        self.assertIn("CHAT_APP_NAME='Other'", (elsewhere / "real.env").read_text())
         self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), ["real.env"])
 
     def test_a_disk_error_is_one_line_and_changes_nothing(self):
@@ -2399,7 +2401,7 @@ class TestEnvSafety(Deploy):
                 raise PermissionError(13, "Permission denied")
             return real_replace(src, dst, *a, **k)
 
-        for argv in (("--set", "CHAT_TITLE=Other"), (*self.ARGV, "--link-by-email")):
+        for argv in (("--set", "CHAT_APP_NAME=Other"), (*self.ARGV, "--link-by-email")):
             with mock.patch.object(os, "replace", side_effect=final_replace_fails):
                 code, _, err = self.run_cli(*argv)
             self.assertEqual(code, 1, argv)
@@ -2412,7 +2414,7 @@ class TestEnvSafety(Deploy):
     def good_env(self):
         return "".join(
             line + "\n" for line in (self.dir / ".env").read_text().splitlines()
-            if "CHAT_TITLE" not in line
+            if "CHAT_APP_NAME" not in line
         )
 
     LINE_BREAKS = ("\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029")
@@ -2422,8 +2424,8 @@ class TestEnvSafety(Deploy):
         before = (self.dir / ".env").read_text()
         for char in self.LINE_BREAKS:
             with self.assertRaises(cfg.ConfigError, msg=repr(char)):
-                cfg.quote("CHAT_TITLE", "a" + char + "b")
-            code, _, err = self.run_cli("--set", f"CHAT_TITLE=a{char}b")
+                cfg.quote("CHAT_APP_NAME", "a" + char + "b")
+            code, _, err = self.run_cli("--set", f"CHAT_APP_NAME=a{char}b")
             self.assertEqual(code, 2, repr(char))
             self.assertNotIn("Traceback", err)
             self.assertEqual((self.dir / ".env").read_text(), before)
@@ -2437,7 +2439,7 @@ class TestEnvSafety(Deploy):
     def test_a_candidate_that_does_not_read_back_is_not_written(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         before = (self.dir / ".env").read_text()
-        saved, problem = cfg.write_env_verified(self.dir / ".env", "CHAT_TITLE='a\u2028b'\n", self.dir)
+        saved, problem = cfg.write_env_verified(self.dir / ".env", "CHAT_APP_NAME='a\u2028b'\n", self.dir)
         self.assertIn("cannot read it back", problem)
         self.assertIsNone(saved)
         self.assertEqual((self.dir / ".env").read_text(), before)
@@ -2446,8 +2448,8 @@ class TestEnvSafety(Deploy):
     def test_an_env_configure_cannot_read_is_one_clear_line(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         path = self.dir / ".env"
-        path.write_text(path.read_text() + "CHAT_TITLE='a\u2028b'\n")
-        for argv in (("--set", "CHAT_TITLE=x"), self.ARGV, ("--break-glass", "--admin-email", "ops@example.org")):
+        path.write_text(path.read_text() + "CHAT_APP_NAME='a\u2028b'\n")
+        for argv in (("--set", "CHAT_APP_NAME=x"), self.ARGV, ("--break-glass", "--admin-email", "ops@example.org")):
             code, _, err = self.run_cli(*argv)
             self.assertEqual(code, 2, argv)
             self.assertIn(".env does not parse", err)
@@ -2482,7 +2484,7 @@ class TestEnvSafety(Deploy):
     def test_only_world_access_is_warned_about_and_special_bits_go_quietly(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         os.chmod(self.dir / ".env", 0o2640)
-        code, _, err = self.run_cli("--set", "CHAT_TITLE=Other")
+        code, _, err = self.run_cli("--set", "CHAT_APP_NAME=Other")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(stat.S_IMODE((self.dir / ".env").stat().st_mode), 0o640)
 
@@ -2498,13 +2500,13 @@ class TestEnvSafety(Deploy):
             return real_fchown(fd, uid, gid)
 
         with mock.patch.object(cfg.os, "fchown", side_effect=record):
-            saved, problem = cfg.write_env_verified(path, "CHAT_TITLE='Other'\n", self.dir)
+            saved, problem = cfg.write_env_verified(path, "CHAT_APP_NAME='Other'\n", self.dir)
         self.assertIsNone(problem)
         self.assertIsNone(saved)
         self.assertEqual(seen, [(before.st_uid, before.st_gid)])
         after = path.stat()
         self.assertEqual((after.st_uid, after.st_gid), (before.st_uid, before.st_gid))
-        self.assertIn("CHAT_TITLE='Other'", path.read_text())
+        self.assertIn("CHAT_APP_NAME='Other'", path.read_text())
 
     def test_a_chown_the_kernel_refuses_is_a_warning_not_a_failure(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
@@ -2512,18 +2514,18 @@ class TestEnvSafety(Deploy):
         with mock.patch.object(cfg.os, "fchown", side_effect=PermissionError(1, "not permitted")):
             err = io.StringIO()
             with redirect_stderr(err):
-                saved, problem = cfg.write_env_verified(path, "CHAT_TITLE='Other'\n", self.dir)
+                saved, problem = cfg.write_env_verified(path, "CHAT_APP_NAME='Other'\n", self.dir)
         self.assertIsNone(problem)
         self.assertIsNone(saved)
         self.assertIn("owner/group", err.getvalue())
-        self.assertNotIn("CHAT_TITLE", err.getvalue())
-        self.assertIn("CHAT_TITLE='Other'", path.read_text())
+        self.assertNotIn("CHAT_APP_NAME", err.getvalue())
+        self.assertIn("CHAT_APP_NAME='Other'", path.read_text())
 
     def test_the_wide_mode_warning_waits_for_the_replace(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         os.chmod(self.dir / ".env", 0o644)
         with mock.patch.object(os, "replace", side_effect=PermissionError(13, "Permission denied")):
-            code, _, err = self.run_cli("--set", "CHAT_TITLE=Other")
+            code, _, err = self.run_cli("--set", "CHAT_APP_NAME=Other")
         self.assertEqual(code, 1)
         self.assertNotIn("was mode", err)
 
@@ -2584,7 +2586,7 @@ class TestEnvSafety(Deploy):
         with self.assertRaises(cfg.ConfigError) as caught:
             cfg.parse_env(path.read_text())
         self.assertIn("ZZZ: a backslash escape in double quotes does not decode", str(caught.exception))
-        for argv in (("--set", "CHAT_TITLE=x"), self.ARGV, ("--break-glass", "--admin-email", "ops@example.org"),
+        for argv in (("--set", "CHAT_APP_NAME=x"), self.ARGV, ("--break-glass", "--admin-email", "ops@example.org"),
                      ("--check", "--offline")):
             code, out, err = self.run_cli(*argv)
             self.assertNotEqual(code, 0, argv)
@@ -2595,8 +2597,8 @@ class TestEnvSafety(Deploy):
     def test_a_env_that_is_not_utf8_is_one_line_without_the_content(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         path = self.dir / ".env"
-        path.write_bytes(path.read_bytes() + b"CHAT_TITLE='gloas-SECRETVALUE \xff\xfe'\n")
-        for argv in (("--set", "CHAT_TITLE=x"), self.ARGV, ("--break-glass", "--admin-email", "ops@example.org"),
+        path.write_bytes(path.read_bytes() + b"CHAT_APP_NAME='gloas-SECRETVALUE \xff\xfe'\n")
+        for argv in (("--set", "CHAT_APP_NAME=x"), self.ARGV, ("--break-glass", "--admin-email", "ops@example.org"),
                      ("--check", "--offline")):
             code, out, err = self.run_cli(*argv)
             self.assertNotEqual(code, 0, argv)
@@ -2619,11 +2621,11 @@ class TestEnvSafety(Deploy):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         path = self.dir / ".env"
         for char in self.LINE_BREAKS:
-            path.write_text(self.good_env + f"CHAT_TITLE='gloas-SECRETVALUE{char}x'\n#{char}comment\n")
+            path.write_text(self.good_env + f"CHAT_APP_NAME='gloas-SECRETVALUE{char}x'\n#{char}comment\n")
             report = cfg.check(self.dir, network=False, probe_host=False)
             joined = " ".join(report.errors)
             self.assertIn(f"U+{ord(char):04X}", joined, repr(char))
-            self.assertIn("(CHAT_TITLE)", joined)
+            self.assertIn("(CHAT_APP_NAME)", joined)
             self.assertNotIn("SECRETVALUE", joined)
             self.assertNotIn("does not parse", joined)
 
@@ -2666,6 +2668,100 @@ class TestEnvSafety(Deploy):
             self.assertEqual(self.run_cli(*argv)[0], 0)
         self.assertEqual(self.env()["OIDC_CONSOLE_CLIENT_SECRET"], "p@ss!%?[x]")
         self.assertEqual(self.files(), [".env"])
+
+
+class TestSetUnreadKey(Deploy):
+    """`--set` of a variable nothing reads writes it and says it has no effect."""
+
+    def setUp(self):
+        super().setUp()
+        code, _, err = self.run_cli("--non-interactive", "--origin", "https://chat.example.org",
+                                    "--admin-email", "ops@example.org")
+        self.assertEqual(code, 0, err)
+
+    def set_(self, *items):
+        code, out, err = self.run_cli("--set", *items)
+        self.assertEqual(code, 0, err)
+        return err
+
+    def write(self, name, text):
+        path = self.dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_an_unread_key_is_written_and_named_without_its_value(self):
+        code, out, err = self.run_cli("--set", "MCP_TOOL_TIMEOUT_MS=sekrit123", "PYSTINO_REGISTRY=local", "NOPE_A=1")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.env()["MCP_TOOL_TIMEOUT_MS"], "sekrit123")
+        self.assertIn("nothing in this deployment reads MCP_TOOL_TIMEOUT_MS, NOPE_A from .env", err)
+        self.assertIn("compose.override.yaml", err)
+        self.assertIn('MCP_TOOL_TIMEOUT_MS: "${MCP_TOOL_TIMEOUT_MS}"', err)
+        self.assertNotIn("PYSTINO_REGISTRY", err)
+        self.assertNotIn("sekrit123", out + err)
+
+    def test_unset_and_unchanged_say_nothing(self):
+        self.set_("NOPE_A=1")
+        self.assertEqual(self.set_("NOPE_A=1"), "")
+        code, _, err = self.run_cli("--unset", "NOPE_A")
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_retired_key_is_unread(self):
+        self.assertIn("reads FETCH_BACKEND from", self.set_("FETCH_BACKEND=x"))
+
+    def test_compose_and_docker_variables(self):
+        self.assertEqual(self.set_("COMPOSE_PROFILES=sandbox", "DOCKER_HOST=unix:///x"), "")
+
+    def test_every_key_of_the_example_is_read(self):
+        keys = re.findall(r"^#? ?([A-Z_][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
+        self.assertGreater(len(keys), 100)
+        unread = cfg.unread_keys(self.dir, keys, self.env())
+        self.assertEqual(unread, [])
+
+    def test_every_key_the_kit_suggests_setting_is_read(self):
+        keys = set()
+        for path in (ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "configure", ROOT / ".env.example",
+                     ROOT / "tools" / "backup" / "cerea-backup", *(ROOT.parent / "docs").glob("*.md")):
+            keys |= set(re.findall(r"--set[ =]['\"]?([A-Z][A-Z0-9]*_[A-Z0-9_]+)=", path.read_text()))
+        self.assertIn("MONGO_IMAGE", keys)
+        # The README sets NB_SETUP_KEY after having the override that interpolates it written.
+        readme = (ROOT / "README.md").read_text()
+        netbird = next(block for block in re.findall(r"```yaml\n(.*?)```", readme, re.S) if "NB_SETUP_KEY" in block)
+        self.write("compose.override.yaml", textwrap.dedent(netbird))
+        self.assertEqual(cfg.unread_keys(self.dir, sorted(keys), self.env()), [])
+
+    def test_every_pass_through_form_counts_as_read(self):
+        for form in ('\n      - "NOPE_KEY"', "\n      NOPE_KEY:  # from .env", "\n      NOPE_KEY: null",
+                     "\n      NOPE_KEY: ~", ' [OTHER, "NOPE_KEY"]'):
+            with self.subTest(form=form):
+                self.write("compose.override.yaml", f"services:\n  chat:\n    environment:{form}\n")
+                self.assertEqual(cfg.unread_keys(self.dir, ["NOPE_KEY"], self.env()), [])
+        self.write("compose.override.yaml", 'services:\n  chat:\n    environment:\n      NOPE_KEY: "fixed"\n')
+        self.assertEqual(cfg.unread_keys(self.dir, ["NOPE_KEY"], self.env()), ["NOPE_KEY"])
+
+    def test_a_key_the_override_interpolates_or_passes_through_is_read(self):
+        self.write("compose.override.yaml", 'services:\n  chat:\n    environment:\n'
+                   '      MCP_TOOL_TIMEOUT_MS: "${MCP_TOOL_TIMEOUT_MS:-1}"\n      OTHER_A:\n'
+                   '  gateway:\n    environment:\n      - OTHER_B\n      - X=$OTHER_C\n')
+        self.assertEqual(self.set_("MCP_TOOL_TIMEOUT_MS=1", "OTHER_A=1", "OTHER_B=1", "OTHER_C=1"), "")
+
+    def test_a_comment_or_an_escaped_dollar_is_not_a_read(self):
+        self.write("compose.override.yaml", "# ${NOPE_A}\nservices:\n  chat:\n    command: echo $$NOPE_B\n")
+        self.assertIn("reads NOPE_A, NOPE_B from", self.set_("NOPE_A=1", "NOPE_B=1"))
+
+    def test_compose_file_and_included_files_are_read(self):
+        self.write("extra/a.yaml", "include:\n  - b.yaml\nservices:\n  a:\n    image: ${FROM_A}\n")
+        self.write("extra/b.yaml", "services:\n  b:\n    image: ${FROM_B}\n")
+        self.assertEqual(self.set_("COMPOSE_FILE=compose.yaml:extra/a.yaml"), "")
+        self.assertEqual(self.set_("FROM_A=1", "FROM_B=1"), "")
+
+    def test_backup_env_file_covers_restic_and_its_backends_only(self):
+        self.write("compose.override.yaml", "services:\n  backup:\n    env_file: .env\n")
+        err = self.set_("AWS_ACCESS_KEY_ID=1", "RCLONE_CONFIG_CLOUD_TYPE=webdav", "NOPE_A=1")
+        self.assertIn("reads NOPE_A from", err)
+
+    def test_another_service_taking_the_whole_env_silences_it(self):
+        self.write("compose.override.yaml", "services:\n  chat:\n    env_file:\n      - path: ./.env\n")
+        self.assertEqual(self.set_("NOPE_A=1"), "")
 
 
 class TestExtractor(Deploy):
