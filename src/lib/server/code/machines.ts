@@ -1193,7 +1193,8 @@ export class MachineLink {
 		return this.call("session.setEffort", args);
 	}
 	/** A request that rewrites a session's history: whatever the answer, unless it was refused
-	 * outright, a partial or unanswered one may have rewritten it, so open streams read again. */
+	 * outright or never sent, a partial or unanswered one may have rewritten it, so open streams read
+	 * again. */
 	private async rewrite(
 		op: "session.revert" | "session.unrevert",
 		args: { sessionId: string; messageId?: string }
@@ -1203,7 +1204,10 @@ export class MachineLink {
 		try {
 			return await this.call<Record<string, never>>(op, args, ring);
 		} catch (err) {
-			refused = err instanceof OpError && (err.code === "invalid" || err.code === "unsupported");
+			refused =
+				err instanceof OpError &&
+				(["invalid", "unsupported", "not_found", "forbidden"].includes(err.code) ||
+					err.details?.notConnected === true);
 			throw err;
 		} finally {
 			if (!refused) ring();
