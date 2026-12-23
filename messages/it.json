@@ -1352,6 +1352,7 @@
 	"chat.entries.busy": "Sta ancora lavorando. Riprova quando ha finito.",
 	"chat.entries.archive_failed": "Impossibile modificare l'elenco. Riprova.",
 	"chat.entries.delete_failed": "Impossibile eliminare. Riprova.",
+	"chat.title_length": "Il titolo deve essere lungo da 1 a 100 caratteri",
 	"chat.transcript.deleted": "Hai eliminato la trascrizione completa. Ecco i passaggi e la risposta.",
 	"chat.transcript.deleted_label": "Trascrizione eliminata",
 	"chat.helpers.heading": "Agenti di supporto",

@@ -36,6 +36,8 @@
 	page body runs on the server, where a relative fetch has no origin.
 -->
 <script lang="ts">
+	import { ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { deleteChat as removeConversation, refusalMessage } from "#lib/utils/chatApi.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "#lib/components/skeleton/SkeletonFormRow.svelte";
@@ -430,11 +432,14 @@
 	async function deleteChat(conversation: ProjectConversation) {
 		failure = null;
 		try {
-			await api(`/conversations/${conversation.id}`, { method: "DELETE" });
+			await removeConversation(conversation.id);
 			leftProject(conversation);
 			projectsChanged();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["nav.projects.delete_chat_failed"]();
+			failure =
+				err instanceof ApiV3Error && !err.code
+					? m["projects.page.error_status"]({ status: err.status })
+					: refusalMessage(err, m["nav.projects.delete_chat_failed"]());
 		}
 	}
 

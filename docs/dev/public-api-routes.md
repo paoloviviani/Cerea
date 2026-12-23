@@ -159,27 +159,27 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Chats
 
-| Route                                                    | Methods                   | For                                             | Place                      |
-| -------------------------------------------------------- | ------------------------- | ----------------------------------------------- | -------------------------- |
-| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects)                 | 1                          |
-| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue; rename, settings; delete | 1                          |
-| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply                          | 1                          |
-| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                    | 1                          |
-| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now                  | 1                          |
-| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question                | 1                          |
-| `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from                | outside: debug information |
-| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all                     | 1                          |
-| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages; rename; delete              | 1                          |
-| `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message                                | 1                          |
-| `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost                               | 1                          |
-| `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title                            | 1                          |
-| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET PATCH DELETE          | what a sub-agent did; archive; delete           | 1                          |
-| `/api/v2/conversations/[id]/subagents/[uuid]/background` | POST                      | move it to the background                       | 1                          |
-| `/api/v2/conversations/[id]/tasks`                       | GET                       | background tasks                                | 1                          |
-| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET PATCH DELETE          | one task with its thread; archive; delete       | 1                          |
-| `/api/v2/conversations/[id]/tasks/[taskId]/cancel`       | POST                      | stop a task                                     | 1                          |
-| `/api/v2/generations/live`                               | GET, stream               | replies running or waiting                      | 1                          |
-| `/api/v2/browse/approvals`                               | GET                       | pending browsing approvals                      | 1                          |
+| Route                                                    | Methods                   | For                                                                       | Place                      |
+| -------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------- | -------------------------- |
+| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects)                                           | 1                          |
+| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue; rename, settings; delete (the web only sends here) | 1                          |
+| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply                                                    | 1                          |
+| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                                              | 1                          |
+| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now (the web no longer calls it)               | 1                          |
+| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question                                          | 1                          |
+| `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from                                          | outside: debug information |
+| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all                                               | 1                          |
+| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages; rename; delete (the web only reads here)              | 1                          |
+| `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message (the web no longer calls it)                             | 1                          |
+| `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost (the web no longer calls it)                            | 1                          |
+| `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title (the web no longer calls it)                         | 1                          |
+| `/api/v2/conversations/[id]/subagents/[uuid]`            | GET PATCH DELETE          | what a sub-agent did; archive; delete                                     | 1                          |
+| `/api/v2/conversations/[id]/subagents/[uuid]/background` | POST                      | move it to the background                                                 | 1                          |
+| `/api/v2/conversations/[id]/tasks`                       | GET                       | background tasks                                                          | 1                          |
+| `/api/v2/conversations/[id]/tasks/[taskId]`              | GET PATCH DELETE          | one task with its thread; archive; delete                                 | 1                          |
+| `/api/v2/conversations/[id]/tasks/[taskId]/cancel`       | POST                      | stop a task                                                               | 1                          |
+| `/api/v2/generations/live`                               | GET, stream               | replies running or waiting                                                | 1                          |
+| `/api/v2/browse/approvals`                               | GET                       | pending browsing approvals                                                | 1                          |
 
 ### Chat files and code in the browser
 

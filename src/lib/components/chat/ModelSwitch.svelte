@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { changeChat, refusalMessage } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { UrlDependency } from "#lib/types/UrlDependency.ts";
 	import { safeInvalidate } from "#lib/utils/safeInvalidate.ts";
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { page } from "$app/state";
-	import { base } from "#lib/utils/base.ts";
 	import type { Model } from "#lib/types/Model.ts";
 	import { error } from "#lib/stores/errors.ts";
 	import { modelLabel } from "#lib/utils/customModelEntries.ts";
@@ -28,28 +28,12 @@
 		if (!page.params.id) return;
 
 		try {
-			const response = await fetch(`${base}/conversation/${page.params.id}`, {
-				method: "PATCH",
-				headers: {
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ model: selectedModelId }),
-			});
-
-			if (!response.ok) {
-				let message: string = m["chat.model_switch.failed"]();
-				try {
-					message = ((await response.json()) as { message?: string }).message ?? message;
-				} catch {
-					// not JSON
-				}
-				throw new Error(message);
-			}
+			await changeChat(page.params.id, { model: selectedModelId });
 
 			await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
 		} catch (err) {
 			console.error(err);
-			error.set((err as Error).message);
+			error.set(refusalMessage(err, m["chat.model_switch.failed"]()));
 		}
 	}
 </script>

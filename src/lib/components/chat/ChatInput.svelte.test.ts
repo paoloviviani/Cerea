@@ -3,7 +3,9 @@ import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { tick } from "svelte";
 import { page } from "vitest/browser";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
+import { error as errorToast } from "#lib/stores/errors.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { connectors, connectorsFailed, connectorsLoaded } from "#lib/stores/mcpConnectors.ts";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
@@ -73,6 +75,7 @@ let stubbedConnectors: McpConnectorView[] = [];
 function stubFetch(
 	overrides: {
 		patchStatus?: number;
+		patchFields?: string[];
 		connectorsStatus?: number;
 		connectors?: McpConnectorView[];
 	} = {}
@@ -94,10 +97,14 @@ function stubFetch(
 					status: 200,
 				});
 			}
-			if (href.endsWith(`/conversation/${CONV_ID}`) && method === "PATCH") {
-				return new Response(JSON.stringify({ message: "boom" }), {
-					status: overrides.patchStatus ?? 200,
-				});
+			if (href.endsWith(`/api/v3/conversations/${CONV_ID}`) && method === "PATCH") {
+				const status = overrides.patchStatus ?? 200;
+				return Response.json(
+					status === 200
+						? {}
+						: { code: "invalid_request", detail: "boom", fields: overrides.patchFields },
+					{ status }
+				);
 			}
 			throw new Error(`unexpected fetch: ${method} ${href}`);
 		})
@@ -240,7 +247,7 @@ describe("ChatInput: attaching knowledge bases", () => {
 		await waitSlow(() =>
 			expect(calls).toContainEqual({
 				method: "PATCH",
-				url: expect.stringContaining(`/conversation/${CONV_ID}`),
+				url: expect.stringContaining(`/api/v3/conversations/${CONV_ID}`),
 				body: { knowledgeBaseIds: ["aaaaaaaaaaaaaaaaaaaaaaaa"] },
 			})
 		);
@@ -265,7 +272,7 @@ describe("ChatInput: attaching knowledge bases", () => {
 		await waitSlow(() =>
 			expect(calls).toContainEqual({
 				method: "PATCH",
-				url: expect.stringContaining(`/conversation/${CONV_ID}`),
+				url: expect.stringContaining(`/api/v3/conversations/${CONV_ID}`),
 				body: { knowledgeBaseIds: [] },
 			})
 		);
@@ -285,6 +292,26 @@ describe("ChatInput: attaching knowledge bases", () => {
 		item.click();
 
 		await waitSlow(() => expect(item.getAttribute("aria-checked")).toBe("false"));
+	});
+
+	it.each<[string, string[] | undefined, () => string]>([
+		["the server's sentence", undefined, () => "boom"],
+		[
+			"its own past the contract's limit",
+			["body.knowledgeBaseIds"],
+			() => m["chat.input.knowledge_failed"](),
+		],
+	])("shows %s for a refused attach", async (_name, patchFields, sentence) => {
+		stubFetch({ patchStatus: 400, patchFields });
+		errorToast.set(undefined);
+		const { container } = await renderComposer({ id: CONV_ID });
+		await openMenu(container);
+		await openKnowledgeSubmenu(container);
+		[...document.body.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+			.find((el) => el.textContent?.includes("Specs"))
+			?.click();
+
+		await waitSlow(() => expect(get(errorToast)).toBe(sentence()));
 	});
 
 	it("before a conversation exists, toggling stays local and PATCHes nothing", async () => {
@@ -576,8 +603,8 @@ describe("ChatInput: composer toolbar order and attach-menu cascade", () => {
 			await waitSlow(() =>
 				expect(calls).toContainEqual({
 					method: "PATCH",
-					url: expect.stringContaining(`/conversation/${CONV_ID}`),
-					body: { toolApprovalOverride: "always-allow" },
+					url: expect.stringContaining(`/api/v3/conversations/${CONV_ID}`),
+					body: { toolApproval: "always-allow" },
 				})
 			);
 			await waitSlow(() => expect(shieldOf(container).getAttribute("data-mode")).toBe("allow"));
