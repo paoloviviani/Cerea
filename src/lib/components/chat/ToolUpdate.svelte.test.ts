@@ -465,6 +465,7 @@ describe("load_tools (ADR 0104)", () => {
 			subtype: MessageToolUpdateType.Call,
 			uuid: "l1",
 			call: { name: "load_tools", parameters: { connectors } },
+			builtin: true,
 		}) as MessageToolUpdate;
 	const loadResult = (text: string): MessageToolUpdate =>
 		({
@@ -490,6 +491,16 @@ describe("load_tools (ADR 0104)", () => {
 		});
 		expect(line(view)?.textContent?.trim()).toBe("Loaded Maps");
 		expect(view.baseElement.querySelector("button[aria-label='Expand']")).toBeNull();
+	});
+
+	it("keeps a connector's tool named load_tools as a card", async () => {
+		const view = await renderWithApp(ToolUpdate, {
+			tool: [
+				{ ...loadCall(["Maps"]), builtin: undefined } as MessageToolUpdate,
+				loadResult("Loaded Maps."),
+			],
+		});
+		expect(line(view)).toBeNull();
 	});
 
 	it("says so when a connector could not be loaded", async () => {

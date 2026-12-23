@@ -111,7 +111,8 @@
 	// `load_tools` (ADR 0104) is the assistant making a connector's tools available, not work
 	// the person asked for: one quiet line ("Loaded Maps") instead of a card to open.
 	const loadLine = $derived.by(() => {
-		if (toolFnName !== "load_tools") return null;
+		// Only Cerea's own: a connector may offer a tool of the same name.
+		if (toolFnName !== "load_tools" || !callUpdate?.builtin) return null;
 		const raw = expandJsonText(
 			(inputParameters as Record<string, unknown> | undefined)?.connectors
 		);

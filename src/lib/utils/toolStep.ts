@@ -422,9 +422,11 @@ function commandOf(input: Input): Found {
 	return { object, ...(object && object !== full ? { title: full } : {}) };
 }
 
-/** A shell command. With `code` it is not one: a code run under an engine's tool name. */
+/** A shell command. With `code` and no command it is not one: a code run under an engine's tool name. */
 const command: Resolver = (input) =>
-	typeof input.code === "string" ? null : rule("run_command", commandOf);
+	typeof input.code === "string" && (input.command ?? input.cmd) === undefined
+		? null
+		: rule("run_command", commandOf);
 
 /** Cerea's own chat tools, by the names the server offers them under. */
 const BUILTIN: Record<string, Resolver> = {
@@ -523,7 +525,7 @@ const ENGINE: Record<string, Resolver> = {
 /** goose titles a call with no kind "<tool> · <argument>" (`inferKind` in the ACP backend). */
 const GOOSE_TITLE = /^(shell|write|edit|tree) · /;
 
-const PATCH_HEADER = /^\*\*\* (Add File|Update File|Delete File): (.+?)\s*$/gm;
+const PATCH_HEADER = /^\*\*\* (Add File|Update File|Delete File|Move to):[ \t]*(.+?)\s*$/gm;
 /** Paths named in a patch's tooltip, at most. */
 const PATCH_LIST = 20;
 
@@ -546,29 +548,38 @@ const PATCH_COUNTS = {
 };
 
 /**
- * A patch in words, from its `*** Add/Update/Delete File:` headers: one file by name, several by
- * count, and always saying that files are deleted. Null when the input names no file.
+ * A patch in words, from its `*** Add/Update/Delete File:` and `*** Move to:` headers: one file by
+ * name, several by count, and always saying that files are deleted. Null when no header parses.
  */
-function patchStep(input: Input, state: ToolStepState): ToolStep | null {
-	const text = first(input, ["patchText", "patch", "input", "diff"]);
-	if (typeof text !== "string") return null;
-	const files = new Map<string, boolean>();
+function patchStep(text: string, state: ToolStepState): ToolStep | null {
+	const files = new Map<string, { deleted: boolean; to?: string }>();
+	/** The file a `Move to:` line belongs to: the last `Update File:`. */
+	let updating = "";
 	for (const [, kind, path] of text.matchAll(PATCH_HEADER)) {
 		const name = line(path, MAX_TITLE);
-		if (name) files.set(name, kind === "Delete File");
+		if (!name) continue;
+		if (kind === "Move to") {
+			const file = files.get(updating);
+			if (file) file.to = name;
+			continue;
+		}
+		files.set(name, { deleted: kind === "Delete File" });
+		updating = kind === "Update File" ? name : "";
 	}
 	if (files.size === 0) return null;
-	const deleted = [...files.values()].filter(Boolean).length;
-	const paths = [...files.keys()];
-	if (paths.length === 1) {
-		const words: Words = WORDS[deleted ? "delete_file" : "change_file"];
-		const { object, title } = fileOf({ path: paths[0] });
+	const deleted = [...files.values()].filter((f) => f.deleted).length;
+	const paths = [...files].map(([path, { to }]) => (to ? `${path} → ${to}` : path));
+	if (files.size === 1) {
+		const [path, { to }] = [...files][0];
+		const words: Words = WORDS[deleted ? "delete_file" : to ? "move_file" : "change_file"];
+		const { object, title } = fileOf({ path });
 		const withObject = words[`${state}Object`];
+		const tooltip = to ? paths[0] : title;
 		return withObject
-			? { label: withObject({ object }), ...(title ? { title } : {}) }
+			? { label: withObject({ object }), ...(tooltip ? { title: tooltip } : {}) }
 			: { label: words[state]() };
 	}
-	const count = paths.length;
+	const count = files.size;
 	const words = PATCH_COUNTS[state];
 	const label =
 		deleted === count
@@ -592,8 +603,11 @@ export function toolStep(
 	const table = agent ? ENGINE : BUILTIN;
 	if (!Object.hasOwn(table, key)) return null;
 	if (agent && (key === "apply_patch" || key === "patch")) {
-		const patched = patchStep(input, state);
-		if (patched) return patched;
+		// With patch text, what it says is all that counts: a `filePath` beside it is not trusted.
+		const text = first(input, ["patchText", "patch", "input", "diff"]);
+		if (typeof text === "string") {
+			return patchStep(text, state) ?? { label: WORDS.apply_patch[state]() };
+		}
 		if (!fileOf(input).object) {
 			return { label: WORDS.apply_patch[state]() };
 		}

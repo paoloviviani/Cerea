@@ -70,6 +70,17 @@ describe("toolStep", () => {
 		);
 		expect(label("apply_patch", { patchText: "nonsense" }, "done")).toBe("Applied a patch");
 		expect(label("apply_patch", {}, "failed")).toBe("Could not apply a patch");
+		expect(label("apply_patch", { patchText: "nonsense", filePath: "a.py" }, "done")).toBe(
+			"Applied a patch"
+		);
+		const moved = patch("Update File: src/a.py", "Move to: src/b.py");
+		expect(toolStep("apply_patch", moved, "done", agent)).toEqual({
+			label: "Moved a.py",
+			title: "src/a.py → src/b.py",
+		});
+		expect(
+			toolStep("apply_patch", patch("Update File: a", "Move to: b", "Add File: c"), "done", agent)
+		).toEqual({ label: "Changed 2 files", title: "a → b\nc" });
 	});
 
 	it("words the ACP kinds, telling a web search from a page read", () => {
@@ -106,6 +117,7 @@ describe("toolStep", () => {
 		for (const name of ["mcp__x__y", "hf:do_thing", "tool", "unknown", "toString", "__proto__"])
 			expect(toolStep(name, {}, "done", agent)).toBeNull();
 		expect(toolStep("execute", { code: "1" }, "done", agent)).toBeNull();
+		expect(label("bash", { command: "ls", code: "x" }, "done")).toBe("Ran a command: ls");
 		expect(toolStep("artifact", {}, "done")).toBeNull();
 	});
 
