@@ -82,6 +82,16 @@ const connectors = z
 			.nullable()
 			.describe("Its browser, when it has one."),
 		browserDefault: z.boolean().describe("The user's default computer for browsing."),
+		offered: z
+			.boolean()
+			.describe(
+				"It is one of the computers that offer connectors, even while `servers` is empty. False without the right to them."
+			),
+		browserRetired: z
+			.boolean()
+			.describe(
+				"Its browser is an old one that chats cannot use: `galopin browser setup` on the computer replaces it."
+			),
 	})
 	.meta({ id: "ComputerConnectors" });
 
@@ -104,6 +114,9 @@ const computer = z
 		online: z.boolean(),
 		lastSeenAt: z.string().nullable(),
 		createdAt: z.string(),
+		updatedAt: z
+			.string()
+			.describe("When anything about it last changed. The web lists connectors' computers by it."),
 		galopin: galopin.optional().describe("Absent for a browser, and without coding agents."),
 		agents,
 		connectors,
@@ -126,7 +139,7 @@ export const listComputersEndpoint = defineEndpoint({
 		"The user's computers, by name. Not found only when coding agents are not available to the user and connectors on computers are off for the whole server. `me.features.localConnectors` says whether the user may use those connectors: it can be false, with `me.features.agents` false too, while this still answers, as the web interface lists them.",
 	recentSignIn: false,
 	query: z.object(pageQuery(50, 100)),
-	errors: ["not_found", "invalid_cursor"],
+	errors: ["forbidden", "not_found", "invalid_cursor"],
 	response: pageOf(computer),
 });
 
@@ -169,7 +182,7 @@ export const removeComputerEndpoint = defineEndpoint({
 	recentSignIn: false,
 	query: ref,
 	status: 204,
-	errors: ["not_found", "conflict"],
+	errors: ["forbidden", "not_found", "conflict"],
 	response: z.undefined(),
 });
 
@@ -183,7 +196,7 @@ export const confirmComputerEndpoint = defineEndpoint({
 	recentSignIn: true,
 	body: ref,
 	maxBodyBytes: 4096,
-	errors: ["not_found", "computer_not_pending"],
+	errors: ["forbidden", "not_found", "computer_not_pending"],
 	response: computer,
 });
 
@@ -198,6 +211,7 @@ export const upgradeComputerEndpoint = defineEndpoint({
 	body: ref,
 	maxBodyBytes: 4096,
 	errors: [
+		"forbidden",
 		"not_found",
 		"computer_not_confirmed",
 		"computer_offline",

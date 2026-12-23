@@ -1060,6 +1060,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -1314,6 +1324,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -1438,7 +1458,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden_origin.",
+						"description": "Codes: forbidden, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -1604,7 +1624,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden_origin.",
+						"description": "Codes: forbidden, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -2812,7 +2832,7 @@
 									"next": {
 										"description": "For the web interface only: the path to come back to. Ignored with an app's token.",
 										"type": "string",
-										"maxLength": 512
+										"maxLength": 2000
 									}
 								},
 								"required": [
@@ -11754,6 +11774,10 @@
 					"createdAt": {
 						"type": "string"
 					},
+					"updatedAt": {
+						"type": "string",
+						"description": "When anything about it last changed. The web lists connectors' computers by it."
+					},
 					"galopin": {
 						"description": "Absent for a browser, and without coding agents.",
 						"$ref": "#/components/schemas/ComputerGalopin"
@@ -11776,6 +11800,7 @@
 					"online",
 					"lastSeenAt",
 					"createdAt",
+					"updatedAt",
 					"agents",
 					"connectors"
 				]
@@ -11845,12 +11870,22 @@
 					"browserDefault": {
 						"type": "boolean",
 						"description": "The user's default computer for browsing."
+					},
+					"offered": {
+						"type": "boolean",
+						"description": "It is one of the computers that offer connectors, even while `servers` is empty. False without the right to them."
+					},
+					"browserRetired": {
+						"type": "boolean",
+						"description": "Its browser is an old one that chats cannot use: `galopin browser setup` on the computer replaces it."
 					}
 				},
 				"required": [
 					"servers",
 					"browser",
-					"browserDefault"
+					"browserDefault",
+					"offered",
+					"browserRetired"
 				]
 			},
 			"ComputerGalopin": {
