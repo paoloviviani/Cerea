@@ -309,12 +309,14 @@ describe("workspaces", () => {
 	it("suggests folders", async () => {
 		const { m, computerId } = await machine();
 		m.onOp("workspace.suggest", ({ prefix }: { prefix: string }) => ({
-			directories: [{ path: `${prefix}/a`, name: "a", isGitRepo: true }],
+			directories: [{ path: `${prefix}/a`, name: "a", isGitRepo: true, leadsToRoot: true }],
 		}));
 		const res = await call(folders.GET, await app(), {
 			query: q({ computerId, prefix: "/home" }),
 		});
-		expect(res.body).toEqual({ items: [{ path: "/home/a", name: "a", isGitRepo: true }] });
+		expect(res.body).toEqual({
+			items: [{ path: "/home/a", name: "a", isGitRepo: true, leadsToRoot: true }],
+		});
 	});
 
 	it("refuses a title for a worktree and values git would read as options", async () => {
