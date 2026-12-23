@@ -72,6 +72,7 @@ const transcription = {
 };
 const extraction = {
 	available: true,
+	reachable: true,
 	readers: [{ id: "markitdown", local: true }],
 	default: "markitdown" as string | null,
 	pdfOnly: false,
@@ -147,6 +148,8 @@ describe("Transcription", () => {
 			default: null,
 		});
 		await expect.element(view.getByText(/could not be reached just now/)).toBeVisible();
+		await expect.element(view.getByText("Transcription cannot be reached")).toBeVisible();
+		expect(view.getByText("Transcription is not set up").elements()).toHaveLength(0);
 	});
 
 	it("states the 25 MB limit and what is stored", async () => {
@@ -271,6 +274,19 @@ describe("Document extraction", () => {
 		await expect.element(view.getByTestId("extraction-unavailable")).toBeVisible();
 		await expect.element(view.getByText(/Knowledge screen/)).toBeVisible();
 		expect(view.getByTestId("extraction-form").elements()).toHaveLength(0);
+	});
+
+	it("says so in the title when the readers could not be listed", async () => {
+		const view = await mount({
+			...extraction,
+			available: false,
+			reachable: false,
+			readers: [],
+			default: null,
+		});
+		await expect.element(view.getByText("Document extraction cannot be reached")).toBeVisible();
+		await expect.element(view.getByText(/could not be reached just now/)).toBeVisible();
+		expect(view.getByText("Document extraction is not set up").elements()).toHaveLength(0);
 	});
 
 	it("states the 30 MB limit, and says PDF only on a PDF-only deployment", async () => {

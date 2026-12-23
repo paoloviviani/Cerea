@@ -38,7 +38,9 @@
 
 	function handleKeydown(event: KeyboardEvent) {
 		// close on ESC
-		if (event.key === "Escape") {
+		// A field with its own open list (`data-owns-escape`) closes that first.
+		const owned = event.target instanceof Element && event.target.hasAttribute("data-owns-escape");
+		if (event.key === "Escape" && !owned) {
 			event.preventDefault();
 			onclose?.();
 		}

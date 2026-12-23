@@ -44,6 +44,7 @@ vi.mock("../../../routes/conversation/+server", () => ({ POST: vi.fn() }));
 const { scriptedTurn } = await import("#lib/server/schedules/testTurn.ts");
 const { createBackgroundTaskTools } =
 	await import("#lib/server/textGeneration/builtinTools/backgroundTaskTools.ts");
+const { toDetail } = await import("./view");
 const { recoverTasks, abortRunsOf, BACKGROUND_REFUSED, CONNECTOR_AUTH_FAILURE } =
 	await import("./runner");
 const { deleteConversationTasks, markInterrupted, finishRun, listTasks, takePending } =
@@ -260,6 +261,10 @@ describe("task_start and the run", () => {
 		expect(row.runId).toBeUndefined();
 		// The thread: the brief, the call, its result, the answer.
 		expect(row.thread.map((m) => m.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+		// The side view words the call as Cerea's own.
+		expect(toDetail(row).thread).toContainEqual(
+			expect.objectContaining({ tool: "web_search", builtin: true })
+		);
 
 		const readBack = text(await read.execute({ task_id: id }, ctxFor(conversationId)));
 		expect(readBack).toContain("is done");

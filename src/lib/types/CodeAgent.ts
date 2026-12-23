@@ -498,6 +498,9 @@ export interface CodeDirectory {
 	path: string;
 	name: string;
 	isGitRepo: boolean;
+	/** A folder outside the computer's allowed ones that leads to one of them:
+	 * choosing it continues inside it. Absent from older galopin. */
+	leadsToRoot?: boolean;
 }
 
 /**

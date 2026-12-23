@@ -156,9 +156,13 @@
 			for (const [deviceId, tree] of Object.entries(codeTreeCache.trees)) {
 				const device = codeDeviceList.devices.find((d) => d.id === deviceId)?.name ?? "";
 				for (const agent of tree.agents) {
+					const key = `agent:${deviceId}:${agent.id}`;
+					// Listed once per workspace when a folder is registered twice.
+					if (seen.has(key)) continue;
+					seen.add(key);
 					const workspace = tree.workspaces.find((w) => w.id === agent.workspaceId);
 					agents.push({
-						key: `agent:${deviceId}:${agent.id}`,
+						key,
 						kind: "agent",
 						label: agent.title,
 						detail: [device, workspace?.name].filter(Boolean).join(" › "),

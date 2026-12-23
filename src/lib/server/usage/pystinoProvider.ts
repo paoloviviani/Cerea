@@ -24,6 +24,7 @@
  * explains the refusal; this page is not the place to hint at the total.
  */
 
+import { m } from "#lib/paraglide/messages.js";
 import { usageEnabled } from "./enabled";
 import { consoleAllowedFor } from "#lib/server/codeEnabled.ts";
 import { gateway } from "#lib/server/gatewayServer.ts";
@@ -188,7 +189,7 @@ export const pystinoUsageProvider: UsageProvider = {
 					{
 						title: "Pystino usage",
 						entries: [],
-						error: "Usage needs an OIDC session. Sign out and back in through the provider.",
+						error: m["usage.no_session"](),
 					},
 				],
 			};

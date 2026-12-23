@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,7 +138,8 @@ func (r *Registry) create(name, path string, roots []string, worktreeOf, branch 
 		return Workspace{}, err
 	}
 	if !allowed {
-		return Workspace{}, fmt.Errorf("workspace path %q is outside every configured workspaceRoot", path)
+		return Workspace{}, fmt.Errorf("workspace path %q is outside the folders this computer allows: %s",
+			path, strings.Join(roots, ", "))
 	}
 
 	id, err := randomID()

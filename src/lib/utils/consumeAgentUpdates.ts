@@ -42,9 +42,10 @@ export interface AgentConsumeContext {
 	onAbort: () => void;
 	/** A turn-state frame arrived; the view drops its pending placeholder. */
 	onTurnEvent: () => void;
-	/** The machine's epoch changed (`reset`): the transcript was just
-	 * discarded and rebuilt, and the side channel's tracked usage/compaction
-	 * are stale the same way — the caller clears them here. */
+	/** A `reset`: the transcript is about to be discarded and rebuilt from the
+	 * history that follows. Called while it is still whole; the side channel's
+	 * tracked usage/compaction are stale the same way — the caller clears them
+	 * here. */
 	onReset?: () => void;
 	/** A `usage` side-channel frame arrived. Never touches turn structure —
 	 * the latest value simply replaces whatever the view is holding. */
@@ -278,10 +279,10 @@ export async function consumeAgentUpdates(
 		if (update.type !== "user" && update.type !== "messageBoundary") repeatedUserId = undefined;
 		switch (update.type) {
 			case "reset": {
-				// The machine's process restarted (a new epoch): every id
-				// before this point is gone, so the whole transcript is
-				// discarded and rebuilt from what follows — a plain clear,
-				// not a close, since the same iterator keeps yielding.
+				// The whole transcript is discarded and rebuilt from what
+				// follows — a plain clear, not a close, since the same
+				// iterator keeps yielding.
+				ctx.onReset?.();
 				messages.length = 0;
 				current = null;
 				buffer = "";
@@ -295,7 +296,6 @@ export async function consumeAgentUpdates(
 				stampedIds.clear();
 				steered = false;
 				ctx.onTurnEvent();
-				ctx.onReset?.();
 				break;
 			}
 			case "user": {
