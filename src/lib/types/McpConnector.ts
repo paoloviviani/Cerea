@@ -380,8 +380,8 @@ export interface McpOauthPending {
  * out to the callback back.
  *
  * Keyed by the `state` the machine put in the authorization URL, and bound to the person that started it (any of their sessions), the device and the server it is for. Holds no token and no PKCE
- * verifier: both stay on the machine. Single use (deleted when consumed) and short-lived (a TTL
- * index drops an abandoned one).
+ * verifier: both stay on the machine. Single use (deleted when consumed) and short-lived: it cannot
+ * finish after `expiresAt`, and a TTL index drops an abandoned one a day later.
  */
 export interface LocalConnectorOauth {
 	_id: ObjectId;

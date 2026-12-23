@@ -410,6 +410,8 @@ export interface CodeDevice {
 	/** galopin's own version (`hello.agent.version`): the Cerea release it was built from, or
 	 * "0.1.0" for a build from before that. Absent until the machine's next hello. */
 	agentVersion?: string;
+	/** `hello.agent.os`: the system it runs on. Absent until the machine's next hello. */
+	agentOs?: string;
 	/** `hello.agent.container`: galopin runs in a Docker/Podman container, upgraded by pulling the image. */
 	agentContainer?: boolean;
 	/** `hello.agent.upgrade`: whether this galopin can upgrade itself when Cerea asks; absent

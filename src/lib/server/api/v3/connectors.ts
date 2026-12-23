@@ -17,6 +17,7 @@ import {
 	policyIn,
 } from "#lib/server/mcp/deploymentModes.ts";
 import { localConnectorViews } from "#lib/server/mcp/local.ts";
+import { localTools } from "#lib/server/mcp/localTools.ts";
 import { ConnectorRefusal } from "#lib/server/mcp/manage.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
 import type { McpConnector, McpConnectorView } from "#lib/types/McpConnector.ts";
@@ -76,7 +77,7 @@ export async function apiConnectors(locals: App.Locals): Promise<ConnectorItem[]
 }
 
 const ON_A_COMPUTER =
-	"This connector runs on one of your computers. It can be switched on or off here; change it in the web interface.";
+	"This connector runs on one of your computers. It can be switched on or off and signed in to here; it is set up on the computer.";
 const DEPLOYMENT_OWNED =
 	"Your administrator manages this connector: you can switch it on or off, and sign in.";
 const none = () => new ApiProblem("not_found", "No such connector.");
@@ -92,13 +93,20 @@ export type Target =
 
 /**
  * The connector an id names, among those the user is offered. A computer's is refused here: only
- * the list and the switch serve those.
+ * the list, the switch, the detail and the sign-in serve those, each on its own.
  */
+/** A computer's connector the user is offered, or `not_found`. */
+export async function computerConnector(locals: App.Locals, id: string): Promise<McpConnectorView> {
+	const mine = await localConnectorViews(apiUser(locals)._id);
+	const found = mine.find((v) => v.key === id);
+	if (!found) throw none();
+	return found;
+}
+
 export async function findConnector(locals: App.Locals, id: string): Promise<Target> {
 	const user = apiUser(locals);
 	if (isLocalKey(id)) {
-		const mine = await localConnectorViews(user._id);
-		if (!mine.some((v) => v.key === id)) throw none();
+		await computerConnector(locals, id);
 		throw new ApiProblem("conflict", ON_A_COMPUTER);
 	}
 	const policies = await loadPolicies();
@@ -130,34 +138,58 @@ export async function signInConnector(locals: App.Locals, id: string): Promise<M
 	return target.row;
 }
 
+const emptyDetail = () => ({
+	description: null,
+	manageable: false,
+	appsAllowed: true,
+	credentialStored: false,
+	canSignIn: false,
+	keyRefused: false,
+	keyHelpText: null,
+	keyHelpUrl: null,
+	lastError: null,
+	checkedAt: null,
+});
+const emptyAuth = () => ({
+	header: null,
+	clientId: null,
+	ownClient: false,
+	clientSecretStored: false,
+	issuer: null,
+	scopes: [] as string[],
+	scopesSupported: [] as string[],
+});
+
+/** As the web's detail sheet: the tools the computer lists now, or why it cannot. */
+async function computerDetail(locals: App.Locals, id: string): Promise<ConnectorDetailItem> {
+	const view = await computerConnector(locals, id);
+	const item = (await apiConnectors(locals)).find((c) => c.id === id);
+	const listed = await localTools(apiUser(locals)._id, id);
+	if (!item || !listed) throw none();
+	const policies = await loadPolicies();
+	return {
+		...item,
+		...emptyDetail(),
+		tools: toolsOf(listed.tools),
+		description: view.local?.description ?? null,
+		url: "",
+		appsAllowed: policyIn(policies, id).appsAllowed !== false,
+		auth: { ...emptyAuth(), type: view.auth === "oauth" ? "oauth" : "none" },
+		canSignIn: view.canAuthorize,
+		lastError: listed.error ?? null,
+	};
+}
+
 export async function connectorDetail(
 	locals: App.Locals,
 	id: string
 ): Promise<ConnectorDetailItem> {
+	if (isLocalKey(id)) return computerDetail(locals, id);
 	const target = await findConnector(locals, id);
 	const item = (await apiConnectors(locals)).find((c) => c.id === id);
 	if (!item) throw none();
-	const empty = {
-		description: null,
-		manageable: false,
-		appsAllowed: true,
-		credentialStored: false,
-		canSignIn: false,
-		keyRefused: false,
-		keyHelpText: null,
-		keyHelpUrl: null,
-		lastError: null,
-		checkedAt: null,
-	};
-	const noAuth = {
-		header: null,
-		clientId: null,
-		ownClient: false,
-		clientSecretStored: false,
-		issuer: null,
-		scopes: [],
-		scopesSupported: [],
-	};
+	const empty = emptyDetail();
+	const noAuth = emptyAuth();
 	if (target.kind === "base") {
 		return {
 			...item,

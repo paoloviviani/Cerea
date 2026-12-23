@@ -18,29 +18,41 @@ export const APP_STATE_PREFIX = "app.";
  * out of the addresses of the pages in between. Each flow has its own cookie, named after its
  * state: two flows open at once each come back to their own.
  */
-const RETURN_ID = /^(app\.)?[A-Za-z0-9_-]{16}$/;
+const RETURN_ID = /^(app\.)?(local\.)?[A-Za-z0-9_-]{16}$/;
+/** Marks a kept callback of a computer's connector, which comes back to its own route. */
+const LOCAL_PREFIX = "local.";
 const RETURN_SECONDS = 10 * 60;
 /** A browser drops a cookie of more than about 4 kB. */
 const RETURN_MAX_LENGTH = 3800;
 
 const cookieName = (id: string) => `mcp-return-${id}`;
-const cookiePath = () => `${base}/mcp/callback`;
-const cookieOptions = () =>
-	({ path: cookiePath(), httpOnly: true, sameSite: "lax", secure }) as const;
+const callbackPath = (id: string) =>
+	id.includes(LOCAL_PREFIX)
+		? `${base}/api/v2/local-connectors/oauth/callback`
+		: `${base}/mcp/callback`;
+const cookieOptions = (id: string) =>
+	({ path: callbackPath(id), httpOnly: true, sameSite: "lax", secure }) as const;
 
 /** The address that finishes a kept callback, or nothing when `id` is not one of ours. */
 export function resumePath(id: string | null | undefined): string | undefined {
 	return id && RETURN_ID.test(id)
-		? `${base}/mcp/callback?${new URLSearchParams({ resume: id })}`
+		? `${callbackPath(id)}?${new URLSearchParams({ resume: id })}`
 		: undefined;
 }
 
 /** Keeps a callback's query; the id to come back with, or nothing when it cannot be kept. */
-export function keepReturn(cookies: Cookies, state: string, query: string): string | undefined {
+export function keepReturn(
+	cookies: Cookies,
+	state: string,
+	query: string,
+	/** For a computer's connector, whose `state` the computer made: whether an app started it. */
+	local?: { app: boolean }
+): string | undefined {
 	if (encodeURIComponent(query).length > RETURN_MAX_LENGTH) return undefined;
-	const app = state.startsWith(APP_STATE_PREFIX) ? APP_STATE_PREFIX : "";
-	const id = app + createHash("sha256").update(state).digest("base64url").slice(0, 16);
-	cookies.set(cookieName(id), query, { ...cookieOptions(), maxAge: RETURN_SECONDS });
+	const forApp = local ? local.app : state.startsWith(APP_STATE_PREFIX);
+	const prefix = (forApp ? APP_STATE_PREFIX : "") + (local ? LOCAL_PREFIX : "");
+	const id = prefix + createHash("sha256").update(state).digest("base64url").slice(0, 16);
+	cookies.set(cookieName(id), query, { ...cookieOptions(id), maxAge: RETURN_SECONDS });
 	return id;
 }
 
@@ -48,6 +60,6 @@ export function keepReturn(cookies: Cookies, state: string, query: string): stri
 export function takeReturn(cookies: Cookies, id: string): string | undefined {
 	if (!RETURN_ID.test(id)) return undefined;
 	const query = cookies.get(cookieName(id));
-	if (query) cookies.delete(cookieName(id), cookieOptions());
+	if (query) cookies.delete(cookieName(id), cookieOptions(id));
 	return query;
 }

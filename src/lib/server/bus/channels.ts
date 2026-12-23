@@ -78,6 +78,16 @@ export function connectorsChannel(owner: LiveOwner): string {
 	return `connectors:${liveChannel(owner)}`;
 }
 
+/** The doorbell of one user's computers: added, confirmed, changed, removed, online or not. */
+export function computersChannel(owner: LiveOwner): string {
+	return `computers:${liveChannel(owner)}`;
+}
+
+/** Something about one of this user's computers changed. */
+export function ringComputers(userId: { toString(): string }) {
+	getBus().publish(computersChannel({ userId }));
+}
+
 /** Something about the connectors this user sees changed. */
 export function ringConnectors(userId: { toString(): string }) {
 	getBus().publish(connectorsChannel({ userId }));

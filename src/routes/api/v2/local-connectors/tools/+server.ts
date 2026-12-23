@@ -14,34 +14,11 @@
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { requireLocalConnectors } from "#lib/server/localConnectors.ts";
-import { resolveLocalSelection } from "#lib/server/mcp/local.ts";
-import { parseLocalConnectorId } from "#lib/server/mcp/localUrl.ts";
-import { getOpenAiToolsForMcp } from "#lib/server/mcp/tools.ts";
-import type { LocalToolsAnswer } from "#lib/types/LocalConnectors.ts";
+import { localTools } from "#lib/server/mcp/localTools.ts";
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	const { userId } = requireLocalConnectors(locals);
-	const id = url.searchParams.get("id") ?? "";
-	const ref = parseLocalConnectorId(id);
-	if (!ref) error(404, "No such local connector.");
-
-	const { servers, unavailable } = await resolveLocalSelection({ connectorIds: [id], userId });
-	if (servers.length === 0 && unavailable.length === 0) error(404, "No such local connector.");
-	if (servers.length === 0) {
-		return json({ error: unavailable[0].reason } satisfies LocalToolsAnswer);
-	}
-
-	const listing = await getOpenAiToolsForMcp(servers, { markUntrusted: false });
-	if (listing.unavailable.length > 0) {
-		return json({ error: listing.unavailable[0].reason } satisfies LocalToolsAnswer);
-	}
-	const descriptions = new Map(
-		listing.tools.map((tool) => [tool.function.name, tool.function.description])
-	);
-	return json({
-		tools: Object.values(listing.mapping).map((mapped) => ({
-			name: mapped.tool,
-			...(descriptions.get(mapped.fnName) ? { description: descriptions.get(mapped.fnName) } : {}),
-		})),
-	} satisfies LocalToolsAnswer);
+	const answer = await localTools(userId, url.searchParams.get("id") ?? "");
+	if (!answer) error(404, "No such local connector.");
+	return json(answer);
 };
