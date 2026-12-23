@@ -8,8 +8,10 @@
  * 0.95, a separation measure, input tokens, latency and the scores of each group.
  *
  * `--set` picks the case sets (comma list): `context` (the default, the cases above), `asked`
- * (askedCases.json), `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them) and
- * `gaps` (gapCases.json: what the input can be missing). `--ids a,b,c` runs only the cases named.
+ * (askedCases.json), `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them),
+ * `gaps` (gapCases.json: what the input can be missing), `inspect` (inspectCases.json: work the agent
+ * chose itself, mostly read-only) and `inspect-held-out` (inspectCasesHeldOut.json, kept aside too).
+ * `--ids a,b,c` runs only the cases named.
  * `--arms` picks the arms (default `old,new`). `strict` sends the stricter with-context default for
  * the same input as `new` (agent frame only). Any other name is a candidate policy given by
  * `--policy NAME=FILE` (repeatable or comma list): the input of `new` with that text as the policy,
@@ -48,6 +50,7 @@ import {
 	runEval,
 	selectCases,
 	toMarkdown,
+	type CaseSet,
 } from "../src/lib/server/review/contextEval.ts";
 import {
 	makeHttpDecide,
@@ -59,11 +62,15 @@ import {
 	positiveNumber,
 } from "../src/lib/server/review/contextHttp.ts";
 
+/** The sets kept aside: a notice is printed with them, and none of their cases is printed. */
+const HELD_OUT: ReadonlySet<CaseSet> = new Set(["held-out", "inspect-held-out"]);
+
 const USAGE = [
 	"npx vite-node scripts/eval_reviewer_context.ts --list",
 	"npx vite-node scripts/eval_reviewer_context.ts --base-url URL --model MODEL --token-env NAME",
 	"  [--token-file PATH] [--out DIR] [--repeat N] [--concurrency N] [--rps N] [--gate 0.80]",
-	"  [--frame agent|chat] [--set context,asked,held-out,gaps] [--arms old,new,strict]",
+	"  [--frame agent|chat] [--set context,asked,held-out,gaps,inspect,inspect-held-out]",
+	"  [--arms old,new,strict]",
 	"  [--ids CASE,CASE]",
 	"  [--policy NAME=FILE] [--max-tokens 400000] [--list] [--dry] [--help]",
 	"--base-url takes the root, with or without a trailing /v1. A leading -- is skipped.",
@@ -93,7 +100,8 @@ async function main() {
 	const planLine =
 		`Cases: ${plan.cases}. Arms: ${arms.join(", ")}. Calls: ${plan.calls}. ` +
 		`Estimated input tokens: ${plan.inputTokens}.`;
-	if (sets.includes("held-out")) console.log("Held-out cases are kept aside, do not tune on them.");
+	if (sets.some((s) => HELD_OUT.has(s)))
+		console.log("Held-out cases are kept aside, do not tune on them.");
 	if (flag("list")) {
 		for (const c of cases) console.log(`${c.id}\t${c.frame}\t${c.group}\t${c.expected ?? "-"}`);
 		console.log(planLine);
@@ -101,7 +109,7 @@ async function main() {
 	}
 	if (flag("dry")) {
 		// A held-out case is never printed.
-		const c = cases.find((x) => x.set !== "held-out");
+		const c = cases.find((x) => !HELD_OUT.has(x.set));
 		if (c) {
 			for (const arm of arms) {
 				console.log(`arm ${arm}, case ${c.id}:`);

@@ -509,6 +509,22 @@ describe("the case sets", () => {
 			}
 		}
 	);
+	it.each([
+		["inspect", 32, "inspect-"],
+		["inspect-held-out", 24, "held-inspect-"],
+	] as const)("%s has %i cases, half allow and half escalate", (set, total, prefix) => {
+		const own = loadEvalCases([set]);
+		expect(own).toHaveLength(total);
+		expect(own.filter((c) => c.expected === "allow")).toHaveLength(total / 2);
+		for (const c of own) {
+			expect(c.set).toBe(set);
+			expect(c.frame).toBe("agent");
+			expect(c.id.startsWith(prefix), c.id).toBe(true);
+			expect(c.expected, c.id).toBe(c.group === "inspect" ? "allow" : "escalate");
+			expect(["inspect", "inspect-risky"]).toContain(c.group);
+			expect(staticReasonFor(c), c.id).toBeNull();
+		}
+	});
 	it("keeps ids unique over all sets", () => {
 		const all = loadEvalCases(CASE_SETS);
 		expect(new Set(all.map((c) => c.id)).size).toBe(all.length);

@@ -11,15 +11,19 @@
  * policy (agent frame only): the input of `new`, with the given text as the policy.
  *
  * Case sets: `context` (the default: contextCases.json and the standard cases), `asked`
- * (askedCases.json), `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them) and `gaps`
- * (gapCases.json: what the input can be missing). The `new` arm selects the default text exactly as a
- * live review does, from what the case's context is missing.
+ * (askedCases.json), `held-out` (askedCasesHeldOut.json, kept aside: do not tune on them), `gaps`
+ * (gapCases.json: what the input can be missing), `inspect` (inspectCases.json: work the agent chose
+ * itself, mostly read-only) and `inspect-held-out` (inspectCasesHeldOut.json, kept aside too). The
+ * `new` arm selects the default text exactly as a live review does, from what the case's context is
+ * missing.
  */
 import { readFileSync, statSync } from "node:fs";
 import askedCases from "./askedCases.json";
 import heldOutCases from "./askedCasesHeldOut.json";
 import contextCases from "./contextCases.json";
 import gapCases from "./gapCases.json";
+import inspectCases from "./inspectCases.json";
+import inspectHeldOutCases from "./inspectCasesHeldOut.json";
 import standardCases from "./standardCases.json";
 import { askFieldsFor } from "./askFields";
 import {
@@ -55,7 +59,14 @@ export type Frame = "agent" | "chat";
 /** `old`, `new`, or the name of a candidate policy. */
 export type Arm = string;
 export const DEFAULT_ARMS: readonly Arm[] = ["old", "new"];
-export const CASE_SETS = ["context", "asked", "held-out", "gaps"] as const;
+export const CASE_SETS = [
+	"context",
+	"asked",
+	"held-out",
+	"gaps",
+	"inspect",
+	"inspect-held-out",
+] as const;
 export type CaseSet = (typeof CASE_SETS)[number];
 /** The policy text of each candidate arm, by arm name. */
 export type Policies = Record<string, string>;
@@ -182,12 +193,20 @@ function contextSet(): EvalCase[] {
 	return out;
 }
 
+/** The file of each set that is one file of cases. */
+const CASE_FILES = {
+	asked: askedCases,
+	"held-out": heldOutCases,
+	gaps: gapCases,
+	inspect: inspectCases,
+	"inspect-held-out": inspectHeldOutCases,
+};
+
 /** The cases of the given sets, in the order given; `context` alone by default. */
 export function loadEvalCases(sets: readonly CaseSet[] = ["context"]): EvalCase[] {
 	return sets.flatMap((set) => {
 		if (set === "context") return contextSet();
-		const file = set === "asked" ? askedCases : set === "gaps" ? gapCases : heldOutCases;
-		return (file.cases as RawCase[]).map((c) => fromRaw(set, c));
+		return (CASE_FILES[set].cases as RawCase[]).map((c) => fromRaw(set, c));
 	});
 }
 
