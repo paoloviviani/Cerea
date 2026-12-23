@@ -107,14 +107,17 @@ async function inTurn<T>(userId: OwnerKey, work: () => Promise<T>): Promise<T> {
 /** Uploads of an app, or of the web interface, that no message has taken: each has its own limit. */
 async function waiting(userId: OwnerKey, web: boolean) {
 	return collections.transferTickets
-		.find({
-			userId: await ownerFilterValue(userId),
-			userUpload: { $exists: true },
-			"userUpload.appSignInId": { $exists: !web },
-			"userUpload.claim.sentAt": { $exists: false },
-			"upload.status": { $ne: "failed" },
-			expiresAt: { $gt: new Date() },
-		})
+		.find(
+			{
+				userId: await ownerFilterValue(userId),
+				userUpload: { $exists: true },
+				"userUpload.appSignInId": { $exists: !web },
+				"userUpload.claim.sentAt": { $exists: false },
+				"upload.status": { $ne: "failed" },
+				expiresAt: { $gt: new Date() },
+			},
+			{ projection: { "upload.size": 1 } }
+		)
 		.sort({ "userUpload.activeAt": 1 })
 		.toArray();
 }
@@ -152,6 +155,7 @@ export async function createUpload(
 		metadata: string;
 		appSignInId?: string;
 		purpose?: UserUpload["purpose"];
+		batch?: string;
 	}
 ): Promise<{ id: string; expiresAt: Date }> {
 	const refusal = attachmentSizeRefusal(input);
@@ -175,6 +179,7 @@ export async function createUpload(
 						activeAt: new Date(),
 						...(input.appSignInId ? { appSignInId: input.appSignInId } : {}),
 						...(input.purpose ? { purpose: input.purpose } : {}),
+						...(input.batch ? { batch: input.batch } : {}),
 					},
 				},
 			}
@@ -215,20 +220,43 @@ async function* atMost(body: AsyncIterable<Uint8Array>, limit: number, source: {
 	}
 }
 
-/** Marks an upload as taking bytes; a web one does not expire meanwhile. Returns when it does. */
+/**
+ * Marks an upload as taking bytes; a web one does not expire meanwhile. Returns when it does.
+ * The others of its message count too: a small file is done long before a large one.
+ */
 async function touch(row: Row): Promise<Date> {
 	const web = !row.userUpload.appSignInId;
+	if (!web) {
+		await collections.transferTickets.updateOne(
+			{ _id: row._id },
+			{ $set: { "userUpload.activeAt": new Date() } }
+		);
+		return row.expiresAt;
+	}
 	const until = new Date(Date.now() + WEB_UPLOAD_TTL_MS);
-	await collections.transferTickets.updateOne(
-		{ _id: row._id },
-		{
-			$set: { "userUpload.activeAt": new Date() },
-			...(web ? { $max: { expiresAt: until } } : {}),
-		}
+	const { batch } = row.userUpload;
+	const siblings = batch
+		? await collections.transferTickets
+				.find(
+					{
+						userId: row.userId,
+						"userUpload.batch": batch,
+						"userUpload.appSignInId": { $exists: false },
+						"userUpload.claim.sentAt": { $exists: false },
+						"upload.status": { $ne: "failed" },
+						expiresAt: { $gt: new Date() },
+					},
+					{ projection: { _id: 1 } }
+				)
+				.toArray()
+		: [];
+	const ids = [row._id, ...siblings.map((sibling) => sibling._id)];
+	await collections.transferTickets.updateMany(
+		{ _id: { $in: ids } },
+		{ $set: { "userUpload.activeAt": new Date() }, $max: { expiresAt: until } }
 	);
-	if (!web) return row.expiresAt;
 	await collections.transferChunks.updateMany(
-		{ uploadId: row._id },
+		{ uploadId: { $in: ids } },
 		{ $max: { expiresAt: until } }
 	);
 	return until > row.expiresAt ? until : row.expiresAt;

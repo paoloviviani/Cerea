@@ -836,6 +836,49 @@ describe("the web interface's uploads", () => {
 		expect(Date.now() - (row?.userUpload?.activeAt?.getTime() ?? 0)).toBeLessThan(10_000);
 	});
 
+	it("of one message count as taking bytes while any of them does", async () => {
+		const user = await createTestUser();
+		const other = await createTestUser();
+		const auth = { cookie: user.cookie };
+		const named = async (headers: Headers_, batch: string) =>
+			idOf(
+				await call(list.POST, "POST", null, {
+					...headers,
+					...TUS,
+					"upload-length": "4",
+					"upload-metadata": `${meta("a.txt", "text/plain")},batch ${Buffer.from(batch).toString("base64")}`,
+				})
+			);
+		const done = await named(auth, "one");
+		await patch(auth, done, 0, Buffer.from("abcd"));
+		const sending = await named(auth, "one");
+		const unrelated = await named(auth, "two");
+		const theirs = await named({ cookie: other.cookie }, "one");
+		const soon = new Date(Date.now() + 60_000);
+		for (const id of [done, sending, unrelated, theirs]) {
+			await ago(id, 20);
+			await collections.transferTickets.updateOne(
+				{ _id: new ObjectId(id) },
+				{ $set: { expiresAt: soon } }
+			);
+		}
+
+		await patch(auth, sending, 0, Buffer.from("ab"));
+
+		const row = async (id: string) =>
+			collections.transferTickets.findOne({ _id: new ObjectId(id) });
+		const touched = async (id: string) => {
+			const found = await row(id);
+			return (
+				Date.now() - (found?.userUpload?.activeAt?.getTime() ?? 0) < 60_000 &&
+				(found?.expiresAt.getTime() ?? 0) > soon.getTime()
+			);
+		};
+		expect(await touched(done)).toBe(true);
+		expect(await touched(unrelated)).toBe(false);
+		expect(await touched(theirs)).toBe(false);
+	});
+
 	it("leave an app's uploads alone", async () => {
 		const user = await createTestUser();
 		const app = await createUpload(user.user._id, small);

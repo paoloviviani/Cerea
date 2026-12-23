@@ -120,10 +120,24 @@ describe("uploading", () => {
 			["PATCH", "/api/v3/uploads/one"],
 		]);
 		expect(calls[0].headers.get("upload-length")).toBe("3");
-		expect(calls[0].headers.get("upload-metadata")).toBe(
-			"filename w6kudHh0,filetype dGV4dC9wbGFpbg=="
+		expect(calls[0].headers.get("upload-metadata")).toMatch(
+			/^filename w6kudHh0,filetype dGV4dC9wbGFpbg==,batch [\w+/=]+$/
 		);
 		expect(calls[1].headers.get("upload-offset")).toBe("0");
+	});
+
+	it("names one batch for the files of a message, and another for the next", async () => {
+		answers = [created("one"), created("two")];
+		await uploadAttachments([file(1), file(1)], signal);
+		answers = [created("three")];
+		await uploadAttachments([file(1)], signal);
+
+		const [first, second, next] = calls
+			.filter((call) => call.method === "POST")
+			.map((call) => atob(call.headers.get("upload-metadata")?.split("batch ")[1] ?? ""));
+		expect(first).toMatch(/^[0-9a-f-]{36}$/);
+		expect(second).toBe(first);
+		expect(next).not.toBe(first);
 	});
 
 	it("leaves out empty files", async () => {

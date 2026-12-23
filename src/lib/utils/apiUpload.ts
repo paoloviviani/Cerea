@@ -91,12 +91,20 @@ function unlessAborted(creation: Promise<Response>, signal: AbortSignal): Promis
 	});
 }
 
-/** The upload's id, once the server has all of the file and has checked what it is. */
-export async function uploadAttachment(file: File, signal: AbortSignal): Promise<string> {
+/**
+ * The upload's id, once the server has all of the file and has checked what it is. Files of one
+ * `batch` are not removed as idle while another of them is still going up.
+ */
+export async function uploadAttachment(
+	file: File,
+	signal: AbortSignal,
+	batch: string
+): Promise<string> {
 	const name = uploadName(file.name);
 	const metadata = [
 		`filename ${base64(name)}`,
 		...(file.type ? [`filetype ${base64(file.type)}`] : []),
+		`batch ${base64(batch)}`,
 	].join(",");
 	signal.throwIfAborted();
 	const created = await unlessAborted(

@@ -184,7 +184,9 @@ export interface UserUpload {
 	metadata: string;
 	/** The app sign-in that made it: the upload ends with it. */
 	appSignInId?: string;
-	/** When it was made or last took bytes. */
+	/** Uploads of one message, as the web names them. */
+	batch?: string;
+	/** When it, or one of its batch, was made or last took bytes. */
 	activeAt?: Date;
 	/** A file a code run made: any type, and only a code run takes it. Absent: for a message. */
 	purpose?: "code_output";

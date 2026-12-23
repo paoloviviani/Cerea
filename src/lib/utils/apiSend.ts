@@ -2,6 +2,7 @@
  * The web's send over `/api/v3` (docs/dev/public-api-send.md): the message's files up first, then
  * the message, repeated with the same ids until it is answered, so that it is never sent twice.
  */
+import { v4 } from "uuid";
 import type { z } from "zod";
 import type { ApiMessage } from "#lib/api/v3/messages.ts";
 import type { sendMessageEndpoint } from "#lib/api/v3/send.ts";
@@ -48,10 +49,11 @@ export async function uploadAttachments(files: File[], signal: AbortSignal): Pro
 	signal.addEventListener("abort", cancel, { once: true });
 	if (signal.aborted) cancel();
 	const done: string[] = [];
+	const batch = v4();
 	try {
 		return await Promise.all(
 			kept.map(async (file) => {
-				const id = await uploadAttachment(file, stop.signal);
+				const id = await uploadAttachment(file, stop.signal, batch);
 				if (stop.signal.aborted) removeUploads([id]);
 				else done.push(id);
 				return id;
