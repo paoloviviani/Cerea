@@ -151,6 +151,10 @@ vi.mock("$env/dynamic/private", async () => {
 });
 
 afterAll(async () => {
+	// A spec file that never awaited the database may still be connecting to it.
+	await Promise.all(
+		(globalThis as { cereaDatabaseStarts?: Promise<void>[] }).cereaDatabaseStarts ?? []
+	);
 	globalThis.fetch = realFetch;
 
 	if (mongoServer) {

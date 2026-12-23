@@ -1589,6 +1589,13 @@ export const ready = (async () => {
 	}
 })();
 
+// A spec file may end before the connection is up, and then has its server stopped under it:
+// the test set-up waits for every start listed here first.
+if (import.meta.env.MODE === "test") {
+	const starting = globalThis as { cereaDatabaseStarts?: Promise<void>[] };
+	(starting.cereaDatabaseStarts ??= []).push(ready);
+}
+
 export async function getCollectionsEarly(): Promise<
 	ReturnType<typeof Database.prototype.getCollections>
 > {
