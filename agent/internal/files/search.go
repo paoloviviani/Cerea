@@ -401,6 +401,9 @@ func (s *Service) Grep(ctx context.Context, root string, o GrepOptions) (GrepRes
 	defer r.Close()
 
 	res := GrepResult{Matches: []GrepMatch{}, Engine: list.engine, Truncated: list.truncated}
+	// The list is sorted, so one folder's files follow each other.
+	files := s.plainOpener(r)
+	defer files.close()
 	for _, p := range list.paths {
 		if ctx.Err() != nil {
 			res.Truncated = true
@@ -409,7 +412,7 @@ func (s *Service) Grep(ctx context.Context, root string, o GrepOptions) (GrepRes
 		if glob != nil && !globMatchesPath(glob, o.Glob, p) {
 			continue
 		}
-		s.scanFile(ctx, r, p, re, limit-len(res.Matches)+1, &res.Matches)
+		s.scanFile(ctx, files, p, re, limit-len(res.Matches)+1, &res.Matches)
 		if len(res.Matches) > limit {
 			res.Matches = res.Matches[:limit]
 			res.Truncated = true
@@ -422,8 +425,8 @@ func (s *Service) Grep(ctx context.Context, root string, o GrepOptions) (GrepRes
 // scanFile appends the matching lines of one file (at most max). Binary
 // files, files over MaxGrepFileBytes and anything that is not a regular file
 // are skipped.
-func (s *Service) scanFile(ctx context.Context, r *os.Root, rel string, re *regexp.Regexp, max int, out *[]GrepMatch) bool {
-	f, info, err := s.openPlain(r, rel) // no link is followed, not even a folder's
+func (s *Service) scanFile(ctx context.Context, files *plainOpener, rel string, re *regexp.Regexp, max int, out *[]GrepMatch) bool {
+	f, info, err := files.open(rel) // no link is followed, not even a folder's
 	if err != nil {
 		return false
 	}

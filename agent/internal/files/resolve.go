@@ -247,13 +247,112 @@ func (s *Service) openFile(r *os.Root, rel string) (*os.File, fs.FileInfo, strin
 
 // openPlain is openFile for a path that must hold no link at all.
 func (s *Service) openPlain(r *os.Root, rel string) (*os.File, fs.FileInfo, error) {
-	f, info, real, err := s.openFile(r, rel)
+	o := s.plainOpener(r)
+	defer o.close()
+	return o.open(rel)
+}
+
+// plainOpener opens such files one after another, keeping the folders of the
+// last one open. A kept folder is used again only while its name still leads to
+// it, checked from the root down. The caller closes it.
+type plainOpener struct {
+	s     *Service
+	r     *os.Root
+	chain []plainFolder
+}
+
+type plainFolder struct {
+	name string
+	info fs.FileInfo
+	dir  *os.Root
+}
+
+func (s *Service) plainOpener(r *os.Root) *plainOpener { return &plainOpener{s: s, r: r} }
+
+// keep closes the kept folders below the first n.
+func (o *plainOpener) keep(n int) {
+	for len(o.chain) > n {
+		o.chain[len(o.chain)-1].dir.Close()
+		o.chain = o.chain[:len(o.chain)-1]
+	}
+}
+
+func (o *plainOpener) close() { o.keep(0) }
+
+// lstatPlain is what name is in dir, refused when it is a link or git's own.
+func lstatPlain(dir *os.Root, name string) (fs.FileInfo, error) {
+	info, err := dir.Lstat(name)
+	if err != nil {
+		return nil, mapFSErr(err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: a link is not followed", ErrInvalid)
+	}
+	if sameAsGit(dir, info) {
+		return nil, errGit
+	}
+	return info, nil
+}
+
+// folder opens the folder that segs name, one checked name at a time.
+func (o *plainOpener) folder(segs []string) (*os.Root, error) {
+	here := o.r
+	for i, name := range segs {
+		info, err := lstatPlain(here, name)
+		if err != nil {
+			return nil, err
+		}
+		if i < len(o.chain) && o.chain[i].name == name && os.SameFile(o.chain[i].info, info) {
+			here = o.chain[i].dir
+			continue
+		}
+		o.keep(i)
+		real := strings.Join(segs[:i+1], "/")
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%w: %s is not a folder", ErrInvalid, real)
+		}
+		if err := o.s.allowed(real); err != nil {
+			return nil, err
+		}
+		if here, err = enter(here, name, info); err != nil {
+			return nil, err
+		}
+		o.chain = append(o.chain, plainFolder{name: name, info: info, dir: here})
+	}
+	o.keep(len(segs))
+	return here, nil
+}
+
+// open opens the regular file rel names.
+func (o *plainOpener) open(rel string) (*os.File, fs.FileInfo, error) {
+	if rel == "." || rel != path.Clean(rel) || !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return nil, nil, fmt.Errorf("%w: not a plain file path", ErrInvalid)
+	}
+	segs := strings.Split(rel, "/")
+	dir, err := o.folder(segs[:len(segs)-1])
 	if err != nil {
 		return nil, nil, err
 	}
-	if real != rel {
-		f.Close()
-		return nil, nil, fmt.Errorf("%w: a link is not followed", ErrInvalid)
+	name := segs[len(segs)-1]
+	info, err := lstatPlain(dir, name)
+	if err != nil {
+		return nil, nil, err
 	}
-	return f, info, nil
+	if err := o.s.allowed(rel); err != nil {
+		return nil, nil, err
+	}
+	// Checked before opening: opening a pipe would wait for a writer.
+	if !info.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%w: not a regular file", ErrInvalid)
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return nil, nil, mapFSErr(err)
+	}
+	got, err := f.Stat()
+	if err != nil || !os.SameFile(info, got) {
+		f.Close()
+		return nil, nil, fmt.Errorf("%w: the file changed while it was being opened", ErrInvalid)
+	}
+	return f, got, nil
 }
