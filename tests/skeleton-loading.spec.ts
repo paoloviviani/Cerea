@@ -410,7 +410,7 @@ for (const vp of VIEWPORTS) {
 			await watchSkeletons(page, "application");
 			// Every request the pane waits on answers at once, so the rule is the only variable.
 			await answerInPage(page, [
-				["/api/v2/user/schedule-grant$", { required: false }],
+				["/api/v3/schedules/access$", { required: false }],
 				["/api/v2/debug/config$", {}],
 				[
 					"/api/v2/user/document-reader$",

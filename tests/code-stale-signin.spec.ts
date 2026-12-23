@@ -36,11 +36,12 @@ test.describe("a stale /code sign-in", () => {
 			const machineRequests: string[] = [];
 			page.on("request", (request) => {
 				const url = new URL(request.url());
+				// Cerea's own timetable (the sidebar's Schedules badge, `/api/v3/schedules`) is not a
+				// machine's.
 				if (
-					url.pathname.includes("/api/v2/code/") &&
-					!url.pathname.endsWith("/api/v2/code/status") &&
-					// Cerea's own timetable (the sidebar's Schedules badge), not a machine.
-					!url.pathname.endsWith("/api/v2/code/schedules")
+					(url.pathname.includes("/api/v2/code/") &&
+						!url.pathname.endsWith("/api/v2/code/status")) ||
+					/\/api\/v3\/(terminals|cloud-environments)\b/.test(url.pathname)
 				) {
 					machineRequests.push(`${request.method()} ${url.pathname}`);
 				}

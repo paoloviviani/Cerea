@@ -91,22 +91,20 @@ async function stub(page: Page) {
 		contentType: "application/json",
 		body: JSON.stringify(body),
 	});
-	await page.route("**/api/v2/code/cloud/availability", (r) =>
-		r.fulfill(
-			plain({
-				enabled: true,
-				reason: null,
-				manager: { reachable: true, runscRegistered: true, ready: true },
-				gatewayAccess: { available: true, reason: null },
-				limit: 3,
-				used: 1,
-				environments: [ENV],
-			})
-		)
-	);
-	await page.route("**/api/v2/code/cloud", (r) =>
+	const { deviceId, ...env } = ENV;
+	await page.route("**/api/v3/cloud-environments", (r) =>
 		r.request().method() === "GET"
-			? r.fulfill(plain({ environments: [ENV], limit: 3, used: 1 }))
+			? r.fulfill(
+					plain({
+						enabled: true,
+						reason: null,
+						hostAvailable: true,
+						gatewayAccess: { available: true, reason: null },
+						limit: 3,
+						used: 1,
+						environments: [{ ...env, computerId: deviceId }],
+					})
+				)
 			: r.continue()
 	);
 }
