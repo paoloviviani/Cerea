@@ -382,11 +382,12 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		}
 	}
 
-	// Seed the cards for approvals already waiting on a subagent: opening
+	// Seed the cards for approvals and questions already waiting on a subagent: opening
 	// the view mid-turn (or re-opening it after an SSE reconnect, whose
 	// cursor only covers the parent) must show the same card the live tail
-	// would have carried. A machine older than the snapshot's `questions`
-	// field sends none: its waiting question returns on the child's next event.
+	// would have carried. A snapshot replays neither `permission.asked` nor
+	// `question.asked`, so both come from its pending lists. A computer older than the
+	// snapshot's `questions` field sends none: its question returns on the child's next event.
 	const seenChildAsks = new Set<string>();
 	const seedChildAsks = async (): Promise<AgentStreamUpdate[]> => {
 		const cards: AgentStreamUpdate[] = [];

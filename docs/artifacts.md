@@ -160,7 +160,7 @@ versions; files have their own **Download**. Files older than the retention peri
 - **Background tasks:** state (Working, Needs you, Done, Failed, Interrupted, Cancelled), with
   **Open**, **Cancel** and **Resume**. When one ends the chat tells you, with a notification if you
   have those on.
-- **Coding-agent sessions:** title, computer, state and **Open in /code**. **Archive** and **Delete**
+- **Coding-agent sessions:** title, computer, state, **Follow here** and **Open in Agents**. **Archive** and **Delete**
   work as in the [Agents panel](agents-panel.md).
 - **Schedules:** whether each is on and when it runs next.
 

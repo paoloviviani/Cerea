@@ -837,3 +837,46 @@ describe("AgentView header block on a phone", () => {
 		expect(getComputedStyle(block).paddingTop).not.toBe("0px");
 	});
 });
+
+describe("AgentView beside a chat, once its stream gave up", () => {
+	it("refuses answers, says it is disconnected, and reconnects on request", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.endStream = true;
+		fake.replies = [];
+		codeDeviceList.devices = [
+			{ id: "d1", name: "Box", status: "paired", online: true },
+		] as typeof codeDeviceList.devices;
+		codeDeviceList.loading = false;
+		const screen = await renderWithApp(AgentView, {
+			deviceId: "d1",
+			agentId: "a1",
+			workspaceId: "w1",
+			embedded: true,
+		});
+		await arrive([
+			{
+				type: MessageUpdateType.Elicitation,
+				subtype: MessageElicitationUpdateType.Request,
+				request: permissionToElicitation({
+					id: "p-old",
+					sessionId: "a1",
+					tool: "bash",
+					title: "run it",
+					patterns: ["x"],
+					metadata: {},
+					always: [],
+				}),
+			},
+		]);
+		await expect.element(screen.getByTestId("agent-disconnected")).toBeVisible();
+		(screen.getByRole("button", { name: "Allow once" }).element() as HTMLElement).click();
+		await expect.element(screen.getByText("Disconnected. Reconnect to answer.")).toBeVisible();
+		expect(fake.replies).toEqual([]);
+
+		const first = fake.release;
+		fake.endStream = false;
+		(screen.getByRole("button", { name: "Reconnect" }).element() as HTMLElement).click();
+		await vi.waitFor(() => expect(fake.release).not.toBe(first));
+		await expect.element(screen.getByTestId("agent-disconnected")).not.toBeInTheDocument();
+	});
+});
