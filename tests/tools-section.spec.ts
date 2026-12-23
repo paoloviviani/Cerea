@@ -226,13 +226,13 @@ test("Speech: a voice from the model's list, then play and download the audio", 
 	await page.getByLabel("Text to speak").fill("Good morning.");
 	await page.getByTestId("speech-submit").click();
 
-	const player = page.getByLabel("Generated speech audio");
+	const player = page.getByLabel("Audio of your text");
 	await expect(player).toBeVisible();
 	// The player really decodes it: half a second of audio.
 	await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.duration)).toBeCloseTo(0.5);
 	const download = page.waitForEvent("download");
 	await page.getByTestId("speech-download").click();
-	expect((await download).suggestedFilename()).toBe("speech.mp3");
+	expect((await download).suggestedFilename()).toBe("speech.wav");
 
 	const calls = (await mockOpenAI.requests()).filter((r) => r.path === "/v1/audio/speech");
 	expect(calls).toHaveLength(1);
