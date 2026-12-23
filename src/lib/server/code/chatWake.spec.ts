@@ -22,7 +22,9 @@ import { saveGrant } from "#lib/server/schedules/grants.ts";
 import { chatRunConfig, type driveTurn } from "#lib/server/schedules/chatTurn.ts";
 import { scriptedTurn } from "#lib/server/schedules/testTurn.ts";
 import {
+	forgetSession,
 	onAgentSessionEnded,
+	rememberChat,
 	runDueWakes,
 	wakeConfig,
 	wakeHeader,
@@ -246,12 +248,59 @@ describe("remembering the chat", () => {
 		expect(await collections.agentSessionChats.countDocuments({})).toBe(1);
 	});
 
-	it("remembers nothing when the deployment's switches are off", async () => {
+	it("remembers the chat with schedules off, and no end wakes it", async () => {
 		flags.schedules = false;
 		const a = await seedConversation();
-		await startFrom(a);
-		expect(await collections.agentSessionChats.countDocuments({})).toBe(0);
+		const session = await startFrom(a);
 		expect(wakesAvailable()).toBe(false);
+		const row = await collections.agentSessionChats.findOne({ sessionId: session.id });
+		expect(row?.conversationId.equals(a)).toBe(true);
+		expect(await onAgentSessionEnded(person.user._id, deviceId, session.id, "ended")).toBe(false);
+		expect(await collections.chatWakes.countDocuments({})).toBe(0);
+	});
+
+	it("keeps a stopped session's chat, wakes nothing for it, and a new prompt clears the stop", async () => {
+		const a = await seedConversation();
+		const session = await startFrom(a);
+		await forgetSession(person.user._id, deviceId, session.id, a);
+		const row = () => collections.agentSessionChats.findOne({ sessionId: session.id });
+		expect(await row()).toMatchObject({ stopped: true });
+		expect(await onAgentSessionEnded(person.user._id, deviceId, session.id, "ended")).toBe(false);
+		await rememberChat(person.user._id, {
+			deviceId,
+			sessionId: session.id,
+			conversationId: a,
+			workspaceId: "ws1",
+			title: "Fix the build",
+			machine: "build box",
+			workspace: "repo",
+		});
+		expect((await row())?.stopped).toBeUndefined();
+		expect(await onAgentSessionEnded(person.user._id, deviceId, session.id, "ended")).toBe(true);
+	});
+
+	it("takes the mark back for a stop that did not happen, never over a newer prompt", async () => {
+		const a = await seedConversation();
+		const session = await startFrom(a);
+		const row = () => collections.agentSessionChats.findOne({ sessionId: session.id });
+		const restore = await forgetSession(person.user._id, deviceId, session.id, a);
+		await restore();
+		expect((await row())?.stopped).toBeUndefined();
+
+		const undo = await forgetSession(person.user._id, deviceId, session.id, a);
+		await collections.agentSessionChats.updateOne(
+			{ sessionId: session.id },
+			{ $set: { updatedAt: new Date(Date.now() + 1000) } }
+		);
+		await undo();
+		expect(await row()).toMatchObject({ stopped: true });
+	});
+
+	it("removes the row of a deleted session", async () => {
+		const a = await seedConversation();
+		const session = await startFrom(a);
+		await forgetSession(person.user._id, deviceId, session.id, a, { deleted: true });
+		expect(await collections.agentSessionChats.countDocuments({})).toBe(0);
 	});
 });
 

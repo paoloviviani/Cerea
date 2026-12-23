@@ -152,7 +152,13 @@ export async function rememberChat(
 			updatedAt: now,
 			...(appSession ? { appSession } : {}),
 		};
-		const unheld = appSession ? {} : { $unset: { appSession: "" as const } };
+		// A prompt puts the session back to work: a stop's mark goes with it.
+		const unheld = {
+			$unset: {
+				stopped: "" as const,
+				...(appSession ? {} : { appSession: "" as const }),
+			},
+		};
 		if (rekey) {
 			// Prefer the row already under the person key: re-keying an old-key row beside it would
 			// raise E11000 on the unique (owner, device, session).
@@ -215,17 +221,19 @@ export async function releaseSession(
 }
 
 /**
- * This chat stopped the session: forget that it is to be picked up for it, and take out an end
- * already waiting for it, so a stopped session never wakes the chat to "carry on". What another
- * chat remembers or has waiting is left alone, and so is a wake whose turn has started (that end
- * is being handled). Returns what puts it back, for a stop that did not happen; a failure partway
- * through puts it back itself.
+ * This chat stopped the session: it is no longer to be picked up for it, and an end already
+ * waiting for it is taken out, so a stopped session never wakes the chat to "carry on". The row
+ * stays, flagged `stopped` (the session is still this chat's: the sidebar reads it); with
+ * `deleted`, for a session that is gone, it goes. What another chat remembers or has waiting is
+ * left alone, and so is a wake whose turn has started (that end is being handled). Returns what
+ * puts it back, for a stop that did not happen; a failure partway through puts it back itself.
  */
 export async function forgetSession(
 	userId: OwnerKey,
 	deviceId: string,
 	sessionId: string,
-	conversationId: ObjectId
+	conversationId: ObjectId,
+	{ deleted = false }: { deleted?: boolean } = {}
 ): Promise<() => Promise<void>> {
 	const owner = await ownerFilterValue(userId);
 	const where = { userId: owner, deviceId, sessionId, conversationId };
@@ -243,6 +251,16 @@ export async function forgetSession(
 		.toArray();
 	const restore = async () => {
 		for (const row of rows) {
+			if (!deleted) {
+				// Only the row as it was read: one remembered again meanwhile stands as it is now.
+				if (!row.stopped) {
+					await collections.agentSessionChats.updateOne(
+						{ _id: row._id, updatedAt: row.updatedAt },
+						{ $unset: { stopped: "" } }
+					);
+				}
+				continue;
+			}
 			try {
 				await collections.agentSessionChats.insertOne(row);
 			} catch (err) {
@@ -270,7 +288,8 @@ export async function forgetSession(
 		}
 	};
 	try {
-		await collections.agentSessionChats.deleteMany(where);
+		if (deleted) await collections.agentSessionChats.deleteMany(where);
+		else await collections.agentSessionChats.updateMany(where, { $set: { stopped: true } });
 		for (const row of waiting) {
 			await collections.chatWakes.updateOne(
 				{ _id: row._id, ...notStarted },
@@ -387,6 +406,7 @@ export async function onAgentSessionEnded(
 		userId: await ownerFilterValue(userId),
 		deviceId,
 		sessionId,
+		stopped: { $ne: true },
 	});
 	if (!remembered) return false;
 	const conversation = await collections.conversations.findOne(
