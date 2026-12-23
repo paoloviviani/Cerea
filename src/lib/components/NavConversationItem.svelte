@@ -191,7 +191,8 @@
 				data-testid="conv-project"
 			>
 				<LucideFolder class="size-3 shrink-0" aria-hidden="true" />
-				<span class="truncate">{projectName}</span>
+				<!-- Beside a mark there is no room for both names and a title: the folder stays. -->
+				<span class={mark ? "sr-only" : "truncate"}>{projectName}</span>
 			</span>
 		{/if}
 		{#if mark}<SessionMark {mark} />{/if}
