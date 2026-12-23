@@ -409,6 +409,10 @@ export async function* executeToolCalls({
 				subtype: MessageToolUpdateType.Call,
 				uuid: p.uuid,
 				call: { name: p.call.name, parameters: p.paramsClean },
+				// Dispatch checks built-ins first, so the name decides which one runs.
+				...(builtinTools?.some((tool) => tool.name === p.call.name)
+					? { builtin: true as const }
+					: {}),
 				...(ranAsReadOnly(p) ? { readOnlyNoAsk: true } : {}),
 				...(nested ? { parentUuid: nested.parentUuid } : {}),
 				...(p.call.id?.trim() ? { originalId: p.call.id } : {}),

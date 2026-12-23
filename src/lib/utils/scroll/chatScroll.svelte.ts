@@ -85,6 +85,9 @@ export class ChatScroll {
 	/** A waiting card's buttons are on screen: in a phone-wide window the jump buttons would sit
 	 * on them. */
 	askOnScreen = $state(false);
+	/** The column is a narrow pane, whatever the window's width: waiting cards are brought into
+	 * view there as in a phone-wide window. */
+	narrowPane = false;
 	private visibleAsks = new Set<HTMLElement>();
 	/** What watches each of those button rows. */
 	private askWatchers = new Map<HTMLElement, IntersectionObserver>();
@@ -230,7 +233,8 @@ export class ChatScroll {
 
 	/**
 	 * A card with buttons for the user appeared (`actions` is its row of buttons, the card the
-	 * closest `[data-ask-card]`, whose value identifies it). In a phone-wide window read mode
+	 * closest `[data-ask-card]`, whose value identifies it). In a phone-wide window or a narrow
+	 * pane (`narrowPane`) read mode
 	 * parks the view at the turn's start, so a card further down would wait behind the composer:
 	 * the view moves down until the buttons clear it (see `showAsk`). Once per card, and once
 	 * more if a picture in it loads before the user touched the transcript or the card.
@@ -309,7 +313,7 @@ export class ChatScroll {
 			controller.afterGesture(() => this.revealNextAsk());
 			return false;
 		}
-		if (window.matchMedia(DESKTOP_MEDIA_QUERY).matches) return true;
+		if (!this.narrowPane && window.matchMedia(DESKTOP_MEDIA_QUERY).matches) return true;
 		if (this.firstAsk()?.[1] !== card) return false;
 		const focused = document.activeElement?.closest<HTMLElement>("[data-ask-card]");
 		if (focused && focused !== card && [...this.asks.values()].includes(focused)) return false;

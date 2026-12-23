@@ -213,7 +213,8 @@ same checks and approval cards. Variable: `CHAT_CODE_MODE`.
 A long chat is summarized for the assistant when it reaches a share of the model's context window:
 80 per cent unless you set another number from 30 to 90. Users still see every message. It applies
 to every model whose context window is known; there is no off switch. Variable:
-`CHAT_COMPACTION_PERCENT`.
+`CHAT_COMPACTION_PERCENT`. The deploy kit does not pass it to the chat by itself: set the number
+here, or the variable in `compose.override.yaml`.
 
 ### Browser use
 
