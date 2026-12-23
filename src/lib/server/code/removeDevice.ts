@@ -6,7 +6,8 @@
  */
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { dropMachineConnection } from "#lib/server/code/machines.ts";
+import { dropMachineConnection, liveMachineToken } from "#lib/server/code/machines.ts";
+import { endDeviceSignIn, markSignInRemoved } from "#lib/server/code/endSignIn.ts";
 import { disableSchedulesForDevice } from "#lib/server/code/scheduleAgentExecutor.ts";
 import { deleteCodeDeviceAttachments } from "#lib/server/codeAttachments.ts";
 import { resetLocalListCache } from "#lib/server/mcp/local.ts";
@@ -36,7 +37,7 @@ export async function removeOwnedDevice(
 	// The row stays as a tombstone (PROTOCOL.md §4): deleting it would let the same machine id
 	// pair again by itself on its next connect. A row the gateway revoked (`revokedAt`) is listed
 	// with its re-enroll banner; clearing the mark makes it the same hidden tombstone.
-	const result = await collections.codeDevices.updateOne(owned, {
+	const device = await collections.codeDevices.findOneAndUpdate(owned, {
 		$set: { status: "revoked", updatedAt: new Date() },
 		$unset: {
 			revokedAt: "",
@@ -47,12 +48,21 @@ export async function removeOwnedDevice(
 			mcpServersAt: "",
 		},
 	});
-	if (result.matchedCount === 0) return { ok: false, reason: "not_found" };
+	if (!device) return { ok: false, reason: "not_found" };
+	// Read before the link is dropped. A cloud environment's link holds a token of Cerea's own.
+	const liveToken = device.cloudEnvironmentId ? undefined : liveMachineToken(deviceId);
+	await markSignInRemoved(device, liveToken).catch((err) =>
+		logger.error({ err, deviceId }, "failed to refuse a removed device's tokens")
+	);
 	// After the tombstone: a reconnect that follows the drop finds the row revoked.
 	resetLocalListCache(deviceId);
 	dropMachineConnection(deviceId, 4403, "revoked by owner");
 	// Clean-up runs behind the response: the row is already tombstoned, and the person's click
-	// must not wait on GridFS or the scheduler. A failure is logged, not surfaced.
+	// must not wait on GridFS, the scheduler or the identity provider. A failure is logged, not
+	// surfaced.
+	void endDeviceSignIn(device, liveToken).catch((err) =>
+		logger.error({ err, deviceId }, "failed to end a removed device's sign-in")
+	);
 	// What the device's sessions were sent goes with it: nothing could authorize reading it again.
 	void deleteCodeDeviceAttachments(deviceId).catch((err) =>
 		logger.error({ err, deviceId }, "failed to delete a revoked device's attachments")
