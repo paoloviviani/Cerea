@@ -82,6 +82,25 @@ it: an app has none, even when its user is an administrator.
   model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
 - **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
 
+## Connector settings and the choice of browser
+
+- **One implementation:** `server/mcp/manage.ts` serves the web's `/api/v2/mcp/connectors` and
+  `/api/v3/connectors`; it refuses with `ConnectorRefusal`, which each words its own way. The API
+  is never an administrator: a deployment's connector is read-only apart from the switch, the
+  user's sign-in and their own key.
+- **Secrets are never answered**, header prefixes included. A personal connector's address is
+  answered as the user typed it, as on the web. `health.ts` removes a credential a server echoes
+  from the error it records and logs.
+- **A computer's connector** is listed and switched only; every other call answers `conflict`.
+- **Signing in** (`POST /connectors/sign-in`) returns the address to open in the system browser,
+  which must be signed in to Cerea as the same user. The callback ends on `/mcp/signed-in`
+  instead of the chat. That page and `/mcp/callback` are open to a signed-out browser: nothing is
+  exchanged or spent then, and the user is told to sign in and come back.
+- **The outcome** shows in the connector's `status`, and the feed's `connector` event says to read
+  it.
+- **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
+- **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the web's route.
+
 ## Writing schemas
 
 The builder (`document.ts`) fails on the first two and the last two of these, naming the entry.

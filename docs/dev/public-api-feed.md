@@ -69,6 +69,7 @@ details with the other endpoints.
 | `task`         | `id`, `conversationId`, `state`                                             |
 | `schedule_run` | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days       |
 | `conversation` | `conversationId`, `change`: created, renamed, archived, unarchived, deleted |
+| `connector`    | `connectorId`, `change`: created, changed, deleted                          |
 
 There is no history: after a reconnect, the new snapshot replaces what the client held. Ignore
 kinds and states you do not know. The server closes the stream after 10 minutes.
@@ -89,6 +90,12 @@ The conversation list is all of a user's conversations, so it is read only on it
 reply ended, and otherwise every 60 seconds (15 with the bus down). The index
 `{ userId, sessionId, archivedAt, title, _id }` covers the read: keep its projection to `_id`,
 `title` and `archivedAt`, or every document is fetched again.
+
+`connector` covers the connectors the user sees, except those on computers: the row, their own
+sign-in or key, and their switch. Like the conversation list it is read on its doorbell
+(`connectors:{owner}`, rung by `mcp/manage.ts`, the switch and a stored sign-in) and otherwise
+every 60 seconds, which is how an administrator's change arrives. It is not in the snapshot: after
+a reconnect, list the connectors again.
 
 A new kind of thing, agent sessions next, is one more source: a field of the snapshot and an event
 kind, added without changing the others.

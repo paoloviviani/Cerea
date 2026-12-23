@@ -1,0 +1,522 @@
+/**
+ * Adding, changing and signing in to connectors over `/api/v3`, against a real MCP server that is
+ * also its own authorization server (`tests/mock-mcp.ts`). The mock is reached as
+ * `https://mock.test`, since the API takes only HTTPS: the two guarded fetches are the only thing
+ * that knows where that is.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ObjectId } from "mongodb";
+
+const mockAt = vi.hoisted(() => ({ origin: "", requests: [] as string[] }));
+const local = (url: string | URL) => {
+	mockAt.requests.push(String(url));
+	return String(url).replace("https://mock.test", mockAt.origin);
+};
+vi.mock("#lib/server/urlSafety.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/urlSafety.ts")>();
+	const reach = (url: string | URL, init?: RequestInit) => real.mcpFetch(local(url), init);
+	return {
+		...real,
+		ssrfSafeFetch: reach,
+		mcpFetch: (url: string | URL, init?: RequestInit) =>
+			String(url).startsWith("https://mock.test") ? reach(url, init) : real.mcpFetch(url, init),
+	};
+});
+vi.mock("#lib/server/auth.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/auth.ts")>()),
+	loginEnabled: true,
+}));
+vi.mock("#lib/server/schedules/grants.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/schedules/grants.ts")>()),
+	accessTokenFor: async (userId: unknown) => ({
+		value: `gw-${String(userId)}`,
+		expiresAt: new Date(Date.now() + 3_600_000),
+	}),
+}));
+vi.mock("#lib/server/gatewaySession.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/gatewaySession.ts")>()),
+	gatewaySessionCheck: async () => undefined,
+}));
+vi.mock("#lib/server/mcp/registry.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/mcp/registry.ts")>()),
+	getMcpServers: () => [{ name: "Search", url: "https://search.internal.test/mcp?key=sk-env" }],
+}));
+const computers = vi.hoisted(() => new Map<string, string>());
+vi.mock("#lib/server/mcp/local.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/mcp/local.ts")>()),
+	localConnectorViews: async (userId: unknown) => {
+		const key = computers.get(String(userId));
+		return key
+			? [
+					{
+						key,
+						name: "Folders",
+						scope: "user",
+						local: { state: "ready" },
+						enabled: false,
+						connected: true,
+						tools: [],
+					},
+				]
+			: [];
+	},
+}));
+
+const { env } = await import("$env/dynamic/private");
+env.MCP_ALLOW_INSECURE_URLS = "true";
+process.env.CHAT_SECRET_KEY ||= "connectors-api-spec";
+const database = await import("#lib/server/database.ts");
+await database.ready;
+const { collections } = database;
+const { logger } = await import("#lib/server/logger.ts");
+const { seal } = await import("#lib/server/mcp/secretBox.ts");
+const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
+const { testCaller } = await import("./appCaller.ts");
+const { eventReader } = await import("./apiHarness.ts");
+const { eventStream } = await import("../events.ts");
+const { eventSchemas } = await import("#lib/api/v3/events.ts");
+const api = await import("#lib/api/v3/connectors.ts");
+const { startMockMcp } = await import("../../../../../../tests/mock-mcp.ts");
+const R = "../../../../../routes";
+const connectors = await import(`${R}/api/v3/connectors/+server.ts`);
+const detail = await import(`${R}/api/v3/connectors/detail/+server.ts`);
+const check = await import(`${R}/api/v3/connectors/check/+server.ts`);
+const signIn = await import(`${R}/api/v3/connectors/sign-in/+server.ts`);
+const signOut = await import(`${R}/api/v3/connectors/sign-out/+server.ts`);
+const key = await import(`${R}/api/v3/connectors/key/+server.ts`);
+const callback = await import(`${R}/mcp/callback/+server.ts`);
+
+type Caller = Awaited<ReturnType<typeof testCaller>>;
+
+let mock: Awaited<ReturnType<typeof startMockMcp>>;
+let keyed: Awaited<ReturnType<typeof startMockMcp>>;
+const logs: unknown[] = [];
+
+beforeAll(async () => {
+	mock = await startMockMcp(0, { oauth: { origin: "https://mock.test" } });
+	mockAt.origin = mock.origin;
+	keyed = await startMockMcp(0, { token: "sk-right-key" });
+	for (const level of ["debug", "info", "warn", "error"] as const) {
+		vi.spyOn(logger, level).mockImplementation((...args: unknown[]) => void logs.push(args));
+	}
+});
+
+afterEach(async () => {
+	logs.length = 0;
+	mockAt.requests.length = 0;
+	computers.clear();
+	await cleanupTestData();
+	await Promise.all(
+		[
+			collections.mcpConnectors,
+			collections.mcpTokens,
+			collections.mcpOauthPending,
+			collections.connectorSwitches,
+			collections.connectorModes,
+		].map((c) => c.deleteMany({}))
+	);
+});
+
+afterAll(async () => {
+	await mock.close();
+	await keyed.close();
+});
+
+const post = (who: Caller["app"], route: { POST: never } | object, path: string, body: object) =>
+	who((route as { POST: Parameters<Caller["app"]>[0] }).POST, `/api/v3/connectors${path}`, {
+		method: "POST",
+		body,
+	});
+const add = (who: Caller["app"], body: object) => post(who, connectors, "", body);
+const patch = (who: Caller["app"], body: object) =>
+	who(connectors.PATCH, "/api/v3/connectors", { method: "PATCH", body });
+const remove = (who: Caller["app"], id: string) =>
+	who(connectors.DELETE, `/api/v3/connectors?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+const read = (who: Caller["app"], id: string) =>
+	who(detail.GET, `/api/v3/connectors/detail?id=${encodeURIComponent(id)}`);
+const putKey = (who: Caller["app"], body: object) =>
+	who(key.PUT, "/api/v3/connectors/key", { method: "PUT", body });
+
+async function seed(owner: Caller, fields: object = {}) {
+	const _id = new ObjectId();
+	await collections.mcpConnectors.insertOne({
+		_id,
+		userId: owner.user._id,
+		scope: "user",
+		name: "Notes",
+		url: "https://mock.test/mcp",
+		auth: "none",
+		createdAt: new Date(),
+		updatedAt: new Date(),
+		...fields,
+	} as never);
+	return `connector:${_id}`;
+}
+const row = (id: string) =>
+	collections.mcpConnectors.findOne({ _id: new ObjectId(id.slice("connector:".length)) });
+
+/** Every call that names one connector. */
+const everyCall = (who: Caller["app"], id: string) => ({
+	detail: () => read(who, id),
+	patch: () => patch(who, { id, name: "Renamed" }),
+	delete: () => remove(who, id),
+	check: () => post(who, check, "/check", { id }),
+	signIn: () => post(who, signIn, "/sign-in", { id }),
+	signOut: () => post(who, signOut, "/sign-out", { id }),
+	key: () => putKey(who, { id, key: "sk-mine" }),
+});
+const statuses = async (calls: Record<string, () => Promise<Response>>) =>
+	Object.fromEntries(
+		await Promise.all(Object.entries(calls).map(async ([name, f]) => [name, (await f()).status]))
+	);
+const all = (status: number) =>
+	Object.fromEntries(Object.keys(everyCall(null as never, "")).map((name) => [name, status]));
+
+describe("who may call what", () => {
+	it("is 404 for another user's connector, 401 signed out, and nothing changes", async () => {
+		const who = await testCaller();
+		const other = await testCaller();
+		const id = await seed(who);
+		expect(await statuses(everyCall(other.app, id))).toEqual(all(404));
+		expect(await statuses(everyCall(other.web, id))).toEqual(all(404));
+		expect(await statuses(everyCall(who.signedOut, id))).toEqual(all(401));
+		expect((await add(who.signedOut, { name: "A", url: "https://mock.test/mcp" })).status).toBe(
+			401
+		);
+		expect((await row(id))?.name).toBe("Notes");
+		expect(mockAt.requests).toEqual([]);
+	});
+
+	it("treats a deployment connector as read-only, also for an administrator's app", async () => {
+		const admin = await testCaller();
+		await collections.users.updateOne({ _id: admin.user._id }, { $set: { isAdmin: true } });
+		const id = await seed(admin, {
+			scope: "deployment",
+			auth: "token",
+			tokenSealed: seal("sk-deployment"),
+			url: "https://mock.test/mcp?key=sk-in-url",
+			lastError: "upstream said sk-echo",
+		});
+		for (const name of ["patch", "delete", "check"] as const) {
+			const res = await everyCall(admin.app, id)[name]();
+			expect([name, res.status]).toEqual([name, 403]);
+		}
+		expect((await patch(admin.app, { id: "base:Search", name: "X" })).status).toBe(403);
+		expect((await remove(admin.app, "base:Search")).status).toBe(403);
+		const seen = await (await read(admin.app, id)).text();
+		expect(seen).not.toMatch(/sk-deployment|sk-in-url|sk-echo/);
+		expect(api.getConnectorEndpoint.response.parse(JSON.parse(seen))).toMatchObject({
+			manageable: false,
+			lastError: "Could not list its tools",
+			auth: { type: "key" },
+			credentialStored: true,
+		});
+		const base = await (await read(admin.app, "base:Search")).text();
+		expect(base).not.toContain("sk-env");
+		expect(JSON.parse(base)).toMatchObject({ auth: { type: "managed" }, manageable: false });
+		// No way to add one for the deployment: the field does not exist.
+		const added = await add(admin.app, {
+			name: "Mine",
+			url: "https://mock.test/mcp",
+			auth: { type: "none" },
+			scope: "deployment",
+		});
+		expect(added.status).toBe(201);
+		expect((await added.json()).kind).toBe("personal");
+		expect((await row(id))?.name).toBe("Notes");
+
+		// One the administrator switched off is offered to nobody.
+		await collections.connectorModes.insertOne({
+			key: id,
+			mode: "off",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		expect((await read(admin.app, id)).status).toBe(404);
+		expect((await post(admin.app, signIn, "/sign-in", { id })).status).toBe(404);
+	});
+
+	it("answers `conflict` for a computer's connector, which stays switchable", async () => {
+		const who = await testCaller();
+		const other = await testCaller();
+		const id = "local:machine:folders";
+		computers.set(String(who.user._id), id);
+		expect(await statuses(everyCall(who.app, id))).toEqual(all(409));
+		expect(await statuses(everyCall(other.app, id))).toEqual(all(404));
+		expect((await patch(who.app, { id, enabled: true })).status).toBe(200);
+		expect((await patch(who.app, { id, enabled: true, name: "X" })).status).toBe(409);
+	});
+});
+
+describe("adding and changing", () => {
+	it("adds with a key, lists the tools and never answers the key", async () => {
+		const who = await testCaller();
+		const url = "https://mock.test/mcp";
+		mockAt.origin = keyed.origin;
+		const res = await add(who.app, {
+			name: "Keyed",
+			url,
+			description: "Sums.",
+			auth: { type: "key", key: "sk-right-key" },
+		});
+		mockAt.origin = mock.origin;
+		expect(res.status).toBe(201);
+		const text = await res.text();
+		expect(text).not.toContain("sk-right-key");
+		const added = api.createConnectorEndpoint.response.parse(JSON.parse(text));
+		expect(added).toMatchObject({
+			auth: { type: "key", header: null },
+			credentialStored: true,
+			manageable: true,
+			description: "Sums.",
+			lastError: null,
+		});
+		expect(added.tools.map((t) => t.name).sort()).toEqual(["add", "echo"]);
+		expect(await row(added.id)).toMatchObject({ tokenPrefix: "Bearer " });
+		expect(JSON.stringify(logs)).not.toContain("sk-right-key");
+
+		// A header of its own carries the key bare.
+		const changed = await patch(who.app, {
+			id: added.id,
+			auth: { type: "key", header: "X-API-Key" },
+		});
+		expect(changed.status).toBe(200);
+		expect(await row(added.id)).toMatchObject({ tokenHeader: "X-API-Key", tokenPrefix: "" });
+		expect((await patch(who.app, { id: added.id, auth: { type: "none" } })).status).toBe(200);
+		expect((await row(added.id))?.tokenSealed).toBeUndefined();
+	});
+
+	it("keeps a typed secret out of answers and logs when another field is wrong", async () => {
+		const who = await testCaller();
+		const secret = "sk-typed-secret";
+		for (const body of [
+			{ name: "A", url: "not a url", auth: { type: "key", key: secret } },
+			{ name: "A", url: "http://mock.test/mcp", auth: { type: "key", key: secret } },
+			{ name: "A", url: "https://mock.test/mcp", auth: { type: "key", key: `${secret}\n` + "é" } },
+			{ name: "", url: "https://mock.test/mcp", auth: { type: "key", key: secret } },
+			{
+				name: "A",
+				url: "https://mock.test/mcp",
+				scopes: ["x"],
+				auth: { type: "key", key: secret },
+			},
+		]) {
+			const res = await add(who.app, body);
+			expect(res.status).toBe(400);
+			expect(await res.text()).not.toContain(secret);
+		}
+		expect(JSON.stringify(logs)).not.toContain(secret);
+		expect(mockAt.requests).toEqual([]);
+		expect(await collections.mcpConnectors.countDocuments()).toBe(0);
+	});
+
+	it("names the field of a refusal, before any outbound request", async () => {
+		const who = await testCaller();
+		await seed(who);
+		const clash = await add(who.app, { name: "notes", url: "https://mock.test/mcp" });
+		expect(await clash.json()).toMatchObject({ status: 409, code: "conflict" });
+		const http = await add(who.app, { name: "B", url: "http://mock.test/mcp" });
+		expect(await http.json()).toMatchObject({ status: 400, fields: ["body.url"] });
+		const scopes = await add(who.app, {
+			name: "B",
+			url: "https://mock.test/mcp",
+			auth: { type: "none" },
+			scopes: ["read"],
+		});
+		expect(await scopes.json()).toMatchObject({ status: 400, fields: ["body.scopes"] });
+		expect(mockAt.requests).toEqual([]);
+	});
+
+	it("changes only what is sent, and a new address drops sign-ins and tools", async () => {
+		const who = await testCaller();
+		const id = await seed(who, {
+			description: "Keep me",
+			scopes: ["a"],
+			tools: [{ name: "old" }],
+		});
+		const connectorId = new ObjectId(id.slice("connector:".length));
+		const token = () =>
+			collections.mcpTokens.insertOne({
+				_id: new ObjectId(),
+				connectorId,
+				userId: who.user._id,
+				accessTokenSealed: seal("t"),
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			} as never);
+		await token();
+		expect((await patch(who.app, { id, name: "Renamed", appsAllowed: false })).status).toBe(200);
+		expect(await row(id)).toMatchObject({
+			name: "Renamed",
+			description: "Keep me",
+			scopes: ["a"],
+			appsAllowed: false,
+		});
+		expect(await collections.mcpTokens.countDocuments({ connectorId })).toBe(1);
+
+		expect((await patch(who.app, { id, scopes: ["b"] })).status).toBe(200);
+		expect(await collections.mcpTokens.countDocuments({ connectorId })).toBe(0);
+
+		await token();
+		const moved = await patch(who.app, { id, url: "https://mock.test/mcp2", description: "" });
+		expect(moved.status).toBe(200);
+		expect(await collections.mcpTokens.countDocuments({ connectorId })).toBe(0);
+		expect((await row(id))?.description).toBeUndefined();
+		expect((await row(id))?.tools ?? []).not.toContainEqual({ name: "old" });
+	});
+
+	it("switches and changes together, or neither", async () => {
+		const who = await testCaller();
+		const id = await seed(who);
+		await seed(who, { name: "Taken" });
+		expect((await patch(who.app, { id, enabled: false, name: "Taken" })).status).toBe(409);
+		expect(await collections.connectorSwitches.countDocuments()).toBe(0);
+		await collections.connectorSwitches.insertOne({
+			userId: who.user._id,
+			off: Array.from({ length: 500 }, (_, i) => `connector:${i}`),
+			on: [],
+		} as never);
+		expect((await patch(who.app, { id, enabled: false, name: "New" })).status).toBeGreaterThan(399);
+		expect((await row(id))?.name).toBe("Notes");
+	});
+
+	it("removes a personal connector and its sign-ins", async () => {
+		const who = await testCaller();
+		const id = await seed(who);
+		await collections.mcpTokens.insertOne({
+			connectorId: new ObjectId(id.slice("connector:".length)),
+			userId: who.user._id,
+			accessTokenSealed: seal("t"),
+		} as never);
+		expect((await remove(who.app, id)).status).toBe(204);
+		expect(await row(id)).toBeNull();
+		expect(await collections.mcpTokens.countDocuments()).toBe(0);
+	});
+
+	it("checks by listing the tools again, and probes one without a key", async () => {
+		const who = await testCaller();
+		mockAt.origin = keyed.origin;
+		const id = await seed(who, { auth: "token", tokenSealed: seal("sk-wrong-key") });
+		const failed = await (await post(who.app, check, "/check", { id })).text();
+		expect(failed).not.toContain("sk-wrong-key");
+		expect(JSON.parse(failed).lastError).toBeTruthy();
+		await collections.mcpConnectors.updateOne({}, { $set: { tokenSealed: seal("sk-right-key") } });
+		const ok = await (await post(who.app, check, "/check", { id })).json();
+		expect(ok.lastError).toBeNull();
+		expect(ok.tools).toHaveLength(2);
+
+		mockAt.origin = mock.origin;
+		const open = await seed(who, { name: "Wants sign-in" });
+		const probed = await (await post(who.app, check, "/check", { id: open })).json();
+		expect(probed).toMatchObject({ auth: { type: "oauth" }, status: "needs_sign_in" });
+	});
+});
+
+describe("an own key", () => {
+	it("stores and tries the user's key for a connector where each brings one", async () => {
+		const admin = await testCaller();
+		const who = await testCaller();
+		mockAt.origin = keyed.origin;
+		const id = await seed(admin, { scope: "deployment", auth: "user-key" });
+		const refused = await (await putKey(who.app, { id, key: "sk-bad-key" })).text();
+		expect(refused).not.toContain("sk-bad-key");
+		expect(JSON.parse(refused)).toMatchObject({ keyRefused: true, credentialStored: true });
+		const ok = await (await putKey(who.app, { id, key: "sk-right-key" })).json();
+		expect(ok).toMatchObject({ keyRefused: false, credentialStored: true, status: "ready" });
+		expect((await (await putKey(who.app, { id })).json()).status).toBe("ready");
+		expect((await read(admin.app, id).then((r) => r.json())).credentialStored).toBe(false);
+		expect((await post(who.app, signOut, "/sign-out", { id })).status).toBe(200);
+		expect(await collections.mcpTokens.countDocuments()).toBe(0);
+		expect((await putKey(who.app, { id })).status).toBe(409);
+		mockAt.origin = mock.origin;
+		expect((await putKey(who.app, { id: await seed(who), key: "k" })).status).toBe(409);
+		expect(JSON.stringify(logs)).not.toMatch(/sk-bad-key|sk-right-key/);
+	});
+});
+
+describe("signing in", () => {
+	it("goes round: add, sign in, the browser comes back to the small page, ready", async () => {
+		const who = await testCaller();
+		const other = await testCaller();
+		const res = await add(who.app, { name: "OAuth", url: "https://mock.test/mcp" });
+		const { id, status, auth, canSignIn } = await res.json();
+		expect([status, auth.type, canSignIn]).toEqual(["needs_sign_in", "oauth", true]);
+
+		const started = await post(who.app, signIn, "/sign-in", { id });
+		expect(started.status).toBe(200);
+		const { authorizeUrl } = await started.json();
+		expect(authorizeUrl).toMatch(/^https:\/\/mock\.test\/authorize\?/);
+		const consent = await fetch(authorizeUrl.replace("https://mock.test", mock.origin), {
+			redirect: "manual",
+		});
+		const back = new URL(consent.headers.get("location") as string);
+		const path = `${back.pathname}${back.search}`;
+
+		// Another user's browser cannot finish it, and is told so on the same page.
+		const wrong = await other.web(callback.GET, path);
+		expect(wrong.headers.get("location")).toContain(
+			"/mcp/signed-in?mcp=failed&mcpDetail=wrong-user"
+		);
+
+		// The state was spent by that: start again.
+		const again = await (await post(who.app, signIn, "/sign-in", { id })).json();
+		const second = await fetch(again.authorizeUrl.replace("https://mock.test", mock.origin), {
+			redirect: "manual",
+		});
+		const good = new URL(second.headers.get("location") as string);
+		const done = await who.web(callback.GET, `${good.pathname}${good.search}`);
+		expect(done.headers.get("location")).toContain("/mcp/signed-in?mcp=connected");
+		const after = await (await read(who.app, id)).json();
+		expect(after).toMatchObject({ status: "ready", credentialStored: true, lastError: null });
+		expect((await (await read(who.app, id)).text()).includes("mock-access-")).toBe(false);
+		expect(JSON.stringify(logs)).not.toContain("mock-access-");
+
+		const out = await (await post(who.app, signOut, "/sign-out", { id })).json();
+		expect(out).toMatchObject({ status: "needs_sign_in", credentialStored: false });
+	});
+
+	it("refuses one with no sign-in, or no way to register", async () => {
+		const who = await testCaller();
+		const none = await seed(who);
+		expect((await post(who.app, signIn, "/sign-in", { id: none })).status).toBe(409);
+		expect((await post(who.app, signIn, "/sign-in", { id: "base:Search" })).status).toBe(409);
+	});
+});
+
+describe("the event feed", () => {
+	it("says which connector changed, to its user", async () => {
+		const who = await testCaller();
+		const other = await testCaller();
+		const open = (caller: Caller) => {
+			const stop = new AbortController();
+			const stream = eventStream(
+				new Request("http://localhost/api/v3/events", { signal: stop.signal }),
+				caller.locals,
+				{ minGapMs: 0 }
+			);
+			return { ...eventReader(stream), stop: () => stop.abort() };
+		};
+		const mine = open(who);
+		const theirs = open(other);
+		await mine.next();
+		await theirs.next();
+		const next = async (stream: ReturnType<typeof open>) => {
+			const got = await stream.next();
+			if (got === "closed") throw new Error("closed");
+			expect(got.event).toBe("connector");
+			return eventSchemas.connector.strict().parse(got.data);
+		};
+		const added = await (
+			await add(who.app, { name: "A", url: "https://mock.test/x", auth: { type: "none" } })
+		).json();
+		expect(await next(mine)).toEqual({ connectorId: added.id, change: "created" });
+		// A change made in the web, by the old route's switch.
+		await patch(who.web, { id: added.id, enabled: false });
+		expect(await next(mine)).toEqual({ connectorId: added.id, change: "changed" });
+		await remove(who.app, added.id);
+		expect(await next(mine)).toEqual({ connectorId: added.id, change: "deleted" });
+		await expect(theirs.next(300)).rejects.toThrow("no event in time");
+		mine.stop();
+		theirs.stop();
+	});
+});
