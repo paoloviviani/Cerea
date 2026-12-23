@@ -626,6 +626,43 @@ describe("NavMenu's paging", () => {
 		screen.unmount();
 	});
 
+	it("drops a page of the list it had before a refresh, and reads the new one's", async () => {
+		const asked: string[] = [];
+		let answer = () => {};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (!url.includes("/api/v3/conversations")) return Response.json({});
+				asked.push(url);
+				if (url.endsWith("cursor=after-first")) {
+					await new Promise<void>((resolve) => (answer = resolve));
+					return Response.json(chatListBody([{ id: "old", title: "Stale chat", updatedAt: at }]));
+				}
+				return Response.json(chatListBody([{ id: "next", title: "Next chat", updatedAt: at }]));
+			})
+		);
+		const props = (title: string, nextCursor: string) =>
+			({
+				conversations: [{ id: title, title, updatedAt: new Date() }],
+				nextCursor,
+				user: { username: "ada" },
+				gatewayIsAdmin: false,
+			}) as never;
+		const screen = await renderWithApp(NavMenu, props("First chat", "after-first"), {
+			page: { data: { models: [] } },
+			baseElement: host,
+			context: new Map<unknown, unknown>([[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false }]]),
+		});
+		await vi.waitFor(() => expect(asked).toHaveLength(1));
+		await screen.rerender(props("Refreshed chat", "after-refresh"));
+		answer();
+		await vi.waitFor(() => expect(host.textContent).toContain("Next chat"));
+		expect(asked[1]).toMatch(/cursor=after-refresh$/);
+		expect(host.textContent).not.toContain("Stale chat");
+		screen.unmount();
+	});
+
 	it("asks for nothing more when the first page was the last", async () => {
 		const fetch = vi.fn(async () => Response.json({}));
 		vi.stubGlobal("fetch", fetch);

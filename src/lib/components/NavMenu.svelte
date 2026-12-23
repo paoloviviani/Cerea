@@ -195,8 +195,15 @@
 		if (loadingMore || !hasMore) return;
 		loadingMore = true;
 		try {
-			// A failed read ends the paging.
-			const result = await listChats({ cursor: after }).catch(() => null);
+			let result: Awaited<ReturnType<typeof listChats>> | null;
+			for (;;) {
+				if (!hasMore) return;
+				const from = after;
+				// A failed read ends the paging.
+				result = await listChats({ cursor: from }).catch(() => null);
+				// A list refreshed while waiting has another cursor: this page was the old list's.
+				if (after === from) break;
+			}
 			after = result?.nextCursor ?? null;
 
 			// A list that shifted between pages can hand back a chat already shown:
