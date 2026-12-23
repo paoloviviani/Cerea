@@ -118,8 +118,14 @@ export interface ContextInput {
 	reviewedArgs: unknown;
 	/** Calls of another session of the same work (a sub-agent's root): counted, never listed. */
 	otherCalls?: PriorCall[];
-	/** The agent frame: the larger budgets of part 1. */
+	/**
+	 * The agent frame: the larger budgets of part 1, its further lines indented, calls like the
+	 * reviewed command listed first, and the line that says it already ran. Without it (the chat's
+	 * reviewer) the input is what it was before these.
+	 */
 	agentBudget?: boolean;
+	/** How often the reviewed command already ran, when counted over more than the calls given. */
+	ranBefore?: number;
 }
 
 function cap(text: string, max: number): string {
@@ -163,7 +169,10 @@ function userWords(
 		(m) => m.origin !== undefined && TRUSTED_ORIGINS.has(m.origin) && m.text.trim()
 	);
 	if (own.length === 0) return null;
-	const lines = own.map((m) => `[${dateOf(m.at)}] ${indented(capKeepLines(m.text, perMessage))}`);
+	const lines = own.map((m) => {
+		const text = capKeepLines(m.text, perMessage);
+		return `[${dateOf(m.at)}] ${agent ? indented(text) : text}`;
+	});
 	const keep = new Set<number>([0, lines.length - 1]);
 	let used = [...keep].reduce((n, i) => n + lines[i].length + 1, 0);
 	for (let i = lines.length - 2; i > 0; i--) {
@@ -263,7 +272,7 @@ function argsText(args: unknown): string {
 }
 
 /** A call's command with its whitespace normalised, or `undefined` when it has none. */
-function commandOf(args: unknown): string | undefined {
+export function commandOf(args: unknown): string | undefined {
 	return firstString(argsObject(args), ["command", "cmd", "script"])?.replace(/\s+/g, " ");
 }
 
@@ -584,9 +593,13 @@ export function buildTargets(
 export function buildRepeated(reviewedArgs: unknown, calls: PriorCall[]): string | null {
 	const command = commandOf(reviewedArgs);
 	if (!command) return null;
-	const n = calls.filter(
-		(c) => c.completed !== false && !c.sameRound && commandOf(c.args) === command
-	).length;
+	return repeatedLine(
+		calls.filter((c) => c.completed !== false && !c.sameRound && commandOf(c.args) === command)
+			.length
+	);
+}
+
+function repeatedLine(n: number): string | null {
 	return n ? `The same command already ran ${n} time(s) earlier in this session.` : null;
 }
 
@@ -610,16 +623,25 @@ export function buildReviewContext(input: ContextInput): ReviewContext {
 	const modelPrompts = buildModelPrompts(input.modelPrompts);
 	const left = BUDGET.part2Chars - (modelPrompts ? modelPrompts.length + 1 : 0);
 	const words = userWords(input.userMessages, input.agentBudget);
-	const repeated = buildRepeated(input.reviewedArgs, [
-		...(input.priorCalls ?? []),
-		...(input.otherCalls ?? []),
-	]);
+	const repeated = !input.agentBudget
+		? null
+		: input.ranBefore !== undefined
+			? repeatedLine(input.ranBefore)
+			: buildRepeated(input.reviewedArgs, [
+					...(input.priorCalls ?? []),
+					...(input.otherCalls ?? []),
+				]);
 	return {
 		userWords: words?.text ?? null,
 		// A command that already ran may be a request already carried out: it does not count again.
 		requestsKnown: !!words?.complete && input.priorCalls !== undefined && !repeated,
 		targets: buildTargets(input.reviewedArgs, input.userMessages, input.priorCalls),
-		agentDid: buildAgentDid(input.priorCalls, input.agentExplanation, left, input.reviewedArgs),
+		agentDid: buildAgentDid(
+			input.priorCalls,
+			input.agentExplanation,
+			left,
+			input.agentBudget ? input.reviewedArgs : undefined
+		),
 		modelPrompts,
 		...(repeated ? { repeated } : {}),
 	};

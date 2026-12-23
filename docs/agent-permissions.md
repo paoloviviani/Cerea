@@ -209,14 +209,15 @@ words.** A later message can take a request back, and pasted text can read like 
 the reviewer gets a stricter text instead, and **more actions come to you as cards**. Among other
 cases, this happens when:
 
-- you typed a message on the computer itself, or the session holds any other message Cerea cannot
-  tell was yours, such as one older than 90 days;
+- you typed a message on the computer itself (Cerea usually notices this, but not always), or the
+  session holds any other message Cerea cannot tell was yours, such as one older than 90 days;
 - you attached a file that is not a picture, a long pasted text (sent as a file) or the chat history
   of a handoff included: the reviewer cannot read it, and the message stays in the session;
-- a message holds pasted or quoted text: you pasted more than one word into the message box, dropped
-  text on it, used **Ask about this**, or retried a message. Where Cerea cannot tell (a message typed in
-  a chat, sent by a schedule or through the API, sent from an older version of the page, or some drafts
-  brought back after a reload), a message of more than one line counts as one that may hold pasted text;
+- a message holds pasted or quoted text: you pasted more than one word into the message box (or a long
+  piece without spaces that is not a single address or path), used **Ask about this**, or retried a
+  message. Where Cerea cannot tell (a message typed in a chat, sent by a schedule or through the API,
+  sent from an older version of the page, or some drafts brought back after a reload), a message of more
+  than one line counts as one that may hold pasted text;
 - a message of yours has pictures and no words. A picture beside words changes nothing, but the
   reviewer does not see it;
 - a message of yours is longer than 4,000 characters, all of them together are longer than 8,000,
@@ -243,7 +244,7 @@ cases, this happens when:
 - the times of your messages do not agree with their order;
 - you have not written anything.
 
-Cerea notices what is pasted, dropped or quoted into its own message box. It cannot notice every way
+Cerea notices what is pasted or quoted into its own message box. It cannot notice every way
 text gets there (a phone keyboard's clipboard key may not be seen), and words you copy and retype are
 yours as far as it can tell.
 

@@ -9,6 +9,7 @@ import {
 	type BuildRead,
 	USER_CHARS_KEPT,
 	buildMachineContext,
+	COMMANDS_KEPT,
 	GOAL_CACHE_SIZE,
 	RECENT_MESSAGES,
 	type ContextLink,
@@ -1642,5 +1643,127 @@ describe("requests do not count when the words may not all be the user's", () =>
 		expect(ctx?.userWords).not.toContain("attached");
 		expect(ctx?.userWords).toContain("[1 picture(s), not shown]");
 		expect(ctx?.requestsKnown).toBe(true);
+	});
+});
+
+describe("a command that already ran, however long ago", () => {
+	const ran = (id: string, command: string, status: "completed" | "running" = "completed") =>
+		toolMsg(id, [{ callId: id, tool: "bash", input: { command }, status }]);
+	const migrate = { command: "./migrate.sh" };
+	const line = "The same command already ran 1 time(s) earlier in this session.";
+
+	it.each([
+		["a computer that pages", true],
+		["a computer that does not", false],
+	])("59 steps back, on %s", async (_name, paging) => {
+		const s = store();
+		const m = machine(
+			[
+				typedIn(s, "u1", "run ./migrate.sh once, then fix the tests"),
+				ran("m1", "./migrate.sh  "),
+				...work(59),
+				now(),
+			],
+			{ paging }
+		);
+		for (let review = 0; review < 2; review++) {
+			const ctx = await run(m, s, migrate);
+			expect(ctx?.repeated).toBe(line);
+			expect(ctx?.requestsKnown).toBe(false);
+		}
+		expect((await run(m, s, { command: "npm test" }))?.requestsKnown).toBe(true);
+	});
+
+	it("counts each run once across the pages and the reviews, and keeps counting new ones", async () => {
+		const s = store();
+		const entries = [
+			typedIn(s, "u1", "run it"),
+			ran("m1", "./migrate.sh"),
+			...work(130),
+			ran("m2", "./migrate.sh"),
+			...work(10, "x"),
+			now(),
+		];
+		const m = machine(entries);
+		expect((await run(m, s, migrate))?.repeated).toContain("2 time(s)");
+		expect((await run(m, s, migrate))?.repeated).toContain("2 time(s)");
+		entries.push(...work(60, "y"), ran("m3", "./migrate.sh"));
+		m.history.mockClear();
+		expect((await run(m, s, migrate))?.repeated).toContain("3 time(s)");
+		// Joined with what was kept: it paged back to that and no further.
+		expect(m.history).toHaveBeenCalledTimes(1);
+	});
+
+	const finish = (entry: Entry) => {
+		const part = entry.parts[0];
+		if (part.type === "tool") part.status = "completed";
+	};
+
+	it("a command not finished when first read is counted once it has finished", async () => {
+		const s = store();
+		const last = ran("m1", "./migrate.sh", "running");
+		const entries = [typedIn(s, "u1", "run it"), ...work(50), last];
+		const m = machine(entries);
+		// The one waiting for approval does not count itself.
+		const first = await run(m, s, migrate);
+		expect(first?.repeated).toBeUndefined();
+		finish(last);
+		entries.push(...work(60, "x"));
+		expect((await run(m, s, migrate))?.repeated).toBe(line);
+	});
+
+	it("a running command that is not read again leaves requests not counting", async () => {
+		const s = store();
+		const entries = [
+			typedIn(s, "u1", "run it"),
+			ran("m1", "./migrate.sh", "running"),
+			...work(50),
+			now(),
+		];
+		const m = machine(entries);
+		await run(m, s);
+		entries.push(...work(60, "x"));
+		expect((await run(m, s))?.requestsKnown).toBe(false);
+	});
+
+	it("more distinct commands than are kept: requests do not count", async () => {
+		const s = store();
+		const calls = Array.from({ length: COMMANDS_KEPT + 1 }, (_, i) => ({
+			callId: `k${i}`,
+			tool: "bash",
+			input: { command: `echo ${i}` },
+		}));
+		const m = machine([typedIn(s, "u1", "go"), toolMsg("many", calls), now()], { paging: false });
+		expect((await run(m, s))?.requestsKnown).toBe(false);
+	});
+
+	it.each([
+		["a computer that pages", true],
+		["a computer that does not", false],
+	])("in a sub-agent's root session, on %s", async (_name, paging) => {
+		const s = store();
+		const root = machine(
+			[typedIn(s, "r1", "run ./migrate.sh once"), ran("m1", "./migrate.sh"), ...work(59, "r")],
+			{ paging }
+		);
+		const child = machine([userMsg("k1", "Run the migration"), now()], { paging });
+		const link: ContextLink = {
+			sessionSync: ((a: { sessionId: string; limit?: number }) =>
+				(a.sessionId === "root" ? root : child).link.sessionSync?.(a)) as never,
+			sessionHistory: root.link.sessionHistory,
+		};
+		const ctx = await run({ ...root, link }, s, { ...migrate, rootSessionId: "root" }, "kid");
+		expect(ctx?.repeated).toBe(line);
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+
+	it("a waiting prompt with pictures and no words does not count", async () => {
+		const s = store();
+		const first = typedIn(s, "u1", "tidy");
+		s.recorded.set("c-q1", { origin: "typed", pictures: 2 });
+		const m = machine([first, now()], { queued: [{ id: "c-q1", text: "", files: 2 }] });
+		const ctx = await run(m, s);
+		expect(ctx?.userWords).toContain("[2 picture(s), not shown]");
+		expect(ctx?.requestsKnown).toBe(false);
 	});
 });

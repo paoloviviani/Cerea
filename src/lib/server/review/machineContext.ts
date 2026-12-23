@@ -30,6 +30,9 @@
  * message another session sent, a sub-agent below another sub-agent, and, on an engine other than
  * opencode, a session Cerea has no record of creating.
  *
+ * The finished commands of everything read are counted, by hash, so that one that already ran is
+ * said however long ago it did; a command still waiting or running counts nowhere.
+ *
  * Every record of the session is read too: a prompt of the user's that Cerea sent and that is
  * neither in the transcript nor waiting means something is missing, as does a waiting prompt with
  * no record, an attached file that is not a picture, or an answered question card.
@@ -39,6 +42,7 @@
  * and the stricter default policy is sent. A build that gets nothing at all returns `undefined`, and
  * the review is then exactly the one that was sent before ADR 0156.
  */
+import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
 import type { ReviewContext } from "#lib/types/ChatToolReview.ts";
 import type {
@@ -50,6 +54,7 @@ import type {
 } from "#lib/types/machineProtocol.ts";
 import {
 	buildReviewContext,
+	commandOf,
 	isUnseenFile,
 	markUnread,
 	mayBePasted,
@@ -73,6 +78,9 @@ export const GOAL_CACHE_SIZE = 300;
 export const USER_MESSAGES_KEPT = 200;
 /** Characters of user text kept of one session; past that they are not all known. */
 export const USER_CHARS_KEPT = 64_000;
+/** Distinct commands, and command runs, counted of one session; past that they are not all known. */
+export const COMMANDS_KEPT = 5000;
+export const COMMAND_RUNS_KEPT = 20_000;
 
 const USER_TEXT_CHARS = 16_000;
 const MAX_MODEL_PROMPT_SOURCES = 3;
@@ -221,6 +229,72 @@ function answeredQuestion(p: Part): boolean {
 
 const holdsAnswer = (messages: Seen[]) => messages.some((m) => m.parts.some(answeredQuestion));
 
+// -- the commands that ran ------------------------------------------------------------------------
+
+/**
+ * The finished commands of a stretch of a transcript, by message, so that a message read twice
+ * counts once and its newer reading wins. Short hashes are kept, never a command's text.
+ */
+interface Ran {
+	byMessage: Map<string, string[]>;
+	/** Messages that held a command not finished when read: it may have finished since. */
+	open: Set<string>;
+	/** Not every run is counted. */
+	lost: boolean;
+}
+
+const commandHash = (command: string) =>
+	createHash("sha256").update(command).digest("base64url").slice(0, 16);
+
+function capped(ran: Ran): Ran {
+	const distinct = new Set<string>();
+	let runs = 0;
+	for (const hashes of ran.byMessage.values()) {
+		for (const h of hashes) distinct.add(h);
+		runs += hashes.length;
+	}
+	if (distinct.size <= COMMANDS_KEPT && runs <= COMMAND_RUNS_KEPT) return ran;
+	return { byMessage: new Map(), open: ran.open, lost: true };
+}
+
+function ranIn(messages: Seen[]): Ran {
+	const byMessage = new Map<string, string[]>();
+	const open = new Set<string>();
+	for (const m of messages) {
+		if (m.role !== "assistant") continue;
+		for (const p of m.parts) {
+			if (p.type !== "tool") continue;
+			const command = commandOf(p.input);
+			if (command === undefined) continue;
+			if (p.status === "completed") {
+				const hashes = byMessage.get(m.id) ?? [];
+				hashes.push(commandHash(command));
+				byMessage.set(m.id, hashes);
+			} else if (p.status !== "error") open.add(m.id);
+		}
+	}
+	return capped({ byMessage, open, lost: false });
+}
+
+/** `older` with `newer`: a message that was read again (`read`) is taken from `newer` alone. */
+function ranWith(older: Ran, newer: Ran, read: { has(id: string): boolean }): Ran {
+	return capped({
+		byMessage: new Map([
+			...[...older.byMessage].filter(([id]) => !read.has(id)),
+			...newer.byMessage,
+		]),
+		open: new Set([...[...older.open].filter((id) => !read.has(id)), ...newer.open]),
+		lost: older.lost || newer.lost,
+	});
+}
+
+function timesRan(ran: Ran, command: string): number {
+	const hash = commandHash(command);
+	let n = 0;
+	for (const hashes of ran.byMessage.values()) n += hashes.filter((h) => h === hash).length;
+	return n;
+}
+
 // -- the session cache ----------------------------------------------------------------------------
 
 /** A small least-recently-used map. */
@@ -266,6 +340,8 @@ interface Segment {
 	epoch: string;
 	/** A question the user answered is in the stretch. */
 	asked: boolean;
+	/** The commands that ran in the stretch. */
+	ran: Ran;
 	/** The cursor to page back from; absent once the stretch reaches the session's start. */
 	before?: string;
 	/** Messages were dropped to keep within `USER_MESSAGES_KEPT` or `USER_CHARS_KEPT`. */
@@ -369,6 +445,13 @@ async function pageBack(
 				before: old.before,
 				over: over || seg.over || old.over,
 				asked: seg.asked || old.asked,
+				// `got` is everything read now, the messages of `old` it met included. One not read again
+				// that had a command still running may have finished it unseen.
+				ran: ranWith(
+					{ ...old.ran, lost: old.ran.lost || [...old.ran.open].some((id) => !got.has(id)) },
+					seg.ran,
+					got
+				),
 				older: old.older,
 			};
 		}
@@ -399,6 +482,8 @@ async function pageBack(
 			users,
 			over: over || seg.over,
 			asked: seg.asked || holdsAnswer(messages),
+			// What was read before this page is newer than it.
+			ran: ranWith(ranIn(messages), seg.ran, new Set(seg.ran.byMessage.keys())),
 			// "More, but no cursor" is not the start.
 			before: h.hasMore ? (h.before ?? "") : undefined,
 		};
@@ -420,6 +505,8 @@ interface Gathered {
 	queued?: Queued[];
 	/** The user answered a question card in what was read. */
 	asked?: boolean;
+	/** The commands that ran, over everything read: all of them when `whole` and not `ran.lost`. */
+	ran?: Ran;
 	/** The session's user messages, oldest first: all of them when `whole`. */
 	users?: Seen[];
 	/** `users` reaches the session's start and nothing was dropped. */
@@ -433,6 +520,7 @@ function take(out: Gathered, seg: Segment): void {
 	out.started = seg.before === undefined;
 	out.whole = seg.before === undefined && !seg.over;
 	out.asked = seg.asked;
+	out.ran = seg.ran;
 }
 
 async function gatherTranscript(
@@ -458,6 +546,7 @@ async function gatherTranscript(
 		headAt: all.at(-1)?.createdAt ?? "",
 		epoch: r.epoch,
 		asked: holdsAnswer(all),
+		ran: ranIn(all),
 		...(paging && snap.hasMore === true ? { before: snap.before ?? "" } : {}),
 	};
 	// Only the newest messages are the window, as on a machine that pages.
@@ -786,6 +875,11 @@ export async function buildMachineContext(
 	const recent = ask.recent ? [...ask.recent] : undefined;
 	const seen = [...(ask.users ?? [])];
 	const { whole, started } = ask;
+	// Over every message read of the asking session and, for a sub-agent, of the root.
+	const command = commandOf({ command: a.command });
+	const read = [own.ran, ...(rootId ? [rootGot.ran] : [])].filter((r): r is Ran => !!r);
+	const ranBefore = command ? read.reduce((n, r) => n + timesRan(r, command), 0) : 0;
+	const uncounted = read.some((r) => r.lost);
 	const queued = [...(ask.queued ?? [])];
 	const ownRecent = own.recent ? [...own.recent] : undefined;
 	const ownUsers = [...(own.users ?? [])];
@@ -852,7 +946,7 @@ export async function buildMachineContext(
 	const ctx = buildReviewContext({
 		userMessages,
 		...(ownRecent ? { priorCalls: priorCallsOf(ownRecent, a.request) } : {}),
-		...(rootId && recent ? { otherCalls: priorCallsOf(recent, a.request) } : {}),
+		ranBefore,
 		...(ownRecent ? { agentExplanation: explanationOf(ownRecent, a.request) } : {}),
 		modelPrompts,
 		agentBudget: true,
@@ -900,6 +994,7 @@ export async function buildMachineContext(
 		(rootId !== undefined ? a.parentId !== rootId : !!a.parentId) ||
 		contradicted ||
 		!!ask.asked ||
+		uncounted ||
 		seen.some((m) => m.cut) ||
 		// A sub-agent's own session: the user can write there too.
 		(rootId !== undefined &&

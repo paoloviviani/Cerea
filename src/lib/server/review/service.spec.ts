@@ -964,6 +964,40 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		expect(args.context.modelPrompts).toContain("Please run the unit tests");
 	});
 
+	it.each([
+		["its parent is the root", "root", true],
+		["another sub-agent started it", "between", false],
+	])("a sub-agent's ask, %s: requests count %s", async (_name, parentId, counts) => {
+		const h = harness();
+		const c = withContext(h);
+		// The user sent nothing into the sub-agent's own session.
+		c.store.records = vi.fn(async (_u, _d, sessionId) => ({
+			records: new Map(sessionId === "kid" ? [] : [["c1", { origin: "typed" as const }]]),
+			more: false,
+		}));
+		const base = h.deps.link("d1");
+		h.deps.link = () => ({
+			...base,
+			sessionGet: async (a: { sessionId: string }) => ({
+				session: { ...(await base.sessionGet(a)).session, rootId: "root", parentId },
+			}),
+			sessionSync: (async (a: { sessionId: string }) =>
+				a.sessionId === "root"
+					? c.sync()
+					: {
+							epoch: "e",
+							seq: 1,
+							snapshot: { messages: [], permissions: [], status: "idle", todos: [] },
+						}) as never,
+		});
+		const env = ask();
+		env.sessionId = "kid";
+		env.rootSessionId = "root";
+		if (env.event.kind === "permission.asked") env.event.request.sessionId = "kid";
+		await run(h, env);
+		expect(h.call.mock.calls[0][0].context.requestsKnown).toBe(counts);
+	});
+
 	it("no context deps: the call carries no context, as before", async () => {
 		const h = harness();
 		await run(h);

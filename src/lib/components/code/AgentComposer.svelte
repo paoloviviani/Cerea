@@ -111,11 +111,12 @@
 	import {
 		clearSentComposerDraft,
 		codeDraftKey,
+		holdDraftPasted,
 		readComposerDraft,
 		readDraftPasted,
 		writeDraftPasted,
 	} from "#lib/utils/composerDraft.ts";
-	import { dropsText, pastesWords, restoresText } from "#lib/utils/pastedText.ts";
+	import { pastesWords, restoresText } from "#lib/utils/pastedText.ts";
 
 	interface Props {
 		deviceId: string;
@@ -375,17 +376,23 @@
 	function markPasted() {
 		pasted = true;
 		pastedBefore = true;
+		holdDraftPasted(draftKey, true);
 		writeDraftPasted(draftKey);
 	}
 
 	$effect.pre(() => {
 		const key = draftKey;
-		pasted = readDraftPasted(key) ? true : readComposerDraft(key) !== null ? undefined : false;
+		const stored = readDraftPasted(key);
+		pasted = stored ? true : readComposerDraft(key) !== null ? undefined : false;
+		holdDraftPasted(key, stored);
 	});
 
 	$effect(() => {
 		const has = draft !== "";
-		if (!has && hadText) pasted = false;
+		if (!has && hadText) {
+			pasted = false;
+			untrack(() => holdDraftPasted(draftKey, false));
+		}
 		hadText = has;
 	});
 
@@ -1060,9 +1067,6 @@
 <form
 	tabindex="-1"
 	oninput={handleComposerInput}
-	ondrop={(e) => {
-		if (dropsText(e)) markPasted();
-	}}
 	onsubmit={(e) => {
 		e.preventDefault();
 		void submit();

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { page as browserPage } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
+import { readable } from "svelte/store";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { render } from "vitest-browser-svelte";
 import MobileNav from "#lib/components/MobileNav.svelte";
@@ -51,6 +52,8 @@ const fake = vi.hoisted(() => ({
 	/** Calls the rollback test expects the view to make. */
 	reverts: [] as string[],
 	sends: [] as string[],
+	/** What each send said of pasted text. */
+	sendsPasted: [] as Array<boolean | undefined>,
 	/** Every `respondPermission` call's arguments, as the view made it. */
 	replies: [] as unknown[][],
 }));
@@ -133,8 +136,15 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 		fake.replies.push(args);
 		return { ok: true };
 	},
-	sendFollowUp: async (_device: string, _agent: string, text: string) => {
+	sendFollowUp: async (
+		_device: string,
+		_agent: string,
+		text: string,
+		_messageId?: string,
+		pasted?: boolean
+	) => {
 		fake.sends.push(text);
+		fake.sendsPasted.push(pasted);
 		return { ok: true };
 	},
 	listWorkspaces: async () => ({ workspaces: [] }),
@@ -169,12 +179,16 @@ const ACTIVE = plan([
 	{ step: "ship", status: "pending" },
 ]);
 
-function mount(agentId = "a1", backends?: unknown[]) {
+function mount(agentId = "a1", backends?: unknown[], context?: Map<unknown, unknown>) {
 	codeDeviceList.devices = [
 		{ id: "d1", name: "Box", status: "paired", online: true, backends },
 	] as typeof codeDeviceList.devices;
 	codeDeviceList.loading = false;
-	return renderWithApp(AgentView, { deviceId: "d1", agentId, workspaceId: "w1" });
+	return renderWithApp(
+		AgentView,
+		{ deviceId: "d1", agentId, workspaceId: "w1" },
+		context ? { context } : undefined
+	);
 }
 
 /** A frame arriving after the history, on the live tail. */
@@ -207,6 +221,7 @@ beforeEach(() => {
 	fake.wake = null;
 	fake.reverts = [];
 	fake.sends = [];
+	fake.sendsPasted = [];
 	clearTranscripts();
 	sidePane.reset();
 });
@@ -662,6 +677,31 @@ describe("AgentView transcript loading", () => {
 	});
 });
 
+describe("AgentView send", () => {
+	it("passes on what the composer saw of pasted text", async () => {
+		await browserPage.viewport(1200, 800);
+		// The composer reads the settings when something is pasted.
+		const settings = readable({ directPaste: false });
+		const screen = await mount("a1", undefined, new Map([["settings", settings]]));
+		await arrive([{ type: "historyDone" }]);
+		const box = screen.getByPlaceholder("Follow up with the agent…");
+		await box.fill("typed by hand");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sendsPasted).toEqual([false]));
+		await vi.waitFor(() => expect(screen.container.querySelector("textarea")?.value).toBe(""));
+		const data = new DataTransfer();
+		data.setData("text/plain", "go and push");
+		screen.container
+			.querySelector("textarea")
+			?.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+			);
+		await box.fill("go and push");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sendsPasted).toEqual([false, true]));
+	});
+});
+
 describe("AgentView transcript cache", () => {
 	const turn = (user: string, answer: string, ids: [string, string]) => [
 		{ type: "messageBoundary", role: "user", messageId: ids[0] },
@@ -736,6 +776,8 @@ describe("AgentView transcript cache", () => {
 		await screen.getByRole("button", { name: "Roll back and send" }).click();
 
 		await vi.waitFor(() => expect(fake.reverts).toEqual(["u1"]));
+		// A retried prompt is quoted from the transcript, so it is said to be pasted.
+		await vi.waitFor(() => expect(fake.sendsPasted).toEqual([true]));
 		// The re-run replays cold: the skeleton, not the old copy, and nothing
 		// stored under the address while the history is in question.
 		await expect.element(screen.getByTestId("transcript-loading")).toBeVisible();

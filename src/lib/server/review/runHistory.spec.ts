@@ -88,6 +88,47 @@ describe("withRunContext", () => {
 		await r.review({ tool: "t", args: {}, context: own });
 		expect(review.mock.calls[1][0].context).toBe(own);
 	});
+	// The chat's reviewer reads what it read before the agents' reviewer was given more (ADR 0156):
+	// no "already ran" line, no indented lines, the last ten calls in order. The text below is what
+	// main built for this ask.
+	it("sends the chat's reviewer the input it sent before", async () => {
+		const review = vi.fn(async (_ask: ToolReviewAsk) => ({ allow: false as const, reason: "x" }));
+		const ran = { name: "srv:run", args: { command: "make deploy" }, result: "done" };
+		const r = withRunContext({ review }, () => ({
+			userMessages: [{ text: "deploy it\nthen tell me", origin: "typed" }],
+			priorCalls: [
+				ran,
+				...Array.from({ length: 11 }, (_, i) => ({ name: "srv:read", args: { id: i } })),
+			],
+		}));
+		await r.review({ tool: "srv:run", args: { command: "make deploy" } });
+		const context = review.mock.calls[0][0].context;
+		expect(context?.repeated).toBeUndefined();
+		expect(context?.userWords).toBe("[date unknown] deploy it\nthen tell me");
+		expect(context?.agentDid).toBe(
+			[
+				"Earlier calls of this run, oldest first (2 older not shown):",
+				...Array.from(
+					{ length: 10 },
+					(_, i) => `${i + 3}. srv:read {"id":${i + 1}} - result of connector srv`
+				),
+			].join("\n")
+		);
+		const helper = reviewContextForCall({
+			call: { id: "c2" },
+			round: [call("c2", "srv:run", { command: "make deploy" })],
+			thread: [
+				{ role: "assistant", tool_calls: [call("c1", "srv:run", { command: "make deploy" })] },
+				{ role: "tool", tool_call_id: "c1", content: "done" },
+			],
+			userMessages: [{ text: "deploy it\nthen tell me", origin: "typed" }],
+			explanation: "",
+			args: { command: "make deploy" },
+		});
+		expect(helper.repeated).toBeUndefined();
+		expect(helper.userWords).toBe("[date unknown] deploy it\nthen tell me");
+	});
+
 	it("a context that cannot be built never blocks the review", async () => {
 		const review = vi.fn(async (_ask: ToolReviewAsk) => ({ allow: true as const, reason: "ok" }));
 		const r = withRunContext({ review }, () => {

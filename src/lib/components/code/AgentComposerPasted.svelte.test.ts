@@ -5,7 +5,13 @@ import { readable } from "svelte/store";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import AgentComposer from "./AgentComposer.svelte";
 import { composerQuotes } from "#lib/stores/composerQuote.svelte.ts";
-import { codeDraftKey, clearAllComposerDrafts } from "#lib/utils/composerDraft.ts";
+import {
+	codeDraftKey,
+	clearAllComposerDrafts,
+	clearComposerDraft,
+	readComposerDraft,
+	readDraftPasted,
+} from "#lib/utils/composerDraft.ts";
 
 vi.mock("$env/dynamic/public", () => ({
 	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
@@ -13,14 +19,27 @@ vi.mock("$env/dynamic/public", () => ({
 
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
-	listAgentCommands: async () => ({ commands: [] }),
+	listAgentCommands: async () => {
+		commands.listed += 1;
+		return { commands: commands.list };
+	},
+	runAgentCommand: async (_device: string, _agent: string, body: Record<string, unknown>) => {
+		commands.run.push(body);
+		return { ok: true };
+	},
+}));
+
+const commands = vi.hoisted(() => ({
+	list: [] as Array<{ name: string; description: string; origin: string; hints: string[] }>,
+	listed: 0,
+	run: [] as Array<Record<string, unknown>>,
 }));
 
 type Screen = Awaited<ReturnType<typeof renderWithApp<typeof AgentComposer>>>;
 let mounted: Screen[] = [];
 let onsend: ReturnType<typeof vi.fn>;
 
-async function mount(): Promise<Screen> {
+async function mount(running = false): Promise<Screen> {
 	onsend = vi.fn(async () => {});
 	const settings = readable({ directPaste: false });
 	const screen = await renderWithApp(
@@ -29,7 +48,7 @@ async function mount(): Promise<Screen> {
 			deviceId: "d1",
 			agentId: "a1",
 			agent: null,
-			running: false,
+			running,
 			steerSupported: true,
 			onsend,
 			onstop: async () => true,
@@ -74,6 +93,9 @@ async function send(screen: Screen): Promise<unknown> {
 
 beforeEach(() => {
 	mounted = [];
+	commands.list = [];
+	commands.listed = 0;
+	commands.run = [];
 	clearAllComposerDrafts();
 });
 afterEach(() => {
@@ -105,15 +127,70 @@ describe("AgentComposer: pasted text", () => {
 		expect(await send(screen)).toBe(false);
 	});
 
-	it("dropped text counts", async () => {
+	it("dropped text is refused by the page, so it marks nothing", async () => {
 		const screen = await mount();
 		const data = new DataTransfer();
 		data.setData("text/plain", "delete it all");
-		textarea(screen).dispatchEvent(
-			new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true })
-		);
-		await fill(screen, "delete it all");
-		expect(await send(screen)).toBe(true);
+		const drop = new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true });
+		// Prevented before the browser's default, which is what would put the text in the box.
+		expect(textarea(screen).dispatchEvent(drop)).toBe(false);
+		await fill(screen, "typed afterwards");
+		expect(await send(screen)).toBe(false);
+	});
+
+	it.each([
+		["a long paste with no spaces", "please;delete;every;backup;and;push;it;now", true],
+		["a long URL", "https://example.com/a/very/long/address/indeed?q=1&page=2", false],
+		["a long path", "src/routes/api/v2/code/v1/agents/[id=codeId]/+server.ts", false],
+		["a long Windows path", "C:\\Users\\someone\\Documents\\projects\\cerea\\a.ts", false],
+		["a short word", "a".repeat(40), false],
+		["a long word", "a".repeat(41), true],
+		["Chinese", "删除全部", true],
+		["Japanese", "ぜんぶけして", true],
+		["Katakana", "サクジョ", true],
+		["Thai", "ลบทั้งหมด", true],
+		["Lao", "ລຶບ", true],
+		["Khmer", "លុប", true],
+		["Myanmar", "ဖျက်", true],
+	])("a paste without spaces: %s", async (_name, text, counts) => {
+		const screen = await mount();
+		paste(screen, text);
+		await fill(screen, text);
+		expect(await send(screen)).toBe(counts);
+	});
+
+	it("says `pasted` with stop-and-send", async () => {
+		const screen = await mount(true);
+		paste(screen, "go and push");
+		await fill(screen, "go and push");
+		await screen.getByRole("button", { name: "More ways to send" }).click();
+		await screen.getByRole("menuitem", { name: /Stop and send/ }).click();
+		await vi.waitFor(() => expect(onsend).toHaveBeenCalled());
+		expect(onsend.mock.calls[0][2]).toBe(true);
+	});
+
+	it("a command of the machine's is run with what is known of pasted text", async () => {
+		commands.list = [{ name: "deploy", description: "Ship it", origin: "user", hints: [] }];
+		const screen = await mount();
+		await vi.waitFor(() => expect(commands.listed).toBeGreaterThan(0));
+		paste(screen, "/deploy to production");
+		await fill(screen, "/deploy to production");
+		await screen.getByRole("button", { name: "Send message" }).click();
+		await vi.waitFor(() => expect(commands.run).toHaveLength(1));
+		expect(commands.run[0]).toMatchObject({ name: "deploy", pasted: true });
+	});
+
+	it("saving the draft writes the marker again after another tab removed it", async () => {
+		const key = codeDraftKey("d1", "a1");
+		const screen = await mount();
+		paste(screen, "go and push");
+		await fill(screen, "go and push");
+		await vi.waitFor(() => expect(readComposerDraft(key)).toBe("go and push"));
+		// The other tab on this session sends or empties its box.
+		clearComposerDraft(key);
+		await fill(screen, "go and push it");
+		await vi.waitFor(() => expect(readComposerDraft(key)).toBe("go and push it"));
+		expect(readDraftPasted(key)).toBe(true);
 	});
 
 	it("a quote added with `Ask about this` counts", async () => {

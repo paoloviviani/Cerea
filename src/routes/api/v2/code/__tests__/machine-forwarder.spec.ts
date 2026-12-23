@@ -1694,6 +1694,49 @@ describe("who wrote the prompt (ADR 0156)", () => {
 		machine.close();
 	});
 
+	it.each([
+		["a new session", false],
+		["a native fork", true],
+	])("records what the composer saw of a handoff's prompt on %s", async (_name, native) => {
+		const machine = await connectAndPair();
+		const deviceId = machine.deviceId as string;
+		const { workspace } = await createWorkspace(machine, deviceId);
+		const { agent: source } = await createSession(machine, deviceId, workspace.id);
+		let forks = 0;
+		machine.onOp("session.fork", () => ({
+			session: {
+				id: `forked-${++forks}`,
+				workspaceId: workspace.id,
+				backend: "opencode",
+				title: "Fork",
+				status: "idle",
+				modeId: null,
+				modelId: null,
+				createdAt: new Date().toISOString(),
+				updatedAt: new Date().toISOString(),
+			},
+		}));
+		machine.onOp("session.prompt", () => ({}));
+		for (const pasted of [true, false]) {
+			const res = await forwarder(
+				forwarderPOST,
+				`/api/v2/code/v1/agents/${source.id}/handoff?device=${deviceId}`,
+				{
+					method: "POST",
+					body: JSON.stringify({ prompt: "keep going", carry: false, native, pasted }),
+					locals: user.locals,
+				}
+			);
+			expect(res.status).toBe(200);
+			const { agent } = await parse<{ agent: { id: string } }>(res);
+			expect((await originRows()).filter((r) => r.sessionId === agent.id)).toMatchObject([
+				{ origin: "typed", pasted },
+			]);
+		}
+		expect(forks).toBe(native ? 2 : 0);
+		machine.close();
+	});
+
 	it("records a session the panel creates, and one a handoff creates, but no native fork", async () => {
 		const machine = await connectAndPair();
 		const deviceId = machine.deviceId as string;

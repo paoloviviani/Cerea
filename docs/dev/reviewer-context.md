@@ -146,11 +146,13 @@ Limits of the records:
 
 The composers that send a prompt to an agent session (`AgentComposer.svelte`, `HandoffDialog.svelte`; helpers in
 `lib/utils/pastedText.ts`) send `pasted: true|false` with the message, command and handoff requests. It is
-optional and no send depends on it. `true`: a paste of more than one word, dropped text, an "Ask about this"
-quote, or a retried message (`AgentView`'s rollback resends transcript text). Emptying the box resets it. A
-draft restored from storage keeps `true` (stored beside it under `<key>#pasted`); otherwise it is not known and
+optional and no send depends on it. `true`: a paste of more than one word (without spaces: more than 40
+characters that are no single URL or path, or any Han, Hiragana, Katakana, Thai, Lao, Khmer or Myanmar letter),
+an "Ask about this" quote, or a retried message (`AgentView`'s rollback resends transcript text). Emptying the box resets it. A
+draft restored from storage keeps `true` (stored beside it under `<key>#pasted`, written again with every save,
+since another tab on the session may remove it); otherwise it is not known and
 the field is left out. A long paste turned into a file chip is a file, not `pasted`. Not noticed: text that
-arrives without a paste or drop event (some phone keyboards), and a schedule's prompt, which is not tracked.
+arrives without a paste event (some phone keyboards), and a schedule's prompt, which is not tracked.
 
 `mayBePasted` (`context.ts`) is the rule: `pasted` decides; not known (older clients, the API, schedules, chat
 messages), a message of more than one line may hold pasted text. Such a message of the user's makes requests
@@ -224,7 +226,12 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
   also when it has no text. The chat's messages get the same line from their `files`.
 - **The same command already ran.** When earlier calls that finished have the reviewed call's command (whitespace
   normalised), a trusted line says how many times: "The same command already ran N time(s) earlier in this
-  session." It counts over the window and, for a sub-agent, over the root's window too, and quotes no call. Of the
+  session." It counts over everything read of the session, not only the window (every page, or the whole snapshot)
+  and, for a sub-agent, over the root's too, and quotes no call. What is kept per session is a short hash of each
+  finished command under its message's id, so a message read twice counts once; a command not finished (the one
+  waiting for approval among them) is not counted. Requests do not count when the count may be short: more than
+  5,000 distinct commands or 20,000 runs, or a kept message that held an unfinished command and was not read again.
+  The chat's reviewer is not given this line. Of the
   earlier calls listed (10), up to 5 whose command starts with the same two words are chosen first, then the most
   recent; they are printed in order with their true numbers.
 - A sub-agent's ask (`ctx.session.rootId`, else `envelope.rootSessionId`, differing from the session): the
@@ -290,7 +297,8 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
 
 Not detected: a question card answered in a session that is not read (another sub-agent's), an MCP form
 answered in the chat, an attached file on an ACP session's message recorded before `files` existed (its
-transcript holds only the text), and a message typed on the computer into an intermediate session between a
+transcript holds only the text), on an ACP engine whose process restarted while galopin kept running, words typed
+meanwhile in a terminal, and a message typed on the computer into an intermediate session between a
 sub-agent and its root.
 
 **Checked again before an allow** (`service.ts`, `nothingNew`). When the policy that allowed is the one that
