@@ -357,3 +357,19 @@ describe("what an app's generated client can decode of messages", () => {
 		]);
 	});
 });
+
+describe("a query parameter that is a list", () => {
+	it("is described as sent once per value", () => {
+		const doc = build({
+			method: "GET",
+			query: z.object({ path: z.array(z.string()).optional(), one: z.string().optional() }),
+		});
+		const [path, one] = doc.paths["/api/v3/thing"]["get"]["parameters"] as unknown as object[];
+		expect(path).toMatchObject({
+			style: "form",
+			explode: true,
+			schema: { type: "array", items: { type: "string" } },
+		});
+		expect(one).not.toHaveProperty("explode");
+	});
+});

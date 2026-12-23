@@ -11,7 +11,7 @@
 import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import type { z } from "zod";
 import { CONTRACT_MISMATCH } from "#lib/api/v3/problem.ts";
-import { routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
+import { isList, routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
 import { ENDPOINTS } from "#lib/api/v3/registry.ts";
 import { loginEnabled } from "#lib/server/auth.ts";
 import { authTimeFresh, STEP_UP_WINDOW_MS } from "#lib/server/code/stepUp.ts";
@@ -39,7 +39,7 @@ export interface ApiContext<E extends Endpoint> {
 	minimal: boolean;
 }
 
-type Result<E extends Endpoint> = E extends
+export type Result<E extends Endpoint> = E extends
 	{ events: object } | { ownResponse: true } | { raw: object }
 	? Response
 	: WithDates<z.input<E["response"]>> | (E extends { preferMinimal: true } ? undefined : never);
@@ -132,9 +132,11 @@ async function readInput(entry: Endpoint, event: RequestEvent, before?: Before) 
 
 	const query = entry.query?.safeParse(
 		Object.fromEntries(
-			Object.keys(entry.query.shape).flatMap((name) => {
-				const value = url.searchParams.get(name);
-				return value === null ? [] : [[name, value]];
+			Object.entries(entry.query.shape).flatMap(([name, schema]) => {
+				// A list takes every value given; anything else the first, as before.
+				const values = url.searchParams.getAll(name);
+				if (!values.length) return [];
+				return [[name, isList(schema) ? values : values[0]]];
 			})
 		)
 	);

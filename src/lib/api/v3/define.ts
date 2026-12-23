@@ -84,6 +84,14 @@ export interface RawExchange {
 export type Endpoint = EndpointBase &
 	({ access: "public"; recentSignIn: false } | { access: "user"; recentSignIn: boolean });
 
+/** Whether a query parameter takes several values (`path=a&path=b`), whatever wraps its array. */
+export function isList(schema: z.core.$ZodType): boolean {
+	const def = (schema as z.core.$ZodTypes)._zod.def;
+	if (def.type === "array") return true;
+	if (def.type === "pipe") return isList(def.in);
+	return "innerType" in def && isList(def.innerType);
+}
+
 export function defineEndpoint<const E extends Endpoint>(entry: E): E {
 	return entry;
 }

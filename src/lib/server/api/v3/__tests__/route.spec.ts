@@ -297,3 +297,35 @@ describe("apiRoute's body limit", () => {
 		}
 	});
 });
+
+describe("a query parameter that is a list", () => {
+	const list = defineEndpoint({
+		name: "testList",
+		method: "GET",
+		path: "/api/v3/list",
+		area: "account",
+		access: "user",
+		recentSignIn: false,
+		summary: "A test entry.",
+		errors: [],
+		query: z.object({
+			path: z.array(z.string()).max(2).optional(),
+			one: z.string().optional(),
+		}),
+		response: z.object({ path: z.array(z.string()).optional(), one: z.string().optional() }),
+	});
+	const handler = apiRoute(list, ({ query }) => query);
+	const get = async (query: string) =>
+		(await call(handler, { method: "GET", query, params: {} })).json;
+
+	it("takes every value, one value as a list of one, and none as absent", async () => {
+		expect(await get("?path=a&path=b")).toEqual({ path: ["a", "b"] });
+		expect(await get("?path=a")).toEqual({ path: ["a"] });
+		expect(await get("")).toEqual({});
+		expect((await get("?path=a&path=b&path=c")).code).toBe("invalid_request");
+	});
+
+	it("leaves a single parameter to its first value", async () => {
+		expect(await get("?one=a&one=b")).toEqual({ one: "a" });
+	});
+});

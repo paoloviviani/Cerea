@@ -8,7 +8,7 @@
  */
 import { z } from "zod";
 import { oauthErrorSchema } from "./auth.ts";
-import type { Endpoint } from "./define.ts";
+import { isList, type Endpoint } from "./define.ts";
 import { ERROR_CODES, problemSchema, PROBLEM_CONTENT_TYPE, type ErrorCode } from "./problem.ts";
 import { API_REVISION, API_STATUS } from "./version.ts";
 
@@ -221,6 +221,10 @@ function parameters(entry: Endpoint, schemas: Schemas): Json[] {
 				name,
 				in: location,
 				required: location === "path" || required.has(name),
+				// Sent once per value, which is the default for a query but not to be relied on.
+				...(location === "query" && isList(entry.query?.shape[name] as z.ZodType)
+					? { style: "form", explode: true }
+					: {}),
 				schema: property,
 			};
 			schemas.inputNodes.push(parameter);
