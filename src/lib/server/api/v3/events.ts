@@ -12,7 +12,16 @@ import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { keysOfUser, ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { sseResponse, type SseWriter } from "#lib/server/sse.ts";
 import { getBus, pollInterval } from "#lib/server/bus/index.ts";
-import { chatsChannel, liveChannelsFor } from "#lib/server/bus/channels.ts";
+import { chatsChannel, connectorsChannel, liveChannelsFor } from "#lib/server/bus/channels.ts";
+import {
+	baseKey,
+	connectorKey,
+	loadPolicies,
+	loadSwitches,
+	policyIn,
+} from "#lib/server/mcp/deploymentModes.ts";
+import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
+import { getMcpServers } from "#lib/server/mcp/registry.ts";
 import { authTimeFresh } from "#lib/server/code/stepUp.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { openAsks } from "./approvals.ts";
@@ -293,6 +302,67 @@ function conversationList(locals: App.Locals) {
 	};
 }
 
+/**
+ * The connectors the user sees (not those on computers), each with what a settings screen would
+ * show change: the row, the user's own sign-in or key, their switch.
+ */
+function connectorList(locals: App.Locals) {
+	let known: Map<string, string> | undefined;
+	return {
+		async read() {
+			const user = locals.user;
+			if (!user) return () => [];
+			const userId = await ownerFilterValue(user._id);
+			const [rows, tokens, switches, policies] = await Promise.all([
+				collections.mcpConnectors
+					.find(
+						{ $or: [{ userId }, { scope: "deployment" }] },
+						{ projection: { updatedAt: 1, url: 1 } }
+					)
+					.toArray(),
+				collections.mcpTokens
+					.find({ userId }, { projection: { connectorId: 1, url: 1, refusedAt: 1, signedInAt: 1 } })
+					.toArray(),
+				loadSwitches(user._id),
+				loadPolicies(),
+			]);
+			return () => {
+				const signIns = new Map(tokens.map((t) => [t.connectorId.toString(), t]));
+				const signInState = (row: (typeof rows)[number]) => {
+					const t = signIns.get(row._id.toString());
+					if (!t || !signInIsFor(t, row)) return "";
+					return t.refusedAt ? "refused" : `held ${t.signedInAt?.getTime() ?? ""}`;
+				};
+				const switched = (key: string) =>
+					switches.off.has(key) ? "off" : switches.on.has(key) ? "on" : "";
+				const now = new Map<string, string>();
+				/** One the administrator switched off is offered to nobody, so it is not there. */
+				const offer = (key: string, state: string) => {
+					const { mode, appsAllowed } = policyIn(policies, key);
+					if (mode !== "off") now.set(key, `${state} ${switched(key)} ${mode} ${appsAllowed}`);
+				};
+				for (const server of getMcpServers()) offer(baseKey(server.name), "");
+				for (const row of rows) {
+					const id = row._id.toString();
+					offer(connectorKey(id), `${row.updatedAt.getTime()} ${signInState(row)}`);
+				}
+				const events: Event[] = [];
+				const changed = (connectorId: string, change: string) =>
+					events.push({ event: "connector", data: { connectorId, change } });
+				if (known) {
+					for (const [id, state] of now) {
+						if (!known.has(id)) changed(id, "created");
+						else if (known.get(id) !== state) changed(id, "changed");
+					}
+					for (const id of known.keys()) if (!now.has(id)) changed(id, "deleted");
+				}
+				known = now;
+				return events;
+			};
+		},
+	};
+}
+
 export interface EventTimings {
 	minGapMs?: number;
 	grantCheckMs?: number;
@@ -314,6 +384,9 @@ class UserFeed {
 	private readonly tasks;
 	private readonly schedules;
 	private readonly conversations;
+	private readonly connectors;
+	private connectorsChanged = false;
+	private connectorsReadAt = 0;
 	private readonly offs: (() => void)[];
 	private waiters: { resolve(): void; reject(err: unknown): void }[] = [];
 	private wake: (() => void) | undefined;
@@ -334,14 +407,17 @@ class UserFeed {
 		this.tasks = tasks(locals);
 		this.schedules = scheduleRuns(locals, () => [...this.subscribers].some((s) => s.fresh()));
 		this.conversations = conversationList(locals);
+		this.connectors = connectorList(locals);
 		const owner = locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId };
 		// Rows of a re-keyed user ring under any of their keys.
 		const owners = locals.user ? keysOfUser(locals.user).map((userId) => ({ userId })) : [owner];
 		const chats = chatsChannel(owner);
 		const bus = getBus();
+		const connectors = owners.map(connectorsChannel);
 		this.offs = [
 			bus.subscribe(chats, () => (this.listChanged = true)),
-			...[...new Set([...owners.flatMap(liveChannelsFor), chats])].map((channel) =>
+			...connectors.map((channel) => bus.subscribe(channel, () => (this.connectorsChanged = true))),
+			...[...new Set([...owners.flatMap(liveChannelsFor), chats, ...connectors])].map((channel) =>
 				bus.subscribe(channel, () => this.ring())
 			),
 		];
@@ -414,6 +490,11 @@ class UserFeed {
 			this.listChanged = false;
 			this.listReadAt = Date.now();
 			this.emit((await this.conversations.read())());
+		}
+		if (this.connectorsChanged || Date.now() - this.connectorsReadAt >= due) {
+			this.connectorsChanged = false;
+			this.connectorsReadAt = Date.now();
+			this.emit((await this.connectors.read())());
 		}
 	}
 

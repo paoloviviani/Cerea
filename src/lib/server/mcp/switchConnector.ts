@@ -20,6 +20,7 @@ import {
 } from "#lib/server/mcp/deploymentModes.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { ringConnectors } from "#lib/server/bus/channels.ts";
 import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 
 /** Returns whether the connector is on afterwards. */
@@ -28,6 +29,18 @@ export async function switchConnector(
 	key: string,
 	enabled: boolean
 ): Promise<boolean> {
+	return (await prepareSwitch(userId, key, enabled))();
+}
+
+/**
+ * Refuses what cannot be switched, and returns the write: for a request that also changes the
+ * connector, so that neither happens unless both can.
+ */
+export async function prepareSwitch(
+	userId: ObjectId,
+	key: string,
+	enabled: boolean
+): Promise<() => Promise<boolean>> {
 	if (key.startsWith("base:")) {
 		if (!getMcpServers().some((s) => baseKey(s.name) === key)) error(404, "No such connector.");
 	} else if (key.startsWith("connector:")) {
@@ -70,6 +83,9 @@ export async function switchConnector(
 	if (policy.mode === "locked" && !enabled) {
 		error(409, "Your administrator keeps this connector on, so it cannot be turned off.");
 	}
-	await setSwitch(userId, key, enabled);
-	return policy.mode === "locked" ? true : enabled;
+	return async () => {
+		await setSwitch(userId, key, enabled);
+		ringConnectors(userId);
+		return policy.mode === "locked" ? true : enabled;
+	};
 }

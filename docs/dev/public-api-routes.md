@@ -37,7 +37,7 @@ The ADR does not settle these.
 | Slides and table export, slide logo                                | 4       | Export and drawn previews.                                          |
 | Agent artifacts                                                    | 4       | "Artifacts and their edits", though agents are step 3.              |
 | Connectors of agents and their sessions, auto-approval, review log | 3       | They only act on agents and need a recent sign-in.                  |
-| Connector sign-in redirects                                        | outside | An authorization server sends the browser to a registered address.  |
+| Connector sign-in redirects, and the page an app's sign-in ends on | outside | An authorization server sends the browser to a registered address.  |
 | Extension configuration                                            | outside | The extension is updated apart from the server, like galopin.       |
 | Restore a built-in skill                                           | outside | Administration, though not under `/admin`.                          |
 | The gateway forwarder                                              | 4       | Its knowledge paths are product features; the forwarding stays out. |
@@ -97,7 +97,15 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/billing-accounts`                                               | GET                   | accounts the user may bill                  | 1     |
 | `/api/v3/document-readers`                                               | GET                   | readers for uploaded documents              | 1     |
 | `/api/v3/transcriptions`                                                 | POST                  | dictation                                   | 1     |
-| `/api/v3/connectors`                                                     | GET PATCH             | connectors of a chat, switch one on or off  | 1     |
+| `/api/v3/connectors`                                                     | GET POST PATCH DELETE | connectors: list, switch, add, change       | 1     |
+| `/api/v3/connectors/detail`                                              | GET                   | one connector's settings                    | 2     |
+| `/api/v3/connectors/check`                                               | POST                  | list a connector's tools again              | 2     |
+| `/api/v3/connectors/sign-in`                                             | POST                  | start a connector's sign-in                 | 2     |
+| `/api/v3/connectors/sign-out`                                            | POST                  | drop the user's sign-in or key              | 2     |
+| `/api/v3/connectors/key`                                                 | PUT                   | the user's own key                          | 2     |
+| `/api/v3/browser/computers`                                              | GET                   | computers whose browser is ready            | 2     |
+| `/api/v3/browser/default`                                                | PUT                   | default computer for browsing               | 2     |
+| `/api/v3/browser/open`                                                   | POST                  | open a page on a computer                   | 2     |
 | `/api/v3/projects`                                                       | GET                   | the user's projects, read only              | 1     |
 | `/api/v3/conversations`                                                  | GET POST DELETE       | list and search; create; delete all         | 1     |
 | `/api/v3/conversations/[id]`                                             | GET PATCH DELETE      | settings and state; change; delete          | 1     |
@@ -244,6 +252,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/mcp/connectors/[id]`             | GET POST DELETE  | probe, sign in, disconnect, delete             | 2                            |
 | `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off †                 | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
+| `/mcp/signed-in`                          | load             | where an app's connector sign-in ends          | outside: browser redirect    |
 | `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
 | `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |
 | `/api/v2/browser/open`                    | POST             | open a page on a computer                      | 2                            |

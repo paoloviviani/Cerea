@@ -32,6 +32,14 @@ export const eventSchemas = {
 			at: z.string(),
 		})
 		.describe("Only for a sign-in from the last 7 days, as schedules are."),
+	connector: z
+		.object({
+			connectorId: z.string(),
+			change: openEnum(["created", "changed", "deleted"]),
+		})
+		.describe(
+			"A connector of the user's was added, changed, signed in to or out of, switched, or removed. A sign-in that was declined or failed changes nothing and sends nothing. Computers' connectors are not reported."
+		),
 	conversation: z.object({
 		conversationId: z.string(),
 		change: openEnum(["created", "renamed", "archived", "unarchived", "deleted"]),

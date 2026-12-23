@@ -8,26 +8,20 @@
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
-import { collections } from "#lib/server/database.ts";
-import { probe } from "#lib/server/mcp/discovery.ts";
-import {
-	beginAuthorization,
-	bearerFor,
-	oauthErrorFields,
-	staticRegistration,
-} from "#lib/server/mcp/oauth.ts";
-import { validateScopes } from "#lib/server/mcp/providerQuirks.ts";
 import { ownedBy, usableBy, view } from "#lib/server/mcp/connectors.ts";
-import { isInternalMcpHttpUrl } from "#lib/server/urlSafety.ts";
 import { callerIdentity } from "#lib/server/admin.ts";
-import { clearPolicy, connectorKey } from "#lib/server/mcp/deploymentModes.ts";
-import { checkConnectorTools } from "#lib/server/mcp/check.ts";
-import { checkUserKey, storeUserKey } from "#lib/server/mcp/userKeys.ts";
-import { seal, sealingAvailable } from "#lib/server/mcp/secretBox.ts";
-import { logger } from "#lib/server/logger.ts";
-import { findNameClash } from "#lib/server/mcp/connectorNames.ts";
-import { connectorNameTaken } from "#lib/utils/connectorName.ts";
-import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { sealingAvailable } from "#lib/server/mcp/secretBox.ts";
+import {
+	checkOrRefuse,
+	editConnector,
+	removeConnector,
+	reprobeConnector,
+	requireOwnKey,
+	setOrCheckOwnKey,
+	signOutOfConnector,
+	startSignIn,
+} from "#lib/server/mcp/manage.ts";
+import { refusalAsError } from "#lib/server/mcp/refusalAsError.ts";
 
 const body = z.object({
 	action: z.enum(["authorize", "reprobe", "disconnect", "check", "update", "setKey", "checkKey"]),
@@ -105,29 +99,6 @@ function asksAsDeployment(url: URL): boolean {
 	return url.searchParams.get("scope") === "deployment";
 }
 
-/**
- * How long an add or a save waits for the tool listing it triggers. The listing is made inside
- * the request, so a server that does not answer must not hold the administrator's save for the
- * full default (30 s); a failure is stored on the row and Check tries again with the longer wait.
- */
-const AUTO_CHECK_MS = 10_000;
-
-/** The Check button: list the tools with the connector's own credential, or say why it cannot. */
-async function checkOrRefuse(
-	connector: Parameters<typeof checkConnectorTools>[0],
-	userId: Parameters<typeof checkConnectorTools>[1],
-	testKey?: string
-): Promise<void> {
-	if ((await checkConnectorTools(connector, userId, undefined, testKey)) === "no credential") {
-		error(
-			400,
-			connector.auth === "user-key"
-				? "Enter a test key to check with: nobody has added a key you can use."
-				: "Sign in to this connector first, or give it a token."
-		);
-	}
-}
-
 export const POST: RequestHandler = async ({ locals, params, request, url }) => {
 	const user = requireUser(locals);
 
@@ -169,53 +140,28 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 	};
 
 	if (action === "setKey" || action === "checkKey") {
-		if (connector.auth !== "user-key") error(400, "That connector does not take your own key.");
-		if (action === "setKey") {
-			if (!parsed.data.key) error(400, "Enter your key.");
-			if (!sealingAvailable()) {
-				error(
-					503,
-					"Your administrator has not set up key storage (CHAT_SECRET_KEY), so keys cannot be saved."
-				);
+		await refusalAsError(async () => {
+			requireOwnKey(connector);
+			if (action === "setKey") {
+				if (!parsed.data.key) error(400, "Enter your key.");
+				if (!sealingAvailable()) {
+					error(
+						503,
+						"Your administrator has not set up key storage (CHAT_SECRET_KEY), so keys cannot be saved."
+					);
+				}
 			}
-			await storeUserKey(connector, user._id, parsed.data.key);
-		}
-		const secret = await bearerFor({ connector, userId: user._id }).catch(() => null);
-		if (secret) {
-			await checkUserKey(connector, user._id, secret);
-		} else if (action === "checkKey") {
-			error(400, "Add your key first.");
-		}
-		return respond();
-	}
-
-	if (action === "reprobe" && (connector.auth === "token" || connector.auth === "user-key")) {
-		// The probe is anonymous by design, so for a server that takes a token
-		// it can only ever say "it wants a credential" — which is the one thing
-		// already known, and which used to land on the row as an error. Asking
-		// again how it authenticates means, for a token connector, trying the
-		// token: list its tools with it and report what the server says.
-		await checkOrRefuse(connector, user._id, parsed.data.testKey);
+			await setOrCheckOwnKey(
+				connector,
+				user._id,
+				action === "setKey" ? parsed.data.key : undefined
+			);
+		});
 		return respond();
 	}
 
 	if (action === "reprobe") {
-		const result = await probe(connector.url);
-		const update: Record<string, unknown> = { probedAt: new Date(), updatedAt: new Date() };
-		if (result.auth === "oauth") {
-			update.auth = "oauth";
-			update.oauth = result.oauth;
-			update.lastError = undefined;
-		} else if (result.auth === "none") {
-			// Only downgrade a connector that has no credential of its own: a
-			// token-authenticated server answers 400 rather than 401 to our
-			// probe, and calling that "no auth" would throw the token away.
-			if (connector.auth !== "token") update.auth = "none";
-			update.lastError = undefined;
-		} else {
-			update.lastError = result.reason;
-		}
-		await collections.mcpConnectors.updateOne({ _id: connector._id }, { $set: update });
+		await refusalAsError(reprobeConnector(connector, user._id, parsed.data.testKey));
 		return respond();
 	}
 
@@ -223,176 +169,19 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		// The health check the old server list had, moved server-side — which
 		// is what makes it work at all here: the credential is sealed in the
 		// database, so a browser-side check could never have used it.
-		await checkOrRefuse(connector, user._id, parsed.data.testKey);
+		await refusalAsError(checkOrRefuse(connector, user._id, parsed.data.testKey));
 		return respond();
 	}
 
 	if (action === "update") {
-		const set: Record<string, unknown> = { updatedAt: new Date() };
-		// `""` is the value `$unset` wants; the driver's types insist on it
-		// rather than `unknown`, and they are right to.
-		const unset: Record<string, ""> = {};
-		/** The address or the credential changed: the tools are listed again. */
-		let relist = false;
-
-		if (parsed.data.name) {
-			const clash = await findNameClash({
-				name: parsed.data.name,
-				scope: (connector.scope ?? "user") === "deployment" ? "deployment" : "user",
-				userId: connector.userId,
-				excludeId: connector._id,
-			});
-			if (clash) error(409, connectorNameTaken(parsed.data.name));
-			set.name = parsed.data.name;
-		}
-		if (parsed.data.appsAllowed !== undefined && (connector.scope ?? "user") === "user") {
-			// Stored only when it differs from the default (allowed).
-			if (parsed.data.appsAllowed) unset.appsAllowed = "";
-			else set.appsAllowed = false;
-		}
-		if (parsed.data.description !== undefined) {
-			if (parsed.data.description) set.description = parsed.data.description;
-			else unset.description = "";
-		}
-		if (
-			parsed.data.url &&
-			!parsed.data.url.startsWith("https://") &&
-			!((connector.scope ?? "user") === "deployment" && isInternalMcpHttpUrl(parsed.data.url))
-		) {
-			error(
-				400,
-				"A connector must be served over HTTPS, or be on a host your administrator allows (MCP_INTERNAL_HOSTS)."
-			);
-		}
-		if (parsed.data.url && parsed.data.url !== connector.url) {
-			set.url = parsed.data.url;
-			relist = true;
-			// The old discovery described a different server, and a stale
-			// authorization endpoint is worse than none: it would send somebody
-			// to consent for a resource they are no longer adding.
-			unset.oauth = "";
-			unset.registration = "";
-			unset.probedAt = "";
-			unset.tools = "";
-			unset.checkedAt = "";
-			set.auth = connector.auth === "oauth" ? "none" : connector.auth;
-			// Nobody's sign-in is carried to a new address: those tokens were issued by
-			// the old server's authorization server, and sending them to a new host
-			// would hand them to somebody else.
-			await collections.mcpTokens.deleteMany({ connectorId: connector._id });
-			if (connector.auth === "oauth") {
-				// Ask the new server how it signs people in, so the row is not left saying
-				// "no sign-in needed" while every call is refused.
-				const result = await probe(parsed.data.url);
-				set.probedAt = new Date();
-				delete unset.probedAt;
-				if (result.auth === "oauth") {
-					set.auth = "oauth";
-					set.oauth = result.oauth;
-					delete unset.oauth;
-				} else if (result.auth === "unknown") {
-					set.lastError = result.reason;
-				}
-			}
-		}
-
-		if (parsed.data.scopes !== undefined) {
-			const checked = validateScopes(parsed.data.scopes);
-			if ("error" in checked) error(400, checked.error);
-			const before = (connector.scopes ?? []).join(" ");
-			if (checked.scopes.join(" ") !== before) {
-				if (checked.scopes.length) set.scopes = checked.scopes;
-				else unset.scopes = "";
-				// A token holds the scopes it was granted, so everybody signs in again
-				// under the new ones rather than finding calls refused later. A
-				// registration made by RFC 7591 named the old scopes too, so it is
-				// made again at the next sign-in; a pasted one is not ours to drop.
-				await collections.mcpTokens.deleteMany({ connectorId: connector._id });
-				if (connector.registration?.source === "dcr") unset.registration = "";
-			}
-		}
-
-		if (connector.auth === "user-key") {
-			// The connector holds no key; what it does hold is how a key is sent, and the help.
-			if (parsed.data.token || parsed.data.clearToken) {
-				error(400, "This connector takes each user's own key; it has none of its own.");
-			}
-			if (parsed.data.tokenHeader) {
-				set.tokenHeader = parsed.data.tokenHeader;
-				set.tokenPrefix = /^authorization$/i.test(parsed.data.tokenHeader) ? "Bearer " : "";
-			}
-			if (parsed.data.keyHelpText !== undefined) {
-				if (parsed.data.keyHelpText) set.keyHelpText = parsed.data.keyHelpText;
-				else unset.keyHelpText = "";
-			}
-			if (parsed.data.keyHelpUrl !== undefined) {
-				if (parsed.data.keyHelpUrl) set.keyHelpUrl = parsed.data.keyHelpUrl;
-				else unset.keyHelpUrl = "";
-			}
-		} else if (parsed.data.clearToken) {
-			unset.tokenSealed = "";
-			unset.tokenHeader = "";
-			unset.tokenPrefix = "";
-			relist = true;
-			if (connector.auth === "token") set.auth = "none";
-		} else if (parsed.data.token) {
-			set.tokenSealed = seal(parsed.data.token);
-			set.auth = "token";
-			relist = true;
-			// The recorded failure is almost always the anonymous probe's "it
-			// asks for authentication", which a token is the answer to. Kept, it
-			// reads as though the token had not worked; Re-check says if it did.
-			unset.lastError = "";
-			if (parsed.data.tokenHeader) set.tokenHeader = parsed.data.tokenHeader;
-			if (parsed.data.tokenPrefix !== undefined) set.tokenPrefix = parsed.data.tokenPrefix;
-		} else if (connector.auth === "token") {
-			// Editing the header of a connector whose secret is staying put.
-			if (parsed.data.tokenHeader) {
-				set.tokenHeader = parsed.data.tokenHeader;
-				relist = true;
-			}
-			if (parsed.data.tokenPrefix !== undefined) set.tokenPrefix = parsed.data.tokenPrefix;
-		}
-
-		if (parsed.data.clientId) {
-			// A URL change above asks to drop the registration; supplying one
-			// in the same call asks to set it. Mongo refuses a field in both
-			// `$set` and `$unset`, and the explicit value is the later intent.
-			delete unset.registration;
-			set.registration = staticRegistration({
-				clientId: parsed.data.clientId,
-				clientSecret: parsed.data.clientSecret,
-			});
-			set.auth = "oauth";
-			// Any sign-in held under the old client id is void: the tokens were
-			// issued to a different client, and keeping them would show a
-			// connector as connected while every call 401s.
-			await collections.mcpTokens.deleteMany({ connectorId: connector._id });
-			// The recorded failure was "no way to register a client", and that
-			// is precisely what has just been answered.
-			unset.lastError = "";
-		}
-
-		await collections.mcpConnectors.updateOne(
-			{ _id: connector._id },
-			{ $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }
-		);
-		// A new address or credential means the stored tools describe something
-		// else, so they are listed again now, and a failure lands on the row.
-		if (relist) {
-			const changed = await usableBy(params.id as string, user._id);
-			if (changed) await checkConnectorTools(changed, user._id, AUTO_CHECK_MS);
-		}
+		await refusalAsError(editConnector(connector, user._id, parsed.data));
 		return respond();
 	}
 
 	if (action === "disconnect") {
 		// The authorisation goes; the connector stays, so signing in again is
 		// one click rather than re-adding a URL.
-		await collections.mcpTokens.deleteMany({
-			connectorId: connector._id,
-			userId: await ownerFilterValue(user._id),
-		});
+		await signOutOfConnector(connector, user._id);
 		return respond();
 	}
 
@@ -403,21 +192,13 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 	if (!locals.sessionId) {
 		error(401, "Sign in to Cerea first, then try again.");
 	}
-	try {
-		const url = await beginAuthorization({
-			connector,
-			userId: user._id,
-			sessionId: locals.sessionId,
-			next,
-		});
-		// The URL rather than a redirect: the caller is `fetch` from a dialog,
-		// and a 302 there would be followed by the fetch instead of the
-		// browser, which is not where a consent screen belongs.
-		return json({ authorizeUrl: url });
-	} catch (err) {
-		logger.warn({ ...oauthErrorFields(err), connector: connector.name }, "mcp_oauth_begin_failed");
-		error(502, err instanceof Error ? err.message : "Could not start the sign-in.");
-	}
+	const authorizeUrl = await refusalAsError(
+		startSignIn({ connector, userId: user._id, sessionId: locals.sessionId, next })
+	);
+	// The URL rather than a redirect: the caller is `fetch` from a dialog,
+	// and a 302 there would be followed by the fetch instead of the
+	// browser, which is not where a consent screen belongs.
+	return json({ authorizeUrl });
 };
 
 export const DELETE: RequestHandler = async ({ locals, params, url }) => {
@@ -441,8 +222,6 @@ export const DELETE: RequestHandler = async ({ locals, params, url }) => {
 	if (!connector) error(404, "No such connector.");
 	// The tokens go with it. There is no polymorphic-address problem here as
 	// there is in the gateway's sharing (ADR 0062), so this is one delete each.
-	await collections.mcpTokens.deleteMany({ connectorId: connector._id });
-	await collections.mcpConnectors.deleteOne({ _id: connector._id });
-	await clearPolicy(connectorKey(connector._id.toString()));
+	await removeConnector(connector, user._id);
 	return new Response(null, { status: 204 });
 };

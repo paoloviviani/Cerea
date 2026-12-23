@@ -35,7 +35,22 @@ import {
 import { getEventsEndpoint } from "./events.ts";
 // Models, settings and dictation.
 import { listBillingAccountsEndpoint, listDocumentReadersEndpoint } from "./billing.ts";
-import { listConnectorsEndpoint, updateConnectorEndpoint } from "./connectors.ts";
+import {
+	listBrowserComputersEndpoint,
+	openBrowserEndpoint,
+	setDefaultBrowserEndpoint,
+} from "./browser.ts";
+import {
+	checkConnectorEndpoint,
+	createConnectorEndpoint,
+	deleteConnectorEndpoint,
+	getConnectorEndpoint,
+	listConnectorsEndpoint,
+	putConnectorKeyEndpoint,
+	signInConnectorEndpoint,
+	signOutConnectorEndpoint,
+	updateConnectorEndpoint,
+} from "./connectors.ts";
 import {
 	createCustomModelEndpoint,
 	deleteCustomModelEndpoint,
@@ -101,6 +116,17 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	listConnectorsEndpoint,
 	updateConnectorEndpoint,
 	listProjectsEndpoint,
+	// Connector settings and the choice of browser.
+	getConnectorEndpoint,
+	createConnectorEndpoint,
+	deleteConnectorEndpoint,
+	checkConnectorEndpoint,
+	signInConnectorEndpoint,
+	signOutConnectorEndpoint,
+	putConnectorKeyEndpoint,
+	listBrowserComputersEndpoint,
+	setDefaultBrowserEndpoint,
+	openBrowserEndpoint,
 	// Conversations, approvals, helpers and the event stream.
 	listConversationsEndpoint,
 	createConversationEndpoint,

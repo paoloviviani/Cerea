@@ -14,6 +14,8 @@ import { logger } from "#lib/server/logger.ts";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 import { listTools } from "./health";
 import { credentialHeaders, keyHeader } from "./selection";
+import { ringConnectors } from "#lib/server/bus/channels.ts";
+import { bearerFor } from "./oauth.ts";
 
 export type CheckOutcome = "listed" | "failed" | "no credential";
 
@@ -40,9 +42,10 @@ export async function checkConnectorTools(
 		? keyHeader(connector, testKey)
 		: await credentialHeaders({ connector, userId });
 	if (!headers) return "no credential";
+	const secret = testKey ?? (await bearerFor({ connector, userId }).catch(() => null));
 	let result: Awaited<ReturnType<typeof listTools>>;
 	try {
-		result = await listTools(connector.url, headers, timeoutMs);
+		result = await listTools(connector.url, headers, timeoutMs, secret);
 	} catch (err) {
 		logger.warn({ err: String(err), connector: connector.name }, "mcp_check_threw");
 		result = {
@@ -52,7 +55,7 @@ export async function checkConnectorTools(
 		};
 	}
 	await collections.mcpConnectors.updateOne(
-		{ _id: connector._id },
+		{ _id: connector._id, url: connector.url },
 		{
 			$set: {
 				checkedAt: new Date(),
@@ -75,5 +78,6 @@ export async function checkConnectorTools(
 			...(result.ok ? { $unset: { lastError: "" } } : {}),
 		}
 	);
+	ringConnectors(userId);
 	return result.ok ? "listed" : "failed";
 }

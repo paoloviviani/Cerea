@@ -86,6 +86,9 @@ const PUBLIC_ROUTES = new Set([
 	"/galopin/[file]",
 	"/manifest.webmanifest",
 	"/api/v2/browser-extension/config",
+	// An app's sign-in to a connector ends in a browser that may not be signed in: these say so.
+	"/mcp/callback",
+	"/mcp/signed-in",
 ]);
 
 /**
@@ -190,6 +193,8 @@ export function bodyTooLarge(options: {
 export const SIGNED_OUT_GET_ROUTES: ReadonlyMap<string, string> = new Map([
 	// Pages and page-like endpoints.
 	["/", "landing page: renders the sign-in prompt and starts the sign-in redirect"],
+	["/mcp/callback", "exchanges nothing when signed out: sends the browser to sign in"],
+	["/mcp/signed-in", "where an app's connector sign-in ends: says to sign in"],
 	["/healthcheck", "liveness probe for the orchestrator and the e2e harness"],
 	["/manifest.webmanifest", "web app manifest, resolved by install prompts without a session"],
 	[
@@ -353,6 +358,11 @@ function secureResponse(event: RequestEvent, response: Response): void {
 	);
 	if (frameAncestors) {
 		response.headers.append("Content-Security-Policy", frameAncestors);
+	}
+
+	// A connector sign-in's addresses carry what finishes it: never handed on as a referrer.
+	if (event.route.id === "/mcp/callback" || event.route.id === "/mcp/signed-in") {
+		response.headers.set("Referrer-Policy", "no-referrer");
 	}
 
 	if (event.url.pathname.startsWith(`${base}/api/`)) {

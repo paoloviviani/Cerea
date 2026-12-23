@@ -469,6 +469,503 @@
 				}
 			}
 		},
+		"/api/v3/browser/computers": {
+			"get": {
+				"operationId": "listBrowserComputers",
+				"summary": "The user's computers whose browser is ready, the default first. Not found when browser use is off (`me.features.browser`).",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 50,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					},
+					{
+						"name": "conversationId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/BrowserComputer"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/browser/default": {
+			"put": {
+				"operationId": "setDefaultBrowserComputer",
+				"summary": "Set the user's default computer for browsing, or clear it with null.",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": [
+									"computerId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"computerId": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"computerId"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/browser/open": {
+			"post": {
+				"operationId": "openBrowserPage",
+				"summary": "Open a page in the browser of one of the user's computers, in a new tab. With a conversation, its next browsing continues on that page.",
+				"tags": [
+					"computers"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									},
+									"url": {
+										"description": "http or https. Absent: a blank page.",
+										"type": "string",
+										"maxLength": 4096
+									},
+									"conversationId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": [
+									"computerId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"computer": {
+											"type": "string",
+											"description": "Its name."
+										},
+										"title": {
+											"type": "string"
+										},
+										"url": {
+											"type": "string"
+										},
+										"tied": {
+											"type": "boolean",
+											"description": "The conversation will continue on this page."
+										}
+									},
+									"required": [
+										"computer",
+										"title",
+										"url",
+										"tied"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: site_blocked, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_offline, computer_busy, browser_headless.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/connectors": {
 			"get": {
 				"operationId": "listConnectors",
@@ -595,7 +1092,7 @@
 			},
 			"patch": {
 				"operationId": "updateConnector",
-				"summary": "Switch one connector on or off for all of the user's chats. With an app's token, turning on a `computer` connector needs a sign-in from the last 7 days.",
+				"summary": "Switch one connector on or off for all of the user's chats, and change a personal one. Only the fields sent change. A new address or new scopes drop the sign-ins. With an app's token, turning on a `computer` connector needs a sign-in from the last 7 days.",
 				"tags": [
 					"connectors"
 				],
@@ -619,11 +1116,62 @@
 									},
 									"enabled": {
 										"type": "boolean"
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"url": {
+										"type": "string",
+										"maxLength": 2000,
+										"format": "uri",
+										"description": "Over HTTPS."
+									},
+									"description": {
+										"type": "string",
+										"maxLength": 300,
+										"description": "What it is for. Empty means none."
+									},
+									"scopes": {
+										"maxItems": 100,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 300,
+											"pattern": "^\\S+$"
+										},
+										"description": "Scopes to ask for at sign-in, for `oauth`. Empty: the advertised ones."
+									},
+									"auth": {
+										"description": "`none` drops a stored key, and for `oauth` stops asking users to sign in (for a server that no longer does); `key` without `key` changes only how it is sent. For a connector with a stored key, a `url` on another origin needs `auth`: a new key or client, or `none`; the stored key is never sent there. For one with a client given by hand, any new `url` needs `auth`.",
+										"oneOf": [
+											{
+												"$ref": "#/components/schemas/ConnectorAuthNone"
+											},
+											{
+												"$ref": "#/components/schemas/ConnectorAuthKeyChange"
+											},
+											{
+												"$ref": "#/components/schemas/ConnectorAuthOAuthClient"
+											}
+										],
+										"discriminator": {
+											"propertyName": "type",
+											"mapping": {
+												"none": "#/components/schemas/ConnectorAuthNone",
+												"key": "#/components/schemas/ConnectorAuthKeyChange",
+												"oauth_client": "#/components/schemas/ConnectorAuthOAuthClient"
+											}
+										}
+									},
+									"appsAllowed": {
+										"type": "boolean"
 									}
 								},
 								"required": [
-									"id",
-									"enabled"
+									"id"
 								]
 							}
 						}
@@ -652,6 +1200,1077 @@
 					},
 					"401": {
 						"description": "Codes: reauth_required, unauthenticated, invalid_token.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "createConnector",
+				"summary": "Add a personal connector. The server asks it how it signs users in and lists its tools; a server that does not answer is still added, with `lastError`.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"url": {
+										"type": "string",
+										"maxLength": 2000,
+										"format": "uri",
+										"description": "Over HTTPS."
+									},
+									"description": {
+										"type": "string",
+										"maxLength": 300,
+										"description": "What it is for. Empty means none."
+									},
+									"auth": {
+										"description": "Absent: `auto`, ask the server.",
+										"oneOf": [
+											{
+												"$ref": "#/components/schemas/ConnectorAuthAuto"
+											},
+											{
+												"$ref": "#/components/schemas/ConnectorAuthNone"
+											},
+											{
+												"$ref": "#/components/schemas/ConnectorAuthKey"
+											},
+											{
+												"$ref": "#/components/schemas/ConnectorAuthOAuth"
+											},
+											{
+												"$ref": "#/components/schemas/ConnectorAuthOAuthClient"
+											}
+										],
+										"discriminator": {
+											"propertyName": "type",
+											"mapping": {
+												"auto": "#/components/schemas/ConnectorAuthAuto",
+												"none": "#/components/schemas/ConnectorAuthNone",
+												"key": "#/components/schemas/ConnectorAuthKey",
+												"oauth": "#/components/schemas/ConnectorAuthOAuth",
+												"oauth_client": "#/components/schemas/ConnectorAuthOAuthClient"
+											}
+										}
+									},
+									"scopes": {
+										"maxItems": 100,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 300,
+											"pattern": "^\\S+$"
+										},
+										"description": "Scopes to ask for at sign-in, for `oauth`. Empty: the advertised ones."
+									}
+								},
+								"required": [
+									"name",
+									"url"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConnectorDetail"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteConnector",
+				"summary": "Remove a personal connector and its sign-ins.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 512
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/connectors/check": {
+			"post": {
+				"operationId": "checkConnector",
+				"summary": "Check a personal connector: list its tools again, and for one without a stored key ask the server again how it signs users in. A failure is in `lastError`.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 512
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConnectorDetail"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/connectors/detail": {
+			"get": {
+				"operationId": "getConnector",
+				"summary": "One connector, with what a settings screen needs.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 512
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConnectorDetail"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/connectors/key": {
+			"put": {
+				"operationId": "putConnectorKey",
+				"summary": "The user's own key for a connector where each user brings one (`auth.type` `own_key`): stored, then tried. A refused key shows as `keyRefused`. Without `key`, the stored one is tried again.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 512
+									},
+									"key": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096,
+										"pattern": "^[\\x20-\\x7e]*$"
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConnectorDetail"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/connectors/sign-in": {
+			"post": {
+				"operationId": "signInConnector",
+				"summary": "Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 512
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"authorizeUrl": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"authorizeUrl"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/connectors/sign-out": {
+			"post": {
+				"operationId": "signOutConnector",
+				"summary": "Drop the user's own sign-in or own key. The connector stays.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 512
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ConnectorDetail"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
 						"headers": {
 							"WWW-Authenticate": {
 								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
@@ -6502,13 +8121,16 @@
 					"schedule_run": {
 						"$ref": "#/components/schemas/Event_streamEvents_schedule_run"
 					},
+					"connector": {
+						"$ref": "#/components/schemas/Event_streamEvents_connector"
+					},
 					"conversation": {
 						"$ref": "#/components/schemas/Event_streamEvents_conversation"
 					}
 				},
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `snapshot`: `#/components/schemas/Event_streamEvents_snapshot`\n- `reply`: `#/components/schemas/Event_streamEvents_reply`\n- `approval`: `#/components/schemas/Event_streamEvents_approval`\n- `task`: `#/components/schemas/Event_streamEvents_task`\n- `schedule_run`: `#/components/schemas/Event_streamEvents_schedule_run`\n- `connector`: `#/components/schemas/Event_streamEvents_connector`\n- `conversation`: `#/components/schemas/Event_streamEvents_conversation`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -9192,6 +10814,36 @@
 					"steps"
 				]
 			},
+			"BrowserComputer": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"headless": {
+						"type": "boolean",
+						"description": "Its browser has no window: a page cannot be opened for the user."
+					},
+					"default": {
+						"type": "boolean",
+						"description": "The user's default for browsing."
+					},
+					"current": {
+						"type": "boolean",
+						"description": "The one the conversation asked about already uses."
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"headless",
+					"default",
+					"current"
+				]
+			},
 			"CodeExecutionUpdate": {
 				"type": "object",
 				"properties": {
@@ -9303,7 +10955,7 @@
 				"properties": {
 					"id": {
 						"type": "string",
-						"description": "May contain slashes: it goes in a body, never a path."
+						"description": "May contain slashes: it goes in a body or a query, never a path."
 					},
 					"name": {
 						"type": "string"
@@ -9315,7 +10967,7 @@
 							"personal",
 							"computer"
 						],
-						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers."
+						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can only be read and switched: every other call on one answers `conflict`."
 					},
 					"enabled": {
 						"type": "boolean",
@@ -9333,7 +10985,7 @@
 							"name_clash",
 							"unavailable"
 						],
-						"description": "`needs_sign_in`: the user signs in, or adds a key, on the web. `name_clash`: another connector with this name is used instead. `unavailable`: it cannot be reached now."
+						"description": "`needs_sign_in`: sign in with `POST /connectors/sign-in`, or add a key with `PUT /connectors/key`. `name_clash`: another connector with this name is used instead. `unavailable`: it cannot be reached now."
 					},
 					"tools": {
 						"type": "array",
@@ -9366,6 +11018,333 @@
 					"locked",
 					"status",
 					"tools"
+				]
+			},
+			"ConnectorAuth": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"none",
+							"key",
+							"oauth",
+							"own_key",
+							"managed"
+						],
+						"description": "`key`: one stored key. `own_key`: each user brings their own. `oauth`: each user signs in. `managed`: set up by the server."
+					},
+					"header": {
+						"description": "The header a key is sent in, when not the usual one.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"clientId": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"ownClient": {
+						"type": "boolean",
+						"description": "The OAuth client was given by hand, not registered."
+					},
+					"clientSecretStored": {
+						"type": "boolean"
+					},
+					"issuer": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"scopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Those set on the connector. Empty: the advertised ones."
+					},
+					"scopesSupported": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"type",
+					"header",
+					"clientId",
+					"ownClient",
+					"clientSecretStored",
+					"issuer",
+					"scopes",
+					"scopesSupported"
+				]
+			},
+			"ConnectorAuthAuto": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "auto"
+					}
+				},
+				"required": [
+					"type"
+				]
+			},
+			"ConnectorAuthKey": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "key"
+					},
+					"key": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 4096,
+						"pattern": "^[\\x20-\\x7e]*$"
+					},
+					"header": {
+						"description": "`Authorization` when absent.",
+						"type": "string",
+						"maxLength": 128,
+						"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+					},
+					"prefix": {
+						"description": "What comes before the key. Absent: `Bearer ` for `Authorization`, else nothing.",
+						"type": "string",
+						"maxLength": 32,
+						"pattern": "^[\\x20-\\x7e]*$"
+					}
+				},
+				"required": [
+					"type",
+					"key"
+				]
+			},
+			"ConnectorAuthKeyChange": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "key"
+					},
+					"key": {
+						"description": "Absent: the stored key stays.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 4096,
+						"pattern": "^[\\x20-\\x7e]*$"
+					},
+					"header": {
+						"description": "The header the key is sent in. Absent: unchanged.",
+						"type": "string",
+						"maxLength": 128,
+						"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+					},
+					"prefix": {
+						"description": "What comes before the key. Absent: unchanged, except with a `header` other than the stored one, where it is `Bearer ` for `Authorization` and nothing otherwise.",
+						"type": "string",
+						"maxLength": 32,
+						"pattern": "^[\\x20-\\x7e]*$"
+					}
+				},
+				"required": [
+					"type"
+				]
+			},
+			"ConnectorAuthNone": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "none"
+					}
+				},
+				"required": [
+					"type"
+				]
+			},
+			"ConnectorAuthOAuth": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "oauth"
+					}
+				},
+				"required": [
+					"type"
+				]
+			},
+			"ConnectorAuthOAuthClient": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"const": "oauth_client"
+					},
+					"clientId": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 512,
+						"pattern": "^[\\x20-\\x7e]*$"
+					},
+					"clientSecret": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 2048,
+						"pattern": "^[\\x20-\\x7e]*$"
+					}
+				},
+				"required": [
+					"type",
+					"clientId"
+				]
+			},
+			"ConnectorDetail": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "May contain slashes: it goes in a body or a query, never a path."
+					},
+					"name": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"deployment",
+							"personal",
+							"computer"
+						],
+						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers. A `computer` connector can only be read and switched: every other call on one answers `conflict`."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Whether the user's chats may use it."
+					},
+					"locked": {
+						"type": "boolean",
+						"description": "The administrator keeps it on: it has no switch."
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ready",
+							"needs_sign_in",
+							"name_clash",
+							"unavailable"
+						],
+						"description": "`needs_sign_in`: sign in with `POST /connectors/sign-in`, or add a key with `PUT /connectors/key`. `name_clash`: another connector with this name is used instead. `unavailable`: it cannot be reached now."
+					},
+					"tools": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"description": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"name",
+								"description"
+							]
+						},
+						"description": "As last listed. Empty when not known."
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"url": {
+						"type": "string",
+						"description": "The server's address. For a `deployment` connector, without anything that could hold a secret."
+					},
+					"manageable": {
+						"type": "boolean",
+						"description": "The user can change and remove it. Otherwise only the switch and their sign-in."
+					},
+					"appsAllowed": {
+						"type": "boolean",
+						"description": "Whether the pages (MCP apps) it offers may be shown."
+					},
+					"auth": {
+						"$ref": "#/components/schemas/ConnectorAuth"
+					},
+					"credentialStored": {
+						"type": "boolean",
+						"description": "A key or sign-in is stored for the user's chats to use. It is never sent back."
+					},
+					"canSignIn": {
+						"type": "boolean",
+						"description": "`POST /connectors/sign-in` can start a sign-in."
+					},
+					"keyRefused": {
+						"type": "boolean",
+						"description": "The server refused the user's own key."
+					},
+					"keyHelpText": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"keyHelpUrl": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"lastError": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"checkedAt": {
+						"type": [
+							"string",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"kind",
+					"enabled",
+					"locked",
+					"status",
+					"tools",
+					"description",
+					"url",
+					"manageable",
+					"appsAllowed",
+					"auth",
+					"credentialStored",
+					"canSignIn",
+					"keyRefused",
+					"keyHelpText",
+					"keyHelpUrl",
+					"lastError",
+					"checkedAt"
 				]
 			},
 			"Conversation": {
@@ -10194,6 +12173,28 @@
 					"conversationId",
 					"state"
 				]
+			},
+			"Event_streamEvents_connector": {
+				"type": "object",
+				"properties": {
+					"connectorId": {
+						"type": "string"
+					},
+					"change": {
+						"type": "string",
+						"x-extensible-enum": [
+							"created",
+							"changed",
+							"deleted"
+						],
+						"description": "Known values: created, changed, deleted. More may be added."
+					}
+				},
+				"required": [
+					"connectorId",
+					"change"
+				],
+				"description": "A connector of the user's was added, changed, signed in to or out of, switched, or removed. A sign-in that was declined or failed changes nothing and sends nothing. Computers' connectors are not reported."
 			},
 			"Event_streamEvents_conversation": {
 				"type": "object",
@@ -11344,6 +13345,10 @@
 							"method_not_allowed",
 							"conflict",
 							"too_many_uploads",
+							"computer_offline",
+							"computer_busy",
+							"browser_headless",
+							"site_blocked",
 							"gone",
 							"model_gone",
 							"precondition_failed",

@@ -715,6 +715,10 @@ export class Database {
 		mcpTokens
 			.createIndex({ connectorId: 1, userId: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for mcpTokens"));
+		// Everything one user holds, which the event feed reads at each look.
+		mcpTokens
+			.createIndex({ userId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for mcpTokens by userId"));
 		mcpOauthPending
 			.createIndex({ state: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for mcpOauthPending by state"));
