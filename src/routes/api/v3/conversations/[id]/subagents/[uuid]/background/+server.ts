@@ -10,6 +10,7 @@ export const POST = apiRoute(backgroundSubAgentEndpoint, async ({ locals, params
 	const answer = await requestHandoff(params.uuid, {
 		userId: user._id.toString(),
 		conversationId: id.toString(),
+		...(locals.appSignIn ? { appSession: locals.sessionId } : {}),
 	});
 	if (!answer.ok) {
 		if (answer.reason === "limit") {

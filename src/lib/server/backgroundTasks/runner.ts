@@ -242,26 +242,31 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 		// The task may be stored under the person key (ADR 0161); the turn acts as the Cerea user.
 		const userId = await userIdOfOwner(task.userId);
 		if (!userId) throw new Error("The user of this task no longer exists.");
-		const access: BackgroundToken = await backgroundToken(userId).catch((err): BackgroundToken => ({
-			ok: false,
-			reason: "error",
-			message: err instanceof Error ? err.message : String(err),
-		}));
+		const access: BackgroundToken = await backgroundToken(userId, task.appSession).catch(
+			(err): BackgroundToken => ({
+				ok: false,
+				reason: "error",
+				message: err instanceof Error ? err.message : String(err),
+			})
+		);
 		if (!access.ok) {
-			// A refused grant ends the task. A missing one, or one that cannot be read now, is
-			// covered only while the turn that started the task is the one that holds the token.
-			if (access.reason === "refused" || !env.withinTurn) {
-				const refused = access.reason === "refused";
+			// A refused grant or an ended app sign-in ends the task. A missing grant, or one that
+			// cannot be read now, is covered only while the turn that started the task is the one
+			// that holds the token.
+			const over = access.reason === "refused" || access.reason === "signed_out";
+			if (over || !env.withinTurn) {
+				const state = over ? "failed" : "needs_user";
 				const ended = await finishRun(task._id, runId, {
-					state: refused ? "failed" : "needs_user",
-					error: refused ? BACKGROUND_REFUSED : NEEDS_GRANT,
+					state,
+					error:
+						access.reason === "signed_out"
+							? access.message
+							: over
+								? BACKGROUND_REFUSED
+								: NEEDS_GRANT,
 					thread: lastThread,
 				});
-				if (ended) {
-					await onBackgroundTaskEnded(ended, refused ? "failed" : "needs_user").catch(
-						() => undefined
-					);
-				}
+				if (ended) await onBackgroundTaskEnded(ended, state).catch(() => undefined);
 				return;
 			}
 		}
@@ -279,7 +284,10 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 				? {
 						...ownDeps,
 						requestHeaders: { ...deps.requestHeaders, Authorization: `Bearer ${access.token}` },
-						refreshAuth: createRefreshAuth(userId, { forSchedule: true }),
+						refreshAuth: createRefreshAuth(userId, {
+							forSchedule: true,
+							...(task.appSession ? { appSession: task.appSession } : {}),
+						}),
 					}
 				: ownDeps;
 
@@ -360,7 +368,13 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 				...ended.thread,
 				...(ended.pending ?? []).map((text) => ({ role: "user" as const, content: text })),
 			]);
-			const next = await claimResume(ended.userId, ended._id, thread).catch(() => null);
+			// A web message has ended the hold already; only an app's still waits to be applied.
+			const next = await claimResume(
+				ended.userId,
+				ended._id,
+				thread,
+				ended.pendingAppSession
+			).catch(() => null);
 			if (next) {
 				startRun(next.task, next.runId, { ...env, withinTurn: false });
 				return;

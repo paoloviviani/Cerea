@@ -77,7 +77,7 @@ export async function openAsks(locals: App.Locals): Promise<OpenAsk[]> {
 	const byId = new Map(
 		conversations.map((c) => [
 			c._id.toString(),
-			{ title: c.title, messages: new Set((c.messages ?? []).map((message) => message.id)) },
+			{ title: c.title ?? "", messages: new Set((c.messages ?? []).map((message) => message.id)) },
 		])
 	);
 	const over = new Set(ended.map((turn) => `${turn.conversationId}:${turn.messageId}`));

@@ -5,11 +5,12 @@
  * The stored shape is unchanged: messages stay an array inside the conversation.
  * See docs/dev/message-writes.md.
  */
-import type { ObjectId } from "mongodb";
+import type { Filter, ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { setStorable } from "#lib/server/conversation/dollarKeys.ts";
 import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdates.ts";
 import { convertLegacyConversation } from "#lib/utils/tree/convertLegacyConversation.ts";
+import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 
 export type AppendResult = "appended" | "id-in-use" | "parent-gone" | "conversation-gone";
@@ -95,14 +96,15 @@ export async function appendTurnMessages(
 /**
  * Marks a parked answer as running again under `generationId`: the send that answers a prompt
  * creates no message. `scheduled` says whether a scheduled run resumes it, which a later resume
- * by the sweeper reads: a browser that continues the answer clears the mark. False when the
+ * by the sweeper reads: a browser that continues the answer clears the mark. `clientAbilities`
+ * are those of the client that answered, which runs what the turn does next. False when the
  * message or its conversation is gone.
  */
 export async function startResumedTurn(
 	conversationId: ObjectId,
 	messageId: Message["id"],
 	generationId: string,
-	scheduled: boolean
+	{ scheduled, clientAbilities }: { scheduled: boolean; clientAbilities?: string[] }
 ): Promise<boolean> {
 	const now = new Date();
 	const result = await collections.conversations.updateOne(
@@ -111,10 +113,15 @@ export async function startResumedTurn(
 			$set: {
 				"messages.$.generationId": generationId,
 				...(scheduled ? { "messages.$.scheduledTurn": true } : {}),
+				...(clientAbilities ? { "messages.$.clientAbilities": clientAbilities } : {}),
 				updatedAt: now,
 				lastActivityAt: now,
 			},
-			$unset: { archivedAt: "", ...(scheduled ? {} : { "messages.$.scheduledTurn": "" }) },
+			$unset: {
+				archivedAt: "",
+				...(scheduled ? {} : { "messages.$.scheduledTurn": "" }),
+				...(clientAbilities ? {} : { "messages.$.clientAbilities": "" }),
+			},
 		}
 	);
 	return result.matchedCount > 0;
@@ -192,10 +199,12 @@ export async function saveCompaction(
  */
 export async function deleteMessageSubtree(
 	conversationId: ObjectId,
-	messageId: Message["id"]
+	messageId: Message["id"],
+	/** Delete only while the conversation also matches this: checked in the same write. */
+	only: Filter<Conversation> = {}
 ): Promise<boolean> {
 	const result = await collections.conversations.updateOne(
-		{ _id: conversationId, "messages.id": messageId },
+		{ _id: conversationId, "messages.id": messageId, ...only },
 		[
 			{
 				$set: {

@@ -25,6 +25,12 @@ export interface Generation extends Timestamps {
 	sessionId?: string;
 
 	status: GenerationStatus;
+	/** A stop of this reply alone was asked (`generation/replyStop.ts`). */
+	stop?: {
+		at: Date;
+		/** How much of the message's content the user had seen, when they said. */
+		contentLength?: number;
+	};
 	/**
 	 * The length of the message's content when this run began: its final answer replaces only what
 	 * follows. Absent on runs recorded before it was.

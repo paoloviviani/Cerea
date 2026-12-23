@@ -5,6 +5,7 @@ import { collections, ready } from "#lib/server/database.ts";
 import { Bus, setBusForTests } from "#lib/server/bus/index.ts";
 import { liveChannel, turnChannel } from "#lib/server/bus/channels.ts";
 import { createGenerationWriter, mergedStreamToken } from "./writer";
+import { reapStaleGenerations } from "./reaper";
 import {
 	MessageUpdateType,
 	MessageReasoningUpdateType,
@@ -76,6 +77,41 @@ describe("generation writer cursor", { concurrent: false }, () => {
 		]);
 	});
 
+	it("is not born stale when its run id was made long before", async () => {
+		const conversationId = new ObjectId();
+		const messageId = randomUUID();
+		const generationId = randomUUID();
+		const startedAt = new Date(Date.now() - 5 * 60_000);
+		const before = Date.now();
+
+		const writer = await createGenerationWriter({
+			generationId,
+			conversationId,
+			messageId,
+			startedAt,
+			snapshot: () => ({ content: "" }),
+		});
+		await reapStaleGenerations();
+
+		const row = await collections.generations.findOne({ generationId });
+		expect(row?.status).toBe("running");
+		expect(row?.startedAt).toEqual(startedAt);
+		for (const stamp of [row?.lastHeartbeatAt, row?.createdAt, row?.updatedAt]) {
+			expect(stamp?.getTime()).toBeGreaterThanOrEqual(before);
+		}
+		// Still the older of the two: a run minted since takes over, however late this one registered.
+		expect(await writer.isSuperseded()).toBe(false);
+		const newer = await createGenerationWriter({
+			generationId: randomUUID(),
+			conversationId,
+			messageId,
+			startedAt: new Date(startedAt.getTime() + 1000),
+			snapshot: () => ({ content: "" }),
+		});
+		expect(await writer.isSuperseded()).toBe(true);
+		await Promise.all([writer.discard(), newer.discard()]);
+	});
+
 	it("seals the event covered by a synchronously captured cursor", async () => {
 		const conversationId = new ObjectId();
 		const messageId = randomUUID();
@@ -131,6 +167,35 @@ describe("generation writer cursor", { concurrent: false }, () => {
 
 		expect(materializedSeq).toBeGreaterThan(0);
 		expect(replayed).toBe(materializedContent);
+	});
+});
+
+describe("a claimed run's writer", { concurrent: false }, () => {
+	beforeAll(async () => {
+		await ready;
+	});
+
+	it("does not save into a message that carries another run's id", async () => {
+		const conversationId = new ObjectId();
+		const messageId = randomUUID();
+		await collections.conversations.insertOne({
+			_id: conversationId,
+			messages: [{ id: messageId, from: "assistant", content: "", generationId: "other" }],
+		} as never);
+		const writer = await createGenerationWriter({
+			generationId: randomUUID(),
+			conversationId,
+			messageId,
+			ownMessageOnly: true,
+			snapshot: () => ({ content: "mine" }),
+		});
+
+		await writer.finish({ status: "completed" });
+
+		const stored = await collections.conversations.findOne({ _id: conversationId });
+		expect(stored?.messages[0].content).toBe("");
+		await collections.conversations.deleteMany({});
+		await collections.generations.deleteMany({});
 	});
 });
 

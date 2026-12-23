@@ -848,3 +848,22 @@ describe("a claim on an upload", () => {
 		expect((await call(one.GET, "GET", id, { cookie: user.cookie })).status).toBe(404);
 	});
 });
+
+describe("the purpose of an upload", () => {
+	it("is message or code_output, given at creation", async () => {
+		const user = await createTestUser();
+		const withPurpose = (purpose: string) =>
+			call(list.POST, "POST", null, {
+				cookie: user.cookie,
+				...TUS,
+				"upload-length": "3",
+				"upload-metadata": `${meta("a.bin", "")},purpose ${Buffer.from(purpose).toString("base64")}`,
+			});
+		expect((await withPurpose("anything")).status).toBe(400);
+		const res = await withPurpose("code_output");
+		expect(res.status).toBe(201);
+		expect(
+			(await collections.transferTickets.findOne({ _id: new ObjectId(idOf(res)) }))?.userUpload
+		).toMatchObject({ purpose: "code_output" });
+	});
+});

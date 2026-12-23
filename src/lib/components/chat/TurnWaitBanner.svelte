@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { apiV3 } from "#lib/utils/apiV3.ts";
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import LucideClock from "~icons/lucide/clock";
 	import LucidePlay from "~icons/lucide/play";
-	import { base } from "#lib/utils/base.ts";
 	import { serverCorrectedNow } from "#lib/utils/clockSkew.svelte.ts";
 
 	interface Props {
@@ -51,13 +51,10 @@
 		waking = true;
 		wakeError = undefined;
 		try {
-			const res = await fetch(`${base}/conversation/${conversationId}/wake`, {
-				method: "POST",
-				// Without Accept, SvelteKit answers `error()` with an HTML page.
-				headers: { "Content-Type": "application/json", Accept: "application/json" },
-				body: JSON.stringify({ messageId }),
-			});
-			if (!res.ok) throw new Error(String(res.status));
+			await apiV3(
+				`/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/wake`,
+				{ method: "POST" }
+			);
 		} catch {
 			// The timer is untouched by a failed request, so the turn still wakes
 			// on its own — say so rather than implying the wait is lost.

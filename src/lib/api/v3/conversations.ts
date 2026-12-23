@@ -68,6 +68,12 @@ export const conversationSchema = z
 			.describe("Absent when the user's setting applies."),
 		unread: z.boolean(),
 		archivedAt: z.string().nullable(),
+		leftProject: z
+			.boolean()
+			.optional()
+			.describe(
+				"Only in the answer to a change with `archived: true`: the conversation was in a project and has been taken out of it."
+			),
 		createdAt: z.string(),
 		updatedAt: z.string(),
 		lastActivityAt: z.string(),
@@ -159,7 +165,9 @@ export const updateConversationEndpoint = defineEndpoint({
 			.string()
 			.nullable()
 			.optional()
-			.describe("Move it into this project; null takes it out."),
+			.describe(
+				"Move it into this project; null takes it out. Only the conversation's author can: to anyone else, the project's owner included, it is not found."
+			),
 		archived: z.boolean().optional(),
 		knowledgeBaseIds: z
 			.array(z.string())

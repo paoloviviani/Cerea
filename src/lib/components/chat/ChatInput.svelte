@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { changeChat, refusalMessage } from "#lib/utils/chatApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
@@ -61,7 +63,6 @@
 	} from "#lib/utils/slashCommand.svelte.ts";
 	import { getCaretCoordinates } from "#lib/utils/caretCoordinates.ts";
 	import { page } from "$app/state";
-	import { base } from "#lib/utils/base.ts";
 	import { gwGet, GatewayError, type VectorStore } from "#lib/gateway.ts";
 	import { error as errorToast } from "#lib/stores/errors.ts";
 	import SlashCommandAutocomplete from "./SlashCommandAutocomplete.svelte";
@@ -178,25 +179,12 @@
 		if (!page.params.id) return;
 
 		try {
-			const response = await fetch(`${base}/conversation/${page.params.id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ toolApprovalOverride: next ? "always-allow" : "manual" }),
-			});
-			if (!response.ok) {
-				let message: string = m["chat.input.setting_failed"]();
-				try {
-					message = ((await response.json()) as { message?: string }).message ?? message;
-				} catch {
-					// not JSON
-				}
-				throw new Error(message);
-			}
+			await changeChat(page.params.id, { toolApproval: next ? "always-allow" : "manual" });
 		} catch (err) {
 			// Home page has no PATCH to fail (returned above); this rollback
 			// is for the conversation-page PATCH only.
 			autoApproveTools = previous;
-			errorToast.set(err instanceof Error ? err.message : m["chat.input.setting_failed"]());
+			errorToast.set(refusalMessage(err, m["chat.input.setting_failed"]()));
 		}
 	}
 
@@ -364,26 +352,19 @@
 		if (!page.params.id) return;
 
 		try {
-			const response = await fetch(`${base}/conversation/${page.params.id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ knowledgeBaseIds: next.map((base) => base.id) }),
-			});
-			if (!response.ok) {
-				let message: string = m["chat.input.knowledge_failed"]();
-				try {
-					message = ((await response.json()) as { message?: string }).message ?? message;
-				} catch {
-					// not JSON
-				}
-				throw new Error(message);
-			}
+			await changeChat(page.params.id, { knowledgeBaseIds: next.map((base) => base.id) });
 		} catch (err) {
 			// Roll back the optimistic toggle so the checkmark never claims an
 			// attachment the server refused; the turn's retrieval would silently
 			// miss the base otherwise.
 			knowledgeBases = previous;
-			errorToast.set(err instanceof Error ? err.message : m["chat.input.knowledge_failed"]());
+			// Past the contract's limit the server's sentence is not one for users.
+			const offContract = err instanceof ApiV3Error && err.fields.includes("body.knowledgeBaseIds");
+			errorToast.set(
+				offContract
+					? m["chat.input.knowledge_failed"]()
+					: refusalMessage(err, m["chat.input.knowledge_failed"]())
+			);
 		}
 	}
 

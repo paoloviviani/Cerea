@@ -112,6 +112,7 @@ export async function* resumeSubAgents(
 		reasoningOverride: ctx.reasoningOverride,
 		artifactsOverride: ctx.artifactsOverride,
 		locals: ctx.locals,
+		clientAbilities: ctx.clientAbilities,
 		abortSignal: ctx.abortController.signal,
 		abortController: ctx.abortController,
 		subAgentTime: ctx.subAgentTime,
@@ -187,7 +188,9 @@ async function* textGenerationWithoutTitle(
 		// A scheduled run has nobody's browser: it can run code only on a backend that
 		// needs no page (a server sandbox).
 		executionAvailable:
-			ctx.locals?.scheduledRun === undefined || executionBackend().supportsUnattended,
+			ctx.locals?.scheduledRun === undefined ||
+			executionBackend(ctx.clientAbilities).supportsUnattended,
+		clientAbilities: ctx.clientAbilities,
 	});
 
 	// Web search the model cannot use (no tools) or the user has not switched on: one line,
@@ -318,6 +321,7 @@ async function* textGenerationWithoutTitle(
 			reasoningOverride: ctx.reasoningOverride,
 			artifactsOverride: ctx.artifactsOverride,
 			locals: ctx.locals,
+			clientAbilities: ctx.clientAbilities,
 			preprompt,
 			turnContext,
 			pdfEditsNote,

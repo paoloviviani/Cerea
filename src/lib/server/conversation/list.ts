@@ -29,6 +29,7 @@ export type ConversationRow = Pick<
 	| "_id"
 	| "title"
 	| "titleSource"
+	| "createdAt"
 	| "updatedAt"
 	| "lastActivityAt"
 	| "model"
@@ -40,6 +41,7 @@ export type ConversationRow = Pick<
 const LIST_FIELDS = {
 	title: 1,
 	titleSource: 1,
+	createdAt: 1,
 	updatedAt: 1,
 	lastActivityAt: 1,
 	model: 1,
@@ -73,7 +75,7 @@ const isMissingTextIndex = (err: unknown) =>
  */
 export type ListAfter =
 	| { archivedAt: Date; id: ObjectId }
-	| { lastActivityAt: Date | null; updatedAt: Date; seen: ObjectId[] };
+	| { lastActivityAt: Date | null; updatedAt: Date | null; seen: ObjectId[] };
 
 function afterFilter(after: ListAfter): Filter<Conversation> {
 	if ("archivedAt" in after) {
@@ -89,11 +91,22 @@ function afterFilter(after: ListAfter): Filter<Conversation> {
 	const older: Filter<Conversation>[] = lastActivityAt
 		? [{ lastActivityAt: { $lt: lastActivityAt } }, { lastActivityAt: null as never }]
 		: [];
+	// The same for `updatedAt`, among rows of one `lastActivityAt`.
+	const olderUpdate: Filter<Conversation>[] = updatedAt
+		? [
+				{ lastActivityAt: lastActivityAt as never, updatedAt: { $lt: updatedAt } },
+				{ lastActivityAt: lastActivityAt as never, updatedAt: null as never },
+			]
+		: [];
 	return {
 		$or: [
 			...older,
-			{ lastActivityAt: lastActivityAt as never, updatedAt: { $lt: updatedAt } },
-			{ lastActivityAt: lastActivityAt as never, updatedAt, _id: { $nin: seen } },
+			...olderUpdate,
+			{
+				lastActivityAt: lastActivityAt as never,
+				updatedAt: updatedAt as never,
+				_id: { $nin: seen },
+			},
 		],
 	};
 }

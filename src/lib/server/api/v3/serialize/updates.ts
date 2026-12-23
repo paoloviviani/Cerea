@@ -201,8 +201,9 @@ async function publish(
 }
 
 /**
- * Null for what is not published: keep-alives, text (it is parts), unknown kinds and what cannot
- * be read. `full` leaves long values whole, and bytes that no file of the chat holds.
+ * Null for what is not published: keep-alives, compaction (it is for the model), text (it is
+ * parts), unknown kinds and what cannot be read. `full` leaves long values whole, and bytes that
+ * no file of the chat holds.
  */
 export async function publishUpdate(
 	update: MessageUpdate,
@@ -210,7 +211,9 @@ export async function publishUpdate(
 	files: FileRefs,
 	{ full = false }: { full?: boolean } = {}
 ): Promise<Update | null> {
-	if (update.type === MessageUpdateType.Stream) return null;
+	if (update.type === MessageUpdateType.Stream || update.type === MessageUpdateType.Compaction) {
+		return null;
+	}
 	if (
 		update.type === MessageUpdateType.Reasoning &&
 		update.subtype === MessageReasoningUpdateType.Stream

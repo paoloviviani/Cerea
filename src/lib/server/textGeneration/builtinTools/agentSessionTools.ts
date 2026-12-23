@@ -17,6 +17,7 @@ import {
 	workspaceNameOn,
 } from "#lib/server/code/agentSessions.ts";
 import { userSignInFresh } from "#lib/server/code/stepUp.ts";
+import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 import { rememberChat, wakesAvailable } from "#lib/server/code/chatWake.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { scheduleGrantUsable } from "#lib/server/schedules/grants.ts";
@@ -206,6 +207,7 @@ async function remember(
 		title: clip(session.title, MAX_TITLE),
 		machine: device.name,
 		workspace,
+		...(ctx.sessionId && isAppSessionId(ctx.sessionId) ? { appSession: ctx.sessionId } : {}),
 	});
 }
 

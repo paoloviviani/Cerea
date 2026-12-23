@@ -6,6 +6,9 @@ import { z } from "zod";
 import { defineEndpoint } from "./define.ts";
 import { openEnum } from "./schema.ts";
 
+/** Per user, over uploads that nothing has taken yet. */
+export const MAX_OPEN_UPLOADS = 50;
+
 const params = z.object({ id: z.string() });
 
 const TUS = { "Tus-Resumable": { description: "`1.0.0`.", required: true } } as const;
@@ -52,7 +55,7 @@ export const createUploadEndpoint = defineEndpoint({
 			"Upload-Length": { description: "The file's size in bytes, at least 1.", required: true },
 			"Upload-Metadata": {
 				description:
-					"`filename` (required) and `filetype`, each as `key base64(value)`, comma-separated.",
+					"`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. `purpose` is `message` (the default) or `code_output`: a file a code run made, which may be of any type and is only for answering that run.",
 				required: true,
 			},
 		},

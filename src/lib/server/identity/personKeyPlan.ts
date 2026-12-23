@@ -184,6 +184,7 @@ export const PERSON_KEY_PLAN: Record<string, RekeyTarget[] | string> = {
 	subAgentRuns: [target("subAgentRuns", "userId")],
 	nestedAgentCalls: "keyed by conversation id; carries no user",
 	subAgentTranscripts: "keyed by conversation id; carries no user",
+	messageSendClaims: "keyed by conversation id; carries no user",
 	abortedGenerations: "keyed by conversation id; carries no user",
 	// `userId` is an ObjectId or an anonymous session's id string; only the ObjectIds are rewritten.
 	messageEvents: [target("messageEvents", "userId")],

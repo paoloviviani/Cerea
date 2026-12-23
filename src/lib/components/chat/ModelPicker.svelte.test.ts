@@ -9,7 +9,9 @@
  * overlay from inside the search (`Modal` owns Escape at window level).
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
+import { error } from "#lib/stores/errors.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { page } from "vitest/browser";
 
 import ModelPicker from "./ModelPicker.svelte";
@@ -240,5 +242,28 @@ describe("ModelPicker with custom models", () => {
 		await type("maverick");
 		expect(rowNamed("Menu helper")).not.toBeNull();
 		expect(rowNamed("Llama 4 Maverick")).not.toBeNull();
+	});
+
+	it.each([
+		[
+			"the server's sentence",
+			Response.json({ code: "invalid_request", detail: "Invalid model ID" }, { status: 400 }),
+			"Invalid model ID",
+		],
+		["its own when Cerea did not answer", new Response("<html>", { status: 502 }), null],
+	])("shows %s when a switch is refused", async (_name, response, sentence) => {
+		const fetch = vi.fn(async () => response);
+		vi.stubGlobal("fetch", fetch);
+		error.set(undefined);
+		setPage({ params: { id: "conv-1" } });
+		await mount(vi.fn());
+		await vi.waitFor(() => expect(rowNamed("Qwen 3 Coder")).not.toBeNull());
+		rowNamed("Qwen 3 Coder")?.click();
+
+		await vi.waitFor(() => expect(get(error)).toBe(sentence ?? m["chat.model_picker.failed"]()));
+		expect(fetch).toHaveBeenCalledWith(
+			expect.stringContaining("/api/v3/conversations/conv-1"),
+			expect.objectContaining({ method: "PATCH", body: '{"model":"test/qwen-coder"}' })
+		);
 	});
 });

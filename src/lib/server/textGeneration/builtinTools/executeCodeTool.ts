@@ -5,6 +5,7 @@ import { NO_OUTCOME_RECORDED, OUTPUT_ROOT } from "#lib/utils/execution/protocol.
 import { codeRunTimeoutMs } from "#lib/server/codeRunLimit.ts";
 import { retentionPhrase } from "#lib/server/execution/deliverables.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
+import { runsPython } from "#lib/server/codeExecution/abilities.ts";
 import { sandboxLimits } from "#lib/server/codeExecution/sandboxHealth.ts";
 import type { SandboxLimits } from "#lib/server/sandbox/client.ts";
 import {
@@ -101,8 +102,8 @@ export const truncateExecuteCodeOutput = makeTruncator(OUTPUT_MAX_CHARS, OUTPUT_
  * the browser backend). Without it nothing registers and the prompt keeps
  * today's fence-only contract.
  */
-export function isExecuteCodeEnabled(): boolean {
-	return executionBackend().toolOffered();
+export function isExecuteCodeEnabled(abilities?: readonly string[]): boolean {
+	return executionBackend(abilities).toolOffered();
 }
 
 /**
@@ -132,7 +133,7 @@ function limitsLine(limits: SandboxLimits | null): string {
  * time limit, figures) is said once in the system prompt's code-execution section
  * (`executionPrompt.ts`); this says how the tool behaves when called.
  */
-const callContract = (viewImage: boolean) =>
+const callContract = (viewImage: boolean, browser: boolean) =>
 	"You see the truncated stdout, stderr and the last expression's result yourself, plus the " +
 	`names of files the run saved to ${OUTPUT_ROOT}/ (download cards, kept ${retentionPhrase()}).` +
 	(viewImage ? VIEW_IMAGE_SENTENCE : "") +
@@ -145,22 +146,28 @@ const callContract = (viewImage: boolean) =>
 	'{"$file": "<name>", "encoding": "base64"} for binary) as the argument and the server fills ' +
 	"it in.\n\n" +
 	"If the answer says the execution environment is unavailable, do NOT claim any execution " +
-	"result or file: fall back to a plain fenced ```python code block with no `title=`; it runs " +
-	"automatically once complete.\n\n" +
+	(browser
+		? "result or file: fall back to a plain fenced ```python code block with no `title=`; it runs " +
+			"automatically once complete.\n\n"
+		: "result or file: say that the code could not be run.\n\n") +
 	"Code the person wants to read or keep belongs in a code block, not here. Each call spends " +
 	"one of this turn's few execute_code calls; prefer one decisive snippet over many fragments.";
 
 const browserDescription = (viewImage = false) =>
 	"Run a Python snippet in the person's own browser sandbox and read the result, so you can " +
 	"iterate: run, read the output, fix, run again.\n\n" +
-	callContract(viewImage);
+	callContract(viewImage, true);
 
 /**
  * The same tool, described for the engine it runs on. The server sandbox (ADR 0115) has its
  * packages installed and no network, and keeps variables between calls within a conversation; the
  * browser's installs with micropip (system prompt) and loses state on a restart.
  */
-const serverDescription = (limits: SandboxLimits | null = null, viewImage = false) =>
+const serverDescription = (
+	limits: SandboxLimits | null = null,
+	viewImage = false,
+	browser = true
+) =>
 	"Run a Python snippet in a sandbox on the server and read the result, so you can iterate: run, " +
 	"read the output, fix, run again. The sandbox is Python 3.13 with numpy, pandas, scipy, " +
 	"scikit-learn, matplotlib, seaborn, sympy, Pillow, lxml, python-docx, openpyxl, XlsxWriter, " +
@@ -170,7 +177,7 @@ const serverDescription = (limits: SandboxLimits | null = null, viewImage = fals
 	"Variables, imports and files you create stay between calls in this conversation, for as " +
 	"long as the sandbox lives (it is released after about twenty idle minutes; if it was, the " +
 	"result tells you, and you must run the earlier steps again).\n\n" +
-	callContract(viewImage);
+	callContract(viewImage, browser);
 
 export { CODE_MODE_SENTENCE };
 
@@ -178,10 +185,11 @@ export function executeCodeDescription(
 	kind: string,
 	limits: SandboxLimits | null = null,
 	viewImage = false,
-	codeMode = false
+	codeMode = false,
+	browser = true
 ): string {
 	if (kind !== "server") return browserDescription(viewImage);
-	return serverDescription(limits, viewImage) + (codeMode ? CODE_MODE_SENTENCE : "");
+	return serverDescription(limits, viewImage, browser) + (codeMode ? CODE_MODE_SENTENCE : "");
 }
 
 /** Whether code names the `tools` module: only such a run is served live (see `execute`). */
@@ -190,13 +198,19 @@ export function usesToolsModule(code: string): boolean {
 }
 
 export function createExecuteCodeBuiltin(
-	options: { unattended?: boolean; viewImageOffered?: boolean } = {}
+	options: {
+		unattended?: boolean;
+		viewImageOffered?: boolean;
+		clientAbilities?: readonly string[];
+	} = {}
 ): BuiltinTool[] {
-	if (!isExecuteCodeEnabled()) return [];
+	const abilities = options.clientAbilities;
+	if (!isExecuteCodeEnabled(abilities)) return [];
+	const browser = runsPython(abilities);
 	// Fixed for the turn, like the rest of this closure: the tool is described for the engine
 	// that will run it, and a fallback to the browser mid-turn is handled by the backend itself.
-	const backendKind = executionBackend().kind;
-	const codeMode = codeModeAvailable();
+	const backendKind = executionBackend(abilities).kind;
+	const codeMode = codeModeAvailable(abilities);
 
 	// Counted in this closure, which is built once per turn (getEnabledBuiltinTools
 	// runs once per runMcpFlow invocation), so the cap resets with the turn.
@@ -213,7 +227,8 @@ export function createExecuteCodeBuiltin(
 						backendKind,
 						sandboxLimits(),
 						options.viewImageOffered === true,
-						codeMode
+						codeMode,
+						browser
 					),
 					parameters: {
 						type: "object",
@@ -263,7 +278,7 @@ export function createExecuteCodeBuiltin(
 				}
 				callsThisTurn += 1;
 
-				const backend = executionBackend();
+				const backend = executionBackend(abilities);
 				const deadlineMs = codeExecutionDeadlineMs();
 
 				// Code mode (ADR 0141): a run that uses the `tools` module is served live, in this turn,
@@ -272,7 +287,7 @@ export function createExecuteCodeBuiltin(
 				if (
 					ctx.nestedTools &&
 					backend.runWithTools &&
-					codeModeAvailable() &&
+					codeModeAvailable(abilities) &&
 					usesToolsModule(code)
 				) {
 					const nestedTools = ctx.nestedTools;
@@ -302,6 +317,7 @@ export function createExecuteCodeBuiltin(
 						.runWithTools(
 							{
 								...(options.unattended ? { unattended: true } : {}),
+								...(browser ? {} : { noBrowser: true }),
 								call: {
 									conversationId: ctx.conversationId,
 									messageId: ctx.messageId,
@@ -322,7 +338,7 @@ export function createExecuteCodeBuiltin(
 					if (live) {
 						const settled = { parkedCallId: live.executionId, outcome: live.outcome } as ParkedCall;
 						ctx.elicitationSink.emit(buildCodeExecutionResolvedUpdate(settled));
-						const text = codeResumeResultText(settled, false);
+						const text = codeResumeResultText(settled, false, abilities);
 						// What the run printed may carry what the tools returned: outside content, so fenced.
 						return {
 							resultText:
@@ -341,6 +357,7 @@ export function createExecuteCodeBuiltin(
 					({ executionId: parkedCallId } = await backend.startRun(
 						{
 							...(options.unattended ? { unattended: true } : {}),
+							...(browser ? {} : { noBrowser: true }),
 							call: {
 								conversationId: ctx.conversationId,
 								messageId: ctx.messageId,
@@ -359,9 +376,11 @@ export function createExecuteCodeBuiltin(
 					if (err instanceof Error && err.name === "ServerSandboxUnavailable") {
 						// A scheduled run with the server sandbox down: nothing can answer, so say so.
 						return {
-							error:
-								"The execution environment is unavailable and nobody is watching this run, " +
-								"so code cannot run now. Do not claim any execution result or file.",
+							error: browser
+								? "The execution environment is unavailable and nobody is watching this run, " +
+									"so code cannot run now. Do not claim any execution result or file."
+								: "The execution environment is unavailable, and Python cannot run anywhere " +
+									"else in this reply. Do not claim any execution result or file.",
 						};
 					}
 					throw err;
@@ -414,7 +433,19 @@ export async function isParkedCodeCall(
 }
 
 /** The tool result the model reads on the round it wakes into. */
-export function codeResumeResultText(park: ParkedCall, tokenExpired: boolean): string {
+export function codeResumeResultText(
+	park: ParkedCall,
+	tokenExpired: boolean,
+	abilities?: readonly string[]
+): string {
+	if (!park.outcome && !runsPython(abilities)) {
+		// No fence to fall back to: nothing in this reply can run one.
+		return (
+			"The server sandbox gave no answer before the deadline. Do NOT claim any execution result " +
+			"or file, and do not assume the code itself is at fault. Python cannot run anywhere else " +
+			"in this reply: say that the code did not run."
+		);
+	}
 	const fallbackNote = park.notice ? `\n\nNOTE: ${park.notice}` : "";
 	if (!park.outcome && park.reason?.includes("server sandbox")) {
 		return (

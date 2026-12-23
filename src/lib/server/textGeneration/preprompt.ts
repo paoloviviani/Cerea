@@ -3,11 +3,17 @@ import { artifactsEnabledForTurn, artifactsModeForTurn, injectArtifactsPrompt } 
 import type { ArtifactsMode } from "./artifacts";
 import { injectExecutionPrompt } from "./executionPrompt";
 import { chatFencesRun, executionBackend } from "#lib/server/codeExecution/backend.ts";
+import { runsPython } from "#lib/server/codeExecution/abilities.ts";
 
 /** A scheduled run has no browser to run Python in: say so, so the model neither tries nor promises it. */
 const NO_EXECUTION_PROMPT = `## Code execution
 
 Python cannot be run in this scheduled run: the sandbox lives in the person's browser and nobody has it open. Do not call execute_code or promise a computed result or file. Use the other tools, or write code in a fenced code block for the person to read.`;
+
+/** The client that asked cannot run Python, and no server sandbox can for it. */
+const NO_PYTHON_PROMPT = `## Code execution
+
+Python is not available in this reply: code you write is shown, never executed. Do not call execute_code, and do not claim a computed result or a produced file. Write code in a fenced code block for the person to read, and say plainly that you could not run it.`;
 
 /** Code execution is switched off for the deployment (`CHAT_CODE_EXECUTION=off`): nothing runs, say so. */
 const EXECUTION_OFF_PROMPT = `## Code execution
@@ -37,6 +43,8 @@ export interface PrepromptInput {
 	 * nobody is there, so the prompt says it is unavailable instead of teaching it.
 	 */
 	executionAvailable?: boolean;
+	/** What the client that asked can run; absent means unknown (`runsPython`). */
+	clientAbilities?: readonly string[];
 	/** Per-model user override for artifacts, from the model settings page. */
 	artifactsOverride?: boolean;
 	/** Whether the model advertises artifact support (supportsArtifacts). */
@@ -117,6 +125,7 @@ export function resolvePreprompt({
 	now,
 	skillsPreprompt,
 	executionAvailable,
+	clientAbilities,
 }: PrepromptInput): string | undefined {
 	const base = composeUserPrompt({
 		adminInstructions,
@@ -147,17 +156,23 @@ export function resolvePreprompt({
 	// `toolsEnabled` is `runMcpFlow`'s own gate (`forceTools ?? supportsTools`): a turn
 	// without tools never offers execute_code, whatever the deployment has on, so
 	// its fences run.
-	const backend = executionBackend();
-	const resolved = !backend.enabled
-		? [withArtifacts, EXECUTION_OFF_PROMPT].filter(Boolean).join("\n\n")
-		: executionAvailable === false
-			? [withArtifacts, NO_EXECUTION_PROMPT].filter(Boolean).join("\n\n")
-			: injectExecutionPrompt(
-					withArtifacts,
-					backend.promptEngine,
-					backend.kind === "server" ? "server" : "browser",
-					chatFencesRun(backend) || !toolsEnabled
-				);
+	const backend = executionBackend(clientAbilities);
+	const browser = runsPython(clientAbilities);
+	// A client that cannot run Python runs no fences, so without the tool nothing does.
+	const noPython =
+		!browser && executionBackend().enabled && !(toolsEnabled && backend.toolOffered());
+	const resolved = noPython
+		? [withArtifacts, NO_PYTHON_PROMPT].filter(Boolean).join("\n\n")
+		: !backend.enabled
+			? [withArtifacts, EXECUTION_OFF_PROMPT].filter(Boolean).join("\n\n")
+			: executionAvailable === false
+				? [withArtifacts, NO_EXECUTION_PROMPT].filter(Boolean).join("\n\n")
+				: injectExecutionPrompt(
+						withArtifacts,
+						backend.promptEngine,
+						backend.kind === "server" ? "server" : "browser",
+						browser && (chatFencesRun(backend) || !toolsEnabled)
+					);
 	// Skills ride on top of the execution contract: a skill body is a
 	// procedure the model carries out through those same channels, never
 	// execution of its own.
