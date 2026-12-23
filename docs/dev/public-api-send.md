@@ -43,7 +43,8 @@ parent may both become branches.
 The user message and the reply (one update), the uploads marked as used, the generation row, the
 turn state `running` and the log's first event. So a client can follow the reply and stop it as
 soon as it has the answer. Any failure removes what was stored and frees the claim: a repeat starts
-over. A run of `/api/v3` never goes on without its log.
+over (but see "A call that was only slow" for a call that had taken over). A run of `/api/v3` never
+goes on without its log.
 
 ### Repeats
 
@@ -83,6 +84,11 @@ The call that lost its claim may go on. It must not write:
 It then answers what the other call answered, or 503. A chat deleted during a send answers 404 and
 keeps no turn record.
 
+A call that took over and then fails does not delete the claim, because the earlier call may still
+store its messages. It leaves the claim with no holder: the next repeat takes it at once, knows any
+such messages as its own and goes on with them instead of answering `id_in_use`. Other content with
+that `replyId` is still `send_mismatch`.
+
 ## Stopping
 
 `POST .../messages/{messageId}/stop`, body `{}` or `{"lastEvent": n}`; 200, safe to repeat. It
@@ -109,16 +115,28 @@ app's run it asks only while the app's sign-in is active, and of the grant that 
 over. A removed app's running reply goes on with the token it has and gets no new one.
 
 A background task keeps the `sessionId` of the app that started it (`appSession`): the app's reply
-that called for it, or the app that moved a web reply's sub-agent to the background. Its sign-in ends
-when it is removed, lapses, or the grant it was allowed over is gone (`appSignIn/runSignIn.ts`).
+that called for it, or the app that moved a web reply's sub-agent to the background. A task that no
+app started takes it from the first app's reply that sends it a message (`task_send`): at once when
+the task is not running, otherwise when the message is taken up. A coding-agent session keeps the
+`appSession` of the reply that last started or prompted it (`agent_start`, `agent_send`); a prompt
+from the web removes it. An approved call counts as made by whoever answered the approval. A sign-in
+ends when the app is removed, lapses, or the grant it was allowed over is gone
+(`appSignIn/runSignIn.ts`).
 
 - Every run of the task checks the sign-in before it takes a token, also a follow-up (`task_send`,
   which is refused outright). Once it has ended the task fails with "The app that started this task
-  is no longer signed in." and takes no token. A run already going renews as an app's reply does.
-- The turn the task's end starts (`code/chatWake.ts`) runs under the app's `sessionId`. With the
-  sign-in ended there is no turn: the chat is marked unread and the user is notified. A wake that
-  also reports an agent session or a task started on the web runs as before, without the tasks of
-  ended sign-ins.
+  is no longer signed in." and takes no token. A run already going renews as before.
+- The turn that an end starts (`code/chatWake.ts`), of a task or of a session, runs under the app's
+  `sessionId`. With the sign-in ended there is no turn: the chat is marked unread and the user is
+  notified. Tasks and sessions of ended sign-ins are left out of a wake that reports others.
+- A wake that mixes web and app work runs as the user's own turn.
 
-Tasks started on the web or by a schedule, and tasks recorded without `appSession`, are not held to
-any sign-in.
+Not held to any sign-in: tasks and sessions that no app's reply started or sent anything to, and
+those started on the web or by a schedule.
+
+What removing an app does not stop:
+
+- A schedule that the user confirmed in an app's reply is the user's own. It keeps running after the
+  app is removed, and it is listed under Schedules.
+- An agent session that is already running on a computer goes on. Removing the app only stops the
+  chat turn that its end would have started.
