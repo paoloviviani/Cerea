@@ -164,7 +164,11 @@ export async function* openAIChatToTextGenerationStream(
 				special: last,
 			},
 			generated_text: last ? generatedText : null,
-			details: null,
+			// Only a cut answer says why it ended: a compaction summary must not be kept half written.
+			details:
+				choices?.[0]?.finish_reason === "length"
+					? { finish_reason: "length", generated_tokens: tokenId, input_length: 0 }
+					: null,
 		};
 		yield output;
 

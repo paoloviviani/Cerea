@@ -208,6 +208,13 @@ An approval card left unanswered is denied after one hour (`MCP_ELICITATION_TIME
 [server sandbox](sandboxes.md)) lets the assistant's code call the chat's tools. Each call passes the
 same checks and approval cards. Variable: `CHAT_CODE_MODE`.
 
+### Long chats
+
+A long chat is summarized for the assistant when it reaches a share of the model's context window:
+80 per cent unless you set another number from 30 to 90. Users still see every message. It applies
+to every model whose context window is known; there is no off switch. Variable:
+`CHAT_COMPACTION_PERCENT`.
+
 ### Browser use
 
 **Allow browser use** (off by default) lets the assistant do tasks in a real browser on a user's own

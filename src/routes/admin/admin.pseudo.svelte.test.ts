@@ -83,6 +83,7 @@ describe("Administration, in the pseudo-locale", () => {
 				limits: { instructionsMax: 2000, thresholdMin: 0.5, thresholdMax: 0.99 },
 			},
 			"/admin/code-mode": { enabled: true, configurable: false },
+			"/admin/compaction": { percent: 80, min: 30, max: 90, configurable: false },
 			"/admin/instructions": { instructions: "", visible: true, max: 4000, configurable: false },
 			"/admin/transcription": {
 				model: "whisper",
@@ -132,6 +133,7 @@ describe("Administration, in the pseudo-locale", () => {
 		await expect.element(page.getByText(en("admin.delegation.title"))).toBeVisible();
 		await expect.element(page.getByText(en("admin.chat_tools.title"))).toBeVisible();
 		await expect.element(page.getByText(en("admin.code_mode.title"))).toBeVisible();
+		await expect.element(page.getByText(en("admin.compaction.title"))).toBeVisible();
 		await expect.element(page.getByText(en("admin.voice.option.browser.title"))).toBeVisible();
 		await expect.element(page.getByText(en("admin.images.label"))).toBeVisible();
 		await expect.element(page.getByText(en("admin.titles.label"))).toBeVisible();

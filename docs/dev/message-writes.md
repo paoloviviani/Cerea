@@ -48,6 +48,8 @@ again with `＄` in its place (`conversation/dollarKeys.ts`); newer servers keep
 - **Delete** (`deleteMessageSubtree`): one update removes the message and its descendants.
 - **Older conversations** without `rootMessageId` are converted by `storeAsTree`, conditional on
   still having none, and then read again.
+- **Compaction summary** (`saveCompaction`): one update sets `compaction` on the last covered
+  message, by id ([chat-compaction.md](chat-compaction.md)). It is not a turn field.
 - Settled cost, cut tool calls, reaper and sweeper notes, chat wake cards and withheld files
   each update single fields by message id or file hash.
 

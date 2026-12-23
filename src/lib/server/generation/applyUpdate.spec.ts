@@ -629,3 +629,20 @@ describe("applyUpdateToMessage turn stats", () => {
 		expect(m.updates).toHaveLength(0);
 	});
 });
+
+describe("compaction updates", () => {
+	it("keeps one, the latest, where the first one was", () => {
+		const m = message();
+		applyUpdateToMessage({ type: MessageUpdateType.Compaction, status: "running" }, ctx(m));
+		applyUpdateToMessage({ type: MessageUpdateType.Stream, token: "hi" }, ctx(m));
+		applyUpdateToMessage(
+			{ type: MessageUpdateType.Compaction, status: "done", summary: "s" },
+			ctx(m)
+		);
+		expect(m.updates).toEqual([
+			{ type: MessageUpdateType.Compaction, status: "done", summary: "s" },
+			{ type: MessageUpdateType.Stream, token: "hi" },
+		]);
+		expect(m.content).toBe("hi");
+	});
+});
