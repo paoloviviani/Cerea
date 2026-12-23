@@ -979,7 +979,7 @@
 	// rather than wraps.
 	const segmentClass = (selected: boolean) =>
 		[
-			"flex h-full flex-none items-center gap-1 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden disabled:cursor-default max-sm:px-2",
+			"flex h-full flex-none items-center gap-1 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden disabled:cursor-default max-sm:px-1.5",
 			selected ? "bg-surface text-ink shadow-sm dark:bg-raised" : "text-ink-muted hover:text-ink",
 		].join(" ");
 	const chevronClass = "size-3 opacity-70";
