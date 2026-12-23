@@ -183,14 +183,16 @@ function str(v: unknown): string | undefined {
 	return typeof v === "string" && v ? v : undefined;
 }
 
-/** The command or path of one ask, from its patterns and metadata. */
+/** The command or path of one ask, from its patterns and metadata. An ACP engine's ask carries its
+ * command in `metadata.acp`, and no patterns. */
 export function targetsOf(request: PermissionRequest): {
 	command?: string;
 	path?: string;
 	all: string[];
 } {
 	const md = request.metadata ?? {};
-	const mdCommand = str(md["command"]);
+	const acp = md["acp"] as { command?: unknown } | undefined;
+	const mdCommand = str(md["command"]) ?? str(acp?.command);
 	const mdPath = str(md["filepath"]) ?? str(md["filePath"]) ?? str(md["path"]) ?? str(md["file"]);
 	const patterns = (request.patterns ?? []).filter((p) => typeof p === "string");
 	const all = [...patterns, ...(mdCommand ? [mdCommand] : []), ...(mdPath ? [mdPath] : [])];
@@ -513,6 +515,7 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 					backend: ctx.session.backend,
 					request,
 					...(t.command ? { command: t.command } : {}),
+					...(isCommand(request) && !t.command ? { commandUnread: true } : {}),
 					...(t.path ? { path: t.path } : {}),
 					link: ctx.link,
 					deps: deps.context,

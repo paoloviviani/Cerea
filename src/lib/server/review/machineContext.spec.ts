@@ -1712,6 +1712,17 @@ describe("a command that already ran, however long ago", () => {
 		expect((await run(m, s, migrate))?.repeated).toBe(line);
 	});
 
+	it("the same command still running in another call: requests do not count", async () => {
+		const s = store();
+		const m = machine([
+			typedIn(s, "u1", "run ./migrate.sh once"),
+			ran("m1", "./migrate.sh", "running"),
+			now(),
+		]);
+		expect((await run(m, s, migrate))?.requestsKnown).toBe(false);
+		expect((await run(m, s, { command: "npm test" }))?.requestsKnown).toBe(true);
+	});
+
 	it("a running command that is not read again leaves requests not counting", async () => {
 		const s = store();
 		const entries = [

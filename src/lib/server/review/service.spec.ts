@@ -1051,6 +1051,55 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		});
 	});
 
+	// As galopin sends an ACP engine's command: no patterns, the command in `metadata.acp`.
+	const acpAsk = (acp: Record<string, unknown>) =>
+		ask({ tool: "execute", title: "shell", patterns: [], metadata: { acp } });
+
+	it("an ACP engine's command that already ran: requests do not count", async () => {
+		const h = harness();
+		const c = withContext(h);
+		const base = h.deps.link("d1");
+		h.deps.link = () => ({
+			...base,
+			sessionSync: (async () => {
+				const got = (await c.sync()) as unknown as { snapshot: { messages: unknown[] } };
+				const ran = {
+					message: { id: "m-ran", role: "assistant", createdAt: "2026-12-19T09:30:00Z" },
+					parts: [
+						{
+							id: "p-ran",
+							messageId: "m-ran",
+							type: "tool",
+							callId: "ran",
+							tool: "execute",
+							input: { command: "./migrate.sh" },
+							status: "completed",
+							output: "",
+						},
+					],
+				};
+				return {
+					...got,
+					snapshot: { ...got.snapshot, messages: [...got.snapshot.messages, ran] },
+				};
+			}) as never,
+		});
+		await run(h, acpAsk({ kind: "execute", command: "./migrate.sh" }));
+		const again = h.call.mock.calls[0][0];
+		expect(again.fields.command).toBe("./migrate.sh");
+		expect(again.context.repeated).toContain("already ran 1 time(s)");
+		expect(again.context.requestsKnown).toBe(false);
+		await run(h, acpAsk({ kind: "execute", command: "npm test" }));
+		expect(h.call.mock.calls[1][0].context.requestsKnown).toBe(true);
+	});
+
+	it("a command that the ask does not name: requests do not count", async () => {
+		const h = harness();
+		withContext(h);
+		await run(h, acpAsk({ kind: "execute" }));
+		expect(h.call.mock.calls[0][0].context.requestsKnown).toBe(false);
+	});
+
 	it("a gateway that refuses the input as too large (413): the action comes to the user", async () => {
 		const h = harness();
 		withContext(h);

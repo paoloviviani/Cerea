@@ -827,6 +827,8 @@ export interface MachineContextArgs {
 	request: PermissionRequest;
 	/** The reviewed call's own command and path (`targetsOf`), for part 4. */
 	command?: string;
+	/** It runs a command that the ask does not name: whether it ran before cannot be told. */
+	commandUnread?: boolean;
 	path?: string;
 	link: ContextLink;
 	deps: MachineContextDeps;
@@ -879,7 +881,20 @@ export async function buildMachineContext(
 	const command = commandOf({ command: a.command });
 	const read = [own.ran, ...(rootId ? [rootGot.ran] : [])].filter((r): r is Ran => !!r);
 	const ranBefore = command ? read.reduce((n, r) => n + timesRan(r, command), 0) : 0;
-	const uncounted = read.some((r) => r.lost);
+	// The same command still running was asked for once already, and is under way.
+	const running =
+		!!command &&
+		[...(own.recent ?? []), ...(rootId ? (rootGot.recent ?? []) : [])].some((m) =>
+			m.parts.some(
+				(p) =>
+					p.type === "tool" &&
+					p.status !== "completed" &&
+					p.status !== "error" &&
+					p.callId !== a.request.callId &&
+					commandOf(p.input) === command
+			)
+		);
+	const uncounted = !!a.commandUnread || running || read.some((r) => r.lost);
 	const queued = [...(ask.queued ?? [])];
 	const ownRecent = own.recent ? [...own.recent] : undefined;
 	const ownUsers = [...(own.users ?? [])];

@@ -230,7 +230,8 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
   and, for a sub-agent, over the root's too, and quotes no call. What is kept per session is a short hash of each
   finished command under its message's id, so a message read twice counts once; a command not finished (the one
   waiting for approval among them) is not counted. Requests do not count when the count may be short: more than
-  5,000 distinct commands or 20,000 runs, or a kept message that held an unfinished command and was not read again.
+  5,000 distinct commands or 20,000 runs, or a kept message that held an unfinished command and was not read again. The same command still running in another
+  call, and an ask that runs a command it does not name, have the same effect.
   The chat's reviewer is not given this line. Of the
   earlier calls listed (10), up to 5 whose command starts with the same two words are chosen first, then the most
   recent; they are printed in order with their true numbers.
