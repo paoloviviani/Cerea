@@ -58,17 +58,29 @@
 		onopenpanels?: () => void;
 		/** Test seam: force the phone layout on or off. */
 		phone?: boolean;
+		/** Beside a chat: name and state only, never panels or the phone top bar. */
+		embedded?: boolean;
 	}
 
-	let { name, path, turnState, stateLabel, engine, items, onselect, onopenpanels, phone }: Props =
-		$props();
+	let {
+		name,
+		path,
+		turnState,
+		stateLabel,
+		engine,
+		items,
+		onselect,
+		onopenpanels,
+		phone,
+		embedded = false,
+	}: Props = $props();
 
 	const phoneQuery = new MediaQuery("(max-width: 639px)");
 	let isPhone = $derived(phone ?? phoneQuery.current);
 	// The app's top bar (MobileNav) shows below `md`; there the name, dot and
 	// Panels button live in that bar and this component renders no row.
 	const barQuery = new MediaQuery("(max-width: 767px)");
-	let inBar = $derived(phone ?? barQuery.current);
+	let inBar = $derived(!embedded && (phone ?? barQuery.current));
 
 	const DOT: Record<CodeTurnState, string> = {
 		done: "bg-ok",
@@ -200,6 +212,7 @@
 		<span class="min-w-0 flex-1"></span>
 
 		<div
+			hidden={embedded}
 			bind:this={groupEl}
 			class="{SEGMENTS} items-center whitespace-nowrap {folded
 				? 'pointer-events-none invisible absolute right-0'
@@ -207,7 +220,7 @@
 			data-testid="pane-buttons"
 			inert={folded}
 		>
-			{#each items as item (item.id)}
+			{#each embedded ? [] : items as item (item.id)}
 				{@const Icon = ICONS[item.id]}
 				<button
 					type="button"
@@ -222,7 +235,9 @@
 				</button>
 			{/each}
 		</div>
-		{@render panelsButton()}
+		{#if !embedded}
+			{@render panelsButton()}
+		{/if}
 	</div>
 {/if}
 
