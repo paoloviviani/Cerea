@@ -8,6 +8,7 @@ import { logger } from "#lib/server/logger.ts";
 import { deleteSessionOrigins } from "#lib/server/code/messageOrigins.ts";
 import { deleteSessionReviewMarks } from "#lib/server/code/reviewMarks.ts";
 import {
+	isListingIncomplete,
 	isSessionAlreadyGone,
 	isUntracked,
 	lookUpSession,
@@ -22,9 +23,38 @@ import { OpError } from "#lib/types/machineProtocol.ts";
 const SESSION_NOT_KNOWN =
 	"It is not known whether the session is still on the computer, so it was not deleted. Try again later.";
 
+export const DELETE_NOT_CONFIRMED =
+	"The computer could not confirm that the session was deleted, so it may come back. Updating galopin on that computer fixes this.";
+
+type DeleteDevice = Pick<CodeDevice, "_id" | "userId" | "backends">;
+
+/** The delete was sent, but the computer's answer does not say the session is gone. */
+export const isDeleteUnconfirmed = (err: unknown): boolean =>
+	err instanceof OpError && err.details?.notConfirmed === true;
+
+/**
+ * One delete. A galopin that knows says `confirmed`. An older one answers `{}`: on opencode it had
+ * passed every failure on, so that is an answer; on the other engines it answered `{}` whatever
+ * happened.
+ */
+async function sendDelete(
+	link: MachineLink,
+	device: DeleteDevice,
+	sessionId: string,
+	wait: <T>(call: Promise<T>) => Promise<T>
+): Promise<void> {
+	const answer = await wait(link.sessionDelete({ sessionId }));
+	const backends = device.backends ?? [];
+	const onlyOpencode = backends.length > 0 && backends.every((b) => b.id === "opencode");
+	if (answer.confirmed !== true && !onlyOpencode) {
+		throw new OpError("backend", DELETE_NOT_CONFIRMED, { notConfirmed: true });
+	}
+}
+
 /** galopin did not track the id: gone only if a fresh listing agrees, else deleted now. */
 async function deleteUntracked(
 	link: MachineLink,
+	device: DeleteDevice,
 	sessionId: string,
 	wait: <T>(call: Promise<T>) => Promise<T>
 ): Promise<"deleted" | "gone"> {
@@ -32,7 +62,7 @@ async function deleteUntracked(
 	if (found.state === "gone") return "gone";
 	if (found.state !== "there") throw new OpError("backend", SESSION_NOT_KNOWN);
 	try {
-		await wait(link.sessionDelete({ sessionId }));
+		await sendDelete(link, device, sessionId, wait);
 	} catch (err) {
 		if (!isSessionAlreadyGone(err) || isUntracked(err)) throw err;
 		return "gone";
@@ -42,21 +72,22 @@ async function deleteUntracked(
 
 /**
  * Returns once the computer has confirmed: "deleted", or "gone" when it was not there any more.
- * Throws what the computer answered otherwise, and then nothing Cerea keeps is touched. `wait`
- * bounds each call to the computer.
+ * Throws otherwise (the computer's refusal, no answer, or an answer that confirms nothing:
+ * `isDeleteUnconfirmed`), and then nothing Cerea keeps is touched. `wait` bounds each call to the
+ * computer.
  */
 export async function deleteCodeSession(
 	link: MachineLink,
-	device: Pick<CodeDevice, "_id" | "userId">,
+	device: DeleteDevice,
 	sessionId: string,
 	wait: <T>(call: Promise<T>) => Promise<T> = (call) => call
 ): Promise<"deleted" | "gone"> {
 	let outcome: "deleted" | "gone" = "deleted";
 	try {
-		await wait(link.sessionDelete({ sessionId }));
+		await sendDelete(link, device, sessionId, wait);
 	} catch (err) {
 		if (!isSessionAlreadyGone(err)) throw err;
-		outcome = isUntracked(err) ? await deleteUntracked(link, sessionId, wait) : "gone";
+		outcome = isUntracked(err) ? await deleteUntracked(link, device, sessionId, wait) : "gone";
 	}
 	const deviceId = device._id.toHexString();
 	await revokeRunTokens(device.userId, { deviceId, sessionId }).catch((err) =>
@@ -77,4 +108,26 @@ export async function deleteCodeSession(
 		logger.error({ err, sessionId }, "failed to delete a deleted session's file copies")
 	);
 	return outcome;
+}
+
+/** `deleteCodeSession` for the panel: a lost answer is said in the user's words. */
+export async function deleteCodeSessionForPanel(
+	link: MachineLink,
+	device: DeleteDevice,
+	sessionId: string
+): Promise<"deleted" | "gone"> {
+	try {
+		return await deleteCodeSession(link, device, sessionId);
+	} catch (err) {
+		// Nothing was sent to the engine: say the session was not deleted.
+		if (isListingIncomplete(err)) throw new OpError("backend", SESSION_NOT_KNOWN);
+		if (err instanceof OpError && err.details?.linkLost === true) {
+			throw new OpError(
+				"unavailable",
+				"The computer did not answer, so it is not known whether the session was deleted. Try again later.",
+				err.details
+			);
+		}
+		throw err;
+	}
 }

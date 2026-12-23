@@ -438,6 +438,7 @@ func TestForkInheritsThePermissionSelectorAndSubagentsEmitAndAreDeletedWithThePa
 	if err := b.Prompt(ctx, "/work", "kid-1", backend.Prompt{Text: "hi"}); err == nil {
 		t.Fatal("a subagent's session was prompted")
 	}
+	b.cfg.DeleteExtension = true
 	if err := b.DeleteSession(ctx, "/work", sess.ID); err != nil {
 		t.Fatal(err)
 	}

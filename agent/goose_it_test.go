@@ -33,6 +33,7 @@ type gooseRig struct {
 	events  <-chan backend.BackendEvent
 	work    string
 	env     []string // HOME and XDG_DATA_HOME, to run goose's own CLI against the same store
+	restart func()   // starts goose again over the same store
 	mock    *httptest.Server
 	mockURL string
 }
@@ -101,8 +102,23 @@ func newGooseRigVia(t *testing.T, via **shim) *gooseRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &gooseRig{t: t, b: b, events: events, work: t.TempDir(), mock: mock, mockURL: mock.URL,
+	r := &gooseRig{t: t, b: b, events: events, work: t.TempDir(), mock: mock, mockURL: mock.URL,
 		env: append(os.Environ(), "HOME="+home, "XDG_DATA_HOME="+filepath.Join(home, "data"), "XDG_CONFIG_HOME="+filepath.Join(home, "config"))}
+	r.restart = func() {
+		if err := r.b.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		again, err := startGooseBackend(ctx, &runOptions{}, credsPath, stateDir, policy.Default(), nil, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = again.Stop() })
+		if r.events, err = again.Subscribe(ctx); err != nil {
+			t.Fatal(err)
+		}
+		r.b = again
+	}
+	return r
 }
 
 func (r *gooseRig) scenario(sc mockllm.Scenario) {
@@ -600,5 +616,50 @@ func TestGooseQueuesFollowUps(t *testing.T) {
 	}
 	if !sawQueue {
 		t.Error("no queue event")
+	}
+}
+
+// A delete is for good: after a restart goose does not list the session again.
+func TestGooseEngineDeletedSessionsStayDeleted(t *testing.T) {
+	r := newGooseRig(t)
+	ctx := context.Background()
+	listed := func() map[string]bool {
+		list, err := r.b.ListSessions(ctx, r.work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := map[string]bool{}
+		for _, s := range list {
+			ids[s.ID] = true
+		}
+		return ids
+	}
+	var ids []string
+	for i := 0; i < 3; i++ {
+		s, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.turn(s.ID, "say hello", backend.DecisionOnce)
+		ids = append(ids, s.ID)
+	}
+	// ids[0] is deleted while held, ids[1] by a process that never opened it, ids[2] stays.
+	if err := r.b.DeleteSession(ctx, r.work, ids[0]); err != nil {
+		t.Fatalf("delete a held session: %v", err)
+	}
+	r.restart()
+	if got := listed(); got[ids[0]] || !got[ids[1]] || !got[ids[2]] {
+		t.Fatalf("after the first restart: %v", got)
+	}
+	if err := r.b.DeleteSession(ctx, r.work, ids[1]); err != nil {
+		t.Fatalf("delete a listed session: %v", err)
+	}
+	// goose's answer for a session it does not have counts as done.
+	if err := r.b.DeleteSession(ctx, r.work, ids[1]); err != nil {
+		t.Errorf("delete it again: %v", err)
+	}
+	r.restart()
+	if got := listed(); got[ids[0]] || got[ids[1]] || !got[ids[2]] {
+		t.Errorf("after the second restart: %v", got)
 	}
 }
