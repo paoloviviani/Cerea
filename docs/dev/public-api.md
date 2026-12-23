@@ -273,16 +273,19 @@ export const GET = agentRoute(
 - **One item shape** for chats and agents (`approvalCardShape`). An agent's item is worded by what the
   agent cards use (`codeInboxCards.ts`, `approvalSummary.ts`, `approvalText.ts`, `withReviewNote`).
 - **`POST /agents/approvals` reads the ask from the computer first** and forwards only a listed action
-  of a listed ask. A relay ask's ticket hash travels in `content` and must be the one shown
-  (`approval_changed`). An ask a reviewer is deciding is not listed, so it cannot be answered.
-  Answers to one ask run one at a time. This is stricter than the web's route, which forwards
+  of a listed ask. An accept carries in `content` a digest of the ask as listed (the tool call's
+  tool, class, metadata, patterns, always and secret fields, or the questions), compared with the ask
+  as it is when answered (`approval_changed`); a decline needs none. A relay ask also carries its
+  ticket hash, and is approvable only while Cerea holds that unanswered ticket. An ask a reviewer is
+  deciding is not listed, so it cannot be answered. Answers to one ask run one at a time. This is stricter than the web's route, which forwards
   what it is given.
 - **`alwaysCovers`** is everything galopin could scope an "always" to (`agent/permissions.go`,
   `alwaysPatterns`): never less than what is stored. A change there belongs in it.
 - **An app's answer** is recorded in the audit rows that exist (relay approvals, a removed exception,
   saved profiles) with `appSignInId`. Other approvals leave no row in either interface.
-- **`PATCH /agents/auto-approval`** merges into the stored settings, one change at a time, and then
-  checks and saves as the web does.
+- **`PATCH /agents/auto-approval`** writes what is sent over the settings as stored when saving, not
+  as read before the gateway was asked. Saves of one user, the web's included, run one at a time.
+  A model is checked against the catalogue only when it differs from the stored one.
 
 ## Files of a workspace
 
