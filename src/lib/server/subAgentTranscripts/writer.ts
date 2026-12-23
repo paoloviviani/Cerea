@@ -25,6 +25,8 @@ export interface TranscriptWriterInput {
 	title: string;
 	model: string;
 	preset?: "research";
+	/** Cerea's own tools of the turn, by name. */
+	builtins?: ReadonlySet<string>;
 	/** The paused run being carried on: the row exists, and this is what it holds so far. */
 	resumed?: PausedNestedRun;
 }
@@ -66,7 +68,7 @@ export function createTranscriptWriter(input: TranscriptWriterInput): Transcript
 	const update = (status: SubAgentStatus, last?: TranscriptEntry) => {
 		if (!conversationId || !messageId) return;
 		try {
-			const built = buildEntries(latest);
+			const built = buildEntries(latest, input.builtins);
 			const capped = capEntries(last ? [...built, last] : built);
 			queue(() =>
 				collections.subAgentTranscripts.updateOne(
@@ -101,7 +103,7 @@ export function createTranscriptWriter(input: TranscriptWriterInput): Transcript
 					model: input.model,
 					...(input.preset ? { preset: input.preset } : {}),
 					status: "running",
-					entries: capEntries(buildEntries(latest)).entries,
+					entries: capEntries(buildEntries(latest, input.builtins)).entries,
 					createdAt: now,
 					updatedAt: now,
 				};

@@ -18,6 +18,8 @@ import { untrack } from "svelte";
 export interface SessionRef {
 	deviceId: string;
 	sessionId: string;
+	/** The top-level session, when a subagent asks. */
+	rootId?: string;
 }
 
 export const codeNeedsYou = $state<{
@@ -30,7 +32,11 @@ export const codeNeedsYou = $state<{
 export const sessionKey = (ref: SessionRef): string => `${ref.deviceId}:${ref.sessionId}`;
 
 export function publishPending(refs: SessionRef[]): void {
-	codeNeedsYou.pending = refs.map(({ deviceId, sessionId }) => ({ deviceId, sessionId }));
+	codeNeedsYou.pending = refs.map(({ deviceId, sessionId, rootId }) => ({
+		deviceId,
+		sessionId,
+		...(rootId ? { rootId } : {}),
+	}));
 }
 
 export function clearPending(): void {

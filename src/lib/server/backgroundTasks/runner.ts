@@ -291,6 +291,11 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 					}
 				: ownDeps;
 
+		// Which names are Cerea's own, for the thread's calls. A name a connector had in an earlier
+		// run (a built-in switched off then) stays out, and so does a thread from before this was kept.
+		const builtins =
+			task.builtins?.filter((name) => builtinNames.has(name)) ??
+			(task.runs > 1 ? [] : [...builtinNames]);
 		let toolList = () => task.tools;
 		const spec: NestedAgentSpec = {
 			label: "task",
@@ -314,7 +319,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 			progress: { start: "Background task started", done: "Background task finished" },
 			onThread: async (thread) => {
 				lastThread = thread;
-				await saveThread(task._id, runId, thread, toolList());
+				await saveThread(task._id, runId, thread, toolList(), builtins);
 			},
 			pullMessages: async () => {
 				const sent = await takePending(task._id, runId);

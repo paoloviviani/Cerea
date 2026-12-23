@@ -39,6 +39,7 @@ export const ERROR_CODES = {
 	model_gone: { status: 410, title: "Model no longer there" },
 	precondition_failed: { status: 412, title: "Precondition failed" },
 	already_answered: { status: 409, title: "Already answered" },
+	approval_changed: { status: 409, title: "The request changed after it was shown" },
 	no_longer_waiting: { status: 409, title: "No longer waiting" },
 	limit_reached: { status: 409, title: "Limit reached" },
 	reply_running: { status: 409, title: "A reply is running" },

@@ -64,7 +64,9 @@ export function findTicket(deviceId: string, requestId: string): Promise<CodeRel
 
 async function auditApproval(
 	ticket: CodeRelayTicket,
-	outcome: "approved" | "rejected" | "expired"
+	outcome: "approved" | "rejected" | "expired",
+	/** Set when an app answered. */
+	appSignInId?: string
 ): Promise<void> {
 	await recordCodeAuditRow(ticket.userId, {
 		action: "coord.approval",
@@ -74,6 +76,7 @@ async function auditApproval(
 		name: ticket.facts.op,
 		origin: "agent",
 		outcome,
+		appSignInId,
 	});
 }
 
@@ -90,7 +93,8 @@ export async function approveTicket(
 	sessionId: string,
 	/** The hash the card carried: the owner's answer binds to the very card they saw. */
 	hash: string | undefined,
-	now = Date.now()
+	now = Date.now(),
+	appSignInId?: string
 ): Promise<CodeRelayTicket | null> {
 	const ticket = await collections.codeRelayTickets.findOneAndUpdate(
 		{
@@ -112,7 +116,7 @@ export async function approveTicket(
 		},
 		{ returnDocument: "after", includeResultMetadata: false }
 	);
-	if (ticket) await auditApproval(ticket, "approved");
+	if (ticket) await auditApproval(ticket, "approved", appSignInId);
 	return ticket;
 }
 
@@ -144,14 +148,15 @@ export async function refusePermission(
 	link: Pick<MachineLink, "permissionReply">,
 	userId: ObjectId,
 	deviceId: string,
-	ask: { sessionId: string; requestId: string }
+	ask: { sessionId: string; requestId: string },
+	appSignInId?: string
 ): Promise<Awaited<ReturnType<MachineLink["permissionReply"]>>> {
 	const replied = await link.permissionReply({
 		...ask,
 		decision: "reject",
 		actor: { kind: "user" },
 	});
-	await rejectTicket(userId, deviceId, ask.requestId);
+	await rejectTicket(userId, deviceId, ask.requestId, appSignInId);
 	return replied;
 }
 
@@ -159,13 +164,14 @@ export async function refusePermission(
 export async function rejectTicket(
 	userId: ObjectId,
 	deviceId: string,
-	requestId: string
+	requestId: string,
+	appSignInId?: string
 ): Promise<void> {
 	const ticket = await collections.codeRelayTickets.findOneAndDelete(
 		{ deviceId, requestId, userId: await ownerFilterValue(userId) },
 		{ includeResultMetadata: false }
 	);
-	if (ticket) await auditApproval(ticket, "rejected");
+	if (ticket) await auditApproval(ticket, "rejected", appSignInId);
 }
 
 /**

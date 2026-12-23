@@ -40,6 +40,26 @@ function mount(over: Record<string, unknown> = {}) {
 	});
 }
 
+describe("AgentHeaderRow name", () => {
+	it("shows the session's name with the workspace beside it, not twice", async () => {
+		await page.viewport(1200, 800);
+		const screen = await mount({ name: "Fix the login", folder: "cloud_sync" });
+		await expect.element(screen.getByText("Fix the login")).toBeVisible();
+		await expect.element(screen.getByTestId("header-folder")).toMatchTextContent("cloud_sync");
+		await screen.unmount();
+		const same = await mount({ name: "cloud_sync", folder: "cloud_sync" });
+		expect(same.getByTestId("header-folder").elements()).toHaveLength(0);
+	});
+
+	it("shows only the title in the phone's top bar", async () => {
+		await page.viewport(390, 800);
+		await render(MobileNav, { title: "" });
+		const screen = await mount({ name: "Fix the login", folder: "cloud_sync", phone: true });
+		await expect.element(screen.getByText("Fix the login")).toBeVisible();
+		expect(screen.getByTestId("header-folder").elements()).toHaveLength(0);
+	});
+});
+
 describe("AgentHeaderRow status", () => {
 	it.each([
 		["done", "bg-ok"],

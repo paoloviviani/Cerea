@@ -6,7 +6,8 @@
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
 import { requireCodeAgents } from "#lib/server/codeDevices.ts";
-import { normalize, reviewTester } from "#lib/server/agentReview.ts";
+import { reviewTester } from "#lib/server/agentReview.ts";
+import { testReviewer } from "#lib/server/code/panel/autoApproval.ts";
 import { INSTRUCTIONS_MAX, THRESHOLD_MAX, THRESHOLD_MIN } from "#lib/types/AgentReview.ts";
 
 const body = z.object({
@@ -21,13 +22,5 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!run) error(501, "The standard-case test is not available here.");
 	const parsed = body.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Send { decisionModelId, threshold, instructions }.");
-	const candidate = normalize({ ...parsed.data, instructions: parsed.data.instructions.trim() });
-	return json(
-		await run({
-			decisionModelId: parsed.data.decisionModelId,
-			threshold: candidate.threshold,
-			instructions: candidate.instructions,
-			token: locals.token,
-		})
-	);
+	return json(await testReviewer(run, parsed.data, locals.token));
 };

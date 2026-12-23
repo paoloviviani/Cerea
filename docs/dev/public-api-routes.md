@@ -138,6 +138,15 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/agents/engines/modes`                                           | GET                   | an engine's modes                           | 3     |
 | `/api/v3/agents/changes`                                                 | GET                   | files a session changed                     | 3     |
 | `/api/v3/agents/review-marks`                                            | GET PUT               | keep and revert marks                       | 3     |
+| `/api/v3/agents/approvals`                                               | GET POST              | what waits to be allowed; answer it         | 3     |
+| `/api/v3/agents/rules`                                                   | GET DELETE            | rules in force; forget one                  | 3     |
+| `/api/v3/agents/connectors`                                              | GET PATCH             | connectors agents may use                   | 3     |
+| `/api/v3/agents/session-connectors`                                      | GET PUT               | connectors of one session                   | 3     |
+| `/api/v3/agents/auto-approval`                                           | GET PATCH             | auto-approval settings                      | 3     |
+| `/api/v3/agents/auto-approval/status`                                    | GET                   | what permissions show for Auto              | 3     |
+| `/api/v3/agents/auto-approval/test`                                      | POST                  | try the reviewer                            | 3     |
+| `/api/v3/agents/review-log`                                              | GET                   | the reviewer's decisions                    | 3     |
+| `/api/v3/agents/profiles`                                                | GET PUT               | a computer's delegate profiles              | 3     |
 | `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |
 | `/api/v3/workspaces/files/detail`                                        | GET                   | one file or folder                          | 3     |
 | `/api/v3/workspaces/files/status`                                        | GET                   | changed files                               | 3     |

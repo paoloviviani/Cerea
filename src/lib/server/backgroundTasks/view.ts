@@ -11,7 +11,7 @@ const clip = (text: string, max: number) =>
 export function toDetail(task: BackgroundTask): BackgroundTaskDetail {
 	return {
 		...toView(task),
-		thread: capEntries(buildEntries(task.thread ?? [])).entries,
+		thread: capEntries(buildEntries(task.thread ?? [], new Set(task.builtins))).entries,
 		...(task.result ? { result: clip(task.result, 20_000) } : {}),
 		...(task.error ? { error: task.error } : {}),
 	};

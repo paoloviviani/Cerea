@@ -155,6 +155,13 @@ describe("SchedulesPanel list rows", () => {
 			.toHaveAttribute("href", "/tools/schedules?kind=chat&new=1");
 	});
 
+	it("offers New schedule once when there is none", async () => {
+		api.listSchedules.mockResolvedValue({ schedules: [], limit: 20 });
+		const screen = await mountAt("");
+		await expect.element(screen.getByText("No schedules yet")).toBeVisible();
+		expect(screen.getByRole("link", { name: "New schedule" }).elements()).toHaveLength(1);
+	});
+
 	it("has no filter, and only that kind, when the deployment offers just one", async () => {
 		api.listSchedules.mockResolvedValue({ schedules: [row(), chat], limit: 20 });
 		const screen = await mountAt("", { chatSchedulesEnabled: true, codeSchedulesEnabled: false });

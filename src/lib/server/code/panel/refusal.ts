@@ -11,6 +11,7 @@ export type RefusalCode = Extract<
 	| "invalid_request"
 	| "not_found"
 	| "conflict"
+	| "approval_changed"
 	| "file_changed"
 	| "commit_failed"
 	| "worktree_has_changes"

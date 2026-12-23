@@ -498,6 +498,9 @@ export interface CodeDirectory {
 	path: string;
 	name: string;
 	isGitRepo: boolean;
+	/** A folder outside the computer's allowed ones that leads to one of them:
+	 * choosing it continues inside it. Absent from older galopin. */
+	leadsToRoot?: boolean;
 }
 
 /**
@@ -596,6 +599,8 @@ export interface CodeAuditEntry {
 	terminalId?: string;
 	/** A permission action's session and the exception it touched (ids only). */
 	sessionId?: string;
+	/** The app sign-in that did it, for the actions that record one. */
+	appSignInId?: string;
 	approvalId?: string;
 	/** The blanket a `permission.mode` set: deny, ask or allow. */
 	mode?: string;

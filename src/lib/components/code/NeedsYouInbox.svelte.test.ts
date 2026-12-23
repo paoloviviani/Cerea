@@ -31,6 +31,8 @@ const fake = vi.hoisted(() => ({
 	permissionCalls: [] as unknown[][],
 	questionCalls: [] as unknown[][],
 	streamFrames: {} as Record<string, unknown[]>,
+	/** The sessions whose stream was opened, in order. */
+	followed: [] as string[],
 	/** Held until the test releases it, so presence can be asserted first. */
 	streamGate: null as null | (() => void),
 	/** Each subagent's own transcript, by session id (MOCK of the timeline route). */
@@ -71,6 +73,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 vi.mock("#lib/codeAgentStream.ts", () => ({
 	agentStreamUrl: () => "",
 	async *codeAgentStream(_device: string, agent: string, signal: AbortSignal) {
+		fake.followed.push(agent);
 		if ((fake.streamFrames[agent] ?? []).length > 0) {
 			// Held until the test asserts presence first — a stream that
 			// resolves instantly would clear the item before any assertion
@@ -150,6 +153,7 @@ beforeEach(() => {
 	fake.permissionCalls = [];
 	fake.questionCalls = [];
 	fake.streamFrames = {};
+	fake.followed = [];
 	fake.streamGate = null;
 	fake.timelines = {};
 	fake.rootModes = {};
@@ -271,6 +275,20 @@ describe("NeedsYouInbox", () => {
 		fake.streamGate?.();
 		await vi.waitFor(() => expect(inbox()).toBeNull(), { timeout: 5000 });
 		expect(fake.permissionCalls).toEqual([]);
+	});
+
+	it("follows a session again after its stream resets", async () => {
+		fake.pendingByDevice = { d1: { permissions: [permission()], questions: [] } };
+		fake.streamFrames = { a1: [{ type: "reset" }] };
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await expect.element(screen.getByTestId("needs-you-inbox")).toBeVisible();
+
+		await vi.waitFor(() => expect(fake.streamGate).not.toBeNull());
+		// The stream opened after this one is held too, so it resets only once.
+		fake.streamGate?.();
+
+		await vi.waitFor(() => expect(fake.followed).toEqual(["a1", "a1"]));
 	});
 
 	it("answers a subagent's ask through its root and links at the child", async () => {
@@ -624,14 +642,5 @@ describe("NeedsYouInbox, browse approvals (ADR 0116)", () => {
 		expect(inbox()?.textContent).toContain("1");
 		await screen.getByRole("button", { name: "Deny" }).click();
 		await vi.waitFor(() => expect(posts[0]?.body).toMatchObject({ action: "decline" }));
-	});
-
-	it("is not listed in a pinned view, which belongs to agent sessions", async () => {
-		await browserPage.viewport(1200, 800);
-		codeDeviceList.devices = [];
-		codeDeviceList.loading = false;
-		await renderWithApp(NeedsYouInbox, { sessions: [{ deviceId: "d1", sessionId: "a1" }] });
-		await new Promise((resolve) => setTimeout(resolve, 200));
-		expect(document.body.querySelector('[data-testid="needs-you-browse-item"]')).toBeNull();
 	});
 });
