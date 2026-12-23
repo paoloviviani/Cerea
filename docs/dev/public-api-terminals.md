@@ -1,0 +1,119 @@
+# The terminal's WebSocket
+
+How an app uses a terminal on one of the user's computers. The calls that list, open, rename and
+close terminals are in the OpenAPI file; this page is the socket. The JSON messages are the zod
+schemas in `src/lib/api/v3/terminalSocket.ts`, and `terminalSocket.spec.ts` checks every example
+here against them.
+
+## Connecting
+
+1. `POST /api/v3/terminals/ticket` with `{ "computerId": "…", "terminalId": "…" }` answers
+   `{ "ticket": "…", "expiresAt": "…" }`. A ticket works once, for 30 seconds, for that terminal
+   and that sign-in. Get a new one before every connection, reconnections included.
+2. Open `wss://<server>/api/v3/terminals/connect?ticket=<ticket>` (with `&from=<offset>` to resume,
+   below). Send no `Origin` header. If your WebSocket library adds one, it must be the server's own
+   address, or the connection is refused.
+
+The connection needs a sign-in from the last 7 days, the right to coding agents and a computer that
+allows terminals. A refused connection is an HTTP answer with a plain sentence and no
+`problem+json`: 401 for a ticket that is missing, used or expired, 403 for everything else.
+
+The web interface's older address, `/api/v2/code/terminal`, speaks the same but asks for an
+`Origin` always.
+
+## Binary frames: the terminal's bytes
+
+Everything the shell prints and everything typed travels as binary messages:
+
+| Bytes | Content                                                                          |
+| ----- | -------------------------------------------------------------------------------- |
+| 1     | kind: `1` output (server to app), `2` input, `3` acknowledgement (app to server) |
+| 1     | `L`, the length of the channel id, 1 to 32                                       |
+| `L`   | channel id, ASCII `A-Z a-z 0-9 _ -`. The server sends `b`; send `b`              |
+| 8     | offset, unsigned, big-endian                                                     |
+| rest  | payload                                                                          |
+
+- **Output.** The payload is raw terminal bytes (not necessarily whole UTF-8 characters or escape
+  sequences). The offset is where its first byte stands in everything this terminal has printed
+  since it started, so the next offset to expect is `offset + payload length`.
+- **Input.** The payload is what to type, at most 16 KiB; a longer one is dropped. The offset is 0.
+- **Acknowledgement.** The offset is how far you have handled the output (excluding that byte), and
+  the payload is empty. Send one for about every 64 KiB handled. **Without them output stops** after
+  256 KiB and the shell waits.
+
+A message longer than 64 KiB closes the connection (code 1009).
+
+Example, the input `ls` followed by a new line, on channel `b`:
+
+```hex
+02 01 62 00 00 00 00 00 00 00 00 6c 73 0a
+```
+
+## JSON messages
+
+Text messages are JSON objects with a kind in `t`. Ignore a kind you do not know.
+
+App to server, the size of your view. Send it after connecting and at every change. `claim: true`
+takes the size over from another viewer of the same terminal; without it the request only counts
+while nobody has claimed the size.
+
+```json client
+{ "t": "resize", "cols": 120, "rows": 40, "claim": true }
+```
+
+Server to app:
+
+- `reset`: clear your screen and its modes, write `prelude` (base64 of the bytes that restore the
+  modes in use, such as the alternate screen), then carry on with the output frames that follow.
+
+```json server
+{ "t": "reset", "prelude": "G1s/MTA0OWg=" }
+```
+
+- `exit`: the shell has ended, or the terminal no longer exists (`code` 0). Nothing more will come;
+  close the connection.
+
+```json server
+{ "t": "exit", "code": 0 }
+```
+
+- `machine-offline` and `machine-online`: the computer lost or regained its link. The connection
+  stays open and picks the terminal up again by itself; input sent meanwhile is lost.
+
+```json server
+{ "t": "machine-offline" }
+```
+
+```json server
+{ "t": "machine-online" }
+```
+
+If the computer is already offline when you connect, you hear nothing until `machine-online`.
+
+## Resuming
+
+Keep the offset after the last output you handled. After a lost connection, get a new ticket and
+connect with `&from=<that offset>`:
+
+- If the computer still holds the output from there, it arrives from that byte, with no `reset`.
+- If it no longer does, you get `reset` first, then what it still holds.
+
+Without `from` you get `reset` and then all it holds, which is how to open a terminal for the first
+time. A restart of galopin ends its terminals: you get `exit`.
+
+## Closing
+
+| Code | Reason                            | Meaning                                                                                                                                                                    |
+| ---- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4403 | `reauth_required`                 | The sign-in is older than 7 days: sign the user in again.                                                                                                                  |
+| 4403 | `logged out, revoked or unpaired` | The sign-in was removed, the user lost the right to agents or the background access, or the computer was removed. Do not reconnect without checking with `GET /api/v3/me`. |
+| 1009 |                                   | A message was too long.                                                                                                                                                    |
+| 1006 |                                   | The connection was lost: resume.                                                                                                                                           |
+
+Removing the app's sign-in closes its terminals within seconds; the other losses within a minute.
+The server pings every 20 seconds and drops a connection that has not answered for 60; WebSocket
+libraries answer by themselves. Closing the socket leaves the shell running: `DELETE /api/v3/terminals`
+ends it.
+
+A user may hold several connections, to one terminal or to many. A computer limits how many
+terminals it runs.

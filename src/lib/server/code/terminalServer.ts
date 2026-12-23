@@ -1,13 +1,14 @@
 /**
- * The browser-facing terminal WebSocket (ADR 0090 §5, PROTOCOL.md §9.6):
- * `${base}/api/v2/code/terminal?ticket=…`. Like the machine link
+ * The browser-facing terminal WebSocket (ADR 0090 §5, PROTOCOL.md §9.6), and the one of
+ * `/api/v3` (docs/dev/public-api-terminals.md): `${base}/api/v3/terminals/connect?ticket=…`,
+ * and the older `${base}/api/v2/code/terminal?ticket=…`. Like the machine link
  * (`machineServer.ts`), this is a raw `http.Server` upgrade below
  * SvelteKit's routing — hooks, hence hooks-based auth, never run on it — so
  * every check here is deliberately self-contained: the `Origin` header
- * before anything else, then the ticket (single use, 30s, bound at mint
+ * before anything else (an app's ticket may come without one on the `/api/v3` address), then the ticket (single use, 30s, bound at mint
  * time to `{userId, sessionId, deviceId, terminalId}` — see
  * `terminalTickets.ts`), then a fresh session/device check, repeated every
- * 60s on the open socket.
+ * 60s on the open socket. An app's sign-in closes its sockets the moment it is removed.
  *
  * One relay session = one browser tab's view of one terminal. It owns:
  * - the machine-side attach/re-attach cycle (a fresh viewer channel each
@@ -33,6 +34,17 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { authTimeFresh } from "#lib/server/code/stepUp.ts";
+import { codeAgentsAllowedForOwner } from "#lib/server/codeEnabled.ts";
+import { signInActive } from "#lib/server/appSignIn/active.ts";
+import { onAppSignInEnded } from "#lib/server/appSignIn/ended.ts";
+import { grantStands } from "#lib/server/appSignIn/grantStands.ts";
+import { APP_SESSION_PREFIX, isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
+import {
+	TERMINAL_CLOSE_ACCESS_ENDED,
+	TERMINAL_CONNECT_PATH,
+	terminalClientMessage,
+	type TerminalServerMessage,
+} from "#lib/api/v3/terminalSocket.ts";
 import {
 	redeemTerminalTicket,
 	type TerminalTicketBinding,
@@ -108,8 +120,27 @@ interface AuthorizationFailure {
 	message: string;
 }
 
+/** The sign-in a ticket was made in: a web session, or an app's sign-in still usable. */
+async function signInBehind(sessionId: string) {
+	if (!isAppSessionId(sessionId)) {
+		const session = await collections.sessions.findOne({
+			sessionId,
+			expiresAt: { $gt: new Date() },
+		});
+		return session && { userId: session.userId, authTime: session.authTime, app: null };
+	}
+	const id = sessionId.slice(APP_SESSION_PREFIX.length);
+	if (!ObjectId.isValid(id)) return null;
+	const signIn = await collections.appSignIns.findOne(
+		{ _id: new ObjectId(id), ...signInActive() },
+		{ projection: { userId: 1, authTime: 1, boundUntil: 1, grantGeneration: 1 } }
+	);
+	return signIn && { userId: signIn.userId, authTime: signIn.authTime, app: signIn };
+}
+
 /** The re-check both the initial upgrade and the 60s loop run: the Cerea
- * session still exists, unexpired, (not logged out), its sign-in is still
+ * session still exists, unexpired, (not logged out), or the app's sign-in is
+ * still active with its grant and the right to agents, its sign-in is still
  * within the 7-day window (`stepUp.ts`), and the device is still this user's
  * own paired row (not revoked, not unpaired).
  *
@@ -131,10 +162,7 @@ interface AuthorizationFailure {
 async function checkAuthorized(
 	binding: Pick<TerminalTicketBinding, "userId" | "sessionId" | "deviceId">
 ): Promise<Authorization | AuthorizationFailure> {
-	const session = await collections.sessions.findOne({
-		sessionId: binding.sessionId,
-		expiresAt: { $gt: new Date() },
-	});
+	const session = await signInBehind(binding.sessionId);
 	if (!session) return { ok: false, message: "signed out" };
 	if (!authTimeFresh(session.authTime)) return { ok: false, message: "sign-in too old" };
 	let userId: ObjectId;
@@ -147,6 +175,10 @@ async function checkAuthorized(
 	}
 	if (!hasOwnerKey(await ownerKeysFor(userId), session.userId))
 		return { ok: false, message: "session/user mismatch" };
+	if (session.app) {
+		if (!(await grantStands(session.app, userId))) return { ok: false, message: "signed out" };
+		if (!codeAgentsAllowedForOwner(userId)) return { ok: false, message: "no right to agents" };
+	}
 	const device = await collections.codeDevices.findOne({
 		_id: deviceId,
 		userId: await ownerFilterValue(userId),
@@ -177,16 +209,19 @@ export async function handleTerminalUpgrade(
 	// unhandled 'error' event on the socket.
 	socket.on("error", () => socket.destroy());
 	const url = new URL(req.url ?? "/", "http://internal");
-	if (url.pathname !== `${base}${TERMINAL_PATH}`) {
+	const v3 = url.pathname === `${base}${TERMINAL_CONNECT_PATH}`;
+	if (!v3 && url.pathname !== `${base}${TERMINAL_PATH}`) {
 		socket.destroy();
 		return;
 	}
 
 	// CSWSH (ADR 0090 §5, PROTOCOL.md §9.6): refused before the ticket is
-	// even looked at, so a foreign origin never gets to spend it.
+	// even looked at, so a foreign origin never gets to spend it. A native app
+	// sends no Origin; whether the ticket is an app's is only known once it is
+	// redeemed, so that case is decided below, on the `/api/v3` address alone.
 	const expected = expectedOrigin();
 	const origin = req.headers.origin;
-	if (!expected || origin !== expected) {
+	if (!expected || (origin === undefined ? !v3 : origin !== expected)) {
 		logger.warn({ origin }, "terminal ws: origin refused");
 		writeHttpRejection(socket, 403, "Origin not allowed.");
 		return;
@@ -201,6 +236,12 @@ export async function handleTerminalUpgrade(
 	if (!binding) {
 		logger.warn("terminal ws: ticket redeem failed (missing, expired or already used)");
 		writeHttpRejection(socket, 401, "Invalid or expired ticket.");
+		return;
+	}
+
+	if (origin === undefined && !isAppSessionId(binding.sessionId)) {
+		logger.warn("terminal ws: a web ticket without an origin");
+		writeHttpRejection(socket, 403, "Origin not allowed.");
 		return;
 	}
 
@@ -237,7 +278,8 @@ function acceptTerminalConnection(
 	let closed = false;
 	let currentChannel: string | null = null;
 	let teardownAttach: (() => void) | null = null;
-	let lastOffset = 0;
+	// From the resume point: the computer may be away when this socket opens.
+	let lastOffset = initialFrom ?? 0;
 	let lastPongAt = Date.now();
 
 	function send(payload: Buffer): void {
@@ -249,7 +291,7 @@ function acceptTerminalConnection(
 		}
 	}
 
-	function sendJson(payload: unknown): void {
+	function sendJson(payload: TerminalServerMessage): void {
 		if (ws.readyState !== ws.OPEN) return;
 		try {
 			ws.send(JSON.stringify(payload));
@@ -375,9 +417,7 @@ function acceptTerminalConnection(
 			.then((result) => {
 				if (closed) return;
 				if (!result.ok) {
-					audit("terminal.refused");
-					ws.close(
-						4403,
+					cut(
 						result.message === "sign-in too old"
 							? "reauth_required"
 							: "logged out, revoked or unpaired"
@@ -393,11 +433,26 @@ function acceptTerminalConnection(
 			});
 	}, recheckIntervalMs);
 
+	const offSignInEnded = isAppSessionId(sessionId)
+		? onAppSignInEnded(sessionId.slice(APP_SESSION_PREFIX.length), () =>
+				cut("logged out, revoked or unpaired")
+			)
+		: null;
+
+	/** Closes for lost access. Nothing more is relayed, whatever the other end does with the close. */
+	function cut(reason: string): void {
+		if (closed) return;
+		audit("terminal.refused");
+		ws.close(TERMINAL_CLOSE_ACCESS_ENDED, reason);
+		teardown();
+	}
+
 	ws.on("pong", () => {
 		lastPongAt = Date.now();
 	});
 
 	ws.on("message", (raw: Buffer | string, isBinary: boolean) => {
+		if (closed) return;
 		if (isBinary) {
 			if (!Buffer.isBuffer(raw) || !currentChannel) return;
 			const frame = decodeBinaryFrame(raw);
@@ -416,30 +471,14 @@ function acceptTerminalConnection(
 		} catch {
 			return;
 		}
-		if (typeof parsed !== "object" || parsed === null) return;
-		const msg = parsed as { t?: unknown; cols?: unknown; rows?: unknown; claim?: unknown };
-		if (
-			msg.t === "resize" &&
-			typeof msg.cols === "number" &&
-			typeof msg.rows === "number" &&
-			Number.isInteger(msg.cols) &&
-			Number.isInteger(msg.rows) &&
-			msg.cols > 0 &&
-			msg.rows > 0 &&
-			msg.cols <= 2000 &&
-			msg.rows <= 2000
-		) {
-			void link
-				.terminalResize({
-					terminalId,
-					cols: msg.cols,
-					rows: msg.rows,
-					...(typeof msg.claim === "boolean" ? { claim: msg.claim } : {}),
-				})
-				.catch(() => {
-					/* the terminal may already be gone; the notice/exit path covers it */
-				});
-		}
+		const message = terminalClientMessage.safeParse(parsed);
+		if (!message.success) return;
+		const { cols, rows, claim } = message.data;
+		void link
+			.terminalResize({ terminalId, cols, rows, ...(claim !== undefined ? { claim } : {}) })
+			.catch(() => {
+				/* the terminal may already be gone; the notice/exit path covers it */
+			});
 	});
 
 	function teardown(): void {
@@ -447,6 +486,7 @@ function acceptTerminalConnection(
 		closed = true;
 		clearInterval(pingInterval);
 		clearInterval(recheckInterval);
+		offSignInEnded?.();
 		unsubscribeConnection();
 		// Best effort, and only worth trying here: the browser tab is going
 		// away on its own (close, navigate, crash) while the machine is very
