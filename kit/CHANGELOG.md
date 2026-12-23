@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Preview: native apps can work with coding agents.** `/chat/api/v3` now also covers workspaces, git, files, sessions and their live transcript, approvals, agent settings, terminals, schedules and cloud environments. Apps open terminals over a new WebSocket address, `/chat/api/v3/terminals/connect` (without `/chat` if the chat is served at the root). The kit's proxy passes it. If your own reverse proxy lets only some paths through, add it, with WebSocket upgrades. No other action needed on update.
+- **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
 
 ## v0.97.0 — 2026-12-23
 
