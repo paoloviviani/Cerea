@@ -101,7 +101,7 @@ function toItem(
 	};
 }
 
-/** Signed out is refused before this; only an instance without sign-in has no user here. */
+/** A request with no user is refused before this: every endpoint here needs a recent sign-in. */
 function userIdOf(locals: App.Locals) {
 	if (!locals.user) throw new ApiProblem("forbidden", "Login required");
 	return locals.user._id;

@@ -73,7 +73,10 @@ function hasIdentity(locals: App.Locals): boolean {
 function checkCaller(entry: Endpoint, locals: App.Locals): void {
 	if (entry.access === "public") return;
 	if (!hasIdentity(locals)) throw new ApiProblem("unauthenticated", "Sign in to continue.");
-	if (entry.recentSignIn) requireRecentSignIn(locals);
+	if (!entry.recentSignIn) return;
+	// Without a login there is no sign-in to be too old: asking to sign in again would mislead.
+	if (!locals.user) throw new ApiProblem("unauthenticated", "Sign in to continue.");
+	requireRecentSignIn(locals);
 }
 
 /** Also for a route where only some requests need it, which its entry declares in `errors`. */
