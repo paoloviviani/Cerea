@@ -11,6 +11,7 @@ const call = (uuid: string, name = "delegate") => ({
 	subtype: MessageToolUpdateType.Call,
 	uuid,
 	call: { name, parameters: { task: "do the thing" } },
+	...(name === "delegate" ? { builtin: true } : {}),
 });
 const result = (uuid: string, text: string, name = "delegate") => ({
 	type: MessageUpdateType.Tool,
@@ -120,7 +121,7 @@ describe("sub-agent cards inside a message", () => {
 			},
 		]);
 		expect(cards(view)).toHaveLength(0);
-		expect(text(view)).toContain("Error calling tool");
+		expect(text(view)).toContain("Could not ask a helper");
 	});
 
 	it("the research preset shows its card the same way", async () => {

@@ -346,6 +346,7 @@
       "connectors": "[\"osm\"]"
     }
   },
+  "builtin": true,
   "originalId": "c1",
   "argumentsRaw": "{\"connectors\":[\"osm\"]}"
 }

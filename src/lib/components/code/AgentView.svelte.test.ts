@@ -10,7 +10,11 @@ import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/Mess
 import { permissionToElicitation } from "#lib/utils/codeInboxCards.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import type { PlanStep } from "#lib/types/Plan.ts";
-import { clearTranscripts, getTranscript } from "#lib/stores/agentTranscriptCache.ts";
+import {
+	clearTranscripts,
+	getTranscript,
+	transcriptKey,
+} from "#lib/stores/agentTranscriptCache.ts";
 
 /**
  * The machine is a fake: the stream is a gate the test opens with the frames
@@ -739,6 +743,70 @@ describe("AgentView transcript cache", () => {
 	});
 });
 
+describe("AgentView stream reset", () => {
+	const history = (text: string) => [
+		{ type: "user", text },
+		{ type: MessageUpdateType.TurnState, state: "done", serverNow: 0 },
+	];
+
+	it("keeps the transcript on screen until the new history is whole", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await arrive(history("before the reset"));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+
+		push({ type: "reset" });
+		for (const frame of history("half of the new one")) push(frame);
+		await vi.waitFor(() => expect(fake.live).toHaveLength(0));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+		await expect.element(screen.getByText("half of the new one")).not.toBeInTheDocument();
+
+		push({ type: "historyDone" });
+		await expect.element(screen.getByText("half of the new one")).toBeVisible();
+		await expect.element(screen.getByText("before the reset")).not.toBeInTheDocument();
+	});
+
+	it("keeps the older pages loaded when the new newest page joins them", async () => {
+		const turn = (n: number) => [
+			{ type: "messageBoundary", role: "user", messageId: `u${n}` },
+			{ type: "user", text: `prompt ${n}` },
+			{ type: "messageBoundary", role: "assistant", messageId: `m${n}` },
+			{ type: MessageUpdateType.Stream, token: `answer ${n}`, partId: `p${n}` },
+			{ type: MessageUpdateType.TurnState, state: "done", serverNow: 0 },
+		];
+		const screen = await mount("r3");
+		await arrive([...turn(1), ...turn(2), { type: "historyMeta", hasMore: true, before: "u1" }]);
+		await expect.element(screen.getByText("answer 2")).toBeVisible();
+		const first = () => screen.getByText("prompt 1").element().closest("[data-message-id]");
+		const before = first()?.getAttribute("data-message-id");
+
+		push({ type: "reset" });
+		for (const frame of [...turn(2), ...turn(3)]) push(frame);
+		push({ type: "historyMeta", hasMore: true, before: "u2" });
+		push({ type: "historyDone" });
+
+		await expect.element(screen.getByText("answer 3")).toBeVisible();
+		await expect.element(screen.getByText("prompt 1")).toBeVisible();
+		expect(first()?.getAttribute("data-message-id")).toBe(before);
+		expect(screen.getByText("prompt 2").elements()).toHaveLength(1);
+		expect(getTranscript(transcriptKey("d1", "r3"))?.before).toBe("u1");
+	});
+
+	it("keeps no copy of a transcript left while it is being rebuilt", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await arrive(history("before the reset"));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+
+		push({ type: "reset" });
+		for (const frame of history("half of the new one")) push(frame);
+		await vi.waitFor(() => expect(fake.live).toHaveLength(0));
+		screen.unmount();
+
+		expect(getTranscript("d1:a1")).toBeUndefined();
+	});
+});
+
 describe("AgentView header block on a phone", () => {
 	it("takes no space when there is no forked-from or spawned-by line", async () => {
 		await browserPage.viewport(400, 800);
@@ -767,5 +835,48 @@ describe("AgentView header block on a phone", () => {
 		await arrive([ACTIVE]);
 		const block = screen.getByTestId("agent-header-block").element() as HTMLElement;
 		expect(getComputedStyle(block).paddingTop).not.toBe("0px");
+	});
+});
+
+describe("AgentView beside a chat, once its stream gave up", () => {
+	it("refuses answers, says it is disconnected, and reconnects on request", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.endStream = true;
+		fake.replies = [];
+		codeDeviceList.devices = [
+			{ id: "d1", name: "Box", status: "paired", online: true },
+		] as typeof codeDeviceList.devices;
+		codeDeviceList.loading = false;
+		const screen = await renderWithApp(AgentView, {
+			deviceId: "d1",
+			agentId: "a1",
+			workspaceId: "w1",
+			embedded: true,
+		});
+		await arrive([
+			{
+				type: MessageUpdateType.Elicitation,
+				subtype: MessageElicitationUpdateType.Request,
+				request: permissionToElicitation({
+					id: "p-old",
+					sessionId: "a1",
+					tool: "bash",
+					title: "run it",
+					patterns: ["x"],
+					metadata: {},
+					always: [],
+				}),
+			},
+		]);
+		await expect.element(screen.getByTestId("agent-disconnected")).toBeVisible();
+		(screen.getByRole("button", { name: "Allow once" }).element() as HTMLElement).click();
+		await expect.element(screen.getByText("Disconnected. Reconnect to answer.")).toBeVisible();
+		expect(fake.replies).toEqual([]);
+
+		const first = fake.release;
+		fake.endStream = false;
+		(screen.getByRole("button", { name: "Reconnect" }).element() as HTMLElement).click();
+		await vi.waitFor(() => expect(fake.release).not.toBe(first));
+		await expect.element(screen.getByTestId("agent-disconnected")).not.toBeInTheDocument();
 	});
 });

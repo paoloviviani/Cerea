@@ -28,6 +28,22 @@ describe("SilenceNotice", () => {
 		expect(noticeText()).toBe("");
 	});
 
+	it("hides while the turn waits for the user, and counts afresh after the answer", async () => {
+		vi.useFakeTimers();
+		const { rerender } = await renderWithApp(SilenceNotice, { signature: 1, active: true });
+		await vi.advanceTimersByTimeAsync(30_000);
+		flushSync();
+		expect(noticeText()).toMatch(/no output for 30 s/);
+		await rerender({ signature: 1, active: false });
+		await vi.advanceTimersByTimeAsync(60_000);
+		flushSync();
+		expect(noticeText()).toBe("");
+		await rerender({ signature: 1, active: true });
+		await vi.advanceTimersByTimeAsync(10_000);
+		flushSync();
+		expect(noticeText()).toBe("");
+	});
+
 	it("shows nothing when the turn is not running", async () => {
 		vi.useFakeTimers();
 		await renderWithApp(SilenceNotice, { signature: 1, active: false });

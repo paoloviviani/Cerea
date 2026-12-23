@@ -164,10 +164,13 @@
 						{m["select.start"]()}
 					</button>
 				{/if}
-				<a href="{base}/projects/new" class={s.PRIMARY}>
-					<LucidePlus class="size-4" />
-					{m["projects.manager.new"]()}
-				</a>
+				<!-- With no project the empty state below offers it, once. -->
+				{#if projects.length > 0}
+					<a href="{base}/projects/new" class={s.PRIMARY}>
+						<LucidePlus class="size-4" />
+						{m["projects.manager.new"]()}
+					</a>
+				{/if}
 			</div>
 		</div>
 

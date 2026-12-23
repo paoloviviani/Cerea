@@ -2,14 +2,14 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cerea API",
-		"version": "3.0.1",
+		"version": "3.0.2",
 		"license": {
 			"name": "Apache-2.0",
 			"identifier": "Apache-2.0"
 		},
 		"description": "The public API of a Cerea server (status: preview). Clients ignore fields and event kinds they do not know, and treat an unknown error code by its HTTP status.",
 		"x-status": "preview",
-		"x-revision": 1
+		"x-revision": 2
 	},
 	"servers": [
 		{
@@ -27901,6 +27901,10 @@
 							"parameters"
 						]
 					},
+					"builtin": {
+						"description": "`call`: the tool is Cerea's own, not a connector's.",
+						"type": "boolean"
+					},
 					"readOnlyNoAsk": {
 						"type": "boolean"
 					},
@@ -28012,6 +28016,10 @@
 					},
 					"tool": {
 						"type": "string"
+					},
+					"builtin": {
+						"description": "The tool is one of Cerea's own, not a connector's.",
+						"type": "boolean"
 					},
 					"label": {
 						"description": "What a call did, short.",

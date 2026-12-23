@@ -16,6 +16,7 @@ const entry = z
 		dropped: z.boolean().optional().describe("Some text was left out."),
 		id: z.string().optional(),
 		tool: z.string().optional(),
+		builtin: z.boolean().optional().describe("The tool is one of Cerea's own, not a connector's."),
 		label: z.string().optional().describe("What a call did, short."),
 		args: z.string().optional(),
 		outcome: openEnum(["ok", "error", "refused", "pending"]).optional(),

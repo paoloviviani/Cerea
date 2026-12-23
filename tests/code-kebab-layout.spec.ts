@@ -65,8 +65,8 @@ async function stubCodePanel(page: Page) {
 }
 
 async function openAgentsPanel(page: Page) {
+	// At this desktop width the panel is beside the page from the start.
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}`);
-	await page.getByRole("button", { name: "Open Agents panel" }).click();
 }
 
 /** A bounding box or a clear failure — the null return is never useful here. */
