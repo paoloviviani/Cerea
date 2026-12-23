@@ -20,6 +20,7 @@
 	let { agents }: { agents: boolean } = $props();
 
 	let sessionOpen = $state(false);
+	let menuOpen = $state(false);
 
 	function newChat(event?: MouseEvent) {
 		isAborted.set(true);
@@ -51,7 +52,7 @@
 		<span class="truncate">{m["app.nav.new_chat"]()}</span>
 	</a>
 	{#if agents}
-		<DropdownMenu.Root>
+		<DropdownMenu.Root bind:open={menuOpen}>
 			<DropdownMenu.Trigger
 				class="flex h-9 w-9 flex-none items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-hover max-sm:h-11 max-sm:w-11"
 				aria-label={m["app.nav.new_menu"]()}
@@ -60,39 +61,44 @@
 			>
 				<LucideChevronDown class="size-4" />
 			</DropdownMenu.Trigger>
-			<DropdownMenu.Portal>
-				<DropdownMenu.Content
-					class="{MENU_CONTENT} w-72 max-w-[calc(100vw-1.5rem)]"
-					align="end"
-					sideOffset={4}
-					preventScroll={false}
-				>
-					<DropdownMenu.Item
-						class={ITEM}
-						data-testid="new-menu-chat"
-						onSelect={() => {
-							if (newChat()) void goto(`${base}/`);
-						}}
+			<!-- Rendered only while open: a mounted portal puts Svelte's event delegation on <body>,
+			     and a dialog that stops a click there then costs a link in it its client-side
+			     navigation (a full page load instead). -->
+			{#if menuOpen}
+				<DropdownMenu.Portal>
+					<DropdownMenu.Content
+						class="{MENU_CONTENT} w-72 max-w-[calc(100vw-1.5rem)]"
+						align="end"
+						sideOffset={4}
+						preventScroll={false}
 					>
-						<LucideMessageSquare class="mt-0.5 size-4 shrink-0" />
-						<span class="flex min-w-0 flex-col">
-							<span>{m["app.nav.new_chat"]()}</span>
-							<span class="text-xs font-normal text-ink-muted"
-								>{m["app.nav.new_chat_detail"]()}</span
-							>
-						</span>
-					</DropdownMenu.Item>
-					<DropdownMenu.Item class={ITEM} data-testid="new-agent-session" onSelect={newSession}>
-						<LucideCodeXml class="mt-0.5 size-4 shrink-0" />
-						<span class="flex min-w-0 flex-col">
-							<span>{m["app.nav.new_agent_session"]()}</span>
-							<span class="text-xs font-normal text-ink-muted"
-								>{m["app.nav.new_session_detail"]()}</span
-							>
-						</span>
-					</DropdownMenu.Item>
-				</DropdownMenu.Content>
-			</DropdownMenu.Portal>
+						<DropdownMenu.Item
+							class={ITEM}
+							data-testid="new-menu-chat"
+							onSelect={() => {
+								if (newChat()) void goto(`${base}/`);
+							}}
+						>
+							<LucideMessageSquare class="mt-0.5 size-4 shrink-0" />
+							<span class="flex min-w-0 flex-col">
+								<span>{m["app.nav.new_chat"]()}</span>
+								<span class="text-xs font-normal text-ink-muted"
+									>{m["app.nav.new_chat_detail"]()}</span
+								>
+							</span>
+						</DropdownMenu.Item>
+						<DropdownMenu.Item class={ITEM} data-testid="new-agent-session" onSelect={newSession}>
+							<LucideCodeXml class="mt-0.5 size-4 shrink-0" />
+							<span class="flex min-w-0 flex-col">
+								<span>{m["app.nav.new_agent_session"]()}</span>
+								<span class="text-xs font-normal text-ink-muted"
+									>{m["app.nav.new_session_detail"]()}</span
+								>
+							</span>
+						</DropdownMenu.Item>
+					</DropdownMenu.Content>
+				</DropdownMenu.Portal>
+			{/if}
 		</DropdownMenu.Root>
 	{/if}
 </div>
