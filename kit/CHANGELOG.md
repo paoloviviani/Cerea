@@ -8,8 +8,13 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Preview: native apps can work with coding agents.** `/chat/api/v3` now also covers workspaces, git, files, sessions and their live transcript, approvals, agent settings, terminals, schedules and cloud environments. Apps open terminals over a new WebSocket address, `/chat/api/v3/terminals/connect` (without `/chat` if the chat is served at the root). The kit's proxy passes it. If your own reverse proxy lets only some paths through, add it, with WebSocket upgrades. No other action needed on update.
+- **A file a coding agent showed no longer says "Generating…" for ever.** Files not opened yet show their kind. An opened file says "Reading the file…" while it loads, and says so when it could not be read. No action needed on update.
+- **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
+- **On a phone, the scroll arrows no longer cover the buttons of a coding agent's request in a chat.** No action needed on update.
 - **A new goose session no longer hangs on rare occasions.** goose could stop answering when its first session was created right after it started, until galopin was restarted. Update galopin on computers that run goose. No other action needed on update.
 - **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
+- **No more error page when a browser returns from the sign-in twice.** Some browsers send the return from the identity provider two times, and the second one showed "500" although the user was signed in. The user now goes on to the app, or signs in again if needed. If signing in again fails too, the page says so. No action needed on update.
+- **A coding session shows its model the first time it is opened.** After an update, or after a pause, the first session opened on a computer could show no model until the user opened another one and came back. Update galopin on computers that run coding agents to fix the cause; until then the page asks the computer again by itself, and the model can take a few seconds to appear.
 
 ## v0.97.0 — 2026-12-23
 

@@ -13,9 +13,19 @@ vi.mock("#lib/utils/sendElicitationAnswer.ts", () => ({
 	},
 }));
 
+/** Whether each row of buttons drawn asked the view to stay where it is. */
+const still = vi.hoisted(() => [] as boolean[]);
+vi.mock("#lib/utils/scroll/revealAsk.ts", () => ({
+	useRevealAsk:
+		(asksStill = () => false) =>
+		() =>
+			void still.push(asksStill()),
+}));
+
 afterEach(() => {
 	cleanup();
 	sentAnswers.length = 0;
+	still.length = 0;
 });
 
 const LONG_PROMPT = `Review the migration plan.\n${"Check every table. ".repeat(80)}END-OF-PROMPT`;
@@ -50,6 +60,18 @@ const read = request("session_read", {
 	galopin: true,
 	target: { sessionId: "s2", title: "Docs agent", workspaceId: "w1" },
 	last: 5,
+});
+
+describe("ToolApprovalCard in another card", () => {
+	it.each([true, false])("moves the view to its buttons unless flat (%s)", async (flat) => {
+		await render(ToolApprovalCard, {
+			conversationId: "a1",
+			request: read,
+			flat,
+			onanswer: async () => ({ ok: true }),
+		});
+		expect(still).toEqual([flat]);
+	});
 });
 
 describe("ToolApprovalCard, galopin approvals", () => {
