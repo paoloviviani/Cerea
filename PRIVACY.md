@@ -29,8 +29,13 @@ or to any other third party unless the operator has explicitly configured one.
 | knowledge-base documents, their extracted text and vectors | this deployment's PostgreSQL                            |
 | standing personal facts, if you opted in to user memory    | this deployment's MongoDB                               |
 | your spend, and a record of each request                   | the gateway's ledger — see below                        |
-| paired coding-agent machines                               | a name, a machine id and the sign-in identity it uses   |
+| paired coding-agent machines                               | this deployment's MongoDB, see below the table          |
 | files an agent showed you, once you open them              | this deployment's file store, see "Coding agents" below |
+
+For a paired computer, Cerea stores a name, a machine id and the sign-in identity
+it uses. It also stores its last sign-in token, encrypted, until the computer is
+removed and for at most 30 days after, and hashes of a removed computer's last
+tokens.
 
 You can delete any conversation at any time from the interface. Deleting a
 conversation deletes its messages and attachments with it.

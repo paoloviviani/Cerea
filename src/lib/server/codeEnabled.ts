@@ -21,7 +21,7 @@ import { appConfig } from "#lib/server/appConfig.ts";
  * as a backstop.
  *
  * The machine dials out to this deployment itself — no relay, and nothing
- * capability-bearing at rest in Cerea (`#lib/server/code/machines.ts`,
+ * at rest in Cerea can reach it (`#lib/server/code/machines.ts`,
  * `reports/2026-09-24-thin-agent-protocol.md`).
  */
 export function codeAgentsEnabled(): boolean {

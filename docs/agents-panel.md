@@ -318,7 +318,9 @@ A session's **⋯** menu has **Schedule this…** ([Schedules](schedules.md)), *
 computer are untouched. Delete removes the transcript and its attached files for good.
 
 **Remove computer** and it is refused from then on; to pair it again, run `enroll` again, which makes
-a new computer. **Stop using for agents** instead keeps it for its
+a new computer. Cerea also asks where you sign in to end that computer's sign-in, also when it is off.
+Whether and when that ends it depends on that provider (one without a revocation endpoint is not asked),
+so if the computer is lost, end the sign-in there too. **Stop using for agents** instead keeps it for its
 [connectors](local-connectors.md#stop-using-a-computer-for-agents) only, and can be turned back. A computer marked **access revoked** (a disabled account or sessions ended
 since it enrolled) stays listed with the command to enroll again until you remove it.
 

@@ -29,7 +29,7 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
 agent, `galopin`, which lives in this repository as `agent/`. Coding agents run on
 **the person's own machine**, supervised by one binary that dials **out** to
 this deployment over WSS with its own OIDC credential — no relay in between,
-nothing capability-bearing at rest in Cerea. `docs/code-panel.md`
+nothing at rest in Cerea can reach the machine. `docs/code-panel.md`
 is the operator guide, `docs/agent-machines.md` the user's getting-started page, `docs/agents-panel.md`,
 `docs/agent-permissions.md` and `docs/agent-delegation.md` the user's pages, `docs/galopin.md` installing and
 running `galopin`, and `docs/agent-engines.md` the engines; what matters when changing the code:
