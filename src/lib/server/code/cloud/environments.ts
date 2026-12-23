@@ -397,6 +397,33 @@ function requireDeployable(): { cerea: string } {
 	return { cerea };
 }
 
+/**
+ * The manager refused a create for the per-user limit after Cerea had counted room for it: either it
+ * holds machines Cerea no longer lists, or its own SANDBOX_MACHINES_PER_USER is lower. Says which.
+ * The leftovers are named in the log, never removed here: they are volumes with a user's files.
+ */
+async function limitMismatch(userId: ObjectId, limit: number): Promise<CloudError> {
+	const machines = await manager()
+		.machines(owner(userId))
+		.catch(() => null);
+	const rows = await collections.cloudEnvironments
+		.find({ userId: await ownerFilterValue(userId) }, { projection: { _id: 1 } })
+		.toArray();
+	const listed = new Set(rows.map((r) => r._id.toHexString()));
+	const unlisted = (machines ?? []).filter((m) => !listed.has(m.id)).map((m) => m.id);
+	logger.warn(
+		{ limit, listed: listed.size, atManager: machines?.length ?? null, unlisted },
+		"cloud environment: the manager's per-user limit refused a create Cerea had room for"
+	);
+	return new CloudError(
+		409,
+		"limit",
+		unlisted.length > 0
+			? "The server still holds cloud environments of yours that are no longer listed, and they count towards your limit. Ask your administrator to remove them."
+			: "The server that hosts cloud environments allows you fewer than Cerea does. Ask your administrator."
+	);
+}
+
 export async function createFor(userId: ObjectId, rawName?: string): Promise<EnvironmentView> {
 	const { cerea } = requireDeployable();
 	const name = rawName === undefined ? undefined : cleanName(rawName);
@@ -468,8 +495,15 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 	try {
 		await manager().createMachine(owner(userId), _id.toHexString(), { code, url: cerea });
 	} catch (err) {
+		// A refusal (4xx) made nothing. After anything else (no answer, a failure half-way) the manager
+		// may hold a machine: without this row nobody could see or delete it, yet it would count
+		// towards the user's limit there.
+		if (!(err instanceof SandboxError && err.status >= 400 && err.status < 500))
+			await removeCloudMachine(_id, owner(userId));
 		await collections.cloudEnvironments.deleteOne({ _id });
 		await audit(userId, "cloud.create", { outcome: "failed" });
+		if (err instanceof SandboxError && err.code === "quota_user")
+			throw await limitMismatch(userId, limit);
 		throw managerFailure(err);
 	}
 	await collections.cloudEnvironments.updateOne(
@@ -612,7 +646,11 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 	try {
 		await manager().deleteMachine(owner(userId), id);
 	} catch (err) {
-		if (!(err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine"))) {
+		if (err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine")) {
+			// Gone, or a manager that has just started and not read its machines back yet: the removal
+			// tells the two apart, and tries again for as long as it takes.
+			await removeCloudMachine(env._id, owner(userId));
+		} else {
 			// The manager's own refusal (the window closed on us between the check and the call) is
 			// not a failed delete: do not mark the environment failed.
 			if (err instanceof SandboxError && err.code === "environment_busy") throw busyError();

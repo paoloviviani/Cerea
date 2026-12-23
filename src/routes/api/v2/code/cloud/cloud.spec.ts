@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
 		calls: [] as { method: string; path: string; owner: string | null; body: unknown }[],
 		runsc: true,
 		failCreate: false,
+		/** The machine is made, and the answer is lost. */
+		loseCreate: false,
 		/** Set, a create waits here; the machine is listed as stopped meanwhile, as the real manager does. */
 		holdCreate: undefined as Promise<void> | undefined,
 		/** The manager still holds the machine as being created: it refuses stop and delete itself. */
@@ -167,6 +169,8 @@ function stubManager() {
 				await state.manager.holdCreate;
 			}
 			state.manager.machines.set(`${owner}/${id}`, { state: "running" });
+			// Made, but Cerea never hears so (a proxy's timeout, a dropped connection).
+			if (state.manager.loseCreate) return json(504, {});
 			return json(201, view(owner, id));
 		}
 		if (url.pathname === "/v1/machines" && method === "GET") {
@@ -326,6 +330,7 @@ beforeEach(() => {
 	state.manager.calls.length = 0;
 	state.manager.runsc = true;
 	state.manager.failCreate = false;
+	state.manager.loseCreate = false;
 	state.manager.holdCreate = undefined;
 	state.manager.creating = false;
 	state.manager.reportCreating = false;
@@ -607,6 +612,54 @@ describe("the signed-in API: owner scoping", () => {
 		state.manager.failCreate = true;
 		expect((await a.create()).status).toBeGreaterThanOrEqual(500);
 		expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
+		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
+	});
+
+	it("removes a machine whose create was answered by a failure: it would count towards the limit, unseen", async () => {
+		const a = mine(await person());
+		state.manager.loseCreate = true;
+		expect((await a.create()).status).toBeGreaterThanOrEqual(500);
+		expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
+		expect(state.manager.machines.size).toBe(0);
+		// one the manager will not let go of yet is remembered, and removed later
+		state.manager.creating = true;
+		await a.create();
+		expect(state.manager.machines.size).toBe(1);
+		state.manager.creating = false;
+		await runCloudRemovals(() => new Date(Date.now() + 60 * 60_000));
+		expect(state.manager.machines.size).toBe(0);
+		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
+	});
+
+	it("a delete asked of a manager that is still reading its machines is finished later", async () => {
+		const a = mine(await person());
+		const id = (await a.create()).data.environment.id;
+		await pastCreation(id);
+		state.manager.failDelete = "not_ready";
+		await a.del(id);
+		expect((await a.list()).data.environments).toEqual([]);
+		expect(state.manager.machines.size).toBe(1);
+		state.manager.failDelete = undefined;
+		await runCloudRemovals(() => new Date(Date.now() + 60 * 60_000));
+		expect(state.manager.machines.size).toBe(0);
+	});
+
+	it("says why the manager's limit refused a create Cerea had room for, and removes nothing", async () => {
+		const p = await person();
+		const a = mine(p);
+		await a.create();
+		state.manager.enforcePerUser = true;
+		state.manager.limit = 1;
+		const lower = await a.create();
+		expect(lower.data.error).toMatchObject({ code: "limit" });
+		expect(lower.data.error.message).toContain("allows you fewer than Cerea does");
+		state.manager.limit = 2;
+		const leftover = `${p.user._id.toHexString()}/${new ObjectId().toHexString()}`;
+		state.manager.machines.set(leftover, { state: "stopped" });
+		const held = await a.create();
+		expect(held.data.error).toMatchObject({ code: "limit" });
+		expect(held.data.error.message).toContain("no longer listed");
+		expect(state.manager.machines.has(leftover)).toBe(true);
 	});
 });
 

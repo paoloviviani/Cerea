@@ -426,13 +426,16 @@ export class MachineManager {
 		env.enrolmentInEnv = enrolment !== undefined;
 	}
 
-	/** Removes a half-made environment: the container if one started, then the volume. */
+	/**
+	 * Removes a half-made environment: the container if one started, then the volume. What cannot be
+	 * removed stays in the table, so that it is listed and can be deleted.
+	 */
 	private async discard(env: MachineEnv): Promise<void> {
 		try {
 			if (env.containerId) await this.docker.remove(env.containerId);
 			await this.docker.removeVolume(env.volume);
 		} catch {
-			/* the next adopt() finds what is left by its labels */
+			return;
 		}
 		this.envs.delete(keyOf(env.owner, env.id));
 	}

@@ -207,6 +207,20 @@ describe("class P: lifecycle", () => {
 		assert.equal(s.docker.volumes.size, 0);
 		assert.deepEqual(s.machines.keys(), []);
 	});
+	it("a failed start whose volume cannot be removed stays listed, so that it can be deleted", async () => {
+		const s = await ready();
+		s.docker.failCreate = true;
+		const remove = s.docker.removeVolume.bind(s.docker);
+		s.docker.removeVolume = async () => {
+			throw new Error("in use");
+		};
+		await assert.rejects(s.machines.create({ owner: "u1", environment: E1 }));
+		assert.equal((await s.machines.list("u1", false)).length, 1);
+		s.docker.removeVolume = remove;
+		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.volumes.size, 0);
+		assert.deepEqual(s.machines.keys(), []);
+	});
 	it("caps the number of machines", async () => {
 		const s = await ready({ SANDBOX_MACHINES_MAX: "1" });
 		await s.machines.create({ owner: "u1", environment: E1 });
