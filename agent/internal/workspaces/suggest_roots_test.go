@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -186,12 +187,11 @@ func TestSuggestMatchesCaseExactlyWhereTheFileSystemDoes(t *testing.T) {
 	}
 }
 
-// ignoreCase makes the two stats case matching rests on behave as on a Mac.
+// ignoreCase makes the stat case matching rests on behave as on a Mac.
 func ignoreCase(t *testing.T) {
 	t.Helper()
-	realStat, realLstat := statPath, lstatPath
-	t.Cleanup(func() { statPath, lstatPath = realStat, realLstat })
-	statPath = func(p string) (fs.FileInfo, error) { return os.Stat(onDisk(p)) }
+	realLstat := lstatPath
+	t.Cleanup(func() { lstatPath = realLstat })
 	lstatPath = func(p string) (fs.FileInfo, error) { return os.Lstat(onDisk(p)) }
 }
 
@@ -265,5 +265,84 @@ func TestCreateInAFolderAboveARootNamesTheAllowedFolders(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), root+", "+other) {
 		t.Errorf("error does not name the allowed folders: %v", err)
+	}
+}
+
+// A symlink that only points at a folder on the way is not another spelling
+// of it: it is not named, and no folder is listed twice.
+func TestSuggestLeavesOutASymlinkThatDiffersOnlyInCase(t *testing.T) {
+	home, root := homeWithRoot(t)
+	if _, err := os.Lstat(filepath.Join(home, "documents")); err == nil {
+		t.Skip("this file system ignores case")
+	}
+	symlink(t, "Documents", filepath.Join(home, "documents"))
+	if got := shown(t, home, "~/", []string{root}); got != "Documents>" {
+		t.Errorf("~/ = %q, want only the folder itself", got)
+	}
+}
+
+// unlistable makes listing each dir fail, as for a folder that may be passed
+// through but not read (which a test run as root cannot set up for real).
+func unlistable(t *testing.T, dirs ...string) {
+	t.Helper()
+	real := readDir
+	t.Cleanup(func() { readDir = real })
+	readDir = func(p string) ([]os.DirEntry, error) {
+		if slices.Contains(dirs, p) {
+			return nil, fs.ErrPermission
+		}
+		return real(p)
+	}
+}
+
+func TestSuggestOffersTheWayThroughAFolderThatCannotBeListed(t *testing.T) {
+	home, root := homeWithRoot(t)
+	mkdirs(t, home, ".work/repo")
+	documents := filepath.Join(home, "Documents")
+	unlistable(t, home, documents, filepath.Join(home, "Secrets"))
+	roots := []string{root, filepath.Join(home, ".work", "repo")}
+	for _, tc := range []struct{ prefix, want string }{
+		{"~/", ".work> Documents>"},
+		{"~/Doc", "Documents>"},
+		{"~/Sec", ""},
+		{"~/Documents/", "Documents/X"},
+		{"~/Secrets/", ""},
+	} {
+		if got := shown(t, home, tc.prefix, roots); got != tc.want {
+			t.Errorf("Suggest(%q) = %q, want %q", tc.prefix, got, tc.want)
+		}
+	}
+	// Without configured roots there is no way to point along.
+	if got := shown(t, home, "~/", nil); got != "" {
+		t.Errorf("no roots: got %q", got)
+	}
+}
+
+// The root "/" allows everything below it, and no other root gains anything.
+func TestWithinAny(t *testing.T) {
+	for _, tc := range []struct {
+		root, path string
+		want       bool
+	}{
+		{"/", "/", true},
+		{"/", "/a", true},
+		{"/", "/a/b", true},
+		{"/a", "/a", true},
+		{"/a", "/a/b", true},
+		{"/a", "/ab", false},
+		{"/a", "/", false},
+	} {
+		if got := withinAny([]string{tc.root}, tc.path); got != tc.want {
+			t.Errorf("withinAny(%q, %q) = %v, want %v", tc.root, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestSuggestUnderTheRootSlash(t *testing.T) {
+	home := realTempDir(t)
+	t.Setenv("HOME", home)
+	mkdirs(t, home, "proj")
+	if got := shown(t, home, "~/", []string{"/"}); got != "proj" {
+		t.Errorf("got %q, want proj, allowed and not a step on the way", got)
 	}
 }

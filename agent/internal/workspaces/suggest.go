@@ -1,8 +1,10 @@
 package workspaces
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -82,9 +84,14 @@ func Suggest(prefix string, roots []string) ([]Directory, error) {
 		return []Directory{}, nil
 	}
 
-	entries, err := os.ReadDir(parent)
+	entries, err := readDir(parent)
 	if err != nil {
-		return []Directory{}, nil // mid-typed or unreadable path: no suggestions, not an error
+		// Mid-typed or unreadable: no suggestions, not an error. A folder above
+		// a root that cannot be listed still has its next steps to offer.
+		if !configured || find(allowed.ancestors, parent) == "" {
+			return []Directory{}, nil
+		}
+		entries = allowed.steps(parent)
 	}
 	resolvedParent, err := policy.ResolvePath(parent)
 	if err != nil {
@@ -209,6 +216,28 @@ func (set rootSet) list() []Directory {
 	return out
 }
 
+// steps is the entries of dir that lead to a root or are one, read off the
+// roots' own paths, for a dir that cannot be listed.
+func (set rootSet) steps(dir string) []os.DirEntry {
+	var names []string
+	for _, root := range set.roots {
+		rel, err := filepath.Rel(dir, root)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		name, _, _ := strings.Cut(rel, string(filepath.Separator))
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var out []os.DirEntry
+	for _, name := range slices.Compact(names) {
+		if info, err := lstatPath(filepath.Join(dir, name)); err == nil {
+			out = append(out, fs.FileInfoToDirEntry(info))
+		}
+	}
+	return out
+}
+
 // respell replaces the longest leading part of path that names a root or a
 // folder above one, in another case, with the root's own spelling.
 func (set rootSet) respell(path string) string {
@@ -239,8 +268,10 @@ func find(candidates []string, path string) string {
 		if !strings.EqualFold(c, path) {
 			continue
 		}
-		a, errA := statPath(c)
-		b, errB := statPath(path)
+		// Not following a final symlink: one that only points at a candidate
+		// is not another spelling of it.
+		a, errA := lstatPath(c)
+		b, errB := lstatPath(path)
 		if errA == nil && errB == nil && os.SameFile(a, b) {
 			return c
 		}
@@ -248,11 +279,11 @@ func find(candidates []string, path string) string {
 	return ""
 }
 
-// The two stats that case matching rests on, replaceable in tests to stand in
-// for a file system that ignores case.
+// Replaceable in tests, to stand in for a file system that ignores case and
+// for a folder that cannot be listed.
 var (
-	statPath  = os.Stat
 	lstatPath = os.Lstat
+	readDir   = os.ReadDir
 )
 
 // inCaseOf is path, or spelling when the two differ only in case.
@@ -318,7 +349,9 @@ func underProcOrSys(path string) bool {
 
 func withinAny(roots []string, path string) bool {
 	for _, root := range roots {
-		if path == root || strings.HasPrefix(path, root+string(filepath.Separator)) {
+		// The root "/" already ends in the separator.
+		below := strings.TrimSuffix(root, string(filepath.Separator)) + string(filepath.Separator)
+		if path == root || strings.HasPrefix(path, below) {
 			return true
 		}
 	}
