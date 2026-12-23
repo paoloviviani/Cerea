@@ -31,7 +31,7 @@ import type { Envelope, PermissionClass, PermissionRequest } from "#lib/types/ma
 import { _resetHealth, mayCall, noteCallFailed, noteCallOk } from "./health";
 import { askDecisionModel, type DecisionResult } from "./call";
 import { tooLong, type AskFields } from "./frame";
-import { namesEnvFile, staticEscalateReason } from "./static";
+import { namesSecretFile, staticEscalateReason } from "./static";
 import {
 	buildMachineContext,
 	CONTEXT_BUDGET_MS,
@@ -193,18 +193,19 @@ export function targetsOf(request: PermissionRequest): {
 // -- the rows ---------------------------------------------------------------------------------
 
 /**
- * Who answers an ask: its class's row. One that names a `.env` file is also the secrets row's,
- * whichever class the machine put on it, and a command is the commands row's too: "you" on any
- * of those rows is the user's.
+ * Who answers an ask: its class's row. A secrets one (it names a `.env` file or a credential store,
+ * or the machine found a secret in it, `secretKey`) is also the secrets row's, whichever class the
+ * machine put on it, and a command is the commands row's too: "you" on any of those rows is the
+ * user's.
  */
 function answererOfAsk(
 	settings: AgentReviewSettings,
 	cls: PermissionClass,
 	tool: string,
-	envFile: boolean
+	secrets: boolean
 ): ReviewAnswerer {
 	const own = answererFor(settings, cls);
-	if (!envFile) return own;
+	if (!secrets) return own;
 	const rows = [own, answererFor(settings, "secrets")];
 	if (tool === "bash") rows.push(answererFor(settings, "command"));
 	if (rows.includes("you")) return "you";
@@ -274,16 +275,16 @@ export async function reviewPermissionAsk(
 		const settings = await deps.settings(userId);
 		const cls = request.class;
 		const targets = targetsOf(request).all;
-		const envFile = namesEnvFile(targets);
-		const answerer = cls ? answererOfAsk(settings, cls, request.tool, envFile) : undefined;
+		const secrets = !!request.secretKey || namesSecretFile(targets);
+		const answerer = cls ? answererOfAsk(settings, cls, request.tool, secrets) : undefined;
 		// A plain read the MACHINE marked (never agent metadata): answered by rule, no model. The
-		// static escalate list still wins, and a read naming a `.env` file is not plain: it takes the
+		// static escalate list still wins, and a secrets ask is never a plain read: it takes the
 		// normal route. A device's opt-out is about the model, so it does not apply.
 		const fast =
 			request.readOnly === true &&
 			cls === "command" &&
 			answerer === "reviewer" &&
-			!envFile &&
+			!secrets &&
 			!staticEscalateReason({ tool: request.tool, targets });
 		// Not ours to judge: today's behaviour, the push goes out now.
 		if (
@@ -376,8 +377,9 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 	const { request, settings, deps, deviceId } = ctx;
 	const t = targetsOf(request);
 
-	// The machine found a local secret's value in the call (C73): always the user's.
-	if (request.secretKey)
+	// The machine found a secret in the call (C73): the rows decide, except that with outside access
+	// on Secret rules a secret leaving the computer is what that row asks the user about.
+	if (request.secretKey && settings.perClass.outside === "rules")
 		return esc(ruleNote("it contains the value of a secret kept on this computer"));
 	const rule = staticEscalateReason({ tool: request.tool, targets: t.all });
 	if (rule) return esc(ruleNote(rule));
@@ -399,6 +401,9 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 		...(t.path ? { path: t.path } : {}),
 		sessionTitle: ctx.session.title ?? "",
 		workspace,
+		...(request.secretKey
+			? { secret: { key: request.secretKey, file: request.secretFile ?? "" } }
+			: {}),
 	};
 	// Cut off, a long command could hide what matters in the part the model never saw.
 	if (tooLong(fields)) return esc(ruleNote("it is too long to review"));

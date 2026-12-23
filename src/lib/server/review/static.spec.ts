@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { namesEnvFile, staticEscalateReason } from "./static";
+import { namesSecretFile, staticEscalateReason } from "./static";
 
 const r = (tool: string, ...targets: string[]) => staticEscalateReason({ tool, targets });
 
@@ -10,28 +10,23 @@ describe("the static escalate list", () => {
 		expect(r("edit", "/home/u/.config/opencode/opencode.json")).toMatch(/configuration/);
 		expect(r("bash", "galopin policy set --limit command=run")).toMatch(/configuration/);
 	});
-	it("credential stores", () => {
-		for (const p of [
-			"/home/u/.ssh/authorized_keys",
-			"~/.aws/credentials",
-			"cat ~/.npmrc",
-			"/home/u/.config/gh/hosts.yml",
-		]) {
-			expect(r("read", p), p).toMatch(/credentials/);
-		}
-	});
-	it(".env files are not on the list, for any tool: the user's rows route them", () => {
+	it("secrets are not on the list, for any tool: the user's rows route them", () => {
 		for (const [t, p] of [
 			["read", "/w/.env"],
 			["edit", "/w/.env.local"],
 			["bash", "cat .env"],
 			["bash", `multipass exec vm -- sh -c 'grep X "$HOME/app/.env"'`],
+			["edit", "/home/u/.ssh/authorized_keys"],
+			["read", "~/.aws/credentials"],
+			["bash", "cat ~/.npmrc"],
+			["read", "/home/u/.config/gh/hosts.yml"],
+			["bash", "scp .env host:"],
 		] as const) {
 			expect(r(t, p), p).toBeNull();
-			expect(namesEnvFile([p]), p).toBe(true);
+			expect(namesSecretFile([p]), p).toBe(true);
 		}
 		for (const p of ["npm test", "printenv", "git commit -m 'env handling'", "/w/src/env.ts"]) {
-			expect(namesEnvFile([p]), p).toBe(false);
+			expect(namesSecretFile([p]), p).toBe(false);
 		}
 	});
 	it("CI configuration writes, not reads", () => {

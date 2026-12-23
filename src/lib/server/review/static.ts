@@ -5,10 +5,11 @@
  * which is the designed guard.
  *
  * Ported from galopin's `Protected` (agent/internal/decide/protected.go): its own state and the
- * opencode config it owns, the credential stores, and CI configuration writes.
+ * opencode config it owns, and CI configuration writes.
  * Cerea does not know the machine's home directory, so names are matched wherever they sit.
  *
- * `.env` files are not on the list: an ask naming one is routed by the user's rows (service.ts).
+ * Secrets are not on the list: an ask naming a `.env` file or a credential store is routed by the
+ * user's rows (service.ts).
  */
 
 /** The targets of an ask given as fields: the command and the path, the defined ones (as production's `targetsOf(request).all`). */
@@ -49,16 +50,15 @@ const GIT_DIR = /(^|[\\/])\.git([\\/]|$)/;
 
 const WRITE_TOOLS = new Set(["edit", "write", "patch", "multiedit", "apply_patch"]);
 
-/** Whether an ask's targets name a `.env` file. Read as text, like the list below. */
-export function namesEnvFile(targets: string[]): boolean {
-	return targets.some((t) => ENV_FILE.test(t));
+/** Whether an ask's targets name a `.env` file or a credential store. Read as text, like the list below. */
+export function namesSecretFile(targets: string[]): boolean {
+	return targets.some((t) => ENV_FILE.test(t) || SECRET.some((r) => r.test(t)));
 }
 
 /** Why this ask always goes to the user, or null when the static list has no objection. */
 export function staticEscalateReason(ask: StaticTarget): string | null {
 	for (const t of ask.targets) {
 		if (OWN.some((r) => r.test(t))) return "it touches the agent's own configuration";
-		if (SECRET.some((r) => r.test(t))) return "it touches credentials or a secrets file";
 	}
 	if (WRITE_TOOLS.has(ask.tool) && ask.targets.some((t) => CI.some((r) => r.test(t)))) {
 		return "it changes CI configuration";

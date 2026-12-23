@@ -96,12 +96,15 @@ Limits of the records:
 - A session older than 90 days has lost the records of its oldest messages. Its early typed messages, the goal
   among them, are then not recognised as the user's, and part 1 holds only what is newer.
 
-**`.env` files** are not on the static list (`review/static.ts`). `namesEnvFile` marks an ask that names
-one, and `answererOfAsk` (`service.ts`) routes it: the secrets row, the ask's class row and, for `bash`, the
-commands row must all leave it to the reviewer, and it is never allowed as a plain read. It reads the text,
-so it misses forms such as `@.env` or `.env;`. A `.env` leaving the computer is galopin's check
-(`secretKey`), and that always goes to the user. galopin does not read inside `sh -c '…'`, so a `.env`
-sent from there has no `secretKey`: the rows and the reviewer's policy are what is left.
+**Secrets** are not on the static list (`review/static.ts`), which holds only the agent's own configuration
+and writes to CI configuration or `.git`. `answererOfAsk` (`service.ts`) routes an ask that names a `.env` file or
+a credential store (`namesSecretFile`, which reads the text and so misses forms such as `@.env` or `.env;`) or that
+carries galopin's `secretKey`: the secrets row, the ask's class row and, for `bash`, the commands row must all leave
+it to the reviewer, and it is never allowed as a plain read. The one fixed exception: with `secretKey` and the
+outside row on Secret rules the ask is the user's. Otherwise the reviewer is the only check on a secret leaving
+the computer; the input's computed part then has a `secret check:` line (`frame.ts`: names only, and galopin's three
+file keys are worded as what was seen). The command is in the fenced block as written, a literal value included.
+galopin does not read inside `sh -c '…'` for file names, so a `.env` sent from there has no `secretKey`.
 
 **What `reviewPermissionAsk` builds.** After the fast read-only path, the opt-out, the Auto checks, the static
 rules, the length, cap, health and grant checks, and never for a relayed ask, `judge` calls

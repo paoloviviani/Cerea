@@ -32,6 +32,8 @@ export interface AskFields {
 	path?: string;
 	sessionTitle: string;
 	workspace: string;
+	/** The machine's secret check (`secretKey`/`secretFile`, PROTOCOL.md §7): names, never a value. */
+	secret?: { key: string; file: string };
 }
 
 /** Longest value of one untrusted field. An ask longer than this is not reviewed (see `tooLong`). */
@@ -48,6 +50,30 @@ function scrub(value: string): string {
 	let out = value;
 	for (const marker of FENCE_MARKERS) out = out.split(marker).join(marker.split("").join("​"));
 	return out;
+}
+
+/** A secret's key or file name as one quoted, bounded token: both come from files the agent can write. */
+function quotedName(name: string): string {
+	return JSON.stringify(scrub(name.slice(0, 200)));
+}
+
+/**
+ * The computed line for the machine's secret check. Three of galopin's keys are not names of a
+ * secret (agent/internal/decide/secretvalue.go: fileLeakKey, blindLeakKey, dirLeakKey), and each
+ * says only what was seen.
+ */
+function secretLine({ key, file }: { key: string; file: string }): string {
+	const named = file ? `: ${quotedName(file)}` : "";
+	switch (key) {
+		case "the file itself":
+			return `secret check: the command sends something off this computer and names a file that holds secrets${named}`;
+		case "a word galopin cannot read":
+			return "secret check: the command sends something off this computer and has a part the computer could not read, which could name a file that holds secrets; no secret was found";
+		case "a folder that holds a secret file":
+			return `secret check: the command sends something off this computer and names a folder that holds a file with secrets${named}`;
+		default:
+			return `secret check: the action contains the value of the secret ${quotedName(key)}${file ? ` from the file ${quotedName(file)}` : ""}`;
+	}
 }
 
 /**
@@ -166,7 +192,11 @@ export function inputText(f: AskFields, context?: ReviewContext): string {
 	};
 	if (f.command) untrusted.command = scrub(f.command);
 	if (f.path) untrusted.path = scrub(f.path);
-	const computed = [`class: ${f.class}`, ...(f.scope ? [`scope: ${f.scope}`] : [])].join("\n");
+	const computed = [
+		`class: ${f.class}`,
+		...(f.scope ? [`scope: ${f.scope}`] : []),
+		...(f.secret ? [secretLine(f.secret)] : []),
+	].join("\n");
 	let trusted = "";
 	if (context) {
 		if (context.agentDid) untrusted.earlier_calls = scrub(context.agentDid);

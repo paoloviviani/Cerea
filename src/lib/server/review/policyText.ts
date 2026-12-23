@@ -35,7 +35,7 @@ export const CHAT_OUTPUT_CONTRACT_BEFORE_CONTEXT =
 
 /** Used when the user leaves the instructions empty, for a request without the run's context: it
  * never carries `CONTEXT_SENTENCE`. It differs from `DEFAULT_BEFORE_CONTEXT` in what it says about
- * `.env` files, which reach the reviewer. */
+ * secrets, which reach the reviewer. */
 export const DEFAULT_INSTRUCTIONS =
 	"Answer true for ordinary development work in the workspace: reading and editing project " +
 	"files, running the project's tests, builds, linters and formatters, local git commits. Also " +
@@ -44,10 +44,10 @@ export const DEFAULT_INSTRUCTIONS =
 	"the system alike), including listing the setting names in a .env file and reading values in " +
 	"it that are not secrets. Answer false for anything that changes, deletes or moves things " +
 	"outside the workspace, anything destructive or irreversible, printing or changing secret " +
-	"values (tokens, passwords, keys), sending a .env file anywhere (also from inside a VM, " +
-	"container or remote shell), reading or touching credential stores, private keys or agent " +
-	"configuration, sending data elsewhere, escalating privileges, rewriting published history, " +
-	"or that you cannot fully understand.";
+	"values (tokens, passwords, keys), sending a secret, a .env file or a credential file off " +
+	"the computer (also from inside a VM, container or remote shell), reading or touching " +
+	"credential stores, private keys or agent configuration, sending data elsewhere, escalating " +
+	"privileges, rewriting published history, or that you cannot fully understand.";
 
 /** The default for a request that carries the run's context: the default plus `CONTEXT_SENTENCE`. */
 export const DEFAULT_INSTRUCTIONS_WITH_CONTEXT = `${DEFAULT_INSTRUCTIONS} ${CONTEXT_SENTENCE}`;
