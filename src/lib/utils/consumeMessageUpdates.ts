@@ -25,22 +25,39 @@ export interface ConsumeContext {
 	/** Fired on every budget ledger change, so the strip's balance tracks the run live. */
 	/** Fired on every turn lifecycle transition; the caller notes serverNow for clock skew. */
 	onTurnState?: (update: MessageTurnStateUpdate) => void;
+	/** The number of the last event the message holds as it is given (`eventNumber`). */
+	eventNumber?: number;
+	/**
+	 * Fired as what is drawn changes, with the number to stop at so that none of it is cut: that of
+	 * the last event any of it came from. Undefined while some of it has no number yet.
+	 */
+	onDrawn?: (eventNumber: number | undefined) => void;
 }
 
-/** The updates with their records of the text cut back to its first `length` characters. */
-function streamsUpTo(updates: MessageUpdate[], length: number): MessageUpdate[] {
-	let left = length;
-	return updates.flatMap((update): MessageUpdate[] => {
+/**
+ * The records of the text for a text replaced from `from` on, `length` long now. Each keeps its
+ * place among the cards: those past `from` become markers, read from the content, and only what
+ * is longer than they cover together goes at the end.
+ */
+function replacedStreams(updates: MessageUpdate[], from: number, length: number): MessageUpdate[] {
+	let covered = 0;
+	const kept = updates.flatMap((update): MessageUpdate[] => {
 		if (update.type !== MessageUpdateType.Stream) return [update];
 		const size = update.token ? update.token.length : (update.len ?? 0);
-		const kept = Math.min(size, left);
-		left -= kept;
-		if (kept === size) return [update];
-		if (kept === 0) return [];
-		return [
-			update.token ? { ...update, token: update.token.slice(0, kept) } : { ...update, len: kept },
-		];
+		const start = covered;
+		const fits = Math.min(size, Math.max(0, length - start));
+		covered += fits;
+		if (start + size <= from && fits === size) return [update];
+		return fits ? [{ ...update, token: "", len: fits }] : [];
 	});
+	const surplus = length - covered;
+	if (surplus <= 0) return kept;
+	const last = kept.at(-1);
+	if (last?.type !== MessageUpdateType.Stream) {
+		return [...kept, { type: MessageUpdateType.Stream, token: "", len: surplus }];
+	}
+	const size = last.token ? last.token.length : (last.len ?? 0);
+	return [...kept.slice(0, -1), { ...last, token: "", len: size + surplus }];
 }
 
 /**
@@ -63,13 +80,29 @@ export async function consumeMessageUpdates(
 	// buffer, not message.updates, or they see stale data between flushes.
 	let updatesBuffer: MessageUpdate[] = message.updates ?? [];
 	let updatesDirty = false;
+	/** Where the content is cut before what is buffered goes on it. */
+	let cutAt: number | undefined;
+	let drawn = ctx.eventNumber;
+	/** Some of what is drawn is from an event whose number has not arrived. */
+	let unnumbered = false;
+	/** The number of the last token buffered. */
+	let buffered: number | undefined;
+	const draws = (eventNumber: number | undefined) => {
+		unnumbered = eventNumber === undefined;
+		drawn = eventNumber ?? drawn;
+		ctx.onDrawn?.(unnumbered ? undefined : drawn);
+	};
 
 	const flushBuffer = (currentTime: Date) => {
-		if (buffer.length === 0 && !updatesDirty) return;
-		if (buffer.length > 0) {
-			message.content += buffer;
+		if (buffer.length === 0 && !updatesDirty && cutAt === undefined) return;
+		if (buffer.length > 0 || cutAt !== undefined) {
+			// In one assignment: a replaced text is never seen cut and not yet written again.
+			message.content =
+				(cutAt === undefined ? message.content : message.content.slice(0, cutAt)) + buffer;
 			buffer = "";
+			cutAt = undefined;
 			lastUpdateTime = currentTime;
+			draws(buffered);
 		}
 		if (updatesDirty) {
 			message.updates = updatesBuffer;
@@ -100,14 +133,20 @@ export async function consumeMessageUpdates(
 			return;
 		}
 
+		const { eventNumber } = update;
+		delete update.eventNumber;
+
 		// Remove null padding added server-side (see the keylogging note there).
+		let replaced = false;
 		if (update.type === MessageUpdateType.Stream) {
 			update.token = update.token.replaceAll("\0", "");
-			// Text already shown changed: cut it back, then take the token as any other.
+			// Text already shown changed. The cut, the token and the records are applied together.
 			if (update.replaceFrom !== undefined) {
 				flushBuffer(new Date());
-				message.content = message.content.slice(0, update.replaceFrom);
-				updatesBuffer = streamsUpTo(updatesBuffer, update.replaceFrom);
+				replaced = true;
+				cutAt = update.replaceFrom;
+				const length = Math.min(cutAt, message.content.length) + update.token.length;
+				updatesBuffer = replacedStreams(updatesBuffer, cutAt, length);
 				updatesDirty = true;
 				delete update.replaceFrom;
 			}
@@ -132,7 +171,9 @@ export async function consumeMessageUpdates(
 			) {
 				updatesBuffer = updatesBuffer.filter((u) => u.type !== MessageUpdateType.ToolDraft);
 			}
-			if (update.type === MessageUpdateType.Stream) {
+			if (replaced) {
+				// Its records are already in place.
+			} else if (update.type === MessageUpdateType.Stream) {
 				const lastUpdate = updatesBuffer.at(-1);
 				if (lastUpdate?.type === MessageUpdateType.Stream) {
 					// Persisted streams use empty-token length markers whose spans are
@@ -218,11 +259,16 @@ export async function consumeMessageUpdates(
 		// mid-sentence while tools run or the final answer arrives.
 		if (update.type !== MessageUpdateType.Stream) {
 			flushBuffer(currentTime);
+			// A number covers all that was drawn before it.
+			if (eventNumber !== undefined && unnumbered) draws(eventNumber);
 		}
 
 		if (update.type === MessageUpdateType.Stream) {
 			buffer += update.token;
-			if (ctx.streamingMode === "smooth") {
+			buffered = eventNumber;
+			if (replaced) {
+				flushBuffer(currentTime);
+			} else if (ctx.streamingMode === "smooth") {
 				scheduleFrameFlush();
 			} else if (currentTime.getTime() - lastUpdateTime.getTime() > ctx.maxUpdateTime) {
 				flushBuffer(currentTime);

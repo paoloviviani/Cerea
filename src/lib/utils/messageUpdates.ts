@@ -230,6 +230,8 @@ export async function* smoothStreamUpdates(
 	let producerDone = false;
 	let producerError: unknown = null;
 	let pendingBuffer = "";
+	/** Where each source token ends in the pending text, with the number it came with. */
+	let pendingNumbers: Array<{ end: number; eventNumber?: number }> = [];
 
 	let wakeConsumer: (() => void) | null = null;
 	const wake = () => {
@@ -265,10 +267,23 @@ export async function* smoothStreamUpdates(
 		wake();
 	};
 
+	/** Passes on the first `length` pending characters, numbered as the last of them is. */
+	const enqueuePending = (length: number) => {
+		const last = pendingNumbers.find((source) => source.end >= length);
+		const eventNumber = last?.eventNumber;
+		enqueue({
+			type: MessageUpdateType.Stream,
+			token: pendingBuffer.slice(0, length),
+			...(eventNumber === undefined ? {} : { eventNumber }),
+		});
+		pendingBuffer = pendingBuffer.slice(length);
+		pendingNumbers = pendingNumbers.flatMap((source) =>
+			source.end > length ? [{ ...source, end: source.end - length }] : []
+		);
+	};
+
 	const flushPendingBuffer = () => {
-		if (pendingBuffer.length === 0) return;
-		enqueue({ type: MessageUpdateType.Stream, token: pendingBuffer });
-		pendingBuffer = "";
+		if (pendingBuffer.length > 0) enqueuePending(pendingBuffer.length);
 	};
 
 	// Updates rendered outside the message text flow (liveness pings, the
@@ -297,10 +312,13 @@ export async function* smoothStreamUpdates(
 
 			observeArrival(messageUpdate.token.length);
 			pendingBuffer += messageUpdate.token;
+			pendingNumbers.push({
+				end: pendingBuffer.length,
+				eventNumber: messageUpdate.eventNumber,
+			});
 			let chunk: string | null;
 			while ((chunk = chunkDetector(pendingBuffer)) !== null && chunk.length > 0) {
-				enqueue({ type: MessageUpdateType.Stream, token: chunk });
-				pendingBuffer = pendingBuffer.slice(chunk.length);
+				enqueuePending(chunk.length);
 			}
 			if (pendingBuffer.length >= MAX_PENDING_CHARS) flushPendingBuffer();
 		}

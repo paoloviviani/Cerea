@@ -70,6 +70,8 @@ function storedFile(file: ApiMessage["files"][number]): MessageFile {
 interface WebMessage {
 	redactionValues?: unknown;
 	deletedParts?: Record<string, Pick<Part, "text" | "edits">>;
+	/** A running reply's stored previews of calls still being written. */
+	drafts?: MessageUpdate[];
 	routerMetadata?: Message["routerMetadata"];
 	[stored: string]: unknown;
 }
@@ -81,6 +83,7 @@ export function storedMessage(message: ApiMessage): Message {
 	const {
 		redactionValues,
 		deletedParts,
+		drafts = [],
 		routerMetadata: unrouted,
 		...internal
 	} = (message.web ?? {}) as WebMessage;
@@ -116,6 +119,7 @@ export function storedMessage(message: ApiMessage): Message {
 		updates.push(storedUpdate(update, () => content.slice(0, covered)));
 	}
 	reasonedBefore(parts.length);
+	updates.push(...drafts);
 	// A record of the text's length for all of it: without one, text that streams on would be
 	// placed over what is already there. A finished reply with no records has none.
 	const recorded = updates.length > 0 || unfinished.has(message.status ?? "");
@@ -242,30 +246,57 @@ interface LivePart extends Part {
  * `storedMessage` (or an earlier stream) left it. The first events give the parts again from the
  * start, so only what differs from what the message holds comes out; where text already there
  * changed, a stream update says from where it is replaced (`replaceFrom`).
+ *
+ * Parts are compared with the content when an event's number arrives, and before anything that is
+ * not a part: rebuilding a long reply is then one comparison, and every change has a number
+ * (`eventNumber`). Stopping such a reply names that number (`lastEvent`): the content here is not
+ * the stored one, so its length (`seenContentLength`) says nothing to the server.
  */
 export function liveReply(message: Pick<Message, "content" | "reasoning">) {
 	let content = message.content;
 	let reasoned = message.reasoning?.length ?? 0;
 	const parts: LivePart[] = [];
+	/** The content is known to start with this many parts as written, which end at `ends`. */
+	let written = 0;
+	const ends = [0];
+	let changed = false;
+	let reasoningChanged = false;
+
+	const touch = (index: number) => {
+		changed = true;
+		written = Math.min(written, index);
+		if (parts[index]?.separate) reasoningChanged = true;
+	};
 
 	/** `whole`: the parts are all there, so that text which got shorter is cut. */
 	function text(whole: boolean): MessageUpdate[] {
-		const next = parts.map(writePart).join("");
-		if (next === content) return [];
-		if (next.startsWith(content)) {
-			const token = next.slice(content.length);
-			content = next;
+		if (!changed) return [];
+		const head = ends[written];
+		let tail = "";
+		for (let i = written; i < parts.length; i++) {
+			tail += writePart(parts[i]);
+			ends[i + 1] = head + tail.length;
+		}
+		const old = content.slice(head);
+		// Still being given again.
+		if (!whole && tail !== old && old.startsWith(tail)) return [];
+		written = parts.length;
+		changed = false;
+		if (tail === old) return [];
+		if (tail.startsWith(old)) {
+			const token = tail.slice(old.length);
+			content += token;
 			return [{ type: MessageUpdateType.Stream, token }];
 		}
-		// Still being given again.
-		if (!whole && content.startsWith(next)) return [];
 		let same = 0;
-		while (same < next.length && next[same] === content[same]) same++;
-		content = next;
-		return [{ type: MessageUpdateType.Stream, token: next.slice(same), replaceFrom: same }];
+		while (same < tail.length && tail[same] === old[same]) same++;
+		content = content.slice(0, head) + tail;
+		return [{ type: MessageUpdateType.Stream, token: tail.slice(same), replaceFrom: head + same }];
 	}
 
 	function reasoning(): MessageUpdate[] {
+		if (!reasoningChanged) return [];
+		reasoningChanged = false;
 		const all = parts.map((part) => (part.separate ? part.text : "")).join("");
 		if (all.length <= reasoned) return [];
 		const token = all.slice(reasoned);
@@ -279,20 +310,30 @@ export function liveReply(message: Pick<Message, "content" | "reasoning">) {
 		switch (name) {
 			case "partReset":
 				parts.length = data.from as number;
+				touch(parts.length);
+				reasoningChanged = true;
 				return [];
 			case "partStart":
 				parts[data.index as number] = { ...(data.part as LivePart), text: "", complete: false };
+				touch(data.index as number);
 				return [];
 			case "partDelta":
+			case "partEdit":
 			case "partEnd": {
-				const part = parts.find((p) => p.id === data.id);
+				// Nearly always the last part.
+				let index = parts.length - 1;
+				while (index >= 0 && parts[index]?.id !== data.id) index--;
+				const part = parts[index];
 				if (!part) return [];
 				if (name === "partDelta") part.text += data.text as string;
-				else {
+				else if (name === "partEdit") {
+					part.edits = [...(part.edits ?? []), data.edit as NonNullable<Part["edits"]>[number]];
+				} else {
 					part.complete = data.complete as boolean;
 					part.edits = data.edits as Part["edits"];
 				}
-				return reasoning();
+				touch(index);
+				return [];
 			}
 			case "draft": {
 				const type = data.type as string;
@@ -310,14 +351,17 @@ export function liveReply(message: Pick<Message, "content" | "reasoning">) {
 		/** One event of the stream: its name, its data and, where it has one, its number. */
 		push(name: string, data: unknown, seq?: number): LiveUpdate[] {
 			const part = name.startsWith("part");
-			// What is not a part comes after all the parts before it, as does the last frame of a
-			// numbered event.
-			const before = part || name === "events_expired" ? [] : text(name !== "draft");
+			// What is not a part comes after all the parts before it.
+			const before =
+				part || name === "events_expired" ? [] : [...reasoning(), ...text(name !== "draft")];
 			const own = read(name, data as Fields);
-			const after = part ? text(seq !== undefined) : [];
+			const after = part && seq !== undefined ? [...reasoning(), ...text(true)] : [];
 			const updates: LiveUpdate[] = [...before, ...own, ...after].map((update) => ({ update }));
-			const last = updates.at(-1);
-			if (last && seq !== undefined) last.seq = seq;
+			if (seq !== undefined) {
+				for (const { update } of updates) update.eventNumber = seq;
+				const last = updates.at(-1);
+				if (last) last.seq = seq;
+			}
 			return updates;
 		},
 	};

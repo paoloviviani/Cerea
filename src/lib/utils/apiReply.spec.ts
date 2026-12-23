@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { liveReply } from "#lib/utils/apiReply.ts";
-import { consumeMessageUpdates } from "#lib/utils/consumeMessageUpdates.ts";
+import { consumeMessageUpdates, type ConsumeContext } from "#lib/utils/consumeMessageUpdates.ts";
 import { smoothStreamUpdates } from "#lib/utils/messageUpdates.ts";
 import { ReplyParser, writePart, type WritablePart } from "#lib/utils/replyParts.ts";
 import { THINK_CLOSE, THINK_OPEN } from "#lib/utils/thinkTags.ts";
@@ -60,7 +60,11 @@ describe("writePart, the inverse of the parser", () => {
 	});
 });
 
-async function consume(message: Message, updates: MessageUpdate[]) {
+async function consume(
+	message: Message,
+	updates: MessageUpdate[],
+	extra: Partial<ConsumeContext> = {}
+) {
 	await consumeMessageUpdates(
 		(async function* () {
 			yield* updates;
@@ -74,6 +78,7 @@ async function consume(message: Message, updates: MessageUpdate[]) {
 			onStreamStart: () => {},
 			onTitle: () => {},
 			onError: () => {},
+			...extra,
 		}
 	);
 }
@@ -98,8 +103,50 @@ describe("text replaced by a stream", () => {
 		expect(message.updates).toEqual([
 			{ type: "stream", token: "", len: 3 },
 			call,
-			{ type: "stream", token: "tW" },
+			{ type: "stream", token: "", len: 2 },
 		]);
+	});
+
+	it("leaves text below a card there, and puts only what is longer at the end", async () => {
+		const message: Message = {
+			id: "a",
+			from: "assistant",
+			content: "Before. After the card.",
+			updates: [
+				{ type: MessageUpdateType.Stream, token: "Before. " },
+				call,
+				{ type: MessageUpdateType.Stream, token: "After the card." },
+			],
+		};
+		await consume(message, [
+			{ type: MessageUpdateType.Stream, token: "eee. After the card. More.", replaceFrom: 4 },
+		]);
+		expect(message.content).toBe("Befoeee. After the card. More.");
+		expect(message.updates).toEqual([
+			{ type: "stream", token: "", len: 8 },
+			call,
+			{ type: "stream", token: "", len: 22 },
+		]);
+	});
+
+	it("is never seen cut and not yet written again", async () => {
+		let content = "onetwothree";
+		const seen: string[] = [];
+		const message = {
+			id: "a",
+			from: "assistant",
+			get content() {
+				return content;
+			},
+			set content(value: string) {
+				content = value;
+				seen.push(value);
+			},
+		} as Message;
+		await consume(message, [{ type: MessageUpdateType.Stream, token: "THREE", replaceFrom: 6 }], {
+			maxUpdateTime: 60_000,
+		});
+		expect(seen).toEqual(["onetwoTHREE"]);
 	});
 
 	it("is applied whole when the stream is smoothed", async () => {
@@ -113,6 +160,72 @@ describe("text replaced by a stream", () => {
 	});
 });
 
+/** An update as the reader of the stream gives it. */
+const numbered = (token: string, eventNumber?: number): MessageUpdate => ({
+	type: MessageUpdateType.Stream,
+	token,
+	...(eventNumber === undefined ? {} : { eventNumber }),
+});
+
+async function* from(updates: MessageUpdate[]) {
+	yield* updates;
+}
+
+describe("the number to stop a reply at", () => {
+	const drawnBy = async (
+		updates: MessageUpdate[] | AsyncGenerator<MessageUpdate>,
+		eventNumber?: number
+	) => {
+		const message: Message = { id: "a", from: "assistant", content: "" };
+		const seen: Array<[string, number | undefined]> = [];
+		const all = Array.isArray(updates) ? from(updates) : updates;
+		await consumeMessageUpdates(all, message, {
+			streamingMode: "raw",
+			maxUpdateTime: -1,
+			isAborted: () => false,
+			onAbort: () => {},
+			onStreamStart: () => {},
+			onTitle: () => {},
+			onError: () => {},
+			eventNumber,
+			onDrawn: (number) => seen.push([message.content, number]),
+		});
+		return { message, seen };
+	};
+
+	it("is that of the last event any of the drawn text is from", async () => {
+		const { message, seen } = await drawnBy([numbered("One ", 3), numbered("two.", 4)], 2);
+		expect(seen).toEqual([
+			["One ", 3],
+			["One two.", 4],
+		]);
+		expect(message.updates).toEqual([{ type: "stream", token: "One two." }]);
+		expect(message).not.toHaveProperty("eventNumber");
+	});
+
+	it("is not known while drawn text has no number, until one covers it", async () => {
+		const { seen } = await drawnBy([
+			numbered("One "),
+			{ type: MessageUpdateType.Title, title: "T", eventNumber: 5 },
+		]);
+		expect(seen).toEqual([
+			["One ", undefined],
+			["One ", 5],
+		]);
+	});
+
+	it("is that of the event a smoothed word was drawn from in part", async () => {
+		const source = from([numbered("alpha be", 7), numbered("ta gamma ", 8)]);
+		const smoothed: MessageUpdate[] = [];
+		for await (const update of smoothStreamUpdates(source)) smoothed.push(update);
+		expect(smoothed).toEqual([
+			{ type: "stream", token: "alpha ", eventNumber: 7 },
+			{ type: "stream", token: "beta ", eventNumber: 8 },
+			{ type: "stream", token: "gamma ", eventNumber: 8 },
+		]);
+	});
+});
+
 describe("a reply's stream", () => {
 	const part = (index: number, type = "text") => ({ index, part: { type, id: `p${index}` } });
 
@@ -122,7 +235,7 @@ describe("a reply's stream", () => {
 		expect(live.push("partStart", part(0))).toEqual([]);
 		expect(live.push("partDelta", { id: "p0", text: "Hel" })).toEqual([]);
 		expect(live.push("partDelta", { id: "p0", text: "lo, you" }, 4)).toEqual([
-			{ update: { type: "stream", token: ", you" }, seq: 4 },
+			{ update: { type: "stream", token: ", you", eventNumber: 4 }, seq: 4 },
 		]);
 	});
 
@@ -133,7 +246,7 @@ describe("a reply's stream", () => {
 		live.push("partReset", { from: 0 });
 		live.push("partStart", part(0));
 		expect(live.push("partDelta", { id: "p0", text: "Done" }, 7)).toEqual([
-			{ update: { type: "stream", token: "one", replaceFrom: 1 }, seq: 7 },
+			{ update: { type: "stream", token: "one", replaceFrom: 1, eventNumber: 7 }, seq: 7 },
 		]);
 	});
 
@@ -169,7 +282,41 @@ describe("a reply's stream", () => {
 		expect(live.push("partStart", { index: 0, part: header })).toEqual([]);
 		expect(live.push("partDelta", { id: "r", text: "Let me " })).toEqual([]);
 		expect(live.push("partDelta", { id: "r", text: "see" }, 3)).toEqual([
-			{ update: { type: "reasoning", subtype: "stream", token: "see" }, seq: 3 },
+			{ update: { type: "reasoning", subtype: "stream", token: "see", eventNumber: 3 }, seq: 3 },
+		]);
+	});
+
+	it("compares a long reply's parts once as they are all given again", () => {
+		const text = "word ".repeat(100);
+		const content = text.repeat(1000);
+		const live = liveReply({ content });
+		live.push("partReset", { from: 0 });
+		const started = performance.now();
+		for (let i = 0; i < 1000; i++) {
+			expect(live.push("partStart", part(i))).toEqual([]);
+			expect(live.push("partDelta", { id: `p${i}`, text })).toEqual([]);
+			expect(live.push("partEnd", { id: `p${i}`, complete: true })).toEqual([]);
+		}
+		const caughtUp = live.push("partDelta", { id: "p999", text: "more" }, 9);
+		// Joining everything at each frame takes far longer than this.
+		expect(performance.now() - started).toBeLessThan(300);
+		expect(caughtUp.map((u) => u.update)).toEqual([
+			{ type: "stream", token: "more", eventNumber: 9 },
+		]);
+	});
+
+	it("applies an update's replacements as each arrives", () => {
+		const live = liveReply({ content: "" });
+		const header = { type: "artifact", id: "p0", identifier: "page", operation: "update" };
+		const open = '<artifact identifier="page" type="update">';
+		live.push("partStart", { index: 0, part: header });
+		const first = live.push("partEdit", { id: "p0", edit: { old: "a", new: "b" } }, 1);
+		expect(first.map((u) => u.update)).toEqual([
+			{ type: "stream", token: `${open}<old_str>a</old_str><new_str>b</new_str>`, eventNumber: 1 },
+		]);
+		const second = live.push("partEdit", { id: "p0", edit: { old: "c", new: "d" } }, 2);
+		expect(second.map((u) => u.update)).toEqual([
+			{ type: "stream", token: "<old_str>c</old_str><new_str>d</new_str>", eventNumber: 2 },
 		]);
 	});
 

@@ -12,7 +12,13 @@ import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import type { AgentSessionCard } from "#lib/types/AgentSession.ts";
 import type { TurnStats } from "#lib/types/TurnStats.ts";
 
-export type MessageUpdate =
+/**
+ * Live only, never stored: on an update read from the public API, the number of the logged event
+ * it arrived with. What it draws is all from that event or earlier ones.
+ */
+export type MessageUpdate = AnyMessageUpdate & { eventNumber?: number };
+
+type AnyMessageUpdate =
 	| MessageStatusUpdate
 	| MessageTitleUpdate
 	| MessageToolUpdate
