@@ -88,6 +88,7 @@
 							"/tools/transcription",
 							tools
 						),
+						page("t-speech", m["tools.section.speech"](), "/tools/speech", tools),
 					]
 				: []),
 			page("workspace", workspace, "/resources"),
