@@ -70,6 +70,7 @@ import {
 } from "./grants";
 import { clampPermission, userApprovalPolicy, type SchedulePermission } from "./permission";
 import { promptIsPersons, promptWriterOf } from "./promptAuthor";
+import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { runStamp, scheduledChatHeader } from "./runHeader";
 import {
 	backgroundToken,
@@ -464,6 +465,7 @@ registerExecutor({
 			timezone: schedule.timezone,
 			previousRunAt: previousRun?.firedAt,
 			now,
+			python: executionBackend().supportsUnattended,
 		})}\n\n${schedule.prompt}`;
 
 		if (!takeTurnSlot()) {

@@ -1112,11 +1112,7 @@
 						"opacity-30": isReadOnly,
 						"max-sm:mb-4": focused && isVirtualKeyboard(),
 					}}
-					style:--composer-actions-width={narrowViewport.current
-						? transcriptionEnabled && !loading
-							? "84px"
-							: "44px"
-						: "120px"}
+					style:--composer-actions-width={transcriptionEnabled && !loading ? "5.25rem" : "2.75rem"}
 				>
 					<!-- The pill row's own width cap (ChatInput.svelte) reserves
 					     this much for whatever trailingActions renders. Below `sm`

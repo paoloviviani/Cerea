@@ -60,6 +60,22 @@ export interface CloudEnvToken {
 	expireAt: Date;
 }
 
+/**
+ * A machine the manager still has to remove after its account was erased or merged
+ * (`server/code/cloud/removals.ts`). Deliberately not tied to the account: erasure keeps it.
+ */
+export interface CloudRemoval {
+	/** The environment's id. */
+	_id: ObjectId;
+	/** The owner string the manager was given. */
+	owner: string;
+	createdAt: Date;
+	attempts: number;
+	lastTriedAt?: Date;
+	/** When it is due, and while being tried, until when it is one instance's. */
+	nextTryAt: Date;
+}
+
 /** What a new environment is called when the user gives no name; the server and the panel agree on it. */
 export const CLOUD_ENV_NAME = "Cloud environment";
 

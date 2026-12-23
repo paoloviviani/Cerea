@@ -58,6 +58,12 @@ editor and `ENABLE_FORMS` (see Editing below).
 - **Resizing.** pdf.js does not follow its container by itself: the `ResizeObserver` in
   `pdfViewer.ts` calls `update()` on any change of size (or pages stay blank) and refits
   when the width changed and the scale is `page-width`.
+- **Going back to a place** (after Edit, Stop editing or a save) waits for `pagesPromise`, which
+  needs every page of the file, so it can come seconds after the pages are usable. Only the zoom
+  is set at once. A wheel or pointer on the pages, typing in one of their fields, a turn, zoom,
+  search or contents entry, or any other scroll since the zoom was set (keys, assistive technology,
+  the browser's search) drops the saved position, checked in the frame that would scroll. Until
+  then `viewState` returns it, so a second rebuild does not lose it.
 - **Zoom in the file.** `ignoreDestinationZoom` on the link service: a link or contents
   entry would otherwise set any zoom and end fit to width.
 - **Escape** first closes an open note popup (`closePopups`, on the way down so that it

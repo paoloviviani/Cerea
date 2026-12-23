@@ -1113,6 +1113,11 @@ test("an agent that asks, or stops asking, does not move the page under the pen"
 });
 
 test.describe("an attached PDF, saved for real", () => {
+	// Asking for the mock resets it: an answer that an earlier spec set must not be given here.
+	test.beforeEach(async ({ mockOpenAI }) => {
+		void mockOpenAI;
+	});
+
 	const contract = () =>
 		Buffer.from(minimalPdf(1, { text: { 1: "highlight this line" }, field: "Ada" }));
 
@@ -1164,7 +1169,8 @@ test.describe("an attached PDF, saved for real", () => {
 		});
 	}
 
-	test("the Needs-you bar floats while an attachment is edited", async ({ page }) => {
+	test("the Needs-you bar floats while an attachment is edited", async ({ page, mockOpenAI }) => {
+		await mockOpenAI.setDefaultScenario("plainText");
 		const agent = await agentAsks(page);
 		await attach(page, contract());
 		const viewer = await openChip(page);

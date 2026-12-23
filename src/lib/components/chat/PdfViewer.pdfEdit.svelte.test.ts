@@ -12,6 +12,24 @@ import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 import { runFiles } from "#lib/stores/runFiles.svelte.ts";
 import { triggerBrowserDownload } from "#lib/utils/fileBytes.ts";
 
+/** While set, the fifth page of a file opened from then on does not arrive. */
+const held = vi.hoisted(() => ({ page: undefined as Promise<void> | undefined }));
+vi.mock("#lib/utils/pdfRender.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("#lib/utils/pdfRender.ts")>();
+	return {
+		...actual,
+		openPdf: async (...args: Parameters<typeof actual.openPdf>) => {
+			const opened = await actual.openPdf(...args);
+			const read = opened.doc.getPage.bind(opened.doc);
+			opened.doc.getPage = async (number) => {
+				if (number === 5) await held.page;
+				return read(number);
+			};
+			return opened;
+		},
+	};
+});
+
 vi.mock("#lib/utils/fileBytes.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/utils/fileBytes.ts")>()),
 	triggerBrowserDownload: vi.fn(),
@@ -78,7 +96,13 @@ function radioPdf(pages: number, sameExport = false): Uint8Array {
 	return new TextEncoder().encode(out);
 }
 
-async function edit(bytes: Uint8Array, name = "r.pdf", more: { newer?: string } = {}) {
+async function edit(
+	bytes: Uint8Array,
+	name = "r.pdf",
+	more: { newer?: string } = {},
+	/** Run while the file is open for reading, before Edit is pressed. */
+	beforeEdit?: () => Promise<void>
+) {
 	await browserPage.viewport(1280, 800);
 	const screen = await renderWithApp(
 		PdfViewer,
@@ -97,6 +121,7 @@ async function edit(bytes: Uint8Array, name = "r.pdf", more: { newer?: string } 
 	screen.container.style.width = "800px";
 	screen.container.style.position = "relative";
 	await expect.poll(() => q('[data-testid="pdf-edit"]'), slow).not.toBeNull();
+	await beforeEdit?.();
 	await userEvent.click(q('[data-testid="pdf-edit"]') as Element);
 	await expect.poll(() => q('[data-testid="pdf-edit-bar"]'), slow).not.toBeNull();
 	return screen;
@@ -177,6 +202,7 @@ async function fillAndSave(posts: unknown[], value = "Grace") {
 }
 
 afterEach(async () => {
+	held.page = undefined;
 	vi.restoreAllMocks();
 	vi.mocked(triggerBrowserDownload).mockClear();
 	await unmountRendered();
@@ -744,5 +770,145 @@ describe("a Signature or Image press overtaken by another", { timeout: 90_000 },
 		expect(dialog()).toBeNull();
 		press("Signature");
 		await expect.poll(dialog, slow).not.toBeNull();
+	});
+});
+
+/** Edit rebuilds the viewer, and the place the user was at waits for the last page of the file. */
+describe("the place in the file across Edit", { timeout: 90_000 }, () => {
+	const scroll = () => q('[data-testid="pdf-scroll"]') as HTMLElement;
+	const numberInput = () => q('input[inputmode="numeric"]') as HTMLInputElement;
+	const drawn = (page: number) => q(`.page[data-page-number="${page}"] .annotationEditorLayer`);
+
+	function turnTo(page: number) {
+		numberInput().value = String(page);
+		numberInput().dispatchEvent(new Event("input", { bubbles: true }));
+		numberInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+	}
+
+	const stopEditing = () =>
+		userEvent.click(all("button").find((b) => b.textContent?.trim() === "Stop editing") as Element);
+	const pageWidth = () =>
+		Math.round((q('.page[data-page-number="1"]') as HTMLElement).getBoundingClientRect().width);
+
+	/** Edit pressed on page 3, with a page of the editor's file still on its way. */
+	async function editFromPageThree() {
+		let arrive = () => {};
+		let left = 0;
+		await edit(minimalPdf(12), "r.pdf", {}, async () => {
+			await expect.poll(() => q('.page[data-page-number="12"]'), slow).not.toBeNull();
+			turnTo(3);
+			await settled();
+			left = scroll().scrollTop;
+			held.page = new Promise<void>((resolve) => (arrive = resolve));
+		});
+		await expect.poll(() => drawn(1), slow).not.toBeNull();
+		return { arrive, left };
+	}
+
+	it("is gone back to once every page is there", async () => {
+		const { arrive, left } = await editFromPageThree();
+		expect(left).toBeGreaterThan(500);
+		expect(scroll().scrollTop).toBeLessThan(500);
+		arrive();
+		await expect.poll(() => scroll().scrollTop, slow).toBe(left);
+	});
+
+	it("is gone back to after editing is stopped before every page is there", async () => {
+		const { arrive, left } = await editFromPageThree();
+		await stopEditing();
+		await expect.poll(() => q('[data-testid="pdf-edit"]'), slow).not.toBeNull();
+		await expect.poll(() => q('.page[data-page-number="1"] .textLayer'), slow).not.toBeNull();
+		expect(scroll().scrollTop).toBeLessThan(500);
+		arrive();
+		await expect.poll(() => scroll().scrollTop, slow).toBe(left);
+	});
+
+	it.each(["Shift", "Control", "Escape"])("is gone back to although %s is pressed", async (key) => {
+		const { arrive, left } = await editFromPageThree();
+		scroll().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+		arrive();
+		await expect.poll(() => scroll().scrollTop, slow).toBe(left);
+	});
+
+	it("is left alone when the user presses on the page first", async () => {
+		const { arrive } = await editFromPageThree();
+		const there = scroll().scrollTop;
+		scroll().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+		arrive();
+		await settled();
+		expect(scroll().scrollTop).toBe(there);
+	});
+
+	it("is left alone when a key scrolls first", async () => {
+		const { arrive } = await editFromPageThree();
+		const before = scroll().scrollTop;
+		scroll().focus();
+		await userEvent.keyboard("{PageDown}");
+		await expect.poll(() => scroll().scrollTop, slow).toBeGreaterThan(before);
+		// The browser scrolls smoothly: let it end.
+		await settled();
+		const there = scroll().scrollTop;
+		arrive();
+		await settled();
+		expect(scroll().scrollTop).toBe(there);
+	});
+
+	// Assistive technology and the browser's own search scroll with no event to tell them by.
+	it("is left alone when a script scrolls first", async () => {
+		const { arrive } = await editFromPageThree();
+		scroll().scrollTop = 900;
+		arrive();
+		await settled();
+		expect(scroll().scrollTop).toBe(900);
+	});
+
+	it("keeps a custom zoom", async () => {
+		let zoomed = 0;
+		await edit(minimalPdf(12), "r.pdf", {}, async () => {
+			await expect.poll(() => q('.page[data-page-number="12"]'), slow).not.toBeNull();
+			const fitted = pageWidth();
+			await userEvent.click(button("Zoom out"));
+			await expect.poll(pageWidth).toBeLessThan(fitted);
+			zoomed = pageWidth();
+		});
+		await expect.poll(() => drawn(1), slow).not.toBeNull();
+		await settled();
+		expect(pageWidth()).toBe(zoomed);
+	});
+
+	it.each([
+		["turns the page", () => turnTo(12)],
+		[
+			"scrolls",
+			() => {
+				scroll().dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+				scroll().scrollTop = scroll().scrollHeight;
+			},
+		],
+	])("is left alone when the user %s first", async (_label, move) => {
+		const { arrive } = await editFromPageThree();
+		move();
+		await expect.poll(() => numberInput().value, slow).toBe("12");
+		const there = scroll().scrollTop;
+		arrive();
+		await settled();
+		expect(scroll().scrollTop).toBe(there);
+	});
+
+	it("is left alone when the page is turned in the frame before it would be gone back to", async () => {
+		const { arrive } = await editFromPageThree();
+		// A busy machine draws its next frame late: every frame is held until after the turn.
+		const frames: FrameRequestCallback[] = [];
+		const frameSpy = vi
+			.spyOn(window, "requestAnimationFrame")
+			.mockImplementation((frame) => frames.push(frame));
+		arrive();
+		await wait(500);
+		turnTo(12);
+		const there = scroll().scrollTop;
+		frameSpy.mockRestore();
+		for (const frame of frames) frame(performance.now());
+		await settled();
+		expect(scroll().scrollTop).toBe(there);
 	});
 });

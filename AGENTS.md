@@ -318,6 +318,8 @@ Never write a conversation's `messages` array back from an earlier read: see
 - `connectorSwitches` - One row per person: the connectors they switched off (default-on) or on (default-off); owner-keyed (ADR 0104)
 - `customModels` - A person's own custom models: a base model plus a system prompt. Owner-keyed like `settings`
 - `cloudEnvironments`, `cloudEnvTokens` - A user's hosted agent environment (one per user: machine id, hashes of the one-time code and the credential, never the secrets) and the short-lived access tokens handed to it, by hash, TTL (ADR 0130)
+- `cloudRemovals` - Cloud machines of erased or merged accounts still to be removed (environment id
+  and the manager's owner string only); retried until gone, never erased with an account
 - `codeDevices` - Paired coding-agent machines. Pairing records
   only: name, the machine's own `machineId`, its OIDC `sub`/`iss`, one owner,
   the backends/policy/credential health it last reported. Nothing
