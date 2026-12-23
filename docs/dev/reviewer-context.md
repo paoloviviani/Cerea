@@ -173,6 +173,12 @@ transcript is not whole.
 
 Sessions created before this version have no marker.
 
+### The static list and secrets
+
+**Galopin's temporary folder** (`agent/opencodetmp.go`) and a plain search for the word
+`galopin` (`grep`, `pgrep`, `systemctl status`) do not count as its own configuration (`namesOwnConfig` in
+`review/static.ts`): the user's rows route them.
+
 **Secrets** are not on the static list (`review/static.ts`), which holds only the agent's own configuration
 and writes to CI configuration or `.git`. An ask is a secrets one when its class is `secrets`, it carries
 galopin's `secretKey`, or it names a `.env` file or a credential store (`namesSecretFile`: words split at
