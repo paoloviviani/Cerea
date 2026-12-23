@@ -85,6 +85,24 @@ describe("a card in a message is mounted once", () => {
 		expect(frame()).toBe(first);
 	});
 
+	it("opening a tool's details puts them below its app, which does not move", async () => {
+		const updates = [call("p", "probe"), result("p", "probe", app)];
+		const view = await mount(updates);
+		await view.rerender(props(updates, false, "Done."));
+		const frame = () => view.baseElement.querySelector('[data-testid="mcp-app"]') as HTMLElement;
+		await vi.waitFor(() => expect(frame()).not.toBeNull());
+		const first = frame();
+		const top = first.getBoundingClientRect().top;
+		await view.getByText("Used tool probe").click();
+		const input = view.getByText("Input", { exact: true });
+		await expect.element(input).toBeVisible();
+		expect(frame()).toBe(first);
+		expect(first.getBoundingClientRect().top).toBe(top);
+		expect(
+			first.compareDocumentPosition(input.element()) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+	});
+
 	it("an app view and an open approval stay when an earlier call becomes a card of its own", async () => {
 		const before = [
 			call("m", "remember"),
