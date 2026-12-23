@@ -316,6 +316,7 @@ Unknown kinds are ignored. Offsets are per terminal, start at 0 when it is spawn
 - Per channel, galopin sends output only while `sent − acked ≤ 256 KiB`. Acks come from the browser, after xterm has processed each 64 KiB, and Cerea relays them.
 - Out of credit, galopin stops reading that PTY. With no viewer attached, or every viewer out of credit for 10 s, it keeps reading into its 2 MiB ring and drops the oldest bytes.
 - A viewer that comes back behind the ring start gets `reset`.
+- An attached viewer that the ring start overtakes gets no `reset`: its next `term.output` has a higher offset than expected, and it carries on from there. The bytes skipped take no credit.
 
 ### 9.3 Operations
 

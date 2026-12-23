@@ -45,7 +45,9 @@ Everything the shell prints and everything typed travels as binary messages:
 
 - **Output.** The payload is raw terminal bytes (not necessarily whole UTF-8 characters or escape
   sequences). The offset is where its first byte stands in everything this terminal has printed
-  since it started, so the next offset to expect is `offset + payload length`.
+  since it started, so the next offset to expect is `offset + payload length`. An app that falls
+  so far behind that the computer no longer holds what comes next gets a higher offset than that:
+  write on from there.
 - **Input.** The payload is what to type, at most 16 KiB; a longer one is dropped. The offset is 0.
 - **Acknowledgement.** The offset is how far you have handled the output (excluding that byte), and
   the payload is empty. Send one for about every 64 KiB handled. **Without them output stops** after
