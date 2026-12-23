@@ -1411,6 +1411,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -2191,7 +2201,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden.",
+						"description": "Codes: forbidden, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -3173,7 +3183,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden.",
+						"description": "Codes: forbidden, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -4426,6 +4436,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"500": {
 						"description": "Codes: internal.",
 						"content": {
@@ -4802,6 +4822,16 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -5447,6 +5477,16 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -6456,6 +6496,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -7196,6 +7246,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -7790,6 +7850,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -7896,6 +7966,16 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -8496,6 +8576,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -8617,6 +8707,16 @@
 							}
 						}
 					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Codes: not_found.",
 						"content": {
@@ -8720,6 +8820,16 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -9395,6 +9505,16 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -10377,6 +10497,1335 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules": {
+			"get": {
+				"operationId": "listSchedules",
+				"summary": "The user's schedules, oldest first. Those of coding agents are left out for a user without agents (`me.features.agentSchedules`).",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Schedule"
+											}
+										},
+										"maxSchedules": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "How many the user may have."
+										}
+									},
+									"required": [
+										"items",
+										"maxSchedules"
+									]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "createSchedule",
+				"summary": "Make a schedule. `conflict`: a chat one cannot be switched on until the user signs in again; `detail` says so. `not_found` also: scheduled actions are off, or coding agents are not for this user.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"description": "At most 80 characters."
+									},
+									"target": {
+										"$ref": "#/components/schemas/NewScheduleTarget"
+									},
+									"prompt": {
+										"type": "string",
+										"description": "What each run sends. At most 8000 characters."
+									},
+									"recurrence": {
+										"$ref": "#/components/schemas/ScheduleRecurrence"
+									},
+									"timezone": {
+										"description": "An IANA zone, such as `Europe/Rome`. UTC if left out.",
+										"type": "string"
+									},
+									"enabled": {
+										"description": "On if left out.",
+										"type": "boolean"
+									},
+									"maxOccurrences": {
+										"description": "Switch off after this many runs, from 1 to 100000; null for no limit.",
+										"type": [
+											"integer",
+											"null"
+										],
+										"minimum": 1,
+										"maximum": 100000
+									}
+								},
+								"required": [
+									"name",
+									"target",
+									"prompt",
+									"recurrence"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Schedule"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"operationId": "updateSchedule",
+				"summary": "Change a schedule: only the fields sent. `target` and `recurrence` are replaced whole, and `target.kind` cannot change. `conflict` as when making one.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"scheduleId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /schedules`."
+									},
+									"name": {
+										"type": "string",
+										"description": "At most 80 characters."
+									},
+									"target": {
+										"$ref": "#/components/schemas/NewScheduleTarget"
+									},
+									"prompt": {
+										"type": "string",
+										"description": "What each run sends. At most 8000 characters."
+									},
+									"recurrence": {
+										"$ref": "#/components/schemas/ScheduleRecurrence"
+									},
+									"timezone": {
+										"type": "string",
+										"description": "An IANA zone, such as `Europe/Rome`."
+									},
+									"enabled": {
+										"type": "boolean"
+									},
+									"maxOccurrences": {
+										"description": "Switch off after this many runs, from 1 to 100000; null for no limit.",
+										"type": [
+											"integer",
+											"null"
+										],
+										"minimum": 1,
+										"maximum": 100000
+									}
+								},
+								"required": [
+									"scheduleId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Schedule"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteSchedule",
+				"summary": "Delete a schedule.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "scheduleId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /schedules`."
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/access": {
+			"get": {
+				"operationId": "getScheduleAccess",
+				"summary": "Whether scheduled chats can run while the user is away.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"required": {
+											"type": "boolean",
+											"description": "This server needs access from the user for that."
+										},
+										"granted": {
+											"type": "boolean",
+											"description": "Signing in gave it."
+										},
+										"active": {
+											"type": "boolean",
+											"description": "Scheduled chats are using it now."
+										},
+										"chatSchedules": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "How many chat schedules there are."
+										}
+									},
+									"required": [
+										"required",
+										"granted",
+										"active",
+										"chatSchedules"
+									]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "stopScheduleAccess",
+				"summary": "Stop background access: every chat schedule switches off. For the web interface only: it signs out every connected app, so an app is answered `forbidden`.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"disabled": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "Schedules switched off."
+										}
+									},
+									"required": [
+										"disabled"
+									]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/detail": {
+			"get": {
+				"operationId": "getSchedule",
+				"summary": "One schedule.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "scheduleId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /schedules`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Schedule"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/preview": {
+			"post": {
+				"operationId": "previewSchedule",
+				"summary": "The next three run times of a timetable. Nothing is stored. A timetable that is refused is `invalid_request`, `detail` saying why.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"recurrence": {
+										"$ref": "#/components/schemas/ScheduleRecurrence"
+									},
+									"timezone": {
+										"type": "string",
+										"description": "An IANA zone, such as `Europe/Rome`."
+									}
+								},
+								"required": [
+									"recurrence",
+									"timezone"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"description": {
+											"type": "string",
+											"description": "The timetable in words."
+										},
+										"next": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										}
+									},
+									"required": [
+										"description",
+										"next"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/run": {
+			"post": {
+				"operationId": "runSchedule",
+				"summary": "Run it now; the timetable stays. The answer is the run, which may say it was skipped or failed. `conflict`: a run of it is already starting.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"scheduleId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /schedules`."
+									}
+								},
+								"required": [
+									"scheduleId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ScheduleRun"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/runs": {
+			"get": {
+				"operationId": "listScheduleRuns",
+				"summary": "What a schedule did, newest first, the skipped and missed included.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "scheduleId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /schedules`."
+						}
+					},
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 50,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/ScheduleRun"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -15869,6 +17318,125 @@
 					"unlisted"
 				]
 			},
+			"NewScheduleAgentNames": {
+				"type": "object",
+				"properties": {
+					"workspace": {
+						"type": "string"
+					},
+					"agent": {
+						"type": "string"
+					}
+				}
+			},
+			"NewScheduleAgentTarget": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"sessionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"new",
+							"existing"
+						],
+						"description": "A new session each run, or `agentId`. One of: new, existing."
+					},
+					"agentId": {
+						"description": "With `existing`, and only then.",
+						"type": "string"
+					},
+					"modeId": {
+						"type": "string"
+					},
+					"modelId": {
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"deny",
+							"ask",
+							"allow"
+						],
+						"description": "`allow` is Auto: routed by the user's approval settings. One of: deny, ask, allow."
+					},
+					"names": {
+						"description": "Kept only when the computer is offline and cannot be asked.",
+						"$ref": "#/components/schemas/NewScheduleAgentNames"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"sessionMode",
+					"permissionMode"
+				]
+			},
+			"NewScheduleChatTarget": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"continue",
+							"new",
+							"dedicated"
+						],
+						"description": "`continue`: post into `conversationId`. `new`: a new chat each run. `dedicated`: one chat of its own for every run. One of: continue, new, dedicated."
+					},
+					"conversationId": {
+						"description": "With `continue`: the chat. Otherwise a chat to copy the model and project from.",
+						"type": "string"
+					},
+					"model": {
+						"description": "For new chats; needed without a `conversationId` to copy it from.",
+						"type": "string"
+					},
+					"projectId": {
+						"description": "For new chats.",
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ask",
+							"allow"
+						],
+						"description": "Tools that need approval are refused (`ask`), or run as the user's settings allow (`allow`). `allow` needs the user's `toolApprovalPolicy` to be `always-allow`. Left out: kept as it was, or that policy. One of: ask, allow."
+					}
+				},
+				"required": [
+					"mode"
+				]
+			},
+			"NewScheduleTarget": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"enum": [
+							"agent",
+							"chat"
+						],
+						"description": "A `chat`, or a coding `agent`: which of the two fields to fill."
+					},
+					"chat": {
+						"$ref": "#/components/schemas/NewScheduleChatTarget"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/NewScheduleAgentTarget"
+					}
+				},
+				"required": [
+					"kind"
+				],
+				"description": "What it runs. Fill the one field that `kind` names."
+			},
 			"OAuthError": {
 				"type": "object",
 				"properties": {
@@ -16308,6 +17876,493 @@
 				"required": [
 					"route",
 					"model"
+				]
+			},
+			"Schedule": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"target": {
+						"$ref": "#/components/schemas/ScheduleTarget"
+					},
+					"targetLabel": {
+						"type": "string",
+						"description": "Where it runs, in words to show."
+					},
+					"prompt": {
+						"type": "string"
+					},
+					"recurrence": {
+						"$ref": "#/components/schemas/ScheduleRecurrence"
+					},
+					"timezone": {
+						"type": "string",
+						"description": "An IANA zone, such as `Europe/Rome`."
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"disabledReason": {
+						"description": "Why the server switched it off, in words to show.",
+						"type": "string"
+					},
+					"accessIssue": {
+						"description": "Why an enabled schedule cannot run now, in words to show.",
+						"type": "string"
+					},
+					"nextRunAt": {
+						"description": "Null when it is off.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"lastRunAt": {
+						"type": "string"
+					},
+					"lastStatus": {
+						"type": "string",
+						"x-extensible-enum": [
+							"sent",
+							"skipped-still-running",
+							"skipped-no-access",
+							"missed-offline",
+							"missed-downtime",
+							"failed"
+						],
+						"description": "Known values: sent, skipped-still-running, skipped-no-access, missed-offline, missed-downtime, failed. More may be added."
+					},
+					"maxOccurrences": {
+						"description": "It switches off after this many runs.",
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"firedCount": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Timetabled runs so far."
+					},
+					"createdBy": {
+						"description": "Only when an assistant made it.",
+						"$ref": "#/components/schemas/ScheduleCreatedBy"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"target",
+					"targetLabel",
+					"prompt",
+					"recurrence",
+					"timezone",
+					"enabled",
+					"nextRunAt",
+					"firedCount",
+					"createdAt",
+					"updatedAt"
+				]
+			},
+			"ScheduleAgentNames": {
+				"type": "object",
+				"properties": {
+					"computer": {
+						"type": "string"
+					},
+					"workspace": {
+						"type": "string"
+					},
+					"agent": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computer",
+					"workspace"
+				]
+			},
+			"ScheduleAgentTarget": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"sessionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"new",
+							"existing"
+						],
+						"description": "A new session each run, or `agentId`. Known values: new, existing. More may be added."
+					},
+					"agentId": {
+						"description": "With `existing`: the session.",
+						"type": "string"
+					},
+					"modeId": {
+						"type": "string"
+					},
+					"modelId": {
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"deny",
+							"ask",
+							"allow"
+						],
+						"description": "`allow` is Auto: routed by the user's approval settings. Known values: deny, ask, allow. More may be added."
+					},
+					"names": {
+						"description": "As last seen, to show while the computer is offline. May be empty.",
+						"$ref": "#/components/schemas/ScheduleAgentNames"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"sessionMode",
+					"permissionMode",
+					"names"
+				]
+			},
+			"ScheduleChatTarget": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"continue",
+							"new",
+							"dedicated"
+						],
+						"description": "`continue`: post into `conversationId`. `new`: a new chat each run. `dedicated`: one chat of its own for every run. Known values: continue, new, dedicated. More may be added."
+					},
+					"conversationId": {
+						"description": "With `continue`.",
+						"type": "string"
+					},
+					"dedicatedConversationId": {
+						"description": "With `dedicated`: its chat, once the first run has made it.",
+						"type": "string"
+					},
+					"model": {
+						"description": "Of the new chats.",
+						"type": "string"
+					},
+					"projectId": {
+						"description": "Of the new chats.",
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ask",
+							"allow"
+						],
+						"description": "Tools that need approval are refused (`ask`), or run as the user's settings allow (`allow`). Known values: ask, allow. More may be added."
+					}
+				},
+				"required": [
+					"mode",
+					"permissionMode"
+				]
+			},
+			"ScheduleCreatedBy": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"chat",
+							"agent"
+						],
+						"description": "Which of the fields of the same name says who. Known values: chat, agent. More may be added."
+					},
+					"chat": {
+						"$ref": "#/components/schemas/ScheduleCreatedByChat"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/ScheduleCreatedByAgent"
+					}
+				},
+				"required": [
+					"kind"
+				]
+			},
+			"ScheduleCreatedByAgent": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"agentId": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"agentId",
+					"title"
+				]
+			},
+			"ScheduleCreatedByChat": {
+				"type": "object",
+				"properties": {
+					"conversationId": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"conversationId",
+					"title"
+				]
+			},
+			"ScheduleRecurrence": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"hours",
+							"daily",
+							"weekdays",
+							"weekly",
+							"cron"
+						],
+						"description": "Which of the fields of the same name says when. Known values: hours, daily, weekdays, weekly, cron. More may be added."
+					},
+					"hours": {
+						"type": "object",
+						"properties": {
+							"every": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991,
+								"description": "Hours between runs, from 1 to 720."
+							}
+						},
+						"required": [
+							"every"
+						]
+					},
+					"daily": {
+						"type": "object",
+						"properties": {
+							"at": {
+								"type": "string",
+								"description": "HH:MM, 24-hour."
+							}
+						},
+						"required": [
+							"at"
+						]
+					},
+					"weekdays": {
+						"type": "object",
+						"properties": {
+							"at": {
+								"type": "string",
+								"description": "HH:MM, 24-hour. Monday to Friday."
+							}
+						},
+						"required": [
+							"at"
+						]
+					},
+					"weekly": {
+						"type": "object",
+						"properties": {
+							"day": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991,
+								"description": "0 is Sunday, 6 is Saturday."
+							},
+							"at": {
+								"type": "string",
+								"description": "HH:MM, 24-hour."
+							}
+						},
+						"required": [
+							"day",
+							"at"
+						]
+					},
+					"cron": {
+						"type": "object",
+						"properties": {
+							"expr": {
+								"type": "string",
+								"description": "Five fields: minute, hour, day, month, weekday. Runs 15 minutes apart or more."
+							}
+						},
+						"required": [
+							"expr"
+						]
+					}
+				},
+				"required": [
+					"type"
+				],
+				"description": "When it runs, in the schedule's timezone. Fill the one field that `type` names."
+			},
+			"ScheduleRun": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"scheduleId": {
+						"type": "string"
+					},
+					"scheduledFor": {
+						"type": "string",
+						"description": "When it was due."
+					},
+					"firedAt": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"sent",
+							"skipped-still-running",
+							"skipped-no-access",
+							"missed-offline",
+							"missed-downtime",
+							"failed"
+						],
+						"description": "Known values: sent, skipped-still-running, skipped-no-access, missed-offline, missed-downtime, failed. More may be added."
+					},
+					"trigger": {
+						"type": "string",
+						"x-extensible-enum": [
+							"schedule",
+							"manual"
+						],
+						"description": "Known values: schedule, manual. More may be added."
+					},
+					"detail": {
+						"description": "What happened, in words to show.",
+						"type": "string"
+					},
+					"result": {
+						"description": "Where the run's output is.",
+						"$ref": "#/components/schemas/ScheduleRunResult"
+					}
+				},
+				"required": [
+					"id",
+					"scheduleId",
+					"scheduledFor",
+					"firedAt",
+					"status",
+					"trigger"
+				]
+			},
+			"ScheduleRunAgent": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"agentId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"agentId"
+				]
+			},
+			"ScheduleRunChat": {
+				"type": "object",
+				"properties": {
+					"conversationId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"conversationId"
+				]
+			},
+			"ScheduleRunResult": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"chat",
+							"agent"
+						],
+						"description": "Which of the fields of the same name says where. Known values: chat, agent. More may be added."
+					},
+					"label": {
+						"description": "Its title.",
+						"type": "string"
+					},
+					"chat": {
+						"$ref": "#/components/schemas/ScheduleRunChat"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/ScheduleRunAgent"
+					}
+				},
+				"required": [
+					"kind"
+				]
+			},
+			"ScheduleTarget": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"agent",
+							"chat"
+						],
+						"description": "Which of the fields of the same name says where. Known values: agent, chat. More may be added."
+					},
+					"chat": {
+						"$ref": "#/components/schemas/ScheduleChatTarget"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/ScheduleAgentTarget"
+					}
+				},
+				"required": [
+					"kind"
 				]
 			},
 			"SendFile": {

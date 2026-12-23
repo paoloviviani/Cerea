@@ -95,6 +95,28 @@ describe("the hook's own answers under /api/v3", () => {
 		);
 	});
 
+	it.each(["POST", "PUT", "PATCH", "DELETE"])(
+		"refuses a %s without a body that names another origin",
+		async (method) => {
+			const routeId = "/api/v3/tasks/[id]/cancel";
+			const send = (headers: Record<string, string>) =>
+				request("/api/v3/tasks/1/cancel", { method, headers, routeId });
+			for (const origin of ["https://other.invalid", "null"]) {
+				await problem(await send({ origin }), 403, "forbidden_origin");
+			}
+			// Its own origin, or none, goes on to the sign-in check.
+			await problem(await send({ origin: "http://localhost:5173" }), 401, "unauthenticated");
+			await problem(await send({}), 401, "unauthenticated");
+		}
+	);
+
+	it("lets a read name another origin", async () => {
+		const res = await request("/api/v3/discovery", {
+			headers: { origin: "https://other.invalid" },
+		});
+		expect(res.status).toBe(200);
+	});
+
 	it("does not leak an unexpected failure in the hook", async () => {
 		fault.mode = "throw";
 		const res = await request("/api/v3/discovery", {});

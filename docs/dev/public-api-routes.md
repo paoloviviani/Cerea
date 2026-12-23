@@ -368,6 +368,12 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/schedules/[id]/run`  | POST                  | run now                                               | 3                |
 | `/api/v2/code/schedules/[id]/runs` | GET                   | history                                               | 3                |
 | `/api/v2/code/schedules/preview`   | POST                  | next run times                                        | 3                |
+| `/api/v3/schedules`                | GET POST PATCH DELETE | schedules: list, make, change, delete                 | 3                |
+| `/api/v3/schedules/detail`         | GET                   | one schedule                                          | 3                |
+| `/api/v3/schedules/run`            | POST                  | run now                                               | 3                |
+| `/api/v3/schedules/runs`           | GET                   | history                                               | 3                |
+| `/api/v3/schedules/preview`        | POST                  | next run times                                        | 3                |
+| `/api/v3/schedules/access`         | GET DELETE            | background access; an app reads it only               | 3                |
 
 ### Projects, knowledge, memory and skills
 

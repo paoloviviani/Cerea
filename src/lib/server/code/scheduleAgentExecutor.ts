@@ -60,7 +60,11 @@ import type { Schedule } from "#lib/types/Schedule.ts";
 import { isListingIncomplete } from "#lib/server/code/sessionRemoval.ts";
 import { ownerFilterValue, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 
-const label = z.string().trim().max(160);
+/** Cut, not refused: these are names of chats and folders, and a long one must not stop a schedule. */
+const label = z
+	.string()
+	.trim()
+	.transform((name) => [...name].slice(0, 160).join(""));
 
 const targetSchema = z
 	.object({
