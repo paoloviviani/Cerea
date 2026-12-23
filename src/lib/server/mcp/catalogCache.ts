@@ -19,6 +19,7 @@
  */
 
 import { logger } from "#lib/server/logger.ts";
+import { every } from "#lib/server/jobs/index.ts";
 import type { McpServerConfig } from "./httpClient";
 
 export interface CatalogTool {
@@ -28,7 +29,7 @@ export interface CatalogTool {
 
 const REFRESH_MS = 15 * 60_000;
 const known = new Map<string, { tools: CatalogTool[]; at: number }>();
-let timer: ReturnType<typeof setInterval> | undefined;
+let stopRefresh: (() => void) | undefined;
 
 export function rememberTools(url: string, tools: CatalogTool[]): void {
 	known.set(url, {
@@ -96,7 +97,5 @@ export function startCatalogRefresh(list: () => Promise<McpServerConfig[]>): voi
 			.then(refreshCatalog)
 			.catch((err) => logger.info({ err: String(err) }, "[mcp] catalogue refresh skipped"));
 	void run();
-	if (timer) return;
-	timer = setInterval(() => void run(), REFRESH_MS);
-	timer.unref?.();
+	stopRefresh ??= every(REFRESH_MS, run, "[mcp] catalogue refresh failed");
 }

@@ -3,6 +3,7 @@ import { Database } from "#lib/server/database.ts";
 import { activeMigrations } from "./routines";
 import { acquireLock, releaseLock, isDBLocked, refreshLock } from "./lock";
 import { Semaphores } from "#lib/types/Semaphore.ts";
+import { onExit } from "#lib/server/exitHandler.ts";
 import { logger } from "#lib/server/logger.ts";
 
 export async function checkAndRunMigrations() {
@@ -22,6 +23,7 @@ export async function checkAndRunMigrations() {
 	// holder leaves nothing behind, so the second instance finds the work done; after a killed one,
 	// the restarted process runs what it did not.
 	const heldLock = await waitForLock();
+	if (!heldLock) return;
 
 	// once here, we have the lock
 	// make sure to refresh it regularly while it's running
@@ -39,10 +41,28 @@ export async function checkAndRunMigrations() {
 	}
 }
 
-/** The migrations lock, once it is free. A database error is logged and the wait goes on. */
+/**
+ * The migrations lock, once it is free, or null when the server stops first. A database error is
+ * logged and the wait goes on.
+ */
 async function waitForLock() {
 	let waiting = false;
-	for (;;) {
+	let stopped = false;
+	const stopListening = onExit(() => {
+		stopped = true;
+	});
+	try {
+		while (!stopped) {
+			const lockId = await tryLock();
+			if (lockId) return lockId;
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+		}
+		return null;
+	} finally {
+		stopListening();
+	}
+
+	async function tryLock() {
 		try {
 			if (!waiting || !(await isDBLocked(Semaphores.MIGRATION))) {
 				const lockId = await acquireLock(Semaphores.MIGRATION);
@@ -55,9 +75,9 @@ async function waitForLock() {
 				}
 			}
 		} catch (err) {
-			logger.error(err, "[MIGRATIONS] Could not take the lock; trying again");
+			if (!stopped) logger.error(err, "[MIGRATIONS] Could not take the lock; trying again");
 		}
-		await new Promise((resolve) => setTimeout(resolve, 1000));
+		return null;
 	}
 }
 

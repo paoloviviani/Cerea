@@ -42,7 +42,7 @@ function connectionString(): string {
 
 /** The pool, created on first use. Tests inject their own via `withClient`. */
 export function knowledgePool(): Pool {
-	pool ??= new Pool({ connectionString: connectionString(), max: 4 });
+	pool ??= new Pool({ connectionString: connectionString(), max: 4, allowExitOnIdle: true });
 	return pool;
 }
 

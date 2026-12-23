@@ -3,6 +3,9 @@ import { timeout } from "#lib/utils/timeout.ts";
 import { logger } from "./logger";
 
 type ExitHandler = () => void | Promise<void>;
+/** Emitted on `process` once every exit handler ran. `server.js` listens for the same name. */
+export const EXIT_HANDLERS_DONE = "cerea:exitHandlersDone";
+
 type ExitHandlerUnsubscribe = () => void;
 
 const listeners = new Map<string, ExitHandler>();
@@ -36,6 +39,9 @@ export function initExitHandler() {
 			await Promise.all(Array.from(listeners.values()).map(runExitHandler));
 			await Promise.all(Array.from(finalListeners.values()).map(runExitHandler));
 			logger.info("All exit handlers ran... Waiting for svelte server to exit");
+			// `server.js` then drops the WebSockets it upgraded: without the database they are of no
+			// use, and an open one keeps the process alive.
+			(process as NodeJS.EventEmitter).emit(EXIT_HANDLERS_DONE);
 		}
 	};
 
