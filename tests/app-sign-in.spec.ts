@@ -357,6 +357,29 @@ test("@smoke a signed-out user signs in at the provider, allows the app, and the
 	await context.close();
 });
 
+test("a browser that returns from the provider twice ends up signed in", async ({ browser }) => {
+	const user = newUser();
+	const { context, page } = await open(browser);
+	const statuses: number[] = [];
+	page.on("response", (res) => {
+		if (res.url().startsWith(`${server}/login`)) statuses.push(res.status());
+	});
+	const refused = oidc.refusedCodes;
+	oidc.returnTwice = true;
+	try {
+		await page.goto(`${server}/login?offline=1&next=${E2E_APP_BASE}/chats`);
+		await page.getByRole("button", { name: "Sign in", exact: true }).click();
+		await expect(page).toHaveURL(/\/chats$/);
+		await expect(page.getByText(user.sub, { exact: true })).toBeVisible();
+	} finally {
+		oidc.returnTwice = false;
+	}
+	expect(oidc.refusedCodes).toBeGreaterThan(refused);
+	expect(statuses.filter((status) => status !== 302)).toEqual([]);
+	expect(await db.collection("users").countDocuments({ email: user.email })).toBe(1);
+	await context.close();
+});
+
 test("Cancel sends the app access_denied and no code", async ({ browser }) => {
 	newUser();
 	const client = await newClient();
