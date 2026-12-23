@@ -297,7 +297,7 @@ describe("the two rights", () => {
 		expect((await post(confirm, pendingAgent.id)).status).toBe(404);
 		expect((await remove(pendingAgent.id)).status).toBe(404);
 		for (const body of [{ agents: false }, { neverReview: true }]) {
-			expect((await patch({ id: agent.id, ...body })).body.code).toBe("computer_not_for_agents");
+			expect((await patch({ id: agent.id, ...body })).body.code).toBe("forbidden");
 		}
 		expect((await post(upgrade, agent.id)).body.code).toBe("upgrade_unavailable");
 		expect((await remove(only.id)).status).toBe(204);
@@ -716,6 +716,35 @@ describe("a computer's connector", () => {
 	it("answers a signed-out browser as before for the web's own sign-in", async () => {
 		const res = await callback("state=unknown&code=c");
 		expect(res.status).toBe(401);
+	});
+
+	it("does not name the connector to a signed-out browser", async () => {
+		const { id } = await connectorsMachine("files", [login]);
+		await startSignIn(owner, `local:${id}:crm`);
+		const res = await callback("state=machine-state&error=access_denied");
+		const location = res.headers.get("location") as string;
+		expect(location).toContain("/mcp/signed-in?mcp=failed&mcpDetail=declined");
+		expect(location).not.toContain(id);
+	});
+
+	it("still knows an expired flow is an app's, and does not finish it", async () => {
+		const { id, m } = await connectorsMachine("files", [login]);
+		await startSignIn(owner, `local:${id}:crm`);
+		const [index] = (await db().localConnectorOauth.indexes()).filter((i) => i.key.expiresAt);
+		// The row outlasts the flow, or a late callback would be taken for the web's.
+		expect(index.expireAfterSeconds).toBeGreaterThanOrEqual(3_600);
+		await db().localConnectorOauth.updateMany(
+			{},
+			{ $set: { expiresAt: new Date(Date.now() - 1) } }
+		);
+		let exchanged = 0;
+		m.onOp("mcp.loginComplete", () => {
+			exchanged++;
+			return { ok: true };
+		});
+		const res = await callback("state=machine-state&code=c", owner.cookie);
+		expect(res.headers.get("location")).toContain("/mcp/signed-in?mcp=failed&mcpDetail=expired");
+		expect(exchanged).toBe(0);
 	});
 
 	it("asks a signed-out browser to sign in and resumes the same flow", async () => {

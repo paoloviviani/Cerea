@@ -969,7 +969,7 @@
 		"/api/v3/computers": {
 			"get": {
 				"operationId": "listComputers",
-				"summary": "The user's computers, by name. Not found when neither coding agents nor connectors on computers are available (`me.features.agents`, `me.features.localConnectors`).",
+				"summary": "The user's computers, by name. Not found only when coding agents are not available to the user and connectors on computers are off for the whole server. `me.features.localConnectors` says whether the user may use those connectors: it can be false, with `me.features.agents` false too, while this still answers, as the web interface lists them.",
 				"tags": [
 					"computers"
 				],
@@ -1102,7 +1102,7 @@
 			},
 			"patch": {
 				"operationId": "updateComputer",
-				"summary": "Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days.",
+				"summary": "Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
 				"tags": [
 					"computers"
 				],
@@ -1179,7 +1179,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden_origin.",
+						"description": "Codes: forbidden, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -2775,7 +2775,7 @@
 		"/api/v3/connectors/sign-in": {
 			"post": {
 				"operationId": "signInConnector",
-				"summary": "Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
+				"summary": "Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event (for a connector on a computer, the `computer` event) and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
 				"tags": [
 					"connectors"
 				],

@@ -123,7 +123,7 @@ export const listComputersEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/computers",
 	summary:
-		"The user's computers, by name. Not found when neither coding agents nor connectors on computers are available (`me.features.agents`, `me.features.localConnectors`).",
+		"The user's computers, by name. Not found only when coding agents are not available to the user and connectors on computers are off for the whole server. `me.features.localConnectors` says whether the user may use those connectors: it can be false, with `me.features.agents` false too, while this still answers, as the web interface lists them.",
 	recentSignIn: false,
 	query: z.object(pageQuery(50, 100)),
 	errors: ["not_found", "invalid_cursor"],
@@ -136,7 +136,7 @@ export const updateComputerEndpoint = defineEndpoint({
 	method: "PATCH",
 	path: "/api/v3/computers",
 	summary:
-		"Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days.",
+		"Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
 	recentSignIn: false,
 	body: z.object({
 		id,
@@ -149,6 +149,7 @@ export const updateComputerEndpoint = defineEndpoint({
 	maxBodyBytes: 4096,
 	errors: [
 		"not_found",
+		"forbidden",
 		"conflict",
 		"reauth_required",
 		"computer_not_confirmed",

@@ -119,9 +119,9 @@ it: an app has none, even when its user is an administrator.
   two flows open at once each finish their own. It is kept only while that `state` is pending, and
   holds only `state`, `code`, `error` and `iss`. Both routes answer `Referrer-Policy: no-referrer`.
   A query too long for a cookie is not kept: the user signs in and starts again.
-- **The outcome:** a successful sign-in shows in the connector's `status`, and the feed's
-  `connector` event says to read it. A declined or failed one changes nothing and sends nothing:
-  an app needs a time limit on its wait.
+- **The outcome:** a successful sign-in shows in the connector's `status`, and the feed says to read
+  it: the `connector` event, or the `computer` event for a connector on a computer. A declined or
+  failed one changes nothing and sends nothing: an app needs a time limit on its wait.
 - **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
 - **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the web's route.
 
@@ -139,12 +139,19 @@ see:
 | neither          | `not_found`                                                  | nothing                                                              |
 
 - "Coding agents" is `codeAgentsAllowedFor`; "local connectors" is the deployment switch, as the
-  old routes ask. Switching agents off also needs the user's `local_connectors`, or the computer
+  old routes ask. So with the switch on, a user granted neither still has the connectors rows,
+  although `me.features.agents` and `me.features.localConnectors` are both false: `localConnectors`
+  is the user's own grant, not whether `/computers` answers.
+- A change that needs coding agents answers `forbidden` to a user without them;
+  `computer_not_for_agents` is about the computer. Switching agents off also needs the user's `local_connectors`, or the computer
   would be left with nothing.
 - A recent sign-in is asked for what gives a computer or the reviewer more to do: confirm, upgrade,
   `agents` on, `neverReview` off. The web's `/api/v2/code/` asks it of every call, unchanged.
 - **Confirming from an app** has no browser click behind it: it is as safe as the app's token, held
   to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
+- The `computer` event is not filtered by the two rights: the shared reader would have to ask the
+  gateway with the token of whichever stream started it. It carries the id of the user's own
+  computer and no more; what they may see is decided when they read the list.
 - The `computer` event is read from the rows and the machine registry, rung on `computers:{owner}`;
   one computer is reported at most every 5 seconds. Online is what this process's registry holds,
   as in the list.

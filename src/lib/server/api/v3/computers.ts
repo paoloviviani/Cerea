@@ -192,7 +192,7 @@ export async function updateComputer(
 	const { agents, neverReview } = body;
 	if (agents === undefined && neverReview === undefined) return item(device, caller);
 	// Both rows of the web's Agents panel: refused as a whole before anything changes.
-	if (!caller.rights.agents) throw problem("computer_not_for_agents", NO_AGENTS);
+	if (!caller.rights.agents) throw problem("forbidden", NO_AGENTS);
 	if (device.status === "revoked") {
 		throw problem("conflict", "That computer must be enrolled again first.");
 	}

@@ -243,7 +243,7 @@ export const signInConnectorEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/connectors/sign-in",
 	summary:
-		"Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
+		"Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event (for a connector on a computer, the `computer` event) and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
 	body: ref,
 	maxBodyBytes: 4096,
 	errors: [...onOne, "computer_offline", "upstream_error"],
