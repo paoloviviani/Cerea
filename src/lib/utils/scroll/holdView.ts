@@ -165,9 +165,10 @@ export function holdView(
 		const target = (clamped ? top : container.scrollTop) + shift;
 		// Only when layout moved: what is owed waits for that. Safari drops the
 		// fraction of every position, so writing it alone would never end.
-		// A reader who jumped further than a screen in this same frame has not seen
-		// the new place yet, and the change may lie below it: nothing to correct.
-		const jumped = !clamped && Math.abs(container.scrollTop - top) > container.clientHeight;
+		// A reader who jumped up further than a screen in this same frame has not
+		// seen the new place yet, and the change may lie below it: nothing to
+		// correct. (Going down, what changed is above the new place too.)
+		const jumped = !clamped && top - container.scrollTop > container.clientHeight;
 		if (!jumped && Math.abs(moved) >= 0.05 && Math.abs(shift) >= 0.5) write(target);
 		// More than a pixel short is a clamped or dropped write: not carried.
 		const left = target - container.scrollTop;

@@ -701,6 +701,19 @@ describe("holding the view while older turns take their height", () => {
 		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
 	});
 
+	it("holds the place of a reader who jumps down when a height above changes in that frame", async () => {
+		const { el, root } = await open(richChat("y", 60));
+		await reveal(el, root);
+		await rested(el);
+		wheel(el);
+		el.scrollTop += 3 * el.clientHeight;
+		const seen = reading(el);
+		const before = offset(el, seen);
+		node(root, "ya22").style.paddingBottom = "60px";
+		await frames(4);
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(2);
+	});
+
 	it("does not drift over many small height changes above", async () => {
 		const { el, root } = await open(richChat("i", 60));
 		await reveal(el, root);
