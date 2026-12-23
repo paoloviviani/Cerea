@@ -13,7 +13,8 @@ ADR 0169, section 7. Reading and following: [public-api-stream.md](public-api-st
 
 The web's send (`routes/conversation/[id]`) uses the same two modules: it parses its form and
 passes a sink that writes the run's updates as JSON lines. `/api/v3` passes a sink that does
-nothing, and the run goes on after the answer.
+nothing, and the run goes on after the answer. A scheduled or woken turn (`schedules/chatTurn.ts`)
+passes a sink that only notes how the turn ended.
 
 ## Sending
 

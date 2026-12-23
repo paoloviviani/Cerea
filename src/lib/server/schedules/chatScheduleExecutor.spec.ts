@@ -1,7 +1,7 @@
 /**
  * The "chat" executor: both modes, the still-running skip, how a turn's error becomes a
- * status (and a dead key a disabled schedule), and the unread mark. The conversation
- * route is replaced by a scripted turn: what is under test is what the executor asks of
+ * status (and a dead key a disabled schedule), and the unread mark. The turn
+ * itself (`driveTurn`) is replaced by a scripted one: what is under test is what the executor asks of
  * it and what it makes of the answer. What the pipeline withholds from a scheduled run is
  * pinned where that lives (`builtinTools.spec.ts`, `toolInvocation`, `preprompt.spec.ts`).
  */
@@ -41,8 +41,9 @@ vi.mock("#lib/server/models.ts", () => ({
 	validateModel: () => z.enum(["test-model", "other-model"]),
 }));
 vi.mock("#lib/server/push/notify.ts", () => ({ notifyUser: flags.notify }));
-vi.mock("../../../routes/conversation/[id]/+server", () => ({
-	POST: (event: unknown) => flags.turn(event),
+vi.mock("#lib/server/schedules/chatTurn.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/schedules/chatTurn.ts")>()),
+	driveTurn: async (input: unknown) => flags.turn(input),
 }));
 vi.mock("../../../routes/conversation/+server", () => ({
 	POST: (event: unknown) => flags.create(event),
@@ -66,10 +67,14 @@ import {
 import { getExecutor } from "./executors";
 import { runNow } from "./scheduler";
 import { createSchedule, deleteSchedule, getSchedule, scheduleView, updateSchedule } from "./store";
+import type { driveTurn } from "./chatTurn";
+import { scriptedTurn } from "./testTurn";
 import type { Schedule } from "#lib/types/Schedule.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 await ready;
+
+type TurnArgs = Parameters<typeof driveTurn>[0];
 
 const executor = getExecutor("chat");
 if (!executor) throw new Error("the chat executor did not register");
@@ -95,20 +100,6 @@ async function giveGrant(
 	}
 }
 
-/** A turn's wire answer: JSON lines, as the conversation route writes them. */
-function turnResponse(events: object[], delayMs = 0): Response {
-	// Strings, as the route enqueues them (`controller.enqueue(JSON.stringify(event) + "\n")`).
-	const body = new ReadableStream<string>({
-		async start(controller) {
-			if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
-			for (const event of events) {
-				controller.enqueue(JSON.stringify(event) + "\n");
-			}
-			controller.close();
-		},
-	});
-	return new Response(body);
-}
 const finished = { type: "status", status: "finished" };
 const failedWith = (statusCode?: number, message = "boom") => ({
 	type: "status",
@@ -184,7 +175,7 @@ beforeEach(async () => {
 		expires_at: Math.floor((Date.now() + 3600_000) / 1000),
 	});
 	flags.revoke.mockResolvedValue(true);
-	flags.turn.mockImplementation(async () => turnResponse([finished]));
+	flags.turn.mockImplementation(async () => scriptedTurn([finished]));
 	person = await createTestUser();
 	await giveGrant();
 	conversationId = await seedConversation();
@@ -259,9 +250,9 @@ describe("the permission mode", () => {
 				);
 			}
 			flags.turn.mockClear();
-			flags.turn.mockImplementation(async () => turnResponse([finished]));
+			flags.turn.mockImplementation(async () => scriptedTurn([finished]));
 			await runNow(person.user._id, schedule._id.toString());
-			return (flags.turn.mock.calls[0][0] as { locals: App.Locals }).locals.scheduledRun;
+			return (flags.turn.mock.calls[0][0] as TurnArgs).scheduledRun;
 		};
 		const kindOf = async (stamp: Partial<Schedule> | null) => (await run(stamp))?.turnKind;
 		const writerOf = async (stamp: Partial<Schedule> | null) => (await run(stamp))?.promptWriter;
@@ -283,14 +274,14 @@ describe("the permission mode", () => {
 		await setPolicy("always-allow");
 		const schedule = await make({ ...asks(), permissionMode: "allow" });
 		await runNow(person.user._id, schedule._id.toString());
-		expect((flags.turn.mock.calls[0][0] as { locals: App.Locals }).locals.scheduledRun).toEqual({
+		expect((flags.turn.mock.calls[0][0] as TurnArgs).scheduledRun).toEqual({
 			permissionMode: "allow",
 			turnKind: "schedule",
 		});
 
 		await setPolicy("manual");
 		await runNow(person.user._id, schedule._id.toString());
-		expect((flags.turn.mock.calls[1][0] as { locals: App.Locals }).locals.scheduledRun).toEqual({
+		expect((flags.turn.mock.calls[1][0] as TurnArgs).scheduledRun).toEqual({
 			permissionMode: "ask",
 			turnKind: "schedule",
 		});
@@ -385,21 +376,16 @@ describe("a run in the same chat", () => {
 			label: "Weekly notes",
 		});
 		expect(flags.turn).toHaveBeenCalledTimes(1);
-		const event = flags.turn.mock.calls[0][0] as {
-			request: Request;
-			locals: App.Locals;
-			params: { id: string };
-		};
-		expect(event.params.id).toBe(conversationId.toString());
+		const data = flags.turn.mock.calls[0][0] as TurnArgs;
+		expect(data.conversationId.toString()).toBe(conversationId.toString());
 
-		expect(event.locals.token).toBe(ACCESS);
-		expect(event.locals.scheduledRun).toEqual({ permissionMode: "ask", turnKind: "schedule" });
-		expect(event.locals.user?._id.equals(person.user._id)).toBe(true);
-		const data = JSON.parse(String((await event.request.formData()).get("data")));
-		expect(data.id).toBe("a1");
-		expect(data.inputs).toMatch(/^\[Scheduled run of "Weekly news", every Monday at 08:00/);
-		expect(data.inputs).toContain("no Python sandbox");
-		expect(data.inputs.endsWith("\n\nsummarise the news on X")).toBe(true);
+		expect(data.token).toBe(ACCESS);
+		expect(data.scheduledRun).toEqual({ permissionMode: "ask", turnKind: "schedule" });
+		expect(data.user._id.equals(person.user._id)).toBe(true);
+		expect(data.parentMessageId).toBe("a1");
+		expect(data.text).toMatch(/^\[Scheduled run of "Weekly news", every Monday at 08:00/);
+		expect(data.text).toContain("no Python sandbox");
+		expect(data.text.endsWith("\n\nsummarise the news on X")).toBe(true);
 	});
 
 	it("marks the chat unread and tells the person it answered", async () => {
@@ -478,7 +464,7 @@ describe("a run in the same chat", () => {
 
 	it("reports sent at once for a turn still going, and announces its end later", async () => {
 		chatRunConfig.earlyWindowMs = 10;
-		flags.turn.mockImplementation(async () => turnResponse([finished], 200));
+		flags.turn.mockImplementation(async () => scriptedTurn([finished], 200));
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const run = await runNow(person.user._id, schedule._id.toString());
 
@@ -515,8 +501,8 @@ describe("a run in a new chat", () => {
 		const conv = await collections.conversations.findOne({ _id: id });
 		expect(conv?.title).toMatch(/^Weekly news · \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
 		expect(conv?.scheduledUnread).toBe(true);
-		const turn = flags.turn.mock.calls[0][0] as { params: { id: string } };
-		expect(turn.params.id).toBe(id.toString());
+		const turn = flags.turn.mock.calls[0][0] as TurnArgs;
+		expect(turn.conversationId.toString()).toBe(id.toString());
 	});
 
 	it("skips while the previous run's chat is still generating, and makes no new chat", async () => {
@@ -570,8 +556,8 @@ describe("a run in a dedicated chat", () => {
 		expect(second.status).toBe("sent");
 		expect(flags.create).not.toHaveBeenCalled();
 		expect(second.result?.ids.conversationId).toBe(first.result?.ids.conversationId);
-		const turn = flags.turn.mock.calls[1][0] as { params: { id: string } };
-		expect(turn.params.id).toBe(first.result?.ids.conversationId);
+		const turn = flags.turn.mock.calls[1][0] as TurnArgs;
+		expect(turn.conversationId.toString()).toBe(first.result?.ids.conversationId);
 	});
 
 	it("skips while the dedicated chat is still generating", async () => {
@@ -656,7 +642,7 @@ describe("a run in a dedicated chat", () => {
 
 describe("when the turn goes wrong", () => {
 	it("a 401 from the gateway is an ordinary failed run now: the access is the grant's to lose, not the run's", async () => {
-		flags.turn.mockImplementation(async () => turnResponse([failedWith(401, "Unauthorized")]));
+		flags.turn.mockImplementation(async () => scriptedTurn([failedWith(401, "Unauthorized")]));
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const run = await runNow(person.user._id, schedule._id.toString());
 		expect(run).toMatchObject({ status: "failed", detail: "Unauthorized" });
@@ -666,7 +652,7 @@ describe("when the turn goes wrong", () => {
 
 	it("a 403 is an ordinary failed run with the gateway's words", async () => {
 		flags.turn.mockImplementation(async () =>
-			turnResponse([failedWith(403, "Blocked by a redaction policy")])
+			scriptedTurn([failedWith(403, "Blocked by a redaction policy")])
 		);
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const run = await runNow(person.user._id, schedule._id.toString());
@@ -675,7 +661,7 @@ describe("when the turn goes wrong", () => {
 	});
 
 	it("an ordinary error is a failed run, and three in a row switch the schedule off", async () => {
-		flags.turn.mockImplementation(async () => turnResponse([failedWith(500, "model exploded")]));
+		flags.turn.mockImplementation(async () => scriptedTurn([failedWith(500, "model exploded")]));
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const id = schedule._id.toString();
 
@@ -689,7 +675,7 @@ describe("when the turn goes wrong", () => {
 		expect(after.disabledReason).toMatch(/Switched off after 3 failed runs/);
 	});
 
-	it("an error thrown by the route (rate limit) is a failed run with its words", async () => {
+	it("a turn refused before it starts (rate limit) is a failed run with its words", async () => {
 		flags.turn.mockRejectedValue({ status: 429, body: { message: "Too many messages" } });
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const run = await runNow(person.user._id, schedule._id.toString());
@@ -702,7 +688,7 @@ describe("when the turn goes wrong", () => {
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const run = await runNow(person.user._id, schedule._id.toString());
 		expect(run.status).toBe("sent");
-		expect((flags.turn.mock.calls[0][0] as { locals: App.Locals }).locals.token).toBeUndefined();
+		expect((flags.turn.mock.calls[0][0] as TurnArgs).token).toBeUndefined();
 	});
 });
 
@@ -712,7 +698,7 @@ describe("a run that outlives its window", () => {
 	});
 
 	it("is rewritten to failed when the turn then fails, and counts against the schedule", async () => {
-		flags.turn.mockImplementation(async () => turnResponse([failedWith(500, "late boom")], 150));
+		flags.turn.mockImplementation(async () => scriptedTurn([failedWith(500, "late boom")], 150));
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const run = await runNow(person.user._id, schedule._id.toString());
 		expect(run.status).toBe("sent");
@@ -726,7 +712,7 @@ describe("a run that outlives its window", () => {
 	});
 
 	it("three late failures in a row switch the schedule off", async () => {
-		flags.turn.mockImplementation(async () => turnResponse([failedWith(500, "late boom")], 30));
+		flags.turn.mockImplementation(async () => scriptedTurn([failedWith(500, "late boom")], 30));
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		for (let i = 0; i < 3; i++) {
 			await runNow(person.user._id, schedule._id.toString());
@@ -747,7 +733,7 @@ describe("a run that outlives its window", () => {
 			{ _id: schedule._id },
 			{ $set: { consecutiveFailures: 2 } }
 		);
-		flags.turn.mockImplementation(async () => turnResponse([finished], 100));
+		flags.turn.mockImplementation(async () => scriptedTurn([finished], 100));
 		await runNow(person.user._id, schedule._id.toString());
 		await vi.waitFor(async () => {
 			expect(
@@ -757,7 +743,7 @@ describe("a run that outlives its window", () => {
 	});
 
 	it("a late 401 is an ordinary late failure too", async () => {
-		flags.turn.mockImplementation(async () => turnResponse([failedWith(401, "nope")], 100));
+		flags.turn.mockImplementation(async () => scriptedTurn([failedWith(401, "nope")], 100));
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const run = await runNow(person.user._id, schedule._id.toString());
 		await vi.waitFor(async () => {
@@ -771,7 +757,7 @@ describe("a run that outlives its window", () => {
 
 	it("never has more scheduled turns running than the cap, and recovers when they end", async () => {
 		chatRunConfig.maxConcurrent = 1;
-		flags.turn.mockImplementation(async () => turnResponse([finished], 150));
+		flags.turn.mockImplementation(async () => scriptedTurn([finished], 150));
 		const a = await make({ mode: "continue", conversationId: conversationId.toString() });
 		const otherChat = await seedConversation();
 		const b = await make(
@@ -885,7 +871,7 @@ describe("the background grant", () => {
 		expect(flags.refresh).toHaveBeenCalledTimes(1);
 		expect(flags.refresh.mock.calls[0][1]).toBe("rt-1");
 		for (const call of flags.turn.mock.calls) {
-			expect((call[0] as { locals: App.Locals }).locals.token).toBe("at-fresh");
+			expect((call[0] as TurnArgs).token).toBe("at-fresh");
 		}
 	});
 

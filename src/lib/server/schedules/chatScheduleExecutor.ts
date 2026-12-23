@@ -14,9 +14,8 @@
  * an edit keeps the one the schedule has); later runs post into it like "continue". A dedicated
  * chat that was deleted is made again on the next run and does not switch the schedule off.
  *
- * **A run** is the conversation route's own turn (`routes/conversation/[id]`), driven
- * by a request this file builds: the same pipeline as a chat message, rate limits,
- * persistence, resumable log and all. Only the identity differs: the schedule's
+ * **A run** is a turn of the pipeline a chat message goes through (`driveTurn`, `chatTurn.ts`):
+ * rate limits, persistence, resumable log and all. Only the identity differs: the schedule's
  * own gateway key stands in for the session token, and `locals.scheduledRun` tells
  * the pipeline nobody is watching, so the browser sandbox, questions and the
  * `schedule` tool are withheld and a tool that needs approval is refused (as a
@@ -78,7 +77,6 @@ import {
 	driveTurn,
 	httpMessage,
 	objectId,
-	readTurn,
 	releaseTurnSlot,
 	takeTurnSlot,
 	type TurnReport,
@@ -473,9 +471,9 @@ registerExecutor({
 				result,
 			};
 		}
-		let response: Response;
+		let started: Awaited<ReturnType<typeof driveTurn>>;
 		try {
-			response = await driveTurn({
+			started = await driveTurn({
 				user,
 				token,
 				sessionId: `schedule:${schedule._id.toString()}`,
@@ -498,7 +496,7 @@ registerExecutor({
 			return { status: "failed", detail: httpMessage(err).message, result };
 		}
 
-		const turn = readTurn(response).finally(() => {
+		const turn = started.ended.finally(() => {
 			releaseTurnSlot();
 		});
 		const early = await Promise.race([

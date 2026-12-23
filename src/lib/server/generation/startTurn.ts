@@ -1,7 +1,7 @@
 /**
  * A turn's checks and storing, before it runs (`runTurn.ts`). Used by the web's send
- * (`routes/conversation/[id]`) and by `/api/v3` (`api/v3/send.ts`): each gives its own input and
- * its own way of refusing. The order of the steps is the order of their effects: nothing is
+ * (`routes/conversation/[id]`), by `/api/v3` (`api/v3/send.ts`) and by the turns nobody sends
+ * (`schedules/chatTurn.ts`): each gives its own input and its own way of refusing. The order of the steps is the order of their effects: nothing is
  * metered, stored or counted before a check that a client's resend answers.
  */
 import { error } from "@sveltejs/kit";
