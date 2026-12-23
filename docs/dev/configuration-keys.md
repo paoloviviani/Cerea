@@ -20,6 +20,7 @@ Generated from `src/lib/server/env/schema.ts` and the frozen pre-refactor invent
 | `WEB_SEARCH_MODEL` | string / helper | empty | string | config | empty (the screen's choice, then the group's search policy) | webSearch/config.ts |
 | `CHAT_IMAGE_MODEL` | string / helper | empty | string | config | empty (none) | imageGeneration.ts |
 | `CHAT_TRANSCRIPTION_MODEL` | string / helper | empty | string | config | empty (none) | transcription.ts |
+| `CHAT_SPEECH_MODEL` | string / helper | absent | string | config | empty (the first speech model) |  |
 | `TRANSCRIPTION_MODEL` | string / helper | empty | string | config | empty | transcription.ts, routes/api/transcribe/+server.ts |
 | `TRANSCRIPTION_BASE_URL` | string / helper | empty | url | config | empty | transcription.ts |
 | `RATE_LIMIT` | string / helper | empty | string | config | empty (no limit) | usageLimits.ts |

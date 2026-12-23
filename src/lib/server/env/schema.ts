@@ -168,6 +168,9 @@ export const ENV_KEYS = {
 	CHAT_TRANSCRIPTION_MODEL: str(MODELS, "The gateway transcription model.", {
 		defaultText: "empty (none)",
 	}),
+	CHAT_SPEECH_MODEL: str(MODELS, "The gateway text-to-speech model.", {
+		defaultText: "empty (the first speech model)",
+	}),
 	TRANSCRIPTION_MODEL: str(MODELS, "The legacy dictation model name.", { defaultText: "empty" }),
 	TRANSCRIPTION_BASE_URL: url(MODELS, "The legacy dictation endpoint.", { defaultText: "empty" }),
 	CHAT_DICTATION: str(

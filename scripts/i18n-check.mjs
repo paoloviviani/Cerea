@@ -333,6 +333,7 @@ const SAME_AS_ENGLISH = new Set(
 		"embedding",
 		"Browser",
 		"Audio",
+		"WAV",
 		"Prompt: {prompt}",
 		"File, {type}",
 		"Link",
