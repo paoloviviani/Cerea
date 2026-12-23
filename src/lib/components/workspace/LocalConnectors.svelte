@@ -19,7 +19,8 @@
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDate } from "#lib/i18n/format.ts";
-	import { dropCodeDevice } from "#lib/stores/codeDeviceList.svelte.ts";
+	import { dropCodeDevice, refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
+	import { dropCachedTree } from "#lib/stores/codeTreeCache.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 	import { openBrowser, setBrowserDefault } from "#lib/browserApi.ts";
 	import { onMount } from "svelte";
@@ -189,7 +190,12 @@
 		failure = null;
 		try {
 			await revokeLocalMachine(machine.id);
-			dropCodeDevice(machine.id);
+			if (machine.mode === "agent") {
+				// The Agents sidebar lists it too: gone there now, then re-read as the sidebar does.
+				dropCodeDevice(machine.id);
+				dropCachedTree(machine.id);
+				void refreshCodeDevices();
+			}
 			machines = machines.filter((m) => m.id !== machine.id);
 			void refresh();
 		} catch (err) {
@@ -584,7 +590,7 @@ loginctl enable-linger "$USER"`;
 						<span class="{s.PILL} {s.PILL_TONES[machine.online ? 'good' : 'neutral']} shrink-0">
 							{machine.online ? m["workspace.local.connected"]() : m["workspace.local.offline"]()}
 						</span>
-						{#if machine.mode === "agent" || machine.cloud}
+						{#if (machine.mode === "agent" || machine.cloud) && page.data.codeAgentsEnabled}
 							<a
 								class="text-xs text-accent hover:underline"
 								href="{base}/code"

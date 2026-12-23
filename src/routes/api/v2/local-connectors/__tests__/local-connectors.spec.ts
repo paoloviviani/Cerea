@@ -672,8 +672,13 @@ describe("removing a computer that runs coding agents", () => {
 		expect(await connectorIds()).toContain(deviceId);
 		expect((await listDevices(user.locals)).map((d) => d.id)).toContain(deviceId);
 		const closed = new Promise<number>((resolve) => agent.ws.on("close", (code) => resolve(code)));
+		const ticket = { _id: new ObjectId(), deviceId, userId: user.locals.user?._id };
+		await collections.transferTickets.insertOne(ticket as never);
 
 		expect((await remove(deviceId)).status).toBe(200);
+		await vi.waitFor(async () =>
+			expect(await collections.transferTickets.countDocuments({ deviceId })).toBe(0)
+		);
 
 		expect(await closed).toBe(4403);
 		expect(await connectorIds()).not.toContain(deviceId);

@@ -66,9 +66,12 @@ test("each computer is a section with its connectors and its Revoke", async ({
 		const box = page.getByRole("region", { name: "Dev box" });
 		await expect(box.getByText("Coding agents and connectors")).toBeVisible();
 		await expect(box.getByTestId("local-connector")).toHaveCount(1);
-		// An agent computer is unpaired in Agents, not here.
-		await expect(box.getByRole("button", { name: "Revoke" })).toHaveCount(0);
-		await expect(box.getByRole("link", { name: "Manage in Agents" })).toBeVisible();
+		// An agent computer can be removed here too, and its link opens the Agents panel.
+		await expect(box.getByRole("button", { name: "Revoke" })).toBeVisible();
+		await expect(box.getByRole("link", { name: "Manage in Agents" })).toHaveAttribute(
+			"href",
+			/\/code$/
+		);
 
 		// Each connector appears once on the page, and there is no second list of them.
 		await expect(page.getByTestId("local-connector")).toHaveCount(3);
@@ -78,6 +81,21 @@ test("each computer is a section with its connectors and its Revoke", async ({
 		await laptop.getByRole("button", { name: "Revoke" }).click();
 		await expect(page.getByRole("region", { name: "Studio laptop" })).toHaveCount(0);
 		await expect(page.getByTestId("local-connector")).toHaveCount(1);
+
+		let question = "";
+		page.once("dialog", (dialog) => {
+			question = dialog.message();
+			void dialog.accept();
+		});
+		await box.getByRole("button", { name: "Revoke" }).click();
+		await expect(page.getByRole("region", { name: "Dev box" })).toHaveCount(0);
+		expect(question).toContain("ends coding agents");
+		// Gone for good, from both lists, not only from this page's own copy.
+		await page.reload();
+		await expect(page.getByTestId("local-connectors")).toBeVisible();
+		await expect(page.getByRole("region", { name: "Dev box" })).toHaveCount(0);
+		const listed = await page.request.get(`${E2E_APP_BASE}/api/v2/code/devices`);
+		expect(await listed.text()).not.toContain("Dev box");
 	} finally {
 		studio.fake.close();
 		dev.fake.close();

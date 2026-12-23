@@ -373,7 +373,7 @@ describe("LocalConnectors", () => {
 			}
 		);
 		codeDeviceList.devices = [{ id: "m2" }, { id: "other" }] as typeof codeDeviceList.devices;
-		const screen = await mount();
+		const screen = await mount({ codeAgentsEnabled: true });
 		await expect
 			.element(screen.getByRole("link", { name: "Manage in Agents" }))
 			.toHaveAttribute("href", expect.stringMatching(/\/code$/));
@@ -386,9 +386,16 @@ describe("LocalConnectors", () => {
 		codeDeviceList.devices = [];
 	});
 
+	it("shows no link to Agents to a user without coding agents, who can still remove the computer", async () => {
+		stubApi(() => [machine({ id: "m2", name: "coder", mode: "agent" })]);
+		const screen = await mount({ codeAgentsEnabled: false });
+		await expect.element(screen.getByRole("button", { name: "Revoke" })).toBeVisible();
+		expect(screen.baseElement.querySelector('[data-testid="local-machine-managed"]')).toBeNull();
+	});
+
 	it("offers a cloud environment only the link to Agents", async () => {
 		stubApi(() => [machine({ id: "m1", name: "cloud", mode: "agent", cloud: true })]);
-		const screen = await mount();
+		const screen = await mount({ codeAgentsEnabled: true });
 		await expect
 			.element(screen.getByRole("link", { name: "Manage in Agents" }))
 			.toBeInTheDocument();
