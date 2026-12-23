@@ -44,13 +44,22 @@ export const approvalSchema = z
 		kind: openEnum(["tool", "browser", "question", "form", "link"]),
 		createdAt: z.string(),
 		expiresAt: z.string().nullable(),
-		title: z.string().describe("The heading of what is asked."),
+		title: z
+			.string()
+			.describe(
+				"The heading of what is asked: for a `question`, the question or the first of them."
+			),
 		askedBy: z
 			.string()
 			.optional()
 			.describe("Set when a helper asks, not the assistant: show it with the title."),
 		server: z.string().optional().describe("The connector that asks."),
-		message: z.string().optional().describe("The question or request in full."),
+		message: z
+			.string()
+			.optional()
+			.describe(
+				"What is said besides `title` and the fields: a connector's request in full, or the line above several questions. Absent when it would only repeat them."
+			),
 		notes: z
 			.array(z.string())
 			.describe("Warnings and remarks: show all of them before the user answers."),

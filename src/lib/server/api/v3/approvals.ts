@@ -248,11 +248,15 @@ export function approvalView({ row, title: conversationTitle }: OpenAsk) {
 	base.fields = (request.fields ?? []).map(fieldView);
 	if (request.source === "assistant") {
 		const first = request.fields?.[0];
+		const title = first?.description ?? first?.title ?? request.message;
+		// The ask's message is the question again when there is one, or all of them joined.
+		const asked = (request.fields ?? []).map((field) => field.description).join("\n\n");
+		const repeats = [title, asked].some((said) => said.trim() === request.message.trim());
 		return {
 			...base,
 			kind: "question" as const,
-			title: first?.description ?? first?.title ?? request.message,
-			message: request.message,
+			title,
+			message: repeats ? undefined : request.message,
 			actions: [
 				{ label: m["chat.ask.skip"](), action: "decline" as const },
 				{ label: m["chat.ask.send"](), action: "accept" as const },
