@@ -110,8 +110,9 @@ export const SSE_DEFAULT_CACHE_CONTROL = "no-cache, no-transform";
 export const SSE_BEHIND_BYTES = 64 * 1024;
 /**
  * More than this queued and the stream is dropped, so that a reader that stopped cannot make the
- * server hold its frames without end: the client reconnects from the last event it got. Above what
- * one reply can replay (it is stored in one Mongo document), so that a slow reader still finishes.
+ * server hold its frames without end: the client reconnects from the last event it got. Meant to be
+ * well above what a long reply replays (its log is one document per event, so nothing else bounds
+ * it), so that a slow reader still finishes.
  */
 export const SSE_MAX_QUEUED_BYTES = 32 * 1024 * 1024;
 
