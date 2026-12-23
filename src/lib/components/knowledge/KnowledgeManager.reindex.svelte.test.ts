@@ -106,7 +106,7 @@ describe("Reindex", () => {
 		expect(byText("Reindex")).toBeDefined();
 		expect(menuButton()).toBeNull();
 		expect(document.body.textContent).toContain(
-			"Prepared with an older search model. Reindex to search it."
+			"Prepared with an older search model. Reindex to use the current one"
 		);
 	});
 

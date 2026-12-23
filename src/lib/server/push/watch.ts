@@ -351,9 +351,13 @@ function turnEnded(
  * now; one that was sent starts a turn whose end is told later.
  */
 export function afterScheduleRun(
-	run: Pick<ScheduleRun, "status" | "userId" | "scheduleName" | "scheduleId" | "result" | "detail">,
+	run: Pick<
+		ScheduleRun,
+		"status" | "kind" | "userId" | "scheduleName" | "scheduleId" | "result" | "detail"
+	>,
 	deps: Deps = realDeps
 ): void {
+	const list = `/tools/schedules?kind=${run.kind}`;
 	if (run.status === "failed" || run.status === "missed-offline") {
 		deps.notify(run.userId, "scheduleRun", {
 			title: run.status === "failed" ? "Scheduled run failed" : "Scheduled run missed",
@@ -361,11 +365,11 @@ export function afterScheduleRun(
 				run.status === "failed"
 					? `"${run.scheduleName}" could not run.`
 					: `"${run.scheduleName}" did not run: the machine was offline.`,
-			// A chat schedule's own answer lives in its conversation; a machine's in the list.
+			// A chat schedule's own answer lives in its conversation; anything else in the list.
 			path:
 				run.result?.type === "chat" && run.result.ids["conversationId"]
 					? `/conversation/${run.result.ids["conversationId"]}`
-					: "/tools/schedules?kind=agent",
+					: list,
 			tag: `schedule-${run.scheduleId.toString()}`,
 		});
 		return;
@@ -374,7 +378,7 @@ export function afterScheduleRun(
 		deps.notify(run.userId, "scheduleRun", {
 			title: "Scheduled run skipped",
 			body: `"${run.scheduleName}" did not run: sign in again to give it background access.`,
-			path: "/tools/schedules?kind=agent",
+			path: list,
 			tag: `schedule-${run.scheduleId.toString()}`,
 		});
 		return;

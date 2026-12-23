@@ -56,6 +56,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	codeAppPairings: true, // the desktop app's ten-minute pairing expectation (appPairing.ts); userId; dropped on merge, erased with the account
 	cloudEnvironments: true, // a person's hosted agent environment (ADR 0130); the stray's is dropped on a merge, erased with the account
 	cloudEnvTokens: true, // the short-lived access tokens handed to it; owner-keyed, expire by TTL
+	cloudRemovals: false, // machines still to remove for erased or merged accounts: environment id and the manager's owner string; must survive the erasure that writes it
 	codeAudit: true,
 	codeRelayTickets: true, // a relayed-coordination approval in flight (ADR 0121); owner-keyed, deleted on merge, erased with the account
 	codeRelayLedger: true, // hop and depth of sessions on a person's computers, 24 hours; deleted on merge, erased with the account

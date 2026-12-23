@@ -19,6 +19,7 @@ const flags = vi.hoisted(() => ({
 	turn: vi.fn(),
 	create: vi.fn(),
 	notify: vi.fn(async () => ({})),
+	serverSandbox: false,
 	groups: [] as string[],
 }));
 vi.mock("#lib/server/projects.ts", async (original) => ({
@@ -40,6 +41,16 @@ vi.mock("#lib/server/models.ts", () => ({
 	defaultModel: undefined,
 	validateModel: () => z.enum(["test-model", "other-model"]),
 }));
+vi.mock("#lib/server/codeExecution/backend.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/codeExecution/backend.ts")>();
+	return {
+		...real,
+		executionBackend: () =>
+			flags.serverSandbox
+				? { ...real.executionBackend(), supportsUnattended: true }
+				: real.executionBackend(),
+	};
+});
 vi.mock("#lib/server/push/notify.ts", () => ({ notifyUser: flags.notify }));
 vi.mock("../../../routes/conversation/[id]/+server", () => ({
 	POST: (event: unknown) => flags.turn(event),
@@ -400,6 +411,21 @@ describe("a run in the same chat", () => {
 		expect(data.inputs).toMatch(/^\[Scheduled run of "Weekly news", every Monday at 08:00/);
 		expect(data.inputs).toContain("no Python sandbox");
 		expect(data.inputs.endsWith("\n\nsummarise the news on X")).toBe(true);
+	});
+
+	it("does not tell the model there is no sandbox where a server one runs unattended", async () => {
+		flags.serverSandbox = true;
+		try {
+			const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
+			await runNow(person.user._id, schedule._id.toString());
+
+			const event = flags.turn.mock.calls[0][0] as { request: Request };
+			const data = JSON.parse(String((await event.request.formData()).get("data")));
+			expect(data.inputs).toMatch(/^\[Scheduled run of "Weekly news"/);
+			expect(data.inputs).not.toContain("Python");
+		} finally {
+			flags.serverSandbox = false;
+		}
 	});
 
 	it("marks the chat unread and tells the person it answered", async () => {

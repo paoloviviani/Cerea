@@ -39,18 +39,32 @@ describe("scheduledRunHeader", () => {
 });
 
 describe("scheduledChatHeader", () => {
-	it("says what an unattended chat run cannot do", async () => {
+	const chat = async (python: boolean) => {
 		const { scheduledChatHeader } = await import("./runHeader");
-		const header = scheduledChatHeader({
+		return scheduledChatHeader({
 			name: 'Weekly "news"',
 			recurrence: { type: "weekly", day: 1, at: "08:00" },
 			timezone: "Europe/Rome",
 			previousRunAt: null,
 			now: new Date("2026-10-26T08:00:00Z"),
+			python,
 		});
-		expect(header).toBe(
-			'[Scheduled run of "Weekly news", every Monday at 08:00 (Europe/Rome); previous run none; ' +
+	};
+	const START =
+		'[Scheduled run of "Weekly news", every Monday at 08:00 (Europe/Rome); previous run none; ';
+
+	it("says what an unattended chat run cannot do", async () => {
+		expect(await chat(false)).toBe(
+			START +
 				"unattended: nobody is watching, so there is no Python sandbox and no question can be asked, " +
+				"and any tool that needs approval is refused]"
+		);
+	});
+
+	it("does not say there is no Python sandbox where a run can use one", async () => {
+		expect(await chat(true)).toBe(
+			START +
+				"unattended: nobody is watching, so no question can be asked, " +
 				"and any tool that needs approval is refused]"
 		);
 	});
