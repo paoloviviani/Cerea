@@ -813,7 +813,9 @@
 		// (stale-while-revalidate); a rollback's re-run never does.
 		const cached = skipCacheOnce ? undefined : untrack(() => getTranscript(key));
 		skipCacheOnce = false;
-		const staged = cached !== undefined;
+		let staged = cached !== undefined;
+		// From a `reset` until its history is whole.
+		let rebuilding = false;
 		pending = false;
 		if (cached) {
 			messages = [...cached.messages];
@@ -885,6 +887,7 @@
 						onCompaction: (c) => (lastCompaction = c),
 						onChildActivity: (childId) => noteChildActivity(childId),
 						onHistoryDone: () => {
+							rebuilding = false;
 							if (staged) swapIn();
 							else historyPending = false;
 							saveTranscript(key);
@@ -899,7 +902,16 @@
 							historyBefore = meta.before ?? null;
 						},
 						onReset: () => {
-							// A new epoch: the cached copy is of the old one.
+							// What is on screen stays until the new history is whole,
+							// as a cached copy does.
+							if (!historyPending && !cachedView) {
+								messages = [...target];
+								staged = true;
+								swapped = false;
+								cachedView = true;
+							}
+							rebuilding = true;
+							// A cached copy is of what is being replaced.
 							dropTranscript(key);
 							usage = null;
 							lastCompaction = null;
@@ -932,7 +944,7 @@
 					// here would open it while the new history is still folding.
 					if (!abort.signal.aborted) {
 						historyPending = false;
-						if (staged && target.length > 0) swapIn();
+						if (staged && !rebuilding && target.length > 0) swapIn();
 					}
 				}
 			})();
@@ -941,7 +953,7 @@
 			abort.abort();
 			// Leaving the session (or re-running for the same one): keep the
 			// transcript for the way back, unless a rollback just changed it.
-			if (!skipCacheOnce) saveTranscript(key);
+			if (!skipCacheOnce && !rebuilding) saveTranscript(key);
 		};
 	});
 

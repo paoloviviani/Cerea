@@ -739,6 +739,44 @@ describe("AgentView transcript cache", () => {
 	});
 });
 
+describe("AgentView stream reset", () => {
+	const history = (text: string) => [
+		{ type: "user", text },
+		{ type: MessageUpdateType.TurnState, state: "done", serverNow: 0 },
+	];
+
+	it("keeps the transcript on screen until the new history is whole", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await arrive(history("before the reset"));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+
+		push({ type: "reset" });
+		for (const frame of history("half of the new one")) push(frame);
+		await vi.waitFor(() => expect(fake.live).toHaveLength(0));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+		await expect.element(screen.getByText("half of the new one")).not.toBeInTheDocument();
+
+		push({ type: "historyDone" });
+		await expect.element(screen.getByText("half of the new one")).toBeVisible();
+		await expect.element(screen.getByText("before the reset")).not.toBeInTheDocument();
+	});
+
+	it("keeps no copy of a transcript left while it is being rebuilt", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await arrive(history("before the reset"));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+
+		push({ type: "reset" });
+		for (const frame of history("half of the new one")) push(frame);
+		await vi.waitFor(() => expect(fake.live).toHaveLength(0));
+		screen.unmount();
+
+		expect(getTranscript("d1:a1")).toBeUndefined();
+	});
+});
+
 describe("AgentView header block on a phone", () => {
 	it("takes no space when there is no forked-from or spawned-by line", async () => {
 		await browserPage.viewport(400, 800);
