@@ -933,6 +933,61 @@ describe("a send that lost its claim and then goes on", () => {
 		expect(model.runs).toHaveLength(1);
 	});
 
+	/** A send that failed after taking over, leaving its claim; the first call still held. */
+	async function claimLeft(id: string, body: ReturnType<typeof newSend>) {
+		const first = await takenOver(id, body);
+		expect((await send(id, body)).status).toBe(500);
+		return first;
+	}
+
+	it("takes other content under the ids of a send that sent nothing", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const first = await claimLeft(id, body);
+
+		const corrected = await send(id, { ...body, text: "Corrected" });
+
+		expect(corrected.status, JSON.stringify(corrected.body)).toBe(202);
+		await ended(body.replyId);
+		// The first call goes on: its ids are taken, and what answers them is not its own.
+		first.go();
+		const late = await first.answer;
+		expect([late.status, late.body.code]).toEqual([409, "send_mismatch"]);
+		await onePair(id, body);
+		expect((await messageOf(id, body.messageId)).content).toBe("Corrected");
+		expect(model.runs).toHaveLength(1);
+	});
+
+	it("says the ids are in use when the first call's messages are there by then", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const first = await claimLeft(id, body);
+		let stored: () => void = () => {};
+		let go: () => void = () => {};
+		const reached = new Promise<void>((resolve) => (stored = resolve));
+		const held = new Promise<void>((resolve) => (go = resolve));
+		sendHooks.reached = async (step) => {
+			if (step !== "stored") return;
+			sendHooks.reached = async () => {};
+			stored();
+			await held;
+		};
+		first.go();
+		await reached;
+
+		const corrected = await send(id, { ...body, text: "Corrected" });
+
+		expect([corrected.status, corrected.body.code]).toEqual([409, "id_in_use"]);
+		expect(await collections.messageSendClaims.countDocuments()).toBe(0);
+		// The first call then removes its own messages, and the ids are free.
+		go();
+		expect((await first.answer).status).toBe(503);
+		expect((await conversation(id)).messages).toHaveLength(1);
+		expect((await send(id, { ...body, text: "Corrected" })).status).toBe(202);
+		await ended(body.replyId);
+		await onePair(id, body);
+	});
+
 	it.each(PAUSES)("leaves no record of a chat deleted after '%s'", async (step) => {
 		const { id, _id } = await chat();
 		const body = newSend({ uploads: [await upload(owner, "file text")] });

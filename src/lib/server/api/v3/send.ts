@@ -198,6 +198,11 @@ async function claimSend(
 		// Freed by a send that failed: take it.
 		if (!held) continue;
 		if (held.fingerprint !== fingerprint) {
+			// Left by a send that failed: nothing was sent, so these ids may carry other content.
+			if (held.holder === "") {
+				await collections.messageSendClaims.deleteOne({ _id: held._id, holder: "" });
+				continue;
+			}
 			throw new ApiProblem("send_mismatch", "Another message was already sent with this id.");
 		}
 		if (held.state === "started" && held.answer) {
@@ -566,11 +571,18 @@ async function undo(
 }
 
 /** What a call that lost its claim answers: what the one that has it did, or come back. */
-async function lostAnswer(conversationId: ObjectId, replyId: string): Promise<SendAnswer> {
+async function lostAnswer(
+	conversationId: ObjectId,
+	{ replyId, fingerprint }: MessageSendClaim
+): Promise<SendAnswer> {
 	if (!(await collections.conversations.countDocuments({ _id: conversationId }, { limit: 1 }))) {
 		throw noConversation();
 	}
 	const current = await collections.messageSendClaims.findOne({ conversationId, replyId });
+	// Other content took these ids after this call's claim was deleted: its answer is not this one's.
+	if (current && current.fingerprint !== fingerprint) {
+		throw new ApiProblem("send_mismatch", "Another message was already sent with this id.");
+	}
 	if (current?.state === "started" && current.answer) {
 		return answerAgain(conversationId, current.answer);
 	}
@@ -670,7 +682,7 @@ async function start(
 			logger.error({ err: undoErr }, "send_undo_failed: a repeat takes over");
 			return true;
 		});
-		if (!held) return lostAnswer(conversationId, claim.replyId);
+		if (!held) return lostAnswer(conversationId, claim);
 		throw err;
 	} finally {
 		clearInterval(beat);
