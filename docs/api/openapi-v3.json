@@ -7024,6 +7024,17 @@
 					}
 				],
 				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "Prefer",
+						"in": "header",
+						"required": false,
+						"description": "`return=minimal` (RFC 7240) asks for no body: the change is made and answered 204, without the wait for the answer to be built.",
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -7219,6 +7230,17 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/Settings"
+								}
+							}
+						}
+					},
+					"204": {
+						"description": "Success, with no body: the request said `Prefer: return=minimal`.",
+						"headers": {
+							"Preference-Applied": {
+								"description": "`return=minimal`.",
+								"schema": {
+									"type": "string"
 								}
 							}
 						}
