@@ -3,8 +3,17 @@
  * you", opening it lands on the session, answering clears the mark; a session no chat started has
  * its own row; Computers starts closed and stays open after a reload.
  */
-import { ObjectId } from "mongodb";
-import { test, expect, E2E_APP_BASE, openComputers, stubCodeStatus } from "./fixtures";
+import { ObjectId, type Db } from "mongodb";
+import type { Locator } from "playwright/test";
+import {
+	test,
+	expect,
+	seedConversation,
+	waitForHydration,
+	E2E_APP_BASE,
+	openComputers,
+	stubCodeStatus,
+} from "./fixtures";
 import { openShop } from "../scripts/docs-screenshots/common";
 
 test("@smoke a chat with a waiting session says so, and opening it leads to the session", async ({
@@ -122,4 +131,103 @@ test("a link in a dialog keeps client-side navigation while the computers' menus
 	// A full load would follow the address change at once; give it time to happen.
 	await page.waitForTimeout(1500);
 	expect(await page.evaluate(() => (window as { kept?: boolean }).kept)).toBe(true);
+});
+
+/** A signed-in user, and a project of theirs holding two chats. */
+async function seedProjectChats(db: Db, sessionId: string) {
+	const now = new Date();
+	const { insertedId: userId } = await db.collection("users").insertOne({
+		username: "e2e-owner",
+		name: "E2E Owner",
+		hfUserId: "e2e-owner-sub",
+		createdAt: now,
+		updatedAt: now,
+	});
+	await db.collection("sessions").insertOne({
+		sessionId,
+		userId,
+		expiresAt: new Date(now.getTime() + 24 * 3600 * 1000),
+		createdAt: now,
+		updatedAt: now,
+		oauth: { token: { value: "t", expiresAt: new Date(now.getTime() + 3600 * 1000) } },
+	});
+	await db.collection("settings").updateOne({ sessionId }, { $set: { userId } });
+	const projectId = new ObjectId();
+	await db.collection("projects").insertOne({
+		_id: projectId,
+		userId,
+		name: "Budget",
+		instructions: "",
+		knowledgeBaseIds: [],
+		indexPastChats: false,
+		retrievalLimit: 6,
+		shares: [],
+		createdAt: now,
+		updatedAt: now,
+	});
+	for (const title of ["Travel costs", "Hotel bookings", "Office rent"]) {
+		await seedConversation(db, sessionId, { title, raw: { userId, projectId } });
+	}
+}
+
+test("a project chat stays in step in the date list and under Projects", async ({
+	page,
+	db,
+	session,
+}) => {
+	await seedProjectChats(db, session.sessionId);
+	await page.goto(`${E2E_APP_BASE}/`);
+	await waitForHydration(page);
+	const nav = page.locator("nav.app-sidebar");
+	const list = nav.getByTestId("sidebar-list");
+	await nav.getByRole("button", { name: "Expand Projects" }).click();
+	await nav.getByRole("button", { name: "Expand Budget" }).click();
+	// A row under Projects is one outside the date list.
+	const rows = (title: string) => nav.locator("div.group").filter({ hasText: title });
+	await expect(rows("Travel costs")).toHaveCount(2);
+
+	// Renamed under Projects (which sits above the list): the list follows.
+	await rows("Travel costs").first().getByRole("link").dblclick();
+	const box = nav.locator("div.group input");
+	await box.fill("Train fares");
+	await box.press("Enter");
+	await expect(list.locator("div.group", { hasText: "Train fares" })).toBeVisible();
+	await expect(rows("Train fares")).toHaveCount(2);
+
+	const remove = async (row: Locator) => {
+		await row.hover();
+		await row.getByRole("button", { name: "Chat actions" }).click();
+		await page.getByRole("menuitem", { name: "Delete" }).click();
+		await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+	};
+	// Deleted from the list: its row under Projects goes too.
+	await remove(list.locator("div.group", { hasText: "Hotel bookings" }));
+	await expect(rows("Hotel bookings")).toHaveCount(0);
+	// Deleted under Projects: the list follows.
+	await remove(rows("Train fares").first());
+	await expect(rows("Train fares")).toHaveCount(0);
+
+	// The project goes with its chats: they leave the list.
+	await nav.getByRole("button", { name: "Manage Budget" }).click();
+	await page.getByRole("menuitem", { name: "Delete" }).click();
+	await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+	await expect(rows("Office rent")).toHaveCount(0);
+});
+
+test.describe("on a touch screen wide enough for the sidebar", () => {
+	test.use({ hasTouch: true, isMobile: true, viewport: { width: 1024, height: 800 } });
+
+	test("the menu of a badged row stays a full-size target", async ({ page, db, session }) => {
+		await seedProjectChats(db, session.sessionId);
+		await page.goto(`${E2E_APP_BASE}/`);
+		await waitForHydration(page);
+		const row = page
+			.locator("nav.app-sidebar")
+			.getByTestId("sidebar-list")
+			.locator("div.group", { hasText: "Travel costs" });
+		await expect(row.getByTestId("conv-project")).toBeVisible();
+		const menu = row.getByRole("button", { name: "Chat actions" });
+		await expect(menu).toHaveCSS("opacity", "1");
+		expect((await menu.boundingBox())?.width).toBeGreaterThanOrEqual(24);
+	});
 });
