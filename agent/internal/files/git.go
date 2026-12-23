@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -142,6 +143,8 @@ func gitFail(stderr string, err error) error {
 	switch {
 	case strings.Contains(low, "please tell me who you are") || strings.Contains(low, "empty ident") || strings.Contains(low, "unable to auto-detect email"):
 		return fmt.Errorf("%w: git on this computer has no name and email: run git config --global user.name and user.email", ErrInvalid)
+	case strings.Contains(low, "outside of your sparse-checkout"):
+		return fmt.Errorf("%w: files outside this sparse checkout were not staged", ErrInvalid)
 	case strings.Contains(low, "would be overwritten") || strings.Contains(low, "local changes"):
 		return fmt.Errorf("%w: your changes would be overwritten: commit or discard them first", ErrInvalid)
 	case strings.Contains(low, "index.lock"):
@@ -185,7 +188,7 @@ func (s *Service) gitPath(rel string) (string, error) {
 	if rel == "." || isGitDir(rel) {
 		return "", fmt.Errorf("%w: not a file path", ErrInvalid)
 	}
-	if s.Redacted(rel) {
+	if s.deniedPath(rel, map[string]bool{}) {
 		return "", fmt.Errorf("%w: hidden by this machine's policy", ErrForbidden)
 	}
 	return rel, nil
@@ -208,8 +211,9 @@ func (s *Service) GitStatus(ctx context.Context, root string) (GitStatusResult, 
 	if st.Branch == "(detached)" {
 		res.Detached = true
 	}
+	memo := map[string]bool{}
 	for _, e := range st.Entries {
-		if isGitDir(e.Path) || s.Redacted(e.Path) || (e.OrigPath != "" && s.Redacted(e.OrigPath)) {
+		if isGitDir(e.Path) || s.deniedPath(e.Path, memo) || (e.OrigPath != "" && s.deniedPath(e.OrigPath, memo)) {
 			continue
 		}
 		res.Entries = append(res.Entries, e)
@@ -217,10 +221,16 @@ func (s *Service) GitStatus(ctx context.Context, root string) (GitStatusResult, 
 	return res, nil
 }
 
+var errFolderDiff = fmt.Errorf("%w: that is a folder: compare one file at a time", ErrInvalid)
+
 // gitBlob reads one object as text; ok is false when it does not exist.
 func gitBlob(ctx context.Context, root, spec string) (body string, ok bool, err error) {
-	if _, _, e := gitRun(ctx, root, false, "", "cat-file", "-e", spec); e != nil {
+	kind, _, e := gitRun(ctx, root, false, "", "cat-file", "-t", spec)
+	if e != nil {
 		return "", false, nil
+	}
+	if strings.TrimSpace(kind) == "tree" {
+		return "", true, errFolderDiff
 	}
 	size, _, e := gitRun(ctx, root, false, "", "cat-file", "-s", spec)
 	if e != nil {
@@ -237,6 +247,10 @@ func gitBlob(ctx context.Context, root, spec string) (body string, ok bool, err 
 	}
 	return out, true, nil
 }
+
+// indexEntry names rel in the index. The stage is written out, or git would
+// read a name that starts like "1:" as naming one.
+func indexEntry(rel string) string { return ":0:" + rel }
 
 // GitDiff returns the two sides of one file. Unstaged: the index against the
 // working file. Staged: HEAD against the index.
@@ -257,12 +271,22 @@ func (s *Service) GitDiff(ctx context.Context, root, rel string, staged bool) (G
 		if res.Base, baseOK, err = gitBlob(ctx, root, "HEAD:"+rel); err != nil {
 			return GitDiffResult{}, err
 		}
-		if res.Current, curOK, err = gitBlob(ctx, root, ":"+rel); err != nil {
+		if res.Current, curOK, err = gitBlob(ctx, root, indexEntry(rel)); err != nil {
 			return GitDiffResult{}, err
 		}
+		// A folder HEAD does not have is no object in either place.
+		if !baseOK && !curOK {
+			out, _, _ := gitRun(ctx, root, false, "", "ls-files", "-z", "--cached", "--", rel)
+			if strings.HasPrefix(out, rel+"/") {
+				return GitDiffResult{}, errFolderDiff
+			}
+		}
 	} else {
-		if res.Base, baseOK, err = gitBlob(ctx, root, ":"+rel); err != nil {
+		if res.Base, baseOK, err = gitBlob(ctx, root, indexEntry(rel)); err != nil {
 			return GitDiffResult{}, err
+		}
+		if info, serr := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); serr == nil && info.IsDir() && !baseOK {
+			return GitDiffResult{}, errFolderDiff
 		}
 		r, rerr := s.Read(root, rel, 0, 0, "")
 		switch {
@@ -313,6 +337,51 @@ func (s *Service) gitPaths(paths []string) ([]string, error) {
 	return out, nil
 }
 
+// checkListed refuses a stage or unstage that would act on a hidden file:
+// changed is what git would act on under rels. git is then given rels as they
+// are, so sparse checkouts, submodules and renames behave as in a terminal.
+func (s *Service) checkListed(rels, changed []string) error {
+	memo := map[string]bool{}
+	for _, p := range changed {
+		if !s.deniedPath(p, memo) {
+			continue
+		}
+		for _, rel := range rels {
+			if p == rel || strings.HasPrefix(p, rel+"/") {
+				return fmt.Errorf("%w: %s holds a file hidden by this machine's policy: choose its other files one by one", ErrForbidden, rel)
+			}
+		}
+		return fmt.Errorf("%w: hidden by this machine's policy", ErrForbidden)
+	}
+	return nil
+}
+
+// wouldStage lists what `git add -A` would change under rels: what differs
+// between the index and the work tree, untracked files included.
+func wouldStage(ctx context.Context, root string, rels []string) ([]string, error) {
+	out, errs, err := gitRun(ctx, root, false, "", append([]string{"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty", "--"}, rels...)...)
+	if err != nil {
+		return nil, gitFail(errs, err)
+	}
+	var paths []string
+	for _, e := range strings.Split(out, "\x00") {
+		// "XY path": Y is the work tree side, blank when only the index differs.
+		if len(e) > 3 && e[1] != ' ' {
+			paths = append(paths, strings.TrimSuffix(e[3:], "/"))
+		}
+	}
+	return paths, nil
+}
+
+// wouldUnstage lists what is staged under rels.
+func wouldUnstage(ctx context.Context, root string, rels []string) ([]string, error) {
+	out, errs, err := gitRun(ctx, root, false, "", append([]string{"diff", "--cached", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "--"}, rels...)...)
+	if err != nil {
+		return nil, gitFail(errs, err)
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
+}
+
 // GitStage puts the files' working state into the index (a deletion too).
 func (s *Service) GitStage(ctx context.Context, root string, paths []string) error {
 	rels, err := s.gitPaths(paths)
@@ -322,6 +391,13 @@ func (s *Service) GitStage(ctx context.Context, root string, paths []string) err
 	ctx, cancel := context.WithTimeout(ctx, gitWriteTimeout)
 	defer cancel()
 	if err := gitTop(ctx, root); err != nil {
+		return err
+	}
+	changed, err := wouldStage(ctx, root, rels)
+	if err != nil {
+		return err
+	}
+	if err := s.checkListed(rels, changed); err != nil {
 		return err
 	}
 	_, errs, err := gitRun(ctx, root, true, "", append([]string{"add", "-A", "--"}, rels...)...)
@@ -342,12 +418,19 @@ func (s *Service) GitUnstage(ctx context.Context, root string, paths []string) e
 	if err := gitTop(ctx, root); err != nil {
 		return err
 	}
-	args := []string{"reset", "-q", "HEAD", "--"}
+	changed, err := wouldUnstage(ctx, root, rels)
+	if err != nil {
+		return err
+	}
+	if err := s.checkListed(rels, changed); err != nil {
+		return err
+	}
+	args := []string{"reset", "-q", "HEAD"}
 	if _, _, herr := gitRun(ctx, root, false, "", "rev-parse", "--verify", "-q", "HEAD"); herr != nil {
 		// No commit yet: there is no HEAD to reset to.
-		args = []string{"rm", "--cached", "-r", "-q", "--"}
+		args = []string{"rm", "--cached", "-r", "-q"}
 	}
-	_, errs, err := gitRun(ctx, root, true, "", append(args, rels...)...)
+	_, errs, err := gitRun(ctx, root, true, "", append(append(args, "--"), rels...)...)
 	if err != nil {
 		return gitFail(errs, err)
 	}
