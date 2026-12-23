@@ -87,6 +87,11 @@ the safety poll `pollInterval("liveFeed")` finds the same changes: every 10 seco
 the bus is down. A reply or task that was active and is no longer in the answer is read by its id,
 because its end can carry an older `updatedAt` than the last look.
 
+The reader is made by whichever stream came first and may outlive its token or its app sign-in, so
+no source asks the gateway: a refusal of that old token would be taken as the user's. `computer`
+is therefore not filtered by the user's rights. A doorbell for connectors or computers alone reads
+only that list, so a connection that flaps does not have everything else read at each ring.
+
 The conversation list is all of a user's conversations, so it is read only on its doorbell, after a
 reply ended, and otherwise every 60 seconds (15 with the bus down). The index
 `{ userId, sessionId, archivedAt, title, _id }` covers the read: keep its projection to `_id`,

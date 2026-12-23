@@ -4,6 +4,9 @@
  * arrived (ADR 0160): doorbells only make it look sooner. All the streams of one user in this
  * process share one reader, so another open stream costs no query. Agent sessions (step 3) are one
  * more source here: a field of the snapshot and an event kind of their own.
+ *
+ * The reader outlives the request that made it, whose token it must therefore never send to the
+ * gateway: a source reads records and decides nothing that would need to ask.
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -18,7 +21,7 @@ import {
 	connectorsChannel,
 	liveChannelsFor,
 } from "#lib/server/bus/channels.ts";
-import { computerRights, visibleComputers } from "#lib/server/code/computers.ts";
+import { ownedComputers } from "#lib/server/code/computers.ts";
 import { isMachineOnline } from "#lib/server/code/machines.ts";
 import { upgradeRunView } from "#lib/galopinUpgrade.ts";
 import {
@@ -374,8 +377,10 @@ function connectorList(locals: App.Locals) {
 }
 
 /**
- * The computers the user sees, each with what `GET /computers` would show change. Not when it was
- * last seen or last listed: a heartbeat says nothing new.
+ * The user's computers, each with what `GET /computers` would show change. Not when it was last
+ * seen or last listed: a heartbeat says nothing new. No right is looked at, since that would ask
+ * the gateway: the event is the id of the user's own computer and no more, and what they may see of
+ * it is decided when they read the list.
  */
 function computerList(locals: App.Locals, holdMs: number, later: () => void) {
 	let known: Map<string, string> | undefined;
@@ -385,7 +390,7 @@ function computerList(locals: App.Locals, holdMs: number, later: () => void) {
 		async read() {
 			const user = locals.user;
 			if (!user) return () => [];
-			const devices = await visibleComputers(user._id, await computerRights(locals));
+			const devices = await ownedComputers(user._id);
 			return () => {
 				const now = new Map(
 					devices.map((device) => {
@@ -475,6 +480,9 @@ class UserFeed {
 	private waiters: { resolve(): void; reject(err: unknown): void }[] = [];
 	private wake: (() => void) | undefined;
 	private rung = false;
+	/** A doorbell that is not only about connectors or computers, which have their own readers. */
+	private liveRung = false;
+	private liveReadAt = 0;
 	private listChanged = false;
 	private listReadAt = 0;
 	private passedAt = 0;
@@ -495,7 +503,7 @@ class UserFeed {
 		this.connectors = connectorList(locals);
 		this.computers = computerList(locals, computerHoldMs, () => {
 			this.computersChanged = true;
-			this.ring();
+			this.ring(false);
 		});
 		const owner = locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId };
 		// Rows of a re-keyed user ring under any of their keys.
@@ -506,16 +514,27 @@ class UserFeed {
 		const computers = owners.map(computersChannel);
 		this.offs = [
 			bus.subscribe(chats, () => (this.listChanged = true)),
-			...connectors.map((channel) => bus.subscribe(channel, () => (this.connectorsChanged = true))),
-			...computers.map((channel) => bus.subscribe(channel, () => (this.computersChanged = true))),
-			...[...new Set([...owners.flatMap(liveChannelsFor), chats, ...connectors, ...computers])].map(
-				(channel) => bus.subscribe(channel, () => this.ring())
+			...connectors.map((channel) =>
+				bus.subscribe(channel, () => {
+					this.connectorsChanged = true;
+					this.ring(false);
+				})
+			),
+			...computers.map((channel) =>
+				bus.subscribe(channel, () => {
+					this.computersChanged = true;
+					this.ring(false);
+				})
+			),
+			...[...new Set([...owners.flatMap(liveChannelsFor), chats])].map((channel) =>
+				bus.subscribe(channel, () => this.ring())
 			),
 		];
 		void this.run();
 	}
 
-	private ring() {
+	private ring(live = true) {
+		if (live) this.liveRung = true;
 		this.rung = true;
 		this.wake?.();
 	}
@@ -529,7 +548,8 @@ class UserFeed {
 				this.wake = undefined;
 				resolve();
 			};
-			const timer = setTimeout(done, pollInterval("liveFeed"));
+			const sinceLive = Date.now() - this.liveReadAt;
+			const timer = setTimeout(done, Math.max(0, pollInterval("liveFeed") - sinceLive));
 			timer.unref?.();
 			this.wake = done;
 		});
@@ -542,11 +562,17 @@ class UserFeed {
 			if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
 			if (this.stopped) return;
 			const waiters = this.waiters.splice(0);
+			const live =
+				this.liveRung ||
+				waiters.length > 0 ||
+				Date.now() - this.liveReadAt >= pollInterval("liveFeed");
 			this.rung = false;
+			this.liveRung = false;
 			this.passedAt = Date.now();
+			if (live) this.liveReadAt = this.passedAt;
 			this.passing = true;
 			try {
-				await this.pass();
+				await this.pass(live);
 				for (const waiter of waiters) waiter.resolve();
 			} catch (err) {
 				// The clients reconnect and get a new snapshot from a new reader.
@@ -568,13 +594,17 @@ class UserFeed {
 		}
 	}
 
-	private async pass() {
-		const [reply, ...others] = await Promise.all(
-			[this.replies, this.approvals, this.tasks, this.schedules].map((s: Source) => s.read())
-		);
-		const ended = reply();
-		this.emit(ended);
-		for (const apply of others) this.emit(apply());
+	/** `live`: whether replies, approvals, tasks and schedule runs are read too. */
+	private async pass(live: boolean) {
+		let ended: Event[] = [];
+		if (live) {
+			const [reply, ...others] = await Promise.all(
+				[this.replies, this.approvals, this.tasks, this.schedules].map((s: Source) => s.read())
+			);
+			ended = reply();
+			this.emit(ended);
+			for (const apply of others) this.emit(apply());
+		}
 		// A finished reply may have titled its conversation.
 		const due = CHATS_POLL_MS[getBus().isUp() ? "up" : "down"];
 		if (this.listChanged || ended.length || Date.now() - this.listReadAt >= due) {
@@ -596,7 +626,7 @@ class UserFeed {
 
 	/** Resolves once the records are current enough for a new stream's snapshot. */
 	private current(): Promise<void> {
-		const justRead = !this.passing && !this.rung && Date.now() - this.passedAt < this.minGapMs;
+		const justRead = !this.passing && !this.rung && Date.now() - this.liveReadAt < this.minGapMs;
 		if (justRead) return Promise.resolve();
 		return new Promise((resolve, reject) => {
 			this.waiters.push({ resolve, reject });

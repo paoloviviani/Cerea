@@ -42,19 +42,23 @@ export const inConnectorsList = (device: CodeDevice) =>
 const visible = (device: CodeDevice, rights: ComputerRights) =>
 	(rights.agents && inAgentsList(device)) || (rights.connectors && inConnectorsList(device));
 
-/** The computers the user sees, one query. */
-export async function visibleComputers(
-	userId: ObjectId,
-	rights: ComputerRights
-): Promise<CodeDevice[]> {
-	if (!anyRight(rights)) return [];
-	const rows = await collections.codeDevices
+/** Every computer of the user's that a list could hold, whatever their rights, one query. */
+export async function ownedComputers(userId: ObjectId): Promise<CodeDevice[]> {
+	return collections.codeDevices
 		.find({
 			userId: await ownerFilterValue(userId),
 			$or: [{ status: { $ne: "revoked" } }, { revokedAt: { $exists: true } }],
 		})
 		.toArray();
-	return rows.filter((device) => visible(device, rights));
+}
+
+/** The computers the user sees. */
+export async function visibleComputers(
+	userId: ObjectId,
+	rights: ComputerRights
+): Promise<CodeDevice[]> {
+	if (!anyRight(rights)) return [];
+	return (await ownedComputers(userId)).filter((device) => visible(device, rights));
 }
 
 /** One computer the user sees, or null: another user's reads like one that does not exist. */
