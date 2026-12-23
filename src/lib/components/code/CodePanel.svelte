@@ -21,7 +21,6 @@
 	import { base } from "#lib/utils/base.ts";
 	import { browser } from "$app/env";
 	import LucideCodeXml from "~icons/lucide/code-xml";
-	import LucideLaptop from "~icons/lucide/laptop";
 	import AgentView from "./AgentView.svelte";
 	import AgentsStart from "./AgentsStart.svelte";
 	import WorkspaceScreen from "./WorkspaceScreen.svelte";
@@ -29,7 +28,8 @@
 	import CodeReauthCard from "./CodeReauthCard.svelte";
 	import { codeReauth } from "#lib/stores/codeReauth.svelte.ts";
 	import { loadCodeStatus } from "#lib/codeApi.ts";
-	import { codeNav } from "#lib/stores/codeNav.svelte.ts";
+	import AgentsFirstRun from "./AgentsFirstRun.svelte";
+	import { setComputersOpen } from "#lib/stores/codeComputers.svelte.ts";
 	import { codeDeviceList, useCodeDevicePoll } from "#lib/stores/codeDeviceList.svelte.ts";
 	import { openMobileNav } from "#lib/components/MobileNav.svelte";
 	import * as s from "#lib/components/overlay/styles.ts";
@@ -90,11 +90,10 @@
 		if (codeReauth.checked && !codeReauth.required) return useCodeDevicePoll({ fast: true });
 	});
 
-	/** The empty panes point at the Agents panel, which is where pairing
-	 * and every other action now live. On a phone that means opening the
-	 * drawer with the panel switched. */
+	/** The start screen points at the machine tree, where pairing and every other action
+	 * live: the sidebar's Computers branch, opened; on a phone in the drawer. */
 	function openAgentsPanel() {
-		codeNav.view = "agents";
+		setComputersOpen(true);
 		if (browser && window.innerWidth < 768) openMobileNav();
 	}
 </script>
@@ -157,24 +156,8 @@
 			{:else if codeDeviceList.devices.length > 0}
 				<AgentsStart onopenpanel={openAgentsPanel} />
 			{:else}
-				<!-- The empty state is deliberately small and generously
-				     surrounded: a faint dashed box adrift in the pane reads as
-				     "nothing here yet", while a full-width panel would read as
-				     a surface to work in. Local classes, not `s.EMPTY` — the
-				     shared constants size for settings pages, not this pane. -->
-				<div
-					class="pointer-events-auto scrollbar-custom flex min-h-0 flex-1 overflow-y-auto p-8 sm:p-24"
-				>
-					<div class="m-auto flex w-full max-w-xs flex-col items-center px-4 py-10 text-center">
-						<LucideLaptop class="mb-4 size-8 text-ink-faint" />
-						<p class="mb-1 text-sm font-medium text-ink">{m["code.panel.no_devices"]()}</p>
-						<p class="mb-5 text-sm text-ink-muted">{m["code.panel.pair_prompt"]()}</p>
-						<!-- On a wider screen the Agents panel is beside this; on a phone it is in the drawer. -->
-						<button onclick={openAgentsPanel} class="{s.PRIMARY} md:hidden">
-							<LucideCodeXml class="size-4" />
-							{m["code.panel.open_agents"]()}
-						</button>
-					</div>
+				<div class="pointer-events-auto scrollbar-custom flex min-h-0 flex-1 overflow-y-auto">
+					<AgentsFirstRun />
 				</div>
 			{/if}
 		{/key}

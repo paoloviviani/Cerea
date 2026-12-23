@@ -288,6 +288,15 @@ async function call<E extends CodeEndpoint>(
 	return data;
 }
 
+/** Which chat started each session, for the sidebar (`/api/v2/code/session-chats`). */
+export async function listSessionChats(): Promise<{
+	links: { deviceId: string; sessionId: string; conversationId: string }[];
+}> {
+	return unwrap(
+		await fetch(`${root()}/session-chats`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
+	);
+}
+
 /** Device calls give up after this long, so a hung request surfaces as an
  * error instead of leaving a button busy until the page is reloaded. */
 const DEVICE_TIMEOUT_MS = 20_000;

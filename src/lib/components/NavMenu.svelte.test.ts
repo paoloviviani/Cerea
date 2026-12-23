@@ -2,17 +2,16 @@ import NavMenu from "./NavMenu.svelte";
 import { chatListBody } from "./__tests__/chatList.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import { page as browserPage } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
 import superjson from "superjson";
 import {
 	codeReauth,
 	resetCodeReauth,
 	flagCodeReauth,
-	signOutRedirect,
 } from "#lib/stores/codeReauth.svelte.ts";
-import { clearCodeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
-import { codeNav } from "#lib/stores/codeNav.svelte.ts";
-import { codeNeedsYou, publishPending, clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";
+import { clearCodePanelCache } from "#lib/stores/codeTreeCache.svelte.ts";
+import { computersBranch } from "#lib/stores/codeComputers.svelte.ts";
+import { clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";
 import { ACTIVE_GENERATIONS_CONTEXT_KEY } from "#lib/stores/activeGenerations.svelte.ts";
 
 // NavMenu mounts the sidebar tree, whose project rows read the
@@ -22,9 +21,14 @@ import { ACTIVE_GENERATIONS_CONTEXT_KEY } from "#lib/stores/activeGenerations.sv
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
 
 const listDevices = vi.hoisted(() => vi.fn());
+const listAgents = vi.hoisted(() => vi.fn());
+const listSessionChats = vi.hoisted(() => vi.fn());
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
 	listDevices,
+	listAgents,
+	listSessionChats,
+	listWorkspaces: vi.fn(async () => ({ workspaces: [] })),
 }));
 
 /**
@@ -68,7 +72,7 @@ describe("NavMenu's foot", () => {
 		await mount({ username: "ada" }, false, { chatSchedulesEnabled: true });
 		const row = host.querySelector('[data-testid="tools-link"]');
 		expect(row?.getAttribute("href")).toBe("/tools/schedules");
-		// Not at the top of the tree any more: after Projects and Chats, before Resources.
+		// Not at the top of the tree any more: after Projects and the list, before Resources.
 		const links = [...host.querySelectorAll("a")];
 		const rowIndex = links.findIndex((a) => a === row);
 		const chats = links.findIndex((a) => a.getAttribute("href") === "/chats");
@@ -89,7 +93,24 @@ describe("NavMenu's foot", () => {
 		expect(host.querySelector('[data-testid="tools-link"]')).not.toBeNull();
 	});
 
-	it("opens the Schedules page filtered to Chats from the chats list when both kinds exist", async () => {
+	it("opens the Schedules page filtered to Agents on /code", async () => {
+		await renderWithApp(
+			NavMenu,
+			{ conversations: [], user: { username: "ada" }, gatewayIsAdmin: false } as never,
+			{
+				page: {
+					route: { id: "/code" },
+					data: { models: [], chatSchedulesEnabled: true, codeSchedulesEnabled: true },
+				},
+				baseElement: host,
+			}
+		);
+		expect(host.querySelector('[data-testid="tools-link"]')?.getAttribute("href")).toBe(
+			"/tools/schedules?kind=agent"
+		);
+	});
+
+	it("opens the Schedules page filtered to Chats elsewhere when both kinds exist", async () => {
 		await mount({ username: "ada" }, false, {
 			chatSchedulesEnabled: true,
 			codeSchedulesEnabled: true,
@@ -167,42 +188,20 @@ describe("NavMenu's foot", () => {
 		expect(host.querySelector("form")).toBeNull();
 	});
 
-	it("has no wordmark: the ridge links home and is named for the app", async () => {
+	it("heads the panel with the logo and the app's name, a link home", async () => {
 		await mount({ username: "ada" });
-		expect(host.querySelector('[data-testid="sidebar-wordmark"]')).toBeNull();
 		const logo = host.querySelector('[data-testid="sidebar-logo"]') as HTMLAnchorElement;
-		expect(logo.getAttribute("aria-label")).toBe("chat-ui");
+		expect(logo.textContent?.trim()).toBe("chat-ui");
 		expect(logo.getAttribute("href")).toMatch(/\/$/);
+		expect(host.querySelector('[data-testid="sidebar-switch"]')).toBeNull();
 	});
 
-	it("puts the Chats | Recent | Agents switch on the logo's row, with names for icon-only widths", async () => {
-		await renderWithApp(
-			NavMenu,
-			{
-				conversations: [],
-				user: { username: "ada" },
-				gatewayIsAdmin: false,
-				codeAgentsEnabled: true,
-			} as never,
-			{ page: { data: { models: [] } }, baseElement: host }
-		);
-		const head = host.querySelector('[data-testid="sidebar-head"]') as HTMLElement;
-		expect(head.querySelector('[data-testid="sidebar-logo"]')).not.toBeNull();
-		const chats = head.querySelector('[data-testid="sidebar-view-chats"]') as HTMLElement;
-		expect(chats.getAttribute("aria-label")).toBe("Chats");
-		expect(chats.getAttribute("title")).toBe("Chats");
-		const row = head.getBoundingClientRect();
-		const sw = (
-			head.querySelector('[data-testid="sidebar-switch"]') as HTMLElement
-		).getBoundingClientRect();
-		expect(Math.abs(sw.top + sw.height / 2 - (row.top + row.height / 2))).toBeLessThan(2);
-	});
-
-	it("puts New chat under the logo, in the top block, as a link to the start page", async () => {
+	it("puts New chat under the logo, a link to the start page, with no arrow without agents", async () => {
 		await mount({ username: "ada" });
 		const link = host.querySelector('[data-testid="new-chat"]') as HTMLAnchorElement;
 		expect(link.getAttribute("href")).toBe("/");
 		expect(link.textContent?.trim()).toBe("New chat");
+		expect(host.querySelector('[data-testid="new-menu"]')).toBeNull();
 		const links = [...host.querySelectorAll("a")];
 		expect(links.indexOf(link)).toBeLessThan(
 			links.findIndex((a) => a.getAttribute("href") === "/projects")
@@ -210,18 +209,13 @@ describe("NavMenu's foot", () => {
 	});
 });
 
-/**
- * Projects and Chats are pages as well as folders: the label opens the page
- * (the list of projects, the searchable list of chats) and only the chevron
- * expands or collapses the branch.
- */
-describe("NavMenu's Chats header", () => {
+describe("NavMenu's list", () => {
 	let host: HTMLElement;
 
 	beforeEach(() => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ items: [], nextCursor: null }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null, data: [] }))
 		);
 		host = document.createElement("div");
 		host.id = "app";
@@ -240,339 +234,288 @@ describe("NavMenu's Chats header", () => {
 		model: "m",
 	};
 
-	function mount() {
+	function mount(conversations: object[]) {
 		return renderWithApp(
 			NavMenu,
-			{ conversations: [chat], user: { username: "ada" }, gatewayIsAdmin: false } as never,
+			{ conversations, user: { username: "ada" }, gatewayIsAdmin: false } as never,
 			{
 				page: { data: { models: [] } },
 				baseElement: host,
 				// A conversation row asks this store for its live-turn badge.
 				context: new Map<unknown, unknown>([
-					[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false }],
+					[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false, ids: () => [] }],
 				]),
 			}
 		);
 	}
 
-	it("the label links to /chats and following it leaves the branch open", async () => {
-		await mount();
-
-		const link = host.querySelector('a[href="/chats"]') as HTMLAnchorElement;
-		expect(link.textContent?.trim()).toBe("Chats");
-		let followed = false;
-		link.addEventListener("click", (event) => {
-			followed = !event.defaultPrevented;
-			event.preventDefault();
-		});
-		link.click();
-
-		expect(followed).toBe(true);
+	it("lists chats under date headings, with All chats on the first heading", async () => {
+		const screen = await mount([chat]);
 		expect(host.textContent).toContain("Plan the offsite");
-		expect(host.querySelector('button[aria-label="Collapse Chats"]')).not.toBeNull();
+		const heading = host.querySelector('[data-testid="sidebar-list"] h4') as HTMLElement;
+		expect(heading.textContent?.trim()).toBe("Today");
+		const all = host.querySelector('[data-testid="all-chats"]') as HTMLAnchorElement;
+		expect(all.getAttribute("href")).toBe("/chats");
+		expect(all.parentElement).toBe(heading.parentElement);
+		screen.unmount();
 	});
 
-	it("the chevron alone collapses and expands the list", async () => {
-		await mount();
-		expect(host.textContent).toContain("Plan the offsite");
-
-		(host.querySelector('button[aria-label="Collapse Chats"]') as HTMLElement).click();
-		await vi.waitFor(() => expect(host.textContent).not.toContain("Plan the offsite"));
-		const expand = host.querySelector('button[aria-label="Expand Chats"]') as HTMLElement;
-		expect(expand.getAttribute("aria-expanded")).toBe("false");
-
-		expand.click();
-		await vi.waitFor(() => expect(host.textContent).toContain("Plan the offsite"));
-		expect(host.querySelector('button[aria-label="Collapse Chats"]')).not.toBeNull();
+	it("keeps All chats when the list is empty", async () => {
+		const screen = await mount([]);
+		expect(host.querySelector('[data-testid="all-chats"]')).not.toBeNull();
+		expect(host.textContent).toContain("No chats yet");
+		screen.unmount();
 	});
 
-	it("both headers are links with a chevron of their own, each a link and a button of its own", async () => {
-		await mount();
+	it("lists a project chat with its project's name, and drops the Chats branch", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) =>
+				String(input).includes("/api/v2/projects")
+					? Response.json({ data: [{ id: "p1", name: "Budget", conversationCount: 1 }] })
+					: Response.json({ items: [], nextCursor: null })
+			)
+		);
+		const screen = await mount([{ ...chat, projectId: "p1" }]);
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="conv-project"]')?.textContent?.trim()).toBe("Budget")
+		);
+		expect(host.querySelector('button[aria-label="Collapse Chats"]')).toBeNull();
+		screen.unmount();
+	});
 
-		expect(host.querySelector('a[href="/projects"]')).not.toBeNull();
-		expect(host.querySelector('button[aria-label="Expand Projects"]')).not.toBeNull();
-		expect(host.querySelector('a[href="/chats"]')).not.toBeNull();
-		expect(host.querySelector('button[aria-label="Collapse Chats"]')).not.toBeNull();
+	it("has no Computers branch and no New menu without agents, and asks nothing of /code", async () => {
+		const fetchSpy = vi.fn(async (input: RequestInfo | URL) =>
+			String(input).includes("/api/v2/code")
+				? Response.json({})
+				: Response.json({ items: [], nextCursor: null, data: [] })
+		);
+		vi.stubGlobal("fetch", fetchSpy);
+		const screen = await mount([chat]);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(host.querySelector('a[href="/code"]')).toBeNull();
+		expect(host.querySelector('[data-testid="new-menu"]')).toBeNull();
+		expect(fetchSpy.mock.calls.filter(([input]) => String(input).includes("/api/v2/code"))).toEqual(
+			[]
+		);
+		screen.unmount();
 	});
 });
 
 /**
- * The agents side of the sidebar while the /code sign-in is stale: the
- * Chats | Recent | Agents switch stays, and the machine tree does not exist — nothing
- * is asked of a machine, so nothing it said can be drawn.
+ * The computers in the sidebar: closed until opened, marks on rows, and the /code sign-in.
  */
-describe("NavMenu's agents list and the /code sign-in", () => {
+describe("NavMenu's computers", () => {
 	let host: HTMLElement;
-	let screen: { unmount(): unknown } | undefined;
+	const screens: { unmount(): unknown }[] = [];
+	const fresh = {
+		enabled: true,
+		fresh: true,
+		reauthPath: "/login?reauth=1&next=/code",
+		freshUntil: new Date(Date.now() + 3_600_000).toISOString(),
+	};
+	const device = (id: string, extra: object = {}) => ({
+		id,
+		name: `box-${id}`,
+		status: "paired",
+		online: true,
+		...extra,
+	});
+	const agent = (id: string, extra: object = {}) => ({
+		id,
+		title: `Session ${id}`,
+		workspaceId: "w1",
+		state: "idle",
+		updatedAt: new Date().toISOString(),
+		...extra,
+	});
 
-	function stubFetch(status: Record<string, unknown>) {
+	function stubFetch(status: Record<string, unknown> = fresh) {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/code/status")
 					? new Response(superjson.stringify(status), { status: 200 })
-					: Response.json({ items: [], nextCursor: null })
+					: Response.json({ items: [], nextCursor: null, data: [] })
 			)
 		);
 	}
 
-	async function mount(routeId = "/code") {
-		screen = await renderWithApp(
+	async function mount(opts: { routeId?: string; conversations?: object[] } = {}) {
+		const screen = await renderWithApp(
 			NavMenu,
 			{
-				conversations: [],
+				conversations: opts.conversations ?? [],
 				user: { username: "ada" },
 				gatewayIsAdmin: false,
 				codeAgentsEnabled: true,
 			} as never,
-			{ page: { route: { id: routeId }, data: { models: [] } }, baseElement: host }
+			{
+				page: { route: { id: opts.routeId ?? "/" }, data: { models: [], user: { id: "u1" } } },
+				baseElement: host,
+				context: new Map<unknown, unknown>([
+					[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false, ids: () => [] }],
+				]),
+			}
 		);
+		screens.push(screen);
 		return screen;
 	}
 
-	/** A chat page with the Agents tab picked: where the sidebar is the only
-	 * place that can say the sign-in is stale. */
-	function mountAgentsTabOnAChat() {
-		codeNav.view = "agents";
-		return mount("/");
-	}
+	const chevron = () =>
+		host.querySelector('button[aria-label$=" Computers"]') as HTMLButtonElement | null;
 
 	beforeEach(() => {
+		localStorage.clear();
 		resetCodeReauth();
-		// The device list is a module-level store that skips a re-read while fresh.
-		clearCodeDeviceList();
-		codeNav.view = "auto";
+		clearCodePanelCache();
+		clearPending();
+		computersBranch.open = false;
+		computersBranch.restored = false;
 		listDevices.mockReset();
 		listDevices.mockResolvedValue({ devices: [] });
+		listAgents.mockReset();
+		listAgents.mockResolvedValue({ agents: [] });
+		listSessionChats.mockReset();
+		listSessionChats.mockResolvedValue({ links: [] });
 		host = document.createElement("div");
 		host.id = "app";
 		document.body.appendChild(host);
 	});
 
 	afterEach(() => {
-		// Unmount first: the sidebar's effect reads `codeReauth.checked`, so a
-		// component left mounted re-asks /status the moment the store is reset
-		// below, with the stub already gone (a real request to the dev server,
-		// whose answer the next test then shares through `statusInflight`).
-		screen?.unmount();
-		screen = undefined;
+		// Unmount first: a live sidebar would ask /status again the moment the store is reset.
+		for (const screen of screens.splice(0)) screen.unmount();
 		vi.unstubAllGlobals();
 		resetCodeReauth();
+		clearPending();
 		host.remove();
 	});
 
-	it("says the sign-in is stale in the Agents view, with the reauth link", async () => {
+	it("starts closed, saying how many computers are online, and remembers being opened", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({
+			devices: [device("a"), device("b"), device("c", { online: false })],
+		});
+		await mount();
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="computers-online"]')?.textContent).toBe("2 online")
+		);
+		expect(chevron()?.getAttribute("aria-expanded")).toBe("false");
+		expect(host.querySelector('[data-testid="device-rail"]')).toBeNull();
+		chevron()?.click();
+		await vi.waitFor(() => expect(host.textContent).toContain("box-a"));
+		expect(host.querySelector('[data-testid="computers-online"]')).toBeNull();
+		expect(localStorage.getItem("nav.computers.open")).toBe("true");
+	});
+
+	it("says nothing beside Computers when none is paired, and stays closed on /code", async () => {
+		stubFetch();
+		await mount({ routeId: "/code" });
+		await vi.waitFor(() => expect(listDevices).toHaveBeenCalled());
+		expect(host.querySelector('[data-testid="computers-online"]')).toBeNull();
+		expect(chevron()?.getAttribute("aria-expanded")).toBe("false");
+	});
+
+	it("lists a session no chat started, holds back a chat's, and marks the chat", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({ devices: [device("a")] });
+		listAgents.mockResolvedValue({
+			agents: [agent("alone"), agent("mine", { state: "waiting-permission" })],
+		});
+		listSessionChats.mockResolvedValue({
+			links: [{ deviceId: "a", sessionId: "mine", conversationId: "c1" }],
+		});
+		await mount({ conversations: [{ id: "c1", title: "Fix it", updatedAt: new Date() }] });
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="session-list-row"]')?.textContent).toContain(
+				"Session alone"
+			)
+		);
+		const rows = host.querySelectorAll('[data-testid="session-list-row"]');
+		expect(rows).toHaveLength(1);
+		expect(rows[0].getAttribute("href")).toBe("/code?device=a&ws=w1&agent=alone");
+		expect(rows[0].querySelector('[data-testid="session-computer"]')?.textContent?.trim()).toBe(
+			"box-a"
+		);
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="session-mark"]')?.textContent?.trim()).toBe(
+				"Needs you"
+			)
+		);
+	});
+
+	it("says Sign in again beside a closed branch, and shows the card when opened", async () => {
 		stubFetch({ enabled: true, fresh: false, reauthPath: "/login?reauth=1&next=/code" });
-		mountAgentsTabOnAChat();
+		await mount();
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="computers-sign-in"]')).not.toBeNull()
+		);
+		expect(host.querySelector('[data-testid="code-reauth-card"]')).toBeNull();
+		chevron()?.click();
 		await vi.waitFor(() =>
 			expect(host.querySelector('[data-testid="code-reauth-card"]')).not.toBeNull()
 		);
-		const card = host.querySelector('[data-testid="code-reauth-card"]');
-		expect(card?.getAttribute("data-variant")).toBe("stale");
-		expect(card?.querySelector("a")?.getAttribute("href")).toBe("/login?reauth=1&next=/code");
+		expect(listDevices).not.toHaveBeenCalled();
 		expect(host.querySelector('[data-testid="device-rail"]')).toBeNull();
-	});
-
-	it("offers the plain sign-in in the Agents view when there is no session", async () => {
-		stubFetch({
-			enabled: true,
-			fresh: false,
-			signedIn: false,
-			reauthPath: "/login?reauth=1&next=/code",
-			signInPath: "/login?next=/code",
-		});
-		// Keep the test page where it is: the status answer would redirect it.
-		const go = vi.spyOn(signOutRedirect, "go").mockImplementation(() => {});
-		try {
-			mountAgentsTabOnAChat();
-			await vi.waitFor(() =>
-				expect(host.querySelector('[data-testid="code-reauth-card"]')).not.toBeNull()
-			);
-			const card = host.querySelector('[data-testid="code-reauth-card"]');
-			expect(card?.getAttribute("data-variant")).toBe("signed-out");
-			expect(card?.querySelector("a")?.getAttribute("href")).toBe("/login?next=/code");
-		} finally {
-			go.mockRestore();
-		}
 	});
 
 	it("leaves the prompt to the panel on /code, so there is one card, not two", async () => {
 		stubFetch({ enabled: true, fresh: false, reauthPath: "/login?reauth=1&next=/code" });
-		await mount("/code");
+		await mount({ routeId: "/code" });
 		await vi.waitFor(() => expect(codeReauth.required).toBe(true));
-		expect(host.querySelector('[data-testid="code-reauth-card"]')).toBeNull();
-		expect(host.querySelector('[data-testid="device-rail"]')).toBeNull();
-	});
-
-	it("shows no prompt, only the tree, when the sign-in is fresh", async () => {
-		stubFetch({
-			enabled: true,
-			fresh: true,
-			reauthPath: "/login?reauth=1&next=/code",
-			freshUntil: new Date(Date.now() + 3_600_000).toISOString(),
-		});
-		await mount();
-		await vi.waitFor(() => expect(host.textContent).toContain("Pair a computer"));
-		expect(host.querySelector('[data-testid="code-reauth-card"]')).toBeNull();
-	});
-
-	it("keeps only the Chats | Recent | Agents switch, and asks no machine, while stale", async () => {
-		stubFetch({ enabled: true, fresh: false, reauthPath: "/login?reauth=1&next=/code" });
-		await mount();
-		await vi.waitFor(() =>
-			expect(host.querySelector('[data-testid="sidebar-view-agents"]')).not.toBeNull()
-		);
-		// Wait for the answer itself: before it, an absent tree proves nothing.
-		await vi.waitFor(() => expect(codeReauth.required).toBe(true));
+		chevron()?.click();
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		expect(host.querySelector('[data-testid="sidebar-view-chats"]')).not.toBeNull();
-		expect(listDevices).not.toHaveBeenCalled();
-		// No tree: the tree's own markers and its pairing control are absent.
-		expect(host.querySelector('[data-testid="device-rail"]')).toBeNull();
-		expect((host.textContent ?? "").replace(/\s+/g, " ")).not.toContain("Pair a computer");
+		expect(host.querySelector('[data-testid="code-reauth-card"]')).toBeNull();
 	});
 
-	it("gives the New buttons the switch's height, on a phone and on a desktop", async () => {
-		stubFetch({
-			enabled: true,
-			fresh: true,
-			reauthPath: "/login?reauth=1&next=/code",
-			freshUntil: new Date(Date.now() + 3_600_000).toISOString(),
-		});
-		codeNav.view = "chats";
-		await mount("/");
-		const sw = () => host.querySelector('[data-testid="sidebar-switch"]') as HTMLElement;
-		await vi.waitFor(() => expect(sw()).not.toBeNull());
-		for (const width of [390, 1200]) {
-			await browserPage.viewport(width, 800);
-			const newChat = host.querySelector('[data-testid="new-chat"]') as HTMLElement;
-			const want = width < 640 ? 44 : 36;
-			expect(sw().getBoundingClientRect().height).toBe(want);
-			expect(newChat.getBoundingClientRect().height).toBe(want);
-		}
-		(host.querySelector('[data-testid="sidebar-view-agents"]') as HTMLElement).click();
+	it("drops the computers when a call finds the sign-in stale", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({ devices: [device("a")] });
+		listAgents.mockResolvedValue({ agents: [agent("alone")] });
+		await mount();
 		await vi.waitFor(() =>
-			expect(host.querySelector('[data-testid="new-agent-session"]')).not.toBeNull()
+			expect(host.querySelector('[data-testid="session-list-row"]')).not.toBeNull()
 		);
-		for (const width of [390, 1200]) {
-			await browserPage.viewport(width, 800);
-			const newSession = host.querySelector('[data-testid="new-agent-session"]') as HTMLElement;
-			const want = width < 640 ? 44 : 36;
-			expect(sw().getBoundingClientRect().height).toBe(want);
-			expect(newSession.getBoundingClientRect().height).toBe(want);
-		}
+		const calls = listDevices.mock.calls.length;
+		flagCodeReauth();
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="session-list-row"]')).toBeNull()
+		);
+		expect(listDevices.mock.calls.length).toBe(calls);
 	});
 
-	it("puts the switch under the logo and above the list, and New session follows it in Agents mode", async () => {
-		stubFetch({
-			enabled: true,
-			fresh: true,
-			reauthPath: "/login?reauth=1&next=/code",
-			freshUntil: new Date(Date.now() + 3_600_000).toISOString(),
-		});
-		codeNav.view = "chats";
-		await mount("/");
-		const sw = () => host.querySelector('[data-testid="sidebar-view-chats"]') as HTMLElement;
-		await vi.waitFor(() => expect(sw()).not.toBeNull());
-		// Chats mode: New chat, and the switch is above the Projects tree.
-		expect(host.querySelector('[data-testid="new-chat"]')).not.toBeNull();
-		expect(host.querySelector('[data-testid="new-agent-session"]')).toBeNull();
-		const all = [...host.querySelectorAll("*")];
-		const projects = host.querySelector('a[href="/projects"]') as Element;
-		expect(all.indexOf(sw())).toBeLessThan(all.indexOf(projects));
-		// Agents mode: the button follows the switch.
-		(host.querySelector('[data-testid="sidebar-view-agents"]') as HTMLElement).click();
+	it("opens a menu with New chat and New session from the arrow, by keyboard", async () => {
+		stubFetch();
+		await mount();
+		const arrow = host.querySelector('[data-testid="new-menu"]') as HTMLElement;
+		expect(arrow.getAttribute("aria-label")).toBeTruthy();
+		arrow.focus();
+		await userEvent.keyboard("{Enter}");
 		await vi.waitFor(() =>
-			expect(host.querySelector('[data-testid="new-agent-session"]')).not.toBeNull()
+			expect(document.querySelector('[data-testid="new-agent-session"]')).not.toBeNull()
 		);
-		expect(host.querySelector('[data-testid="new-chat"]')).toBeNull();
-		expect(host.querySelector('[data-testid="new-agent-session"]')?.textContent?.trim()).toBe(
-			"New session"
-		);
-		// No machine is paired: the button opens the Pair dialog, not the chooser.
-		(host.querySelector('[data-testid="new-agent-session"]') as HTMLElement).click();
+		const text = document.querySelector('[data-testid="new-menu-chat"]')?.textContent;
+		expect(text).toContain("Ask the assistant");
+		// No machine is paired: the chooser opens the Pair dialog.
+		(document.querySelector('[data-testid="new-agent-session"]') as HTMLElement).click();
 		await vi.waitFor(() => expect(document.body.textContent).toContain("Pair"));
 		expect(document.querySelector('[data-testid="new-agent-machine"]')).toBeNull();
 	});
 
-	it("badges the Agents option with the asks waiting, and names the count for a screen reader", async () => {
-		stubFetch({
-			enabled: true,
-			fresh: true,
-			reauthPath: "/login?reauth=1&next=/code",
-			freshUntil: new Date(Date.now() + 3_600_000).toISOString(),
-		});
-		await mount("/");
-		const agents = () => host.querySelector('[data-testid="sidebar-view-agents"]');
-		await vi.waitFor(() => expect(agents()).not.toBeNull());
-		expect(host.querySelector('[data-testid="sidebar-agents-badge"]')).toBeNull();
-		expect(agents()?.getAttribute("aria-label")).toBeNull();
-		publishPending([
-			{ deviceId: "d1", sessionId: "a1" },
-			{ deviceId: "d1", sessionId: "a2" },
-		]);
-		await vi.waitFor(() =>
-			expect(host.querySelector('[data-testid="sidebar-agents-badge"]')?.textContent).toBe("2")
-		);
-		expect(agents()?.getAttribute("aria-label")).toBe("Agents, 2 need you");
-		publishPending([{ deviceId: "d1", sessionId: "a1" }]);
-		await vi.waitFor(() =>
-			expect(agents()?.getAttribute("aria-label")).toBe("Agents, 1 needs you")
-		);
-		clearPending();
-		await vi.waitFor(() =>
-			expect(host.querySelector('[data-testid="sidebar-agents-badge"]')).toBeNull()
-		);
-		expect(codeNeedsYou.pending).toHaveLength(0);
-	});
-
-	it("draws the tree once the sign-in is known to be fresh, and drops it when a call finds it stale", async () => {
-		stubFetch({
-			enabled: true,
-			fresh: true,
-			reauthPath: "/login?reauth=1&next=/code",
-			freshUntil: new Date(Date.now() + 3_600_000).toISOString(),
-		});
+	it("keeps New chat and the arrow the same height, on a phone and on a desktop", async () => {
+		stubFetch();
 		await mount();
-		await vi.waitFor(() => expect(listDevices).toHaveBeenCalled());
-		await vi.waitFor(() => expect(host.textContent).toContain("Pair a computer"));
-		const calls = listDevices.mock.calls.length;
-		flagCodeReauth();
-		await vi.waitFor(() => expect(host.textContent).not.toContain("Pair a computer"));
-		expect(host.querySelector('[data-testid="sidebar-view-agents"]')).not.toBeNull();
-		expect(listDevices.mock.calls.length).toBe(calls);
-	});
-
-	it("offers no Agents button, and asks /status for nobody, when the person is denied", async () => {
-		// ADR 0096: the agents half is per-person. `codeAgentsEnabled` reaches this
-		// component already decided (the layout's awaited /v1/me answer, and
-		// feature-flags' own per-person answer) — with it false nothing of the
-		// panel exists: no Agents button, no tree, no /status request. The
-		// Chats | Recent switch stays: Recent lists chats only for them.
-		const fetchSpy = vi.fn(async (input: RequestInfo | URL) =>
-			String(input).includes("/api/v2/code/status")
-				? new Response(superjson.stringify({ enabled: true, fresh: true }), { status: 200 })
-				: Response.json({ items: [], nextCursor: null })
-		);
-		vi.stubGlobal("fetch", fetchSpy);
-		await renderWithApp(
-			NavMenu,
-			{
-				conversations: [],
-				user: { username: "ada" },
-				gatewayIsAdmin: false,
-				codeAgentsEnabled: false,
-			} as never,
-			{ page: { route: { id: "/" }, data: { models: [] } }, baseElement: host }
-		);
-
-		expect(host.querySelector('[data-testid="sidebar-view-agents"]')).toBeNull();
-		expect(host.querySelector('[data-testid="sidebar-view-chats"]')).not.toBeNull();
-		expect(host.querySelector('[data-testid="sidebar-view-recent"]')).not.toBeNull();
-		expect(host.querySelector("[data-testid='device-rail']")).toBeNull();
-		expect(fetchSpy.mock.calls.filter(([input]) => String(input).includes("/api/v2/code"))).toEqual(
-			[]
-		);
+		for (const width of [320, 390, 1200]) {
+			await browserPage.viewport(width, 800);
+			const want = width < 640 ? 44 : 36;
+			for (const id of ["new-chat", "new-menu"]) {
+				const box = (
+					host.querySelector(`[data-testid="${id}"]`) as HTMLElement
+				).getBoundingClientRect();
+				expect(box.height).toBe(want);
+			}
+		}
 	});
 });
 

@@ -1,0 +1,169 @@
+/**
+ * The computers, as the whole sidebar reads them: the Computers branch, the marks on chat rows
+ * and the standalone session rows. The sidebar is mounted twice (the desktop rail and the phone
+ * drawer), so this is one ref-counted owner of the loading, built on the shared pollers: one
+ * device list, one tree poll, nothing while the tab is hidden, nothing for offline or unpaired
+ * computers. It runs for every page where agents are on, whether the branch is open or not.
+ */
+import { untrack } from "svelte";
+import { browser } from "$app/env";
+import { writeComputersOpen, readComputersOpen } from "#lib/utils/computersOpen.ts";
+import {
+	codeDeviceList,
+	refreshCodeDevices,
+	useCodeDevicePoll,
+	type CodeDeviceView,
+} from "#lib/stores/codeDeviceList.svelte.ts";
+import {
+	codeTreeCache,
+	isCodeTreeFresh,
+	loadDeviceTree,
+	useCodeTreePoll,
+} from "#lib/stores/codeTreeCache.svelte.ts";
+import { codeNeedsYou } from "#lib/stores/codeNeedsYou.svelte.ts";
+import {
+	noteSessions,
+	refreshSessionChats,
+	sessionsOfChat,
+} from "#lib/stores/codeSessionChats.svelte.ts";
+import { pendingSessions } from "#lib/utils/agentsStart.ts";
+import {
+	sessionMark,
+	strongestMark,
+	topLevelSessions,
+	type SessionMark,
+} from "#lib/utils/sessionMark.ts";
+import type { SidebarMachine } from "#lib/utils/sidebarList.ts";
+
+export const computersBranch = $state({ open: false, restored: false });
+
+/** Once per page load, in the browser. */
+export function restoreComputersOpen(): void {
+	if (computersBranch.restored) return;
+	computersBranch.restored = true;
+	computersBranch.open = readComputersOpen(globalThis.localStorage);
+}
+
+export function setComputersOpen(open: boolean): void {
+	computersBranch.restored = true;
+	computersBranch.open = open;
+	writeComputersOpen(globalThis.localStorage, open);
+}
+
+/** A computer that is paired and has not been shut out. */
+const paired = (device: CodeDeviceView) =>
+	device.status === "paired" && device.reenroll !== "revoked";
+
+export function pairedComputers(): CodeDeviceView[] {
+	return codeDeviceList.devices.filter(paired);
+}
+
+const loadable = () => pairedComputers().filter((device) => device.online !== false);
+
+/** The paired computers whose sessions are known, offline ones with their last. */
+export function sidebarMachines(): SidebarMachine[] {
+	return pairedComputers().flatMap((device) => {
+		const tree = codeTreeCache.trees[device.id];
+		if (!tree) return [];
+		return [
+			{
+				id: device.id,
+				name: device.name,
+				online: device.online !== false && !tree.off,
+				cloud: !!device.cloudEnvironmentId,
+				agents: tree.agents,
+				workspaces: tree.workspaces,
+			},
+		];
+	});
+}
+
+/** The mark of one session, from the device list, its tree and the pending asks. */
+export function markOfSession(
+	deviceId: string,
+	sessionId: string,
+	pending: Set<string> = pendingSessions(codeNeedsYou.pending)
+): SessionMark | null {
+	const device = codeDeviceList.devices.find((d) => d.id === deviceId);
+	if (!device || !paired(device)) return null;
+	const tree = codeTreeCache.trees[deviceId];
+	const agents = tree?.agents ?? [];
+	return sessionMark({
+		deviceId,
+		sessionId,
+		online: device.online !== false && !tree?.off,
+		session: agents.find((a) => a.id === sessionId),
+		agents,
+		pending,
+	});
+}
+
+/** The mark a chat's row carries for the sessions it started. */
+export function markOfChat(conversationId: string): SessionMark | null {
+	const keys = sessionsOfChat(conversationId);
+	if (keys.length === 0) return null;
+	const pending = pendingSessions(codeNeedsYou.pending);
+	return strongestMark(
+		keys.map((key) => {
+			const at = key.indexOf(":");
+			return markOfSession(key.slice(0, at), key.slice(at + 1), pending);
+		})
+	);
+}
+
+let users = 0;
+let stopAll: (() => void) | null = null;
+
+function start(): () => void {
+	return $effect.root(() => {
+		const stopDevicePoll = useCodeDevicePoll();
+		const stopTreePoll = useCodeTreePoll(() => loadable().map((d) => d.id));
+		// A computer's sessions are read the moment it appears, not at the next tick.
+		$effect(() => {
+			for (const device of loadable()) {
+				if (!(device.id in codeTreeCache.trees)) {
+					untrack(() => void loadDeviceTree(device.id));
+				}
+			}
+		});
+		$effect(() => {
+			const keys = Object.entries(codeTreeCache.trees).flatMap(([deviceId, tree]) =>
+				topLevelSessions(tree.agents).map((session) => `${deviceId}:${session.id}`)
+			);
+			untrack(() => noteSessions(keys));
+		});
+		const readAll = (ifStale: boolean) => {
+			for (const device of untrack(loadable)) {
+				if (!(ifStale && isCodeTreeFresh(device.id))) void loadDeviceTree(device.id);
+			}
+		};
+		untrack(() => readAll(true));
+		const onFocus = () => {
+			void refreshCodeDevices();
+			readAll(false);
+			void refreshSessionChats();
+		};
+		window.addEventListener("focus", onFocus);
+		return () => {
+			window.removeEventListener("focus", onFocus);
+			stopTreePoll();
+			stopDevicePoll();
+		};
+	});
+}
+
+/** Subscribe for a component's lifetime, once the sign-in is known to be fresh. */
+export function useComputers(): () => void {
+	if (!browser) return () => undefined;
+	users += 1;
+	if (users === 1) stopAll = start();
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		users -= 1;
+		if (users > 0) return;
+		stopAll?.();
+		stopAll = null;
+	};
+}

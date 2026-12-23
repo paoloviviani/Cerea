@@ -4,7 +4,9 @@
 	session in the side panel. The session already shown there is left out.
 -->
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
+	import { page } from "$app/state";
+	import { cancelReveal, revealAsk } from "#lib/stores/revealAsk.svelte.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import {
@@ -32,6 +34,22 @@
 	);
 
 	onMount(() => useCodeAsks());
+
+	// The chat was opened from a sidebar row marked "Needs you": open what "Answer" opens, once,
+	// as soon as the ask is here. A timer's turn later, after what the change of chat resets.
+	$effect(() => {
+		if (revealAsk.conversationId === null || revealAsk.conversationId !== page.params.id) return;
+		const first = waiting[0];
+		if (!first) return;
+		const timer = setTimeout(() => {
+			if (revealAsk.conversationId !== page.params.id) return;
+			untrack(() => {
+				cancelReveal();
+				sidePane.openAgentSession(first);
+			});
+		});
+		return () => clearTimeout(timer);
+	});
 </script>
 
 {#snippet t(text: string)}

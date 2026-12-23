@@ -425,6 +425,7 @@
 <TreeBranch
 	label={m["nav.projects.title"]()}
 	href="{base}/projects"
+	prominent
 	badge={cache.loaded && !cache.failed ? cache.projects.length : undefined}
 	open={cache.open}
 	onactivate={toggleBranch}
@@ -432,7 +433,7 @@
 	addTitle={m["nav.projects.new_project"]()}
 >
 	{#snippet icon()}
-		<LucideFolder class="size-3.5 shrink-0" />
+		<LucideFolder class="size-4 shrink-0" />
 	{/snippet}
 
 	<SkeletonRegion loading={!cache.loaded} label={m["nav.projects.loading"]()}>

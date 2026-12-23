@@ -1,19 +1,29 @@
 <!--
-	The Agents first screen when no computer is paired: what an agent is, and the
-	one step that starts it. Without it the main pane stayed the ordinary chat
-	first screen while the sidebar said Agents, and nothing explained the switch.
+	What /code shows when no computer is paired: what an agent is, and the steps that start it
+	(pair a computer, or create a cloud environment where the deployment offers them). The
+	sidebar's Computers branch is closed until the user opens it, so this is the way in.
 -->
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { base } from "#lib/utils/base.ts";
 	import { m } from "#lib/paraglide/messages.js";
+	import { onMount } from "svelte";
 	import LucideLaptop from "~icons/lucide/laptop";
+	import CloudCreateButton from "./CloudCreateButton.svelte";
+	import { cloud, useCloudPoll } from "#lib/stores/cloudEnvironments.svelte.ts";
+	import { setComputersOpen } from "#lib/stores/codeComputers.svelte.ts";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import { refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
 	import type { CodeDeviceView } from "#lib/codeApi.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 
 	let pairing = $state(false);
+
+	onMount(() => useCloudPoll());
+	// A create shows its progress in the Computers tree.
+	$effect(() => {
+		if (cloud.pending.length > 0) setComputersOpen(true);
+	});
 
 	function paired(device: CodeDeviceView) {
 		pairing = false;
@@ -32,6 +42,7 @@
 	<button type="button" class={s.PRIMARY} onclick={() => (pairing = true)}>
 		{m["code.first_run.connect"]()}
 	</button>
+	<CloudCreateButton variant="empty" />
 </div>
 
 {#if pairing}

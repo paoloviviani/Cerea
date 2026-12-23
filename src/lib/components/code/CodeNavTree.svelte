@@ -117,6 +117,10 @@
 	import AgentRenameDialog from "./AgentRenameDialog.svelte";
 	import AgentDialog from "./AgentDialog.svelte";
 	import CodeConfirmDialog from "./CodeConfirmDialog.svelte";
+	import SessionMark from "../nav/SessionMark.svelte";
+	import { sessionMark } from "#lib/utils/sessionMark.ts";
+	import { pendingSessions } from "#lib/utils/agentsStart.ts";
+	import { codeNeedsYou } from "#lib/stores/codeNeedsYou.svelte.ts";
 	import {
 		SHOW_SUBAGENTS_KEY,
 		parentRow,
@@ -133,6 +137,10 @@
 		writeTreeCollapse,
 		workspaceKey,
 	} from "#lib/utils/codeTreeCollapse.ts";
+
+	/** Under the sidebar's Computers branch: no heading of its own (the branch is it), and Pair
+	 * sits at the end of the list. */
+	let { inSidebar = false }: { inSidebar?: boolean } = $props();
 
 	// The subtrees live in a module cache, not here: this component mounts and
 	// unmounts as the person moves between chats and /code, and rows held in
@@ -174,6 +182,8 @@
 	const selectedDeviceId = $derived(onCodePage ? page.url.searchParams.get("device") : null);
 	const selectedWorkspaceId = $derived(onCodePage ? page.url.searchParams.get("ws") : null);
 	const selectedAgentId = $derived(onCodePage ? page.url.searchParams.get("agent") : null);
+
+	const pending = $derived(pendingSessions(codeNeedsYou.pending));
 
 	// The same one-liner the pairing dialog prints (§12): a device flagged
 	// `reenroll` shows it too, rather than a bare "go re-pair" pointer with
@@ -575,9 +585,11 @@
 	}
 </script>
 
-<div class="flex flex-col gap-px">
+{#snippet tools()}
 	<div class="flex items-center justify-between px-2 pt-1">
-		<span class="text-xs font-semibold text-ink-faint">{m["code.nav.devices"]()}</span>
+		{#if !inSidebar}
+			<span class="text-xs font-semibold text-ink-faint">{m["code.nav.devices"]()}</span>
+		{/if}
 		<div class="flex flex-wrap items-center justify-end gap-x-0.5">
 			<button
 				class="flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-ink-faint hover:bg-hover"
@@ -590,6 +602,10 @@
 			<CloudCreateButton />
 		</div>
 	</div>
+{/snippet}
+
+<div class="flex flex-col gap-px">
+	{#if !inSidebar}{@render tools()}{/if}
 	<CloudNotices />
 	{#each cloudCards as env (env.id)}
 		<CloudEnvironmentCard {env} />
@@ -1162,6 +1178,17 @@
 												agent.state !== "waiting-permission"}
 											{@const ownWaiting = agent.state === "waiting-permission"}
 											{@const needsYou = !cancelledSub && (ownWaiting || !!kids?.waiting)}
+											{@const mark =
+												kind === "root"
+													? sessionMark({
+															deviceId: device.id,
+															sessionId: agent.id,
+															online: online && !tree?.off,
+															session: agent,
+															agents: tree?.agents ?? [],
+															pending,
+														})
+													: null}
 											{@const age = ageOf(agent.updatedAt)}
 											{@const sessionMenu = `a:${device.id}:${agent.id}`}
 											{@const iconSize = kind === "subtask" ? "size-3" : "size-3.5"}
@@ -1188,7 +1215,19 @@
 															data-testid="scheduled-badge"
 														/>
 													{/if}
-													{#if cancelledSub}
+													{#if mark}
+														<SessionMark
+															{mark}
+															title={mark === "working"
+																? m["code.nav.state_running"]()
+																: ownWaiting
+																	? m["code.nav.waiting_title"]()
+																	: m["code.nav.sub_waiting_title"]()}
+															testid={mark === "needs-you" ? "waiting-approval" : undefined}
+														/>
+													{:else if kind === "root" && (needsYou || agent.state === "running")}
+														<!-- An offline computer's state is old news: no mark. -->
+													{:else if cancelledSub}
 														<span
 															class="shrink-0 rounded-sm bg-sunken px-1 text-xs font-medium text-ink-faint"
 															title={m["code.nav.cancelled_title"]()}
@@ -1229,7 +1268,7 @@
 														</span>
 													{/if}
 													<!-- Idle is the common case and draws nothing. -->
-													{#if age}
+													{#if age && !mark}
 														<time
 															class="shrink-0 text-xs font-normal text-ink-faint tabular-nums"
 															datetime={agent.updatedAt}
@@ -1433,6 +1472,9 @@
 				{/if}
 			</div>
 		{/each}
+	{/if}
+	{#if inSidebar && !codeDeviceList.loading && codeDeviceList.devices.length > 0}
+		{@render tools()}
 	{/if}
 </div>
 

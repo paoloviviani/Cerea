@@ -6,6 +6,7 @@ import { reconcileById } from "#lib/utils/reconcileById.ts";
 import { clearCodeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import { codeEnrollment } from "#lib/stores/codeEnrollment.svelte.ts";
 import { onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import { clearSessionChats } from "#lib/stores/codeSessionChats.svelte.ts";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 
 /** One paired device's live subtree, read through the proxy. */
@@ -176,6 +177,7 @@ function clearTrees(): void {
 export function clearCodePanelCache(): void {
 	clearTrees();
 	clearFileTabs();
+	clearSessionChats();
 	clearCodeDeviceList();
 	for (const id of Object.keys(codeEnrollment)) delete codeEnrollment[id];
 	codeTreeCache.owner = null;

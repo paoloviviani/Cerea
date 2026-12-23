@@ -645,9 +645,7 @@
 	"code.first_run.title": "Agents work on your computer",
 	"code.first_run.body": "An agent reads your files, makes changes and runs commands on a computer you connect, and asks you before anything that matters. Connect one to start your first session.",
 	"code.first_run.connect": "Pair a computer",
-	"code.panel.no_devices": "No paired computers",
 	"code.panel.open_agents": "Open Agents panel",
-	"code.panel.pair_prompt": "Pair the computer your coding agents run on to begin.",
 	"code.panel.pending": "This computer checked in and is waiting for you to confirm it in the Agents panel.",
 	"code.permission_mode.allow": "Allow",
 	"code.permission_mode.ask": "Ask",
@@ -1176,17 +1174,14 @@
 	"app.move_to_project.search": "Search projects",
 	"app.move_to_project.title": "Move to project",
 	"app.nav.admin": "Admin",
-	"app.nav.agents": "Agents",
-	"app.nav.agents_needs_you": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "Agents, {count} needs you",
-				"countPlural=other": "Agents, {count} need you"
-			}
-		}
-	],
+	"app.nav.all_chats": "All chats",
+	"app.nav.computers": "Computers",
+	"app.nav.computers_online": "{count} online",
+	"app.nav.computers_sign_in": "Sign in again",
+	"app.nav.new_chat_detail": "Ask the assistant",
+	"app.nav.new_menu": "Start a chat or a session",
+	"app.nav.new_session_detail": "An agent works in a folder on one of your computers",
+	"app.nav.session_row": "Agent session",
 	"app.nav.chats": "Chats",
 	"app.nav.group_month": "This month",
 	"app.nav.group_older": "Older",
@@ -1195,11 +1190,6 @@
 	"app.nav.new_chat": "New chat",
 	"app.nav.new_chat_shortcut": "Ctrl/Cmd + Shift + O",
 	"app.nav.no_chats": "No chats yet",
-	"app.nav.no_recent": "Nothing recent yet",
-	"app.nav.recent": "Recent",
-	"app.nav.recent_agent": "Agent session",
-	"app.nav.recent_chat": "Chat",
-	"app.nav.recent_sign_in": "Sign in again to see agent sessions",
 	"app.nav.schedules": "Schedules",
 	"app.nav.settings": "Settings",
 	"app.nav.workspace": "Resources",
