@@ -19,6 +19,7 @@ import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import type { MCPServer } from "#lib/types/Tool.ts";
 import { renderWithApp } from "../__tests__/renderWithApp";
 import { setPage } from "../__tests__/appMocks";
+import { connectorListing, LIST_URL } from "../__tests__/connectorListing";
 
 // The client setup mocks `$app/*` but not `$env/dynamic/*`: the store behind
 // this component reads a deployment name off the environment at module scope,
@@ -64,8 +65,8 @@ function stubApi(
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			const method = init?.method ?? "GET";
-			if (url.includes("/api/v2/mcp/connectors") && method === "GET") {
-				return Response.json({ data: list });
+			if (url.includes(LIST_URL) && method === "GET") {
+				return connectorListing(list);
 			}
 			seen.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
 			if (url.includes("/api/v3/connectors")) {
@@ -158,7 +159,7 @@ describe("ConnectorsSection", () => {
 		// The overlay's delete names the connector and nothing else. Naming
 		// the `deployment` scope is the admin screen's sentence, and without
 		// it the server refuses a deployment row whoever sends it.
-		expect(seen.map((call) => call.url)).toEqual(["/api/v2/mcp/connectors/c-mine"]);
+		expect(seen.map((call) => call.url)).toEqual(["/api/v3/connectors?id=connector%3Ac-mine"]);
 	});
 
 	it("shows an administrator a deployment connector read-only here: no Edit, Check or Remove", async () => {
@@ -206,10 +207,13 @@ describe("ConnectorsSection: adding a token to a connector the probe could not w
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const method = init?.method ?? "GET";
-				if (String(input).includes("/api/v2/mcp/connectors") && method === "GET") {
-					return Response.json({ data: [mine] });
+				if (String(input).includes(LIST_URL) && method === "GET") {
+					return connectorListing([mine]);
 				}
-				return Response.json({ message: "taken" }, { status: 409 });
+				return Response.json(
+					{ code: "conflict", detail: "taken", fields: ["body.name"] },
+					{ status: 409 }
+				);
 			})
 		);
 		const screen = await mount();
@@ -252,8 +256,8 @@ describe("ConnectorsSection: adding a token to a connector the probe could not w
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const method = init?.method ?? "GET";
-				if (String(input).includes("/api/v2/mcp/connectors") && method === "GET") {
-					return Response.json({ data: [jmcp] });
+				if (String(input).includes(LIST_URL) && method === "GET") {
+					return connectorListing([jmcp]);
 				}
 				updates.push(JSON.parse(String(init?.body ?? "{}")));
 				return Response.json({});
@@ -283,7 +287,63 @@ describe("ConnectorsSection: adding a token to a connector the probe could not w
 		save?.click();
 
 		await vi.waitFor(() => expect(updates).toHaveLength(1));
-		expect(updates[0]).toMatchObject({ action: "update", token: "secret-token" });
+		expect(updates[0]).toMatchObject({
+			id: "connector:c-jmcp",
+			auth: { type: "key", key: "secret-token" },
+		});
+	});
+});
+
+describe("ConnectorsSection: what a refused add says", () => {
+	beforeEach(() => {
+		vi.unstubAllGlobals();
+		connectors.set([]);
+		allMcpServers.set([]);
+	});
+
+	/** Fill the add form and send it to a server that refuses with `problem`. */
+	async function refusedWith(problem: Record<string, unknown>, status: number) {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+				(init?.method ?? "GET") === "GET"
+					? connectorListing([])
+					: Response.json(problem, { status })
+			)
+		);
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Add your first connector" }).click();
+		await screen.getByRole("textbox", { name: "Name" }).fill("Docs");
+		await screen.getByRole("textbox", { name: "URL" }).fill("nowhere");
+		await screen.getByRole("button", { name: "Add connector", exact: true }).click();
+		return screen;
+	}
+
+	it("shows the server's sentence", async () => {
+		const screen = await refusedWith(
+			{ code: "invalid_request", detail: "Must be served over HTTPS.", fields: ["body.url"] },
+			400
+		);
+		await expect.element(screen.getByText("Must be served over HTTPS.")).toBeInTheDocument();
+	});
+
+	it("names the field of a request the contract refused", async () => {
+		const screen = await refusedWith(
+			{
+				code: "invalid_request",
+				detail: "The request does not match the contract.",
+				fields: ["body.url"],
+			},
+			400
+		);
+		await expect.element(screen.getByText("Check this field: URL.")).toBeInTheDocument();
+	});
+
+	it("words a failure that is not Cerea's with its status", async () => {
+		const screen = await refusedWith({}, 502);
+		await expect
+			.element(screen.getByText("Something went wrong (502). Try again."))
+			.toBeInTheDocument();
 	});
 });
 
@@ -335,7 +395,7 @@ describe("ConnectorsSection: cards on a phone, and the detail sheet", () => {
 					asked.push(id);
 					return tools(id);
 				}
-				if (url.includes("/api/v2/mcp/connectors")) return Response.json({ data: list });
+				if (url.includes(LIST_URL)) return connectorListing(list);
 				return Response.json({});
 			})
 		);

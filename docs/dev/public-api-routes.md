@@ -253,9 +253,9 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off †                 | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
 | `/mcp/signed-in`                          | load             | where an app's connector sign-in ends          | outside: browser redirect    |
-| `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
-| `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |
-| `/api/v2/browser/open`                    | POST             | open a page on a computer                      | 2                            |
+| `/api/v2/browser/computers`               | GET              | computers with a ready browser †               | 2                            |
+| `/api/v2/browser/default`                 | PUT              | default computer for browsing †                | 2                            |
+| `/api/v2/browser/open`                    | POST             | open a page on a computer †                    | 2                            |
 | `/api/v2/browser-extension/config`        | GET              | how the extension signs in                     | outside: browser extension   |
 
 ### Agents

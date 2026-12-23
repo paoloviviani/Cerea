@@ -10,6 +10,7 @@ import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import type { LocalMachineView } from "#lib/types/LocalConnectors.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 import { renderWithApp, unmountRendered } from "../__tests__/renderWithApp";
+import { connectorListing, LIST_URL } from "../__tests__/connectorListing";
 
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
 
@@ -71,8 +72,7 @@ function stubApi(
 				url: String(input),
 				body: init?.body as string,
 			};
-			if (call.url.includes("/api/v2/mcp/connectors"))
-				return Response.json({ data: connectorsOf(list()) });
+			if (call.url.includes(LIST_URL)) return connectorListing(connectorsOf(list()));
 			if (call.method === "GET") return Response.json({ machines: list() });
 			seen.push(call);
 			return answer(call) ?? Response.json({});
@@ -510,8 +510,8 @@ describe("LocalConnectors", () => {
 				() => [machine({ id: "m1", name: "Laptop", browser: "ready" })],
 				seen,
 				(call) =>
-					call.url.endsWith("/api/v2/browser/open")
-						? Response.json({ opened: true, computer: "Laptop", tied: false })
+					call.url.endsWith("/api/v3/browser/open")
+						? Response.json({ computer: "Laptop", title: "", url: "", tied: false })
 						: undefined
 			);
 			const screen = await mount({ browserUseEnabled: true });
@@ -519,9 +519,9 @@ describe("LocalConnectors", () => {
 			openButton(screen)?.click();
 			await vi.waitFor(() => expect(seen).toHaveLength(1));
 			expect(seen[0].method).toBe("POST");
-			expect(seen[0].url).toContain("/api/v2/browser/open");
+			expect(seen[0].url).toContain("/api/v3/browser/open");
 			// No conversation: nothing here ties the page to a chat.
-			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ deviceId: "m1" });
+			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ computerId: "m1" });
 		});
 
 		it("shows the server's reason when it cannot open (busy)", async () => {
@@ -529,9 +529,9 @@ describe("LocalConnectors", () => {
 				() => [machine({ id: "m1", browser: "ready" })],
 				[],
 				(call) =>
-					call.url.endsWith("/api/v2/browser/open")
+					call.url.endsWith("/api/v3/browser/open")
 						? Response.json(
-								{ error: "busy", message: "The browser on laptop is busy with a task." },
+								{ code: "computer_busy", detail: "The browser on laptop is busy with a task." },
 								{ status: 409 }
 							)
 						: undefined
@@ -553,11 +553,11 @@ describe("LocalConnectors", () => {
 			defaultBox(screen)?.click();
 			await vi.waitFor(() => expect(seen).toHaveLength(1));
 			expect(seen[0]).toMatchObject({ method: "PUT" });
-			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ deviceId: "m1" });
+			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ computerId: "m1" });
 			await vi.waitFor(() => expect(defaultBox(screen)?.checked).toBe(true));
 			defaultBox(screen)?.click();
 			await vi.waitFor(() => expect(seen).toHaveLength(2));
-			expect(JSON.parse(seen[1].body ?? "{}")).toEqual({ deviceId: null });
+			expect(JSON.parse(seen[1].body ?? "{}")).toEqual({ computerId: null });
 		});
 
 		it("shows which computer is the default", async () => {

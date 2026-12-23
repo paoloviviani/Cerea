@@ -7,6 +7,7 @@ import { get } from "svelte/store";
 
 import {
 	connectors,
+	connectorsFailed,
 	enabledConnectorsCount,
 	refreshConnectors,
 	setConnectorEnabled,
@@ -14,6 +15,12 @@ import {
 import { allMcpServers, forgetOldMcpSelections } from "./mcpServers";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 import type { MCPServer } from "#lib/types/Tool.ts";
+import {
+	connectorListing,
+	LIST_URL,
+	listedConnector,
+} from "#lib/components/__tests__/connectorListing.ts";
+import { addConnector } from "./mcpConnectors";
 
 vi.mock("$env/dynamic/public", () => ({
 	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
@@ -127,9 +134,113 @@ describe("what is counted as on", () => {
 
 describe("refreshConnectors", () => {
 	it("loads the list the server gives, with each connector's own state", async () => {
-		stub(() => Response.json({ data: [view("a", { enabled: false })] }));
+		stub(() => connectorListing([view("a", { enabled: false })]));
 		await refreshConnectors();
-		expect(get(connectors).map((c) => [c.id, c.enabled])).toEqual([["a", false]]);
+		expect(get(connectors).map((c) => [c.id, c.key, c.enabled])).toEqual([
+			["a", "connector:a", false],
+		]);
+		expect(calls[0].url).toBe(`${LIST_URL}&limit=200`);
+	});
+
+	it("loads every page, and leaves the .env servers to their own list", async () => {
+		const env = { ...listedConnector(view("x")), id: "base:search" };
+		stub((url) =>
+			url.includes("cursor=")
+				? connectorListing([view("b")])
+				: Response.json({ items: [env, listedConnector(view("a"))], nextCursor: "next" })
+		);
+		await refreshConnectors();
+		expect(
+			get(connectors)
+				.map((c) => c.id)
+				.sort()
+		).toEqual(["a", "b"]);
+		expect(calls[1].url).toBe(`${LIST_URL}&limit=200&cursor=next`);
+	});
+
+	it("lists the last changed first, then each computer's in its own order", async () => {
+		const local = (server: string) =>
+			view(`local:d1:${server}`, {
+				key: `local:d1:${server}`,
+				local: {
+					deviceId: "d1",
+					machineName: "laptop",
+					server,
+					transport: "stdio",
+					state: "ready",
+				},
+			});
+		const at = (day: string) => `2026-01-${day}T00:00:00.000Z`;
+		// The server answers by name; `position` is the place on the computer.
+		stub(() =>
+			Response.json({
+				items: [
+					listedConnector(local("a"), 1),
+					listedConnector(view("old", { updatedAt: at("01") })),
+					listedConnector(view("new", { updatedAt: at("02") })),
+					listedConnector(local("z"), 0),
+				],
+				nextCursor: null,
+			})
+		);
+		await refreshConnectors();
+		expect(get(connectors).map((c) => c.local?.server ?? c.id)).toEqual(["new", "old", "z", "a"]);
+	});
+
+	it("keeps 'not checked' apart from a check that found no tools", async () => {
+		stub(() =>
+			connectorListing([
+				view("unchecked", { updatedAt: "2026-01-02T00:00:00.000Z" }),
+				view("empty", {
+					checkedAt: "2026-01-01T00:00:00.000Z",
+					updatedAt: "2026-01-01T00:00:00.000Z",
+				}),
+			])
+		);
+		await refreshConnectors();
+		expect(get(connectors).map((c) => c.tools)).toEqual([undefined, []]);
+	});
+
+	it("is a failed, empty list for a signed-out visitor", async () => {
+		connectors.set([view("a")]);
+		stub(() => Response.json({ code: "unauthenticated", detail: "x" }, { status: 401 }));
+		await refreshConnectors();
+		expect(get(connectors)).toEqual([]);
+		expect(get(connectorsFailed)).toBe(true);
+	});
+});
+
+describe("addConnector", () => {
+	const bodyFor = async (input: Parameters<typeof addConnector>[0]) => {
+		stub((_url, method) =>
+			method === "POST" ? Response.json({ name: input.name }) : connectorListing([])
+		);
+		await addConnector(input);
+		return calls[0].body;
+	};
+
+	it("sends how to sign in as the API takes it", async () => {
+		const named = { name: "N", url: "https://n.test/mcp" };
+		expect(await bodyFor({ ...named, authMode: "auto" })).toEqual({
+			...named,
+			auth: { type: "auto" },
+		});
+		expect(
+			await bodyFor({
+				...named,
+				authMode: "token",
+				token: "t",
+				tokenHeader: "X-K",
+				tokenPrefix: "",
+			})
+		).toEqual({ ...named, auth: { type: "key", key: "t", header: "X-K", prefix: "" } });
+		expect(
+			await bodyFor({ ...named, authMode: "oauth_static", clientId: "id", scopes: "a, b\nc" })
+		).toEqual({
+			...named,
+			auth: { type: "oauth_client", clientId: "id" },
+			scopes: ["a", "b", "c"],
+		});
 	});
 });
 
