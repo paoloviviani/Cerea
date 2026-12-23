@@ -74,15 +74,29 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Public API
 
-| Route                  | Methods      | For                                 | Place |
-| ---------------------- | ------------ | ----------------------------------- | ----- |
-| `/api/v3/discovery`    | GET          | versions and sign-in addresses      | 0     |
-| `/api/v3/auth/token`   | POST         | exchange a code, refresh            | 0     |
-| `/api/v3/auth/revoke`  | POST         | an app ends its sign-in             | 0     |
-| `/app-sign-in`         | load actions | the page where a user allows an app | 0     |
-| `/api/v3/me`           | GET          | user, version, limits, features     | 0     |
-| `/api/v3/openapi.json` | GET          | the contract                        | 0     |
-| `/api/v3/[...path]`    | any          | unknown v3 paths                    | 0     |
+| Route                                                    | Methods          | For                                 | Place |
+| -------------------------------------------------------- | ---------------- | ----------------------------------- | ----- |
+| `/api/v3/discovery`                                      | GET              | versions and sign-in addresses      | 0     |
+| `/api/v3/auth/token`                                     | POST             | exchange a code, refresh            | 0     |
+| `/api/v3/auth/revoke`                                    | POST             | an app ends its sign-in             | 0     |
+| `/app-sign-in`                                           | load actions     | the page where a user allows an app | 0     |
+| `/api/v3/me`                                             | GET              | user, version, limits, features     | 0     |
+| `/api/v3/openapi.json`                                   | GET              | the contract                        | 0     |
+| `/api/v3/[...path]`                                      | any              | unknown v3 paths                    | 0     |
+| `/api/v3/conversations`                                  | GET POST DELETE  | list and search; create; delete all | 1     |
+| `/api/v3/conversations/[id]`                             | GET PATCH DELETE | settings and state; change; delete  | 1     |
+| `/api/v3/conversations/[id]/title`                       | POST             | regenerate the title                | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]`        | DELETE           | delete a message                    | 1     |
+| `/api/v3/conversations/[id]/messages/[messageId]/cost`   | GET              | what a reply cost                   | 1     |
+| `/api/v3/approvals`                                      | GET              | what waits for an answer            | 1     |
+| `/api/v3/conversations/[id]/approvals/[approvalId]`      | POST             | answer it                           | 1     |
+| `/api/v3/conversations/[id]/subagents`                   | GET              | a conversation's helpers            | 1     |
+| `/api/v3/conversations/[id]/subagents/[uuid]`            | GET              | what one did                        | 1     |
+| `/api/v3/conversations/[id]/subagents/[uuid]/background` | POST             | move it to the background           | 1     |
+| `/api/v3/conversations/[id]/tasks`                       | GET              | background tasks                    | 1     |
+| `/api/v3/conversations/[id]/tasks/[taskId]`              | GET              | one task with its thread            | 1     |
+| `/api/v3/conversations/[id]/tasks/[taskId]/cancel`       | POST             | stop a task                         | 1     |
+| `/api/v3/events`                                         | GET, stream      | everything that happens to the user | 1     |
 
 ### Sign-in and account
 
@@ -369,6 +383,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/admin/chat-tool-approval` | GET PUT   | tool approval policy             | outside: administration    |
 | `/api/v2/admin/cloud-environments` | GET PUT   | cloud environments switch        | outside: administration    |
 | `/api/v2/admin/code-mode`          | GET PATCH | code mode switch                 | outside: administration    |
+| `/api/v2/admin/compaction`         | GET PATCH | long chat summary threshold      | outside: administration    |
 | `/api/v2/admin/connector-modes`    | PUT       | how connectors are offered       | outside: administration    |
 | `/api/v2/admin/delegation`         | GET PATCH | sub-agents switch                | outside: administration    |
 | `/api/v2/admin/dictation`          | GET PATCH | dictation mode                   | outside: administration    |

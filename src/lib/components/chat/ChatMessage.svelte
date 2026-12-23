@@ -56,6 +56,7 @@
 	import SubAgentCard from "./SubAgentCard.svelte";
 	import BrowseCard from "./BrowseCard.svelte";
 	import MemoryCard from "./MemoryCard.svelte";
+	import CompactionNote from "./CompactionNote.svelte";
 	import BackgroundTaskCard from "./BackgroundTaskCard.svelte";
 	import AgentSessionCard from "./AgentSessionCard.svelte";
 	import ProducedFilesCard from "./ProducedFilesCard.svelte";
@@ -75,6 +76,7 @@
 		isMessageSubAgentUpdate,
 		isMessageBrowseUpdate,
 		isMessageMemoryUpdate,
+		isMessageCompactionUpdate,
 		isMessageBackgroundTaskUpdate,
 		isMessageAgentSessionUpdate,
 	} from "#lib/utils/messageUpdates.ts";
@@ -559,6 +561,10 @@
 		}
 		return !anyAnswered && asks.some((u) => !settled.has(u.uuid));
 	});
+
+	// Not a block of the answer: it sits above it, so it never splits the text or folds into the
+	// tool summary.
+	let compaction = $derived(message.updates?.findLast(isMessageCompactionUpdate));
 
 	let blocks = $derived.by(() => {
 		const updates = message.updates ?? [];
@@ -1160,6 +1166,11 @@
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div bind:this={contentEl} oncopy={handleCopy} onclick={handleContentClick}>
+				{#if compaction}
+					<div data-exclude-from-copy>
+						<CompactionNote update={compaction} loading={isLast && loading} />
+					</div>
+				{/if}
 				{#if isLast && loading && blocks.length === 0}
 					<MessageAvatar animating classNames="loading inline-block h-4 w-auto select-none" />
 				{/if}

@@ -287,6 +287,51 @@ describe("a helper that needs the person's approval (ADR 0147)", () => {
 		expect(resultOf(updates, "d1")).toMatchObject({ subtype: MessageToolUpdateType.Error });
 	});
 
+	it("carries on as the session the turn now runs as, not the one that started it", async () => {
+		// Asks to write, and once that is done asks for another call.
+		const create = vi.fn(async (req: Req) => {
+			const done = req.messages.filter((m) => m.role === "tool").length;
+			return {
+				choices: [
+					{
+						finish_reason: "tool_calls",
+						message: {
+							content: null,
+							tool_calls: [
+								{
+									id: `call_${done}`,
+									type: "function",
+									function: { name: done ? "srv_other" : "srv_write", arguments: "{}" },
+								},
+							],
+						},
+					},
+				],
+				usage: { total_tokens: 10 },
+			};
+		});
+		const upstream = { chat: { completions: { create } } } as unknown as OpenAI;
+		const first = process_(upstream);
+		const { ctx } = turn("d1");
+		await first.delegate.execute({ task: "Update the note" }, { ...ctx, sessionId: "asker" });
+		const [prompt] = await pendingPrompts();
+		await answer(prompt.elicitationId, "accept");
+
+		const second = process_(upstream);
+		await drain(
+			resumeAnsweredSubAgents({
+				conversationId,
+				messageId,
+				generationId: "gen-2",
+				sessionId: "answerer",
+				tools: [second.delegate],
+			})
+		);
+
+		const [next] = await pendingPrompts();
+		expect(next.pending).toMatchObject({ sessionId: "answerer" });
+	});
+
 	it("still has the connector tools it loaded after a pause, and only those", async () => {
 		const loader = (deps: NestedAgentDeps, connectors: { version: number }) =>
 			deps.hostBuiltinTools.push({

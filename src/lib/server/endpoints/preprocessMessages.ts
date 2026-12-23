@@ -42,7 +42,7 @@ export async function preprocessMessages(
  * ones the browser will actually mount: the stored sizes decide, against the
  * same caps the mounter applies.
  */
-async function mountNamesFor(
+export async function mountNamesFor(
 	messages: Message[],
 	convId: ObjectId
 ): Promise<Map<string, { name: string; textName?: string }>> {

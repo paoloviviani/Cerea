@@ -116,6 +116,20 @@ export type Message = Partial<Timestamps> & {
 	stats?: TurnStats;
 
 	/**
+	 * Set on the last message a compaction summary covers (see `server/textGeneration/compaction`):
+	 * the summary stands, for the model only, for this message and all its ancestors. The user still
+	 * sees every message. Being on the message, it follows branches and goes with a deleted subtree.
+	 * Written only by `saveCompaction` (messageStore.ts).
+	 */
+	compaction?: {
+		summary: string;
+		/** Epoch milliseconds when the summary was made. */
+		at: number;
+		/** The files attached in the covered messages, as the summary's last line lists them. */
+		files?: string[];
+	};
+
+	/**
 	 * 2 on an answer created once the gateway usage tag named the conversation
 	 * (`turn:<conversation>:<message>`). Absent on older answers, whose tag was `turn:<message>`:
 	 * only those may be read under the legacy tag (turnCost.ts).
