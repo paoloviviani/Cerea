@@ -59,10 +59,12 @@
 		"connecting"
 	);
 	let failure = $state<string | null>(null);
-	/** Connections in a row that ended without opening: they space out the retries. */
+	/** Connections in a row that did not work: they space out the retries. */
 	let failedAttempts = $state(0);
 	const RETRY_FIRST_MS = 1000;
 	const RETRY_MAX_MS = 30_000;
+	/** A socket this old counts as working, even with nothing said on it. */
+	const SETTLED_MS = 5000;
 	const ATTEMPTS_BEFORE_NOTICE = 3;
 	/** True while the viewport sits above the live bottom of the scrollback:
 	 * drives the jump-to-bottom button (a phone has no scroll wheel or keys to
@@ -84,7 +86,7 @@
 	let ws: WebSocket | null = null;
 	let destroyed = false;
 	let lastOffset = 0;
-	/** A socket that never opened sends the next to the other address: a reverse proxy may not
+	/** A socket that never worked sends the next to the other address: a reverse proxy may not
 	 * pass the new one. */
 	let oldAddress = pageOldAddress;
 	/** Bytes written to xterm since the last ack — flushed at 64 KiB, the
@@ -223,13 +225,17 @@
 		if (destroyed) return;
 		const usedOld = oldAddress;
 		const socket = new WebSocket(terminalSocketUrl(ticket, lastOffset || undefined, usedOld));
-		let opened = false;
+		let openedAt = 0;
+		let heard = false;
+		// The address works: keep it for the page, and start the waits over.
+		const settle = () => {
+			pageOldAddress = usedOld;
+			failedAttempts = 0;
+		};
 		socket.binaryType = "arraybuffer";
 		ws = socket;
 		socket.addEventListener("open", () => {
-			opened = true;
-			pageOldAddress = usedOld;
-			failedAttempts = 0;
+			openedAt = Date.now();
 			connectionState = "open";
 		});
 		socket.addEventListener("close", (event) => {
@@ -242,13 +248,21 @@
 				flagCodeReauth();
 				return;
 			}
-			if (!opened) oldAddress = !usedOld;
+			// A proxy can accept a socket it does not pass on, and drop it at once.
+			if (!heard) {
+				if (openedAt && Date.now() - openedAt >= SETTLED_MS) settle();
+				else oldAddress = !usedOld;
+			}
 			scheduleReconnect();
 		});
 		socket.addEventListener("error", () => {
 			/* the close handler that follows drives reconnection */
 		});
 		socket.addEventListener("message", (event) => {
+			if (!heard) {
+				heard = true;
+				settle();
+			}
 			if (typeof event.data === "string") {
 				handleControlMessage(event.data);
 				return;
