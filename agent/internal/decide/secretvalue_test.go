@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -269,5 +270,24 @@ func TestSecretValueMoreOutboundTools(t *testing.T) {
 	// all of gh is outbound now (a body file, a comment, a view of someone else's issue can send text)
 	if l := p.Protected.SecretValueLeak(bashReq(ws, `gh pr view 12 `+testSecret)); l == nil {
 		t.Errorf("gh pr view was not checked")
+	}
+}
+
+// A netrc line whose password holds "=" or ": " is still found, and no part of
+// the password becomes the key's name.
+func TestNetrcPasswordWithASeparatorStaysOutOfTheKeyName(t *testing.T) {
+	for _, line := range []string{
+		"machine host.example login u password Zq81xKp0=TvR4mNb7",
+		"login u password Zq81xKp0=TvR4mNb7",
+		"password Zq81xKp0=TvR4mNb7",
+	} {
+		got := parseSecrets(line + "\n")
+		if len(got) != 1 || got[0].key != "password" || !slices.Contains(got[0].needles, "Zq81xKp0=TvR4mNb7") {
+			t.Errorf("%q: entries = %+v", line, got)
+		}
+	}
+	got := parseSecrets("password = Zq81xKp0TvR4mNb7\n")
+	if len(got) != 1 || got[0].key != "password" {
+		t.Errorf("an ini line: entries = %+v", got)
 	}
 }

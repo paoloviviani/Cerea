@@ -101,9 +101,8 @@ Nothing runs in the chat.
 - **Auto:** each kind of action runs, goes to your reviewer or comes to you, as set in **Resources →
   Agents**. Use this for work that must finish on its own.
 
-Some actions always come to you (writes to CI or `.git`, repeated actions). Opening a credential store or
-sending a secret out does too, unless your rows give it to the reviewer. See
-[Permissions](agent-permissions.md).
+Some actions always come to you (edits to CI configuration or `.git`, repeated actions). What touches a
+secret can too, depending on your rows. See [Permissions](agent-permissions.md).
 
 ### When a run does not happen
 

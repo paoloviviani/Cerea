@@ -29,13 +29,38 @@ const OWN = [
 	/\.local[\\/]share[\\/]opencode/i,
 	/(^|[\\/\s"'=])opencode\.jsonc?([\s"']|$)/i,
 ];
+// What may stand on either side of a name in a command: blanks, quotes and shell punctuation.
+const DELIMITERS = "\\s\"'`;|&<>(){}\\[\\],=:@$!";
+const BEFORE = `(^|[\\\\/~${DELIMITERS}])`;
+const AFTER = `([*?${DELIMITERS}]|$)`;
+const DIR_AFTER = `([\\\\/*?${DELIMITERS}]|$)`;
 const SECRET = [
-	/(^|[\\/\s"'=~])\.(ssh|gnupg|aws|azure|kube|docker|password-store|pystino|cerea)([\\/\s"']|$)/i,
-	/\.config[\\/](gcloud|gh|git|pystino|cerea)([\\/\s"']|$)/i,
-	/(^|[\\/\s"'=])\.(netrc|npmrc|pypirc|git-credentials)([\s"']|$)/i,
-	/(^|[\\/\s"'=])authorized_keys([\s"']|$)/i,
-];
-const ENV_FILE = /(^|[\\/\s"'=])\.env(\.[\w.-]+)?([\s"']|$)/i;
+	`${BEFORE}\\.(ssh|gnupg|aws|azure|kube|docker|password-store|pystino|cerea)${DIR_AFTER}`,
+	`\\.config[\\\\/](gcloud|gh|git|pystino|cerea)${DIR_AFTER}`,
+	`${BEFORE}\\.(netrc|npmrc|pypirc|git-credentials)${AFTER}`,
+	`${BEFORE}authorized_keys${AFTER}`,
+].map((source) => new RegExp(source, "i"));
+/** Splits a target into words. `/` stays, so a word's last part is the file it names. */
+const WORDS = new RegExp(`[${DELIMITERS}]+`);
+/** `process.env` and its kin are code, not files. */
+const CODE_ENV = /(^|[^a-z0-9_])(process|import\.meta|deno|bun)$/;
+
+/**
+ * Whether a word names a `.env` file, in line with galopin's `isSensitive`
+ * (agent/internal/decide/decide.go): `*.env`, `.env.*` and `.envrc`, `.env.example` excepted.
+ */
+function isEnvName(word: string): boolean {
+	let name = word.slice(Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1).toLowerCase();
+	// a trailing glob or full stop (a loop, not a regex: a long run of dots stays linear)
+	let end = name.length;
+	while (end > 0 && "*?.".includes(name[end - 1])) end -= 1;
+	name = name.slice(0, end);
+	if (name.startsWith("...")) name = name.slice(3); // a spread in quoted code
+	if (name === ".envrc") return true;
+	if (name.endsWith(".env.example")) return false;
+	const at = name.endsWith(".env") ? name.length - 4 : name.indexOf(".env.");
+	return at >= 0 && !CODE_ENV.test(name.slice(0, at));
+}
 const CI = [
 	/(^|[\\/])\.github[\\/]workflows[\\/]/,
 	/(^|[\\/])\.gitlab-ci\.yml$/,
@@ -52,7 +77,9 @@ const WRITE_TOOLS = new Set(["edit", "write", "patch", "multiedit", "apply_patch
 
 /** Whether an ask's targets name a `.env` file or a credential store. Read as text, like the list below. */
 export function namesSecretFile(targets: string[]): boolean {
-	return targets.some((t) => ENV_FILE.test(t) || SECRET.some((r) => r.test(t)));
+	return targets.some(
+		(t) => SECRET.some((r) => r.test(t)) || t.split(WORDS).some((word) => isEnvName(word))
+	);
 }
 
 /** Why this ask always goes to the user, or null when the static list has no objection. */

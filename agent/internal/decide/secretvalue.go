@@ -18,9 +18,10 @@ import (
 // The secret-value guard (C73). Before an outbound command or a tool call runs,
 // its text is checked for the VALUE of a secret this machine holds locally: the
 // values in the workspace's .env* files and in the credential files of the
-// secrets class (Protected.SecretDirs). A hit is a card that always reaches the
-// user, whatever the session's word and whatever a limit or exception says; the
-// card names the key and its file, never the value.
+// secrets class (Protected.SecretDirs). On Ask and Auto a hit is always a card,
+// whatever a map or exception says (who answers it on Auto is the client's
+// choice); Allow asks nothing. The card names the key and its file, never the
+// value.
 //
 // It guards against a careless agent (ADR 0107's threat model), not against a
 // hostile one: it matches the value and its common encodings, nothing cleverer.
@@ -505,13 +506,14 @@ func parseSecrets(text string) []secretEntry {
 			}
 		}
 		line = strings.TrimPrefix(line, "export ")
-		key, val, ok := splitKV(line)
-		if ok {
-			put(key, unquote(val))
-			continue
+		f := strings.Fields(line)
+		if !isNetrc(f) {
+			if key, val, ok := splitKV(line); ok {
+				put(key, unquote(val))
+				continue
+			}
 		}
 		// netrc: `machine h login u password p`
-		f := strings.Fields(line)
 		for i := 0; i+1 < len(f); i++ {
 			if f[i] == "password" || f[i] == "account" {
 				put(f[i], f[i+1])
@@ -519,6 +521,22 @@ func parseSecrets(text string) []secretEntry {
 		}
 	}
 	return out
+}
+
+// isNetrc reports a netrc line. It is read before KEY=VALUE: a password holding
+// "=" or ": " would otherwise be split there, and the "key" shown on a card
+// would hold part of it.
+func isNetrc(f []string) bool {
+	if len(f) < 2 || strings.HasPrefix(f[1], "=") || strings.HasPrefix(f[1], ":") {
+		return false
+	}
+	switch f[0] {
+	case "machine", "default":
+		return len(f) > 2
+	case "login", "password", "account":
+		return len(f)%2 == 0
+	}
+	return false
 }
 
 // walkJSON calls fn with the nearest object key and every string leaf of a decoded document.

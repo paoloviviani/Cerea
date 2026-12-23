@@ -97,14 +97,20 @@ Limits of the records:
   among them, are then not recognised as the user's, and part 1 holds only what is newer.
 
 **Secrets** are not on the static list (`review/static.ts`), which holds only the agent's own configuration
-and writes to CI configuration or `.git`. `answererOfAsk` (`service.ts`) routes an ask that names a `.env` file or
-a credential store (`namesSecretFile`, which reads the text and so misses forms such as `@.env` or `.env;`) or that
-carries galopin's `secretKey`: the secrets row, the ask's class row and, for `bash`, the commands row must all leave
-it to the reviewer, and it is never allowed as a plain read. The one fixed exception: with `secretKey` and the
-outside row on Secret rules the ask is the user's. Otherwise the reviewer is the only check on a secret leaving
-the computer; the input's computed part then has a `secret check:` line (`frame.ts`: names only, and galopin's three
-file keys are worded as what was seen). The command is in the fenced block as written, a literal value included.
-galopin does not read inside `sh -c '…'` for file names, so a `.env` sent from there has no `secretKey`.
+and writes to CI configuration or `.git`. An ask is a secrets one when its class is `secrets`, it carries
+galopin's `secretKey`, or it names a `.env` file or a credential store (`namesSecretFile`: words split at
+shell punctuation, the `.env` names matched as galopin's `isSensitive` does). `answererOfAsk` (`service.ts`)
+then needs the secrets row, the ask's class row and, for a command, the commands row to leave it to the
+reviewer, and it is never allowed as a plain read. galopin labels `secrets` ahead of every other class, so for
+that class the real rows are derived from the tool (`underlyingClasses`; a read or edit is inside the project
+only when every path is relative).
+
+With the outside row on Secret rules the ask is the user's when it has a `secretKey`, or is a command of class
+`secrets` (an older galopin stamps no `secretKey` for a credential store on an outbound line). Otherwise the
+reviewer is the only check on a secret leaving the computer. The input's computed part then has a
+`secret check:` line saying the kind of finding only; the key and file names are in the fenced block
+(`secret_key`, `secret_file`), and so is the command as written, a literal value included. galopin does not
+read inside `sh -c '…'` for file names, so a `.env` sent from there has no `secretKey`.
 
 **What `reviewPermissionAsk` builds.** After the fast read-only path, the opt-out, the Auto checks, the static
 rules, the length, cap, health and grant checks, and never for a relayed ask, `judge` calls

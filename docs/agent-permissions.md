@@ -54,9 +54,9 @@ New sessions start on **Ask**. To start on another step, set **Begin in** under
 
 [^4]: Listing sessions never asks, and reading a session this one started is allowed even on Plan. A session and the one it started can also message each other without a card on Ask. On Ask and Auto, reading or messaging a session in another workspace asks even where the row runs, and so does a message sent by a subagent. A call to **another computer** asks on Ask, Auto and Allow, except listing.
 
-[^5]: The **secrets** row decides ([Auto](#auto)). With outside access on **Secret rules**, the file tools open a credential store without asking.
+[^5]: The **secrets** row decides, and the action's own row on **You** keeps it with you ([Auto](#auto)). With outside access on **Secret rules**, the file tools open a credential store without asking.
 
-[^6]: With outside access on **Secret rules** it always comes to you. Otherwise the **secrets** row decides, and on **Reviewer** your reviewer model is the only check.
+[^6]: With outside access on **Secret rules** it always comes to you. Otherwise the **secrets** row and the action's own row decide, and with **Reviewer** your reviewer model is the only check.
 
 Questions the agent asks you always wait for you. Listing connectors, keeping its task list, showing
 you a file and starting a subagent need no approval: the subagent's own actions follow the same step.
@@ -97,9 +97,10 @@ The **secrets** row also decides what touches a secret: opening a credential sto
 an action that names a `.env` file (a command run inside a virtual machine or a container included),
 and a command or call that galopin sees could send a secret off the computer. The reviewer judges one
 only when neither that row nor the action's own row is on **You**; for a command, the commands row
-must not be on **You** either. As the secrets row starts on **You**, these come to you until you set
-it to **Reviewer**. An action that only names a `.env` file, and whose own row lets it run, shows no
-card, so the secrets row does not stop it.
+must not be on **You** either. The action's own row is the one it would have without the secret: a file
+outside the project counts for outside access, and so does a file given with its full path. As the
+secrets row starts on **You**, these come to you until you set it to **Reviewer**. An action that only
+names a `.env` file, and whose own row lets it run, shows no card, so the secrets row does not stop it.
 
 !!! warning "With Reviewer, the reviewer model is the only check"
 
@@ -127,13 +128,16 @@ computer:
 A variable or `$(…)` in a command counts only where it could be a file being sent, so
 `git push origin $BRANCH` is no reason to ask, and neither is a key used to log in (`ssh -i`,
 `--kubeconfig`, `KUBECONFIG=` and similar). Commands and edits inside the project still follow their own
-rows: `cat ~/.ssh/config` in a shell is a command.
+rows: `cat ~/.ssh/config` in a shell is a command. It runs where the commands row is on **Runs**;
+otherwise the **secrets** row has a say too.
 
 With Secret rules, a command or call seen sending a secret out always comes to you, whatever the
-secrets row says. With **Reviewer**, **You** or **Runs** on this row, credential stores and outgoing
+secrets row says, and so does a command galopin cannot check at all. With **Reviewer**, **You** or **Runs** on this row, credential stores and outgoing
 commands with a part galopin cannot read raise a card for the secrets row. The checks in
 [Secrets and `.env` files](#secrets-and-env-files) apply whatever the row says. An older galopin does
-not know Secret rules and raises a card for every outside action instead.
+not know Secret rules and raises a card for every outside action instead. One that knows them but was
+not updated since sends you every command that opens a credential store while outside access is on
+**Secret rules**.
 
 ### The reviewer
 
@@ -155,10 +159,11 @@ short, and whether an outgoing address came from you. It does not see tool outpu
 the model's provider** and counts against your quota. To keep one computer's commands and paths away
 from it, choose **Never auto review requests** in the computer's **⋯** menu.
 
-These never go to it: actions naming the agent's own configuration, writes to CI configuration or
-`.git`, a repeating agent, calls to your other computers, and, with outside access on Secret rules,
-anything seen sending a secret off the computer. Those always come to you. So does any action when the
-reviewer cannot be reached, answers something unusable, has used its hourly allowance for that
+It never judges actions naming the agent's own configuration, edits to CI configuration or `.git`, a
+repeating agent, calls to your other computers, or, with outside access on Secret rules, anything seen
+sending a secret off the computer. All of these come to you, except that what names the agent's own
+configuration may instead be refused, or run where its row is on **Runs**. An action also comes to you
+when the reviewer cannot be reached, answers something unusable, has used its hourly allowance for that
 computer, or when you have turned off background access (sign in again to turn it on).
 
 When it judges an action that galopin's secret check marked, it is told which key or file was seen,
@@ -189,7 +194,7 @@ On **Ask** and **Auto**, galopin checks outgoing commands and tool calls in two 
   unless Secret rules apply.
 
 On Ask the card comes to you. On Auto it comes to you with outside access on Secret rules; otherwise
-the [secrets row](#auto) says who answers it.
+the [secrets row and the action's own row](#auto) say who answers it.
 
 **Allow runs none of these checks.** On Allow, an agent may read any secret and send it anywhere.
 

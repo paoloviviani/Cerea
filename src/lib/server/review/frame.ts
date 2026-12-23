@@ -52,28 +52,36 @@ function scrub(value: string): string {
 	return out;
 }
 
-/** A secret's key or file name as one quoted, bounded token: both come from files the agent can write. */
-function quotedName(name: string): string {
-	return JSON.stringify(scrub(name.slice(0, 200)));
-}
+/** galopin's keys that are not names of a secret (agent/internal/decide/secretvalue.go). */
+const FILE_ITSELF = "the file itself";
+const UNREAD_WORD = "a word galopin cannot read";
+const SECRET_FOLDER = "a folder that holds a secret file";
 
 /**
- * The computed line for the machine's secret check. Three of galopin's keys are not names of a
- * secret (agent/internal/decide/secretvalue.go: fileLeakKey, blindLeakKey, dirLeakKey), and each
- * says only what was seen.
+ * The computed line for the machine's secret check: the kind of finding only. Key and file names
+ * come from files the agent can write, so they go in the fenced action (`secretFields`).
  */
 function secretLine({ key, file }: { key: string; file: string }): string {
-	const named = file ? `: ${quotedName(file)}` : "";
+	const named = file ? " (secret_file in the action)" : "";
 	switch (key) {
-		case "the file itself":
+		case FILE_ITSELF:
 			return `secret check: the command sends something off this computer and names a file that holds secrets${named}`;
-		case "a word galopin cannot read":
-			return "secret check: the command sends something off this computer and has a part the computer could not read, which could name a file that holds secrets; no secret was found";
-		case "a folder that holds a secret file":
+		case UNREAD_WORD:
+			return "secret check: the command sends something off this computer and has a part the computer could not read, which could name a file that holds secrets; the command was not checked for secret values";
+		case SECRET_FOLDER:
 			return `secret check: the command sends something off this computer and names a folder that holds a file with secrets${named}`;
 		default:
-			return `secret check: the action contains the value of the secret ${quotedName(key)}${file ? ` from the file ${quotedName(file)}` : ""}`;
+			return `secret check: the action contains the value of a secret kept on this computer (secret_key${file ? " and secret_file" : ""} in the action)`;
 	}
+}
+
+/** The secret check's names, bounded and fenced like the rest of the action. */
+function secretFields({ key, file }: { key: string; file: string }): Record<string, string> {
+	const named = ![FILE_ITSELF, UNREAD_WORD, SECRET_FOLDER].includes(key);
+	return {
+		...(named ? { secret_key: scrub(key.slice(0, 200)) } : {}),
+		...(file ? { secret_file: scrub(file.slice(0, 200)) } : {}),
+	};
 }
 
 /**
@@ -192,6 +200,7 @@ export function inputText(f: AskFields, context?: ReviewContext): string {
 	};
 	if (f.command) untrusted.command = scrub(f.command);
 	if (f.path) untrusted.path = scrub(f.path);
+	if (f.secret) Object.assign(untrusted, secretFields(f.secret));
 	const computed = [
 		`class: ${f.class}`,
 		...(f.scope ? [`scope: ${f.scope}`] : []),

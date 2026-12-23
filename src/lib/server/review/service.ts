@@ -192,24 +192,71 @@ export function targetsOf(request: PermissionRequest): {
 
 // -- the rows ---------------------------------------------------------------------------------
 
+/** galopin's tool names, and the ACP kinds a supervised agent's ask carries instead. */
+const WEB_TOOLS = new Set(["webfetch", "websearch", "codesearch", "fetch"]);
+const READ_TOOLS = new Set(["read", "glob", "grep", "list", "lsp", "search"]);
+const EDIT_TOOLS = new Set([
+	"edit",
+	"write",
+	"patch",
+	"multiedit",
+	"apply_patch",
+	"delete",
+	"move",
+]);
+
+function isCommand(request: PermissionRequest): boolean {
+	const acp = request.metadata?.["acp"] as { command?: unknown } | undefined;
+	return request.tool === "bash" || request.tool === "execute" || !!str(acp?.command);
+}
+
 /**
- * Who answers an ask: its class's row. A secrets one (it names a `.env` file or a credential store,
- * or the machine found a secret in it, `secretKey`) is also the secrets row's, whichever class the
- * machine put on it, and a command is the commands row's too: "you" on any of those rows is the
- * user's.
+ * Surely inside the project: every path the ask names is relative and climbs nowhere. An absolute
+ * one could be anywhere (the workspace's path is not read yet), so it counts as outside.
+ */
+function insideProject(targets: string[]): boolean {
+	return (
+		targets.length > 0 &&
+		targets.every((t) => !/^([\\/~$]|[a-z]:|mcp:)|(^|[\\/])\.\.([\\/]|$)/i.test(t))
+	);
+}
+
+/**
+ * The rows an ask belongs to when the machine labelled it `secrets`, which it does ahead of every
+ * other class: what the action is, read from its tool.
+ */
+function underlyingClasses(request: PermissionRequest, targets: string[]): PermissionClass[] {
+	const { tool } = request;
+	if (isCommand(request)) return ["command"];
+	if (WEB_TOOLS.has(tool)) return ["web"];
+	if (tool === "external_directory") return ["outside"];
+	if (tool === "doom_loop") return ["loop"];
+	if (READ_TOOLS.has(tool)) return insideProject(targets) ? [] : ["outside"];
+	if (EDIT_TOOLS.has(tool)) return insideProject(targets) ? ["edit"] : ["edit", "outside"];
+	if (tool === "task" || tool === "schedule" || tool.startsWith("session_")) return ["agents"];
+	return ["tools"];
+}
+
+/**
+ * Who answers an ask: its class's row. A secrets one (the machine labelled it so or found a secret
+ * in it, `secretKey`, or it names a `.env` file or a credential store) is also the secrets row's,
+ * and a command is the commands row's too: "you" on any row it belongs to is the user's.
  */
 function answererOfAsk(
 	settings: AgentReviewSettings,
 	cls: PermissionClass,
-	tool: string,
+	request: PermissionRequest,
+	targets: string[],
 	secrets: boolean
 ): ReviewAnswerer {
 	const own = answererFor(settings, cls);
 	if (!secrets) return own;
-	const rows = [own, answererFor(settings, "secrets")];
-	if (tool === "bash") rows.push(answererFor(settings, "command"));
-	if (rows.includes("you")) return "you";
-	// Secret rules raises a card only for what is the user's to answer.
+	const classes: PermissionClass[] = [cls, "secrets"];
+	if (cls === "secrets") classes.push(...underlyingClasses(request, targets));
+	if (isCommand(request)) classes.push("command");
+	if (classes.some((c) => answererFor(settings, c) === "you")) return "you";
+	// Secret rules raises a card only for what is the user's to answer. It reads files freely, so
+	// as an underlying row (above) it decides nothing by itself.
 	return own === "rules" ? "rules" : "reviewer";
 }
 
@@ -275,8 +322,8 @@ export async function reviewPermissionAsk(
 		const settings = await deps.settings(userId);
 		const cls = request.class;
 		const targets = targetsOf(request).all;
-		const secrets = !!request.secretKey || namesSecretFile(targets);
-		const answerer = cls ? answererOfAsk(settings, cls, request.tool, secrets) : undefined;
+		const secrets = cls === "secrets" || !!request.secretKey || namesSecretFile(targets);
+		const answerer = cls ? answererOfAsk(settings, cls, request, targets, secrets) : undefined;
 		// A plain read the MACHINE marked (never agent metadata): answered by rule, no model. The
 		// static escalate list still wins, and a secrets ask is never a plain read: it takes the
 		// normal route. A device's opt-out is about the model, so it does not apply.
@@ -377,10 +424,16 @@ async function judge(ctx: Ctx): Promise<Verdict> {
 	const { request, settings, deps, deviceId } = ctx;
 	const t = targetsOf(request);
 
-	// The machine found a secret in the call (C73): the rows decide, except that with outside access
-	// on Secret rules a secret leaving the computer is what that row asks the user about.
-	if (request.secretKey && settings.perClass.outside === "rules")
-		return esc(ruleNote("it could send a secret off this computer"));
+	// With outside access on Secret rules, a secret leaving the computer is what that row asks the
+	// user about. An older galopin names no `secretKey` for a credential store on an
+	// outbound line, and marks it only as a `secrets` command.
+	if (settings.perClass.outside === "rules") {
+		if (request.secretKey) return esc(ruleNote("it could send a secret off this computer"));
+		if (ctx.cls === "secrets" && isCommand(request))
+			return esc(
+				ruleNote("it is a command that touches a secret, with outside access on Secret rules")
+			);
+	}
 	const rule = staticEscalateReason({ tool: request.tool, targets: t.all });
 	if (rule) return esc(ruleNote(rule));
 
