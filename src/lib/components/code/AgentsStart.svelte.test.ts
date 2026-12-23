@@ -53,6 +53,14 @@ afterEach(async () => {
 });
 
 describe("the Agents start page", () => {
+	it("opens when a computer lists one session under two workspaces", async () => {
+		const twice = agent("a1", "Listed twice", "idle");
+		api.agents.mockResolvedValue({ agents: [twice, { ...twice, workspaceId: "w2" }] });
+		const screen = await mount();
+		await expect.element(screen.getByText("Listed twice")).toBeVisible();
+		expect(screen.getByTestId("agents-start-row").elements()).toHaveLength(1);
+	});
+
 	it("lists the sessions by what they need, each linking to its session", async () => {
 		const screen = await mount();
 		await expect.element(screen.getByTestId("agents-start-waiting")).toMatchTextContent("Ask me");
