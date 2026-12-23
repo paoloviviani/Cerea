@@ -74,13 +74,13 @@ function checkCaller(entry: Endpoint, locals: App.Locals): void {
 	if (entry.access === "public") return;
 	if (!hasIdentity(locals)) throw new ApiProblem("unauthenticated", "Sign in to continue.");
 	if (!entry.recentSignIn) return;
-	// Without a login there is no sign-in to be too old: asking to sign in again would mislead.
-	if (!locals.user) throw new ApiProblem("unauthenticated", "Sign in to continue.");
 	requireRecentSignIn(locals);
 }
 
 /** Also for a route where only some requests need it, which its entry declares in `errors`. */
 export function requireRecentSignIn(locals: App.Locals): void {
+	// Without a login there is no sign-in to be too old: asking to sign in again would mislead.
+	if (!locals.user) throw new ApiProblem("unauthenticated", "Sign in to continue.");
 	if (!authTimeFresh(locals.authTime)) {
 		const maxAge = STEP_UP_WINDOW_MS / 1000;
 		throw new ApiProblem("reauth_required", "Your sign-in is too old for this. Sign in again.", {

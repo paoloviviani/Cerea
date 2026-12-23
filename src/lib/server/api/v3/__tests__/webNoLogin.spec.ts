@@ -23,6 +23,7 @@ const sub = await import(`${R}/conversations/[id]/subagents/[uuid]/+server.ts`);
 const tasks = await import(`${R}/conversations/[id]/tasks/+server.ts`);
 const connectors = await import(`${R}/connectors/+server.ts`);
 const schedules = await import(`${R}/schedules/+server.ts`);
+const computers = await import(`${R}/computers/+server.ts`);
 const workspaces = await import(`${R}/workspaces/+server.ts`);
 const { apiRouteEntry } = await import("../route.ts");
 
@@ -39,12 +40,13 @@ const cookie = `${config.COOKIE_NAME}=${crypto.randomUUID()}`;
 async function visit(
 	handler: Parameters<typeof testRequest>[0],
 	params: Record<string, string> = {},
-	body?: unknown
+	body?: unknown,
+	query = ""
 ) {
 	const entry = apiRouteEntry(handler);
 	if (!entry) throw new Error("not an apiRoute handler");
 	const res = await testRequest(handler, {
-		path: entry.path.replace(/\{(\w+)\}/g, (_, name) => params[name]),
+		path: entry.path.replace(/\{(\w+)\}/g, (_, name) => params[name]) + query,
 		method: entry.method,
 		routeId: entry.path.replace(/\{(\w+)\}/g, "[$1]") as never,
 		params,
@@ -139,6 +141,11 @@ describe("what needs a recent sign-in, without sign-in", () => {
 		["a computer's workspaces", workspaces.GET],
 	])("%s: says to sign in, not to sign in again", async (_name, handler) => {
 		const res = await visit(handler);
+		expect([res.status, res.body.code]).toEqual([401, "unauthenticated"]);
+	});
+
+	it("the agents on the computers: the same", async () => {
+		const res = await visit(computers.GET, {}, undefined, "?include=agents");
 		expect([res.status, res.body.code]).toEqual([401, "unauthenticated"]);
 	});
 });
