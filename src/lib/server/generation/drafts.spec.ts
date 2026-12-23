@@ -104,6 +104,20 @@ describe.each(["in this process", "in Valkey"])("drafts kept %s", (where) => {
 		expect(first.title).toHaveLength(500);
 	});
 
+	it("says an artifact is cut when a pair lies just past the cap", async () => {
+		publishDraft(turn, artifact(`${"a".repeat(MAX_DRAFT_BYTES)}😀`));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(await drafts(turn)).toEqual([
+			{ ...artifact("a".repeat(MAX_DRAFT_BYTES)), truncated: true },
+		]);
+	});
+
+	it("does not call a whole text cut for the half it still waits on", async () => {
+		publishDraft(turn, artifact(`${"a".repeat(MAX_DRAFT_BYTES)}${"😀"[0]}`));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(await drafts(turn)).toEqual([artifact("a".repeat(MAX_DRAFT_BYTES))]);
+	});
+
 	it("forgets one item or the reply, with what was still waiting to be written", async () => {
 		publishDraft(turn, artifact("a"));
 		publishDraft(turn, artifact("ab"));

@@ -123,7 +123,10 @@ function bounded(draft: DraftEvent, at: number): StoredDraft {
 	// end in half a pair, whose other half the next draft brings.
 	const content = safeSlice(draft.content, 0, MAX_DRAFT_BYTES + 1);
 	const bytes = Buffer.from(content);
-	if (bytes.length <= MAX_DRAFT_BYTES) return { ...base, content: safeSlice(draft.content) };
+	// Whole only if all of it was looked at: the cut above can end just at the cap.
+	if (draft.content.length <= MAX_DRAFT_BYTES + 1 && bytes.length <= MAX_DRAFT_BYTES) {
+		return { ...base, content };
+	}
 	// Cut between characters: a continuation byte is 10xxxxxx.
 	let end = MAX_DRAFT_BYTES;
 	while ((bytes[end] & 0xc0) === 0x80) end--;
