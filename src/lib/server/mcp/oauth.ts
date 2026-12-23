@@ -65,6 +65,7 @@ import { open, seal } from "./secretBox";
 import type { McpConnector, McpRegistration } from "#lib/types/McpConnector.ts";
 import { authorizationParams, requestedScopes, sendsResource } from "./providerQuirks";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { ringConnectors } from "#lib/server/bus/channels.ts";
 import { findOwnedRow, withOwnerSet, writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import { hasOwnerKey, ownerFilterValue, ownerKeysFor } from "#lib/server/identity/personKey.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -607,6 +608,7 @@ async function storeTokens(options: {
 	await writeOwnedRow(collections.mcpTokens, userId, { connectorId }, (filter, set) =>
 		collections.mcpTokens.updateOne(filter, withOwnerSet(update, set), { upsert: true })
 	);
+	ringConnectors(userId);
 }
 
 /**

@@ -59,6 +59,13 @@ function looksLikeAuthFailure(message: string): boolean {
  * connection. `kind: "health"` keeps these clients apart from chat-time
  * ones, which initialize as a different identity.
  */
+function withoutSecrets(message: string, headers: Record<string, string>): string {
+	const secrets = Object.values(headers).flatMap((value) => [value, value.split(" ").at(-1) ?? ""]);
+	return secrets
+		.filter((secret) => secret.length >= 4)
+		.reduce((text, secret) => text.replaceAll(secret, "[hidden]"), message);
+}
+
 export async function listTools(
 	url: string,
 	headers: Record<string, string> = {},
@@ -113,8 +120,9 @@ export async function listTools(
 			releaseClient(client);
 		}
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		logger.error({ err: error }, "[mcp] pooled health listing failed");
+		// A server may echo what it was sent: the credential must reach neither a log nor the row.
+		const message = withoutSecrets(error instanceof Error ? error.message : String(error), headers);
+		logger.error({ err: message }, "[mcp] pooled health listing failed");
 		return {
 			ok: false,
 			error: message,

@@ -14,6 +14,7 @@ import { logger } from "#lib/server/logger.ts";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 import { listTools } from "./health";
 import { credentialHeaders, keyHeader } from "./selection";
+import { ringConnectors } from "#lib/server/bus/channels.ts";
 
 export type CheckOutcome = "listed" | "failed" | "no credential";
 
@@ -75,5 +76,6 @@ export async function checkConnectorTools(
 			...(result.ok ? { $unset: { lastError: "" } } : {}),
 		}
 	);
+	ringConnectors(userId);
 	return result.ok ? "listed" : "failed";
 }
