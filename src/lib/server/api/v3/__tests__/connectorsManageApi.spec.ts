@@ -48,20 +48,22 @@ const computers = vi.hoisted(() => new Map<string, string>());
 vi.mock("#lib/server/mcp/local.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/mcp/local.ts")>()),
 	localConnectorViews: async (userId: unknown) => {
-		const key = computers.get(String(userId));
-		return key
-			? [
-					{
-						key,
-						name: "Folders",
-						scope: "user",
-						local: { state: "ready" },
-						enabled: false,
-						connected: true,
-						tools: [],
-					},
-				]
-			: [];
+		const keys = computers.get(String(userId))?.split(" ") ?? [];
+		return keys.map((key) => ({
+			key,
+			name: "Folders",
+			scope: "user",
+			local: {
+				deviceId: "machine",
+				machineName: "laptop",
+				server: "folders",
+				transport: "stdio",
+				state: "ready",
+			},
+			enabled: false,
+			connected: true,
+			tools: [],
+		}));
 	},
 }));
 
@@ -1476,5 +1478,186 @@ describe("what is left of a sign-in that an edit or a sign-out overtook", () => 
 		expect(await Promise.all([call(), call()])).toEqual(["a2", "a2"]);
 		const stored = await collections.mcpTokens.findOne({});
 		expect(open(stored?.refreshTokenSealed as string)).toBe("r2");
+	});
+});
+
+describe("what the web interface asks of the same calls", () => {
+	const listDetailed = async (who: Caller["app"], query = "") =>
+		(await who(connectors.GET, `/api/v3/connectors?include=detail${query}`)).json();
+
+	it("lists what a settings screen needs, on request, page by page", async () => {
+		const who = await testCaller();
+		const id = await seed(who, {
+			auth: "token",
+			tokenSealed: seal("sk-listed"),
+			lastError: "it broke",
+		});
+		computers.set(String(who.user._id), "local:machine:folders");
+
+		const plain = await (await who.web(connectors.GET, "/api/v3/connectors")).json();
+		expect(plain.items.every((item: object) => !("detail" in item))).toBe(true);
+
+		const text = JSON.stringify(await listDetailed(who.web));
+		expect(text).not.toMatch(/sk-listed|sk-env/);
+		const listed = api.listConnectorsEndpoint.response.parse(JSON.parse(text));
+		const mine = listed.items.find((item) => item.id === id);
+		expect(mine?.detail).toMatchObject({
+			url: "https://mock.test/mcp",
+			manageable: true,
+			connected: true,
+			lastError: "it broke",
+			auth: { type: "key" },
+		});
+		expect(mine?.detail?.updatedAt).toBeTruthy();
+		expect(listed.items.find((item) => item.kind === "computer")?.computer).toEqual({
+			id: "machine",
+			name: "laptop",
+			server: "folders",
+			position: 0,
+			transport: "stdio",
+			description: null,
+			state: "ready",
+			reason: null,
+			allowedTools: null,
+		});
+		// The same settings as one connector's own call.
+		const one = await (await read(who.web, id)).json();
+		expect(one).toMatchObject(mine?.detail as object);
+
+		const first = await listDetailed(who.web, "&limit=1");
+		const rest = await listDetailed(who.web, `&limit=200&cursor=${first.nextCursor}`);
+		expect([...first.items, ...rest.items]).toHaveLength(listed.items.length);
+		expect(first.items[0].computer).toBeDefined();
+	});
+
+	it("says what is stored, what is not reachable yet, and each computer server's place", async () => {
+		const who = await testCaller();
+		const registration = { clientId: "c", source: "static", registeredAt: new Date() };
+		const withSecret = await seed(who, {
+			auth: "oauth",
+			registration: { ...registration, clientSecretSealed: seal("sk-client") },
+		});
+		const without = await seed(who, { name: "Public", auth: "oauth", registration });
+		computers.set(String(who.user._id), "local:machine:a local:machine:b");
+		const { items } = api.listConnectorsEndpoint.response.parse(await listDetailed(who.web));
+		const detailOf = (id: string) => items.find((item) => item.id === id)?.detail;
+		expect(detailOf(withSecret)).toMatchObject({
+			connected: false,
+			auth: { clientSecretStored: true },
+		});
+		expect(detailOf(without)?.auth.clientSecretStored).toBe(false);
+		expect(
+			items.flatMap((item) => (item.computer ? [[item.id, item.computer.position]] : []))
+		).toEqual([
+			["local:machine:a", 0],
+			["local:machine:b", 1],
+		]);
+	});
+
+	it("takes a long scope, key and address, but no longer an own key than before", async () => {
+		const who = await testCaller();
+		const url = `https://mock.test/mcp?tenant=${"a".repeat(4000)}`;
+		const added = await add(who.web, {
+			name: "Long",
+			url,
+			auth: { type: "key", key: "k".repeat(8000) },
+		});
+		expect(added.status).toBe(201);
+		const scoped = await seed(who, { name: "Scoped", auth: "oauth" });
+		expect((await patch(who.web, { id: scoped, scopes: ["s".repeat(512)] })).status).toBe(200);
+		expect((await patch(who.web, { id: scoped, scopes: ["s".repeat(513)] })).status).toBe(400);
+		const own = await seed(who, { name: "Own", scope: "deployment", auth: "user-key" });
+		expect((await putKey(who.web, { id: own, key: "k".repeat(4097) })).status).toBe(400);
+	});
+
+	it("does not come back to a path that a browser reads as another server", async () => {
+		const who = await testCaller();
+		const added = await (await add(who.web, { name: "O", url: "https://mock.test/mcp" })).json();
+		for (const next of ["/.//other.test/a", "/a/..//other.test/a"]) {
+			const res = await post(who.web, signIn, "/sign-in", { id: added.id, next });
+			const { authorizeUrl } = await res.json();
+			const consent = await fetch(authorizeUrl.replace("https://mock.test", mock.origin), {
+				redirect: "manual",
+			});
+			const back = new URL(consent.headers.get("location") as string);
+			const done = await who.web(callback.GET, `${back.pathname}${back.search}`);
+			expect(done.headers.get("location")).toMatch(/^\/\?mcp=connected&/);
+		}
+	});
+
+	it("comes back to the page the sign-in started from, for the web's session only", async () => {
+		const who = await testCaller();
+		const added = await (await add(who.web, { name: "O", url: "https://mock.test/mcp" })).json();
+		const nextOf = async (caller: Caller["app"]) => {
+			const res = await post(caller, signIn, "/sign-in", {
+				id: added.id,
+				next: "/resources",
+			});
+			expect(res.status).toBe(200);
+			const state = new URL((await res.json()).authorizeUrl).searchParams.get("state") as string;
+			return (await collections.mcpOauthPending.findOne({ state }))?.next;
+		};
+		expect(await nextOf(who.web)).toBe("/resources");
+		expect(await nextOf(who.app)).toBe("/mcp/signed-in");
+	});
+
+	it("moves a stored key to a new address as the web always could, an app not", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { auth: "token", tokenSealed: seal("sk-kept") });
+		const move = { id, url: "https://elsewhere.test/mcp" };
+		expect((await patch(who.app, move)).status).toBe(400);
+		expect((await row(id))?.url).toBe("https://mock.test/mcp");
+		expect((await patch(who.web, move)).status).toBe(200);
+		expect((await row(id))?.url).toBe("https://elsewhere.test/mcp");
+		expect(open((await row(id))?.tokenSealed as string)).toBe("sk-kept");
+	});
+
+	it("says in the web's words that nothing can be stored", async () => {
+		const who = await testCaller();
+		const id = await seed(who, { scope: "deployment", auth: "user-key" });
+		const secret = process.env.CHAT_SECRET_KEY;
+		delete process.env.CHAT_SECRET_KEY;
+		const stored = env.CHAT_SECRET_KEY;
+		delete env.CHAT_SECRET_KEY;
+		try {
+			const said = async (res: Response) => [res.status, (await res.json()).detail];
+			const body = { name: "A", url: "https://mock.test/mcp" };
+			expect(await said(await add(who.web, body))).toEqual([
+				503,
+				"This deployment has no CHAT_SECRET_KEY, so connector credentials cannot be stored.",
+			]);
+			expect(await said(await add(who.app, body))).toEqual([
+				503,
+				"This server cannot store connector credentials.",
+			]);
+			expect((await said(await putKey(who.web, { id, key: "k" })))[1]).toContain(
+				"Your administrator has not set up key storage"
+			);
+		} finally {
+			process.env.CHAT_SECRET_KEY = secret;
+			if (stored !== undefined) env.CHAT_SECRET_KEY = stored;
+		}
+	});
+
+	it("gives the web what went wrong with a server's sign-in", async () => {
+		const who = await testCaller();
+		const id = await seed(who, {
+			auth: "oauth",
+			oauth: {
+				issuer: "https://gone.invalid",
+				authorizationEndpoint: "https://gone.invalid/authorize",
+				tokenEndpoint: "https://gone.invalid/token",
+				registrationEndpoint: "https://gone.invalid/register",
+				resource: "https://mock.test/mcp",
+				supportsS256: true,
+			},
+		});
+		const detailOf = async (caller: Caller["app"]) => {
+			const res = await post(caller, signIn, "/sign-in", { id });
+			expect(res.status).toBe(502);
+			return (await res.json()).detail as string;
+		};
+		expect(await detailOf(who.app)).toBe("Could not start the sign-in with that server.");
+		expect(await detailOf(who.web)).not.toBe("Could not start the sign-in with that server.");
 	});
 });

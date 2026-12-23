@@ -9,6 +9,7 @@ import { m } from "#lib/paraglide/messages.js";
 import { connectors, connectorsFailed, connectorsLoaded } from "#lib/stores/mcpConnectors.ts";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
+import { connectorListing, LIST_URL } from "#lib/components/__tests__/connectorListing.ts";
 
 /** The connector list loads over a fetch; a slow CI runner needs more than
  * vi.waitFor's 1s default (a 5s bound still fails fast on a real regression). */
@@ -90,12 +91,10 @@ function stubFetch(
 			if (href.endsWith("/api/v2/gateway/vector_stores") && method === "GET") {
 				return new Response(JSON.stringify({ data: stores }), { status: 200 });
 			}
-			if (href.endsWith("/api/v2/mcp/connectors") && method === "GET") {
+			if (href.includes(LIST_URL) && method === "GET") {
 				const status = overrides.connectorsStatus ?? 200;
 				if (status !== 200) return new Response("oops", { status });
-				return new Response(JSON.stringify({ data: overrides.connectors ?? stubbedConnectors }), {
-					status: 200,
-				});
+				return connectorListing(overrides.connectors ?? stubbedConnectors);
 			}
 			if (href.endsWith(`/api/v3/conversations/${CONV_ID}`) && method === "PATCH") {
 				const status = overrides.patchStatus ?? 200;

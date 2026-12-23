@@ -1,69 +1,71 @@
 /**
  * The browser's calls for opening the browser (ADR 0116, C109): the ready computers, "Open
- * browser", and the default computer. Plain JSON endpoints under `/api/v2/browser`; the server
- * checks that every computer named here is the caller's own.
+ * browser", and the default computer, under `/api/v3/browser`; the server checks that every
+ * computer named here is the caller's own.
  */
-import { base } from "#lib/utils/base.ts";
+import type { BrowserComputerItem, openBrowserEndpoint } from "#lib/api/v3/browser.ts";
+import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+import type { z } from "zod";
 
-export interface BrowserComputer {
-	id: string;
-	name: string;
-	/** The user's default for browsing. */
-	default: boolean;
-	/** The computer this conversation already uses. */
-	current: boolean;
-}
+export type BrowserComputer = BrowserComputerItem;
 
 export class BrowserApiError extends Error {
 	constructor(
 		message: string,
-		readonly status: number,
-		/** `busy`, `denied`, `runtime`: what the server called it. */
-		readonly code?: string
+		readonly status: number
 	) {
 		super(message);
 		this.name = "BrowserApiError";
 	}
 }
 
-async function unwrap<T>(response: Response): Promise<T> {
-	if (response.ok) return (await response.json()) as T;
-	const body = (await response.json().catch(() => null)) as {
-		message?: string;
-		error?: string;
-	} | null;
-	throw new BrowserApiError(
-		body?.message ?? `The request failed (${response.status}).`,
-		response.status,
-		body?.error
-	);
+async function send<T>(call: Promise<T>): Promise<T> {
+	try {
+		return await call;
+	} catch (err) {
+		if (!(err instanceof ApiV3Error)) throw err;
+		const withStatus = (status: number) => `The request failed (${status}).`;
+		throw new BrowserApiError(errorSentence(err, "", withStatus), err.status);
+	}
 }
 
 /** The ready computers, the default first. Empty when browser use is off or none is ready. */
 export async function listBrowserComputers(conversationId?: string): Promise<BrowserComputer[]> {
-	const query = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : "";
+	const signal = AbortSignal.timeout(20_000);
+	const computers: BrowserComputer[] = [];
+	let cursor: string | null = null;
 	try {
-		const response = await fetch(`${base}/api/v2/browser/computers${query}`, {
-			signal: AbortSignal.timeout(20_000),
-		});
-		if (!response.ok) return [];
-		return ((await response.json()) as { computers: BrowserComputer[] }).computers ?? [];
+		do {
+			const query = new URLSearchParams({
+				limit: "100",
+				...(conversationId ? { conversationId } : {}),
+				...(cursor ? { cursor } : {}),
+			});
+			const page: { items: BrowserComputer[]; nextCursor: string | null } = await apiV3(
+				`/browser/computers?${query}`,
+				{ signal }
+			);
+			computers.push(...page.items);
+			cursor = page.nextCursor;
+		} while (cursor);
+		return computers;
 	} catch {
 		return [];
 	}
 }
 
 /** Opens a page on a computer. With a conversation, the page is tied to it. */
-export async function openBrowser(options: {
+export function openBrowser(options: {
 	deviceId: string;
 	url?: string;
 	conversationId?: string;
-}): Promise<{ computer: string; title: string; url: string; tied: boolean }> {
-	return unwrap(
-		await fetch(`${base}/api/v2/browser/open`, {
+}): Promise<z.output<typeof openBrowserEndpoint.response>> {
+	const { deviceId, ...rest } = options;
+	return send(
+		apiV3("/browser/open", {
 			method: "POST",
-			headers: { "Content-Type": "application/json", Accept: "application/json" },
-			body: JSON.stringify(options),
+			body: { computerId: deviceId, ...rest },
 			signal: AbortSignal.timeout(60_000),
 		})
 	);
@@ -71,11 +73,10 @@ export async function openBrowser(options: {
 
 /** Makes a computer the default for browsing, or clears it with `null`. */
 export async function setBrowserDefault(deviceId: string | null): Promise<void> {
-	await unwrap(
-		await fetch(`${base}/api/v2/browser/default`, {
+	await send(
+		apiV3("/browser/default", {
 			method: "PUT",
-			headers: { "Content-Type": "application/json", Accept: "application/json" },
-			body: JSON.stringify({ deviceId }),
+			body: { computerId: deviceId },
 			signal: AbortSignal.timeout(20_000),
 		})
 	);

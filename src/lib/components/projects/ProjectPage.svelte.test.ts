@@ -13,6 +13,7 @@ import ProjectPage from "./ProjectPage.svelte";
 import { renderWithApp, appNavigation } from "#lib/components/__tests__/renderWithApp.ts";
 import { connectors, connectorsLoaded } from "#lib/stores/mcpConnectors.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
+import { connectorListing, LIST_URL } from "#lib/components/__tests__/connectorListing.ts";
 import type { ProjectView } from "#lib/types/Project.ts";
 
 vi.mock("$env/dynamic/public", () => ({
@@ -112,8 +113,8 @@ function stubApi(
 			const method = init?.method ?? "GET";
 			const body =
 				typeof init?.body === "string" && init.body ? JSON.parse(init.body) : (init?.body ?? null);
-			if (url.endsWith("/api/v2/mcp/connectors") && method === "GET") {
-				return Response.json({ data: options.connectors ?? [CONN_ON(), CONN_OFF()] });
+			if (url.includes(LIST_URL) && method === "GET") {
+				return connectorListing(options.connectors ?? [CONN_ON(), CONN_OFF()]);
 			}
 			if (url.includes("/api/v2/gateway/vector_stores") && method === "GET") {
 				return Response.json({ data: STORES });

@@ -25,12 +25,17 @@ import { prepareSwitch } from "#lib/server/mcp/switchConnector.ts";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 
 export const GET = apiRoute(listConnectorsEndpoint, async ({ locals, query }) =>
-	pageOfArray("connectors", await apiConnectors(locals), (connector) => connector.id, query)
+	pageOfArray(
+		"connectors",
+		await apiConnectors(locals, { detailed: query.include === "detail" }),
+		(connector) => connector.id,
+		query
+	)
 );
 
 export const POST = apiRoute(createConnectorEndpoint, async ({ locals, body }) => {
 	const user = apiUser(locals);
-	const added = await orProblem(addConnector(user._id, newConnector(body)));
+	const added = await orProblem(addConnector(user._id, newConnector(body, locals)));
 	return connectorDetail(locals, connectorKey(added._id.toString()));
 });
 
@@ -40,7 +45,7 @@ export const PATCH = apiRoute(updateConnectorEndpoint, async ({ locals, body }) 
 	// token only: the web interface never asked its own session to sign in again for this.
 	if (locals.appSignIn && body.enabled && isLocalKey(body.id)) requireRecentSignIn(locals);
 	const edited = changesAnything(body) ? await ownConnector(locals, body.id) : undefined;
-	const changes = edited && ((current: McpConnector) => connectorChanges(body, current));
+	const changes = edited && ((current: McpConnector) => connectorChanges(body, current, locals));
 	changes?.(edited as McpConnector);
 	// Refused before anything is written: the switch and the changes happen together or not at all.
 	const write =

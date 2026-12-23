@@ -50,7 +50,9 @@ function back(
 	detail?: string,
 	connectorId?: string
 ): never {
-	const url = new URL(next, "http://placeholder");
+	const asked = new URL(next, "http://placeholder");
+	// Dot segments can resolve to `//host`, which a browser reads as another server.
+	const url = asked.pathname.startsWith("//") ? new URL(`${base}/`, asked) : asked;
 	url.searchParams.set("mcp", outcome);
 	if (detail) url.searchParams.set("mcpDetail", detail);
 	// Which connector, so the browser can switch it on rather than leaving

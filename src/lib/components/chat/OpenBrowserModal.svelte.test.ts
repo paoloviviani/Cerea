@@ -65,9 +65,9 @@ describe("OpenBrowserModal", () => {
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 		buttons()[1].click();
 		await vi.waitFor(() => expect(calls).toHaveLength(1));
-		expect(calls[0].url).toContain("/api/v2/browser/open");
+		expect(calls[0].url).toContain("/api/v3/browser/open");
 		expect(calls[0].body).toEqual({
-			deviceId: "d1",
+			computerId: "d1",
 			url: "shop.example.com",
 			conversationId: "conv1",
 		});
@@ -82,7 +82,7 @@ describe("OpenBrowserModal", () => {
 		await vi.waitFor(() => expect(buttons()).toHaveLength(1));
 		buttons()[0].click();
 		await vi.waitFor(() => expect(calls).toHaveLength(1));
-		expect(calls[0].body).toEqual({ deviceId: "d1" });
+		expect(calls[0].body).toEqual({ computerId: "d1" });
 		expect(document.body.textContent).toContain("own tabs");
 	});
 
@@ -90,8 +90,8 @@ describe("OpenBrowserModal", () => {
 		respond = () =>
 			Response.json(
 				{
-					error: "busy",
-					message: "The browser on Laptop is busy with a task. Try again when it finishes.",
+					code: "computer_busy",
+					detail: "The browser on Laptop is busy with a task. Try again when it finishes.",
 				},
 				{ status: 409 }
 			);

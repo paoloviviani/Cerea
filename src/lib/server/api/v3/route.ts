@@ -10,6 +10,7 @@
  */
 import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import type { z } from "zod";
+import { CONTRACT_MISMATCH } from "#lib/api/v3/problem.ts";
 import { routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
 import { ENDPOINTS } from "#lib/api/v3/registry.ts";
 import { loginEnabled } from "#lib/server/auth.ts";
@@ -58,7 +59,7 @@ function prefersMinimal(request: Request): boolean {
 }
 
 const invalid = (where: string, error: z.ZodError) =>
-	new ApiProblem("invalid_request", "The request does not match the contract.", {
+	new ApiProblem("invalid_request", CONTRACT_MISMATCH, {
 		fields: [...new Set(error.issues.map((issue) => [where, ...issue.path].join(".")))],
 	});
 

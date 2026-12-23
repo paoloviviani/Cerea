@@ -19,16 +19,24 @@ function refuseScopes(scopes: string[] | undefined, authType: string | undefined
 	}
 }
 
-function requireSealing(): void {
+// The web interface keeps the sentences and the choices it had before it called this API.
+const isWeb = (locals: App.Locals) => !locals.appSignIn;
+
+function requireSealing(locals: App.Locals): void {
 	if (!sealingAvailable()) {
-		throw new ApiProblem("unavailable", "This server cannot store connector credentials.");
+		throw new ApiProblem(
+			"unavailable",
+			isWeb(locals)
+				? "This deployment has no CHAT_SECRET_KEY, so connector credentials cannot be stored."
+				: "This server cannot store connector credentials."
+		);
 	}
 }
 
-export function newConnector(body: Create): NewConnector {
+export function newConnector(body: Create, locals: App.Locals): NewConnector {
 	const auth = body.auth ?? { type: "auto" };
 	refuseScopes(body.scopes, auth.type);
-	requireSealing();
+	requireSealing(locals);
 	const base = {
 		name: body.name,
 		url: body.url,
@@ -87,9 +95,13 @@ function refuseCarriedSecret(body: Update, current: McpConnector): void {
 }
 
 /** The changes `body` asks of the connector `current`. */
-export function connectorChanges(body: Update, current: McpConnector): ConnectorChanges {
+export function connectorChanges(
+	body: Update,
+	current: McpConnector,
+	locals: App.Locals
+): ConnectorChanges {
 	const { auth } = body;
-	refuseCarriedSecret(body, current);
+	if (!isWeb(locals)) refuseCarriedSecret(body, current);
 	refuseScopes(body.scopes, auth?.type ?? (current.auth === "token" ? "key" : undefined));
 	const changes: ConnectorChanges = {
 		name: body.name,
@@ -106,7 +118,7 @@ export function connectorChanges(body: Update, current: McpConnector): Connector
 		if (!auth.key && current.auth !== "token") {
 			throw new ApiProblem("invalid_request", "Send the key.", { fields: ["body.auth.key"] });
 		}
-		if (auth.key) requireSealing();
+		if (auth.key) requireSealing(locals);
 		changes.token = auth.key;
 		changes.tokenHeader = auth.header;
 		// Absent means unchanged. Only another header brings its own prefix.
@@ -116,7 +128,7 @@ export function connectorChanges(body: Update, current: McpConnector): Connector
 		changes.tokenPrefix =
 			auth.prefix ?? (otherHeader ? prefixFor(auth.header as string) : undefined);
 	} else if (auth?.type === "oauth_client") {
-		if (auth.clientSecret) requireSealing();
+		if (auth.clientSecret) requireSealing(locals);
 		changes.clientId = auth.clientId;
 		changes.clientSecret = auth.clientSecret;
 	}
