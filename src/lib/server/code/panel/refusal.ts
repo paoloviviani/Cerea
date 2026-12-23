@@ -13,6 +13,7 @@ export type RefusalCode = Extract<
 	| "conflict"
 	| "file_changed"
 	| "commit_failed"
+	| "worktree_has_changes"
 	| "file_too_large"
 	| "computer_offline"
 	| "computer_did_not_answer"

@@ -56,6 +56,19 @@ export const isSha256 = (value: string): boolean => SHA256_RE.test(value);
 /** files.write's cap (§9.3), checked in the route too so an oversized save never crosses the link. */
 export const MAX_FILE_WRITE_BYTES = 1024 * 1024;
 
+/** What the workspace and git routes accept, for the public API's own schemas too. */
+export const WORKSPACE_LIMITS = {
+	path: 1024,
+	folderPrefix: 1024,
+	title: 120,
+	from: 120,
+	branch: 200,
+} as const;
+export const GIT_LIMITS = { path: 4096, paths: 2000, message: 16384, name: 255 } as const;
+
+export const isAbsoluteMachinePath = (path: string): boolean =>
+	path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
+
 const message = (text: string) => ({ error: text });
 
 /** What the machine answered, passed through as it sent it: typed from the protocol, checked only
@@ -361,24 +374,23 @@ const workspaceBody = z.union([
 			.string()
 			.trim()
 			.min(1)
-			.max(1024)
-			.refine(
-				(p) => p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p),
-				"Expected an absolute path on the machine."
-			),
-		title: z.string().trim().max(120).optional(),
+			.max(WORKSPACE_LIMITS.path)
+			.refine(isAbsoluteMachinePath, "Expected an absolute path on the machine."),
+		title: z.string().trim().max(WORKSPACE_LIMITS.title).optional(),
 	}),
 	z.object({
 		worktree: z.object({
-			from: z.string().trim().min(1).max(120),
-			branch: z.string().trim().min(1).max(200),
-			base: z.string().trim().min(1).max(200).optional(),
+			from: z.string().trim().min(1).max(WORKSPACE_LIMITS.from),
+			branch: z.string().trim().min(1).max(WORKSPACE_LIMITS.branch),
+			base: z.string().trim().min(1).max(WORKSPACE_LIMITS.branch).optional(),
 		}),
-		title: z.string().trim().max(120).optional(),
+		title: z.string().trim().max(WORKSPACE_LIMITS.title).optional(),
 	}),
 ]);
 
-const gitPathsBody = z.object({ paths: z.array(z.string().min(1).max(4096)).min(1).max(2000) });
+const gitPathsBody = z.object({
+	paths: z.array(z.string().min(1).max(GIT_LIMITS.path)).min(1).max(GIT_LIMITS.paths),
+});
 
 const messageId = z.string().trim().min(1).max(128).optional();
 
@@ -413,7 +425,7 @@ export const workspacesSuggest = endpoint({
 		device: z.string(),
 		prefix: z
 			.string()
-			.max(1024, message("Expected ?prefix= with a reasonable length."))
+			.max(WORKSPACE_LIMITS.folderPrefix, message("Expected ?prefix= with a reasonable length."))
 			.optional()
 			.transform((value) => value ?? ""),
 	}),
@@ -431,7 +443,7 @@ export const workspacesTitle = endpoint({
 	method: "POST",
 	template: `${W}/title`,
 	params: idParams,
-	body: z.object({ title: z.string().trim().max(120).nullable() }),
+	body: z.object({ title: z.string().trim().max(WORKSPACE_LIMITS.title).nullable() }),
 	bodyError: "Expected { title: string | null }.",
 	response: z.object({ title: z.string().nullable() }),
 });
@@ -660,7 +672,7 @@ export const gitDiff = endpoint({
 		path: z
 			.string(message("Expected ?path=."))
 			.min(1, message("Expected ?path=."))
-			.max(4096, message("Expected ?path=.")),
+			.max(GIT_LIMITS.path, message("Expected ?path=.")),
 		staged: flag,
 	}),
 	response: machine<GitDiffResult>(),
@@ -695,7 +707,7 @@ export const gitCommit = endpoint({
 	method: "POST",
 	template: `${W}/git/commit`,
 	params: idParams,
-	body: z.object({ message: z.string().min(1).max(16384) }),
+	body: z.object({ message: z.string().min(1).max(GIT_LIMITS.message) }),
 	bodyError: "Expected { message }.",
 	response: machine<GitCommitResult>(),
 });
@@ -704,7 +716,10 @@ export const gitBranch = endpoint({
 	method: "POST",
 	template: `${W}/git/branch`,
 	params: idParams,
-	body: z.object({ action: z.enum(["create", "switch"]), name: z.string().min(1).max(255) }),
+	body: z.object({
+		action: z.enum(["create", "switch"]),
+		name: z.string().min(1).max(GIT_LIMITS.name),
+	}),
 	bodyError: "Expected { action: create|switch, name }.",
 	response: machine<GitBranchResult>(),
 });
