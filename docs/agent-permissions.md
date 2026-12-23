@@ -162,7 +162,8 @@ from it, choose **Never auto review requests** in the computer's **⋯** menu.
 It never judges actions naming the agent's own configuration, edits to CI configuration or `.git`, a
 repeating agent, calls to your other computers, or, with outside access on Secret rules, anything seen
 sending a secret off the computer. All of these come to you, except that what names the agent's own
-configuration may instead be refused, or run where its row is on **Runs**. An action also comes to you
+configuration may instead be refused, or run where its row is on **Runs**. The temporary folder galopin gives the
+agent does not count as its configuration. An action also comes to you
 when the reviewer cannot be reached, answers something unusable, has used its hourly allowance for that
 computer, or when you have turned off background access (sign in again to turn it on).
 

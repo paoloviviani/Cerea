@@ -29,6 +29,25 @@ const OWN = [
 	/\.local[\\/]share[\\/]opencode/i,
 	/(^|[\\/\s"'=])opencode\.jsonc?([\s"']|$)/i,
 ];
+/**
+ * What names galopin but not its configuration, taken out before OWN reads the rest: its temporary
+ * folder (agent/opencodetmp.go), where commands leave their logs, and the word a command searches for
+ * (`ps aux | grep galopin`). What such a command does is the reviewer's to judge.
+ */
+const OWN_TMP =
+	/(\/run\/user\/\d{1,10}|\$\{?XDG_RUNTIME_DIR\}?|\/\.cache|\/Library\/Caches)\/galopin\/opencode-tmp(?![\w.-])/g;
+const SEARCHED_NAME =
+	/\b([ef]?grep|rg|pgrep)((?:\s+-[\w-]+){0,8})\s+(["']?)galopin\3(?=[\s;|&)]|$)/g;
+/** A `..` could lead from the temporary folder to anywhere. */
+const PARENT = /(^|[\\/\s"'])\.\.([\\/\s"']|$)/;
+
+/** Whether a target names galopin's or opencode's own state or configuration. */
+function namesOwnConfig(target: string): boolean {
+	let t = target.replace(SEARCHED_NAME, "$1$2 _");
+	if (!PARENT.test(t)) t = t.replace(OWN_TMP, "$1/_");
+	return OWN.some((r) => r.test(t));
+}
+
 // What may stand on either side of a name in a command: blanks, quotes and shell punctuation.
 const DELIMITERS = "\\s\"'`;|&<>(){}\\[\\],=:@$!";
 const BEFORE = `(^|[\\\\/~${DELIMITERS}])`;
@@ -101,9 +120,7 @@ export function namesSecretFile(targets: string[]): boolean {
 
 /** Why this ask always goes to the user, or null when the static list has no objection. */
 export function staticEscalateReason(ask: StaticTarget): string | null {
-	for (const t of ask.targets) {
-		if (OWN.some((r) => r.test(t))) return "it touches the agent's own configuration";
-	}
+	if (ask.targets.some(namesOwnConfig)) return "it touches the agent's own configuration";
 	if (WRITE_TOOLS.has(ask.tool) && ask.targets.some((t) => CI.some((r) => r.test(t)))) {
 		return "it changes CI configuration";
 	}
