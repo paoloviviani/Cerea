@@ -330,8 +330,8 @@ export class SandboxClient {
 	}
 
 	/** Removes the container and the volume. */
-	async deleteMachine(owner: string, id: string): Promise<void> {
-		await this.send("DELETE", `/v1/machines/${id}`, { owner, timeoutMs: 120_000 });
+	async deleteMachine(owner: string, id: string, o: { timeoutMs?: number } = {}): Promise<void> {
+		await this.send("DELETE", `/v1/machines/${id}`, { owner, timeoutMs: o.timeoutMs ?? 120_000 });
 	}
 
 	async lease(request: {
