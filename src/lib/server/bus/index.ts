@@ -156,7 +156,8 @@ export class Bus {
 	private call(set: Set<Listener>, state?: "up" | "down"): void {
 		for (const listener of [...set]) {
 			try {
-				listener(state);
+				if (state) listener(state);
+				else listener();
 			} catch (err) {
 				logger.error(err, "[bus] a doorbell listener threw");
 			}
