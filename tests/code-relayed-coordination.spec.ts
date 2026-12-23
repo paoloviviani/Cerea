@@ -162,6 +162,8 @@ test.describe("relayed coordination across computers", () => {
 				}
 			)
 			.toHaveLength(1);
+		// A card that cannot be approved says why: a failure here then names the reason.
+		expect(cards[0].request.metadata.relay?.reason).toBeUndefined();
 		return cards[0];
 	};
 

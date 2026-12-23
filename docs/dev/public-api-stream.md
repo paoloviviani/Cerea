@@ -122,7 +122,7 @@ applied to the text as it arrives: the stored reply is given when the turn ends.
 ### Sizes
 
 The size of a frame must not show the length of a piece of text. Each event's `data`, drafts
-included, is brought to a multiple of 128 bytes of UTF-8 with a `pad` field (`serialize/pad.ts`);
+included, is brought to a multiple of 128 bytes of UTF-8 with a `pad` field (`server/ssePad.ts`);
 what else a frame holds (the event's name, its number) does not depend on the text. Ignore `pad`.
 Padding the text itself with NUL characters would not do: JSON writes each as six bytes.
 

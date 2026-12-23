@@ -82,7 +82,9 @@ tick **Remember me** get silent re-sign-in after an ordinary expiry.
 - A computer's token is checked locally against the issuer's keys: issuer, audience, client and expiry must
   match, and ID tokens are refused. Its subject must belong to someone who has signed in to this chat.
 - A new computer is **pending** and receives nothing until its owner confirms it. **Reject** and **Revoke**
-  refuse that computer id from then on and galopin revokes its own refresh token.
+  refuse that computer id from then on and galopin revokes its own refresh token. **Revoke** is in the
+  Agents sidebar and on the computer's card in Resources → Connectors; a cloud environment is deleted
+  from the sidebar only.
 - The browser never talks to a computer: every request goes to Cerea, which checks the computer belongs to
   the caller.
 - If the gateway refuses a computer's account (disabled, sessions ended), the computer shows **access

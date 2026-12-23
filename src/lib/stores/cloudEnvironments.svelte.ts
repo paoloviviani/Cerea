@@ -10,6 +10,8 @@ import {
 	type Availability,
 	type EnvironmentView,
 } from "#lib/cloudApi.ts";
+import { m } from "#lib/paraglide/messages.js";
+import { error as errorToast } from "#lib/stores/errors.ts";
 import { cloudDefaultName } from "#lib/types/CloudEnvironment.ts";
 import { refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
 import { codeReauth, onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
@@ -39,10 +41,10 @@ export interface CloudState {
 	pending: { key: string; name: string }[];
 	/** The action in flight per environment id. */
 	busy: Record<string, "stop" | "start" | "rename" | "delete">;
-	/** The last create or action that failed, in words for the panel; cleared by the next try. */
-	error: string | null;
-	/** The server said the background sign-in is gone: the one notice with its action. */
+	/** The server said the background sign-in is gone. */
 	signInAgain: boolean;
+	/** The user tried to create one while it was: the notice shows even with no environment yet. */
+	signInAsked: boolean;
 }
 
 export const cloud = $state<CloudState>({
@@ -55,8 +57,8 @@ export const cloud = $state<CloudState>({
 	environments: [],
 	pending: [],
 	busy: {},
-	error: null,
 	signInAgain: false,
+	signInAsked: false,
 });
 
 const FAST_MS = 2500;
@@ -79,8 +81,8 @@ export function clearCloud(): void {
 	cloud.environments = [];
 	cloud.pending = [];
 	cloud.busy = {};
-	cloud.error = null;
 	cloud.signInAgain = false;
+	cloud.signInAsked = false;
 	cloud.used = 0;
 }
 
@@ -116,6 +118,7 @@ export async function refreshCloud(opts: { availability?: boolean } = {}): Promi
 			cloud.reason = a.reason;
 			cloud.gatewayAccess = a.gatewayAccess;
 			cloud.signInAgain = a.enabled && a.gatewayAccess.reason === "sign_in_again";
+			if (!cloud.signInAgain) cloud.signInAsked = false;
 			cloud.limit = a.limit;
 			cloud.used = a.used;
 			if (!a.enabled) {
@@ -168,18 +171,28 @@ export function useCloudPoll(): () => void {
 	};
 }
 
+/** Says what a create or an action ran into, in a message that goes away by itself. */
 function fail(err: unknown): void {
 	if (err instanceof CloudApiError && err.code === "sign_in_again") {
 		cloud.signInAgain = true;
-		cloud.error = null;
+		cloud.signInAsked = true;
 		return;
 	}
-	cloud.error = err instanceof Error ? err.message : String(err);
+	errorToast.set(err instanceof Error ? err.message : String(err));
 }
 
-/** Make an environment. Resolves with the new one, or null when it failed (the reason is in `cloud.error` / `signInAgain`). */
+/** Make an environment. Resolves with the new one, or null when it failed (the user has been told why). */
 export async function createCloud(name?: string): Promise<EnvironmentView | null> {
-	cloud.error = null;
+	if (cloud.signInAgain) {
+		cloud.signInAsked = true;
+		return null;
+	}
+	if (cloud.used >= cloud.limit) {
+		errorToast.set(
+			`${m["code.cloud.limit"]({ used: cloud.used, limit: cloud.limit })}. ${m["code.cloud.limit_hint"]()}`
+		);
+		return null;
+	}
 	const key = `pending-${++pendingSeq}`;
 	// The name it will get, so the card shows it from the first moment: the lowest free place.
 	const taken = new Set(cloud.environments.map((e) => e.slot));
@@ -209,7 +222,6 @@ async function run(
 	call: () => Promise<unknown>
 ): Promise<boolean> {
 	if (cloud.busy[id]) return false;
-	cloud.error = null;
 	cloud.busy = { ...cloud.busy, [id]: kind };
 	try {
 		await call();

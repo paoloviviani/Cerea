@@ -69,7 +69,10 @@ export async function* codeAgentStream(
 				const parsed: unknown = JSON.parse((event as MessageEvent).data);
 				// The bridge validates too; this is the backstop for anything that
 				// reached the page another way (a cached frame, a proxy's injection).
-				if (isAgentUpdate(parsed)) queue.push(parsed);
+				if (!isAgentUpdate(parsed)) return;
+				// `pad` only evens out the frame's size on the wire; it is no part of the update.
+				delete (parsed as { pad?: string }).pad;
+				queue.push(parsed);
 			} catch {
 				// ignore a malformed frame rather than tear down the transcript
 			}

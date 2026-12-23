@@ -419,8 +419,9 @@ galopin setup claude --remove
 ## Removing
 
 To remove one computer from Cerea, revoke it: in the Agents panel, the computer's
-menu, **Revoke** (a connectors computer: **Resources**, **Connectors**, **On your
-computers**). galopin then revokes its sign-in and stops. Pairing it again makes a
+menu, **Revoke**, or **Resources**, **Connectors**, **On your computers**, which lists
+every computer that offers connectors. galopin then revokes its sign-in and stops.
+Pairing it again makes a
 new computer.
 
 To remove galopin completely, do it in this order:

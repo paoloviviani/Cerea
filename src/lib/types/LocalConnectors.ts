@@ -19,9 +19,11 @@ export interface LocalMachineView {
 	name: string;
 	/** `pending` waits for the person's approval; nothing is offered to the chat before it. */
 	status: "pending" | "paired";
-	/** `agent` is a coding-agent machine that also has an `mcp.json`: paired and managed in the
-	 * Agents panel, listed here only for its servers. */
+	/** `agent` is a coding-agent machine that also has an `mcp.json`: paired in the Agents panel,
+	 * listed here for its servers, and removable from either place. */
 	mode: "connectors" | "agent";
+	/** A cloud environment's computer: deleted from the Agents sidebar, not from here. */
+	cloud?: true;
 	online: boolean;
 	/** The user's own browser, connected by the Cerea extension (ADR 0149); nothing else runs there. */
 	extension?: true;

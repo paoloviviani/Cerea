@@ -80,9 +80,16 @@ const realDeps: Deps = {
 	review: async (u, d, e, push) =>
 		(await import("#lib/server/review/service.ts")).reviewPermissionAsk(u, d, e, push),
 	relay: (u, d, e, send) => {
+		if (e.event.kind !== "permission.asked") return;
+		const { id, sessionId } = e.event.request;
+		// Held before the module is loaded, so nothing shows the ask in between.
+		holdAsk(id, [sessionId, e.sessionId, e.rootSessionId]);
 		void import("#lib/server/code/relay/cards.ts")
 			.then((m) => m.observeRelayAsk(u, d, e, send))
-			.catch((err) => logger.warn({ err: String(err) }, "relay: could not record an ask"));
+			.catch((err) => {
+				logger.warn({ err: String(err) }, "relay: could not record an ask");
+				releaseAsk(id);
+			});
 	},
 	// Loaded when used: the wake reaches the machine link, which reaches this module.
 	sessionEnded: async (u, d, s, o) =>
