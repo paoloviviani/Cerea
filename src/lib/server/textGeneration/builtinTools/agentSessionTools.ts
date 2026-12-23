@@ -6,7 +6,10 @@ import { collections } from "#lib/server/database.ts";
 import { codeAgentsAccessFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
-import { allowsModel, filterModels, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
+import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
+import { findOfferedModel } from "#lib/utils/activeModel.ts";
+import { stopPassTiming } from "#lib/server/code/stopAgentWork.ts";
+import { refusePermission } from "#lib/server/code/relay/tickets.ts";
 import {
 	AgentStepError,
 	busyReason,
@@ -88,11 +91,10 @@ const MAX_LISTED_SESSIONS = 20;
 const MAX_LISTED_MACHINES = 10;
 const MAX_TITLE = 120;
 const MAX_LISTED_MODELS = 20;
-/** How long a stop is watched before it is reported as not done. */
-const STOP_CHECKS = 6;
-const STOP_CHECK_MS = 500;
-/** How far down a session's subagents a stop looks. */
+/** How many of a session's subagents a stop looks at; past it their state is not known. */
 const MAX_STOP_SUBAGENTS = 30;
+/** How long `agent_stop` may take in all. Mutable so a spec can keep it short. */
+export const stopToolTiming = { deadlineMs: 30_000 };
 
 export const NOT_THIS_CHATS_SESSION =
 	"This conversation did not start or prompt that session, so it cannot stop it from here. " +
@@ -139,6 +141,8 @@ export interface AgentToolContext {
 	 * recent valid answer exists) is a refusal to act, with its own message.
 	 */
 	access?: () => Promise<AgentAccess>;
+	/** The turn's: a stop gives up waiting when it fires. */
+	signal?: AbortSignal;
 }
 
 export type AgentAccess = "granted" | "refused" | "unconfirmed";
@@ -346,8 +350,7 @@ async function sessionModel(
 ): Promise<{ modelId: string | undefined } | { error: string }> {
 	if (explicit) return { modelId: explicit };
 	if (!preferred) return { modelId: undefined };
-	// Offered by this computer itself (a gateway id is not trusted until the computer lists it),
-	// and drivable under its policy.
+	// Offered by this computer itself (a gateway id is not trusted until the computer lists it).
 	let models: Awaited<ReturnType<MachineLink["backendModels"]>>["models"];
 	try {
 		models = (await link.backendModels({ workspaceId })).models;
@@ -359,11 +362,11 @@ async function sessionModel(
 				"Tell the user, and try again in a moment.",
 		};
 	}
-	const offered = models.find((m) => m.id === preferred);
-	if (offered && allowsModel(device, offered) && isGatewayModel(offered)) {
-		return { modelId: preferred };
-	}
-	const usable = filterModels(device, models).models;
+	// The default stands for a model on the user's account, so the one filter both finds it and
+	// says what else there is: a model listed as usable is never one called not available.
+	const usable = models.filter((m) => allowsModel(device, m) && isGatewayModel(m));
+	const offered = findOfferedModel(usable, preferred);
+	if (offered) return { modelId: offered.id };
 	const listed = usable
 		.slice(0, MAX_LISTED_MODELS)
 		.map((m) => `${clip(m.label || m.id, MAX_TITLE)} (modelId ${m.id})`)
@@ -374,8 +377,9 @@ async function sessionModel(
 			`No session was started. The user's default model (${preferred}) is not available on ${device.name}. ` +
 			(usable.length
 				? `Models it offers that can be used: ${listed}${more > 0 ? `; and ${more} more` : ""}. ` +
-					"Ask the user which to use, then call agent_start again with modelId set to the model the user chose; do not choose one yourself."
-				: "It offers no model that can be used from here. Tell the user.") +
+					"Ask the user which to use, then call agent_start again with modelId set to the model the user chose; do not choose one yourself. " +
+					"If there is nobody to ask (a scheduled run), say in your answer that nothing was started and which of these models the user can choose."
+				: "It offers no model on the user's account that can be used from here. Say in your answer that nothing was started.") +
 			" The computer reads its model list again when galopin restarts.",
 	};
 }
@@ -458,14 +462,22 @@ async function startSession(
 			permission: "setting the permission mode",
 			prompt: "sending the prompt",
 		}[step];
+		// With the session id once it exists: this chat may stop it, whatever did reach it.
+		const created = err instanceof AgentStepError ? err.sessionId : undefined;
 		await recordCodeAuditRow(userId, {
 			action: "agent.start",
 			...audit,
+			...(created ? { sessionId: created } : {}),
 			mode: permissionMode,
 			outcome: `failed:${step}`,
 		});
+		const after =
+			step === "prompt" && created
+				? `The session was created (sessionId ${created}), and it may or may not have the prompt: ` +
+					"check it with agent_read; agent_stop can stop it."
+				: "Nothing more was done.";
 		return {
-			error: `${opMessage(err instanceof AgentStepError ? err.original : err, what)} Nothing more was done.`,
+			error: `${opMessage(err instanceof AgentStepError ? err.original : err, what)} ${after}`,
 		};
 	}
 	await recordCodeAuditRow(userId, {
@@ -564,8 +576,20 @@ async function sendToSession(
 			},
 		});
 	} catch (err) {
-		await recordCodeAuditRow(userId, { action: "agent.send", ...audit, outcome: "failed:prompt" });
-		return { error: `${opMessage(err, "sending the prompt")} Nothing was sent.` };
+		// No answer is not a no: the prompt may be running, and then this chat may stop it.
+		const unanswered = err instanceof OpError && err.details?.linkLost === true;
+		await recordCodeAuditRow(userId, {
+			action: "agent.send",
+			...audit,
+			outcome: unanswered ? "unanswered:prompt" : "failed:prompt",
+		});
+		return {
+			error:
+				`${opMessage(err, "sending the prompt")} ` +
+				(unanswered
+					? "It is not known whether the prompt arrived: check with agent_read; agent_stop can stop the session."
+					: "Nothing was sent."),
+		};
 	}
 	await recordCodeAuditRow(userId, { action: "agent.send", ...audit, outcome: "ok" });
 	const workspace = await workspaceLabel(link, session.workspaceId);
@@ -680,7 +704,8 @@ async function readSession(userId: ObjectId, args: Record<string, unknown>): Pro
 /**
  * Whether this conversation started or prompted the session, from what the server itself stored:
  * the card kept with a message, or the audit row written with the call (there at once, also within
- * the turn that made it).
+ * the turn that made it). A session a start created counts even when a later step failed, and so
+ * does a prompt that got no answer: either may be running.
  */
 async function ofThisChat(
 	userId: ObjectId,
@@ -716,8 +741,10 @@ async function ofThisChat(
 			deviceId: new ObjectId(deviceId),
 			sessionId,
 			conversationId: conversationId.toString(),
-			action: { $in: ["agent.start", "agent.send"] },
-			outcome: "ok",
+			$or: [
+				{ action: "agent.start" },
+				{ action: "agent.send", outcome: { $in: ["ok", "unanswered:prompt"] } },
+			],
 		},
 		{ limit: 1 }
 	);
@@ -726,86 +753,133 @@ async function ofThisChat(
 
 const running = (s: Session) => s.status === "busy" || s.status === "retry";
 
-/** What a session and its subagents have open. */
+type Ask = { sessionId: string; requestId: string };
+
+/** One look at a session and its subagents. */
 interface OpenWork {
 	/** Whether the session's own turn is running. */
 	turn: boolean;
-	/** Ids to cancel: the running subagents, deepest first. */
-	subagents: string[];
-	approvals: Array<{ sessionId: string; requestId: string }>;
-	questions: Array<{ sessionId: string; requestId: string }>;
-	/** Subagents the session counts as running that could not be listed. */
-	unlisted: number;
+	/** Ids of the subagents running or waiting for an approval, by depth, the deepest first. */
+	subagents: string[][];
+	approvals: Ask[];
+	questions: Ask[];
+	/** Something could not be read, or there were too many subagents to look at them all. */
+	unknown: boolean;
 }
 
-const workingSubagents = (w: OpenWork) => w.subagents.length + w.unlisted;
-const isQuiet = (w: OpenWork) =>
-	!w.turn && workingSubagents(w) === 0 && w.approvals.length === 0 && w.questions.length === 0;
+/** Nothing seen at work or waiting. With `unknown` set, that says nothing. */
+const nothingOpen = (w: OpenWork) =>
+	!w.turn && w.subagents.length === 0 && w.approvals.length === 0 && w.questions.length === 0;
 
-async function openWork(link: MachineLink, sessionId: string): Promise<OpenWork> {
-	const { session } = await link.sessionGet({ sessionId });
-	const nodes: Session[] = [session];
-	let listed = true;
-	for (let i = 0; i < nodes.length && nodes.length <= MAX_STOP_SUBAGENTS; i++) {
+/** Waits for a call no longer than the stop may take. The call itself is sent either way. */
+type Within = <T>(call: Promise<T>) => Promise<T>;
+
+function within(signal: AbortSignal): Within {
+	return <T>(call: Promise<T>) =>
+		new Promise<T>((resolve, reject) => {
+			const late = () => reject(new Error("the computer did not answer in time"));
+			call.then(resolve, reject).finally(() => signal.removeEventListener("abort", late));
+			if (signal.aborted) late();
+			else signal.addEventListener("abort", late, { once: true });
+		});
+}
+
+/** Never throws: what cannot be read makes the look `unknown`. */
+async function openWork(link: MachineLink, sessionId: string, wait: Within): Promise<OpenWork> {
+	let unknown = false;
+	const read = async <T>(call: Promise<T>): Promise<T | undefined> => {
 		try {
-			const { sessions } = await link.sessionChildren({ sessionId: nodes[i].id });
-			nodes.push(...sessions.filter((c) => !nodes.some((n) => n.id === c.id)));
+			return await wait(call);
 		} catch {
-			listed = false;
+			unknown = true;
+			return undefined;
+		}
+	};
+	const root = (await read(link.sessionGet({ sessionId })))?.session;
+
+	const seen = new Set([sessionId]);
+	const levels: Session[][] = [];
+	let parents = [sessionId];
+	while (parents.length > 0) {
+		const listed = await Promise.all(
+			parents.map((id) => read(link.sessionChildren({ sessionId: id })))
+		);
+		const next = listed.flatMap((l) => l?.sessions ?? []).filter((c) => !seen.has(c.id));
+		for (const child of next) seen.add(child.id);
+		if (next.length > 0) levels.push(next);
+		parents = next.map((c) => c.id);
+		if (seen.size - 1 > MAX_STOP_SUBAGENTS) {
+			unknown = true;
+			break;
 		}
 	}
-	const work: OpenWork = {
-		turn: running(session),
-		subagents: nodes
-			.slice(1)
-			.filter(running)
-			.map((c) => c.id),
-		approvals: [],
-		questions: [],
-		unlisted: 0,
-	};
-	work.subagents.reverse();
-	if (!listed) {
-		work.unlisted = Math.max(0, (session.childSummary?.running ?? 0) - work.subagents.length);
-	}
-	for (const [i, node] of nodes.entries()) {
-		if (i > 0 && !running(node) && node.pendingPermissions === 0) continue;
-		const synced = await link.sessionSync({ sessionId: node.id, limit: 1 });
-		if (!("snapshot" in synced)) throw new Error("the computer did not return the session's state");
-		const { permissions, questions = [] } = synced.snapshot;
-		work.approvals.push(...permissions.map((p) => ({ sessionId: node.id, requestId: p.id })));
-		work.questions.push(...questions.map((q) => ({ sessionId: node.id, requestId: q.id })));
-	}
-	return work;
-}
+	const open = (s: Session) => running(s) || s.pendingPermissions > 0;
+	const busy = levels.map((level) => level.filter(open)).filter((level) => level.length > 0);
 
-/** Refuse what the session waits on. A refusal that fails shows as still open on the next look. */
-async function refuseOpenAsks(link: MachineLink, work: OpenWork): Promise<void> {
-	for (const ask of work.approvals) {
-		await link.permissionReply({ ...ask, decision: "reject" }).catch(() => undefined);
-	}
-	for (const ask of work.questions) {
-		await link.questionReply({ ...ask, decision: "reject" }).catch(() => undefined);
-	}
+	const approvals: Ask[] = [];
+	const questions: Ask[] = [];
+	await Promise.all(
+		[sessionId, ...busy.flat().map((c) => c.id)].map(async (id) => {
+			const synced = await read(link.sessionSync({ sessionId: id, limit: 1 }));
+			if (!synced) return;
+			if (!("snapshot" in synced)) {
+				unknown = true;
+				return;
+			}
+			const { snapshot } = synced;
+			approvals.push(...snapshot.permissions.map((p) => ({ sessionId: id, requestId: p.id })));
+			questions.push(
+				...(snapshot.questions ?? []).map((q) => ({ sessionId: id, requestId: q.id }))
+			);
+		})
+	);
+	return {
+		turn: root ? running(root) : false,
+		subagents: busy.map((level) => level.map((c) => c.id)).reverse(),
+		approvals,
+		questions,
+		unknown,
+	};
 }
 
 /**
- * End everything open: refuse the asks first (a cancel can leave one listed that can no longer be
- * answered), then cancel the subagents, deepest first, and the session last, so a subagent's end
- * cannot set the session going again after its own cancel. Throws when the session's cancel fails.
+ * Cancel the subagents, deepest first, and the session last, so a subagent's end cannot set the
+ * session going again after its own cancel. Throws when the session's cancel fails.
  */
-async function cancelWork(link: MachineLink, sessionId: string, work: OpenWork): Promise<void> {
-	await refuseOpenAsks(link, work);
-	for (const id of work.subagents) {
-		await link.sessionCancel({ sessionId: id }).catch(() => undefined);
+async function cancelWork(
+	link: MachineLink,
+	sessionId: string,
+	work: OpenWork,
+	wait: Within
+): Promise<void> {
+	for (const level of work.subagents) {
+		await Promise.all(
+			level.map((id) => wait(link.sessionCancel({ sessionId: id })).catch(() => undefined))
+		);
 	}
-	await link.sessionCancel({ sessionId });
+	await wait(link.sessionCancel({ sessionId }));
+}
+
+/** Refuse what is still waited on. A refusal that fails shows as still open on the next look. */
+async function refuseOpenAsks(
+	link: MachineLink,
+	userId: ObjectId,
+	deviceId: string,
+	work: OpenWork,
+	wait: Within
+): Promise<void> {
+	await Promise.all(
+		[
+			...work.approvals.map((ask) => refusePermission(link, userId, deviceId, ask)),
+			...work.questions.map((ask) => link.questionReply({ ...ask, decision: "reject" })),
+		].map((call) => wait<unknown>(call).catch(() => undefined))
+	);
 }
 
 /** The sessions this one started with its own tools that are still at work: not its subagents. */
-async function startedByIt(link: MachineLink, sessionId: string): Promise<number> {
+async function startedByIt(link: MachineLink, sessionId: string, wait: Within): Promise<number> {
 	try {
-		const { sessions } = await link.sessionList();
+		const { sessions } = await wait(link.sessionList());
 		return sessions.filter(
 			(s) =>
 				s.spawnedBy?.sessionId === sessionId &&
@@ -820,13 +894,21 @@ async function startedByIt(link: MachineLink, sessionId: string): Promise<number
 function openText(work: OpenWork): string {
 	const parts = [];
 	if (work.turn) parts.push("its own turn is still running");
-	const kids = workingSubagents(work);
+	const kids = work.subagents.flat().length;
 	if (kids) parts.push(`${kids} subagent(s) still working`);
 	if (work.approvals.length) parts.push(`${work.approvals.length} approval(s) still open`);
 	if (work.questions.length) parts.push(`${work.questions.length} question(s) still open`);
 	return parts.join(", ");
 }
 
+/** A cancel the computer itself refused, as against one that may have arrived. */
+const refusedByComputer = (err: unknown) => err instanceof OpError && !err.details?.linkLost;
+
+/**
+ * The shape of `stopAgentWork`, held to one session and its subagents: look, cancel what is open,
+ * and say stopped only after two quiet looks in a row, apart by longer than galopin takes to start
+ * an idle parent again over a cancelled subagent.
+ */
 async function stopSession(
 	userId: ObjectId,
 	args: Record<string, unknown>,
@@ -838,76 +920,100 @@ async function stopSession(
 	const found = await deviceFor(userId, deviceId);
 	if ("error" in found) return found;
 	const { device } = found;
-	if (!(await ofThisChat(userId, ctx.conversationId, deviceId, sessionId))) {
+	const { conversationId } = ctx;
+	if (!conversationId || !(await ofThisChat(userId, conversationId, deviceId, sessionId))) {
 		return { error: NOT_THIS_CHATS_SESSION };
 	}
 	if (!isMachineOnline(deviceId)) return { error: offline(device) };
 	const link = new MachineLink(deviceId);
-	const loaded = await loadSession(link, sessionId);
-	if ("error" in loaded) return loaded;
-	const { session } = loaded;
-	let work: OpenWork;
+	const deadline = AbortSignal.any([
+		AbortSignal.timeout(stopToolTiming.deadlineMs),
+		...(ctx.signal ? [ctx.signal] : []),
+	]);
+	const wait = within(deadline);
+	// A session that cannot be read is still stopped: only one that is not there is refused.
+	let session: Session | undefined;
 	try {
-		work = await openWork(link, sessionId);
+		session = (await wait(link.sessionGet({ sessionId }))).session;
 	} catch (err) {
-		return { error: `${opMessage(err, "reading the session")} Nothing was stopped.` };
+		if (err instanceof OpError && err.code === "not_found") {
+			return { error: "No such session on that machine." };
+		}
 	}
+	if (session?.parentId) return { error: "No such session on that machine." };
 	const audit = {
 		action: "agent.stop",
 		deviceId,
-		workspaceId: session.workspaceId,
+		...(session ? { workspaceId: session.workspaceId } : {}),
 		sessionId,
-		...(ctx.conversationId ? { conversationId: ctx.conversationId.toString() } : {}),
+		conversationId: conversationId.toString(),
 	};
-	const wasRunning = !isQuiet(work);
 
-	// Forgotten before the cancel: the end the cancel causes must not pick the chat up.
-	const restore = await forgetSession(userId, deviceId, sessionId);
-	let after: OpenWork | undefined = work;
-	if (wasRunning) {
+	/** Set from the first cancel: forgotten before it, so the end it causes wakes no chat. */
+	let restore: (() => Promise<void>) | undefined;
+	const forget = () => forgetSession(userId, deviceId, sessionId, conversationId);
+	let sent = false;
+	let sawWork = false;
+	let quiet = 0;
+	let surelyQuiet = 0;
+	let last: OpenWork | undefined;
+	for (let round = 0; round < stopPassTiming.maxRounds && !deadline.aborted; round++) {
+		if (round > 0) {
+			await wait(new Promise((r) => setTimeout(r, stopPassTiming.waitMs))).catch(() => undefined);
+			if (deadline.aborted) break;
+		}
+		last = await openWork(link, sessionId, wait);
+		const nothing = nothingOpen(last);
+		quiet = nothing ? quiet + 1 : 0;
+		surelyQuiet = nothing && !last.unknown ? surelyQuiet + 1 : 0;
+		if (surelyQuiet === 2 || quiet === 4) break;
+		// The first look sends the stop even when it could not tell.
+		if (nothing && !(round === 0 && last.unknown)) continue;
+		if (!nothing) sawWork = true;
+		restore ??= await forget();
 		try {
-			await cancelWork(link, sessionId, work);
+			await cancelWork(link, sessionId, last, wait);
+			sent = true;
 		} catch (err) {
+			if (sent || deadline.aborted || !refusedByComputer(err)) continue;
 			await restore();
 			await recordCodeAuditRow(userId, { ...audit, outcome: "failed:cancel" });
 			return {
 				error:
 					`${opMessage(err, "stopping the session")} The session is NOT stopped. ` +
-					(work.approvals.length || work.questions.length
-						? "What it was waiting to have answered was already declined. "
-						: "") +
 					"Tell the user, who can also stop it on the Agents page.",
 			};
 		}
-		try {
-			for (let check = 0; check < STOP_CHECKS; check++) {
-				if (check > 0) await new Promise((resolve) => setTimeout(resolve, STOP_CHECK_MS));
-				after = await openWork(link, sessionId);
-				if (isQuiet(after)) break;
-				// Given one look to settle, then asked again for what is still open.
-				if (check > 0) await cancelWork(link, sessionId, after).catch(() => undefined);
-			}
-		} catch {
-			after = undefined;
+		// Only what the cancel left open: a refusal tells the agent to carry on without the call.
+		if (last.approvals.length || last.questions.length) {
+			const still = await openWork(link, sessionId, wait);
+			await refuseOpenAsks(link, userId, deviceId, still, wait);
 		}
 	}
+	const stopped = surelyQuiet >= 2;
+	if (!stopped && !restore) {
+		// Not known to be quiet, and nothing sent yet (out of time): send it all the same.
+		restore = await forget();
+		await wait(link.sessionCancel({ sessionId })).catch(() => undefined);
+	}
+	const attempted = restore !== undefined;
 	// An end that was on its way while the chat was being forgotten.
-	if (after && isQuiet(after)) await forgetSession(userId, deviceId, sessionId);
-	const stopped = !!after && isQuiet(after);
+	if (stopped && attempted) await forget().catch(() => undefined);
+	const stillOpen = !stopped && last && !nothingOpen(last) && !deadline.aborted ? last : undefined;
 	await recordCodeAuditRow(userId, {
 		...audit,
-		outcome: !wasRunning ? "not-running" : stopped ? "ok" : after ? "still-working" : "unknown",
+		outcome: !attempted ? "not-running" : stopped ? "ok" : stillOpen ? "still-working" : "unknown",
 	});
 
-	const others = await startedByIt(link, sessionId);
+	const others = await startedByIt(link, sessionId, wait);
 	const notes = [
-		!wasRunning
+		!attempted && stopped
 			? "The session was not running, so there was nothing to stop."
 			: stopped
 				? "The session is stopped: it is not working and nothing in it waits for an answer."
-				: after
-					? `The stop was sent but the session is NOT stopped: ${openText(after)}. Do not say it stopped: tell the user what is still open, and that they can check it on the Agents page. This chat will not be picked up when it ends.`
-					: "The stop was sent, but the session's state could not be read afterwards. Do not say it stopped: tell the user to check it on the Agents page.",
+				: stillOpen
+					? `The stop was sent but the session is NOT stopped: ${openText(stillOpen)}. Do not say it stopped: tell the user what is still open, and that they can check it on the Agents page. This chat will not be picked up when it ends.`
+					: "The stop was sent, but the session and its subagents could not all be read afterwards, so it is not known whether everything stopped. Do not say it stopped: tell the user to check it on the Agents page. This chat will not be picked up when it ends.",
 		...(others
 			? [
 					`${others} other session(s) it started are still at work. They were not stopped and may report back to it: tell the user to stop them on the Agents page.`,
@@ -921,11 +1027,11 @@ async function stopSession(
 	];
 	return {
 		text: JSON.stringify({
-			stopped: wasRunning && stopped,
-			wasRunning,
+			stopped: attempted && stopped,
+			wasRunning: sawWork ? true : attempted ? null : false,
 			deviceId,
 			sessionId,
-			title: clip(session.title, MAX_TITLE),
+			...(session ? { title: clip(session.title, MAX_TITLE) } : {}),
 			machine: device.name,
 			note: notes.join(" "),
 		}),
@@ -1042,6 +1148,7 @@ export function createAgentSessionBuiltins(
 					conversationId: ctx.conversationId,
 					messageId: ctx.messageId,
 					sessionId: ctx.sessionId,
+					signal: ctx.abortSignal,
 					access: options.access,
 				})
 			);

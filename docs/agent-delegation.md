@@ -125,10 +125,12 @@ list your computers, workspaces and sessions, start a session, send one a prompt
 - A new session begins with your **New coding sessions** defaults. The chat never changes an existing
   session's permission step, and cannot choose yours.
 - If the computer does not offer your default model, nothing is started: the chat lists the models it does offer
-  and asks which to use. A computer reads its model list again when galopin restarts.
+  and asks which to use. In a scheduled chat it only says so and names them. A computer reads its model list
+  again when galopin restarts.
 - Ask it to stop and it stops a session this chat started or prompted, with its subagents, and declines what
   they are waiting for you to answer. It asks no approval. It cannot stop other sessions, and cannot archive or
-  delete any: use the Agents page. Sessions that session started on its own keep running.
+  delete any: use the Agents page. Sessions that session started on its own keep running. It says stopped only
+  once nothing is seen at work, which takes a few seconds; when it cannot check, it says it does not know.
 - Starting and sending follow the chat's tool approval setting; listing and reading never ask. A scheduled chat
   set to ask refuses to start or send.
 - It reaches only your computers, needs a sign-in from the last 7 days, and records each start, send and stop.

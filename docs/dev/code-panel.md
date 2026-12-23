@@ -20,9 +20,15 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
   (`sessionModel` starts nothing when the computer does not offer the default, and lists what it does offer).
   There is no per-project target.
 - The shapes both sides share: `src/lib/types/AgentSession.ts` and `MessageAgentSessionUpdate`.
-- `agent_stop` reaches only sessions the conversation started or prompted (its stored cards or audit rows), so
-  it is not approval gated. It refuses open asks, cancels subagents then the session, checks again, and makes
-  `chatWake.ts` forget the session (`forgetSession`). It has no archive: galopin's `session.archive` is its delete.
+- `agent_stop` reaches only sessions the conversation started or prompted (its stored cards or audit rows,
+  including a start that failed after creating the session and a prompt that got no answer), so it is not
+  approval gated. It has the shape of `stopAgentWork` for one session and its subagents: cancel (subagents
+  deepest first, the session last), then refuse only the asks still listed, and report stopped only after two
+  quiet looks `stopPassTiming.waitMs` apart. What it cannot read, or more than 30 subagents, is unknown, never
+  quiet. The whole call has one deadline. `chatWake.ts` forgets the session for this conversation only
+  (`forgetSession`), and nothing when nothing was running. It has no archive: galopin's `session.archive`
+  is its delete.
+- A saved default model is matched to a computer's list with `findOfferedModel` (`utils/activeModel.ts`).
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day
   sign-in refusal; `agent_send` never changes a session's permission word; every start, send and stop
   writes an audit row with the conversation id.
