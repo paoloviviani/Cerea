@@ -7,7 +7,12 @@
 	import { onMount } from "svelte";
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
-	import { codeAsks, isAskOf, useCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+	import {
+		codeAsks,
+		isAskOf,
+		isStreamedElsewhere,
+		useCodeAsks,
+	} from "#lib/stores/codeAsks.svelte.ts";
 	import { sidePane, type AgentSessionPaneRef } from "#lib/stores/sidePane.svelte.ts";
 
 	/** The sessions this chat started or prompted. */
@@ -16,9 +21,11 @@
 	let waiting = $derived(
 		sessions.flatMap((session) => {
 			const ask = codeAsks.items.find((a) => isAskOf(a, session.deviceId, session.sessionId));
-			return ask && !sidePane.showsAgentSession(session.deviceId, session.sessionId)
-				? [{ ...session, title: session.title || ask.sessionTitle }]
-				: [];
+			// Left out only while the panel is really answering for it.
+			const inPanel =
+				sidePane.showsAgentSession(session.deviceId, session.sessionId) &&
+				isStreamedElsewhere(session.deviceId, session.sessionId);
+			return ask && !inPanel ? [{ ...session, title: session.title || ask.sessionTitle }] : [];
 		})
 	);
 
@@ -53,6 +60,7 @@
 		<button
 			type="button"
 			class="h-full shrink-0 rounded-md px-3 text-sm font-semibold hover:underline focus-visible:shadow-focus focus-visible:outline-hidden"
+			aria-label={m["chat.agent_session.answer_label"]({ title: waiting[0].title })}
 			onclick={() => sidePane.openAgentSession(waiting[0])}
 		>
 			{m["chat.agent_session.answer"]()}

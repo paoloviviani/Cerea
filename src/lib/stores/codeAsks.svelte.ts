@@ -69,6 +69,15 @@ const tails = new Map<string, AbortController>();
 /** Sessions another surface already streams (the side panel): no second tail for them. */
 const streamedElsewhere = new SvelteMap<string, number>();
 
+/** Whether the side panel is following this session's stream now, so its asks are answered there.
+ * False while the panel only shows a note, and once its stream has given up. */
+export function isStreamedElsewhere(deviceId: string, sessionId: string): boolean {
+	return streamedElsewhere.has(`${deviceId}:${sessionId}`);
+}
+/** Asks answered here or seen answered, by the newest read that had started by then: that read
+ * and any older one may still list them. */
+const answered = new Map<string, number>();
+
 /** Paired computers that could answer: pending rows and offline ones have nothing to ask. */
 function eligibleDevices() {
 	return codeDeviceList.devices.filter((d) => d.status === "paired" && d.online !== false);
@@ -112,6 +121,7 @@ export async function refreshCodeAsks(): Promise<void> {
 		devices.map(async (d) => ({ device: d, pending: await listPendingApprovals(d.id) }))
 	);
 	if (seq !== fetchSeq) return;
+	for (const [key, at] of answered) if (at < seq) answered.delete(key);
 	const next: CodeAsk[] = [];
 	for (const result of settled) {
 		// An unreachable computer reads as "nothing pending", never a failure:
@@ -121,7 +131,7 @@ export async function refreshCodeAsks(): Promise<void> {
 	}
 	// Stable order: a poll tick must not reshuffle the cards someone is reading.
 	next.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-	codeAsks.items = next;
+	codeAsks.items = next.filter((item) => !answered.has(item.key));
 	codeAsks.loaded = true;
 	void refreshRootModes(next, seq);
 	syncTails();
@@ -157,6 +167,7 @@ async function refreshRootModes(list: CodeAsk[], seq: number) {
 }
 
 export function dismissCodeAsk(key: string) {
+	answered.set(key, fetchSeq);
 	codeAsks.items = codeAsks.items.filter((item) => item.key !== key);
 	syncTails();
 }
@@ -292,6 +303,7 @@ export function useCodeAsks(): () => void {
 		fetchSeq += 1;
 		for (const abort of tails.values()) abort.abort();
 		tails.clear();
+		answered.clear();
 		codeAsks.items = [];
 		codeAsks.loaded = false;
 		codeAsks.rootModes = {};

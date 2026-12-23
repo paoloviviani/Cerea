@@ -50,7 +50,12 @@
 	import LucideExternalLink from "~icons/lucide/external-link";
 	import LucidePanelRight from "~icons/lucide/panel-right";
 	import CodeAskCard from "#lib/components/code/CodeAskCard.svelte";
-	import { codeAsks, isAskOf, useCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+	import {
+		codeAsks,
+		isAskOf,
+		isStreamedElsewhere,
+		useCodeAsks,
+	} from "#lib/stores/codeAsks.svelte.ts";
 	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
 	import { getAgentSessionChat } from "#lib/utils/agentSessionChat.ts";
 
@@ -101,12 +106,19 @@
 	let asks = $derived(
 		latest ? codeAsks.items.filter((a) => isAskOf(a, update.deviceId, update.sessionId)) : []
 	);
-	let inPanel = $derived(sidePane.showsAgentSession(update.deviceId, update.sessionId));
+	let following = $derived(sidePane.showsAgentSession(update.deviceId, update.sessionId));
+	/** Only a panel that is really streaming the session answers for it. */
+	let inPanel = $derived(following && isStreamedElsewhere(update.deviceId, update.sessionId));
 	$effect(() => {
 		if (latest) return untrack(useCodeAsks);
 	});
 
+	/** Pressed again, the button closes the panel it opened. */
 	function follow() {
+		if (following) {
+			sidePane.close();
+			return;
+		}
 		sidePane.openAgentSession({
 			deviceId: update.deviceId,
 			workspaceId: update.workspaceId,
@@ -294,13 +306,14 @@
 				<button
 					type="button"
 					class="{s.CARD_ACTION} w-fit border-accent! text-accent!"
-					aria-label={m["chat.agent_session.follow_label"]({ title })}
-					aria-pressed={inPanel}
+					aria-label={following
+						? m["chat.agent_session.unfollow_label"]({ title })
+						: m["chat.agent_session.follow_label"]({ title })}
 					data-testid="agent-session-follow"
 					onclick={follow}
 				>
 					<LucidePanelRight class="size-3.5" aria-hidden="true" />
-					{m["chat.agent_session.follow"]()}
+					{following ? m["chat.agent_session.unfollow"]() : m["chat.agent_session.follow"]()}
 				</button>
 			{/if}
 			<a

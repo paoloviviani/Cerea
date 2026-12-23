@@ -11,6 +11,8 @@ import { clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";
 import { clearCodePanelCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import NeedsYouShell from "#lib/components/code/NeedsYouShell.svelte";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { refreshCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+import { resetAppResume } from "#lib/utils/appResume.ts";
 
 // Same mocks as ChatWindowSendFailed.svelte.test.ts: ChatWindow reaches the MCP stores,
 // which read `$env/dynamic/public` and kick off a module-scope
@@ -68,6 +70,10 @@ const fake = vi.hoisted(() => ({
 	questions: [] as unknown[],
 	lists: 0,
 	streams: [] as string[],
+	/** Streams end at once, as after the last failed reconnect. */
+	dead: false,
+	/** A held read answers with what was pending when it started. */
+	hold: null as Promise<void> | null,
 }));
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
@@ -87,10 +93,12 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	}),
 	listPendingApprovals: async () => {
 		fake.lists += 1;
-		return {
+		const found = {
 			permissions: structuredClone(fake.pending),
 			questions: structuredClone(fake.questions),
 		};
+		await fake.hold;
+		return found;
 	},
 	respondPermission: async (...args: unknown[]) => {
 		fake.calls.push(args);
@@ -118,6 +126,7 @@ vi.mock("#lib/codeAgentStream.ts", () => ({
 	agentStreamUrl: () => "",
 	async *codeAgentStream(_d: string, a: string, signal: AbortSignal) {
 		fake.streams.push(a);
+		if (fake.dead) return;
 		await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
 	},
 }));
@@ -138,6 +147,9 @@ const ask = (sessionId: string, id: string, title: string) => ({
 });
 
 beforeEach(async () => {
+	fake.dead = false;
+	fake.hold = null;
+	resetAppResume();
 	await browserPage.viewport(1200, 800);
 	sidePane.reset();
 	resetCodeReauth();
@@ -333,5 +345,103 @@ describe("a chat's waiting sessions", () => {
 		expect(q("agent-session-follow")).toHaveLength(0);
 		expect(buttons(document.body, "Allow once")).toHaveLength(0);
 		expect(fake.lists).toBe(0);
+	});
+
+	const appBar = () => q("needs-you-inbox")[0]?.textContent ?? "";
+	const shell = () =>
+		renderWithApp(NeedsYouShell, { enabled: true }, { page: { route: { id: "/" }, data: {} } });
+	const paneOn = (sessionId: string, title = "") =>
+		sidePane.openAgentSession({ deviceId: "d1", workspaceId: "w1", sessionId, title });
+
+	it("claims the followed session, also one that is none of the chat's, while it streams it", async () => {
+		fake.pending = [ask("a1", "p1", "Mine"), ask("a2", "p2", "Second")];
+		await shell();
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(appBar()).toContain("1 waiting for you"));
+		paneOn("a2");
+		await vi.waitFor(() => expect(q("needs-you-inbox")).toHaveLength(0));
+		sidePane.close();
+		await vi.waitFor(() => expect(appBar()).toContain("1 waiting for you"));
+	});
+
+	it("claims a subagent's ask of the followed session by its parent", async () => {
+		fake.pending = [{ ...ask("child", "p4", "Helper"), rootId: "a2" }];
+		await shell();
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(appBar()).toContain("1 waiting for you"));
+		paneOn("a2");
+		await vi.waitFor(() => expect(q("needs-you-inbox")).toHaveLength(0));
+	});
+
+	it("keeps the card's buttons while the panel's stream is gone, and takes it up again", async () => {
+		fake.dead = true;
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(line()).toBeDefined());
+		paneOn("a1");
+		await vi.waitFor(() => expect(q("agent-session-pane")).toHaveLength(1));
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(buttons(cards()[0], "Allow once")).toHaveLength(1);
+		expect(q("agent-session-in-panel")).toHaveLength(0);
+		expect(line()).toBeDefined();
+
+		fake.dead = false;
+		window.dispatchEvent(new Event("online"));
+		await vi.waitFor(() => expect(q("agent-session-in-panel")).toHaveLength(1));
+		expect(buttons(cards()[0], "Allow once")).toHaveLength(0);
+		expect(line()).toBeUndefined();
+	});
+
+	it("always titles the pane, so it can be closed, and follows the session's name", async () => {
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(cards()).toHaveLength(1));
+		// A session started with /new has no title yet.
+		paneOn("a2", "");
+		await vi.waitFor(() => expect(document.body.textContent).toContain("Second"));
+		expect(document.body.querySelector('[aria-label="Close Agent session"]')).not.toBeNull();
+		sidePane.close();
+		paneOn("unlisted", "");
+		await vi.waitFor(() =>
+			expect(document.body.querySelector('[aria-label="Close Agent session"]')).not.toBeNull()
+		);
+	});
+
+	it("closes the panel when Follow here is pressed again, and names Answer's session", async () => {
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(line()).toBeDefined());
+		expect(buttons(line() as HTMLElement, "Answer")[0].getAttribute("aria-label")).toBe(
+			"Answer Mine"
+		);
+		const follow = () => q("agent-session-follow")[0] as HTMLElement;
+		click(follow());
+		await vi.waitFor(() => expect(follow().textContent?.trim()).toBe("Close panel"));
+		expect(follow().getAttribute("aria-label")).toBe("Close panel for Mine");
+		click(follow());
+		await vi.waitFor(() => expect(q("agent-session-pane")).toHaveLength(0));
+		expect(follow().textContent?.trim()).toBe("Follow here");
+	});
+
+	it("does not bring back an ask from a read that started before the answer", async () => {
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(buttons(cards()[0], "Allow once")).toHaveLength(1));
+		let release = () => {};
+		fake.hold = new Promise<void>((resolve) => (release = resolve));
+		const late = refreshCodeAsks();
+		click(buttons(cards()[0], "Allow once")[0]);
+		await vi.waitFor(() => expect(line()).toBeUndefined());
+		release();
+		await late;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(line()).toBeUndefined();
+		expect(buttons(document.body, "Allow once")).toHaveLength(0);
+	});
+
+	it("shows the permission steps as one menu button in the panel", async () => {
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(cards()).toHaveLength(1));
+		paneOn("a1", "Mine");
+		const step = () => q("agent-session-pane")[0]?.querySelector('[data-testid="permission-mode"]');
+		await vi.waitFor(() => expect(step()?.tagName).toBe("BUTTON"));
+		expect(step()?.textContent?.trim()).toBe("Ask");
+		expect(step()?.getAttribute("aria-label")).toContain("Ask");
 	});
 });

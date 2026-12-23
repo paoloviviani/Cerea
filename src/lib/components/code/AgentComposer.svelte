@@ -215,6 +215,8 @@
 		/** Opens the new-agent dialog on this agent's workspace — the view
 		 * owns the workspace object the dialog needs. */
 		onnew?: () => void;
+		/** A narrow column (the chat's side panel): the permission steps are one menu button. */
+		compact?: boolean;
 	}
 
 	let {
@@ -250,6 +252,7 @@
 		onnew,
 
 		effortsSupported = false,
+		compact = false,
 	}: Props = $props();
 
 	let draft = $state("");
@@ -837,6 +840,9 @@
 			title: m["code.composer.allow_title"],
 		},
 	];
+	const permissionStepLabel = $derived(
+		PERMISSION_SEGMENTS.find((x) => x.mode === permissionMode)?.label() ?? ""
+	);
 	/** The third step's setup: this machine's opt-out and the deployment's reviewer. */
 	let autoSetup = $derived<AutoSetup | null>(
 		autoApproval
@@ -1137,37 +1143,90 @@
 					     subagent it is disabled. What it means, and what the machine
 					     still holds back, is in the shield's sheet. -->
 						{#if showPermissionSelector}
-							<div
-								role="radiogroup"
-								aria-label={m["code.composer.permission_label"]()}
-								aria-busy={applying === "permission"}
-								data-testid="permission-mode"
-								data-mode={permissionMode}
-								title={isSubagent
-									? m["code.composer.permission_subagent"]()
-									: m["code.composer.permission_title"]()}
-								class="flex h-7 flex-none items-center rounded-lg bg-hover p-0.5 max-sm:h-8"
-							>
-								{#each PERMISSION_SEGMENTS as segment (segment.mode)}
-									<button
-										type="button"
-										role="radio"
-										aria-checked={permissionMode === segment.mode}
+							{#if compact}
+								<DropdownMenu.Root>
+									<DropdownMenu.Trigger
+										class={pillClass}
 										disabled={isSubagent || applying !== null}
-										title={segment.title()}
-										data-testid="permission-mode-{segment.mode}"
-										onclick={() => void applyPermissionMode(segment.mode)}
-										class={[
-											segmentClass(permissionMode === segment.mode),
-											(isSubagent || applying !== null) && permissionMode !== segment.mode
-												? "opacity-60"
-												: "",
-										]}
+										aria-label="{m['code.composer.permission_label']()}: {permissionStepLabel}"
+										title={isSubagent
+											? m["code.composer.permission_subagent"]()
+											: m["code.composer.permission_title"]()}
+										data-testid="permission-mode"
+										data-mode={permissionMode}
 									>
-										<span>{segment.label()}</span>
-									</button>
-								{/each}
-							</div>
+										<span>{permissionStepLabel}</span>
+										<LucideChevronDown class={chevronClass} />
+									</DropdownMenu.Trigger>
+									<DropdownMenu.Portal>
+										<DropdownMenu.Content
+											class={menuContentClass}
+											side="top"
+											align="start"
+											sideOffset={8}
+											trapFocus={false}
+											onCloseAutoFocus={(e) => e.preventDefault()}
+											interactOutsideBehavior="defer-otherwise-close"
+										>
+											<DropdownMenu.RadioGroup
+												value={permissionMode ?? ""}
+												onValueChange={(value) =>
+													void applyPermissionMode(
+														value as (typeof PERMISSION_SEGMENTS)[number]["mode"]
+													)}
+											>
+												{#each PERMISSION_SEGMENTS as segment (segment.mode)}
+													<DropdownMenu.RadioItem
+														value={segment.mode}
+														class={menuItemClass}
+														title={segment.title()}
+														data-testid="permission-mode-{segment.mode}"
+													>
+														{#snippet children({ checked })}
+															<LucideCheck
+																class="size-3.5 shrink-0 {checked ? 'opacity-100' : 'opacity-0'}"
+															/>
+															<span class="whitespace-nowrap">{segment.label()}</span>
+														{/snippet}
+													</DropdownMenu.RadioItem>
+												{/each}
+											</DropdownMenu.RadioGroup>
+										</DropdownMenu.Content>
+									</DropdownMenu.Portal>
+								</DropdownMenu.Root>
+							{:else}
+								<div
+									role="radiogroup"
+									aria-label={m["code.composer.permission_label"]()}
+									aria-busy={applying === "permission"}
+									data-testid="permission-mode"
+									data-mode={permissionMode}
+									title={isSubagent
+										? m["code.composer.permission_subagent"]()
+										: m["code.composer.permission_title"]()}
+									class="flex h-7 flex-none items-center rounded-lg bg-hover p-0.5 max-sm:h-8"
+								>
+									{#each PERMISSION_SEGMENTS as segment (segment.mode)}
+										<button
+											type="button"
+											role="radio"
+											aria-checked={permissionMode === segment.mode}
+											disabled={isSubagent || applying !== null}
+											title={segment.title()}
+											data-testid="permission-mode-{segment.mode}"
+											onclick={() => void applyPermissionMode(segment.mode)}
+											class={[
+												segmentClass(permissionMode === segment.mode),
+												(isSubagent || applying !== null) && permissionMode !== segment.mode
+													? "opacity-60"
+													: "",
+											]}
+										>
+											<span>{segment.label()}</span>
+										</button>
+									{/each}
+								</div>
+							{/if}
 							{#if showPermissionSelector && !isSubagent}
 								<!-- The session's permission details, one click beside the
 						     selector: the dialog reads this session's rules itself.
@@ -1178,7 +1237,7 @@
 									type="button"
 									class={composerPillClass({ compact: true })}
 									aria-label={m["code.composer.details_label"]({
-										step: PERMISSION_SEGMENTS.find((x) => x.mode === permissionMode)?.label() ?? "",
+										step: permissionStepLabel,
 									})}
 									title={m["code.composer.details_title"]()}
 									data-testid="permission-details"

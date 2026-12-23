@@ -68,6 +68,7 @@
 	import { shouldShowPendingPlaceholder } from "#lib/utils/pendingPlaceholder.ts";
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
+	import { onAppResume } from "#lib/utils/appResume.ts";
 	import { watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
 	import { SUBAGENT_TRANSCRIPTS } from "#lib/utils/subAgents.ts";
 	import { setPdfAttachmentHost } from "#lib/utils/pdfAttachment.ts";
@@ -879,6 +880,9 @@
 		// (and its own paging row) is on screen.
 		let freshHasMore: boolean | null = null;
 		let freshBefore: string | null = null;
+		// Beside a chat, a stream that gave up is opened again when the app comes back (the
+		// network returns, the tab wakes): until then the chat's cards answer the asks.
+		let stopResume: (() => void) | undefined;
 		const swapIn = () => {
 			if (!staged || swapped) return;
 			swapped = true;
@@ -959,12 +963,14 @@
 					if (!abort.signal.aborted) {
 						historyPending = false;
 						if (staged && target.length > 0) swapIn();
+						if (embedded) stopResume = onAppResume(() => (streamNonce += 1));
 					}
 				}
 			})();
 		});
 		return () => {
 			abort.abort();
+			stopResume?.();
 			// Leaving the session (or re-running for the same one): keep the
 			// transcript for the way back, unless a rollback just changed it.
 			if (!skipCacheOnce) saveTranscript(key);
@@ -1911,6 +1917,7 @@
 				{/if}
 				<QueuedMessages {queued} oncancel={cancelQueued} />
 				<AgentComposer
+					compact={embedded}
 					{deviceId}
 					{agentId}
 					{agent}
