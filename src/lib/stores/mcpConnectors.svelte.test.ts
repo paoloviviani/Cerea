@@ -95,6 +95,17 @@ describe("setConnectorEnabled", () => {
 		expect(get(connectors)[0].enabled).toBe(true);
 	});
 
+	it("words a lost sign-in itself, not in the server's English", async () => {
+		connectors.set([view("a")]);
+		stub(() =>
+			Response.json({ code: "unauthenticated", detail: "Sign in to continue." }, { status: 401 })
+		);
+
+		await expect(setConnectorEnabled("connector:a", false)).rejects.toThrow(
+			"The request failed (401)."
+		);
+	});
+
 	it("words a failure that is not Cerea's with its status", async () => {
 		connectors.set([view("a")]);
 		stub(() => new Response("<html></html>", { status: 502 }));

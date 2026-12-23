@@ -229,6 +229,17 @@ describe("Customize models", () => {
 		await expect.element(page.getByRole("alert")).toHaveTextContent(expected);
 	});
 
+	it("words an unreachable gateway itself, not in the server's English", async () => {
+		stubApi(() => problem(503, "gateway_unavailable", "The gateway cannot be reached."));
+		await mount([EXISTING]);
+		await page.getByRole("button", { name: "Edit" }).click();
+		await page.getByRole("button", { name: "Save changes" }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Something went wrong (503). Try again.");
+	});
+
 	it("shows the status when something other than Cerea answered", async () => {
 		stubApi(() => new Response("<html>Bad gateway</html>", { status: 502 }));
 		await mount([EXISTING]);

@@ -12,7 +12,8 @@ import { m } from "#lib/paraglide/messages.js";
 
 import { writable, derived, get } from "svelte/store";
 import { base } from "#lib/utils/base.ts";
-import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+import { apiV3 } from "#lib/utils/apiV3.ts";
+import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 import { browser } from "$app/env";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
@@ -75,11 +76,12 @@ export async function setConnectorEnabled(key: string, enabled: boolean): Promis
 	} catch (error) {
 		allMcpServers.set(before.servers);
 		connectors.set(before.connectors);
-		// No code: something other than Cerea answered, and said nothing fit to show.
-		if (error instanceof ApiV3Error && !error.code) {
-			throw new Error(m["chat.errors.request_failed"]({ status: error.status }));
-		}
-		throw error;
+		throw new Error(
+			errorSentence(error, m["mcp.connectors.switch_failed"](), (status) =>
+				m["chat.errors.request_failed"]({ status })
+			),
+			{ cause: error }
+		);
 	}
 }
 

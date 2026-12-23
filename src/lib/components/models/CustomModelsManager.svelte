@@ -19,6 +19,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import {
 		createCustomModel,
 		deleteCustomModel,
@@ -111,12 +112,10 @@
 	};
 
 	function sentence(err: unknown, fallback: string): string {
-		if (!(err instanceof ApiV3Error)) return err instanceof Error ? err.message : fallback;
-		if (!err.code) return m["models.custom.error_status"]({ status: err.status });
-		if (err.code === "invalid_request" && err.fields.length > 0) {
+		if (err instanceof ApiV3Error && err.code === "invalid_request" && err.fields.length > 0) {
 			return fieldSentences[err.fields[0]]?.() ?? fallback;
 		}
-		return err.message;
+		return errorSentence(err, fallback, (status) => m["models.custom.error_status"]({ status }));
 	}
 
 	function begin(model: CustomModelView | null) {
