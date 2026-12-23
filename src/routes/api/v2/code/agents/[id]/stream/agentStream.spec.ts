@@ -20,6 +20,7 @@ vi.mock("#lib/server/code/machines.ts", () => ({
 			return { epoch: "e1", seq: 3, snapshot: { permissions: [] } };
 		}
 	},
+	subscribeDeviceConnection: () => () => {},
 	subscribeSessionTree: () => {
 		m.subscribers++;
 		return () => {
@@ -41,7 +42,7 @@ vi.mock("#lib/server/code/machineTimeline.ts", () => ({
 	lastAssistantErrorOf: vi.fn(() => undefined),
 	providerRefusalReason: vi.fn(),
 	trackedErrorReason: vi.fn(),
-	newThinkingState: vi.fn(() => ({})),
+	newThinkingState: vi.fn(() => ({ held: new Map() })),
 	partDiverges: vi.fn(() => false),
 	seedThinking: vi.fn(),
 	permissionRequestToUpdate: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock("#lib/server/review/wording.ts", () => ({
 		};
 	},
 	reviewNoteFor: vi.fn(),
+	isAskHeld: () => false,
 }));
 vi.mock("#lib/server/code/toolImages.ts", () => ({ toolImageUrl: vi.fn() }));
 vi.mock("#lib/server/code/relay/cards.ts", () => ({

@@ -17,6 +17,7 @@ import {
 } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest, TEST_ORIGIN } from "#lib/server/__tests__/testRequest.ts";
 import { acceptMachineConnection } from "#lib/server/code/machines.ts";
+import { holdAsk, releaseAsk } from "#lib/server/review/wording.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { OpError, type Envelope, type Transcript } from "#lib/types/machineProtocol.ts";
 import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
@@ -155,7 +156,13 @@ function galopin(machine: FakeMachine, agentId: string) {
 	let away = false;
 	/** Runs once, between the sync's cursor being read and its answer leaving. */
 	let during: (() => void) | undefined;
-	machine.onOp("session.sync", (args) => {
+	/** Runs once, before the sync reads anything. */
+	let ahead: (() => void) | undefined;
+	/** How many newest messages a snapshot holds, when it is a page. */
+	let page: number | undefined;
+	const answerSync = (args: unknown) => {
+		ahead?.();
+		ahead = undefined;
 		if (away) throw new OpError("unavailable", "not connected");
 		const { sessionId, epoch, afterSeq } = args as {
 			sessionId: string;
@@ -173,11 +180,20 @@ function galopin(machine: FakeMachine, agentId: string) {
 		const answer =
 			epoch === machine.model.epoch && held
 				? { epoch: machine.model.epoch, seq, events: kept.filter((e) => e.seq > after) }
-				: { epoch: machine.model.epoch, seq, snapshot: structuredClone(transcript) };
+				: {
+						epoch: machine.model.epoch,
+						seq,
+						snapshot: structuredClone(
+							page && transcript.messages.length > page
+								? { ...transcript, messages: transcript.messages.slice(-page), hasMore: true }
+								: transcript
+						),
+					};
 		during?.();
 		during = undefined;
 		return answer;
-	});
+	};
+	machine.onOp("session.sync", answerSync);
 	const push = (event: Envelope["event"]) => {
 		ring.push(machine.pushEvent(agentId, event));
 	};
@@ -194,6 +210,10 @@ function galopin(machine: FakeMachine, agentId: string) {
 		};
 		if (event.kind === "message") at(event.message.id).message = event.message;
 		if (event.kind === "status") transcript.status = event.status;
+		if (event.kind === "permission.asked") transcript.permissions.push(event.request);
+		if (event.kind === "permission.replied") {
+			transcript.permissions = transcript.permissions.filter((p) => p.id !== event.requestId);
+		}
 		if (event.kind === "part") {
 			const { parts } = at(event.part.messageId);
 			const i = parts.findIndex((p) => p.id === event.part.id);
@@ -208,12 +228,29 @@ function galopin(machine: FakeMachine, agentId: string) {
 		record(event);
 		push(event);
 	};
-	/** An event the machine's link loses: kept by the machine, never sent. */
-	const drop = (event: Envelope["event"]) => {
+	/** An event the machine records now; what it returns sends it. */
+	const later = (event: Envelope["event"]) => {
 		record(event);
 		const seq = (machine.model.seq.get(agentId) ?? 0) + 1;
 		machine.model.seq.set(agentId, seq);
-		ring.push({ sessionId: agentId, epoch: machine.model.epoch, seq, event });
+		const envelope = { sessionId: agentId, epoch: machine.model.epoch, seq, event };
+		ring.push(envelope);
+		return () => machine.ws.send(JSON.stringify({ type: "event", ...envelope }));
+	};
+	/** An event the machine's link loses: kept by the machine, never sent. */
+	const drop = (event: Envelope["event"]) => void later(event);
+	/** The machine dials again, its old socket already gone. */
+	const redial = async (next: FakeMachine, sameProcess: boolean) => {
+		next.model.sessions.push(...machine.model.sessions);
+		if (sameProcess) {
+			next.model.epoch = machine.model.epoch;
+			next.model.seq = machine.model.seq;
+		} else {
+			ring.length = 0;
+		}
+		machine = next;
+		next.onOp("session.sync", answerSync);
+		await next.hello();
 	};
 	/** A new process: a new epoch counting from the start, the history kept. */
 	const restart = () => {
@@ -293,7 +330,11 @@ function galopin(machine: FakeMachine, agentId: string) {
 		child,
 		emit,
 		drop,
+		later,
+		redial,
 		restart,
+		beforeNextSync: (fn: () => void) => (ahead = fn),
+		setPage: (n: number) => (page = n),
 		stick: (seq: number) => (stuckAt = seq),
 		setAway: (value: boolean) => (away = value),
 		setCapacity: (n: number) => (capacity = n),
@@ -387,6 +428,42 @@ function browser(agentId: string, deviceId: string) {
 }
 
 const done = (frame: Frame) => frame.update.type === "historyDone";
+
+/** What a client that loads the session now shows. */
+async function freshLoad(client: ReturnType<typeof browser>, deviceId: string) {
+	const other = browser(client.agentId, deviceId);
+	await other.connect(done);
+	return other.shown();
+}
+const ask = (id: string): Envelope["event"] => ({
+	kind: "permission.asked",
+	request: {
+		id,
+		sessionId: "s",
+		tool: "bash",
+		title: "run tests",
+		patterns: [],
+		metadata: {},
+		always: [],
+	},
+});
+/** The frame that puts an ask's card up for the user to answer. */
+const card = (id: string) => (frame: Frame) =>
+	frame.update.type === "elicitation" &&
+	frame.update.subtype === "request" &&
+	frame.update.request.elicitationId === id &&
+	!frame.update.request.reviewing;
+const cards = (frames: Frame[], id: string) => frames.filter(card(id)).length;
+/** Cards for an ask, still being checked or not. */
+const asked = (frames: Frame[], id: string) =>
+	frames.filter(
+		(f) =>
+			f.update.type === "elicitation" &&
+			f.update.subtype === "request" &&
+			f.update.request.elicitationId === id
+	).length;
+/** Long enough for Cerea's own handling of a live ask, which releases it, to be over. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 const message = (id: string, role: "user" | "assistant" = "assistant"): Envelope["event"] => ({
 	kind: "message",
 	message: { id, role, createdAt: AT },
@@ -461,15 +538,15 @@ describe("a timeline stream that reconnects", () => {
 	it("resumes a complete snapshot with only what was missed, and no reset", async () => {
 		const { host, client } = await setUp();
 		host.say("m1", "user", "one");
+		host.emit(busy);
 		host.say("m2", "assistant", "two");
 		await client.connect(done);
 
-		host.say("m3", "user", "three");
-		host.say("m4", "assistant", "four");
+		host.say("m3", "assistant", "three");
 		const frames = await client.connect(done);
 
 		expect(types(frames)).not.toContain("reset");
-		expect(await client.shown()).toEqual(FULL);
+		expect(await client.shown()).toEqual(["user: one", "assistant: twothree"]);
 	});
 
 	it("loses and repeats nothing when cut at any frame of a replay", async () => {
@@ -517,11 +594,11 @@ describe("a timeline stream that reconnects", () => {
 	it("gives an event's id to its last frame only", async () => {
 		const { host, client } = await setUp();
 		host.say("m1", "assistant", "one");
-		await client.connect(done);
 		// A finished tool is two frames: the call and its result.
-		host.tool("m1", "tool-1");
-
-		const frames = await client.connect(done);
+		const frames = await client.connect((frame) => {
+			if (done(frame)) setTimeout(() => host.tool("m1", "tool-1"), 0);
+			return frame.update.type === "tool" && frame.update.subtype === "result";
+		});
 		const [call, result] = frames.filter((f) => f.update.type === "tool");
 
 		expect(call.id).toBeUndefined();
@@ -609,19 +686,22 @@ describe("a timeline stream resumed while the agent answers", () => {
 		["the part's own text", [part("m2", "p", "Answer")]],
 		["a repeated busy", [busy, part("m2", "p", ""), delta("m2", "p", "Answer")]],
 	])("closes the thinking when the answer starts in the gap with %s", async (_, gap) => {
-		const { shown } = await resume(thinking, gap);
+		const { frames, shown } = await resume(thinking, gap);
 
 		expect(shown).toEqual(["user: one", `assistant: ${thought("hmm")}Answer`]);
+		// Text on the part's own event could be a replacement: only then a reset.
+		expect(types(frames).includes("reset")).toBe(gap.length === 1);
 	});
 
 	it("opens the thinking once when it goes on in the gap before the answer", async () => {
-		const { shown } = await resume(thinking, [
+		const { frames, shown } = await resume(thinking, [
 			delta("m2", "r", " more"),
 			part("m2", "p", ""),
 			delta("m2", "p", "Answer"),
 		]);
 
 		expect(shown).toEqual(["user: one", `assistant: ${thought("hmm more")}Answer`]);
+		expect(types(frames)).not.toContain("reset");
 	});
 
 	it("replaces text the client holds rather than adding to it", async () => {
@@ -770,5 +850,425 @@ describe("a timeline stream left open", () => {
 
 		expect(types(frames)[0]).toBe("reset");
 		expect(JSON.stringify(frames.map((f) => f.update))).toContain("question-1");
+	});
+});
+
+describe("a timeline stream cut at an awkward point", () => {
+	const user = (id: string): Envelope["event"] => ({
+		kind: "message",
+		message: {
+			id,
+			role: "user",
+			createdAt: AT,
+			clientMessageId: "client-1",
+			command: { name: "review", arguments: "all" },
+		},
+	});
+	const userPart = (messageId: string, text: string): Envelope["event"] => ({
+		kind: "part",
+		part: { id: `${messageId}-p`, messageId, role: "user", type: "text", text },
+	});
+	const thinking = [busy, message("m2"), part("m2", "r", "", "reasoning"), delta("m2", "r", "hmm")];
+	const nonText = (type: "tool" | "synthetic" | "compaction" | "file"): Envelope["event"] => {
+		const base = { id: "x", messageId: "m2", role: "assistant" as const };
+		if (type === "tool") {
+			return {
+				kind: "part",
+				part: {
+					...base,
+					type,
+					callId: "x",
+					tool: "bash",
+					status: "running",
+					input: { command: "ls" },
+				},
+			};
+		}
+		if (type === "compaction") return { kind: "part", part: { ...base, type, auto: true } };
+		if (type === "file") {
+			return { kind: "part", part: { ...base, type, mime: "text/plain", url: "u" } };
+		}
+		return { kind: "part", part: { ...base, type: "text", text: "injected", synthetic: true } };
+	};
+
+	/** Cut after `before`, back once `gap` has happened: what is shown, and afresh. */
+	async function cut(before: Envelope["event"][], gap: Envelope["event"][], page?: number) {
+		const { machine, host, client } = await setUp();
+		host.say("m1", "user", "one");
+		before.forEach(host.emit);
+		await client.connect(done);
+		if (page) host.setPage(page);
+		gap.forEach(host.emit);
+		const frames = await client.connect(done);
+		return {
+			frames,
+			shown: await client.shown(),
+			fresh: await freshLoad(client, machine.deviceId as string),
+		};
+	}
+
+	it("keeps the answer out of the thinking when a later prompt is in the gap", async () => {
+		const { shown, fresh } = await cut(thinking, [
+			part("m2", "p", ""),
+			delta("m2", "p", "Answer"),
+			{ kind: "status", status: "idle" },
+			user("m3"),
+			userPart("m3", "next"),
+			busy,
+			message("m4"),
+			part("m4", "q", ""),
+			delta("m4", "q", "more"),
+		]);
+
+		expect(shown).toEqual([
+			"user: one",
+			`assistant: ${thought("hmm")}Answer`,
+			"user: next",
+			"assistant: more",
+		]);
+		expect(shown).toEqual(fresh);
+	});
+
+	it.each(["tool", "synthetic", "compaction", "file"] as const)(
+		"closes the thinking when a new %s part is in the gap",
+		async (type) => {
+			const { shown, fresh } = await cut(thinking, [
+				nonText(type),
+				part("m2", "p", ""),
+				delta("m2", "p", "Answer"),
+			]);
+
+			expect(shown).toEqual(fresh);
+		}
+	);
+
+	it("does not show both texts of a part replaced after its message was announced again", async () => {
+		const { shown } = await cut(
+			[message("m2"), part("m2", "p", ""), delta("m2", "p", "Hello")],
+			[message("m2"), part("m2", "p", "Other")]
+		);
+
+		expect(shown).toEqual(["user: one", "assistant: Other"]);
+	});
+
+	it("keeps answer text as answer when more was missed than a page holds", async () => {
+		const later = ["m3", "m4", "m5"].flatMap((id) => [message(id), part(id, `${id}-p`, id)]);
+		const { shown, fresh } = await cut(thinking, [delta("m2", "r", " on"), ...later], 2);
+
+		expect(shown.join()).not.toContain(" onm3");
+		expect(shown.slice(-fresh.length)).toEqual(fresh);
+	});
+
+	it.each([
+		["with text", "Hello"],
+		["still empty", ""],
+	])("applies a part replaced live after a resume %s", async (_, first) => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		[message("m2"), part("m2", "p", ""), delta("m2", "p", first), busy].forEach(host.emit);
+		await client.connect(done);
+		let histories = 0;
+
+		await client.connect((frame) => {
+			if (done(frame) && ++histories === 1) {
+				setTimeout(() => host.emit(part("m2", "p", "Other")), 0);
+			}
+			return first ? histories === 2 : frame.update.type === "stream";
+		});
+
+		expect(await client.shown()).toEqual(["user: one", "assistant: Other"]);
+	});
+
+	it("takes a snapshot newer than the events in hand as it is", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		host.emit(busy);
+		await client.connect(done);
+		let send: (() => void) | undefined;
+		host.duringNextSync(() => (send = host.later(part("m2", "p", "Hello"))));
+
+		await client.connect((frame) => {
+			if (done(frame)) {
+				setTimeout(() => {
+					send?.();
+					host.emit(delta("m2", "p", " world"));
+				}, 0);
+			}
+			return frame.update.type === "stream" && frame.update.token === " world";
+		});
+
+		expect(await client.shown()).toEqual(["user: one", "assistant: Hello world"]);
+	});
+
+	it("does not close the thinking twice when cut between the close and the answer", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		thinking.forEach(host.emit);
+		await client.connect((frame) => {
+			if (done(frame)) {
+				setTimeout(() => {
+					host.emit(part("m2", "p", ""));
+					host.emit(delta("m2", "p", "Answer"));
+				}, 0);
+			}
+			return frame.update.type === "stream" && frame.update.token === THINK_CLOSE;
+		});
+
+		await client.connect(done);
+
+		expect(await client.shown()).toEqual(["user: one", `assistant: ${thought("hmm")}Answer`]);
+	});
+
+	it("keeps a prompt's command and id when cut before its text", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "assistant", "one");
+		await client.connect((frame) => {
+			if (done(frame)) setTimeout(() => host.emit(user("m2")), 0);
+			return frame.update.type === "messageBoundary" && frame.update.messageId === "m2";
+		});
+
+		const frames = await client.connect((frame) => {
+			if (done(frame)) setTimeout(() => host.emit(userPart("m2", "expanded")), 0);
+			return frame.update.type === "user";
+		});
+
+		expect(frames.at(-1)?.update).toMatchObject({
+			messageId: "client-1",
+			command: { name: "review" },
+		});
+	});
+});
+
+describe("a timeline stream whose machine link is made again", () => {
+	it.each([
+		["the same process", true],
+		["a new one", false],
+	])("comes back whole with %s", async (_, sameProcess) => {
+		const { machine, host, client } = await setUp();
+		host.say("m1", "user", "one");
+		let opened!: () => void;
+		const open = new Promise<void>((resolve) => (opened = resolve));
+		const stream = client.connect((frame) => {
+			if (done(frame)) opened();
+			return false;
+		});
+		const ended = expect(stream).rejects.toThrow("the stream ended early");
+		await open;
+
+		await machine.close();
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		host.drop(message("m2"));
+		host.drop(part("m2", "p", "two"));
+		const next = new FakeMachine(`ws://127.0.0.1:${port}/api/v2/code/machine`, {});
+		openMachines.push(next);
+		await host.redial(next, sameProcess);
+		await ended;
+		await client.connect(done);
+
+		expect(await client.shown()).toEqual(["user: one", "assistant: two"]);
+	});
+
+	it("drops what is queued of the process a reset replaced", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		host.say("m2", "assistant", "two");
+
+		let histories = 0;
+		const frames = await client.connect((frame) => {
+			if (done(frame) && ++histories === 1) {
+				setTimeout(() => {
+					host.beforeNextSync(() => {
+						host.emit(delta("m2", "m2-p0", "!"));
+						host.restart();
+					});
+					host.drop(message("m3"));
+					host.emit(part("m3", "p", "three"));
+				}, 0);
+			}
+			// A new event of the new process, behind whatever was queued.
+			if (done(frame) && histories === 2) {
+				setTimeout(() => host.emit(message("m9")), 0);
+			}
+			return frame.update.type === "messageBoundary" && frame.update.messageId === "m9";
+		});
+
+		expect(types(frames).filter((t) => t === "reset")).toHaveLength(1);
+		expect(await client.shown()).toEqual(["user: one", "assistant: two!three"]);
+	});
+});
+
+describe("asks across a timeline stream's resets and resumes", () => {
+	const until = (first: (frame: Frame) => void, last: (frame: Frame) => boolean) => {
+		let opened = false;
+		return (frame: Frame) => {
+			if (!opened && done(frame)) {
+				opened = true;
+				setTimeout(() => first(frame), 0);
+			}
+			return last(frame);
+		};
+	};
+
+	afterEach(() => {
+		for (const id of ["held-1", "held-2"]) releaseAsk(id);
+	});
+
+	it("puts up a held ask's card on release after a reset", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		let resets = 0;
+		const frames = await client.connect(
+			until(
+				() => {
+					holdAsk("held-1");
+					host.drop(message("m2"));
+					host.emit(ask("held-1"));
+				},
+				(frame) => {
+					if (done(frame) && ++resets === 2) setTimeout(() => releaseAsk("held-1"), 0);
+					return card("held-1")(frame);
+				}
+			)
+		);
+
+		expect(types(frames)).toContain("reset");
+	});
+
+	it("puts up a held ask's card on release when it was in the first snapshot", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		host.emit(ask("held-1"));
+		await settle();
+		holdAsk("held-1");
+
+		const frames = await client.connect(until(() => releaseAsk("held-1"), card("held-1")));
+
+		expect(asked(frames, "held-1")).toBe(2);
+	});
+
+	it("puts up a held ask's card on release when it was replayed", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		await client.connect(done);
+		host.emit(ask("held-1"));
+		await settle();
+		holdAsk("held-1");
+
+		const frames = await client.connect(until(() => releaseAsk("held-1"), card("held-1")));
+
+		expect(types(frames)).not.toContain("reset");
+	});
+
+	it("puts up the card of an ask released while the client was away", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		host.emit(ask("held-1"));
+		await settle();
+		holdAsk("held-1");
+		await client.connect(done);
+		releaseAsk("held-1");
+
+		const frames = await client.connect(done);
+
+		expect(types(frames)).not.toContain("reset");
+		expect(cards(frames, "held-1")).toBe(1);
+	});
+
+	it("forgets an ask whose answer the link dropped", async () => {
+		const { host, client } = await setUp();
+		host.say("m1", "user", "one");
+		let histories = 0;
+		let shown = false;
+
+		const frames = await client.connect((frame) => {
+			if (done(frame) && ++histories === 1) setTimeout(() => host.emit(ask("held-1")), 0);
+			// Seen live; then its answer is lost.
+			if (!shown && asked([frame], "held-1") === 1) {
+				shown = true;
+				void settle().then(() => {
+					holdAsk("held-1");
+					host.drop({
+						kind: "permission.replied",
+						requestId: "held-1",
+						decision: "once",
+						by: "user",
+					});
+					host.emit(busy);
+				});
+			}
+			if (done(frame) && histories === 2) {
+				setTimeout(() => {
+					releaseAsk("held-1");
+					host.emit(message("m9"));
+				}, 0);
+			}
+			return frame.update.type === "messageBoundary" && frame.update.messageId === "m9";
+		});
+
+		expect(asked(frames.slice(types(frames).indexOf("reset")), "held-1")).toBe(0);
+	});
+
+	/** A subagent the roster never named, waiting on `permission`. */
+	function silentChild(machine: FakeMachine, id: string, permission: string) {
+		machine.model.transcripts.set(id, {
+			messages: [],
+			status: "busy",
+			usage: null,
+			todos: [],
+			permissions: [
+				{
+					id: permission,
+					sessionId: id,
+					tool: "bash",
+					title: "run tests",
+					patterns: [],
+					metadata: {},
+					always: [],
+				},
+			],
+		});
+	}
+
+	it("keeps the card of a subagent known only by its ask through a reset", async () => {
+		const { machine, host, client } = await setUp();
+		host.say("m1", "user", "one");
+		let histories = 0;
+		let after = 0;
+
+		const frames = await client.connect((frame) => {
+			if (frame.update.type === "reset") after = 1;
+			if (done(frame) && ++histories === 1) {
+				setTimeout(() => {
+					silentChild(machine, "child-9", "perm-9");
+					machine.pushEvent("child-9", ask("perm-9"), client.agentId);
+					host.drop(message("m2"));
+					host.emit(busy);
+				}, 0);
+			}
+			return after === 1 && done(frame);
+		});
+
+		const reset = types(frames).indexOf("reset");
+		expect(asked(frames.slice(reset), "perm-9")).toBe(1);
+	});
+
+	it("does not leave a subagent's card open when it was answered while away", async () => {
+		const { machine, host, client } = await setUp();
+		host.say("m1", "user", "one");
+		await client.connect(
+			until(
+				() => {
+					silentChild(machine, "child-9", "perm-9");
+					machine.pushEvent("child-9", ask("perm-9"), client.agentId);
+				},
+				(frame) => asked([frame], "perm-9") === 1
+			)
+		);
+		machine.model.transcripts.delete("child-9");
+
+		const frames = await client.connect(done);
+
+		expect(types(frames)[0]).toBe("reset");
+		expect(asked(frames, "perm-9")).toBe(0);
 	});
 });
