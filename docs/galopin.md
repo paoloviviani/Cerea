@@ -103,7 +103,7 @@ computer's name in the panel. Confirm the computer, then add `/workspace`.
   `docker run -d --restart unless-stopped` (the dialog prints it). Never add `-d`
   or `--restart` to the first run: a container that cannot sign in restarts in a
   loop.
-- **Forgetting it.** Revoke the computer in the panel and delete the volume
+- **Forgetting it.** Remove the computer in the panel and delete the volume
   (`docker volume rm galopin-<name>`). A container run with `--rm` still stays in
   the panel until you remove it there.
 - **Git.** Pass `-e GH_TOKEN`, or run `gh auth login` inside, then
@@ -418,15 +418,14 @@ galopin setup claude --remove
 
 ## Removing
 
-To remove one computer from Cerea, revoke it: in the Agents panel, the computer's
-menu, **Revoke**, or **Resources**, **Connectors**, **On your computers**, which lists
-every computer that offers connectors. galopin then revokes its sign-in and stops.
-Pairing it again makes a
-new computer.
+To remove one computer from Cerea: in the Agents panel, the computer's
+menu, **Remove computer**, or **Resources**, **Connectors**, **On your computers**,
+which lists every computer that offers connectors. galopin then revokes its sign-in
+and stops. Pairing it again makes a new computer.
 
 To remove galopin completely, do it in this order:
 
-1. **Revoke the computer** while it is still on.
+1. **Remove the computer in Cerea** while it is still on.
 2. **Remove the service:** `galopin service uninstall` (or stop `galopin run` with
    Ctrl-C).
 3. **Undo changes to other tools:** `galopin browser disable --remove-profile`
@@ -445,8 +444,8 @@ Your projects, your own opencode and goose settings and your goose sessions stay
 
 ### The retired connector app
 
-The old **Cerea connector** menu-bar app is no longer released. Revoke the Mac,
-quit the app, delete **Cerea connector** from Applications and
+The old **Cerea connector** menu-bar app is no longer released. Remove the Mac
+in Cerea, quit the app, delete **Cerea connector** from Applications and
 `~/Library/LaunchAgents/org.cerea.connector.plist` (and
 `org.cerea.galopin.plist` if present). Then install the
 [desktop app](agent-machines.md#on-a-mac).
@@ -468,4 +467,4 @@ Revoking your account cuts both within one token lifetime.
 
 galopin's folder also holds `audit.log`, a local record of terminal openings and
 refused actions. It records no keystrokes or file content, and Cerea cannot
-rewrite it. Only you can see and revoke your computers.
+rewrite it. Only you can see and remove your computers.
