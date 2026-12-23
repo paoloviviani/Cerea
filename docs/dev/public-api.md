@@ -244,6 +244,9 @@ export const GET = agentRoute(
 - **Lists say when they are not whole.** `GET /agents` answers `complete: false` when an engine did
   not answer or cannot list its sessions: a client keeps what it had of a session that is missing.
   `DELETE /agents` is 204 only when the computer confirmed it.
+- **No paging by position over a computer's answer.** It is asked again for each page and its order
+  can change (ACP engines list from a map). `GET /agents` pages in id order, the cursor being the
+  last id (`pageById`); engines, models, modes and commands are answered whole.
 - **`PATCH /agents` takes one field.** Each is its own call to the computer, and two could half
   succeed.
 - **Repeats.** `POST /agents/messages` takes the sender's `messageId` (the machine's
@@ -253,7 +256,11 @@ export const GET = agentRoute(
 - **Files** come from `/uploads` and are stored in the session's attachment store, as the web's
   composer stores them. `takeUploads` takes an `UploadTarget` for this; the claim's message id is
   `code:<session>:<message>` and its conversation id the computer's. A send that fails gives the
-  uploads back, a `computer_did_not_answer` included.
+  uploads back, a `computer_did_not_answer` included. The session is asked for first, so that
+  nothing is read or billed for one that is not there. Each send marks its copies (`metadata.take`):
+  a refused one removes them unless another call of the message holds the claim, one that may have
+  arrived keeps them. What goes to the computer, a withholding included, is what `takeUploads`
+  answered for this send.
 - **A prompt from an app** is recorded as typed by the user, with the app sign-in's id
   (`codeMessageOrigins.appSignInId`).
 

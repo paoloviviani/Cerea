@@ -24,6 +24,8 @@ export interface HandoffInput {
 	carry: boolean;
 	uptoMessageId?: string;
 	native?: boolean;
+	/** Without `modeId`, start in the source's mode, not the computer's default. */
+	keepMode?: boolean;
 	/** The app sign-in that asked; absent for the web interface. */
 	appSignInId?: string;
 }
@@ -49,6 +51,7 @@ export async function handoffSession(
 	// The child lands in the requested workspace, else the source session's: the model is checked
 	// against that workspace's offer, as the panel's lists are.
 	const childWorkspaceId = body.workspaceId ?? sourceSession.workspaceId;
+	const modeId = body.modeId ?? (body.keepMode ? sourceSession.modeId : undefined);
 	if (body.modelId) {
 		await requireDrivable(
 			targetLink,
@@ -84,10 +87,8 @@ export async function handoffSession(
 		if (forked) {
 			const fork = forked.session;
 			try {
-				if (body.modeId && body.modeId !== fork.modeId) {
-					await callOp(() =>
-						link.sessionSetMode({ sessionId: fork.id, modeId: body.modeId as string })
-					);
+				if (modeId && modeId !== fork.modeId) {
+					await callOp(() => link.sessionSetMode({ sessionId: fork.id, modeId }));
 				}
 				if (body.modelId && body.modelId !== fork.modelId) {
 					await callOp(() =>
@@ -142,7 +143,7 @@ export async function handoffSession(
 			workspaceId: body.workspaceId ?? sourceSession.workspaceId,
 			backend: sourceSession.backend,
 			title: `${HANDOFF_TITLE_PREFIX}${sourceSession.title}`.slice(0, 120),
-			...(body.modeId ? { modeId: body.modeId } : {}),
+			...(modeId ? { modeId } : {}),
 			...(body.modelId ? { modelId: body.modelId } : {}),
 		})
 	);

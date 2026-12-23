@@ -504,7 +504,8 @@ function holdClaims(messageId: string, wanted: number, ids: () => ObjectId[]) {
 export interface UploadTarget {
 	/** With the claim's `messageId`, what the uploads are used by, as a conversation's id is. */
 	scope: ObjectId;
-	store(files: File[]): Promise<MessageFile[]>;
+	/** `take` names this call's claim, which another call of the same message may come to share. */
+	store(files: File[], take: string): Promise<MessageFile[]>;
 }
 
 /** The files of a chat's message, stored as sending them with it stores them. */
@@ -626,7 +627,7 @@ export async function takeUploads(
 				});
 			})
 		);
-		const made = await target.store(sources);
+		const made = await target.store(sources, token);
 		for (const [index, row] of claimed.entries()) {
 			const { matchedCount } = await collections.transferTickets.updateOne(
 				{ _id: row._id, "userUpload.claim.token": token },

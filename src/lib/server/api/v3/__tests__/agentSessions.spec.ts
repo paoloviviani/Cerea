@@ -42,6 +42,7 @@ const { appendToUpload, createUpload, findUpload, uploadState } =
 const { appToken, call, twoUsers } = await import("./apiHarness.ts");
 const { FakeMachine } = await import("../../../../../../tests/fake-machine");
 const { OpError } = await import("#lib/types/machineProtocol.ts");
+const { gateway } = await import("#lib/server/gatewayServer.ts");
 const old = await import("../../../../../routes/api/v2/code/__tests__/forwarder.ts");
 
 const agents = await import("../../../../../routes/api/v3/agents/+server.ts");
@@ -272,10 +273,10 @@ describe("sessions", () => {
 		m.model.sessions.push(session("child", { parentId: sessionId, workspaceId: "ws2" }));
 
 		const first = await api(agents.GET, { computerId: deviceId, limit: 1 });
-		expect(first.body.items.map((a: { id: string }) => a.id)).toEqual([sessionId]);
+		expect(first.body.items.map((a: { id: string }) => a.id)).toEqual(["child"]);
 		expect(first.body.complete).toBe(true);
 		const next = await api(agents.GET, { computerId: deviceId, cursor: first.body.nextCursor });
-		expect(next.body.items.map((a: { id: string }) => a.id)).toEqual(["child"]);
+		expect(next.body.items.map((a: { id: string }) => a.id)).toEqual([sessionId]);
 		expect(next.body.nextCursor).toBeNull();
 
 		const inFolder = await api(agents.GET, { computerId: deviceId, workspaceId: "ws2" });
@@ -287,6 +288,27 @@ describe("sessions", () => {
 			m.onOp("session.list", () => ({ sessions: [], ...partial }));
 			expect((await api(agents.GET, { computerId: deviceId })).body.complete).toBe(false);
 		}
+	});
+
+	it("misses none when the computer's order changes between pages", async () => {
+		const { m, deviceId } = await machine();
+		let calls = 0;
+		m.onOp("session.list", () => {
+			const sessions = [session("c"), session("a"), session("b")];
+			return { sessions: calls++ ? sessions.sort((x, y) => (x.id < y.id ? -1 : 1)) : sessions };
+		});
+		const seen: string[] = [];
+		let cursor: string | undefined;
+		do {
+			const res = await api(agents.GET, {
+				computerId: deviceId,
+				limit: 1,
+				...(cursor ? { cursor } : {}),
+			});
+			seen.push(...res.body.items.map((a: { id: string }) => a.id));
+			cursor = res.body.nextCursor ?? undefined;
+		} while (cursor);
+		expect(seen).toEqual(["a", "b", "c"]);
 	});
 
 	it("shows one, with its folder, absent and null kept apart", async () => {
@@ -449,6 +471,18 @@ async function upload(user: User, content: string, name: string, type: string) {
 	return id;
 }
 
+/** The stored files of a session's messages. */
+const copies = async (deviceId: string, sessionId: string) =>
+	(
+		await db().blobStore.find("files", {
+			"metadata.conversation": `code:${deviceId}:${sessionId}`,
+		})
+	).length;
+
+const unanswered = () => {
+	throw new OpError("unavailable", "no answer", { linkLost: true });
+};
+
 const stateOf = async (id: string) => uploadState(await findUpload(owner.user._id, id));
 
 type Sent = { text?: string; attachments?: Array<{ url: string; mime: string; filename: string }> };
@@ -538,6 +572,108 @@ describe("messages and turns", () => {
 		expect(body).not.toContain("secret words");
 	});
 
+	it("withholds by what this send read, not by an earlier attempt under the same id", async () => {
+		const { m, deviceId, sessionId } = await machine();
+		const id = await upload(owner, "%PDF-1.4 secret words", "h.pdf", "application/pdf");
+		const send = () =>
+			api(messages.POST, {
+				computerId: deviceId,
+				agentId: sessionId,
+				text: "see",
+				messageId: "again",
+				uploads: [id],
+			});
+		m.onOp("session.prompt", unanswered);
+		expect((await send()).body.code).toBe("computer_did_not_answer");
+
+		extract.mockResolvedValue({
+			ok: false,
+			kind: "refused",
+			status: 403,
+			reason: "Withheld by the privacy rule 'no-health'.",
+			withheld: { rule: "no-health" },
+		});
+		m.onOp("session.prompt", () => ({}));
+		m.opLog.length = 0;
+		expect((await send()).status).toBe(202);
+		const [{ attachments }] = ops(m, "session.prompt") as Sent[];
+		expect(attachments).toHaveLength(1);
+		const body = textOf((attachments as NonNullable<Sent["attachments"]>)[0].url);
+		expect(body).toContain("withheld by the privacy rule 'no-health'");
+		expect(body).not.toContain("read text");
+	});
+
+	it("reads and stores nothing for a session the computer does not have", async () => {
+		const { m, deviceId } = await machine();
+		const id = await upload(owner, "%PDF-1.4 x", "h.pdf", "application/pdf");
+		// As galopin answers for an id it does not have.
+		m.onOp("session.get", () => {
+			throw new OpError("not_found", "No such session.");
+		});
+		const res = await api(messages.POST, {
+			computerId: deviceId,
+			agentId: "gone",
+			text: "x",
+			uploads: [id],
+		});
+		expect(res.body.code).toBe("not_found");
+		expect(extract).not.toHaveBeenCalled();
+		expect(await copies(deviceId, "gone")).toBe(0);
+		expect(await stateOf(id)).toBe("ready");
+		expect(ops(m, "session.prompt")).toEqual([]);
+	});
+
+	it("keeps a refused send's copies only while the message may have arrived", async () => {
+		const { m, deviceId, sessionId } = await machine();
+		const input = { computerId: deviceId, agentId: sessionId, text: "x", messageId: "one" };
+		const send = (uploads: string[]) => api(messages.POST, { ...input, uploads });
+		const refuse = () => {
+			throw new OpError("conflict", "busy");
+		};
+		const first = await upload(owner, "%PDF-1.4 a", "a.pdf", "application/pdf");
+
+		m.onOp("session.prompt", refuse);
+		expect((await send([first])).body.code).toBe("conflict");
+		expect(await copies(deviceId, sessionId)).toBe(0);
+
+		m.onOp("session.prompt", unanswered);
+		expect((await send([first])).body.code).toBe("computer_did_not_answer");
+		// The bytes and their text.
+		expect(await copies(deviceId, sessionId)).toBe(2);
+
+		// A later refusal takes its own copies, not the ones that may have been sent.
+		const second = await upload(owner, "second", "b.txt", "text/plain");
+		m.onOp("session.prompt", refuse);
+		expect((await send([second])).body.code).toBe("conflict");
+		expect(await copies(deviceId, sessionId)).toBe(2);
+	});
+
+	it("keeps the copies another call of the same message still uses", async () => {
+		const { m, deviceId, sessionId } = await machine();
+		const id = await upload(owner, "shared", "s.txt", "text/plain");
+		const send = () =>
+			api(messages.POST, {
+				computerId: deviceId,
+				agentId: sessionId,
+				text: "x",
+				messageId: "twice",
+				uploads: [id],
+			});
+		const held: Array<(err: Error) => void> = [];
+		m.onOp("session.prompt", () => new Promise((_, reject) => held.push(reject)));
+		const first = send();
+		await vi.waitFor(() => expect(held).toHaveLength(1));
+		const second = send();
+		await vi.waitFor(() => expect(held).toHaveLength(2));
+
+		held[1](new OpError("conflict", "busy"));
+		expect((await second).body.code).toBe("conflict");
+		expect(await copies(deviceId, sessionId)).toBe(1);
+		held[0](new OpError("conflict", "busy"));
+		expect((await first).body.code).toBe("conflict");
+		expect(await copies(deviceId, sessionId)).toBe(0);
+	});
+
 	it("refuses another user's upload, and neither or both of text and command", async () => {
 		const { m, deviceId, sessionId } = await machine();
 		const theirs = await upload(stranger, "no", "n.txt", "text/plain");
@@ -552,9 +688,14 @@ describe("messages and turns", () => {
 
 	it("runs a command, and refuses one the computer does not list", async () => {
 		const { m, deviceId, sessionId } = await machine();
-		m.model.commands = [{ name: "init", source: "command", hints: [], agent: "plan" }];
+		m.model.commands = [
+			{ name: "init", source: "command", hints: [], agent: "plan" },
+			// The computer runs the first of a name.
+			{ name: "init", source: "skill", hints: [] },
+		];
 		const input = { computerId: deviceId, agentId: sessionId };
-		const listed = await api(commands.GET, input);
+		const listed = await api(commands.GET, { ...input, limit: 1 });
+		expect(listed.body).not.toHaveProperty("nextCursor");
 		expect(listed.body.items).toEqual([
 			{
 				name: "init",
@@ -603,6 +744,20 @@ describe("messages and turns", () => {
 		expect((await api(compact.POST, input)).body.code).toBe("not_supported_by_computer");
 	});
 
+	it("hands off in the source's mode unless told", async () => {
+		const { m, deviceId, sessionId } = await machine();
+		m.model.sessions[0].modeId = "plan";
+		const input = { computerId: deviceId, agentId: sessionId, prompt: "go", carry: false };
+		expect((await api(handoff.POST, input)).body.agent.modeId).toBe("plan");
+		expect((await api(handoff.POST, { ...input, modeId: "build" })).body.agent.modeId).toBe(
+			"build"
+		);
+		expect(ops(m, "session.create").map((a) => (a as { modeId?: string }).modeId)).toEqual([
+			"plan",
+			"build",
+		]);
+	});
+
 	it("hands off to the same computer and to another of the user's, not to anyone else's", async () => {
 		const source = await machine();
 		const target = await machine();
@@ -638,16 +793,24 @@ describe("engines, usage, changes and marks", () => {
 		const list = await api(engines.GET, { computerId: deviceId });
 		expect(list.body).toEqual({
 			items: [{ id: "opencode", version: "1.18.31" }],
-			nextCursor: null,
 			enrollmentExpired: false,
 		});
 		const input = { computerId: deviceId, engineId: "opencode" };
 		expect((await api(models.GET, input)).body).toEqual({
 			items: [{ id: "pystino/a", label: "A", isDefault: false, images: false, efforts: ["low"] }],
-			nextCursor: null,
 			hidden: 1,
 		});
-		expect((await api(modes.GET, input)).body.items).toEqual([{ id: "plan", label: "Plan" }]);
+		// The engine's own order, all at once: no page to go missing from.
+		m.model.modes = [
+			{ id: "plan", label: "Plan" },
+			{ id: "build", label: "Build" },
+		];
+		expect((await api(modes.GET, { ...input, limit: 1 })).body).toEqual({
+			items: [
+				{ id: "plan", label: "Plan" },
+				{ id: "build", label: "Build" },
+			],
+		});
 		expect((await api(models.GET, { ...input, engineId: "nope" })).body.code).toBe("not_found");
 	});
 
@@ -655,6 +818,19 @@ describe("engines, usage, changes and marks", () => {
 		const { deviceId, sessionId } = await machine();
 		const res = await api(usage.GET, { computerId: deviceId, agentId: sessionId });
 		expect(res.body).toEqual({ available: false });
+	});
+
+	it("asks the gateway with the caller's own token", async () => {
+		const { deviceId, sessionId } = await machine();
+		const get = vi.spyOn(gateway, "get").mockResolvedValue({ tags: [] });
+		const res = await testRequest(usage.GET, {
+			path: `/api/v3/agents/usage?computerId=${deviceId}&agentId=${sessionId}`,
+			headers: { authorization: `Bearer ${(await appToken(owner)).token}` },
+			locals: { token: "callers-own" },
+		});
+		expect(await res.json()).toEqual({ available: true });
+		expect(get.mock.calls.map(([token]) => token)).toEqual(["callers-own"]);
+		get.mockRestore();
 	});
 
 	it("lists what changed, by turn, session or uncommitted", async () => {

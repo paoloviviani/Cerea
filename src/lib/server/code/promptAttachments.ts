@@ -18,14 +18,19 @@ const CLIPBOARD_MIME = "application/vnd.chatui.clipboard";
  */
 export async function promptAttachments(
 	ownerKey: string,
-	messageId: string,
-	/** Of the message's files, only those with these hashes. */
-	only?: ReadonlySet<string>
+	messageId: string
 ): Promise<Attachment[]> {
-	const files = await findAttachments(ownerKey, messageId);
+	return attachmentsOf(ownerKey, await findAttachments(ownerKey, messageId));
+}
+
+/** The same, for files whose records the caller holds, as the store answered them. */
+export async function attachmentsOf(ownerKey: string, files: MessageFile[]): Promise<Attachment[]> {
 	const attachments: Attachment[] = [];
+	const seen = new Set<string>();
 	for (const file of files) {
-		if (file.type !== "hash" || (only && !only.has(file.value))) continue;
+		// The same file twice in one message is one attachment.
+		if (file.type !== "hash" || seen.has(file.value)) continue;
+		seen.add(file.value);
 		attachments.push(await toAttachment(ownerKey, file));
 	}
 	return attachments;

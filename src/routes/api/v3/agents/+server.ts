@@ -16,7 +16,7 @@ import {
 } from "#lib/server/code/panel/sessions.ts";
 import { agentRoute } from "#lib/server/api/v3/agentRoute.ts";
 import { toAgent } from "#lib/server/api/v3/agentSessions.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageById } from "#lib/server/api/v3/arrayPage.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
 
@@ -25,7 +25,7 @@ export const GET = agentRoute(
 	async ({ deviceId, link, query: { workspaceId, cursor, limit } }) => {
 		if (workspaceId) await resolveWorkspace(link, workspaceId);
 		const { sessions, partial } = await listSessions(link, workspaceId);
-		const page = pageOfArray(
+		const page = pageById(
 			`agents:${deviceId}:${workspaceId ?? ""}`,
 			sessions.map(toAgent),
 			(agent) => agent.id,

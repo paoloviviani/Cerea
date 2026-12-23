@@ -6,7 +6,7 @@ import {
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { promptSession, runSessionCommand } from "#lib/server/code/panel/sessions.ts";
 import { agentRoute } from "#lib/server/api/v3/agentRoute.ts";
-import { takenFiles } from "#lib/server/api/v3/agentSessions.ts";
+import { surelyNotSent, takenFiles } from "#lib/server/api/v3/agentSessions.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
 
@@ -20,7 +20,7 @@ export const POST = agentRoute(
 			});
 		}
 		const messageId = body.messageId ?? randomUUID();
-		const files = takenFiles(locals, device, agentId, messageId, body.uploads ?? []);
+		const files = takenFiles(locals, device, link, agentId, messageId, body.uploads ?? []);
 		const sending = {
 			messageId,
 			appSignInId: locals.appSignIn?.id,
@@ -39,7 +39,7 @@ export const POST = agentRoute(
 				});
 			}
 		} catch (err) {
-			await files.release();
+			await files.release({ refused: surelyNotSent(err) });
 			throw err;
 		}
 		await files.confirm();

@@ -8,6 +8,7 @@ export const POST = agentRoute(handOffAgentEndpoint, async ({ locals, device, li
 	const { session, deviceId } = await handoffSession(locals, device, link, body.agentId, {
 		...body,
 		targetDevice: body.targetComputerId,
+		keepMode: true,
 		appSignInId: locals.appSignIn?.id,
 	});
 	return { computerId: deviceId, agent: toAgent(session) };

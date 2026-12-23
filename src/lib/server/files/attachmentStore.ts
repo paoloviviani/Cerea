@@ -54,11 +54,12 @@ export async function storeAttachment(
 	file: File,
 	ownerKey: string,
 	messageId: string,
-	token?: string
+	token?: string,
+	take?: string
 ): Promise<MessageFile> {
 	assertOwnerKey(ownerKey);
 	assertMessageId(messageId);
-	return writeAttachment(file, ownerKey, token, { messageId });
+	return writeAttachment(file, ownerKey, token, { messageId, take });
 }
 
 interface StoredMetadata {
@@ -192,6 +193,21 @@ export async function deleteAttachmentsForMessage(
 	assertOwnerKey(ownerKey);
 	assertMessageId(messageId);
 	return deleteMatching({ "metadata.conversation": ownerKey, "metadata.messageId": messageId });
+}
+
+/** Of one message's files, those the given sends stored (`storeAttachment`'s `take`). */
+export async function deleteAttachmentsOfTakes(
+	ownerKey: string,
+	messageId: string,
+	takes: string[]
+): Promise<number> {
+	assertOwnerKey(ownerKey);
+	assertMessageId(messageId);
+	return deleteMatching({
+		"metadata.conversation": ownerKey,
+		"metadata.messageId": messageId,
+		"metadata.take": { $in: takes },
+	});
 }
 
 function escapeRegExp(text: string): string {

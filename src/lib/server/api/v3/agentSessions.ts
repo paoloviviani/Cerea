@@ -12,13 +12,18 @@ import type {
 	AgentReviewMarkItem,
 	AgentUsageTotalsItem,
 } from "#lib/api/v3/agentSessions.ts";
+import { ObjectId } from "mongodb";
 import type { z } from "zod";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
+import type { MachineLink } from "#lib/server/code/machines.ts";
+import { callOp } from "#lib/server/code/panel/errors.ts";
 import { toSession } from "#lib/server/code/panel/mappers.ts";
-import { promptAttachments } from "#lib/server/code/promptAttachments.ts";
+import { panelRefusal } from "#lib/server/code/panel/refusal.ts";
+import { attachmentsOf } from "#lib/server/code/promptAttachments.ts";
 import type { ReviewMark } from "#lib/server/code/reviewMarks.ts";
 import type { GatewayUsageTotals } from "#lib/server/code/sessionUsage.ts";
-import { storeAttachment } from "#lib/server/files/attachmentStore.ts";
+import { collections } from "#lib/server/database.ts";
+import { deleteAttachmentsOfTakes, storeAttachment } from "#lib/server/files/attachmentStore.ts";
 import { logger } from "#lib/server/logger.ts";
 import { takeUploads } from "#lib/server/uploads/userUploads.ts";
 import type { CodeChanges, CodeDevice, CodeTurnState } from "#lib/types/CodeAgent.ts";
@@ -197,7 +202,14 @@ export function toAgentChanges(changes: CodeChanges): AgentChangesItem {
 export interface TakenFiles {
 	attachments: () => Promise<Attachment[]>;
 	confirm: () => Promise<void>;
-	release: () => Promise<void>;
+	/** `refused`: the message is known not to have arrived, so this send's copies go too. */
+	release: (outcome: { refused: boolean }) => Promise<void>;
+}
+
+/** Whether a failed send surely left nothing on the computer. */
+export function surelyNotSent(err: unknown): boolean {
+	const code = panelRefusal(err)?.code;
+	return code !== undefined && code !== "computer_did_not_answer" && code !== "upstream_error";
 }
 
 /**
@@ -208,44 +220,80 @@ export interface TakenFiles {
 export function takenFiles(
 	locals: App.Locals,
 	device: CodeDevice,
+	link: MachineLink,
 	sessionId: string,
 	messageId: string,
 	uploads: string[]
 ): TakenFiles {
 	let end: { confirm: () => Promise<void>; release: () => Promise<void> } | undefined;
+	// The claim is for this message of this session.
+	const claimKey = `code:${sessionId}:${messageId}`;
+	const takes = new Set<string>();
+	const rowsOf = () => ({ _id: { $in: uploads.map((id) => new ObjectId(id)) } });
+
+	/** Removes the copies this send made or used, unless another one holds or has sent them. */
+	async function discard() {
+		if (!takes.size) return;
+		try {
+			const held = await collections.transferTickets.countDocuments({
+				...rowsOf(),
+				"userUpload.claim.messageId": claimKey,
+			});
+			if (held) return;
+			const key = codeAttachmentKey(device._id.toHexString(), sessionId);
+			await deleteAttachmentsOfTakes(key, messageId, [...takes]);
+		} catch (err) {
+			logger.warn({ err }, "code_upload_discard_failed");
+		}
+	}
+
 	return {
 		async attachments() {
 			if (!uploads.length) return [];
+			// Nothing is read, billed or stored for a session that is not there.
+			await callOp(() => link.sessionGet({ sessionId }));
 			const owner = locals.user?._id ?? locals.sessionId;
 			const key = codeAttachmentKey(device._id.toHexString(), sessionId);
-			const taken = await takeUploads(
-				owner,
-				uploads,
-				{
-					scope: device._id,
-					store: async (files) => {
-						// One at a time: reading a document is a call billed to the user.
-						const stored = [];
-						for (const file of files) {
-							stored.push(await storeAttachment(file, key, messageId, locals.token));
-						}
-						return stored;
+			try {
+				const taken = await takeUploads(
+					owner,
+					uploads,
+					{
+						scope: device._id,
+						store: async (files, take) => {
+							if (files.length) takes.add(take);
+							// One at a time: reading a document is a call billed to the user.
+							const stored = [];
+							for (const file of files) {
+								stored.push(await storeAttachment(file, key, messageId, locals.token, take));
+							}
+							return stored;
+						},
 					},
-				},
-				// The claim is for this message of this session.
-				{ messageId: `code:${sessionId}:${messageId}`, locals }
-			);
-			end = taken;
-			// Read back from the store, so that a withheld file goes as its notice, as ever; and only
-			// these, not what an earlier attempt left under the same id.
-			return promptAttachments(key, messageId, new Set(taken.files.map((file) => file.value)));
+					{ messageId: claimKey, locals }
+				);
+				end = taken;
+				// Copies another call made, which this one sends too.
+				for (const row of await collections.transferTickets.find(rowsOf()).toArray()) {
+					if (row.userUpload?.claim) takes.add(row.userUpload.claim.token);
+				}
+				// From what this send was answered, never from the store's rows: an earlier attempt
+				// under the same id may have read a file that a privacy rule withholds now.
+				return await attachmentsOf(key, taken.files);
+			} catch (err) {
+				await end?.release();
+				end = undefined;
+				await discard();
+				throw err;
+			}
 		},
 		async confirm() {
 			// The message is with the computer: a failure here must not say otherwise.
 			await end?.confirm().catch((err) => logger.warn({ err }, "code_upload_confirm_failed"));
 		},
-		async release() {
+		async release({ refused }) {
 			await end?.release().catch((err) => logger.warn({ err }, "code_upload_release_failed"));
+			if (refused) await discard();
 		},
 	};
 }

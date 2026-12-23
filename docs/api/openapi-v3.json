@@ -20,7 +20,7 @@
 		"/api/v3/agents": {
 			"get": {
 				"operationId": "listAgents",
-				"summary": "The sessions of a computer, or of one folder with `workspaceId`, sub-agents included. The computer is asked for every page. When `complete` is false an engine did not answer or cannot list its sessions: a session missing from the pages is not known to be gone, so keep what you have of it.",
+				"summary": "The sessions of a computer, or of one folder with `workspaceId`, sub-agents included, in id order. The computer is asked for every page. When `complete` is false an engine did not answer or cannot list its sessions: a session missing from the pages is not known to be gone, so keep what you have of it.",
 				"tags": [
 					"agents"
 				],
@@ -996,7 +996,7 @@
 		"/api/v3/agents/commands": {
 			"get": {
 				"operationId": "listAgentCommands",
-				"summary": "The slash commands of a session's folder. `not_supported_by_computer` when the engine has none.",
+				"summary": "The slash commands of a session's folder, all at once; of several with one name, the one that runs. `not_supported_by_computer` when the engine has none.",
 				"tags": [
 					"agents"
 				],
@@ -1028,27 +1028,6 @@
 							"pattern": "^[A-Za-z0-9_.:~-]+$",
 							"description": "The session, from `GET /agents`."
 						}
-					},
-					{
-						"name": "cursor",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 2048
-						}
-					},
-					{
-						"name": "limit",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"default": 100,
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 500
-						}
 					}
 				],
 				"responses": {
@@ -1064,25 +1043,17 @@
 											"items": {
 												"$ref": "#/components/schemas/AgentCommand"
 											}
-										},
-										"nextCursor": {
-											"description": "Null on the last page.",
-											"type": [
-												"string",
-												"null"
-											]
 										}
 									},
 									"required": [
-										"items",
-										"nextCursor"
+										"items"
 									]
 								}
 							}
 						}
 					},
 					"400": {
-						"description": "Codes: invalid_cursor, invalid_request.",
+						"description": "Codes: invalid_request.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -1582,27 +1553,6 @@
 							"maxLength": 64,
 							"description": "The computer, from `GET /computers`."
 						}
-					},
-					{
-						"name": "cursor",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 2048
-						}
-					},
-					{
-						"name": "limit",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"default": 100,
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 500
-						}
 					}
 				],
 				"responses": {
@@ -1619,13 +1569,6 @@
 												"$ref": "#/components/schemas/AgentEngine"
 											}
 										},
-										"nextCursor": {
-											"description": "Null on the last page.",
-											"type": [
-												"string",
-												"null"
-											]
-										},
 										"enrollmentExpired": {
 											"type": "boolean",
 											"description": "The computer must be enrolled again."
@@ -1633,7 +1576,6 @@
 									},
 									"required": [
 										"items",
-										"nextCursor",
 										"enrollmentExpired"
 									]
 								}
@@ -1641,7 +1583,7 @@
 						}
 					},
 					"400": {
-						"description": "Codes: invalid_cursor, invalid_request.",
+						"description": "Codes: invalid_request.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -1722,7 +1664,7 @@
 		"/api/v3/agents/engines/models": {
 			"get": {
 				"operationId": "listAgentEngineModels",
-				"summary": "The models a computer may drive with one of its engines.",
+				"summary": "The models a computer may drive with one of its engines, all at once.",
 				"tags": [
 					"agents"
 				],
@@ -1764,27 +1706,6 @@
 							"maxLength": 200,
 							"pattern": "^[A-Za-z0-9_.:~-]+$"
 						}
-					},
-					{
-						"name": "cursor",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 2048
-						}
-					},
-					{
-						"name": "limit",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"default": 100,
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 500
-						}
 					}
 				],
 				"responses": {
@@ -1801,13 +1722,6 @@
 												"$ref": "#/components/schemas/AgentEngineModel"
 											}
 										},
-										"nextCursor": {
-											"description": "Null on the last page.",
-											"type": [
-												"string",
-												"null"
-											]
-										},
 										"hidden": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -1817,7 +1731,6 @@
 									},
 									"required": [
 										"items",
-										"nextCursor",
 										"hidden"
 									]
 								}
@@ -1825,7 +1738,7 @@
 						}
 					},
 					"400": {
-						"description": "Codes: invalid_cursor, invalid_request.",
+						"description": "Codes: invalid_request.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -1946,7 +1859,7 @@
 		"/api/v3/agents/engines/modes": {
 			"get": {
 				"operationId": "listAgentEngineModes",
-				"summary": "The modes of one of a computer's engines, such as plan and build.",
+				"summary": "The modes of one of a computer's engines, such as plan and build, all at once.",
 				"tags": [
 					"agents"
 				],
@@ -1988,27 +1901,6 @@
 							"maxLength": 200,
 							"pattern": "^[A-Za-z0-9_.:~-]+$"
 						}
-					},
-					{
-						"name": "cursor",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 2048
-						}
-					},
-					{
-						"name": "limit",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"default": 100,
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 500
-						}
 					}
 				],
 				"responses": {
@@ -2024,25 +1916,17 @@
 											"items": {
 												"$ref": "#/components/schemas/AgentEngineMode"
 											}
-										},
-										"nextCursor": {
-											"description": "Null on the last page.",
-											"type": [
-												"string",
-												"null"
-											]
 										}
 									},
 									"required": [
-										"items",
-										"nextCursor"
+										"items"
 									]
 								}
 							}
 						}
 					},
 					"400": {
-						"description": "Codes: invalid_cursor, invalid_request.",
+						"description": "Codes: invalid_request.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -2163,7 +2047,7 @@
 		"/api/v3/agents/handoff": {
 			"post": {
 				"operationId": "handOffAgent",
-				"summary": "Starts a new session from this one, here or on another of the user's computers, and sends it `prompt`. Its title is the old one with `Fork: ` before it. After `computer_did_not_answer`, or a failure after the session was made, look for such a session on the target computer before trying again.",
+				"summary": "Starts a new session from this one, here or on another of the user's computers, and sends it `prompt`. Its title is the old one with `Fork: ` before it. It takes the old one's mode unless `modeId` says otherwise. Without `native`, its model, thinking effort and permissions are not carried over (so a session whose permissions are `deny` gives one that has the computer's default), and the conversation only with `carry`. After `computer_did_not_answer`, or a failure after the session was made, look for such a session on the target computer before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -2210,11 +2094,13 @@
 										"maxLength": 200
 									},
 									"modeId": {
+										"description": "The source's when absent.",
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 120
 									},
 									"modelId": {
+										"description": "The computer's default when absent.",
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 200
@@ -2399,7 +2285,7 @@
 		"/api/v3/agents/messages": {
 			"post": {
 				"operationId": "sendAgentMessage",
-				"summary": "Sends a message, or runs a slash command. Give `text` or `command`. 202: the computer took it, and the turn is followed separately. Choose a `messageId` and keep it: the user message in the transcript carries it, as does a message still queued. After `computer_did_not_answer` it is not known whether it arrived: look for your `messageId` in the session before sending again. The same id again does not make a repeat safe on every engine. Files are uploaded to `/uploads` first and are used by the message that takes them; a send that fails leaves them to be sent again. A file a privacy rule withholds reaches the agent as a notice only.",
+				"summary": "Sends a message, or runs a slash command. Give `text` or `command`. 202: the computer took it, and the turn is followed separately. Choose a `messageId` and keep it: the user message in the transcript carries it, as does a message still queued. After `computer_did_not_answer` it is not known whether it arrived: look for your `messageId` in the session before sending again. The same id again does not make a repeat safe on every engine. Files are uploaded to `/uploads` first and are used by the message that takes them; a send that fails leaves them to be sent again. A file a privacy rule withholds reaches the agent as a notice only. A session that is not there is `not_found` before any file is read.",
 				"tags": [
 					"agents"
 				],

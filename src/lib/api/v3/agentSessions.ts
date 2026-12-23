@@ -213,7 +213,7 @@ export const listAgentsEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/agents",
 	summary:
-		"The sessions of a computer, or of one folder with `workspaceId`, sub-agents included. The computer is asked for every page. When `complete` is false an engine did not answer or cannot list its sessions: a session missing from the pages is not known to be gone, so keep what you have of it.",
+		"The sessions of a computer, or of one folder with `workspaceId`, sub-agents included, in id order. The computer is asked for every page. When `complete` is false an engine did not answer or cannot list its sessions: a session missing from the pages is not known to be gone, so keep what you have of it.",
 	query: z.object({
 		...ofComputer,
 		workspaceId: workspaceId.optional(),
@@ -309,7 +309,7 @@ export const sendAgentMessageEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/agents/messages",
 	summary:
-		"Sends a message, or runs a slash command. Give `text` or `command`. 202: the computer took it, and the turn is followed separately. Choose a `messageId` and keep it: the user message in the transcript carries it, as does a message still queued. After `computer_did_not_answer` it is not known whether it arrived: look for your `messageId` in the session before sending again. The same id again does not make a repeat safe on every engine. Files are uploaded to `/uploads` first and are used by the message that takes them; a send that fails leaves them to be sent again. A file a privacy rule withholds reaches the agent as a notice only.",
+		"Sends a message, or runs a slash command. Give `text` or `command`. 202: the computer took it, and the turn is followed separately. Choose a `messageId` and keep it: the user message in the transcript carries it, as does a message still queued. After `computer_did_not_answer` it is not known whether it arrived: look for your `messageId` in the session before sending again. The same id again does not make a repeat safe on every engine. Files are uploaded to `/uploads` first and are used by the message that takes them; a send that fails leaves them to be sent again. A file a privacy rule withholds reaches the agent as a notice only. A session that is not there is `not_found` before any file is read.",
 	status: 202,
 	body: z.object({
 		...ofAgent,
@@ -397,7 +397,7 @@ export const handOffAgentEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/agents/handoff",
 	summary:
-		"Starts a new session from this one, here or on another of the user's computers, and sends it `prompt`. Its title is the old one with `Fork: ` before it. After `computer_did_not_answer`, or a failure after the session was made, look for such a session on the target computer before trying again.",
+		"Starts a new session from this one, here or on another of the user's computers, and sends it `prompt`. Its title is the old one with `Fork: ` before it. It takes the old one's mode unless `modeId` says otherwise. Without `native`, its model, thinking effort and permissions are not carried over (so a session whose permissions are `deny` gives one that has the computer's default), and the conversation only with `carry`. After `computer_did_not_answer`, or a failure after the session was made, look for such a session on the target computer before trying again.",
 	status: 201,
 	body: z.object({
 		...ofAgent,
@@ -406,8 +406,8 @@ export const handOffAgentEndpoint = defineEndpoint({
 		workspaceId: agentsHandoff.body.shape.workspaceId.describe(
 			"The new session's folder; the source's when absent."
 		),
-		modeId: agentsHandoff.body.shape.modeId,
-		modelId: agentsHandoff.body.shape.modelId,
+		modeId: agentsHandoff.body.shape.modeId.describe("The source's when absent."),
+		modelId: agentsHandoff.body.shape.modelId.describe("The computer's default when absent."),
 		carry: agentsHandoff.body.shape.carry.describe(
 			"Send the conversation so far along, as a file."
 		),
@@ -428,10 +428,10 @@ export const listAgentCommandsEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/agents/commands",
 	summary:
-		"The slash commands of a session's folder. `not_supported_by_computer` when the engine has none.",
-	query: z.object({ ...ofAgent, ...pageQuery(100, 500) }),
-	errors: [...COMPUTER_CALL_ERRORS, "invalid_cursor"],
-	response: pageOf(agentCommandSchema),
+		"The slash commands of a session's folder, all at once; of several with one name, the one that runs. `not_supported_by_computer` when the engine has none.",
+	query: z.object(ofAgent),
+	errors: COMPUTER_CALL_ERRORS,
+	response: z.object({ items: z.array(agentCommandSchema) }),
 });
 
 export const getAgentUsageEndpoint = defineEndpoint({
@@ -464,9 +464,10 @@ export const listAgentEnginesEndpoint = defineEndpoint({
 	path: "/api/v3/agents/engines",
 	summary:
 		"The engines of a computer. What each can do is in `GET /computers?include=agents`. Computers need not be online.",
-	query: z.object({ ...ofComputer, ...pageQuery(100, 500) }),
-	errors: [...COMPUTER_ERRORS, "invalid_cursor"],
-	response: pageOf(agentEngineSchema).extend({
+	query: z.object(ofComputer),
+	errors: COMPUTER_ERRORS,
+	response: z.object({
+		items: z.array(agentEngineSchema),
 		enrollmentExpired: z.boolean().describe("The computer must be enrolled again."),
 	}),
 });
@@ -477,7 +478,6 @@ const engineQuery = {
 	workspaceId: workspaceId
 		.optional()
 		.describe("The folder, when known: some engines list its own choices."),
-	...pageQuery(100, 500),
 };
 
 export const listAgentEngineModelsEndpoint = defineEndpoint({
@@ -485,10 +485,11 @@ export const listAgentEngineModelsEndpoint = defineEndpoint({
 	name: "listAgentEngineModels",
 	method: "GET",
 	path: "/api/v3/agents/engines/models",
-	summary: "The models a computer may drive with one of its engines.",
+	summary: "The models a computer may drive with one of its engines, all at once.",
 	query: z.object(engineQuery),
-	errors: [...COMPUTER_CALL_ERRORS, "invalid_cursor"],
-	response: pageOf(agentModelSchema).extend({
+	errors: COMPUTER_CALL_ERRORS,
+	response: z.object({
+		items: z.array(agentModelSchema),
 		hidden: z
 			.number()
 			.int()
@@ -501,10 +502,10 @@ export const listAgentEngineModesEndpoint = defineEndpoint({
 	name: "listAgentEngineModes",
 	method: "GET",
 	path: "/api/v3/agents/engines/modes",
-	summary: "The modes of one of a computer's engines, such as plan and build.",
+	summary: "The modes of one of a computer's engines, such as plan and build, all at once.",
 	query: z.object(engineQuery),
-	errors: [...COMPUTER_CALL_ERRORS, "invalid_cursor"],
-	response: pageOf(agentModeSchema),
+	errors: COMPUTER_CALL_ERRORS,
+	response: z.object({ items: z.array(agentModeSchema) }),
 });
 
 // -- changes and review -------------------------------------------------------------------------
