@@ -6,7 +6,7 @@
 import type { z } from "zod";
 import type { ErrorCode } from "./problem.ts";
 
-export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+export type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** What an endpoint is about, recorded so narrower access levels can be added without a new version. */
 export type Area =
@@ -34,6 +34,10 @@ interface EndpointBase {
 	params?: z.ZodObject;
 	query?: z.ZodObject;
 	body?: z.ZodType;
+	/** `multipart`: the body is `multipart/form-data`, its fields the body schema's; JSON otherwise. */
+	bodyType?: "multipart";
+	/** A body longer than this is refused, as soon as it declares or reaches that. */
+	maxBodyBytes?: number;
 	response: z.ZodType;
 	/** Success status; 200 when absent. With 204, `response` is `z.undefined()`. */
 	status?: 200 | 201 | 202 | 204;
@@ -47,10 +51,28 @@ interface EndpointBase {
 	 */
 	ownResponse?: true;
 	/**
+	 * For a request or an answer that is not JSON (file bytes, tus). The handler reads the body
+	 * itself and answers its own `Response`, after the same checks of the caller, the path and the
+	 * query. The rest only describes it.
+	 */
+	raw?: RawExchange;
+	/**
 	 * Documented only: an OAuth endpoint, whose own handler takes a form body and answers errors
 	 * as RFC 6749 does. `apiRoute` does not serve it, so `errors` stays empty.
 	 */
 	oauth?: true;
+}
+
+export interface RawExchange {
+	description?: string;
+	requestHeaders?: Readonly<Record<string, { description: string; required?: true }>>;
+	/** The media type of a body of bytes. */
+	requestType?: string;
+	/** The media type of a success answer of bytes. */
+	responseType?: string;
+	responseHeaders?: Readonly<Record<string, string>>;
+	/** Other success statuses, each with what it means. */
+	alsoStatuses?: Readonly<Record<string, string>>;
 }
 
 /**

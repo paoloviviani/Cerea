@@ -31,8 +31,8 @@ import {
 import {
 	AttachmentTooLargeError,
 	UnsupportedAttachmentError,
-	uploadFile,
 } from "#lib/server/files/uploadFile.ts";
+import { uploadMessageFiles } from "#lib/server/files/messageAttachments.ts";
 import { resolveHashFiles } from "#lib/server/files/resolveHashFiles.ts";
 import {
 	attachmentSizeRefusal,
@@ -394,15 +394,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	const reader =
 		b64Files.length + hashFiles.length > 0 ? await userDocumentReader(locals) : undefined;
 	const uploadedFiles = await Promise.all([
-		Promise.all(
-			b64Files.map((file) =>
-				uploadFile(file, conv, locals.token, {
-					pageImages: true,
-					readerModel: reader?.model,
-					readerLocal: reader?.local,
-				})
-			)
-		).catch((err) => {
+		uploadMessageFiles(b64Files, conv, locals.token, reader).catch((err) => {
 			// Past its limit once the bytes say what it is (not what was declared).
 			if (err instanceof AttachmentTooLargeError) error(413, err.message);
 			if (err instanceof UnsupportedAttachmentError) error(415, err.message);

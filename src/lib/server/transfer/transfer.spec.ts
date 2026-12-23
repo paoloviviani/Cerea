@@ -6,8 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { ObjectId } from "mongodb";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Binary, ObjectId } from "mongodb";
 
 import { collections, ready } from "#lib/server/database.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
@@ -404,6 +404,41 @@ describe("resumable upload (tus)", () => {
 		const bad = await tus("PATCH", location, t.ticket, { "upload-offset": "10" }, Buffer.alloc(40));
 		expect(bad.status).toBe(409);
 		expect((await tus("HEAD", location, t.ticket)).headers.get("upload-offset")).toBe("40");
+	});
+
+	it("goes on when a chunk was stored and the offset was not moved", async () => {
+		const { t, res } = await create(100);
+		const location = res.headers.get("location")!;
+		await collections.transferChunks.insertOne({
+			_id: new ObjectId(),
+			uploadId: new ObjectId(t.id),
+			userId: new ObjectId(),
+			start: 0,
+			data: new Binary(Buffer.alloc(40)),
+			expiresAt: new Date(Date.now() + 60_000),
+		});
+		const refused = await tus(
+			"PATCH",
+			location,
+			t.ticket,
+			{ "upload-offset": "0" },
+			Buffer.alloc(40)
+		);
+		expect(refused.status).toBe(409);
+		expect((await tus("HEAD", location, t.ticket)).headers.get("upload-offset")).toBe("40");
+	});
+
+	it("keeps the bytes when storing them fails, and a HEAD finishes the upload", async () => {
+		const bytes = Buffer.from("kept for another try");
+		const { t, res } = await create(bytes.length);
+		const location = res.headers.get("location")!;
+		vi.spyOn(store(), "put").mockRejectedValueOnce(new Error("store is away"));
+		const failed = await tus("PATCH", location, t.ticket, { "upload-offset": "0" }, bytes);
+		expect(failed.status).toBe(500);
+		expect((await tus("HEAD", location, t.ticket)).status).toBe(200);
+		const row = await collections.transferTickets.findOne({ _id: new ObjectId(t.id) });
+		expect(row?.upload).toMatchObject({ status: "complete", sha256: sha(bytes) });
+		vi.restoreAllMocks();
 	});
 
 	it("refuses a digest the client announced that Cerea did not compute (460), keeping nothing", async () => {
