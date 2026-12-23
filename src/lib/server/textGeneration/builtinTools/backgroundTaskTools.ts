@@ -12,6 +12,7 @@ import {
 	type DelegateModel,
 } from "./delegateTool";
 import { logger } from "#lib/server/logger.ts";
+import { APP_SIGNED_OUT, runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { startBackgroundTask, startedText } from "#lib/server/backgroundTasks/handoff.ts";
 import {
 	cancelTask,
@@ -320,7 +321,7 @@ export function createBackgroundTaskTools(
 				return { error: `The message is too long (limit ${TASK_MAX_CHARS} characters).` };
 			}
 			if (task.state === "running") {
-				const queued = await queueMessage(task.userId, task._id, message);
+				const queued = await queueMessage(task, message, deps.appSession);
 				if (queued) {
 					return {
 						resultText: `Sent to task ${task._id.toString()}: it takes the message at its next step. You will be woken when it ends.`,
@@ -328,13 +329,25 @@ export function createBackgroundTaskTools(
 				}
 				// It ended meanwhile: carry on as for a task that is not running.
 			}
+			// Said now: a run would only end at once, and nothing would pick the chat up for it.
+			const userId = ctx.userId;
+			if (
+				task.appStarted &&
+				task.appSession &&
+				userId &&
+				!(await runSignIn(userId, task.appSession))
+			) {
+				return { error: APP_SIGNED_OUT };
+			}
 			// The tools it was started with, within what this turn offers now.
 			const tools = resolveSubAgentTools(deps, task.tools);
 			if ("error" in tools) return { error: tools.error };
 			const thread = compactThread([...task.thread, { role: "user", content: message }]);
 			let claimed: Awaited<ReturnType<typeof claimResume>>;
 			try {
-				claimed = await claimResume(task.userId, task._id, thread);
+				// An app's task stays its starter's; a web task goes to whoever prompts it now.
+				const hold = task.appStarted ? undefined : (deps.appSession ?? null);
+				claimed = await claimResume(task.userId, task._id, thread, hold);
 			} catch (err) {
 				if (err instanceof TaskLimitError) return { error: err.message };
 				logger.warn({ err: String(err) }, "[task] could not resume a background task");

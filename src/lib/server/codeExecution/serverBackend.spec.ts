@@ -181,6 +181,27 @@ describe("the server backend", () => {
 		).rejects.toBeInstanceOf(ServerSandboxUnavailable);
 	});
 
+	it("never hands a run to a client that cannot run Python: the call fails at once", async () => {
+		const sick = setup({ healthy: async () => false });
+		await expect(
+			sick.backend.startRun({ ...request, noBrowser: true }, emit as never)
+		).rejects.toBeInstanceOf(ServerSandboxUnavailable);
+		expect(sick.fallback.startRun).not.toHaveBeenCalled();
+		const noLease = setup(
+			{},
+			{
+				prepare: vi.fn(async () => {
+					throw new SandboxUnavailable("full", "quota_exceeded");
+				}),
+			}
+		);
+		await expect(
+			noLease.backend.startRun({ ...request, noBrowser: true }, emit as never)
+		).rejects.toBeInstanceOf(ServerSandboxUnavailable);
+		expect(noLease.fallback.startRun).not.toHaveBeenCalled();
+		expect(noLease.deps.park).not.toHaveBeenCalled();
+	});
+
 	it("marks the parked row as the server's, so a browser's post for it is refused", async () => {
 		const { backend, deps } = setup();
 		await backend.startRun(request, emit as never);

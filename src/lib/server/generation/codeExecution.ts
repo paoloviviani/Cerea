@@ -24,10 +24,13 @@ export async function submitCodeExecutionResult({
 	executionId,
 	conversationId,
 	outcome,
+	answerHash,
 }: {
 	executionId: string;
 	conversationId: ObjectId;
 	outcome: CodeExecutionOutcome;
+	/** What the answer was made from, so that a repeat of it can be told from another. */
+	answerHash?: string;
 }): Promise<CodeExecutionSubmitResult> {
 	// Scoped by conversation: holding an execution id is not authority to answer
 	// someone else's run.
@@ -51,7 +54,7 @@ export async function submitCodeExecutionResult({
 			status: "waiting",
 			outcome: { $exists: false },
 		},
-		{ $set: { outcome, resumeAt: now, updatedAt: now } }
+		{ $set: { outcome, resumeAt: now, updatedAt: now, ...(answerHash ? { answerHash } : {}) } }
 	);
 	if (!claimed) {
 		// Answered already, or claimed/resumed by the sweeper in the meantime:

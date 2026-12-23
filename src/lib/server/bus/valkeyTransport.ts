@@ -71,6 +71,16 @@ export function createValkeyTransport(url: string): Transport {
 		publish: (channel, message) => pub.publish(channel, message),
 		subscribe: (channel) => sub.subscribe(channel),
 		unsubscribe: (channel) => sub.unsubscribe(channel),
+		// One transaction, so that no value is left without its expiry. `exec` reports what a
+		// command failed at in its answer, not by rejecting.
+		hashSet: async (key, field, value, ttlMs) => {
+			const results = await pub.multi().hset(key, field, value).pexpire(key, ttlMs).exec();
+			if (!results) throw new Error("The transaction was not run.");
+			const failed = results.find(([err]) => err)?.[0];
+			if (failed) throw failed;
+		},
+		hashGetAll: (key) => pub.hgetall(key),
+		hashDelete: (key, fields) => (fields ? pub.hdel(key, ...fields) : pub.del(key)),
 		onMessage: (handler) => {
 			sub.on("message", handler);
 		},

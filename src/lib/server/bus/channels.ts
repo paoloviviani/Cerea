@@ -6,6 +6,16 @@ export function turnChannel(conversationId: ObjectId | string, messageId: string
 	return `turn:${conversationId.toString()}:${messageId}`;
 }
 
+/** A reply's draft changed. Apart from the turn's doorbell: it must not make the tail read Mongo. */
+export function draftChannel(conversationId: ObjectId | string, messageId: string): string {
+	return `draft:${conversationId.toString()}:${messageId}`;
+}
+
+/** Someone reads a reply's drafts: the run writing it hears this (`generation/drafts.ts`). */
+export function draftFollowChannel(conversationId: ObjectId | string, messageId: string): string {
+	return `draftfollow:${conversationId.toString()}:${messageId}`;
+}
+
 /** Who a liveness feed belongs to: the signed-in user, else the anonymous session. */
 export interface LiveOwner {
 	userId?: { toString(): string };

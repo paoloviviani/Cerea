@@ -14,6 +14,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
+import { APP_SIGNED_OUT, runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { reapAfterMs } from "#lib/server/generation/reaper.ts";
 import { MessageUpdateStatus, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import type { User } from "#lib/types/User.ts";
@@ -63,15 +64,28 @@ export async function conversationBusy(conversationId: ObjectId, now: Date): Pro
  * The person's own access token for a background run, from their grant. Off a gateway preset there
  * is no per-person token: the deployment's own credential serves the turn (`token` undefined).
  * `missing` and `refused` are the person's to fix by signing in; `error` is anything else.
+ *
+ * `appSession` holds it to the app that started the work: `signed_out` once that sign-in has ended,
+ * with or without user tokens.
  */
 export type BackgroundToken =
 	| { ok: true; token: string | undefined }
-	| { ok: false; reason: "missing" | "refused" | "error"; message: string };
+	| { ok: false; reason: "missing" | "refused" | "signed_out" | "error"; message: string };
 
-export async function backgroundToken(userId: ObjectId): Promise<BackgroundToken> {
-	if (!isGatewayPreset()) return { ok: true, token: undefined };
+export async function backgroundToken(
+	userId: ObjectId,
+	appSession?: string
+): Promise<BackgroundToken> {
 	try {
-		return { ok: true, token: (await accessTokenFor(userId, { forSchedule: true })).value };
+		const signIn = appSession ? await runSignIn(userId, appSession) : undefined;
+		if (signIn === null) return { ok: false, reason: "signed_out", message: APP_SIGNED_OUT };
+		// A bounded sign-in was made without a grant, where no user token is needed.
+		if (!isGatewayPreset() || signIn?.boundUntil) return { ok: true, token: undefined };
+		const access = await accessTokenFor(userId, {
+			forSchedule: true,
+			...(signIn ? { generation: { id: signIn.grantGeneration } } : {}),
+		});
+		return { ok: true, token: access.value };
 	} catch (err) {
 		if (err instanceof GrantMissingError) {
 			return { ok: false, reason: "missing", message: err.message };

@@ -297,7 +297,7 @@ export const payloadSchemas = {
 			wake: openEnum(["needs-access", "paused"]).optional(),
 		})
 		.meta({ id: "AgentSessionUpdate" }),
-	// Previews of a call still being written. Named here; not sent yet.
+	// Previews of a call still being written: only in a stream's `draft` event, never listed.
 	artifactDraft: z
 		.object({
 			toolCallId: z.string(),
@@ -307,6 +307,7 @@ export const payloadSchemas = {
 			title: z.string().optional(),
 			content: z.string(),
 			contentComplete: z.boolean().optional(),
+			truncated: z.boolean().optional().describe("Only the start of a very long text is here."),
 		})
 		.meta({ id: "ArtifactDraftUpdate" }),
 	toolDraft: z
@@ -413,6 +414,23 @@ export const turnStatsSchema = z
 
 // ---- the stream ----
 
+const draftSchema = z
+	.object({
+		type: openEnum(
+			["artifactDraft", "toolDraft"],
+			"What is being written. The field of this name holds it: skip a kind you do not know."
+		),
+		id: z.string().describe("A draft replaces the one with the same type and id."),
+		artifactDraft: payloadSchemas.artifactDraft.optional(),
+		toolDraft: payloadSchemas.toolDraft.optional(),
+	})
+	.meta({ id: "Draft" });
+
+/** The kinds a stream sends under their own name: every kind but the drafts. */
+const LOGGED_KINDS = UPDATE_KINDS.filter(
+	(kind) => kind !== "artifactDraft" && kind !== "toolDraft"
+);
+
 export const streamEvents = {
 	partReset: z.object({
 		from: z.number().int().describe("Drop the part at this index and every later one."),
@@ -424,10 +442,11 @@ export const streamEvents = {
 		complete: z.boolean(),
 		edits: z.array(edit).optional(),
 	}),
-	...(Object.fromEntries(UPDATE_KINDS.map((kind) => [kind, updateSchema])) as Record<
-		UpdateKind,
+	...(Object.fromEntries(LOGGED_KINDS.map((kind) => [kind, updateSchema])) as Record<
+		Exclude<UpdateKind, "artifactDraft" | "toolDraft">,
 		typeof updateSchema
 	>),
+	draft: draftSchema,
 	end: z.object({ status: openEnum(["done", "stopped", "failed"]) }),
 	events_expired: z.object({}),
 };
@@ -454,7 +473,7 @@ export const messageEventsEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. Data may carry a `pad` field: ignore it.",
+		"Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. A `draft` event has no number and is not replayed: keep the latest of each until what it previews arrives. Data may carry a `pad` field: ignore it.",
 	params: z.object({ id: z.string(), messageId: z.string() }),
 	query: z.object({ after: z.coerce.number().int().min(0).optional() }),
 	response: z.undefined(),

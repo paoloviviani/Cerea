@@ -1,8 +1,7 @@
 import type { RequestHandler } from "./$types";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
-import { sweepParkedCalls, wakeParkedCallEarly } from "#lib/server/generation/parkedSweeper.ts";
-import { logger } from "#lib/server/logger.ts";
+import { wakeTurn } from "#lib/server/generation/parkedSweeper.ts";
 import { error, json } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -30,15 +29,9 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Invalid wake request");
 
-	const woken = await wakeParkedCallEarly(conversationId, parsed.data.messageId);
-	if (!woken) error(409, "That turn is not waiting on a timer");
-
-	// Not awaited: the sweep runs the resumed turn to completion — minutes of
-	// work, not a request's worth. The deadline move above is what makes the
-	// wake durable; this only spares the user the sweep interval.
-	void sweepParkedCalls().catch((err) =>
-		logger.error({ err }, "[parked] the sweep kicked by an early wake failed")
-	);
+	if (!(await wakeTurn(conversationId, parsed.data.messageId))) {
+		error(409, "That turn is not waiting on a timer");
+	}
 
 	return json({ ok: true });
 };

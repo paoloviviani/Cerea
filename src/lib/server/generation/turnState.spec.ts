@@ -160,6 +160,22 @@ describe("turn state transitions", () => {
 	});
 });
 
+describe("a run that was claimed", () => {
+	it("never takes the turn from one whose run id was made later", async () => {
+		const conversationId = new ObjectId();
+		const messageId = randomUUID();
+		const key = (producerId: string) => ({ conversationId, messageId, producerId });
+		await collections.turnStates.createIndex({ conversationId: 1, messageId: 1 }, { unique: true });
+		await turnRunning(key("later"), { required: true, since: new Date(2_000) });
+
+		await expect(
+			turnRunning(key("earlier"), { required: true, since: new Date(1_000) })
+		).rejects.toThrow();
+
+		expect((await stateDoc(conversationId, messageId))?.producerId).toBe("later");
+	});
+});
+
 describe("turnAbandoned", () => {
 	it("fails a waiting turn nothing will resume, returning the in-band shape", async () => {
 		const conversationId = new ObjectId();

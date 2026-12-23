@@ -476,8 +476,8 @@ describe("running tasks under both keys", () => {
 		const b = await seedUser({ gatewayUserId: "gw-b" });
 		const running = [await seedTask(a._id, "running"), await seedTask("gw-a", "running")];
 		for (const id of running) {
-			expect(await tasks.queueMessage(b._id, id, "x")).toBe(false);
-			expect(await tasks.queueMessage(a._id, id, "x")).toBe(true);
+			expect(await tasks.queueMessage({ _id: id, userId: b._id }, "x")).toBe(false);
+			expect(await tasks.queueMessage({ _id: id, userId: a._id }, "x")).toBe(true);
 		}
 		for (const key of [a._id, "gw-a"]) {
 			const idle = await seedTask(key);

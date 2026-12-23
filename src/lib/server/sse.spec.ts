@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sseComment, sseFrame, sseResponse, type SseWriter } from "./sse.ts";
+import {
+	SSE_BEHIND_BYTES,
+	SSE_MAX_QUEUED_BYTES,
+	sseComment,
+	sseFrame,
+	sseResponse,
+	type SseWriter,
+} from "./sse.ts";
 
 const onExitMock = vi.hoisted(() => vi.fn((_cb: () => void, _opts?: object) => () => undefined));
 vi.mock("#lib/server/exitHandler.ts", () => ({ onExit: onExitMock }));
@@ -323,5 +330,56 @@ describe("sseResponse", () => {
 		handlers[0]();
 		expect(writer.closed).toBe(true);
 		expect(forget).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("a reader that falls behind", () => {
+	function open() {
+		let writer: SseWriter | undefined;
+		const res = sseResponse(
+			new AbortController().signal,
+			(sse) => {
+				writer = sse;
+				// A loop, as a reply's stream is: `start` must not wait for it.
+				return new Promise<void>((resolve) => sse.onClose(resolve));
+			},
+			{ lifetimeMs: 60_000 }
+		);
+		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+		return { sse: writer as SseWriter, reader };
+	}
+	const big = "x".repeat(SSE_BEHIND_BYTES);
+
+	it("is said to be behind, and said to have caught up once it read", async () => {
+		const { sse, reader } = open();
+		expect(sse.behind).toBe(false);
+		sse.send("a", big);
+		expect(sse.behind).toBe(true);
+		const drained = vi.fn();
+		sse.onDrain(drained);
+		await Promise.resolve();
+		expect(drained).not.toHaveBeenCalled();
+		await reader.read();
+		await vi.waitFor(() => expect(drained).toHaveBeenCalledTimes(1));
+		expect(sse.behind).toBe(false);
+		sse.close();
+	});
+
+	it("is dropped once too much is queued for it", async () => {
+		const { sse, reader } = open();
+		const piece = "x".repeat(1024 * 1024);
+		for (let i = 0; i <= SSE_MAX_QUEUED_BYTES / piece.length + 1 && !sse.closed; i++) {
+			sse.send("a", piece);
+		}
+		expect(sse.closed).toBe(true);
+		await expect(reader.read()).rejects.toThrow("fell too far behind");
+	});
+
+	it("still gets one frame larger than the bound", async () => {
+		const { sse, reader } = open();
+		sse.send("a", "x".repeat(SSE_MAX_QUEUED_BYTES + 1));
+		expect(sse.closed).toBe(false);
+		expect((await reader.read()).value?.byteLength).toBeGreaterThan(SSE_MAX_QUEUED_BYTES);
+		sse.close();
 	});
 });

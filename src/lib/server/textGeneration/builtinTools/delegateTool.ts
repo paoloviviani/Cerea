@@ -387,13 +387,14 @@ async function runSubAgent(
 		asked = () => resolve("handoff");
 	});
 	let live: LiveSubAgent | undefined;
+	let movedBy: string | undefined;
 	if (!resume && params.background && ctx.userId && ctx.conversationId) {
 		const userId = ctx.userId;
 		live = {
 			uuid: ctx.uuid,
 			userId: userId.toString(),
 			conversationId: ctx.conversationId.toString(),
-			async handoff(): Promise<HandoffAnswer> {
+			async handoff(appSession): Promise<HandoffAnswer> {
 				const { hasRoomForTask } = await import("#lib/server/backgroundTasks/handoff.ts");
 				if (!(await hasRoomForTask(userId))) {
 					const { TaskLimitError } = await import("#lib/server/backgroundTasks/store.ts");
@@ -404,6 +405,7 @@ async function runSubAgent(
 						message: new TaskLimitError(maxRunningTasksPerUser()).message,
 					};
 				}
+				movedBy = appSession;
 				asked?.();
 				return { ok: true };
 			},
@@ -431,9 +433,10 @@ async function runSubAgent(
 			await run.catch(() => undefined);
 			const { moveToBackground } = await import("#lib/server/backgroundTasks/handoff.ts");
 			moved = true;
+			const appSession = deps.appSession ?? movedBy;
 			outcome = await moveToBackground({
 				ctx,
-				deps,
+				deps: appSession ? { ...deps, appSession } : deps,
 				models,
 				title: params.title,
 				task: params.task,
