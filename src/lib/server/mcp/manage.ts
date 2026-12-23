@@ -35,7 +35,7 @@ const AUTO_CHECK_MS = 10_000;
 
 export class ConnectorRefusal extends Error {
 	constructor(
-		readonly status: 400 | 409 | 502 | 503,
+		readonly status: 400 | 404 | 409 | 502 | 503,
 		message: string,
 		/** The request's field it is about, when it is about one. */
 		readonly field?: "name" | "url" | "scopes"
@@ -47,6 +47,10 @@ export class ConnectorRefusal extends Error {
 
 const INSECURE_URL =
 	"A connector must be served over HTTPS, or be on a host your administrator allows (MCP_INTERNAL_HOSTS).";
+
+const NO_OAUTH = "this server does not advertise OAuth; re-check it or give it a token instead";
+/** How often an edit that lost to another write is redone before it is refused. */
+const EDIT_ATTEMPTS = 3;
 
 const scopeList = (text: string): string[] => {
 	const checked = validateScopes(text);
@@ -164,10 +168,7 @@ export async function addConnector(
 		if (result.auth === "oauth") {
 			connector.oauth = result.oauth;
 		} else {
-			connector.lastError =
-				result.auth === "unknown"
-					? result.reason
-					: "this server does not advertise OAuth; re-check it or give it a token instead";
+			connector.lastError = result.auth === "unknown" ? result.reason : NO_OAUTH;
 		}
 		if (authMode === "oauth_static" && clientId) {
 			// Kept even when discovery failed: typing a secret twice is not an answer to a
@@ -206,12 +207,35 @@ export interface ConnectorChanges {
 /**
  * Changes the fields given, in one write. Everything that can be refused is refused first, so a
  * refusal leaves the row and its sign-ins as they were.
+ *
+ * The write matches the row as it was read: after another write in between, the edit is worked out
+ * again from the new row. Pass `changes` as a function when what is asked, or refused, depends on
+ * that row.
  */
 export async function editConnector(
 	connector: McpConnector,
 	userId: ObjectId,
-	changes: ConnectorChanges
+	changes: ConnectorChanges | ((current: McpConnector) => ConnectorChanges)
 ): Promise<void> {
+	let current = connector;
+	for (let attempt = 1; ; attempt++) {
+		const asked = typeof changes === "function" ? changes(current) : changes;
+		if (await writeEdit(current, userId, asked)) return;
+		if (attempt === EDIT_ATTEMPTS) {
+			throw new ConnectorRefusal(409, "The connector was changed at the same time. Try again.");
+		}
+		const reread = await collections.mcpConnectors.findOne({ _id: connector._id });
+		if (!reread) throw new ConnectorRefusal(404, "No such connector.");
+		current = reread;
+	}
+}
+
+/** False when the row is no longer the one read, and nothing was written. */
+async function writeEdit(
+	connector: McpConnector,
+	userId: ObjectId,
+	changes: ConnectorChanges
+): Promise<boolean> {
 	const scope = (connector.scope ?? "user") === "deployment" ? "deployment" : "user";
 	if (changes.name) {
 		const clash = await findNameClash({
@@ -345,17 +369,29 @@ export async function editConnector(
 
 	// Mongo refuses one field in both `$set` and `$unset`.
 	if ("lastError" in unset) delete set.lastError;
-	if (dropTokens) await collections.mcpTokens.deleteMany({ connectorId: connector._id });
-	await collections.mcpConnectors.updateOne(
-		{ _id: connector._id },
-		{ $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }
+	const written = await collections.mcpConnectors.updateOne(
+		// `updatedAt` catches the other writers. Two edits are told apart by the count, since two
+		// writes in one millisecond carry the same time.
+		{
+			_id: connector._id,
+			updatedAt: connector.updatedAt,
+			revision: connector.revision ?? { $exists: false },
+		},
+		{
+			$set: set,
+			$inc: { revision: 1 },
+			...(Object.keys(unset).length ? { $unset: unset } : {}),
+		}
 	);
+	if (!written.matchedCount) return false;
+	if (dropTokens) await collections.mcpTokens.deleteMany({ connectorId: connector._id });
 	// A new address or credential means the stored tools describe something else.
 	if (relist) {
 		const changed = await collections.mcpConnectors.findOne({ _id: connector._id });
 		if (changed) await checkConnectorTools(changed, userId, AUTO_CHECK_MS);
 	}
 	ringConnectors(userId);
+	return true;
 }
 
 /** The connector and its sign-ins go. */
@@ -401,6 +437,9 @@ export async function reprobeConnector(
 		update.auth = "oauth";
 		update.oauth = result.oauth;
 		update.lastError = undefined;
+	} else if (result.auth === "none" && connector.auth === "oauth") {
+		// One answer without a challenge does not unmake a sign-in: the row stays as it is.
+		update.lastError = connector.oauth ? undefined : NO_OAUTH;
 	} else if (result.auth === "none") {
 		update.auth = "none";
 		update.lastError = undefined;

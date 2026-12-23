@@ -91,13 +91,27 @@ it: an app has none, even when its user is an administrator.
 - **Secrets are never answered**, header prefixes included. A personal connector's address is
   answered as the user typed it, as on the web. `health.ts` removes a credential a server echoes
   from the error it records and logs.
+- **A change of server** (`PATCH` with a `url` on another origin) is refused for a stored key or a
+  hand-entered client secret unless `auth` comes with it: a new one, or `none`.
+- **Two edits at once:** `editConnector` writes only the row it read, redoes the edit on the new
+  row, and after three misses answers `conflict`. Sign-ins are dropped after the write.
+- **Check** on an `oauth` connector with a usable sign-in only lists its tools. A probe never turns
+  `oauth` into `none`, and a 5xx or 429 answer is no answer.
 - **A computer's connector** is listed and switched only; every other call answers `conflict`.
 - **Signing in** (`POST /connectors/sign-in`) returns the address to open in the system browser,
   which must be signed in to Cerea as the same user. The callback ends on `/mcp/signed-in`
   instead of the chat. That page and `/mcp/callback` are open to a signed-out browser: nothing is
-  exchanged or spent then, and the user is told to sign in and come back.
-- **The outcome** shows in the connector's `status`, and the feed's `connector` event says to read
-  it.
+  exchanged or spent then, and the user is told to sign in and come back. A declined sign-in is
+  said to be declined, with no sign-in asked.
+- **An app's flow** is marked in its `state` (`app.` before the random part), so the small page is
+  chosen also once the state is spent or expired. A forged mark gets only that page.
+- **The way back after signing in:** the callback's query is kept in an HttpOnly, SameSite=Lax
+  cookie of its own per flow (10 minutes, cleared on use), and the addresses carry only its id, so
+  two flows open at once each finish their own. Both routes answer `Referrer-Policy: no-referrer`.
+  A query too long for a cookie is not kept: the user signs in and starts again.
+- **The outcome:** a successful sign-in shows in the connector's `status`, and the feed's
+  `connector` event says to read it. A declined or failed one changes nothing and sends nothing:
+  an app needs a time limit on its wait.
 - **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
 - **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the web's route.
 

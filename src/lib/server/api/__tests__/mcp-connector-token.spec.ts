@@ -17,6 +17,8 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ObjectId } from "mongodb";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { env } from "$env/dynamic/private";
 import { collections, ready } from "#lib/server/database.ts";
 import { probe } from "#lib/server/mcp/discovery.ts";
@@ -173,6 +175,34 @@ describe("adding a token to a connector the probe could not work out", () => {
 		const checked = await act(id, { action: "reprobe" });
 		expect(checked.lastError).toBeUndefined();
 		expect(toolNames(checked)).toEqual(expect.arrayContaining(["echo", "add"]));
+	});
+});
+
+describe("a probe of a server that is failing or throttling", () => {
+	it.each([429, 500, 503])("takes %i for no answer", async (status) => {
+		const failing = createServer((_req, res) => res.writeHead(status).end());
+		await new Promise<void>((done) => failing.listen(0, "127.0.0.1", done));
+		const url = `http://127.0.0.1:${(failing.address() as AddressInfo).port}/mcp`;
+		expect((await probe(url)).auth).toBe("unknown");
+		failing.closeAllConnections();
+		failing.close();
+	});
+
+	it("does not turn a sign-in into none, on the web's Re-check either", async () => {
+		// The mock without a guard answers the anonymous request without a challenge.
+		const open = await startMockMcp(0);
+		const oauth = {
+			issuer: "https://issuer.test",
+			authorizationEndpoint: "https://issuer.test/authorize",
+			tokenEndpoint: "https://issuer.test/token",
+			resource: open.url,
+			supportsS256: true,
+		};
+		const id = await seed({ auth: "oauth", oauth, url: open.url });
+		const view = await act(id, { action: "reprobe" });
+		await open.close();
+		expect(view.auth).toBe("oauth");
+		expect(view.lastError).toBeFalsy();
 	});
 });
 

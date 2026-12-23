@@ -111,13 +111,19 @@ const createAuth = z.discriminatedUnion("type", [
 	authClient,
 ]);
 
-const changeAuth = z.discriminatedUnion("type", [
-	authNone,
-	z
-		.object({ type: z.literal("key"), key: key.optional(), header, prefix })
-		.meta({ id: "ConnectorAuthKeyChange" }),
-	authClient,
-]);
+// Not `header` and `prefix` as above: on a change, an absent field keeps what is stored.
+const authKeyChange = z
+	.object({
+		type: z.literal("key"),
+		key: key.optional().describe("Absent: the stored key stays."),
+		header: header.describe("The header the key is sent in. Absent: unchanged."),
+		prefix: prefix.describe(
+			"What comes before the key. Absent: unchanged, except with a `header` other than the stored one, where it is `Bearer ` for `Authorization` and nothing otherwise."
+		),
+	})
+	.meta({ id: "ConnectorAuthKeyChange" });
+
+const changeAuth = z.discriminatedUnion("type", [authNone, authKeyChange, authClient]);
 
 const fields = {
 	name: z.string().trim().min(1).max(128),
@@ -193,7 +199,9 @@ export const updateConnectorEndpoint = defineEndpoint({
 		scopes: fields.scopes.optional(),
 		auth: changeAuth
 			.optional()
-			.describe("`none` drops a stored key; `key` without `key` changes only how it is sent."),
+			.describe(
+				"`none` drops a stored key; `key` without `key` changes only how it is sent. A `url` on another origin, for a connector with a stored key or client secret, needs `auth`: a new key or client, or `none`. It is never sent to the new server otherwise."
+			),
 		appsAllowed: z.boolean().optional(),
 	}),
 	maxBodyBytes: 16_384,
@@ -232,7 +240,7 @@ export const signInConnectorEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/connectors/sign-in",
 	summary:
-		"Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns it from the connector's `status` and the `connector` event.",
+		"Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
 	body: ref,
 	maxBodyBytes: 4096,
 	errors: [...onOne, "upstream_error"],

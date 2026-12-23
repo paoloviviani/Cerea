@@ -208,6 +208,7 @@ export async function orProblem<T>(work: Promise<T>): Promise<T> {
 		if (err.status === 502) {
 			throw new ApiProblem("upstream_error", "Could not start the sign-in with that server.");
 		}
+		if (err.status === 404) throw none();
 		if (err.status === 503) throw new ApiProblem("unavailable", err.message);
 		// Without a field, it is the connector's state that refuses, not the request's shape.
 		const code = err.status === 409 || !err.field ? "conflict" : "invalid_request";

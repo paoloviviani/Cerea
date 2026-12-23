@@ -1145,7 +1145,7 @@
 										"description": "Scopes to ask for at sign-in, for `oauth`. Empty: the advertised ones."
 									},
 									"auth": {
-										"description": "`none` drops a stored key; `key` without `key` changes only how it is sent.",
+										"description": "`none` drops a stored key; `key` without `key` changes only how it is sent. A `url` on another origin, for a connector with a stored key or client secret, needs `auth`: a new key or client, or `none`. It is never sent to the new server otherwise.",
 										"oneOf": [
 											{
 												"$ref": "#/components/schemas/ConnectorAuthNone"
@@ -2047,7 +2047,7 @@
 		"/api/v3/connectors/sign-in": {
 			"post": {
 				"operationId": "signInConnector",
-				"summary": "Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns it from the connector's `status` and the `connector` event.",
+				"summary": "Start signing in: open `authorizeUrl` in the system browser, where the user must be signed in to Cerea as themselves. The browser ends on a Cerea page saying how it went; the app learns a successful one from the `connector` event and the connector's `status`. A declined or failed sign-in sends nothing: give up waiting after a while.",
 				"tags": [
 					"connectors"
 				],
@@ -11136,19 +11136,20 @@
 						"const": "key"
 					},
 					"key": {
+						"description": "Absent: the stored key stays.",
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 4096,
 						"pattern": "^[\\x20-\\x7e]*$"
 					},
 					"header": {
-						"description": "`Authorization` when absent.",
+						"description": "The header the key is sent in. Absent: unchanged.",
 						"type": "string",
 						"maxLength": 128,
 						"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
 					},
 					"prefix": {
-						"description": "What comes before the key. Absent: `Bearer ` for `Authorization`, else nothing.",
+						"description": "What comes before the key. Absent: unchanged, except with a `header` other than the stored one, where it is `Bearer ` for `Authorization` and nothing otherwise.",
 						"type": "string",
 						"maxLength": 32,
 						"pattern": "^[\\x20-\\x7e]*$"
@@ -12193,7 +12194,7 @@
 					"connectorId",
 					"change"
 				],
-				"description": "A connector of the user's was added, changed, signed in to or out of, switched, or removed. Computers' connectors are not reported."
+				"description": "A connector of the user's was added, changed, signed in to or out of, switched, or removed. A sign-in that was declined or failed changes nothing and sends nothing. Computers' connectors are not reported."
 			},
 			"Event_streamEvents_conversation": {
 				"type": "object",

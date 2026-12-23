@@ -22,6 +22,7 @@ import { apiMethodNotAllowed, apiRoute, requireRecentSignIn } from "#lib/server/
 import { connectorKey, isLocalKey } from "#lib/server/mcp/deploymentModes.ts";
 import { addConnector, editConnector, removeConnector } from "#lib/server/mcp/manage.ts";
 import { prepareSwitch } from "#lib/server/mcp/switchConnector.ts";
+import type { McpConnector } from "#lib/types/McpConnector.ts";
 
 export const GET = apiRoute(listConnectorsEndpoint, async ({ locals, query }) =>
 	pageOfArray("connectors", await apiConnectors(locals), (connector) => connector.id, query)
@@ -39,7 +40,8 @@ export const PATCH = apiRoute(updateConnectorEndpoint, async ({ locals, body }) 
 	// token only: the web interface never asked its own session to sign in again for this.
 	if (locals.appSignIn && body.enabled && isLocalKey(body.id)) requireRecentSignIn(locals);
 	const edited = changesAnything(body) ? await ownConnector(locals, body.id) : undefined;
-	const changes = edited && connectorChanges(body, edited.auth);
+	const changes = edited && ((current: McpConnector) => connectorChanges(body, current));
+	changes?.(edited as McpConnector);
 	// Refused before anything is written: the switch and the changes happen together or not at all.
 	const write =
 		body.enabled === undefined ? undefined : await prepareSwitch(user._id, body.id, body.enabled);

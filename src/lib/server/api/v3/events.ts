@@ -13,7 +13,13 @@ import { keysOfUser, ownerFilterValue } from "#lib/server/identity/personKey.ts"
 import { sseResponse, type SseWriter } from "#lib/server/sse.ts";
 import { getBus, pollInterval } from "#lib/server/bus/index.ts";
 import { chatsChannel, connectorsChannel, liveChannelsFor } from "#lib/server/bus/channels.ts";
-import { baseKey, connectorKey, loadSwitches } from "#lib/server/mcp/deploymentModes.ts";
+import {
+	baseKey,
+	connectorKey,
+	loadPolicies,
+	loadSwitches,
+	policyIn,
+} from "#lib/server/mcp/deploymentModes.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
 import { authTimeFresh } from "#lib/server/code/stepUp.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
@@ -306,31 +312,35 @@ function connectorList(locals: App.Locals) {
 			const user = locals.user;
 			if (!user) return () => [];
 			const userId = await ownerFilterValue(user._id);
-			const [rows, tokens, switches] = await Promise.all([
+			const [rows, tokens, switches, policies] = await Promise.all([
 				collections.mcpConnectors
 					.find({ $or: [{ userId }, { scope: "deployment" }] }, { projection: { updatedAt: 1 } })
 					.toArray(),
 				collections.mcpTokens
-					.find({ userId }, { projection: { connectorId: 1, refusedAt: 1 } })
+					.find({ userId }, { projection: { connectorId: 1, refusedAt: 1, signedInAt: 1 } })
 					.toArray(),
 				loadSwitches(user._id),
+				loadPolicies(),
 			]);
 			return () => {
 				const signIns = new Map(
-					tokens.map((t) => [t.connectorId.toString(), t.refusedAt ? "refused" : "held"])
+					tokens.map((t) => [
+						t.connectorId.toString(),
+						t.refusedAt ? "refused" : `held ${t.signedInAt?.getTime() ?? ""}`,
+					])
 				);
 				const switched = (key: string) =>
 					switches.off.has(key) ? "off" : switches.on.has(key) ? "on" : "";
-				const now = new Map<string, string>(
-					getMcpServers().map((server) => {
-						const key = baseKey(server.name);
-						return [key, switched(key)];
-					})
-				);
+				const now = new Map<string, string>();
+				/** One the administrator switched off is offered to nobody, so it is not there. */
+				const offer = (key: string, state: string) => {
+					const { mode, appsAllowed } = policyIn(policies, key);
+					if (mode !== "off") now.set(key, `${state} ${switched(key)} ${mode} ${appsAllowed}`);
+				};
+				for (const server of getMcpServers()) offer(baseKey(server.name), "");
 				for (const row of rows) {
 					const id = row._id.toString();
-					const key = connectorKey(id);
-					now.set(key, `${row.updatedAt.getTime()} ${signIns.get(id) ?? ""} ${switched(key)}`);
+					offer(connectorKey(id), `${row.updatedAt.getTime()} ${signIns.get(id) ?? ""}`);
 				}
 				const events: Event[] = [];
 				const changed = (connectorId: string, change: string) =>

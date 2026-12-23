@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { createConnectorEndpoint, updateConnectorEndpoint } from "#lib/api/v3/connectors.ts";
 import type { ConnectorChanges, NewConnector } from "#lib/server/mcp/manage.ts";
 import { sealingAvailable } from "#lib/server/mcp/secretBox.ts";
+import type { McpConnector } from "#lib/types/McpConnector.ts";
 import { ApiProblem } from "./problem.ts";
 
 type Create = z.output<typeof createConnectorEndpoint.body>;
@@ -55,10 +56,36 @@ export function newConnector(body: Create): NewConnector {
 	return { ...base, authMode: auth.type };
 }
 
-/** The changes `body` asks of a connector that authenticates by `current`. */
-export function connectorChanges(body: Update, current: string): ConnectorChanges {
+const originOf = (url: string) => new URL(url).origin;
+
+/** A new address on another server must come with what that server may be sent. */
+function refuseCarriedSecret(body: Update, current: McpConnector): void {
 	const { auth } = body;
-	refuseScopes(body.scopes, auth?.type ?? (current === "token" ? "key" : undefined));
+	if (!body.url || originOf(body.url) === originOf(current.url)) return;
+	if (current.auth === "token" && current.tokenSealed) {
+		if (auth?.type === "none" || (auth?.type === "key" && auth.key)) return;
+		throw new ApiProblem(
+			"invalid_request",
+			"The new address is another server: send its key, or `auth` of type `none`.",
+			{ fields: ["body.auth.key"] }
+		);
+	}
+	const { registration } = current;
+	if (registration?.source === "static" && registration.clientSecretSealed && !auth) {
+		throw new ApiProblem(
+			"invalid_request",
+			"The new address is another server: send its client, or `auth` of type `none`.",
+			{ fields: ["body.auth.clientSecret"] }
+		);
+	}
+}
+
+/** The changes `body` asks of the connector `current`. */
+export function connectorChanges(body: Update, current: McpConnector): ConnectorChanges {
+	const { auth } = body;
+	const moved = Boolean(body.url) && originOf(body.url as string) !== originOf(current.url);
+	refuseCarriedSecret(body, current);
+	refuseScopes(body.scopes, auth?.type ?? (current.auth === "token" ? "key" : undefined));
 	const changes: ConnectorChanges = {
 		name: body.name,
 		url: body.url,
@@ -67,21 +94,26 @@ export function connectorChanges(body: Update, current: string): ConnectorChange
 		appsAllowed: body.appsAllowed,
 	};
 	if (auth?.type === "none") {
-		if (current === "oauth") {
+		// With a new server the old client goes, and the server is asked how it signs users in.
+		if (current.auth === "oauth" && !moved) {
 			throw new ApiProblem("invalid_request", "This server asks users to sign in.", {
 				fields: ["body.auth.type"],
 			});
 		}
 		changes.clearToken = true;
 	} else if (auth?.type === "key") {
-		if (!auth.key && current !== "token") {
+		if (!auth.key && current.auth !== "token") {
 			throw new ApiProblem("invalid_request", "Send the key.", { fields: ["body.auth.key"] });
 		}
 		if (auth.key) requireSealing();
 		changes.token = auth.key;
 		changes.tokenHeader = auth.header;
+		// Absent means unchanged. Only another header brings its own prefix.
+		const otherHeader =
+			auth.header !== undefined &&
+			auth.header.toLowerCase() !== (current.tokenHeader || "Authorization").toLowerCase();
 		changes.tokenPrefix =
-			auth.prefix ?? (auth.header === undefined ? undefined : prefixFor(auth.header));
+			auth.prefix ?? (otherHeader ? prefixFor(auth.header as string) : undefined);
 	} else if (auth?.type === "oauth_client") {
 		if (auth.clientSecret) requireSealing();
 		changes.clientId = auth.clientId;

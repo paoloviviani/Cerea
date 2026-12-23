@@ -92,7 +92,9 @@ reply ended, and otherwise every 60 seconds (15 with the bus down). The index
 `title` and `archivedAt`, or every document is fetched again.
 
 `connector` covers the connectors the user sees, except those on computers: the row, their own
-sign-in or key, and their switch. Like the conversation list it is read on its doorbell
+sign-in (when it was last made) or key, their switch, and the administrator's mode and apps
+setting: one switched off is not there. A declined or failed sign-in changes nothing, so it sends
+no event. Like the conversation list it is read on its doorbell
 (`connectors:{owner}`, rung by `mcp/manage.ts`, the switch and a stored sign-in) and otherwise
 every 60 seconds, which is how an administrator's change arrives. It is not in the snapshot: after
 a reconnect, list the connectors again.
