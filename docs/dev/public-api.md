@@ -236,6 +236,27 @@ export const GET = agentRoute(
 );
 ```
 
+## Agent sessions
+
+`lib/api/v3/agentSessions.ts`; what both interfaces do on a computer is in `server/code/panel/`
+(`sessions.ts`, `handoff.ts`, `providers.ts`). The transcript and its stream are not here.
+
+- **Lists say when they are not whole.** `GET /agents` answers `complete: false` when an engine did
+  not answer or cannot list its sessions: a client keeps what it had of a session that is missing.
+  `DELETE /agents` is 204 only when the computer confirmed it.
+- **`PATCH /agents` takes one field.** Each is its own call to the computer, and two could half
+  succeed.
+- **Repeats.** `POST /agents/messages` takes the sender's `messageId` (the machine's
+  `clientMessageId`), to find the message again after `computer_did_not_answer`. It does not make a
+  repeat safe: only the ACP backend skips an id it has sent. Starting and handing off have no id at
+  all.
+- **Files** come from `/uploads` and are stored in the session's attachment store, as the web's
+  composer stores them. `takeUploads` takes an `UploadTarget` for this; the claim's message id is
+  `code:<session>:<message>` and its conversation id the computer's. A send that fails gives the
+  uploads back, a `computer_did_not_answer` included.
+- **A prompt from an app** is recorded as typed by the user, with the app sign-in's id
+  (`codeMessageOrigins.appSignInId`).
+
 ## Writing schemas
 
 The builder (`document.ts`) fails on the first two and the last two of these, naming the entry.

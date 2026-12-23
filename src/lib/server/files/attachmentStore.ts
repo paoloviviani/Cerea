@@ -29,7 +29,7 @@ import { writeAttachment } from "./uploadFile";
 
 /** `<surface>:<rest>`, where the surface is a lowercase word and the rest is id-safe. */
 const OWNER_KEY = /^[a-z][a-z0-9-]{0,31}:[A-Za-z0-9_.:~-]{1,256}$/;
-const MESSAGE_ID = /^[A-Za-z0-9_.:~-]{1,128}$/;
+export const MESSAGE_ID = /^[A-Za-z0-9_.:~-]{1,128}$/;
 
 export function isOwnerKey(key: string): boolean {
 	return OWNER_KEY.test(key);

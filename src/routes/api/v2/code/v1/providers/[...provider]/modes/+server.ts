@@ -1,6 +1,5 @@
 import { providersModes } from "#lib/codeContract.ts";
-import { withWorkspaceFallback } from "#lib/server/code/panel/errors.ts";
-import { providerEngine } from "#lib/server/code/panel/providers.ts";
+import { engineModes, providerEngine } from "#lib/server/code/panel/providers.ts";
 import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 import type { CodeProviderMode } from "#lib/types/CodeAgent.ts";
 
@@ -10,12 +9,8 @@ import type { CodeProviderMode } from "#lib/types/CodeAgent.ts";
 // modes, exactly as the machine defines them, for the composer's pills.
 export const GET = codeRoute(providersModes, async (ctx) => {
 	const provider = providerEngine(ctx.device, ctx.params.provider);
-	// The folder the composer is in, when it knows one: ACP engines list a folder's models only once
-	// a session has opened there. Absent, the call is unchanged.
 	const { workspace } = ctx.query(["workspace"]);
-	const { modes } = await withWorkspaceFallback(workspace, (workspaceArgs) =>
-		ctx.link.backendModes({ backend: provider, ...workspaceArgs })
-	);
+	const modes = await engineModes(ctx.link, provider, workspace);
 	const mapped: CodeProviderMode[] = modes.map((mode) => ({
 		id: mode.id,
 		label: mode.label,

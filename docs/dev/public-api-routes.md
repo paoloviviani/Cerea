@@ -124,6 +124,20 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET PATCH DELETE      | one task; archive; delete                   | 1     |
 | `/api/v3/conversations/[id]/tasks/[taskId]/cancel`                       | POST                  | stop a task                                 | 1     |
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
+| `/api/v3/agents`                                                         | GET POST PATCH DELETE | agent sessions: list, start, change, delete | 3     |
+| `/api/v3/agents/detail`                                                  | GET                   | one session                                 | 3     |
+| `/api/v3/agents/messages`                                                | POST DELETE           | send a message or command; withdraw         | 3     |
+| `/api/v3/agents/stop`                                                    | POST                  | stop the turn                               | 3     |
+| `/api/v3/agents/compact`                                                 | POST                  | compact the context                         | 3     |
+| `/api/v3/agents/revert`                                                  | POST                  | revert, or undo it                          | 3     |
+| `/api/v3/agents/handoff`                                                 | POST                  | a new session from this one                 | 3     |
+| `/api/v3/agents/commands`                                                | GET                   | slash commands                              | 3     |
+| `/api/v3/agents/usage`                                                   | GET                   | a session's metered usage                   | 3     |
+| `/api/v3/agents/engines`                                                 | GET                   | a computer's engines                        | 3     |
+| `/api/v3/agents/engines/models`                                          | GET                   | an engine's models                          | 3     |
+| `/api/v3/agents/engines/modes`                                           | GET                   | an engine's modes                           | 3     |
+| `/api/v3/agents/changes`                                                 | GET                   | files a session changed                     | 3     |
+| `/api/v3/agents/review-marks`                                            | GET PUT               | keep and revert marks                       | 3     |
 
 ### Sign-in and account
 

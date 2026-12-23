@@ -18,12 +18,15 @@ const CLIPBOARD_MIME = "application/vnd.chatui.clipboard";
  */
 export async function promptAttachments(
 	ownerKey: string,
-	messageId: string
+	messageId: string,
+	/** Of the message's files, only those with these hashes. */
+	only?: ReadonlySet<string>
 ): Promise<Attachment[]> {
 	const files = await findAttachments(ownerKey, messageId);
 	const attachments: Attachment[] = [];
 	for (const file of files) {
-		if (file.type === "hash") attachments.push(await toAttachment(ownerKey, file));
+		if (file.type !== "hash" || (only && !only.has(file.value))) continue;
+		attachments.push(await toAttachment(ownerKey, file));
 	}
 	return attachments;
 }

@@ -47,6 +47,9 @@ interface TagUsageResponse {
 	tags?: TagUsageRow[] | null;
 }
 
+/** How far back a turn may be named. */
+export const MAX_USAGE_AGO_MS = 30 * 86_400_000;
+
 /** The longest tag the gateway keeps; a longer id has no rows to find. */
 const MAX_TAG = 128;
 

@@ -500,6 +500,24 @@ function holdClaims(messageId: string, wanted: number, ids: () => ObjectId[]) {
 	return { token, refresh, confirm, release, beat };
 }
 
+/** What uploads can become the files of when it is not a chat: a coding-agent session, say. */
+export interface UploadTarget {
+	/** With the claim's `messageId`, what the uploads are used by, as a conversation's id is. */
+	scope: ObjectId;
+	store(files: File[]): Promise<MessageFile[]>;
+}
+
+/** The files of a chat's message, stored as sending them with it stores them. */
+function chatTarget(conversation: Conversation, locals: App.Locals): UploadTarget {
+	return {
+		scope: conversation._id,
+		store: async (files) => {
+			const reader = files.length ? await userDocumentReader(locals) : undefined;
+			return uploadMessageFiles(files, conversation, locals.token, reader);
+		},
+	};
+}
+
 /**
  * Turns finished uploads into the files of one message, exactly as sending the files with it
  * would (`uploadMessageFiles`): extraction, page images, the user's reader, privacy rules.
@@ -513,15 +531,16 @@ function holdClaims(messageId: string, wanted: number, ids: () => ObjectId[]) {
  * A claim neither confirmed nor refreshed for two minutes is free for any message. A failure in
  * here releases by itself.
  *
- * The caller has checked that `conversation` is the user's.
+ * The caller has checked that the conversation, or what the target stores into, is the user's.
  */
 export async function takeUploads(
 	userId: OwnerKey,
 	ids: string[],
-	conversation: Conversation,
+	into: Conversation | UploadTarget,
 	options: { messageId: string; locals: App.Locals }
 ): Promise<{ files: MessageFile[]; confirm: () => Promise<void>; release: () => Promise<void> }> {
 	const { messageId, locals } = options;
+	const target = "store" in into ? into : chatTarget(into, locals);
 	const rows = await readyRows(userId, ids);
 	for (const row of rows) {
 		if (row.userUpload.purpose === "code_output") {
@@ -558,7 +577,7 @@ export async function takeUploads(
 				{
 					...(await ownedFilter(userId, row._id)),
 					"userUpload.claim.messageId": messageId,
-					"userUpload.claim.conversationId": conversation._id,
+					"userUpload.claim.conversationId": target.scope,
 					"userUpload.claim.file": { $exists: true },
 				},
 				{
@@ -577,7 +596,7 @@ export async function takeUploads(
 					$set: {
 						"userUpload.claim": {
 							messageId,
-							conversationId: conversation._id,
+							conversationId: target.scope,
 							token,
 							holders: [token],
 							at: now,
@@ -592,7 +611,7 @@ export async function takeUploads(
 				continue;
 			}
 			const claim = (await findUpload(userId, row._id.toHexString())).userUpload.claim;
-			const mine = claim?.messageId === messageId && claim.conversationId.equals(conversation._id);
+			const mine = claim?.messageId === messageId && claim.conversationId.equals(target.scope);
 			throw new ApiProblem(
 				"conflict",
 				mine ? ALREADY_BEING_SENT : `${row.userUpload.name} was already sent with another message.`
@@ -607,8 +626,7 @@ export async function takeUploads(
 				});
 			})
 		);
-		const reader = claimed.length ? await userDocumentReader(locals) : undefined;
-		const made = await uploadMessageFiles(sources, conversation, locals.token, reader);
+		const made = await target.store(sources);
 		for (const [index, row] of claimed.entries()) {
 			const { matchedCount } = await collections.transferTickets.updateOne(
 				{ _id: row._id, "userUpload.claim.token": token },
