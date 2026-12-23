@@ -66,7 +66,11 @@
 	import ChatIntroduction from "./ChatIntroduction.svelte";
 	import ChatStarters from "./ChatStarters.svelte";
 	import ComposerFileChips from "./ComposerFileChips.svelte";
-	import NeedsYouInbox from "#lib/components/code/NeedsYouInbox.svelte";
+	import AgentNeedsLine from "./AgentNeedsLine.svelte";
+	import AgentSessionPane from "./AgentSessionPane.svelte";
+	import { claimSessions } from "#lib/stores/codeNeedsYou.svelte.ts";
+	import { setAgentSessionChat } from "#lib/utils/agentSessionChat.ts";
+	import type { MessageAgentSessionUpdate } from "#lib/types/MessageUpdate.ts";
 	import { codeReauth } from "#lib/stores/codeReauth.svelte.ts";
 	import { useCodeDevicePoll } from "#lib/stores/codeDeviceList.svelte.ts";
 	import { agentSessionsOf } from "#lib/utils/agentSessionsOf.ts";
@@ -302,8 +306,8 @@
 	let featureAnnouncement = $derived(
 		getActiveAnnouncement(publicConfig.PUBLIC_FEATURE_ANNOUNCEMENTS)
 	);
-	// The sessions this conversation started or prompted: their pending asks
-	// are pinned above the composer (answerable there), and the app-wide
+	// The sessions this conversation started or prompted: each one's newest card answers
+	// its asks, a thin line above the composer says one is waiting, and the app-wide
 	// Needs-you bar leaves them out. Only with /code on and a fresh sign-in.
 	let agentSessions = $derived(agentSessionsOf(messages));
 	let pinAsks = $derived(
@@ -314,6 +318,26 @@
 	);
 	$effect(() => {
 		if (pinAsks) return useCodeDevicePoll();
+	});
+	// Claimed while this chat is on screen, so no ask shows live buttons twice.
+	$effect(() => {
+		if (pinAsks) return claimSessions(agentSessions);
+	});
+	// The newest card of each session, the one that carries the buttons.
+	let latestSessionCards = $derived.by(() => {
+		const latest = new Map<string, MessageAgentSessionUpdate>();
+		for (const message of messages) {
+			for (const update of message.updates ?? []) {
+				if (update.type === MessageUpdateType.AgentSession) {
+					latest.set(`${update.deviceId}:${update.sessionId}`, update);
+				}
+			}
+		}
+		return latest;
+	});
+	setAgentSessionChat({
+		isLatest: (update) =>
+			latestSessionCards.get(`${update.deviceId}:${update.sessionId}`) === update,
 	});
 	let showFeatureAnnouncement = $derived(page.route.id === "/" && !messages.length && !loading);
 
@@ -582,6 +606,8 @@
 	});
 
 	onDestroy(() => {
+		// A followed session belongs to this chat: leaving it closes the pane.
+		if (sidePane.view === "agentSession") sidePane.reset();
 		exportConversationStore.reset();
 	});
 
@@ -1046,7 +1072,7 @@
 
 			<div class="w-full">
 				{#if pinAsks}
-					<NeedsYouInbox sessions={agentSessions} />
+					<AgentNeedsLine sessions={chatAgentSessions} />
 				{/if}
 				{#if askQuestion}
 					<AskQuestion conversationId={askQuestion.conversationId} request={askQuestion.request} />
@@ -1330,6 +1356,7 @@
 	/>
 	<BackgroundTaskPane />
 	<SubAgentPane subAgents={chatSubAgents} />
+	<AgentSessionPane />
 </div>
 
 <!-- Outside the composer's wrapper on purpose: that subtree is

@@ -71,6 +71,8 @@ describe("Projects list, in the pseudo-locale", () => {
 		await expect
 			.element(page.getByText(m["projects.manager.empty.title"]({}, { locale: "en-XA" })))
 			.toBeVisible();
+		// One way to make a project, in the empty state.
+		expect(document.querySelectorAll('a[href$="/projects/new"]')).toHaveLength(1);
 		expect(unbracketedWords()).toEqual([]);
 	});
 });

@@ -53,6 +53,14 @@ describe("buildRecent", () => {
 		]);
 	});
 
+	it("lists a session once when its folder is registered twice on the computer", () => {
+		const items = build({
+			machines: [machine([agent("a1", 1), agent("a1", 1, { workspaceId: "ws2" })])],
+		});
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({ id: "a1", workspaceId: "ws1" });
+	});
+
 	it("sorts a chat by lastActivityAt, not updatedAt", () => {
 		const items = build({
 			chats: [chat("old", 30, { updatedAt: ago(0.1) }), chat("new", 2, { updatedAt: ago(40) })],

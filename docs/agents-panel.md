@@ -42,10 +42,18 @@ You can also create a computer in the cloud from the sidebar where your deployme
 
 ## Sessions
 
+With no session open, the page lists your sessions: **Waiting for you**, **Working** and the latest
+others under **Recent**, each with its computer and workspace, and a **New session** button.
+
 Start a session from a workspace, or with **New session**. The dialog asks for a **Mode** (the
 permission step, preset from your defaults), a model and an optional title. Set your defaults under
 **Resources → Agents → New coding sessions** (**Begin in** and **Model**). If the computer does not
 offer your default model, the session uses the computer's own and says so.
+
+An open session shows its own title at the top, with its workspace beside it where there is room.
+Each step the agent takes is named in words ("Read cart.py", "Ran a command: npm test"), a command
+with the start of what was actually run; open a step to see the
+tool's own name, what it was given and what came back.
 
 A session reads like a chat. A long one opens on its newest messages and loads earlier ones as you
 scroll up. While a turn works, a model that is rate limited or overloaded shows "Retrying —" with
@@ -71,6 +79,14 @@ You can type while the agent works. **Send** folds your message into the running
 above the box as **Waiting for the agent to finish**, and you can cancel it until the agent takes it.
 **Stop and send** interrupts first. An agent reached over ACP does not take mid-turn messages.
 
+## Follow a session from a chat
+
+A chat that started or prompted a session shows a card for it. **Follow here** opens the session beside
+the chat (over it on a phone): its transcript, what it asks, **Stop**, and a message box that writes to the
+agent. The chat stays where it was; **Close panel** on the card closes it again. Files, changes and the terminal are on the Agents page, with
+**Open in Agents**. An approval or question is answered on the newest card of the session, or in the side
+panel while it is open.
+
 ## Needs you and notifications
 
 Approvals and questions from all your sessions appear in one **Needs you** list, answerable where it
@@ -78,7 +94,8 @@ is. Answering anywhere clears it everywhere.
 
 - At the top of the Agents page.
 - As a bar at the top of every other page, collapsed ("2 need you"), only while something waits.
-- Above the message box of a chat that started or prompted those sessions.
+- In a chat that started or prompted those sessions, on the session's card, with one line above the
+  message box while something waits.
 
 The **Agents** switch in the sidebar carries a count. To be told when the tab is closed, turn on
 [notifications](notifications.md): an agent needs you, a long turn finished, a scheduled run ended

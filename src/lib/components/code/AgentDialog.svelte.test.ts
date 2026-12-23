@@ -105,6 +105,16 @@ describe("AgentDialog new session", () => {
 		expect(api.setPermissionMode).toHaveBeenCalledWith("d1", "a1", "ask", { auto: true });
 	});
 
+	it("sets Plan as the session's step, not only its agent", async () => {
+		const onCreated = vi.fn();
+		const screen = await mount(onCreated);
+		await screen.getByRole("button", { name: "Plan", exact: true }).click();
+		await screen.getByRole("button", { name: "Start session" }).click();
+		await vi.waitFor(() => expect(onCreated).toHaveBeenCalled());
+		expect(api.createAgent.mock.calls[0][1]).toMatchObject({ posture: "plan" });
+		expect(api.setPermissionMode).toHaveBeenCalledWith("d1", "a1", "deny", { auto: false });
+	});
+
 	it("preselects Begin in and Model from the user's defaults, and they can still be changed", async () => {
 		api.getAutoApproval.mockResolvedValue({
 			available: true,

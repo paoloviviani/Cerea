@@ -776,7 +776,13 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 /** One `workspace.suggest` result: a directory autocomplete candidate. */
 export const directorySchema = def(
 	"Directory",
-	z.object({ path: z.string(), name: z.string(), isGitRepo: z.boolean() })
+	z.object({
+		path: z.string(),
+		name: z.string(),
+		isGitRepo: z.boolean(),
+		/** A folder outside the allowed ones that is on the way to one: not one to add. */
+		leadsToRoot: z.boolean().optional(),
+	})
 );
 export type Directory = z.infer<typeof directorySchema>;
 
