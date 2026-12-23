@@ -1,7 +1,7 @@
 import ConversationPage from "./+page.svelte";
 import { renderWithApp, appNavigation, setPage } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { FakeReplyStream } from "#lib/components/__tests__/fakeReplyStream.ts";
 import { page as browserPage, userEvent } from "vitest/browser";
 import {
@@ -132,6 +132,8 @@ let saved = false;
 let stopHeld: Promise<void> | undefined;
 /** The status the stop request is answered with. */
 let stopStatus = 200;
+/** The status the stop of the earlier reply `e0` is answered with. */
+let earlierStopStatus = 200;
 /** What each stop through the API named. */
 let stopBodies: unknown[];
 /** The reply stream of a send, fed by the test. */
@@ -148,6 +150,7 @@ beforeEach(() => {
 	saved = false;
 	stopHeld = undefined;
 	stopStatus = 200;
+	earlierStopStatus = 200;
 	reply = undefined;
 	stopBodies = [];
 	FakeReplyStream.reset();
@@ -156,7 +159,9 @@ beforeEach(() => {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			if (url.endsWith("/messages/a0/stop")) {
+			if (url.endsWith("/messages/e0/stop")) {
+				return new Response("{}", { status: earlierStopStatus });
+			} else if (url.endsWith("/messages/a0/stop")) {
 				stopBodies.push(JSON.parse(String(init?.body)));
 				await stopHeld;
 				return new Response("{}", { status: stopStatus });
@@ -480,6 +485,63 @@ describe("answering an earlier reply while the page follows the last one", () =>
 		await stop();
 		await vi.waitFor(() => expect(calls("/messages/e0/stop")).toBe(1));
 		await vi.waitFor(() => expect(calls("/messages/a0/stop")).toBe(1));
+		screen.unmount();
+	});
+});
+
+describe("an earlier reply that is still running", () => {
+	const writing = [{ type: "turnState", state: "running", serverNow: t.getTime() }];
+	const done = [{ type: "turnState", state: "done", serverNow: t.getTime() }];
+	const parked = approval(request.request.elicitationId, "Last", "awaiting_input");
+	const stopButton = (container: Element) => container.querySelector(".stop-generating-btn");
+	const followedUrl = () => FakeReplyStream.opened.at(-1)?.url;
+
+	it("is still followed after the last reply is answered too", async () => {
+		const { screen } = await mount();
+		const data = () => dataFor(twoReplies(writing, parked)) as never;
+		appNavigation().invalidate.mockImplementation(async () => {
+			await screen.rerender({ data: data() });
+		});
+		await screen.rerender({ data: data() });
+		await vi.waitFor(() => expect(followedUrl()).toContain("/e0/"));
+		const { answeredReply } = await import("#lib/stores/answeredReply.ts");
+		answeredReply.set({ conversationId: "c1", messageId: "a0" });
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await vi.waitFor(() => expect(followedUrl()).toContain("/e0/"));
+		await vi.waitFor(() => expect(stopButton(screen.container)).not.toBeNull());
+		screen.unmount();
+	});
+
+	it("is followed on a reloaded page, with Stop, until it ends", async () => {
+		const { screen } = await mount();
+		appNavigation().invalidate.mockImplementation(async () => {});
+		await screen.rerender({ data: dataFor(twoReplies(writing, done)) } as never);
+		await vi.waitFor(() => expect(followedUrl()).toContain("/e0/"));
+		await vi.waitFor(() => expect(stopButton(screen.container)).not.toBeNull());
+		const opened = FakeReplyStream.opened.length;
+		await screen.rerender({ data: dataFor(twoReplies(done, done)) } as never);
+		await vi.waitFor(() => expect(stopButton(screen.container)).toBeNull());
+		await new Promise((ok) => setTimeout(ok, 300));
+		expect(FakeReplyStream.opened).toHaveLength(opened);
+		screen.unmount();
+	});
+
+	it("that is gone does not make Stop report a failure", async () => {
+		const { screen, stop, calls } = await mount();
+		appNavigation().invalidate.mockImplementation(async () => {});
+		await screen.rerender({ data: dataFor(twoReplies(writing, writing)) } as never);
+		await vi.waitFor(() => expect(followedUrl()).toContain("/a0/"));
+		saved = true;
+		earlierStopStatus = 404;
+		const { error } = await import("#lib/stores/errors.ts");
+		error.set(undefined);
+		await stop();
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled(), {
+			timeout: 8000,
+		});
+		expect(calls("/messages/e0/stop")).toBe(1);
+		expect(calls("/messages/a0/stop")).toBe(1);
+		expect(get(error)).toBeUndefined();
 		screen.unmount();
 	});
 });

@@ -761,13 +761,24 @@
 		}
 	}
 
-	/** The reply to follow: the last one, or one an answer given here carries on. */
+	/** A reply the server is writing, wherever it is in the chat. */
+	const isRunningReply = (reply: Message) =>
+		reply.from === "assistant" &&
+		reply.interrupted !== true &&
+		turnStateOf(reply)?.state === "running";
+
+	/**
+	 * The reply to follow, one at a time: a running one first (the last, then the one an answer
+	 * given here carries on, then any other), else one that answer may still carry on, else the last.
+	 */
 	function replyToFollow(): Message | undefined {
 		const last = messages.findLast((m) => m.from === "assistant");
+		if (isConversationGenerationActive(messages)) return last;
 		const answered = messages.find((m) => m.id === answeredMessageId);
-		return answered && isTurnSubscribable(answered) && !isConversationGenerationActive(messages)
-			? answered
-			: last;
+		if (answered && isRunningReply(answered)) return answered;
+		const running = messages.findLast((m) => isRunningReply(m) && m.generationId);
+		if (running) return running;
+		return answered && isTurnSubscribable(answered) ? answered : last;
 	}
 
 	// Stream a turn this tab did not start (a returning tab, a second device, a run still
@@ -898,7 +909,7 @@
 	async function stopGeneration() {
 		const lastAssistant =
 			(reattachController ? followed : undefined) ??
-			messages.findLast((m) => m.from === "assistant");
+			(owner ? messages.findLast((m) => m.from === "assistant") : replyToFollow());
 		// A reply this tab sent streams from the send itself, which numbers nothing and may not
 		// be stored yet: the stop of the whole chat takes both.
 		const generationId = owner?.generationId;
@@ -952,7 +963,12 @@
 					);
 				await Promise.all([
 					stop(lastAssistant.id, lastEvent === undefined ? {} : { lastEvent }),
-					...others.map((reply) => stop(reply.id, {})),
+					// One of the others that is gone has nothing left to stop.
+					...others.map((reply) =>
+						stop(reply.id, {}).catch((err) => {
+							if (!(err instanceof ApiV3Error && err.status === 404)) throw err;
+						})
+					),
 				]);
 				return;
 			}
@@ -1186,6 +1202,7 @@
 		const reply = messages.find((m) => m.id === followedId);
 		const streaming =
 			isConversationGenerationActive(messages) ||
+			messages.some(isRunningReply) ||
 			(reply !== undefined && !isAssistantGenerationTerminal(reply));
 		if (stopRequestedFor === convId) {
 			$loading = false;
