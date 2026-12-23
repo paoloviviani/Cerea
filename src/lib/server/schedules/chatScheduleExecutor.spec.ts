@@ -402,10 +402,9 @@ describe("a run in the same chat", () => {
 			const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 			await runNow(person.user._id, schedule._id.toString());
 
-			const event = flags.turn.mock.calls[0][0] as { request: Request };
-			const data = JSON.parse(String((await event.request.formData()).get("data")));
-			expect(data.inputs).toMatch(/^\[Scheduled run of "Weekly news"/);
-			expect(data.inputs).not.toContain("Python");
+			const { text } = flags.turn.mock.calls[0][0] as TurnArgs;
+			expect(text).toMatch(/^\[Scheduled run of "Weekly news"/);
+			expect(text).not.toContain("Python");
 		} finally {
 			flags.serverSandbox = false;
 		}
