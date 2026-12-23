@@ -341,6 +341,7 @@ describe("agent_start", () => {
 		{ step: "deny", asked: "build", modeId: "plan", word: "Plan" },
 		{ step: "allow", asked: " Plan ", modeId: "plan", word: "Plan" },
 		{ step: "deny", asked: "my-agent", modeId: "my-agent", word: "Plan" },
+		{ step: "ask", asked: "My-Agent", modeId: "my-agent", word: "Ask" },
 		{ step: "allow", asked: "my-agent", modeId: "my-agent", word: "Allow" },
 	] as const)(
 		"runs the agent the step names: Begin in $step, asked for $asked",
@@ -361,8 +362,11 @@ describe("agent_start", () => {
 	);
 
 	it("starts nothing for an agent the computer does not have", async () => {
+		machine.model.modes.push({ id: "reviewer", label: "Reviewer" });
 		const args = { deviceId, workspaceId: "ws1", prompt: "x", modeId: "nobody" };
-		expect(errorOf(await run(AGENT_START_TOOL_NAME, args))).toContain('no agent "nobody"');
+		const error = errorOf(await run(AGENT_START_TOOL_NAME, args));
+		expect(error).toContain('does not offer an agent "nobody"');
+		expect(error).toContain('It offers: "reviewer"');
 		expect(ops("session.create")).toHaveLength(0);
 	});
 

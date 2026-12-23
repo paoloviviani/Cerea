@@ -364,8 +364,8 @@ async function singleTarget(
 
 /**
  * The agent a new session runs. The step names it (PROTOCOL.md "The selector"): Plan is `plan`,
- * every other step `build`. An agent of the user's own is taken by its id only on opencode, where
- * galopin decides what every agent may do; on the other engines a mode is the engine's own setting.
+ * every other step `build`. An agent of the user's own is taken by its id only on opencode, and
+ * only one the computer offers; on the other engines a mode is the engine's own setting.
  */
 async function sessionAgent(
 	link: MachineLink,
@@ -381,7 +381,7 @@ async function sessionAgent(
 	if (!backends.length || !backends.every((b) => b.id === "opencode")) {
 		return {
 			error:
-				"No session was started: on this computer the user's settings decide how a session begins. Call agent_start again without modeId.",
+				"No session was started: on this computer the user's settings decide how a session begins. Call agent_start again without modeId, and tell the user that the mode they named was not used.",
 		};
 	}
 	let modes: { id: string }[];
@@ -390,12 +390,16 @@ async function sessionAgent(
 	} catch (err) {
 		return { error: `${opMessage(err, "listing the computer's agents")} No session was started.` };
 	}
-	if (!modes.some((m) => m.id === id)) {
+	const own = modes.filter((m) => !["plan", "build"].includes(m.id));
+	const near = own.filter((m) => m.id.toLowerCase() === id.toLowerCase());
+	const match = own.find((m) => m.id === id) ?? (near.length === 1 ? near[0] : undefined);
+	if (!match) {
+		const offered = own.slice(0, 20).map((m) => `"${clip(m.id, 80)}"`);
 		return {
-			error: `No session was started: this computer has no agent "${clip(id, 80)}". Omit modeId, or ask the user which agent they mean.`,
+			error: `No session was started: this computer does not offer an agent "${clip(id, 80)}" for a session. ${offered.length ? `It offers: ${offered.join(", ")}. ` : ""}Ask the user which agent to use, or whether to start without one.`,
 		};
 	}
-	return { modeId: id };
+	return { modeId: match.id };
 }
 
 /**
