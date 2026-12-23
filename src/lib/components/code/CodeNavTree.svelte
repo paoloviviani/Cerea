@@ -205,9 +205,9 @@
 	// entry at all, so a fresh browser or a freshly paired device starts
 	// expanded. deviceCounts is each device's last-known workspace count,
 	// carried in the same record so a collapsed device's badge still reads
-	// right after a reload even though lazy loading means it is not
-	// re-fetched to refresh it (a workspace's own session-count badge needs
-	// no such cache — see `codeTreeCollapse.ts`).
+	// right after a reload, before the device has answered (a workspace's
+	// own session-count badge needs no such cache — see
+	// `codeTreeCollapse.ts`).
 	let collapsedDevices = $state<Set<string>>(new Set());
 	let collapsedWorkspaces = $state<Set<string>>(new Set());
 	let deviceCounts = $state<Record<string, number>>({});
