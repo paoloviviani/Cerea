@@ -59,7 +59,7 @@ const GOOD: [string, string][] = [
 	["./deploy.sh", "Run the script ./deploy.sh"],
 	["cat ./*.md src/*.ts", "Read ./*.md, src/*.ts"],
 	["grep -rn --include=*.ts foo src", "Search src"],
-	["npm install lodash@4.17.0 react@~18.2", "Install packages: lodash@4.17.0, react@~18.2"],
+	["npm install lodash@4.17.0 'react@~18.2'", "Install packages: lodash@4.17.0, react@~18.2"],
 	["npm run test", 'Run the project script "test"'],
 	["pip install -U requests 'numpy>=2'", 'Install packages: requests, "numpy>=2"'],
 	["npm ci", "Install the project's packages"],
