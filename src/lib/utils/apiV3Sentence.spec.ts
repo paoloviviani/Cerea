@@ -7,7 +7,6 @@ const refusal = (status: number, code: string | undefined) =>
 
 describe("errorSentence", () => {
 	it.each([
-		[401, "unauthenticated"],
 		[503, "gateway_unavailable"],
 		[500, "internal"],
 		[502, undefined],
@@ -17,6 +16,12 @@ describe("errorSentence", () => {
 		);
 		expect(errorSentence(refusal(status, code), "Failed.", (s) => `Status ${s}`)).toBe(
 			`Status ${status}`
+		);
+	});
+
+	it("says to sign in again for a lost sign-in, whatever the screen says otherwise", () => {
+		expect(errorSentence(refusal(401, "unauthenticated"), "Failed.", () => "Failed.")).toBe(
+			"You are signed out. Sign in again."
 		);
 	});
 
