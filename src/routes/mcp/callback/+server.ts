@@ -59,6 +59,10 @@ function back(
 	throw redirect(303, `${url.pathname}${url.search}`);
 }
 
+/** The part of a callback's query that completing it, or saying why not, needs. */
+const finishing = (query: URLSearchParams) =>
+	`?${new URLSearchParams([...query].filter(([name]) => ["state", "code", "error", "iss"].includes(name)))}`;
+
 export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	const signedOut = !locals.user && loginEnabled;
 	// Back from signing in: the callback's own query was kept meanwhile.
@@ -72,18 +76,20 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 
 	const forApp = (state ?? resume ?? "").startsWith(APP_STATE_PREFIX);
 	const home = forApp ? signedInPage() : `${base}/`;
-	// The page names the connector; the web's chat does not need it for a failure. Read without
-	// spending the state, and absent once it is spent or expired.
-	const pending =
-		forApp && state
-			? await collections.mcpOauthPending.findOne({ state }, { projection: { connectorId: 1 } })
-			: null;
-	const failed = pending?.connectorId.toString();
+	// Read without spending the state, and absent once it is spent or expired.
+	const pending = state
+		? await collections.mcpOauthPending.findOne({ state }, { projection: { connectorId: 1 } })
+		: null;
+	// The page names the connector; the web's chat does not need it for a failure.
+	const failed = forApp ? pending?.connectorId.toString() : undefined;
 
 	if (signedOut) {
 		// Declined is the whole story: signing in would change nothing.
 		if (denied === "access_denied") back(signedInPage(), "failed", "declined");
-		const id = resume ?? (state ? keepReturn(cookies, state, url.search) : undefined);
+		// Kept only for a sign-in that is waiting, and only what finishes it: anybody can send a
+		// signed-out browser here.
+		const id =
+			resume ?? (state && pending ? keepReturn(cookies, state, finishing(query)) : undefined);
 		const path = resumePath(id);
 		if (forApp) {
 			const page = new URLSearchParams({ mcp: "failed", mcpDetail: "no-session" });

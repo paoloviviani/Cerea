@@ -14,7 +14,7 @@ const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
 const { testRequest } = await import("#lib/server/__tests__/testRequest.ts");
-const { signedInPage } = await import("#lib/server/mcp/signedInPage.ts");
+const { signedInPage, takeReturn } = await import("#lib/server/mcp/signedInPage.ts");
 const { load } = await import("../signed-in/+page.server");
 const { GET } = await import("./+server");
 
@@ -106,6 +106,42 @@ describe("signed out", () => {
 			const page = await load({ url: location, locals: {} } as never);
 			expect(page).toMatchObject({ problem: "declined", signIn: undefined });
 		}
+	});
+
+	it("keeps a callback only for a state that is pending, and only what finishes it", async () => {
+		const unknown = await call(query("app.never-issued"));
+		expect(unknown.cookies).toEqual([]);
+		expect(unknown.location.searchParams.get("resume")).toBeNull();
+		const web = await call(query("never-issued"));
+		expect(web.cookies).toEqual([]);
+		expect(web.location.searchParams.get("next")).toBeNull();
+		await collections.mcpOauthPending.insertOne({
+			_id: new ObjectId(),
+			state: "waiting",
+			next: "/",
+			connectorId: new ObjectId(),
+			userId: new ObjectId(),
+			sessionId: "s",
+			verifier: "v",
+			createdAt: new Date(),
+			expiresAt: new Date(Date.now() + 60_000),
+		} as never);
+		const { cookies } = await call(
+			`${query("waiting")}&iss=https%3A%2F%2Fas&extra=${"x".repeat(40)}`
+		);
+		const kept = decodeURIComponent(cookies[0].split(";")[0]);
+		expect(kept).toContain("iss=https%3A%2F%2Fas");
+		expect(kept).not.toContain("extra");
+	});
+
+	it("clears the cookie with the attributes it was set with", async () => {
+		const removed = vi.fn();
+		takeReturn({ get: () => "code=c", delete: removed } as never, "a".repeat(16));
+		expect(removed.mock.calls[0][1]).toMatchObject({
+			httpOnly: true,
+			sameSite: "lax",
+			secure: expect.any(Boolean),
+		});
 	});
 
 	it("offers no sign-in link to anywhere but the callback", async () => {

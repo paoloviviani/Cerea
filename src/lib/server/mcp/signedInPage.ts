@@ -25,6 +25,8 @@ const RETURN_MAX_LENGTH = 3800;
 
 const cookieName = (id: string) => `mcp-return-${id}`;
 const cookiePath = () => `${base}/mcp/callback`;
+const cookieOptions = () =>
+	({ path: cookiePath(), httpOnly: true, sameSite: "lax", secure }) as const;
 
 /** The address that finishes a kept callback, or nothing when `id` is not one of ours. */
 export function resumePath(id: string | null | undefined): string | undefined {
@@ -38,13 +40,7 @@ export function keepReturn(cookies: Cookies, state: string, query: string): stri
 	if (encodeURIComponent(query).length > RETURN_MAX_LENGTH) return undefined;
 	const app = state.startsWith(APP_STATE_PREFIX) ? APP_STATE_PREFIX : "";
 	const id = app + createHash("sha256").update(state).digest("base64url").slice(0, 16);
-	cookies.set(cookieName(id), query, {
-		path: cookiePath(),
-		maxAge: RETURN_SECONDS,
-		httpOnly: true,
-		sameSite: "lax",
-		secure,
-	});
+	cookies.set(cookieName(id), query, { ...cookieOptions(), maxAge: RETURN_SECONDS });
 	return id;
 }
 
@@ -52,6 +48,6 @@ export function keepReturn(cookies: Cookies, state: string, query: string): stri
 export function takeReturn(cookies: Cookies, id: string): string | undefined {
 	if (!RETURN_ID.test(id)) return undefined;
 	const query = cookies.get(cookieName(id));
-	if (query) cookies.delete(cookieName(id), { path: cookiePath() });
+	if (query) cookies.delete(cookieName(id), cookieOptions());
 	return query;
 }
