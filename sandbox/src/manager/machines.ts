@@ -50,6 +50,11 @@ export interface MachineEnv {
 	/** True while `settle` swaps the container: the machine is reported as it was, not as stopped. */
 	settling?: boolean;
 	busy: boolean;
+	/**
+	 * Stopped, but not by a stop of the user or the idle timer: the container ended by itself, or a
+	 * start failed. Cleared by a completed stop and by a start that works.
+	 */
+	exited: boolean;
 	/** The home's size (MB) when it was last read: at a stop, or by the reaper. A start is refused above the disk limit. */
 	lastUsageMb: number | null;
 }
@@ -218,6 +223,7 @@ export class MachineManager {
 				startedAt: null,
 				enrolmentInEnv: false,
 				busy: false,
+				exited: false,
 				lastUsageMb: null,
 			});
 		}
@@ -230,6 +236,8 @@ export class MachineManager {
 			env.containerId = c.Id;
 			env.state = info.State?.Running ? "running" : "stopped";
 			env.startedAt = env.state === "running" ? this.now() : null;
+			// A stop removes the container: one that is still there and not running ended by itself.
+			env.exited = env.state === "stopped";
 			env.enrolmentInEnv = (info.Config?.Env ?? []).some((e) =>
 				e.startsWith("GALOPIN_ENROL_CODE=")
 			);
@@ -349,6 +357,7 @@ export class MachineManager {
 			startedAt: null,
 			enrolmentInEnv: false,
 			busy: true,
+			exited: false,
 			lastUsageMb: null,
 		};
 		this.envs.set(keyOf(req.owner, id), env);
@@ -411,6 +420,7 @@ export class MachineManager {
 		);
 		await this.docker.start(env.containerId);
 		env.state = "running";
+		env.exited = false;
 		env.startedAt = this.now();
 		env.enrolmentInEnv = enrolment !== undefined;
 	}
@@ -484,6 +494,7 @@ export class MachineManager {
 		env.busy = true;
 		try {
 			await this.removeContainer(env);
+			env.exited = false;
 		} catch (err) {
 			this.audit.write({
 				action: "machine.stop",
@@ -624,6 +635,7 @@ export class MachineManager {
 		}
 		if (info?.State?.Running) return;
 		env.state = "stopped";
+		env.exited = true;
 		env.startedAt = null;
 		this.audit.write({
 			action: "machine.exited",
@@ -704,6 +716,8 @@ export class MachineManager {
 			await this.removeContainer(env);
 			await this.launch(env);
 		} catch (err) {
+			// Read only once stopped: when the old container is gone and no new one runs, nobody stopped it.
+			env.exited = true;
 			this.audit.write({
 				action: "machine.settle",
 				outcome: "failure",
@@ -835,9 +849,7 @@ export class MachineManager {
 			// Stop and delete are refused (409 environment_busy) while this is true, so Cerea can say
 			// so before it takes anything away.
 			creating: env.settling ? true : this.isCreating(env),
-			// A stop (the user's or the idle timer's) removes the container; one that ended by itself
-			// (a crash, a failed enrolment, a host reboot) is still there until the next start.
-			exited: env.state === "stopped" && env.containerId !== null && !env.busy,
+			exited: !env.settling && env.state === "stopped" && env.exited,
 			idle_stop_minutes: m.idleMinutes,
 			idle_seconds: age === null ? null : Math.round(age),
 			limits: { memory_mb: m.memoryMb, cpus: m.cpus, pids: m.pids, disk_mb: m.diskMb },

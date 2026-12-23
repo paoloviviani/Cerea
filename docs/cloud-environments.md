@@ -237,7 +237,7 @@ An image pinned by digest or a moving tag has no version label, so nothing is fl
 ## Using them
 
 In the Agents panel, where a user pairs a computer, there is **Create cloud environment**, shown when cloud
-environments are on for that user. At the limit it is disabled.
+environments are on for that user. At the limit, pressing it says so.
 
 - While it is being created (creating, starting, pairing, ready), **Stop** and **Delete** are unavailable. If
   it never comes up they work again after ten minutes, and a failed one can always be deleted.

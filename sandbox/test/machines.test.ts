@@ -247,6 +247,25 @@ describe("class P: lifecycle", () => {
 		assert.ok(s.docker.removed.includes(id));
 		assert.equal(s.docker.containers.size, 1);
 	});
+	it("one that ended by itself still says so when its start fails, and a stop does not", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1 });
+		const id = [...s.docker.containers.keys()][0];
+		s.docker.containers.get(id)!.State = { Running: false };
+		assert.equal((await s.machines.view("u1", E1, false)).exited, true);
+		const make = s.docker.createContainer.bind(s.docker);
+		s.docker.createContainer = async () => {
+			throw new Error("no room");
+		};
+		await assert.rejects(s.machines.start("u1", E1));
+		assert.equal(s.docker.containers.size, 0);
+		assert.equal((await s.machines.view("u1", E1, false)).exited, true);
+		s.docker.createContainer = make;
+		await s.machines.start("u1", E1);
+		await s.machines.stop("u1", E1);
+		const stopped = await s.machines.view("u1", E1, false);
+		assert.deepEqual([stopped.state, stopped.exited], ["stopped", false]);
+	});
 	it("a start of a running machine changes nothing", async () => {
 		const s = await ready();
 		await s.machines.create({ owner: "u1", environment: E1 });
@@ -317,6 +336,17 @@ describe("class P: the enrolment code", () => {
 		assert.equal(await settling, true);
 		assert.equal((await s.machines.view("u1", E1)).state, "running");
 		assert.equal((await s.machines.view("u1", E1)).enrolment_in_env, false);
+	});
+	it("a swap whose new container cannot start leaves it stopped by nobody, not by the idle timer", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		s.docker.execAnswers.test = { exitCode: 0 };
+		s.docker.createContainer = async () => {
+			throw new Error("no room");
+		};
+		assert.equal(await s.machines.settle("u1", E1), false);
+		const v = await s.machines.view("u1", E1, false);
+		assert.deepEqual([v.state, v.exited], ["stopped", true]);
 	});
 	it("settleAll replaces only the machines that carry a code and have enrolled", async () => {
 		const s = await ready();

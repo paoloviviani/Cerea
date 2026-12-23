@@ -940,6 +940,21 @@ describe("what a stopped environment says about who stopped it", () => {
 				creating: true,
 				stopped: null,
 			});
+			// past the code's ten minutes the manager is still at it, and refuses a stop or a delete
+			await pastCreation(env.id);
+			expect((await a.status(env.id)).data.environment).toMatchObject({
+				state: "starting",
+				creating: true,
+			});
+			// its container ended: it is not being made any more
+			const key = `${p.user._id.toHexString()}/${env.id}`;
+			state.manager.machines.set(key, { state: "stopped", exited: true });
+			expect((await a.status(env.id)).data.environment).toMatchObject({
+				state: "stopped",
+				creating: false,
+				stopped: null,
+			});
+			state.manager.machines.set(key, { state: "stopped" });
 			// a create cut short (Cerea restarted meanwhile) does not stay "starting" for good
 			await collections.cloudEnvironments.updateOne(
 				{ _id: new ObjectId(env.id) },

@@ -1375,10 +1375,22 @@
 													{/if}
 												</div>
 											{/each}
-											{#if wsActive && agentsOf(tree, ws.id).length === 0}
-												<p class="py-0.5 pl-2 text-xs text-ink-faint">
-													{m["code.nav.no_agents"]()}
-												</p>
+											{#if wsSessionCount === 0}
+												<!-- An empty workspace offers its first session where that
+												     session's row will be. -->
+												<div class="nav-row flex items-center gap-1 pr-1">
+													<button
+														type="button"
+														class="min-w-0 {row(false)}"
+														data-testid="workspace-create-session"
+														onclick={() => (agentDialogFor = ws)}
+													>
+														<LucidePlus class="size-3.5 shrink-0" />
+														<span class="min-w-0 flex-1 truncate"
+															>{m["code.nav.create_session"]()}</span
+														>
+													</button>
+												</div>
 											{/if}
 										</div>
 									{/if}

@@ -4,7 +4,7 @@
  * Docker). The path a user takes: Create cloud environment beside Pair, the progress card, the
  * machine appearing as a row once galopin has connected (a `FakeMachine` on the machine link with
  * the access token Cerea would have handed the container), then Stop, Start, Rename, the idle
- * stop, the limit of three, Delete behind its inline confirmation, and the sign-in notice.
+ * stop, the limit of three (said when pressed), Delete behind its inline confirmation, and the sign-in notice.
  */
 import type { Page } from "playwright/test";
 import { test, expect, E2E_APP_BASE } from "./fixtures";
@@ -107,16 +107,18 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 			timeout: 20_000,
 		});
 
-		// two more: at the limit the button is disabled and says why
+		// two more: at the limit, pressing the button says so for a few seconds
 		await createButton(page).click();
 		await expect(page.getByTestId("cloud-card")).toBeVisible();
 		await expect(page.getByTestId("cloud-card")).toHaveCount(1);
 		await expect(createButton(page)).toBeEnabled({ timeout: 20_000 });
 		await createButton(page).click();
-		await expect(createButton(page)).toBeDisabled();
-		await expect(page.getByTestId("cloud-limit")).toHaveText(/You have 3 of 3 cloud environments/, {
-			timeout: 20_000,
-		});
+		await expect(createButton(page)).toHaveText("Cloud", { timeout: 20_000 }); // done creating
+		const limit = page.getByText(/You have 3 of 3 cloud environments/);
+		await expect(limit).toHaveCount(0);
+		await createButton(page).click();
+		await expect(limit).toBeVisible();
+		await expect(limit).toHaveCount(0, { timeout: 10_000 }); // and it goes away by itself
 		expect(await db.collection("cloudEnvironments").countDocuments({ userId })).toBe(3);
 		expect((await managerState()).machines).toHaveLength(3);
 		const names = (
@@ -179,7 +181,7 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 			.getByTestId("cloud-delete-confirm")
 			.getByRole("button", { name: "Delete", exact: true })
 			.click();
-		await expect(createButton(page)).toBeEnabled({ timeout: 20_000 });
+		await expect(cards).toHaveCount(1, { timeout: 20_000 });
 		expect(await db.collection("cloudEnvironments").countDocuments({ userId })).toBe(2);
 		expect((await managerState()).machines).toHaveLength(2);
 		// the first environment, with its machine row, is untouched
@@ -286,12 +288,14 @@ test("a user whose background sign-in is gone is told to sign in again, with the
 }) => {
 	await seedUser(db, session.sessionId, SUB); // no grant
 	await openPanel(page);
+	await expect(createButton(page)).toBeEnabled();
+	await expect(page.getByTestId("cloud-sign-in-again")).toHaveCount(0); // only when they try
+	await createButton(page).click();
 	await expect(page.getByText("Sign in to Cerea again to use cloud environments")).toBeVisible();
 	await expect(page.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
 		"href",
 		/login\?reauth=1/
 	);
-	await expect(createButton(page)).toBeDisabled();
 	// the server refuses a create too, with its own code (never a raw error in the panel)
 	const r = await page.request.post(`${E2E_APP_BASE}/api/v2/code/cloud`, { data: {} });
 	expect(r.status()).toBe(409);

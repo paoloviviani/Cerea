@@ -571,6 +571,25 @@ describe("CodeNavTree machine rows", () => {
 });
 
 describe("CodeNavTree workspace rows", () => {
+	it("an empty workspace offers Create session in its rail, one with sessions does not", async () => {
+		apiMock.listAgents.mockImplementation(async (id: string) => ({
+			agents: id === "d2" ? [] : (AGENTS[id] ?? []),
+		}));
+		const screen = await mount();
+		const create = screen.getByRole("button", { name: "Create session" });
+		await expect.element(create).toBeVisible();
+		await expect.element(screen.getByText("Agent a1")).toBeVisible();
+		expect(create.elements()).toHaveLength(1);
+		const rail = create.element().closest('[data-testid="workspace-rail"]');
+		expect(rail?.parentElement?.textContent).toContain("beta");
+		// its label starts where a session's row does
+		const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
+		const session = screen.getByText("Agent a1").element().closest("a") as Element;
+		expect(left(create.element())).toBe(left(session));
+		await create.click();
+		await expect.element(screen.getByRole("dialog")).toBeVisible();
+	});
+
 	it("a workspace row links to its screen, with no session in the address", async () => {
 		go("");
 		const screen = await mount([device("d1")]);

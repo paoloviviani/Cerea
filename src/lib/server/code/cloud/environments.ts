@@ -249,7 +249,8 @@ function viewOf(
 	// The manager lists a machine it is still making as stopped (it has no running container yet):
 	// a create it has not answered is on its way up. Bounded, so a create cut short by a restart
 	// of Cerea does not hide what the manager says for good.
-	const beingMade = env.status === "creating" && sinceStart < CREATE_MACHINE_TIMEOUT_MS;
+	const beingMade =
+		env.status === "creating" && machine?.exited !== true && sinceStart < CREATE_MACHINE_TIMEOUT_MS;
 	const state: EnvironmentView["state"] = adminOff
 		? env.status === "failed"
 			? "failed"
@@ -270,11 +271,14 @@ function viewOf(
 		state,
 		// The same window the manager enforces (C235): a create or start is "creating" until it is
 		// ready, but only for as long as the one-time code lives, so a failed one can be deleted.
-		creating: machine?.creating === true || (state === "starting" && sinceStart < ENROLMENT_TTL_MS),
+		// While the manager is still making it, it refuses changes for as long as that takes.
+		creating:
+			machine?.creating === true ||
+			(state === "starting" && (beingMade || sinceStart < ENROLMENT_TTL_MS)),
 		note: off,
 		// The user's Stop is remembered as the row's status; a machine the manager reports stopped
 		// while Cerea last asked for it to run was stopped by the idle timer, unless the manager
-		// says its container ended by itself (one before 0.97 does not say).
+		// says its container ended by itself (an older one does not say).
 		stopped:
 			state !== "stopped"
 				? null
@@ -611,7 +615,8 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 		if (!(err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine"))) {
 			// The manager's own refusal (the window closed on us between the check and the call) is
 			// not a failed delete: do not mark the environment failed.
-			if (err instanceof SandboxError && err.code === "environment_busy") throw busyError();
+			if (err instanceof SandboxError && (err.code === "environment_busy" || err.code === "busy"))
+				throw busyError();
 			await collections.cloudEnvironments.updateOne(
 				{ _id: env._id },
 				{
