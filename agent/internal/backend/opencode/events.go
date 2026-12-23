@@ -135,7 +135,7 @@ func (b *Backend) streamOnce(ctx context.Context, out chan<- backend.BackendEven
 		}
 		raw := strings.Join(dataLines, "\n")
 		dataLines = nil
-		b.handleSSEData(raw, out)
+		b.handleSSEData(ctx, raw, out)
 	}
 	for {
 		if ctx.Err() != nil {
@@ -175,7 +175,7 @@ type sseFrame struct {
 	Data map[string]any `json:"data"`
 }
 
-func (b *Backend) handleSSEData(raw string, out chan<- backend.BackendEvent) {
+func (b *Backend) handleSSEData(ctx context.Context, raw string, out chan<- backend.BackendEvent) {
 	var frame sseFrame
 	if json.Unmarshal([]byte(raw), &frame) != nil || frame.Type == "" {
 		return
@@ -200,7 +200,7 @@ func (b *Backend) handleSSEData(raw string, out chan<- backend.BackendEvent) {
 			b.asm.dirs[sid] = dir
 			b.asm.mu.Unlock()
 		} else {
-			dir = b.sessionDir(sid)
+			dir = b.sessionDir(ctx, sid)
 		}
 	}
 	// A session's agent or model changed by something other than galopin's own write (a command
@@ -226,7 +226,7 @@ func (b *Backend) handleSSEData(raw string, out chan<- backend.BackendEvent) {
 	}
 	if frame.Type == "session.renamed" && sid != "" {
 		// the 1.x session.updated carried the whole session: read it
-		if info := b.fetchSessionInfo(sid); info != nil {
+		if info := b.fetchSessionInfo(ctx, sid); info != nil {
 			for _, be := range b.translateEvent(dir, "session.updated", map[string]any{"info": info}) {
 				out <- be
 			}

@@ -152,23 +152,23 @@ func (b *Backend) noteDir(dir string) {
 
 // sessionDir is a session's directory as events or listings showed it, else as
 // the session record says ("" when unknown).
-func (b *Backend) sessionDir(sessionID string) string {
+func (b *Backend) sessionDir(ctx context.Context, sessionID string) string {
 	b.asm.mu.Lock()
 	dir := b.asm.dirs[sessionID]
 	b.asm.mu.Unlock()
 	if dir != "" {
 		return dir
 	}
-	if info := b.fetchSessionInfo(sessionID); info != nil {
+	if info := b.fetchSessionInfo(ctx, sessionID); info != nil {
 		return getStr(info, "directory")
 	}
 	return ""
 }
 
 // fetchSessionInfo reads one session as a 1.x info map, nil when it cannot be read.
-func (b *Backend) fetchSessionInfo(sessionID string) map[string]any {
+func (b *Backend) fetchSessionInfo(ctx context.Context, sessionID string) map[string]any {
 	var m map[string]any
-	ctx, cancel := context.WithTimeout(context.Background(), doJSONTimeout)
+	ctx, cancel := context.WithTimeout(ctx, doJSONTimeout)
 	defer cancel()
 	if err := b.doData(ctx, http.MethodGet, "/api/session/"+url.PathEscape(sessionID), nil, &m); err != nil || m == nil {
 		return nil
@@ -451,7 +451,7 @@ func (b *Backend) sessionOrDefaultModel(ctx context.Context, sessionID string) s
 		}
 	}
 	var def map[string]any
-	if err := b.doData(ctx, http.MethodGet, withLoc("/api/model/default", b.sessionDir(sessionID)), nil, &def); err == nil {
+	if err := b.doData(ctx, http.MethodGet, withLoc("/api/model/default", b.sessionDir(ctx, sessionID)), nil, &def); err == nil {
 		return modelRefString(def)
 	}
 	return ""
@@ -571,20 +571,25 @@ func (b *Backend) Cancel(ctx context.Context, _ string, sessionID string) error 
 	if err := b.doJSON(ctx, http.MethodPost, base+"/interrupt", nil, nil); err != nil {
 		return err
 	}
-	b.rejectPending(ctx, base)
+	// Messages made from here on belong to a later turn: ids ascend with time.
+	b.rejectPending(ctx, base, mintMessageID())
 	return nil
 }
 
 // rejectPending rejects what an interrupted session is still asking: the ask of
 // a tool that opencode does not ask for itself outlives the interrupt. With no
-// message, so that nothing carries on.
-func (b *Backend) rejectPending(ctx context.Context, base string) {
+// message, so that nothing carries on. Only the asks of messages before `before`:
+// a prompt sent after the interrupt may be asking already.
+func (b *Backend) rejectPending(ctx context.Context, base, before string) {
 	var pending []any
 	if err := b.doData(ctx, http.MethodGet, base+"/permission", nil, &pending); err != nil {
 		b.cfg.Logf("opencode: could not list what a stopped session still asks: %v", err)
 		return
 	}
 	for _, p := range asMaps(pending) {
+		if getStr(getMap(p, "source"), "messageID") >= before {
+			continue
+		}
 		err := b.doJSON(ctx, http.MethodPost, base+"/permission/"+url.PathEscape(getStr(p, "id"))+"/reply", map[string]any{"decision": "reject"}, nil)
 		if err != nil && !strings.Contains(err.Error(), "PermissionNotFoundError") {
 			b.cfg.Logf("opencode: could not withdraw an ask of a stopped session: %v", err)

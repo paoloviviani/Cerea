@@ -6,12 +6,13 @@ package opencode
 //   - Its permission hook turns every allow into an ask, for every agent and
 //     subagent, whenever the agent was added; the machine's denies stay denies.
 //     It has the last word over agents' rules and plugins loaded at start.
-//   - It asks before every tool but opencode's own that ask for themselves and
-//     galopin's, both recognised by their registration.
+//   - opencode's own tools ask by themselves, and galopin's ask through
+//     galopin. The plugin asks for the tools that plugins and MCP servers add.
 //   - It lists tools directly instead of behind Code Mode, which is denied.
 //
 // An agent's own explicit deny returns before the hook runs, and a hook that
-// throws fails the call. Checked against opencode 2.5.1
+// throws fails the call. The floor is not a sandbox for plugins, which run as
+// the user. Checked against opencode 2.5.1
 // (project_agents_it_test.go, plugin_tools_it_test.go).
 
 import (
@@ -28,6 +29,7 @@ import (
 	"galopin/internal/backend"
 	"galopin/internal/decide"
 	"galopin/internal/fsutil"
+	"galopin/internal/permrules"
 )
 
 const (
@@ -62,17 +64,17 @@ var selfAskingTools = []string{
 	"opencode_list_mcp_resources", "opencode_read_mcp_resource", "opencode_worktree_remove",
 }
 
-// floorPluginJS takes, as JSON, the machine's denied actions, the tools that
-// are not asked for when opencode or galopin registered them, and the names
-// another tool is asked for under a different one.
+// floorPluginJS takes, as JSON, the machine's denied actions, opencode's and
+// galopin's own tools, the names another tool is asked for under a different
+// one, and the narrower list of those for a tool with a namespace.
 const floorPluginJS = `// Written by galopin at every start; do not edit. Every tool call asks galopin.
 const denied = new Set(%s);
 const asks = new Set(%s);
 const named = new Set(%s);
+const unasked = new Set(%s);
 
 // galopin's tools plugin adds its input schemas here; whichever loads first makes it.
 const galopin = (globalThis[Symbol.for("galopin.tools")] ??= new Set());
-// opencode's own tools carry a function as input schema, a plugin's carry JSON Schema.
 const own = (t) => t !== undefined && asks.has(t.id) && (typeof t.input === "function" || galopin.has(t.input));
 
 export default {
@@ -94,13 +96,24 @@ export default {
       });
     };
     await listDirectly();
-    // Per call, actions let through once without a card: already asked for
-    // below, or asked only so that a deny of that name applies.
+    // A tool with a namespace (an MCP server's) asks again itself: per call,
+    // that ask is let through once, for the same session, message and input.
     const passes = new Map();
     const callKey = (sessionID, messageID, id) => sessionID + " " + messageID + " " + id;
-    const pass = (key, names) => {
-      passes.set(key, new Set(names));
-      if (passes.size > 1000) passes.delete(passes.keys().next().value);
+    const sorted = (_, v) => v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v;
+    const bind = (sessionID, messageID, input) => JSON.stringify([sessionID, messageID, input], sorted);
+    // One-time values of the asks made below only so that a deny applies.
+    const probes = new Set();
+    const passed = (e) => {
+      // galopinAsk marks this plugin's own asks, which no pass serves.
+      const probe = e.metadata?.galopinAsk;
+      if (probe !== undefined) return probes.delete(probe);
+      if (!e.source || e.metadata?.input === undefined) return false;
+      const want = bind(e.sessionID, e.source.messageID, e.metadata.input);
+      for (const p of passes.values()) if (p.bind === want && p.names.delete(e.action)) return true;
+      return false;
     };
     await ctx.session.hook("context", async (e) => {
       // The session's calls have ended, however they ended.
@@ -113,37 +126,43 @@ export default {
     await ctx.permission.hook("evaluate", (e) => {
       if (denied.has(e.action)) e.effect = "deny";
       else if (e.effect !== "deny") {
-        const names = e.source && passes.get(callKey(e.sessionID, e.source.messageID, e.source.id));
-        e.effect = e.resources.every((r) => r === "*") && names?.delete(e.action) ? "allow" : "ask";
+        e.effect = e.resources.every((r) => r === "*") && passed(e) ? "allow" : "ask";
       }
     });
     await ctx.tool.hook("execute.before", async (e) => {
-      let tool;
-      // A lookup that fails leaves tool unknown, which is asked for.
-      try { tool = (await ctx.tool.list()).find((t) => t.id === e.tool); } catch {}
+      // The registration this call runs, as the model was given it; the current
+      // list only when the event lacks it. An unknown tool is asked for.
+      let tool = e.info;
+      if (!tool) try { tool = (await ctx.tool.list()).find((t) => t.id === e.tool); } catch {}
       if (own(tool)) return;
       const names = [e.tool, tool?.options?.permission].filter(Boolean);
       // Throwing, here or in assert: the tool does not run and the model reads why.
       if (names.some((n) => denied.has(n))) throw new Error("This computer does not allow " + e.tool + ".");
-      const action = named.has(e.tool) ? "plugin_" + e.tool : e.tool;
-      const key = callKey(e.sessionID, e.messageID, e.id);
-      const assert = (name) => ctx.permission.assert({
+      const renamed = tool?.options?.namespace ? unasked : named;
+      const action = renamed.has(e.tool) ? "plugin_" + e.tool : e.tool;
+      const assert = (name, galopinAsk) => ctx.permission.assert({
         sessionID: e.sessionID,
         agent: e.agent,
         action: name,
         resources: ["*"],
-        metadata: { input: e.input ?? {} },
+        metadata: { input: e.input ?? {}, galopinAsk },
         source: { type: "tool", messageID: e.messageID, id: e.id },
       });
       // An agent's own deny of the tool's name or permission still applies.
       for (const name of new Set(names)) {
         if (name === action) continue;
-        pass(key, [name]);
-        try { await assert(name); } finally { passes.delete(key); }
+        const probe = crypto.randomUUID();
+        probes.add(probe);
+        try { await assert(name, probe); } finally { probes.delete(probe); }
       }
-      await assert(action);
-      // A tool that also asks for itself (an MCP server's) shows one card.
-      pass(key, names);
+      // Never a probe, so that it is a card.
+      await assert(action, "card");
+      if (!tool?.options?.namespace) return;
+      passes.set(callKey(e.sessionID, e.messageID, e.id), {
+        bind: bind(e.sessionID, e.messageID, e.input ?? {}),
+        names: new Set(names),
+      });
+      if (passes.size > 1000) passes.delete(passes.keys().next().value);
     });
     await ctx.tool.hook("execute.after", (e) => { passes.delete(callKey(e.sessionID, e.messageID, e.id)); });
   },
@@ -203,11 +222,20 @@ func writeFloorPlugin(cfg Config) (string, error) {
 			asks = append(asks, t.name) // galopin asks for its own tools itself (tools.go)
 		}
 	}
+	// A tool with a namespace (an MCP server's) keeps its name, and the stored
+	// exceptions under it, unless that name would run without a card.
+	unasked := []string{}
+	for _, name := range named {
+		if runsWithoutCard(name) {
+			unasked = append(unasked, name)
+		}
+	}
 	deniedJSON, _ := json.Marshal(denied)
 	asksJSON, _ := json.Marshal(asks)
 	namedJSON, _ := json.Marshal(named)
+	unaskedJSON, _ := json.Marshal(unasked)
 	path := filepath.Join(dir, "index.js")
-	body := []byte(fmt.Sprintf(floorPluginJS, deniedJSON, asksJSON, namedJSON))
+	body := []byte(fmt.Sprintf(floorPluginJS, deniedJSON, asksJSON, namedJSON, unaskedJSON))
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, body) {
 		return dir, os.Chmod(path, 0o600)
 	}
@@ -215,6 +243,13 @@ func writeFloorPlugin(cfg Config) (string, error) {
 		return "", fmt.Errorf("writing the permission plugin: %w", err)
 	}
 	return dir, nil
+}
+
+// runsWithoutCard says whether Ask runs a request of that name with no card.
+func runsWithoutCard(name string) bool {
+	res := decide.Decide(decide.Policy{}, decide.State{Mode: permrules.Ask},
+		decide.Request{Key: name, Patterns: []string{"*"}, Workspace: "/workspace"})
+	return res.Verdict == decide.Once
 }
 
 // joinPlugins concatenates config `plugins` arrays: mergeConfig replaces an
@@ -320,7 +355,7 @@ func (b *Backend) confirmFloor(ctx context.Context, workspaceDir, sessionID stri
 	}
 	dir := ""
 	if sessionID != "" {
-		dir = b.sessionDir(sessionID)
+		dir = b.sessionDir(ctx, sessionID)
 	}
 	if dir == "" {
 		dir = workspaceDir
@@ -432,17 +467,23 @@ func (b *Backend) checkRunningSessions(ctx context.Context, dir string) {
 	if ids, err := b.runningIn(ctx, dir); err == nil && len(ids) == 0 {
 		return
 	}
-	stop := func(seen string) { b.interruptRunning(ctx, dir, seen) }
-	if state, seen := b.awaitFloor(ctx, dir, want, floorRestoreWait, floorRestoreWait, stop); state != floorActive {
-		stop(seen)
+	wrong := func(seen string) { b.interruptRunning(ctx, dir, want, floorWrong, seen) }
+	if state, seen := b.awaitFloor(ctx, dir, want, floorRestoreWait, floorRestoreWait, wrong); state != floorActive {
+		b.interruptRunning(ctx, dir, want, state, seen)
 	}
 }
 
 // interruptRunning stops the turns running in dir, trying again when they
-// cannot be listed or one cannot be stopped.
-func (b *Backend) interruptRunning(ctx context.Context, dir, why string) {
+// cannot be listed or one cannot be stopped. When the plugins could not be read,
+// they are read again before each try, and an active plugin ends it.
+func (b *Backend) interruptRunning(ctx context.Context, dir, want string, state floorState, why string) {
 	delay := floorCheckPoll
 	for range floorInterruptTries {
+		if state == floorUnreachable {
+			if now, _ := b.floorState(ctx, dir, want); now == floorActive {
+				return
+			}
+		}
 		ids, err := b.runningIn(ctx, dir)
 		if ctx.Err() != nil {
 			return
@@ -484,7 +525,10 @@ func (b *Backend) runningIn(ctx context.Context, dir string) ([]string, error) {
 	var out []string
 	var unread error
 	for id := range active {
-		switch d := b.sessionDir(id); {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		switch d := b.sessionDir(ctx, id); {
 		case d == "":
 			unread = fmt.Errorf("could not read the folder of session %s", id)
 		case sameDir(d, dir):
