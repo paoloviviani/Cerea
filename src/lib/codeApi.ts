@@ -478,7 +478,9 @@ export async function createWorkspace(
 
 /** Every session on the device, across its workspaces — the daemon groups
  * them by `workspaceId`, which is what the tree needs in one call. */
-export async function listAgents(deviceId: string): Promise<{ agents: CodeAgentSession[] }> {
+export async function listAgents(
+	deviceId: string
+): Promise<{ agents: CodeAgentSession[]; complete?: boolean }> {
 	return call(agentsList, { query: { device: deviceId } });
 }
 

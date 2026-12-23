@@ -315,7 +315,10 @@ The ring in the message box shows how full the model's context is (or a token co
 
 A session's **⋯** menu has **Schedule this…** ([Schedules](schedules.md)), **Permissions…**,
 **Rename**, **Archive** and **Delete**. Archive and Delete both remove the
-session, its transcript and its attached files for good; files on the computer are untouched.
+session, its transcript and its attached files for good; files on the computer are untouched. If the
+computer's engine cannot delete sessions, refuses, or does not answer, the panel says so instead. A computer
+with an older galopin on an engine other than opencode cannot confirm a delete: the panel says the session may
+come back, and updating galopin there fixes it.
 
 **Remove computer** and it is refused from then on; to pair it again, run `enroll` again, which makes
 a new computer. Cerea also asks where you sign in to end that computer's sign-in, also when it is off.

@@ -234,6 +234,13 @@ func (b *Backend) revertPoint(ctx context.Context, sessionID string) string {
 }
 
 func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]backend.Session, error) {
+	out, _, err := b.ListSessionsComplete(ctx, workspaceDir)
+	return out, err
+}
+
+// ListSessionsComplete implements backend.CompleteLister.
+func (b *Backend) ListSessionsComplete(ctx context.Context, workspaceDir string) ([]backend.Session, bool, error) {
+	complete := true
 	var out []backend.Session
 	cursor := ""
 	for page := 0; page < 50; page++ {
@@ -251,7 +258,7 @@ func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]back
 			} `json:"cursor"`
 		}
 		if err := b.doJSON(ctx, http.MethodGet, path, nil, &env); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, m := range env.Data {
 			info := sessionInfoV1(m)
@@ -265,11 +272,14 @@ func (b *Backend) ListSessions(ctx context.Context, workspaceDir string) ([]back
 			break
 		}
 		cursor = env.Cursor.Next
+		if page == 49 {
+			complete = false
+		}
 	}
 	if out == nil {
 		out = []backend.Session{}
 	}
-	return out, nil
+	return out, complete, nil
 }
 
 func (b *Backend) GetSession(ctx context.Context, _ string, sessionID string) (backend.Session, error) {
@@ -354,15 +364,20 @@ func (b *Backend) RenameSession(ctx context.Context, _ string, sessionID, title 
 }
 
 func (b *Backend) DeleteSession(ctx context.Context, _ string, sessionID string) error {
+	err := b.doJSON(ctx, http.MethodDelete, "/api/session/"+url.PathEscape(sessionID), nil, nil)
+	// A 404 is already deleted (from another place, or by opencode itself): the
+	// state the caller asked for.
+	if err != nil && !notFound(err) {
+		var answered *statusError
+		if !errors.As(err, &answered) {
+			b.cfg.Logf("opencode: deleting %s: %v", sessionID, err)
+			return backend.ErrDeleteNoAnswer
+		}
+		return err
+	}
 	b.att.Forget(sessionID)
 	b.diffs.Forget(sessionID)
-	err := b.doJSON(ctx, http.MethodDelete, "/api/session/"+url.PathEscape(sessionID), nil, nil)
-	if notFound(err) {
-		// Already deleted (from another place, or by opencode itself): the
-		// state the caller asked for.
-		return nil
-	}
-	return err
+	return nil
 }
 
 // forgetSelection drops the record of the agent/model last written to a session, so the next
