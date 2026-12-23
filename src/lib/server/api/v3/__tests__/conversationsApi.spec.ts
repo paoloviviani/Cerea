@@ -499,6 +499,36 @@ describe("a chat stored by an earlier version", () => {
 	});
 });
 
+describe("refusals that name their field", () => {
+	it("names a title that is too long and a list of knowledge bases that is", async () => {
+		const { owner } = await twoUsers();
+		const params = { id: (await conversationOf(owner)).toString() };
+		const long = await call(one.PATCH, owner, { params, body: { title: "x".repeat(101) } });
+		expect([long.status, long.body.fields]).toEqual([400, ["body.title"]]);
+		const ids = Array.from({ length: 21 }, () => new ObjectId().toString());
+		const many = await call(one.PATCH, owner, { params, body: { knowledgeBaseIds: ids } });
+		expect([many.status, many.body.fields]).toEqual([400, ["body.knowledgeBaseIds"]]);
+	});
+
+	it("leaves a member's chat to its author, project owner or not", async () => {
+		const { owner, stranger: member } = await twoUsers();
+		const projectId = new ObjectId();
+		await collections.projects.insertOne({
+			_id: projectId,
+			userId: owner.user._id,
+			name: "P",
+			shares: [],
+		} as never);
+		const _id = await conversationOf(member, { projectId });
+		const res = await call(one.PATCH, owner, {
+			params: { id: _id.toString() },
+			body: { projectId: null },
+		});
+		expect(res.status).toBe(404);
+		expect((await collections.conversations.findOne({ _id }))?.projectId).toEqual(projectId);
+	});
+});
+
 describe("sub-agents and tasks", () => {
 	it("lists and pages a transcript", async () => {
 		const { owner } = await twoUsers();
