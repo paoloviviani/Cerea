@@ -2659,6 +2659,19 @@
 							"minimum": 1,
 							"maximum": 100
 						}
+					},
+					{
+						"name": "all",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "Every message in one answer, for the web interface's own session. Ignored for an app, which reads pages.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
+						}
 					}
 				],
 				"responses": {
@@ -3201,6 +3214,9 @@
 					"partDelta": {
 						"$ref": "#/components/schemas/Event_streamMessageEvents_partDelta"
 					},
+					"partEdit": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_partEdit"
+					},
 					"partEnd": {
 						"$ref": "#/components/schemas/Event_streamMessageEvents_partEnd"
 					},
@@ -3298,7 +3314,7 @@
 				],
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `partReset`: `#/components/schemas/Event_streamMessageEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamMessageEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamMessageEvents_partDelta`\n- `partEnd`: `#/components/schemas/Event_streamMessageEvents_partEnd`\n- `status`: `#/components/schemas/Event_streamMessageEvents_status`\n- `title`: `#/components/schemas/Event_streamMessageEvents_title`\n- `tool`: `#/components/schemas/Event_streamMessageEvents_tool`\n- `file`: `#/components/schemas/Event_streamMessageEvents_file`\n- `finalAnswer`: `#/components/schemas/Event_streamMessageEvents_finalAnswer`\n- `reasoning`: `#/components/schemas/Event_streamMessageEvents_reasoning`\n- `routerMetadata`: `#/components/schemas/Event_streamMessageEvents_routerMetadata`\n- `turnStats`: `#/components/schemas/Event_streamMessageEvents_turnStats`\n- `elicitation`: `#/components/schemas/Event_streamMessageEvents_elicitation`\n- `plan`: `#/components/schemas/Event_streamMessageEvents_plan`\n- `subAgent`: `#/components/schemas/Event_streamMessageEvents_subAgent`\n- `browse`: `#/components/schemas/Event_streamMessageEvents_browse`\n- `memory`: `#/components/schemas/Event_streamMessageEvents_memory`\n- `turnState`: `#/components/schemas/Event_streamMessageEvents_turnState`\n- `backgroundTask`: `#/components/schemas/Event_streamMessageEvents_backgroundTask`\n- `codeExecution`: `#/components/schemas/Event_streamMessageEvents_codeExecution`\n- `agentSession`: `#/components/schemas/Event_streamMessageEvents_agentSession`\n- `compaction`: `#/components/schemas/Event_streamMessageEvents_compaction`\n- `draft`: `#/components/schemas/Event_streamMessageEvents_draft`\n- `end`: `#/components/schemas/Event_streamMessageEvents_end`\n- `events_expired`: `#/components/schemas/Event_streamMessageEvents_events_expired`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `partReset`: `#/components/schemas/Event_streamMessageEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamMessageEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamMessageEvents_partDelta`\n- `partEdit`: `#/components/schemas/Event_streamMessageEvents_partEdit`\n- `partEnd`: `#/components/schemas/Event_streamMessageEvents_partEnd`\n- `status`: `#/components/schemas/Event_streamMessageEvents_status`\n- `title`: `#/components/schemas/Event_streamMessageEvents_title`\n- `tool`: `#/components/schemas/Event_streamMessageEvents_tool`\n- `file`: `#/components/schemas/Event_streamMessageEvents_file`\n- `finalAnswer`: `#/components/schemas/Event_streamMessageEvents_finalAnswer`\n- `reasoning`: `#/components/schemas/Event_streamMessageEvents_reasoning`\n- `routerMetadata`: `#/components/schemas/Event_streamMessageEvents_routerMetadata`\n- `turnStats`: `#/components/schemas/Event_streamMessageEvents_turnStats`\n- `elicitation`: `#/components/schemas/Event_streamMessageEvents_elicitation`\n- `plan`: `#/components/schemas/Event_streamMessageEvents_plan`\n- `subAgent`: `#/components/schemas/Event_streamMessageEvents_subAgent`\n- `browse`: `#/components/schemas/Event_streamMessageEvents_browse`\n- `memory`: `#/components/schemas/Event_streamMessageEvents_memory`\n- `turnState`: `#/components/schemas/Event_streamMessageEvents_turnState`\n- `backgroundTask`: `#/components/schemas/Event_streamMessageEvents_backgroundTask`\n- `codeExecution`: `#/components/schemas/Event_streamMessageEvents_codeExecution`\n- `agentSession`: `#/components/schemas/Event_streamMessageEvents_agentSession`\n- `compaction`: `#/components/schemas/Event_streamMessageEvents_compaction`\n- `draft`: `#/components/schemas/Event_streamMessageEvents_draft`\n- `end`: `#/components/schemas/Event_streamMessageEvents_end`\n- `events_expired`: `#/components/schemas/Event_streamMessageEvents_events_expired`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -8662,7 +8678,7 @@
 						"$ref": "#/components/schemas/ReplyState"
 					},
 					"systemPrompt": {
-						"description": "The instructions this chat was started with.",
+						"description": "The model's default instructions, as they were when the chat was started. Absent when it has none.",
 						"type": "string"
 					},
 					"rootMessageId": {
@@ -9417,6 +9433,34 @@
 					"text"
 				]
 			},
+			"Event_streamMessageEvents_partEdit": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"edit": {
+						"type": "object",
+						"properties": {
+							"old": {
+								"type": "string"
+							},
+							"new": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"old",
+							"new"
+						]
+					}
+				},
+				"required": [
+					"id",
+					"edit"
+				],
+				"description": "One more replacement of an artifact update, as soon as it is complete."
+			},
 			"Event_streamMessageEvents_partEnd": {
 				"type": "object",
 				"properties": {
@@ -10113,7 +10157,7 @@
 						"type": "string"
 					},
 					"edits": {
-						"description": "For an artifact update, the replacements to make, once the block has ended.",
+						"description": "For an artifact update, the replacements to make: while the block is still arriving, those completed so far.",
 						"type": "array",
 						"items": {
 							"type": "object",

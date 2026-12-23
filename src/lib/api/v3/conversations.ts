@@ -76,7 +76,12 @@ export const conversationSchema = z
 		updatedAt: z.string(),
 		lastActivityAt: z.string(),
 		reply: replyState.optional().describe("The last reply's state, when it has one."),
-		systemPrompt: z.string().optional().describe("The instructions this chat was started with."),
+		systemPrompt: z
+			.string()
+			.optional()
+			.describe(
+				"The model's default instructions, as they were when the chat was started. Absent when it has none."
+			),
 		rootMessageId: z
 			.string()
 			.optional()

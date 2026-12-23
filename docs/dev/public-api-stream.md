@@ -16,14 +16,17 @@ Reading a chat and following a reply (ADR 0169, section 7). Sending and stopping
 whole tree, or with `leaf` the branch ending there. A message has `parentId` and `children`, so an
 app can draw the branches. Which replies are being written is read before their content, so a turn
 that ends meanwhile is listed as unfinished, with its `eventNumber`: following it gives the rest.
-A cursor whose message was deleted is `invalid_cursor`: start again.
+A cursor whose message was deleted is `invalid_cursor`: start again. `all=true` gives every message
+in one answer to the web interface's own session, which shows a whole chat and would otherwise have
+it read again for each page. An app's request is paged as without it: an answer's size has no bound.
 
 A reply has `parts` (its text, in order), `updates` (what else happened) and `status`. While it is
 `running`, `waiting` or `awaiting_input` it also has `eventNumber`: what it holds includes every
 event up to that number.
 
 **Parts** are `text`, `reasoning` or `artifact`. No mark in the text needs parsing. An artifact
-part with `operation: "update"` has no text; its `edits` come once the block has ended.
+part with `operation: "update"` has no text; `edits` are its replacements, those completed so far
+while the block is still arriving.
 
 **Updates** keep the stored kinds and names (`src/lib/types/MessageUpdate.ts`). Each is one object:
 `type`, `subtype` for `tool`, `elicitation`, `codeExecution` and `reasoning`, `id` (what it is
@@ -72,8 +75,11 @@ is at the top of `serialize/message.ts`.
 **The web interface's own session** also gets a `web` object on a conversation, a message, a file
 and an update (`serialize/web.ts`): stored fields the contract does not publish, among them stored
 hashes, inline bytes, whole values where the published ones are cut, and the values a redaction hid.
-It is not part of the contract and may change with the page. An app's token never gets it, so the
-limits above are what an app sees. `src/lib/utils/apiReply.ts` reads it back into the shapes the
+It is not part of the contract and may change with the page. It is given to the session of the
+cookie (or a visitor's, where there is no sign-in), which the hook names (`locals.webSession`): an
+app's token never gets it, so the limits above are what an app sees. Where `web` holds a tool's
+values whole, the cut ones are not sent beside them. A running reply's message also has the stored
+previews of calls being written (`web.drafts`). `src/lib/utils/apiReply.ts` reads it back into the shapes the
 chat page's components use.
 
 ## The stream
@@ -86,6 +92,7 @@ chat page's components use.
 | `partReset`      | `from`: drop the part at this index and after it |
 | `partStart`      | `index`, `part` (type, id, artifact fields)      |
 | `partDelta`      | `id`, `text` to append                           |
+| `partEdit`       | `id`, `edit`: one more replacement of an update  |
 | `partEnd`        | `id`, `complete`, `edits` for an update          |
 | an update kind   | the update object, the event named as its `type` |
 | `draft`          | what is being written now (below), no number     |
@@ -188,6 +195,7 @@ on each event:
   partReset   -> parts.length = from
   partStart   -> parts[index] = part, with text ""
   partDelta   -> parts[id].text += text
+  partEdit    -> append edit to parts[id].edits
   partEnd     -> parts[id].complete = complete (and edits)
   end         -> close; the reply is over
   events_expired -> close; read the messages again and start over

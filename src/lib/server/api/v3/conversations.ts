@@ -262,7 +262,7 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 					},
 				}
 			: {}),
-		systemPrompt: conv.preprompt ?? undefined,
+		systemPrompt: conv.preprompt || undefined,
 		rootMessageId: conv.rootMessageId ?? undefined,
 		projectDefaults,
 		plan: conv.plan ?? undefined,

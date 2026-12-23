@@ -10,6 +10,7 @@ import {
 	type Update,
 	type UpdateKind,
 } from "#lib/api/v3/replyEvents.ts";
+import type { z } from "zod";
 import { logger } from "#lib/server/logger.ts";
 import {
 	MessageCodeExecutionUpdateType,
@@ -178,7 +179,7 @@ async function publish(
 	const kind = update.type as UpdateKind;
 	const { subtype, ...rest } = source as Payload & { subtype?: string };
 	delete rest.type;
-	const schema = payloadSchemas[kind];
+	const schema = Object.hasOwn(payloadSchemas, kind) ? payloadSchemas[kind] : undefined;
 	const subtypes = UPDATE_SUBTYPES[kind];
 	const required = subtypes ? subtypes[subtype ?? ""] : [];
 	const stored = withoutNulls(rest) as Payload & Given;
@@ -202,15 +203,33 @@ async function publish(
 				update.type === MessageUpdateType.FinalAnswer ? ["text"] : []
 			)
 		: undefined;
-	if (!fits && !kept) return null;
+	// A kind with no schema has no event to go out under, stored fields or not.
+	if (!fits && (!kept || !schema)) return null;
+	const sent =
+		given && kept && BOUNDED_KINDS.has(kind) ? withoutRepeated(kind, given, kept) : given;
 	return updateSchema.parse({
 		type: kind,
 		subtype: subtypes ? subtype : undefined,
 		id: updateId(update) ?? kind,
 		afterPart,
-		[kind]: given || undefined,
+		[kind]: sent || undefined,
 		web: kept,
 	});
+}
+
+/**
+ * The web reads `web` over the published fields, so what is there whole is not sent cut beside it.
+ * A list the schema requires is sent empty.
+ */
+function withoutRepeated(kind: UpdateKind, payload: Payload, web: Payload): Payload {
+	const shape: Record<string, z.ZodType> = payloadSchemas[kind].shape;
+	const out = { ...payload };
+	for (const key of Object.keys(web)) {
+		if (out[key] === undefined) continue;
+		if (shape[key]?.safeParse(undefined).success) delete out[key];
+		else if (Array.isArray(out[key])) out[key] = [];
+	}
+	return out;
 }
 
 /**

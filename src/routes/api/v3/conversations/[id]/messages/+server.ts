@@ -78,7 +78,9 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 		if (at === -1) throw new ApiProblem("invalid_cursor", "This cursor is not valid here.");
 		from = at + 1;
 	}
-	const page = newestFirst.slice(from, from + query.limit);
+	// The page shows a whole chat: in pages it would be read again for each one.
+	const size = query.all && isWebSession(locals) ? newestFirst.length : query.limit;
+	const page = newestFirst.slice(from, from + size);
 
 	// And once more after it, for a turn that began, or began and ended, in between.
 	const liveAfter = await liveReplies(conversationId);

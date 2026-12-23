@@ -5,8 +5,14 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import type { Message, MessageFile } from "#lib/types/Message.ts";
+import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
-export const isWebSession = (locals: App.Locals): boolean => !locals.appSignIn;
+/**
+ * Asks for the session the hook read from the cookie, or made where there is no sign-in: any other
+ * way of calling the API gets nothing of this without being named here.
+ */
+export const isWebSession = (locals: App.Locals): boolean =>
+	locals.webSession === true && !locals.appSignIn;
 
 const some = (fields: Record<string, unknown>): Record<string, unknown> | undefined => {
 	const set = Object.entries(fields).filter(([, value]) => value !== undefined);
@@ -33,12 +39,22 @@ export function webFile(file: MessageFile): Record<string, unknown> | undefined 
 	return some({ type, value, version, extracted, pageImages });
 }
 
+/** `unfinished`: the reply is still being written, so its stored previews are of use. */
 export function webMessage(
 	message: Message,
-	deletedParts: Record<string, unknown> | undefined
+	deletedParts: Record<string, unknown> | undefined,
+	unfinished: boolean
 ): Record<string, unknown> | undefined {
 	const route = message.routerMetadata;
+	const drafts = unfinished
+		? message.updates?.filter(
+				(update) =>
+					update.type === MessageUpdateType.ArtifactDraft ||
+					update.type === MessageUpdateType.ToolDraft
+			)
+		: undefined;
 	return some({
+		drafts: drafts?.length ? drafts : undefined,
 		generationId: message.generationId,
 		materializedSeq: message.materializedSeq,
 		interrupted: message.interrupted,

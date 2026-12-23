@@ -99,7 +99,17 @@ export const listMessagesEndpoint = defineEndpoint({
 	summary:
 		"A chat's messages, the newest first: the whole tree, or with `leaf` only the branch that ends there.",
 	params: z.object({ id: z.string() }),
-	query: z.object({ leaf: z.string().min(1).max(200).optional(), ...pageQuery() }),
+	query: z.object({
+		leaf: z.string().min(1).max(200).optional(),
+		...pageQuery(),
+		all: z
+			.enum(["true", "false"])
+			.transform((value) => value === "true")
+			.optional()
+			.describe(
+				"Every message in one answer, for the web interface's own session. Ignored for an app, which reads pages."
+			),
+	}),
 	response: pageOf(messageSchema),
 	errors: ["not_found", "invalid_cursor"],
 });

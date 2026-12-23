@@ -23,16 +23,25 @@ import {
 import { ToolResultStatus } from "#lib/types/Tool.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
-import { collectArtifacts } from "#lib/utils/artifacts.ts";
+import {
+	collectArtifacts,
+	splitArtifactSegments,
+	stripArtifacts,
+	type ArtifactOperation,
+} from "#lib/utils/artifacts.ts";
+import { finalAnswerAddition } from "#lib/utils/mergeFinalAnswer.ts";
 import { liveReply, storedConversation } from "#lib/utils/apiReply.ts";
 import { consumeMessageUpdates } from "#lib/utils/consumeMessageUpdates.ts";
 import type { ConversationData } from "#lib/utils/pendingConversation.ts";
 import { ReplyParser, writePart, type WritablePart } from "#lib/utils/replyParts.ts";
-import { THINK_CLOSE, THINK_OPEN } from "#lib/utils/thinkTags.ts";
+import { THINK_CLOSE, THINK_OPEN, thinkBlockWholePattern } from "#lib/utils/thinkTags.ts";
 
+const signIn = vi.hoisted(() => ({ required: true }));
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
-	loginEnabled: true,
+	get loginEnabled() {
+		return signIn.required;
+	},
 }));
 
 const database = await import("#lib/server/database.ts");
@@ -200,12 +209,73 @@ function page(data: ConversationData) {
 	};
 }
 
-function parsed(content: string) {
-	const parser = new ReplyParser();
-	parser.push(content);
-	parser.finish();
-	return parser.parts;
+type Drawn =
+	| { type: "text"; content: string }
+	| { type: "think"; content: string; closed: boolean }
+	| { type: "artifact"; op: ArtifactOperation }
+	| { type: "card"; of: string };
+
+const THINK_BLOCKS = thinkBlockWholePattern("gi");
+
+/**
+ * What the page draws of a reply, read as `ChatMessage.svelte` reads it: the text placed among
+ * the cards by the records of its length, each stretch split at think blocks and then at artifact
+ * blocks. A text block is given without the blank lines around it, which markdown does not show.
+ */
+function drawn({ content, updates = [] }: Message): Drawn[] {
+	const blocks: Array<{ type: "text"; content: string } | { type: "card"; of: string }> = [];
+	const say = (chunk: string) => {
+		const last = blocks.at(-1);
+		if (last?.type === "text") last.content += chunk;
+		else if (chunk) blocks.push({ type: "text", content: chunk });
+	};
+	let cursor = 0;
+	let answered = false;
+	const carded = new Set<string>();
+	for (const update of updates) {
+		if (update.type === MessageUpdateType.Stream) {
+			const length = update.token ? update.token.length : (update.len ?? 0);
+			say(update.token || content.slice(cursor, cursor + length));
+			cursor += length;
+		} else if (update.type === MessageUpdateType.FinalAnswer) {
+			answered = true;
+			const so = blocks.map((b) => (b.type === "text" ? b.content : "")).join("");
+			say(finalAnswerAddition(so, update.text ?? ""));
+		} else if (placesACard(update)) {
+			const of = `${update.type}:${"uuid" in update ? update.uuid : ""}`;
+			if (!carded.has(of)) blocks.push({ type: "card", of });
+			carded.add(of);
+		}
+	}
+	if (!answered && cursor < content.length) say(content.slice(cursor));
+	else if (!blocks.some((b) => b.type === "text")) say(content);
+
+	const shown = (text: string) =>
+		text
+			.replace(/^(?:[ \t]*\r?\n)+/, "")
+			.replace(/^ {1,3}/, "")
+			.trimEnd();
+	return blocks.flatMap((block): Drawn[] => {
+		if (block.type === "card") return [block];
+		return block.content.split(THINK_BLOCKS).flatMap((part): Drawn[] => {
+			if (part.startsWith(THINK_OPEN)) {
+				const closed = part.endsWith(THINK_CLOSE);
+				const inner = part.slice(THINK_OPEN.length, closed ? -THINK_CLOSE.length : undefined);
+				return [{ type: "think", content: inner, closed }];
+			}
+			if (!part.trim()) return [];
+			return splitArtifactSegments(part).flatMap((segment): Drawn[] => {
+				if (segment.type === "artifact") return [{ type: "artifact", op: segment.op }];
+				const text = shown(segment.content);
+				return text ? [{ type: "text", content: text }] : [];
+			});
+		});
+	});
 }
+
+/** What Copy gives, as `ChatMessage.svelte` makes it. */
+const copied = (message: Message) =>
+	stripArtifacts(message.content.replace(THINK_BLOCKS, "")).trim();
 
 const artifactsOf = (data: ConversationData) =>
 	collectArtifacts(data.messages, undefined, new Set(data.prunedArtifactVersions));
@@ -429,6 +499,46 @@ const fixtures: Record<string, () => Fixture> = {
 					result("t1", "search", [{ text: "ok" }]),
 					token("Done <artif"),
 				])
+			),
+		},
+	}),
+	"a think block left open before a tool call": () => ({
+		conversation: {
+			messages: line(
+				folded([
+					token(`${THINK_OPEN}Looking.`),
+					call("t1", "search"),
+					result("t1", "search", [{ text: "ok" }]),
+					token("Found it."),
+				])
+			),
+		},
+	}),
+	"blank lines between pieces of reasoning": () => ({
+		respelled: true,
+		conversation: {
+			messages: line(
+				folded(
+					[
+						token("One."),
+						token(`${THINK_OPEN}a${THINK_CLOSE}\n\n${THINK_OPEN}b${THINK_CLOSE}`),
+						token("Two."),
+						answer("x", true),
+					].slice(0, 3)
+				)
+			),
+		},
+	}),
+	"tags inside tags, and tags cut short": () => ({
+		respelled: true,
+		conversation: {
+			messages: line(
+				folded([token(`${THINK_OPEN}a ${THINK_OPEN} b${THINK_CLOSE}c ${THINK_CLOSE} d`)]),
+				folded([
+					token(`See <artifact identifier="x" type="code" title="X">a <artifact b</artifact>.`),
+				]),
+				folded([token("An </artifact> alone <<artifact")]),
+				folded([token(`${THINK_OPEN}<artifact identifier="y" type="code">${THINK_CLOSE}after`)])
 			),
 		},
 	}),
@@ -793,12 +903,11 @@ describe("a stored chat read through the public API", () => {
 		}
 
 		expect(artifactsOf(read)).toEqual(artifactsOf(today));
-		const drawn = (m: Message) =>
-			parsed(m.content).map((part) => ({ ...part, text: part.text.replace(/^\n+/, "") }));
 		expect(read.messages.map(drawn)).toEqual(today.messages.map(drawn));
+		expect(read.messages.map(copied)).toEqual(today.messages.map(copied));
 		if (fixture.respelled) {
-			// The marks are spelled one way, and blank runs between blocks are not kept: the parts
-			// and the artifacts above are what is drawn from them.
+			// The marks are spelled one way, and blank runs stand by the next text: what is drawn
+			// and copied of them is compared above.
 			const without = (data: ConversationData) => {
 				const view = page(data);
 				for (const message of view.messages) {
@@ -815,7 +924,13 @@ describe("a stored chat read through the public API", () => {
 
 describe("what only the web's own session is given", () => {
 	it("never reaches an app, in the conversation, the messages or a stream", async () => {
-		const hidden = ["9".repeat(64), "Ada", "gen-secret", "file:notes.txt:abc", "call_secret"];
+		const hidden = [
+			"9".repeat(64),
+			"Ada-Lovelace-hidden",
+			"gen-secret",
+			"file:notes.txt:abc",
+			"call_secret",
+		];
 		const { owner, id } = await seed({
 			conversation: {
 				prunedArtifactVersions: ["file:notes.txt:abc"],
@@ -837,7 +952,7 @@ describe("what only the web's own session is given", () => {
 										applied: true,
 										blocked: false,
 										entities: [],
-										values: [{ type: "PERSON", original: "Ada" }],
+										values: [{ type: "PERSON", original: "Ada-Lovelace-hidden" }],
 									},
 								},
 							},
@@ -860,7 +975,7 @@ describe("what only the web's own session is given", () => {
 						applied: true,
 						blocked: false,
 						entities: [],
-						values: [{ type: "PERSON", original: "Ada" }],
+						values: [{ type: "PERSON", original: "Ada-Lovelace-hidden" }],
 					},
 				},
 			},
@@ -880,6 +995,170 @@ describe("what only the web's own session is given", () => {
 			for (const value of hidden) expect(wire, value).not.toContain(value);
 		}
 		expect(appStream.map((f) => f.event)).toContain("turnStats");
+	});
+});
+
+describe("where the page reads a stored reply differently through the public API", () => {
+	const both = async (content: string) => {
+		const reply = { id: "a", from: "assistant" as const, content, createdAt: at, updatedAt: at };
+		const { owner, id } = await seed({ conversation: { messages: line(reply) } });
+		const of = (data: ConversationData) => data.messages.at(-1) as Message;
+		return { today: of(await oldPayload(owner, id)), read: of(await adapted(owner, id)) };
+	};
+
+	it("has no Thinking row for a think block with nothing in it", async () => {
+		const { today, read } = await both(`${THINK_OPEN}\n${THINK_CLOSE}Hello.`);
+		expect(drawn(today)).toEqual([
+			{ type: "think", content: "\n", closed: true },
+			{ type: "text", content: "Hello." },
+		]);
+		expect(drawn(read)).toEqual([{ type: "text", content: "Hello." }]);
+		expect(copied(read)).toEqual(copied(today));
+	});
+
+	it("does not copy the start of a tag cut off at a think block, which is not drawn either", async () => {
+		const { today, read } = await both(`A <artifac${THINK_OPEN}t${THINK_CLOSE} and more.`);
+		expect(drawn(read)).toEqual(drawn(today));
+		expect(copied(today)).toBe("A <artifac and more.");
+		expect(copied(read)).toBe("A  and more.");
+	});
+
+	it("joins the text on both sides of an empty think block that had no blank line", async () => {
+		const { today, read } = await both(`One.${THINK_OPEN}${THINK_CLOSE}Two.`);
+		expect(drawn(today).map((block) => block.type)).toEqual(["text", "think", "text"]);
+		expect(drawn(read)).toEqual([{ type: "text", content: "One.Two." }]);
+		expect(copied(read)).toEqual(copied(today));
+	});
+
+	it("draws think tags in capitals as a think block", async () => {
+		const capitals = `${THINK_OPEN.toUpperCase()}a${THINK_CLOSE.toUpperCase()}b`;
+		const { today, read } = await both(capitals);
+		expect(drawn(today).map((block) => block.type)).toEqual(["text", "text"]);
+		expect(drawn(read).map((block) => block.type)).toEqual(["think", "text"]);
+	});
+
+	it("keeps in an artifact left open the text written after a tool call", async () => {
+		const reply = folded([
+			token('<artifact identifier="x" type="code" title="X">one'),
+			call("t1", "search"),
+			token(" two"),
+		]);
+		const { owner, id } = await seed({ conversation: { messages: line(reply) } });
+		const of = (data: ConversationData) =>
+			drawn(data.messages.at(-1) as Message).map((block) =>
+				block.type === "artifact" && block.op.kind === "create" ? block.op.content : block.type
+			);
+		expect(of(await oldPayload(owner, id))).toEqual(["one", "card", "text"]);
+		expect(of(await adapted(owner, id))).toEqual(["one \n\ntwo", "card"]);
+	});
+});
+
+describe("what a chat is started with", () => {
+	it.each([
+		["Be brief.", "Be brief."],
+		["", undefined],
+	])("is given as the system prompt only when it says something: %j", async (stored, given) => {
+		const { owner, id } = await seed({
+			conversation: { preprompt: stored, messages: line(plain()) },
+		});
+		const { conversation } = await v3Payload({ cookie: owner.cookie }, id);
+		expect(conversation.systemPrompt).toBe(given);
+	});
+});
+
+describe("a long chat read by the web", () => {
+	const long = () =>
+		seed({
+			conversation: {
+				messages: line(
+					...Array.from({ length: 3 }, () =>
+						folded([
+							call("t1", "search"),
+							result("t1", "search", [{ text: "y".repeat(40_000) }]),
+							token("Done."),
+						])
+					)
+				),
+			},
+		});
+
+	it("comes whole in one request, which an app cannot ask for", async () => {
+		const { owner, id } = await long();
+		const page = async (headers: Headers) => {
+			const res = await request(
+				list.GET,
+				"/api/v3/conversations/[id]/messages",
+				{ id },
+				headers,
+				"?all=true&limit=2"
+			);
+			expect(res.status).toBe(200);
+			return res.json();
+		};
+		const web = await page({ cookie: owner.cookie });
+		expect(web.items).toHaveLength(7);
+		expect(web.nextCursor).toBeNull();
+		const app = await page({ authorization: `Bearer ${(await appToken(owner)).token}` });
+		expect(app.items).toHaveLength(2);
+		expect(app.nextCursor).not.toBeNull();
+	});
+
+	it("sends a tool's long output once", async () => {
+		const { owner, id } = await long();
+		const { wire, messages } = await v3Payload({ cookie: owner.cookie }, id);
+		expect(wire.length).toBeLessThan(3 * 40_000 + 20_000);
+		const update = messages[0].updates.find((u: { subtype?: string }) => u.subtype === "result");
+		expect(update.tool.result).toBeUndefined();
+		expect(update.web.result.outputs[0].text).toHaveLength(40_000);
+	});
+});
+
+describe("a running reply's stored previews", () => {
+	const preview: MessageUpdate = {
+		type: MessageUpdateType.ArtifactDraft,
+		toolCallId: "index-0",
+		identifier: "page",
+		content: "<p>half",
+	};
+
+	it("are with the message the web loads, and never an app's", async () => {
+		const run = await record(undefined, [token("Writing."), preview]);
+		await rewindTo(run, 2);
+		await running("running");
+		const read = (await adapted(run.owner, run.id)).messages.at(-1) as Message;
+		expect(read.updates).toContainEqual(preview);
+		const app = await appToken(run.owner);
+		const seen = await v3Payload({ authorization: `Bearer ${app.token}` }, run.id);
+		expect(seen.wire).not.toContain("<p>half");
+	});
+});
+
+describe("a visitor where there is no sign-in", () => {
+	afterEach(() => void (signIn.required = true));
+
+	it("is the web interface too", async () => {
+		signIn.required = false;
+		const owner = await createTestUser();
+		const { _id } = await createTestConversation(owner.locals, {
+			messages: line(folded([token("Hi")], { generationId: "g" })),
+		});
+		const { createHash } = await import("node:crypto");
+		await collections.conversations.updateOne(
+			{ _id },
+			{
+				$set: { sessionId: createHash("sha256").update("visitor").digest("hex") },
+				$unset: { userId: "" },
+			}
+		);
+		const res = await request(
+			list.GET,
+			"/api/v3/conversations/[id]/messages",
+			{ id: _id.toString() },
+			{ cookie: `${owner.cookie.split("=")[0]}=visitor` }
+		);
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.items.find((m: { id: string }) => m.id === "a0").web.generationId).toBe("g");
 	});
 });
 

@@ -559,6 +559,7 @@ async function handleInContext(
 			event.locals.user = auth.user || undefined;
 			event.locals.token = auth.token;
 			event.locals.authTime = auth.authTime;
+			event.locals.webSession = Boolean(auth.user) || !loginEnabled;
 
 			if (
 				auth.user &&

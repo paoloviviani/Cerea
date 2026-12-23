@@ -147,7 +147,13 @@ export async function publishMessage({
 			beforeAssistant: edit.beforeAssistant,
 			at: date(edit.at),
 		})),
-		web: web ? webMessage(message, Object.keys(deleted).length ? deleted : undefined) : undefined,
+		web: web
+			? webMessage(
+					message,
+					Object.keys(deleted).length ? deleted : undefined,
+					eventNumber !== undefined
+				)
+			: undefined,
 	};
 	return tolerant(messageSchema, published, "message");
 }
