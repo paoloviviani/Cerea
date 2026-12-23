@@ -22,13 +22,14 @@ import {
 } from "#lib/stores/codeTreeCache.svelte.ts";
 import { codeNeedsYou } from "#lib/stores/codeNeedsYou.svelte.ts";
 import {
-	noteSessions,
+	noteComputers,
 	refreshSessionChats,
 	sessionChats,
 	sessionsOfChat,
 } from "#lib/stores/codeSessionChats.svelte.ts";
 import { pendingSessions } from "#lib/utils/agentsStart.ts";
 import {
+	chatOfChain,
 	sessionMark,
 	spawnChain,
 	strongestMark,
@@ -123,10 +124,11 @@ const spawnedByChat = $derived.by(() => {
 	for (const [deviceId, tree] of Object.entries(codeTreeCache.trees)) {
 		for (const session of topLevelSessions(tree.agents)) {
 			if (!session.spawnedBy) continue;
-			const [own, ...from] = spawnChain(deviceId, session.id, tree.agents);
+			const chain = spawnChain(deviceId, session.id, tree.agents);
+			const [own] = chain;
 			if (own in sessionChats.links) continue;
-			const linked = from.find((key) => key in sessionChats.links);
-			if (linked) (chats[sessionChats.links[linked]] ??= []).push(own);
+			const chat = chatOfChain(chain, (key) => sessionChats.links[key]);
+			if (chat) (chats[chat] ??= []).push(own);
 		}
 	}
 	return chats;
@@ -163,10 +165,14 @@ function start(): () => void {
 			}
 		});
 		$effect(() => {
-			const keys = Object.entries(codeTreeCache.trees).flatMap(([deviceId, tree]) =>
-				topLevelSessions(tree.agents).map((session) => `${deviceId}:${session.id}`)
-			);
-			untrack(() => noteSessions(keys, generating()));
+			const computers = Object.entries(codeTreeCache.trees).map(([deviceId, tree]) => ({
+				deviceId,
+				online:
+					!tree.off && codeDeviceList.devices.find((d) => d.id === deviceId)?.online !== false,
+				readAt: codeTreeCache.fetchedAt[deviceId],
+				sessions: topLevelSessions(tree.agents),
+			}));
+			untrack(() => noteComputers(computers, generating()));
 		});
 		const readAll = (ifStale: boolean) => {
 			for (const device of untrack(loadable)) {

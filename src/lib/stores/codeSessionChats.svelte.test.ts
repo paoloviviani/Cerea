@@ -14,9 +14,11 @@ import {
 	SESSION_CHATS_RETRY_MS,
 	SESSION_HOLD_MS,
 	SESSION_HOLD_RETRY_MS,
+	SESSION_NEW_MS,
 	chatsChanged,
 	clearSessionChats,
 	isStandalone,
+	noteComputers,
 	noteSessions,
 	refreshSessionChats,
 	sessionChats,
@@ -134,6 +136,41 @@ describe("the session-to-chat links", () => {
 		await vi.waitFor(() => expect(isStandalone("d:old")).toBe(true));
 		noteSessions(["d:old"], true);
 		expect(isStandalone("d:old")).toBe(true);
+	});
+
+	const session = (id: string, ageMs = SESSION_NEW_MS * 10) => ({
+		id,
+		updatedAt: new Date(Date.now() - ageMs).toISOString(),
+	});
+	const computer = (
+		sessions: ReturnType<typeof session>[],
+		readAt: number | undefined,
+		online = true
+	) => [{ deviceId: "d", online, readAt, sessions }];
+
+	it("holds nothing a computer already had when the page was reloaded during an answer", async () => {
+		listSessionChats.mockResolvedValue({ links: [] });
+		noteComputers(computer([session("old"), session("fresh", 1000)], 1), true);
+		await vi.waitFor(() => expect(isStandalone("d:old")).toBe(true));
+		// One that changed just now may be the chat's: it waits for its link.
+		expect(isStandalone("d:fresh")).toBe(false);
+		// What appears in a later read is new, whatever its time says.
+		noteComputers(computer([session("old"), session("later")], 2), true);
+		await vi.waitFor(() => expect(sessionChats.asked).toHaveProperty(["d:later"]));
+		expect(isStandalone("d:later")).toBe(false);
+	});
+
+	it("holds nothing a computer had when it came back online", async () => {
+		listSessionChats.mockResolvedValue({ links: [] });
+		noteComputers(computer([session("a")], 1), true);
+		noteComputers(computer([session("a")], 1, false), true);
+		// Back, with the list from before it left still on screen: then the fresh one.
+		noteComputers(computer([session("a")], 1), true);
+		noteComputers(computer([session("a"), session("meanwhile")], 2), true);
+		await vi.waitFor(() => expect(isStandalone("d:meanwhile")).toBe(true));
+		noteComputers(computer([session("a"), session("meanwhile"), session("next")], 3), true);
+		await vi.waitFor(() => expect(sessionChats.asked).toHaveProperty(["d:next"]));
+		expect(isStandalone("d:next")).toBe(false);
 	});
 
 	it("reads again when a chat changes, once something has been asked", async () => {

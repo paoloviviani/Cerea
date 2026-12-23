@@ -47,6 +47,21 @@ export function spawnChain(
 }
 
 /**
+ * The chat a session belongs to: that of the NEAREST session of its `spawnChain` that has one.
+ * The sidebar's marks and the chat's line above the message box both file by this.
+ */
+export function chatOfChain(
+	chain: string[],
+	chatOf: (key: string) => string | undefined
+): string | undefined {
+	for (const key of chain) {
+		const chat = chatOf(key);
+		if (chat !== undefined) return chat;
+	}
+	return undefined;
+}
+
+/**
  * A session needs the user when its state says so, an ask of it (or of a subagent under it) is
  * pending, or a subagent under it waits; it works while it runs. A computer that is offline has
  * only old news, so its sessions carry no mark. `session` is undefined when the tree does not

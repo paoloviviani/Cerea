@@ -6,14 +6,18 @@
  * A session is "asked about" once a read that began after the client first saw it has answered:
  * until then the sidebar does not list it, so a chat's new session never shows as standalone.
  * The link is written once the prompt is sent, so a session first seen while a chat is generating
- * is held back longer: an answer without its link is asked for again, for `SESSION_HOLD_MS`.
+ * is held back longer: an answer without its link is asked for again, for `SESSION_HOLD_MS`. Only
+ * a session that can be new is held: what a computer already had when this page first read it, or
+ * when it came back online, is not, unless it changed in the last `SESSION_NEW_MS`.
  */
 import { listSessionChats } from "#lib/codeApi.ts";
+import { chatOfChain } from "#lib/utils/sessionMark.ts";
 import { onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 
 export const SESSION_CHATS_RETRY_MS = 30_000;
 export const SESSION_HOLD_MS = 30_000;
 export const SESSION_HOLD_RETRY_MS = 5_000;
+export const SESSION_NEW_MS = 60_000;
 
 export const sessionChats = $state<{
 	/** `${deviceId}:${sessionId}` → conversation id. */
@@ -36,6 +40,10 @@ let retry: ReturnType<typeof setTimeout> | null = null;
 let holdRetry: ReturnType<typeof setTimeout> | null = null;
 /** Every session ever noted: only a first sighting can start a hold. */
 const seen = new Set<string>();
+/** Computers whose list has been read since this page loaded, or since they came back online. */
+const caughtUp = new Set<string>();
+/** An offline computer's last read, by when: a newer one is what it has on its return. */
+const offlineReadAt = new Map<string, number | undefined>();
 
 function disarm() {
 	if (retry) clearTimeout(retry);
@@ -117,15 +125,56 @@ export function chatsChanged(): void {
 	if (inflight || Object.keys(sessionChats.asked).length > 0) void refreshSessionChats();
 }
 
+/** One computer's tree, as `noteComputers` needs it. */
+export interface NotedComputer {
+	deviceId: string;
+	online: boolean;
+	/** When the sessions below were read; undefined while no read has succeeded. */
+	readAt: number | undefined;
+	sessions: { id: string; updatedAt?: string }[];
+}
+
 /**
- * The sessions the trees show now: reads when one of them was not asked about. `generating` says
- * that a chat's answer is being written, so a session appearing now may be that chat's.
+ * The sessions the trees show now (`noteSessions`), telling apart those a computer already had:
+ * they are in its first read of this page load, or in the first after it came back online.
  */
-export function noteSessions(keys: string[], generating = false): void {
+export function noteComputers(computers: NotedComputer[], generating = false): void {
+	const keys: string[] = [];
+	const had = new Set<string>();
+	const recent = Date.now() - SESSION_NEW_MS;
+	for (const { deviceId, online, readAt, sessions } of computers) {
+		if (!online) {
+			caughtUp.delete(deviceId);
+			offlineReadAt.set(deviceId, readAt);
+		}
+		const old = !caughtUp.has(deviceId);
+		if (online && readAt !== undefined && readAt !== offlineReadAt.get(deviceId)) {
+			caughtUp.add(deviceId);
+		}
+		for (const session of sessions) {
+			const key = `${deviceId}:${session.id}`;
+			keys.push(key);
+			if (old && !(Date.parse(session.updatedAt ?? "") >= recent)) had.add(key);
+		}
+	}
+	noteSessions(keys, generating, had);
+}
+
+/**
+ * Reads the links when one of these sessions was not asked about. `generating` says that a chat's
+ * answer is being written, so a session appearing now may be that chat's, unless it is in `had`.
+ */
+export function noteSessions(
+	keys: string[],
+	generating = false,
+	had: ReadonlySet<string> = new Set()
+): void {
 	for (const key of keys) {
 		if (seen.has(key)) continue;
 		seen.add(key);
-		if (generating && !(key in sessionChats.asked)) sessionChats.held[key] = Date.now();
+		if (generating && !had.has(key) && !(key in sessionChats.asked)) {
+			sessionChats.held[key] = Date.now();
+		}
 	}
 	const fresh = keys.filter((key) => !(key in sessionChats.asked));
 	if (fresh.length === 0) return;
@@ -139,7 +188,7 @@ export function noteSessions(keys: string[], generating = false): void {
  * ones it came from (`spawnChain`): a session spawned by a chat's session is that chat's.
  */
 export function isStandalone(key: string, chain: string[] = [key]): boolean {
-	if (chain.some((at) => at in sessionChats.links)) return false;
+	if (chatOfChain(chain, (at) => sessionChats.links[at]) !== undefined) return false;
 	if (sessionChats.failed) return true;
 	return key in sessionChats.asked && !chain.some((at) => at in sessionChats.held);
 }
@@ -157,6 +206,8 @@ export function clearSessionChats(): void {
 	again = false;
 	wanted.clear();
 	seen.clear();
+	caughtUp.clear();
+	offlineReadAt.clear();
 	disarm();
 	disarmHold();
 	sessionChats.links = {};
