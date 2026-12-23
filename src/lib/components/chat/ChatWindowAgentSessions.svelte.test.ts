@@ -11,7 +11,8 @@ import { clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";
 import { clearCodePanelCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import NeedsYouShell from "#lib/components/code/NeedsYouShell.svelte";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
-import { refreshCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+import { isAnsweredInPanel, refreshCodeAsks, watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import { resetAppResume } from "#lib/utils/appResume.ts";
 
 // Same mocks as ChatWindowSendFailed.svelte.test.ts: ChatWindow reaches the MCP stores,
@@ -72,6 +73,8 @@ const fake = vi.hoisted(() => ({
 	streams: [] as string[],
 	/** Streams end at once, as after the last failed reconnect. */
 	dead: false,
+	/** The history is still on its way: no `historyDone` yet. */
+	connecting: false,
 	/** A held read answers with what was pending when it started. */
 	hold: null as Promise<void> | null,
 }));
@@ -127,6 +130,24 @@ vi.mock("#lib/codeAgentStream.ts", () => ({
 	async *codeAgentStream(_d: string, a: string, signal: AbortSignal) {
 		fake.streams.push(a);
 		if (fake.dead) return;
+		if (!fake.connecting) {
+			type Pending = { sessionId: string; rootId?: string; request: { id: string } };
+			for (const p of [...fake.pending, ...fake.questions] as Pending[]) {
+				if (p.sessionId !== a && p.rootId !== a) continue;
+				yield {
+					type: MessageUpdateType.Elicitation,
+					subtype: "request",
+					request: {
+						elicitationId: p.request.id,
+						serverName: "agent",
+						mode: "form",
+						message: "",
+						fields: [],
+					},
+				};
+			}
+			yield { type: "historyDone" };
+		}
 		await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
 	},
 }));
@@ -148,6 +169,7 @@ const ask = (sessionId: string, id: string, title: string) => ({
 
 beforeEach(async () => {
 	fake.dead = false;
+	fake.connecting = false;
 	fake.hold = null;
 	resetAppResume();
 	await browserPage.viewport(1200, 800);
@@ -352,6 +374,45 @@ describe("a chat's waiting sessions", () => {
 		renderWithApp(NeedsYouShell, { enabled: true }, { page: { route: { id: "/" }, data: {} } });
 	const paneOn = (sessionId: string, title = "") =>
 		sidePane.openAgentSession({ deviceId: "d1", workspaceId: "w1", sessionId, title });
+
+	it("keeps the card's buttons and the line while the panel is only connecting", async () => {
+		fake.connecting = true;
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(line()).toBeDefined());
+		paneOn("a1");
+		await vi.waitFor(() => expect(fake.streams.length).toBeGreaterThan(0));
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(q("agent-session-in-panel")).toHaveLength(0);
+		expect(buttons(cards()[0], "Allow once")).toHaveLength(1);
+		expect(line()).toBeDefined();
+	});
+
+	it("answers in the panel only between historyDone and a reset or the stream's end", async () => {
+		const request = (id: string) =>
+			({
+				type: MessageUpdateType.Elicitation,
+				subtype: "request",
+				request: { elicitationId: id },
+			}) as unknown as AgentStreamUpdate;
+		async function* frames(): AsyncGenerator<AgentStreamUpdate> {
+			yield request("p1");
+			yield { type: "historyDone" };
+			yield { type: "reset" };
+			yield { type: "historyDone" };
+		}
+		const stream = watchCodeAsks("d1", "s9", frames());
+		const here = (id?: string) => isAnsweredInPanel("d1", "s9", id);
+		await stream.next();
+		expect(here()).toBe(false);
+		await stream.next();
+		expect([here(), here("p1"), here("p2")]).toEqual([true, true, false]);
+		await stream.next();
+		expect(here()).toBe(false);
+		await stream.next();
+		expect([here(), here("p1")]).toEqual([true, false]);
+		await stream.next();
+		expect(here()).toBe(false);
+	});
 
 	it("claims the followed session, also one that is none of the chat's, while it streams it", async () => {
 		fake.pending = [ask("a1", "p1", "Mine"), ask("a2", "p2", "Second")];

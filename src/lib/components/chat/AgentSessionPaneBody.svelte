@@ -17,7 +17,7 @@
 	import { agentSessionRemovals, removalKey } from "#lib/stores/agentSessionRemovals.svelte.ts";
 	import { agentSessionGone } from "#lib/utils/agentSessionState.ts";
 	import { claimSessions } from "#lib/stores/codeNeedsYou.svelte.ts";
-	import { isStreamedElsewhere } from "#lib/stores/codeAsks.svelte.ts";
+	import { isAnsweredInPanel } from "#lib/stores/codeAsks.svelte.ts";
 
 	let { session }: { session: AgentSessionPaneRef } = $props();
 
@@ -46,11 +46,11 @@
 		gone: m["chat.agent_session.panel_gone"],
 	};
 
-	// While this panel streams the session, its asks and its subagents' (by rootId) are answered
+	// While this panel holds the session's history, its asks and its subagents' (by rootId) are answered
 	// here: the app-wide bar leaves them out, also for a session that is none of the chat's.
-	let streaming = $derived(isStreamedElsewhere(session.deviceId, session.sessionId));
+	let answering = $derived(isAnsweredInPanel(session.deviceId, session.sessionId));
 	$effect(() => {
-		if (streaming) return claimSessions([session]);
+		if (answering) return claimSessions([session]);
 	});
 
 	onMount(() => {

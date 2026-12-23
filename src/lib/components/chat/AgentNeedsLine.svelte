@@ -10,7 +10,7 @@
 	import {
 		codeAsks,
 		isAskOf,
-		isStreamedElsewhere,
+		isAnsweredInPanel,
 		useCodeAsks,
 	} from "#lib/stores/codeAsks.svelte.ts";
 	import { sidePane, type AgentSessionPaneRef } from "#lib/stores/sidePane.svelte.ts";
@@ -20,12 +20,14 @@
 
 	let waiting = $derived(
 		sessions.flatMap((session) => {
-			const ask = codeAsks.items.find((a) => isAskOf(a, session.deviceId, session.sessionId));
-			// Left out only while the panel is really answering for it.
-			const inPanel =
-				sidePane.showsAgentSession(session.deviceId, session.sessionId) &&
-				isStreamedElsewhere(session.deviceId, session.sessionId);
-			return ask && !inPanel ? [{ ...session, title: session.title || ask.sessionTitle }] : [];
+			const shown = sidePane.showsAgentSession(session.deviceId, session.sessionId);
+			// An ask is left out only once the panel showing the session has received it.
+			const ask = codeAsks.items.find(
+				(a) =>
+					isAskOf(a, session.deviceId, session.sessionId) &&
+					!(shown && isAnsweredInPanel(session.deviceId, session.sessionId, a.request.id))
+			);
+			return ask ? [{ ...session, title: session.title || ask.sessionTitle }] : [];
 		})
 	);
 

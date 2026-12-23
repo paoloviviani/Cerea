@@ -7,7 +7,7 @@
  * here too: an ask answered anywhere is dismissed for every surface at once.
  */
 import { untrack } from "svelte";
-import { SvelteMap } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { browser } from "$app/env";
 import { m } from "#lib/paraglide/messages.js";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
@@ -69,10 +69,19 @@ const tails = new Map<string, AbortController>();
 /** Sessions another surface already streams (the side panel): no second tail for them. */
 const streamedElsewhere = new SvelteMap<string, number>();
 
-/** Whether the side panel is following this session's stream now, so its asks are answered there.
- * False while the panel only shows a note, and once its stream has given up. */
-export function isStreamedElsewhere(deviceId: string, sessionId: string): boolean {
-	return streamedElsewhere.has(`${deviceId}:${sessionId}`);
+/** Sessions whose side panel holds the history, so its asks can be answered there: the ask ids
+ * that stream has delivered, with the stream that owns the entry. */
+const answersHere = new SvelteMap<string, { owner: symbol; ids: SvelteSet<string> }>();
+
+/** Whether the side panel answers for this session now (and, given a request id, for that ask):
+ * only once its history is in, not while it is connecting or rebuilding, not once it gave up. */
+export function isAnsweredInPanel(
+	deviceId: string,
+	sessionId: string,
+	requestId?: string
+): boolean {
+	const panel = answersHere.get(`${deviceId}:${sessionId}`);
+	return !!panel && (requestId === undefined || panel.ids.has(requestId));
 }
 /** Asks answered here or seen answered, by the newest read that had started by then: that read
  * and any older one may still list them. */
@@ -244,16 +253,35 @@ export async function* watchCodeAsks(
 	untrack(() => streamedElsewhere.set(key, (streamedElsewhere.get(key) ?? 0) + 1));
 	syncTails();
 	let reading: ReturnType<typeof setTimeout> | null = null;
+	const owner = Symbol();
+	const received = new Set<string>();
+	/** This stream's published entry, while it answers. */
+	let panel: SvelteSet<string> | null = null;
+	const stopAnswering = () => {
+		panel = null;
+		untrack(() => {
+			if (answersHere.get(key)?.owner === owner) answersHere.delete(key);
+		});
+	};
 	try {
 		for await (const update of stream) {
 			noteFrame(deviceId, sessionId, update);
-			if (
+			if (update.type === "reset") {
+				received.clear();
+				stopAnswering();
+			} else if (update.type === "historyDone" && !panel) {
+				const ids = new SvelteSet(received);
+				panel = ids;
+				untrack(() => answersHere.set(key, { owner, ids }));
+			} else if (
 				update.type === MessageUpdateType.Elicitation &&
-				update.subtype === MessageElicitationUpdateType.Request &&
-				!reading
+				update.subtype === MessageElicitationUpdateType.Request
 			) {
+				const id = update.request.elicitationId;
+				received.add(id);
+				untrack(() => panel?.add(id));
 				// A new ask: listed now rather than at the next tick.
-				reading = setTimeout(() => {
+				reading ??= setTimeout(() => {
 					reading = null;
 					void refreshCodeAsks();
 				}, 300);
@@ -262,6 +290,7 @@ export async function* watchCodeAsks(
 		}
 	} finally {
 		if (reading) clearTimeout(reading);
+		stopAnswering();
 		untrack(() => {
 			const left = (streamedElsewhere.get(key) ?? 1) - 1;
 			if (left > 0) streamedElsewhere.set(key, left);

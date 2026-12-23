@@ -11,7 +11,8 @@
 	- An offline machine shows one plain line.
 	- In the chat that holds it, the newest card of a session answers its approvals and
 	  questions (`CodeAskCard`, the reads shared through `codeAsks`) and follows it in the
-	  side panel; while the panel shows that session, the card says to answer there.
+	  side panel; for an ask the panel showing that session has received, the card says to
+	  answer there.
 	- Without /code for this user (`codeAgentsEnabled`) the card is the record
 	  only: no state, no link to a page that would 404.
 -->
@@ -53,7 +54,7 @@
 	import {
 		codeAsks,
 		isAskOf,
-		isStreamedElsewhere,
+		isAnsweredInPanel,
 		useCodeAsks,
 	} from "#lib/stores/codeAsks.svelte.ts";
 	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
@@ -107,8 +108,12 @@
 		latest ? codeAsks.items.filter((a) => isAskOf(a, update.deviceId, update.sessionId)) : []
 	);
 	let following = $derived(sidePane.showsAgentSession(update.deviceId, update.sessionId));
-	/** Only a panel that is really streaming the session answers for it. */
-	let inPanel = $derived(following && isStreamedElsewhere(update.deviceId, update.sessionId));
+	/** Only a panel that has received an ask answers it; the rest keep their buttons here. */
+	let cardAsks = $derived(
+		following
+			? asks.filter((a) => !isAnsweredInPanel(update.deviceId, update.sessionId, a.request.id))
+			: asks
+	);
 	$effect(() => {
 		if (latest) return untrack(useCodeAsks);
 	});
@@ -281,24 +286,21 @@
 		{/if}
 	{/if}
 
-	{#if asks.length > 0}
-		{#if inPanel}
-			<p class="mt-2 text-xs text-ink-muted" data-testid="agent-session-in-panel">
-				{m["chat.agent_session.answer_in_panel"]()}
-			</p>
-		{:else}
-			{#each asks as ask (ask.key)}
-				<div class="mt-3 border-t border-line-quiet pt-3" data-testid="agent-session-ask">
-					{#if ask.sessionId !== update.sessionId}
-						<p class="mb-1.5 truncate text-xs text-ink-muted" title={ask.sessionTitle}>
-							{ask.sessionTitle}
-						</p>
-					{/if}
-					<CodeAskCard item={ask} flat />
-				</div>
-			{/each}
-		{/if}
+	{#if cardAsks.length < asks.length}
+		<p class="mt-2 text-xs text-ink-muted" data-testid="agent-session-in-panel">
+			{m["chat.agent_session.answer_in_panel"]()}
+		</p>
 	{/if}
+	{#each cardAsks as ask (ask.key)}
+		<div class="mt-3 border-t border-line-quiet pt-3" data-testid="agent-session-ask">
+			{#if ask.sessionId !== update.sessionId}
+				<p class="mb-1.5 truncate text-xs text-ink-muted" title={ask.sessionTitle}>
+					{ask.sessionTitle}
+				</p>
+			{/if}
+			<CodeAskCard item={ask} flat />
+		</div>
+	{/each}
 
 	{#if live && !codeReauth.required && !removal}
 		<div class="mt-2.5 flex flex-wrap items-center gap-2">

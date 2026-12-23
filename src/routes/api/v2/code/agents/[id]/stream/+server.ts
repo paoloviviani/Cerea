@@ -44,6 +44,7 @@ import {
 	partDiverges,
 	seedThinking,
 	permissionRequestToUpdate,
+	questionRequestedToUpdate,
 	snapshotToUpdates,
 	userMessageIdsOf,
 	commandMarkersOf,
@@ -224,12 +225,11 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		commandMarkers = folded.commandMarkers;
 	}
 
-	// Seed the cards for approvals already waiting on a subagent: opening
+	// Seed the cards for approvals and questions already waiting on a subagent: opening
 	// the view mid-turn (or re-opening it after an SSE reconnect, whose
 	// cursor only covers the parent) must show the same card the live tail
-	// would have carried. Questions have no snapshot field, so only
-	// permissions seed here — a waiting question re-announces on the
-	// child's next event.
+	// would have carried. A snapshot replays neither `permission.asked` nor
+	// `question.asked`, so both come from its pending lists.
 	const seenChildAsks = new Set<string>();
 	const seedChildAsks = async (): Promise<AgentStreamUpdate[]> => {
 		const cards: AgentStreamUpdate[] = [];
@@ -242,6 +242,16 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					if (seenChildAsks.has(permission.id)) continue;
 					seenChildAsks.add(permission.id);
 					cards.push(permissionRequestToUpdate(permission, { childId, childTitle: title }));
+				}
+				for (const question of childSync.snapshot.questions ?? []) {
+					if (seenChildAsks.has(question.id)) continue;
+					seenChildAsks.add(question.id);
+					cards.push(
+						questionRequestedToUpdate(
+							{ requestId: question.id, questions: question.questions },
+							{ childId, childTitle: title }
+						)
+					);
 				}
 			} catch {
 				// One child's history failing to load must not fail the parent's

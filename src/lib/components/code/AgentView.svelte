@@ -883,6 +883,7 @@
 		// Beside a chat, a stream that gave up is opened again when the app comes back (the
 		// network returns, the tab wakes): until then the chat's cards answer the asks.
 		let stopResume: (() => void) | undefined;
+		streamEnded = false;
 		const swapIn = () => {
 			if (!staged || swapped) return;
 			swapped = true;
@@ -963,7 +964,10 @@
 					if (!abort.signal.aborted) {
 						historyPending = false;
 						if (staged && target.length > 0) swapIn();
-						if (embedded) stopResume = onAppResume(() => (streamNonce += 1));
+						if (embedded) {
+							streamEnded = true;
+							stopResume = onAppResume(() => (streamNonce += 1));
+						}
 					}
 				}
 			})();
@@ -1003,6 +1007,8 @@
 	}
 
 	let streamNonce = $state(0);
+	/** Beside a chat: the stream gave up. The chat's cards answer the asks until it is back. */
+	let streamEnded = $state(false);
 
 	// ── Paging the older transcript (§6 `session.history`) ──────────
 	//
@@ -1556,6 +1562,10 @@
 		if (cachedView) {
 			return { ok: false, error: m["code.view.refreshing"]() };
 		}
+		// Nor once the stream gave up: the card may be long answered.
+		if (streamEnded) {
+			return { ok: false, error: m["code.view.disconnected_answer"]() };
+		}
 		try {
 			const reply = await respondPermission(
 				deviceId,
@@ -1908,7 +1918,22 @@
 				</div>
 			{/snippet}
 			{#snippet composer()}
-				{#if askQuestion}
+				{#if streamEnded}
+					<p
+						class="pointer-events-auto mb-1 flex items-center gap-2 px-1 text-xs text-ink-muted"
+						data-testid="agent-disconnected"
+					>
+						{m["code.view.disconnected"]()}
+						<button
+							type="button"
+							class="underline underline-offset-2"
+							onclick={() => (streamNonce += 1)}
+						>
+							{m["code.view.reconnect"]()}
+						</button>
+					</p>
+				{/if}
+				{#if askQuestion && !streamEnded}
 					<AskQuestion
 						conversationId={askQuestion.conversationId}
 						request={askQuestion.request}
