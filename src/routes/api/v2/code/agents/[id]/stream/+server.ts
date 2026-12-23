@@ -14,11 +14,15 @@
  * the seam a fixed cursor makes safe to filter by identity rather than
  * content.
  *
- * SSE `id` is `<epoch>:<seq>` of the envelope a frame came from, so
- * `EventSource` resumes correctly on any reconnect. An epoch change — the
- * machine's process restarted, so its in-memory session state (and this
- * connection's whole cursor) is gone — sends a plain `reset` event; the
- * client (`codeAgentStream.ts`) re-folds the transcript from scratch on it.
+ * SSE `id` is `<epoch>:<seq>`, and only a frame that leaves the client whole up
+ * to that point carries one: the last frame of each live or replayed envelope,
+ * and the `historyDone` that ends the history. `EventSource` keeps the last id
+ * it saw, so a connection cut anywhere else resumes from before what it cut.
+ * The first frame of a snapshot carries `<epoch>:-1`, which asks for the
+ * snapshot again. A snapshot answering a reconnect — that id, an epoch change
+ * (the machine's process restarted) or a gap longer than the machine keeps —
+ * follows a plain `reset` event; the client (`codeAgentStream.ts`) re-folds
+ * the transcript from scratch on it.
  * Listener migration across a machine reconnect (`machines.ts`'s `onHello`)
  * means this same open connection keeps tailing without the browser having
  * to reconnect, so a reset here never needs to close the stream.
@@ -79,6 +83,12 @@ const RESET_MIN_INTERVAL_MS = 5000;
  * ordinary end. */
 const REAUTH_PAYLOAD = { code: "reauth_required" };
 
+/** The id of a snapshot not yet whole: no cursor to resume from. */
+const partialId = (epoch: string) => `${epoch}:-1`;
+
+/** A frame and the id it goes out with, if it may be resumed after. */
+type Frame = { id: string | null; update: AgentStreamUpdate };
+
 export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 	await requireCodeAgents(locals);
 	const sessionId = params.id ?? "";
@@ -134,9 +144,10 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 	let clientSeq: number | undefined;
 	if (lastEventId) {
 		const sep = lastEventId.indexOf(":");
-		if (sep > 0) {
+		const seq = Number.parseInt(lastEventId.slice(sep + 1), 10);
+		if (sep > 0 && seq >= 0) {
 			clientEpoch = lastEventId.slice(0, sep);
-			clientSeq = Number.parseInt(lastEventId.slice(sep + 1), 10);
+			clientSeq = seq;
 		}
 	}
 
@@ -167,21 +178,43 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		error(502, "The paired computer could not be reached.");
 	}
 
-	const epochChangedAtOpen = clientEpoch !== undefined && clientEpoch !== sync.epoch;
-	let initial: AgentStreamUpdate[];
+	const initial: Frame[] = [];
 	let lastAssistantError: string | undefined;
-	let userMessageIds: Map<string, string>;
+	let userMessageIds = new Map<string, string>();
 	// The command markers ride the same tracking: seeded from the snapshot,
 	// learned live, resolved per part (PROTOCOL.md §7).
-	let commandMarkers: Map<string, { name: string; arguments: string }>;
+	let commandMarkers = new Map<string, { name: string; arguments: string }>();
 	// Which part is thinking and which is the answer: a `delta` names only its
 	// part, so the type each `part` event announced is kept for the connection's
 	// life (machineTimeline's `ThinkingState`).
 	let thinking = newThinkingState();
+	// One envelope at a time, so that its last frame can carry its id: the id is
+	// the watched session's own cursor, so a subagent's frames never have one.
+	const foldFrames = (envelope: Envelope): Frame[] => {
+		const folded = foldEnvelopeEvents(
+			[envelope],
+			lastAssistantError,
+			userMessageIds,
+			childOf,
+			commandMarkers,
+			imageUrl,
+			thinking
+		);
+		lastAssistantError = folded.lastAssistantError;
+		userMessageIds = folded.userMessageIds;
+		commandMarkers = folded.commandMarkers;
+		const id = envelope.sessionId === sessionId ? `${envelope.epoch}:${envelope.seq}` : null;
+		return folded.updates.map((update, i) => ({
+			id: i === folded.updates.length - 1 ? id : null,
+			update,
+		}));
+	};
 	if ("snapshot" in sync) {
 		// A relay ask (ADR 0121) is drawn from Cerea's record: load the ones this process has not seen.
 		await primeRelayCards(deviceId, sync.snapshot.permissions ?? []);
-		initial = snapshotToUpdates(sync.snapshot, imageUrl, sessionId, thinking);
+		// The client holds a transcript already, or part of one.
+		const updates: AgentStreamUpdate[] = lastEventId ? [{ type: "reset" }] : [];
+		updates.push(...snapshotToUpdates(sync.snapshot, imageUrl, sessionId, thinking));
 		lastAssistantError = lastAssistantErrorOf(sync.snapshot);
 		userMessageIds = userMessageIdsOf(sync.snapshot);
 		commandMarkers = commandMarkersOf(sync.snapshot);
@@ -192,12 +225,13 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		// Absent on a machine that never trimmed — nothing pages there.
 		// Cerea-internal, like historyDone below.
 		if (sync.snapshot.hasMore !== undefined) {
-			initial.push({
+			updates.push({
 				type: "historyMeta",
 				hasMore: sync.snapshot.hasMore,
 				...(sync.snapshot.before ? { before: sync.snapshot.before } : {}),
 			});
 		}
+		initial.push(...updates.map((update) => ({ id: null, update })));
 	} else {
 		// A reconnect resumed from a cursor: the parts announced before it are
 		// not in the replayed gap, so their types come from the session as it
@@ -209,19 +243,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		} catch {
 			// The live tail still carries every part announced from here on.
 		}
-		const folded = foldEnvelopeEvents(
-			sync.events,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			imageUrl,
-			thinking
-		);
-		initial = folded.updates;
-		lastAssistantError = folded.lastAssistantError;
-		userMessageIds = folded.userMessageIds;
-		commandMarkers = folded.commandMarkers;
+		for (const envelope of sync.events) initial.push(...foldFrames(envelope));
 	}
 
 	// Seed the cards for approvals already waiting on a subagent: opening
@@ -250,7 +272,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		}
 		return cards;
 	};
-	initial.push(...(await seedChildAsks()));
+	initial.push(...(await seedChildAsks()).map((update) => ({ id: null, update })));
 
 	// An ask the seed already turned into a card must not fold a second
 	// time when its live envelope drains below: the ask was emitted before
@@ -287,18 +309,12 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 				: e.epoch === sync.epoch
 		);
 	for (const envelope of drainedNow) learnTitle(envelope);
-	const drainedFolded = foldEnvelopeEvents(
-		dedupeSeeded(drainedNow),
-		lastAssistantError,
-		userMessageIds,
-		childOf,
-		commandMarkers,
-		imageUrl,
-		thinking
+	const drained = dedupeSeeded(drainedNow).flatMap(foldFrames);
+	// Where the client stands once the history is whole: past what was drained.
+	const openSeq = drainedNow.reduce(
+		(seq, e) => (e.sessionId === sessionId ? Math.max(seq, e.seq) : seq),
+		sync.seq
 	);
-	lastAssistantError = drainedFolded.lastAssistantError;
-	userMessageIds = drainedFolded.userMessageIds;
-	commandMarkers = drainedFolded.commandMarkers;
 
 	// A user frame carries its clientMessageId; the files uploaded under that id
 	// (the attachment store) ride on the frame so the transcript renders them,
@@ -321,18 +337,14 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		async (sse) => {
 			let onClose: (() => void) | undefined;
 			let currentEpoch = sync.epoch;
-			// `id` is the watched session's own (epoch, seq) cursor, which the
-			// client echoes back as Last-Event-ID to resume. A subagent's
-			// frames are ordered on the subagent's sequence, not this one, so
-			// they go out with no id: an SSE event without one leaves the
-			// client's last event id where the parent's last frame put it.
+			// A frame with no id leaves the client's last event id where the
+			// last frame that had one put it.
 			const emit = (id: string | null, update: AgentStreamUpdate) =>
 				sse.send("update", padded(update), id ?? undefined);
 			// A reset travels the ordinary `update` channel (a frame the
 			// client already knows how to route to `consumeAgentUpdates`'s
 			// fold), not a distinct SSE event type — one fewer thing the
 			// client has to know how to parse.
-			const emitReset = (id: string) => emit(id, { type: "reset" });
 
 			sse.onClose(() => {
 				onClose?.();
@@ -351,24 +363,24 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 			}
 
 			try {
-				const openId = `${sync.epoch}:${sync.seq}`;
-				if (epochChangedAtOpen) emitReset(openId);
-				for (const update of initial) {
+				const opening: Frame[] = [
+					...initial,
+					...drained,
+					// The history is fully out: everything above was this
+					// connection's replay (the snapshot plus what buffered while it
+					// was in flight), everything below is the live tail. The client
+					// gates its first paint on this marker — a long transcript
+					// renders once, landed at the newest message, rather than
+					// progressively from the top (see `AgentHistoryDoneUpdate`).
+					{ id: `${sync.epoch}:${openSeq}`, update: { type: "historyDone" } },
+				];
+				if ("snapshot" in sync) opening[0].id ??= partialId(sync.epoch);
+				for (const { id, update } of opening) {
 					if (sse.closed) return;
-					emit(openId, await withFiles(update));
+					emit(id, await withFiles(update));
 				}
-				for (const update of drainedFolded.updates) {
-					if (sse.closed) return;
-					emit(openId, await withFiles(update));
-				}
-				// The history is fully out: everything above was this
-				// connection's replay (the snapshot plus what buffered while it
-				// was in flight), everything below is the live tail. The client
-				// gates its first paint on this marker — a long transcript
-				// renders once, landed at the newest message, rather than
-				// progressively from the top (see `AgentHistoryDoneUpdate`).
-				emit(openId, { type: "historyDone" });
-				// Live tail: every subsequent envelope gets its own id. An
+				// Live tail: every subsequent envelope gets its own id, on its
+				// last frame. An
 				// epoch change here means the machine's process restarted —
 				// its session state (and every seq before this point) is
 				// gone — so the client re-folds from scratch, but the
@@ -448,8 +460,8 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					userMessageIds = userMessageIdsOf(fresh.snapshot);
 					commandMarkers = commandMarkersOf(fresh.snapshot);
 					thinking = freshThinking;
-					emitReset(freshId);
-					for (const update of framed) emit(freshId, update);
+					emit(partialId(fresh.epoch), { type: "reset" });
+					for (const update of framed) emit(null, update);
 					emit(freshId, { type: "historyDone" });
 					return true;
 				};
@@ -478,9 +490,9 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 							commandMarkers = new Map();
 							thinking = newThinkingState();
 							seenChildAsks.clear();
-							// A subagent's envelope can be the first to show the new
-							// epoch; its seq is not this session's cursor.
-							emit(next.sessionId === sessionId ? id : null, { type: "reset" });
+							// No id: the client has nothing of this envelope yet, and
+							// a cut here must bring the new epoch's snapshot.
+							emit(null, { type: "reset" });
 						}
 						learnTitle(next);
 						const child = childOf(next.sessionId);
@@ -541,7 +553,9 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 						} else if (next.event.kind === "permission.replied") {
 							liveAsks.delete(next.event.requestId);
 						}
-						for (const update of updates) emit(child ? null : id, await withFiles(update));
+						for (const [i, update] of updates.entries()) {
+							emit(!child && i === updates.length - 1 ? id : null, await withFiles(update));
+						}
 						continue;
 					}
 					await new Promise<void>((resolve) => {

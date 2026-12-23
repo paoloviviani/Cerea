@@ -114,10 +114,11 @@ describe("agent stream (bytes)", () => {
 		const text = res.text();
 		await vi.advanceTimersByTimeAsync(16_000);
 		ac.abort();
-		const frame = (data: object) => `id: e1:3\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
+		const frame = (id: string, data: object) =>
+			`id: ${id}\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
 		expect(await text).toBe(
-			frame(padded({ type: "user", text: "hi", messageId: "m1" })) +
-				frame(padded({ type: "historyDone" })) +
+			frame("e1:-1", padded({ type: "user", text: "hi", messageId: "m1" })) +
+				frame("e1:3", padded({ type: "historyDone" })) +
 				": heartbeat\n\n"
 		);
 		// Every subscription made is released.
