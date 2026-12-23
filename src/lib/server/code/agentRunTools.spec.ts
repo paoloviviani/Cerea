@@ -237,7 +237,7 @@ describe("the session behind a token", () => {
 		async (action) => {
 			const end = async ({ sessionId }: { sessionId: string }) => {
 				gone.add(sessionId);
-				return {};
+				return { confirmed: true };
 			};
 			// Archiving is deleting: both send the delete.
 			const spy = vi.spyOn(MachineLink.prototype, "sessionDelete").mockImplementation(end as never);

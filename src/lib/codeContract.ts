@@ -786,7 +786,11 @@ export const agentsList = endpoint({
 	name: "agents.list",
 	method: "GET",
 	template: "v1/agents",
-	response: z.object({ agents: z.array(codeAgentSessionSchema) }),
+	// `complete: false`: the computer could not list all of them.
+	response: z.object({
+		agents: z.array(codeAgentSessionSchema),
+		complete: z.boolean().optional(),
+	}),
 });
 export const agentsCreate = endpoint({
 	name: "agents.create",

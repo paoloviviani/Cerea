@@ -57,6 +57,7 @@ import { runStamp, scheduledRunHeader } from "#lib/server/schedules/runHeader.ts
 import { registerExecutor, type ExecutorOutcome } from "#lib/server/schedules/executors.ts";
 import { OpError, type Session } from "#lib/types/machineProtocol.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
+import { isListingIncomplete } from "#lib/server/code/sessionRemoval.ts";
 import { ownerFilterValue, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 
 const label = z.string().trim().max(160);
@@ -264,13 +265,18 @@ registerExecutor({
 					};
 				}
 			} catch (err) {
-				if (err instanceof OpError && err.code === "not_found") {
+				const unchecked = isListingIncomplete(err);
+				if (unchecked || (err instanceof OpError && err.code === "not_found")) {
 					// A pinned session that is gone is the person's to fix; a previous
-					// run's session that is gone just means there is nothing to wait for.
+					// run's session that is gone, or that the computer cannot look up (it
+					// is not tracked, so it is not running), leaves nothing to wait for.
 					if (target.sessionMode === "existing") {
+						const name = `The session "${target.labels.session ?? candidateId}"`;
 						return {
 							status: "failed",
-							detail: `The session "${target.labels.session ?? candidateId}" no longer exists.`,
+							detail: unchecked
+								? `${name} could not be checked: the computer could not list all its sessions.`
+								: `${name} no longer exists.`,
 						};
 					}
 				} else {

@@ -81,16 +81,17 @@ type engineModes struct {
 }
 
 type engineFlags struct {
-	Usage          bool           `json:"usage"`
-	CompactCommand string         `json:"compact_command"`
-	SessionMeta    map[string]any `json:"session_meta"`
-	Efforts        bool           `json:"efforts"`
-	EffortDefault  string         `json:"effort_default"`
-	MCPHTTP        bool           `json:"mcp_http"`
-	Rewind         bool           `json:"rewind"`
-	Fork           bool           `json:"fork"`
-	Subagents      bool           `json:"subagents"`
-	HiddenCommands []string       `json:"hidden_commands"`
+	Usage           bool           `json:"usage"`
+	CompactCommand  string         `json:"compact_command"`
+	SessionMeta     map[string]any `json:"session_meta"`
+	Efforts         bool           `json:"efforts"`
+	EffortDefault   string         `json:"effort_default"`
+	MCPHTTP         bool           `json:"mcp_http"`
+	Rewind          bool           `json:"rewind"`
+	DeleteExtension bool           `json:"delete_extension"`
+	Fork            bool           `json:"fork"`
+	Subagents       bool           `json:"subagents"`
+	HiddenCommands  []string       `json:"hidden_commands"`
 }
 
 type engineManifest struct {

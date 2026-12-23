@@ -9,8 +9,8 @@ vi.mock("#lib/codeApi.ts", async () => {
 	};
 });
 
-import { listAgents } from "#lib/codeApi.ts";
-import { loadDeviceTree, useCodeTreePoll } from "./codeTreeCache.svelte";
+import { listAgents, listWorkspaces } from "#lib/codeApi.ts";
+import { codeTreeCache, loadDeviceTree, useCodeTreePoll } from "./codeTreeCache.svelte";
 
 let hidden = false;
 function setHidden(value: boolean) {
@@ -79,5 +79,25 @@ describe("the shared session-list poll", () => {
 		expect(listAgents).toHaveBeenCalledTimes(1);
 		await Promise.all([loadDeviceTree("x"), loadDeviceTree("x", { force: true })]);
 		expect(listAgents).toHaveBeenCalledTimes(3);
+	});
+});
+
+describe("a list that is not whole", () => {
+	const agent = (id: string, workspaceId = "w1") => ({ id, workspaceId }) as never;
+	const read = async (agents: never[], complete?: boolean, workspaces = ["w1", "w2"]) => {
+		vi.mocked(listWorkspaces).mockResolvedValueOnce({
+			workspaces: workspaces.map((id) => ({ id }) as never),
+		});
+		vi.mocked(listAgents).mockResolvedValueOnce({ agents, complete });
+		await loadDeviceTree("partial", { force: true });
+		return codeTreeCache.trees.partial.agents.map((a) => a.id);
+	};
+
+	it("keeps the rows it leaves out, until a whole list does", async () => {
+		expect(await read([agent("a"), agent("b", "w2")])).toEqual(["a", "b"]);
+		expect(await read([agent("c")], false)).toEqual(["c", "a", "b"]);
+		// A workspace that is gone takes its rows with it.
+		expect(await read([agent("c")], false, ["w1"])).toEqual(["c", "a"]);
+		expect(await read([agent("c")])).toEqual(["c"]);
 	});
 });
