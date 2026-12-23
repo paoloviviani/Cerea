@@ -417,6 +417,11 @@ describe("changing one", () => {
 		expect(cleared.body).not.toHaveProperty("maxOccurrences");
 		expect(cleared.body.name).toBe("Daily news");
 
+		for (const maxOccurrences of [0, 100_001]) {
+			const res = await patch(made.id, { maxOccurrences });
+			expect([res.status, res.body.fields]).toEqual([400, ["body.maxOccurrences"]]);
+		}
+
 		const nulled = await patch(made.id, { name: null });
 		expect([nulled.status, nulled.body.fields]).toEqual([400, ["body.name"]]);
 

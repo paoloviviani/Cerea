@@ -236,6 +236,8 @@ const prompt = z.string().describe(`What each run sends. At most ${MAX_PROMPT_LE
 const maxOccurrences = z
 	.number()
 	.int()
+	.min(1)
+	.max(MAX_OCCURRENCES)
 	.nullable()
 	.describe(`Switch off after this many runs, from 1 to ${MAX_OCCURRENCES}; null for no limit.`);
 

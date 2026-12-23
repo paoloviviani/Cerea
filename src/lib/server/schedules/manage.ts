@@ -44,7 +44,10 @@ export async function visibleSchedule(access: SchedulesAccess, id: string): Prom
 	return schedule;
 }
 
-/** `token` is the caller's own: a chat schedule's key is made with it. */
+/**
+ * `token` is the caller's own: it checks which models and projects a chat schedule may name. Its runs
+ * use the user's background access.
+ */
 export async function createFor(
 	access: SchedulesAccess,
 	body: unknown,
