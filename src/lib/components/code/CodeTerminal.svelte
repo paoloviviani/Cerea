@@ -10,6 +10,15 @@
 	terminal.attach); credential/veto/acknowledgement gating (the caller,
 	CodeTerminals.svelte, only mounts this once all of that has cleared).
 -->
+<script lang="ts" module>
+	/** Which of the two addresses last opened a socket, kept for the page: a tab switch mounts anew. */
+	let pageOldAddress = false;
+
+	export function forgetTerminalAddress(): void {
+		pageOldAddress = false;
+	}
+</script>
+
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import { flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
@@ -75,10 +84,9 @@
 	let ws: WebSocket | null = null;
 	let destroyed = false;
 	let lastOffset = 0;
-	/** Until a socket has opened, a failed one sends the next to the other address: a reverse
-	 * proxy may not pass the new one. */
-	let oldAddress = false;
-	let everOpened = false;
+	/** A socket that never opened sends the next to the other address: a reverse proxy may not
+	 * pass the new one. */
+	let oldAddress = pageOldAddress;
 	/** Bytes written to xterm since the last ack — flushed at 64 KiB, the
 	 * credit unit the machine's flow control expects (PROTOCOL.md §9.2). */
 	let unackedBytes = 0;
@@ -213,11 +221,14 @@
 			return;
 		}
 		if (destroyed) return;
-		const socket = new WebSocket(terminalSocketUrl(ticket, lastOffset || undefined, oldAddress));
+		const usedOld = oldAddress;
+		const socket = new WebSocket(terminalSocketUrl(ticket, lastOffset || undefined, usedOld));
+		let opened = false;
 		socket.binaryType = "arraybuffer";
 		ws = socket;
 		socket.addEventListener("open", () => {
-			everOpened = true;
+			opened = true;
+			pageOldAddress = usedOld;
 			failedAttempts = 0;
 			connectionState = "open";
 		});
@@ -231,7 +242,7 @@
 				flagCodeReauth();
 				return;
 			}
-			if (!everOpened) oldAddress = !oldAddress;
+			if (!opened) oldAddress = !usedOld;
 			scheduleReconnect();
 		});
 		socket.addEventListener("error", () => {

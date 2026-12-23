@@ -1,4 +1,4 @@
-import CodeTerminal from "./CodeTerminal.svelte";
+import CodeTerminal, { forgetTerminalAddress } from "./CodeTerminal.svelte";
 import { terminalSocketUrl } from "#lib/codeApi.ts";
 import { render } from "vitest-browser-svelte";
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -801,7 +801,10 @@ describe("CodeTerminal's socket address", () => {
 		});
 	}
 
-	beforeEach(() => vi.mocked(terminalSocketUrl).mockClear());
+	beforeEach(() => {
+		forgetTerminalAddress();
+		vi.mocked(terminalSocketUrl).mockClear();
+	});
 
 	it("tries the older one when the first never opened, and keeps what opened", async () => {
 		await mountTerminal();
@@ -817,5 +820,24 @@ describe("CodeTerminal's socket address", () => {
 		emit("open");
 		await reconnect();
 		expect(older()).toEqual([false, false]);
+	}, 20_000);
+
+	it("tries the other one after any socket that never opened, one that once opened or not", async () => {
+		await mountTerminal();
+		emit("open");
+		await reconnect();
+		await reconnect();
+		await reconnect();
+		expect(older()).toEqual([false, false, true, false]);
+	}, 40_000);
+
+	it("starts a later mount on the address that opened", async () => {
+		const first = await mountTerminal();
+		await reconnect();
+		emit("open");
+		await first.unmount();
+		vi.mocked(terminalSocketUrl).mockClear();
+		await render(CodeTerminal, { deviceId: "d1", terminalId: "t1" });
+		await vi.waitFor(() => expect(older()).toEqual([true]));
 	}, 20_000);
 });
