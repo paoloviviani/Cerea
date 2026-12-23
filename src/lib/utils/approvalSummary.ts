@@ -103,7 +103,10 @@ export function analyseCommand(command: string): { title: string; extra: RiskTag
 		const script = piped ? remoteScript(command) : null;
 		if (script) {
 			title = m["chat.approval.title.remote_script"]();
-			if (script.admin) title = m["chat.approval.do.as_admin"]({ action: title });
+			if (script.admin) {
+				const action = title.charAt(0).toLocaleLowerCase() + title.slice(1);
+				title = m["chat.approval.do.as_admin"]({ action });
+			}
 		} else title = m["chat.approval.title.cannot_describe"]();
 	}
 	return { title, extra: [...new Set(extra)] };

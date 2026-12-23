@@ -40,6 +40,8 @@ interface Word {
 	tilde: boolean;
 	/** Starts with a `~` that the shell leaves alone. */
 	literalTilde: boolean;
+	/** Starts with an unquoted glob character: it may turn into a flag. */
+	leadingGlob?: boolean;
 }
 
 interface Command {
@@ -48,6 +50,8 @@ interface Command {
 	saves: Word[];
 	/** A file the input is redirected from. */
 	input?: Word;
+	/** Carries `&>/dev/null`: nothing may come after it, here or outside. */
+	silenced?: boolean;
 }
 
 interface Pipeline {
@@ -59,6 +63,13 @@ interface Pipeline {
 /** Control and invisible characters have no place in a command we read out. */
 // eslint-disable-next-line no-control-regex
 const HOSTILE = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\u2028\u2029]/u;
+
+/** `a/..` could be anywhere, `..` of a link most of all. Only leading ones pass. */
+function climbs(text: string): boolean {
+	const parts = text.split("/");
+	const first = parts.findIndex((part) => part !== "..");
+	return first >= 0 && parts.slice(first).includes("..");
+}
 
 const plain = (text: string): Word => ({
 	text,
@@ -90,6 +101,7 @@ function tokenize(source: string): Pipeline[] | null {
 		if (!word) return true;
 		const done: Word = word;
 		word = null;
+		if (climbs(done.text)) return false;
 		if (redirect) {
 			const { fd, kind } = redirect;
 			redirect = null;
@@ -243,8 +255,9 @@ function tokenize(source: string): Pipeline[] | null {
 				i += 2;
 			} else if (next === ">") {
 				// dash reads `a &>f` as `a & >f`: only silencing, at the very end.
-				const silence = /^&>>?[ \t]*\/dev\/null(?=[ \t]*($|[\n;&]|\|\|))/.exec(source.slice(i));
+				const silence = /^&>>?[ \t]*\/dev\/null(?=\s*$)/.exec(source.slice(i));
 				if (!silence || !endWord() || redirect) return null;
+				command.silenced = true;
 				started = true;
 				i += silence[0].length;
 			} else return null;
@@ -305,7 +318,10 @@ function tokenize(source: string): Pipeline[] | null {
 				// zsh replaces `=name` with the program's path.
 				if (c === "=") return null;
 			}
-			if (c === "*" || c === "?" || c === "[") target.glob = true;
+			if (c === "*" || c === "?" || c === "[") {
+				target.glob = true;
+				if (target.text === "") target.leadingGlob = true;
+			}
 			target.text += c;
 			i += 1;
 		}
@@ -353,6 +369,8 @@ function show(name: string | Word): string | null {
 function shorten(value: string): string {
 	if ([...value].length <= MAX_NAME) return value;
 	const parts = value.replace(/\/+$/, "").split("/");
+	// With `..` left out, the rest would read as another place.
+	if (parts.includes("..")) return value;
 	let out = value;
 	if (parts.length > 3) out = `${parts.slice(0, 2).join("/")}/…/${parts[parts.length - 1]}`;
 	const chars = [...out];
@@ -365,6 +383,8 @@ function shorten(value: string): string {
 function showRead(name: string | Word): string | null {
 	const value = readable(name);
 	if (value === null) return null;
+	// Never shortened, so bounded here.
+	if (value.split("/").includes("..") && [...value].length > MAX_WHOLE_NAME) return null;
 	return value === "." || value === "./" ? currentFolder() : quote(shorten(value));
 }
 
@@ -430,6 +450,8 @@ interface Env {
 	depth: number;
 	/** The command's input is the output of another one. */
 	piped: boolean;
+	/** Nothing runs or is written after this. */
+	last: boolean;
 }
 
 function act(env: Env, text: () => string, tags: RiskTag[] = []): Action {
@@ -463,6 +485,8 @@ interface FlagSpec {
 	longVal?: string[];
 	/** Long flags whose value is optional and only attached with `=`. */
 	longOpt?: string[];
+	/** Long flags taking a number, only attached with `=`. */
+	longNum?: string[];
 	/** Short flags whose optional value is digits, and only attached. */
 	optional?: string;
 	/** Flags whose value must be a number. */
@@ -510,6 +534,9 @@ function flagsOf(words: Word[], spec: FlagSpec): Parsed | null {
 				const taken = value ?? separate(name, words[++i]);
 				if (!taken || !fits(name, taken)) return null;
 				flags.push({ name, value: taken });
+			} else if (spec.longNum?.includes(name)) {
+				if (!value || !/^\d+$/.test(value.text)) return null;
+				flags.push({ name, value });
 			} else if (spec.longOpt?.includes(name)) flags.push({ name, value });
 			else if (spec.long?.includes(name) && !value) flags.push({ name });
 			else return null;
@@ -595,13 +622,13 @@ const grep: Reader = (rest, env) => {
 			"max-count",
 			"after-context",
 			"before-context",
-			"context",
 			"include",
 			"exclude",
 			"exclude-dir",
 			"binary-files",
 		],
 		longOpt: ["color", "colour"],
+		longNum: ["context"],
 		dashed: ["e", "regexp"],
 		count: true,
 	});
@@ -908,9 +935,10 @@ function deletes(env: Env, words: Word[], folder: boolean, recursive: boolean): 
 	const whole = names.some((n) => n === currentFolder() || n === homeFolder());
 	// The folder one is in, or the home folder, only ever as a whole.
 	if (whole && (names.length > 1 || !recursive)) return null;
+	const several = names.length > 1 || words.some((w) => w.glob);
 	const text = () => {
 		if (whole) return m["chat.approval.do.delete_all"]({ name: names[0] });
-		if (names.length === 1)
+		if (!several)
 			return folder
 				? m["chat.approval.title.delete_folder"]({ name: names[0] })
 				: m["chat.approval.title.delete_file"]({ name: names[0] });
@@ -991,7 +1019,8 @@ function networkAction(env: Env, text: () => string, extra: RiskTag[] = []): Act
 function downloaded(env: Env, url: string): Action | null {
 	const path = /^https?:\/\/[^/?#]+\/([^?#]*)$/.exec(url)?.[1];
 	const last = path?.split("/").pop() ?? "";
-	if (!/^[\p{L}\p{N}._+@=,%-]+$/u.test(last) || /^\.\.?$/.test(last)) return null;
+	// Anything else may be decoded or renamed on the way to disk.
+	if (!/^[A-Za-z0-9._-]+$/.test(last) || /^\.\.?$/.test(last)) return null;
 	const name = show(last);
 	return name === null
 		? null
@@ -1151,6 +1180,8 @@ function copies(env: Env, operands: Word[], tags: RiskTag[]): Action | null {
 		target.host === null ? show(target.word) : atHome(target.path) ? "" : show(target.path);
 	const [fromHost] = hosts;
 	const remote = fromHost ?? target.host;
+	// "in the folder" would read as being about the other computer too.
+	if (remote !== null && env.places.some((p) => p.kind === "folder")) return null;
 	if (!from || to === null || (fromHost !== null && target.host !== null)) return null;
 	const host = remote === null ? null : show(remote);
 	if (remote !== null && host === null) return null;
@@ -1399,6 +1430,8 @@ const git: Reader = (rest, env) => {
 		inner = { ...inner, places: [...inner.places, { kind: "folder", name: folder }] };
 		words = words.slice(2);
 	}
+	// `$PWD` is filled in here, not in the folder git moves to.
+	if (inner !== env && words.some((w) => w.expanded)) return null;
 	const sub = words[0]?.text;
 	return sub && Object.hasOwn(GIT, sub) ? GIT[sub](words.slice(1), inner) : null;
 };
@@ -1413,7 +1446,7 @@ const PIP_PACKAGE =
 const APT_PACKAGE = /^[a-z0-9][a-z0-9.+-]*(=[A-Za-z0-9.+:~-]+)?$/;
 const BREW_PACKAGE = /^[a-z0-9][a-z0-9@.+_-]*$/;
 /** A file on disk that looks like a name. */
-const ARCHIVE = /\.(tgz|tar|gz|bz2|xz|zip|whl|deb)$/i;
+const ARCHIVE = /\.(tgz|txz|tbz2?|tlz|tar|gz|bz2|xz|lz|lzma|zip|whl|deb)$/i;
 
 function installs(env: Env, args: Word[], pattern: RegExp): Action[] | null {
 	const ok = args.every(
@@ -1439,52 +1472,59 @@ function scriptFile(env: Env, file: Word, extra: boolean): Action[] | null {
 	return name === null ? null : runs(env, () => m["chat.approval.do.run_script"]({ name }), extra);
 }
 
-const nodeManager: Reader = (rest, env) => {
-	const [sub, ...args] = rest;
-	// Flags npm itself would take change what runs, so only harmless ones pass.
-	const quiet = (words: Word[]) => {
-		const end = words.findIndex((w) => w.text === "--");
-		return words
-			.slice(0, end < 0 ? words.length : end)
-			.every((w) => !w.text.startsWith("-") || /^(--silent|-s|--if-present)$/.test(w.text));
+const nodeManager =
+	(manager: "npm" | "pnpm" | "yarn"): Reader =>
+	(rest, env) => {
+		const [sub, ...args] = rest;
+		// Elsewhere these are not installs: yarn would run a script of that name.
+		if (sub?.text === "ci" && manager !== "npm") return null;
+		if (sub?.text === "i" && manager === "yarn") return null;
+		// Flags npm itself would take change what runs, so only harmless ones pass.
+		const quiet = (words: Word[]) => {
+			const end = words.findIndex((w) => w.text === "--");
+			return words
+				.slice(0, end < 0 ? words.length : end)
+				.every((w) => !w.text.startsWith("-") || /^(--silent|-s|--if-present)$/.test(w.text));
+		};
+		switch (sub?.text) {
+			case "i":
+			case "install":
+			case "add":
+			case "ci": {
+				const parsed = flagsOf(args, {
+					bool: "DSE",
+					long: [
+						"save-dev",
+						"save",
+						"save-exact",
+						"frozen-lockfile",
+						"no-audit",
+						"no-fund",
+						"silent",
+						"dev",
+					],
+				});
+				if (!parsed) return null;
+				if (sub.text === "add" && parsed.args.length === 0) return null;
+				if (sub.text === "ci" && parsed.args.length > 0) return null;
+				return installs(env, parsed.args, JS_PACKAGE);
+			}
+			case "test":
+				if (!quiet(args)) return null;
+				return runs(env, () => m["chat.approval.do.tests"](), args.length > 0);
+			case "run": {
+				const script = args[0];
+				if (!script || !/^[A-Za-z0-9][\w:.-]*$/.test(script.text) || !quiet(args)) return null;
+				// Without such a script, pnpm and yarn run the program of that name.
+				if (script.text !== "test" && KNOWN.has(script.text.toLowerCase())) return null;
+				const name = show(script.text);
+				if (name === null) return null;
+				return runs(env, () => m["chat.approval.do.run_project_script"]({ name }), args.length > 1);
+			}
+			default:
+				return null;
+		}
 	};
-	switch (sub?.text) {
-		case "i":
-		case "install":
-		case "add":
-		case "ci": {
-			const parsed = flagsOf(args, {
-				bool: "DSE",
-				long: [
-					"save-dev",
-					"save",
-					"save-exact",
-					"frozen-lockfile",
-					"no-audit",
-					"no-fund",
-					"silent",
-					"dev",
-				],
-			});
-			if (!parsed) return null;
-			if (sub.text === "add" && parsed.args.length === 0) return null;
-			if (sub.text === "ci" && parsed.args.length > 0) return null;
-			return installs(env, parsed.args, JS_PACKAGE);
-		}
-		case "test":
-			if (!quiet(args)) return null;
-			return runs(env, () => m["chat.approval.do.tests"](), args.length > 0);
-		case "run": {
-			const script = args[0];
-			if (!script || !/^[A-Za-z0-9][\w:.-]*$/.test(script.text) || !quiet(args)) return null;
-			const name = show(script.text);
-			if (name === null) return null;
-			return runs(env, () => m["chat.approval.do.run_project_script"]({ name }), args.length > 1);
-		}
-		default:
-			return null;
-	}
-};
 
 function tests(env: Env, names: string[]): Action[] {
 	const text = () =>
@@ -1512,8 +1552,11 @@ const npx: Reader = (rest, env) => {
 		return [act(env, () => m["chat.approval.do.eslint"]({ names: listAll(names) }), ["runs"])];
 	}
 	if (rest[0]?.text !== "vitest") return null;
-	const words = rest.slice(rest[1]?.text === "run" ? 2 : 1);
+	const run = rest[1]?.text === "run";
+	const words = rest.slice(run ? 2 : 1);
 	const parsed = flagsOf(words, { val: "t", long: ["run"] });
+	// Without `run`, a bare word may be a subcommand of its own.
+	if (!run && parsed?.args.some((w) => !/[/.]/.test(w.text))) return null;
 	const names = parsed && showAll(parsed.args);
 	return names ? tests(env, names) : null;
 };
@@ -1543,10 +1586,12 @@ const make: Reader = (rest, env) => {
 	if (!rest.every((w) => /^[A-Za-z0-9_./][\w./-]*$/.test(w.text))) return null;
 	const names = showAll(rest);
 	if (!names) return null;
-	const text = () =>
-		names.length
-			? m["chat.approval.do.make_target"]({ names: listAll(names) })
-			: m["chat.approval.do.make"]();
+	const text = () => {
+		if (names.length === 0) return m["chat.approval.do.make"]();
+		return names.length > 1
+			? m["chat.approval.do.make_targets"]({ names: listAll(names) })
+			: m["chat.approval.do.make_target"]({ names: listAll(names) });
+	};
 	return [act(env, text, ["runs"])];
 };
 
@@ -1847,9 +1892,9 @@ const READERS: Record<string, Reader> = {
 	scp,
 	rsync,
 	git,
-	npm: nodeManager,
-	pnpm: nodeManager,
-	yarn: nodeManager,
+	npm: nodeManager("npm"),
+	pnpm: nodeManager("pnpm"),
+	yarn: nodeManager("yarn"),
 	npx,
 	pip,
 	pip3: pip,
@@ -1920,15 +1965,8 @@ function programName(word: Word): string | null | false {
 	if (slash < 0) return path;
 	const base = path.slice(slash + 1);
 	if (SYSTEM_DIRS.has(path.slice(0, slash))) return base;
-	// A virtual environment of the project's, or one in the home folder.
-	if (
-		/(^|\/)\.?venv\/(.*\/)?bin\/(python|python3|pip|pytest)$/.test(path) &&
-		!word.glob &&
-		!path.split("/").includes("..") &&
-		!path.startsWith("/") &&
-		(word.literalTilde || !path.startsWith("~") || path.startsWith("~/"))
-	)
-		return base;
+	// A virtual environment of the project's.
+	if (/^(\.\/)?\.?venv\/bin\/(python|python3|pip|pytest)$/.test(path)) return base;
 	const name = base.toLowerCase();
 	return !name || KNOWN.has(name) || /^(python|pip|node|ruby|perl|php)[\d.]*$/.test(name)
 		? false
@@ -1957,7 +1995,7 @@ const travels = (words: Word[]) => words.every((w) => !w.glob && !w.expanded && 
 /** Inside another computer or container, this one's folder means nothing. */
 function enter(env: Env, kind: Place["kind"], name: string): Env {
 	const places = env.places.filter((p) => p.kind !== "folder");
-	return { places: [...places, { kind, name }], depth: env.depth + 1, piped: false };
+	return { ...env, places: [...places, { kind, name }], depth: env.depth + 1, piped: false };
 }
 
 function containerExec(env: Env, words: Word[], flags: FlagSpec): Action[] | null {
@@ -1975,8 +2013,11 @@ const elsewhere = (actions: Action[] | null) =>
 function wrapper(program: string, rest: Word[], env: Env): Action[] | null | undefined {
 	if (SHELLS.has(program)) {
 		const [flag, script, ...others] = rest;
+		// `+x` is an option, and so is what follows `-c` if it starts like one.
+		if (flag?.text.startsWith("+")) return null;
 		if (flag && /^-(c|lc|ec)$/.test(flag.text)) {
 			if (!script || others.length > 0 || env.piped || script.glob) return null;
+			if (/^[-+]/.test(script.text)) return null;
 			return readScript(script.text, { ...env, depth: env.depth + 1 });
 		}
 		if (!flag || flag.text.startsWith("-")) return null;
@@ -1987,9 +2028,9 @@ function wrapper(program: string, rest: Word[], env: Env): Action[] | null | und
 			const command = rest[0]?.text === "-n" ? rest.slice(1) : rest;
 			if (command.length === 0 || command[0].text.startsWith("-")) return null;
 			return readWords(command, {
+				...env,
 				places: [...env.places, { kind: "admin", name: "" }],
 				depth: env.depth + 1,
-				piped: env.piped,
 			});
 		}
 		case "timeout": {
@@ -2048,6 +2089,22 @@ const VERSION_FLAGS: Record<string, string[]> = {
 	docker: ["-v", "--version"],
 };
 
+/** `.`, `./`, `./.` */
+const isHere = (word: Word) => /^\.(\/\.?)*$/.test(word.text);
+
+/** A pattern that opens a word can expand to a file name that is a flag. */
+function globsIntoFlags(program: string | null, rest: Word[]): boolean {
+	// `grep -e -- *`: there `--` is the pattern, and ends no flags.
+	const end = rest.findIndex(
+		(w, i) => w.text === "--" && !/^(-[A-Za-z]*e|--regexp)$/.test(rest[i - 1]?.text ?? "")
+	);
+	return rest.some(
+		(w, i) =>
+			(w.glob && /^-[^-]/.test(w.text)) ||
+			(w.leadingGlob && (program === "find" || end < 0 || i < end))
+	);
+}
+
 /** One program and its arguments. */
 function readWords(words: Word[], env: Env): Action[] | null {
 	if (env.depth > MAX_DEPTH) return null;
@@ -2055,21 +2112,38 @@ function readWords(words: Word[], env: Env): Action[] | null {
 	// An assignment before a command changes what the command does.
 	if (/^[A-Za-z_]\w*\+?=/.test(first.text) || words.some(reachesDevices)) return null;
 	const program = programName(first);
-	if (program === false) return null;
+	if (program === false || globsIntoFlags(program, rest)) return null;
 	if (program === null) return env.piped ? null : scriptFile(env, first, rest.length > 0);
 	if (first.glob) return null;
 	if (env.piped && INTERPRETERS.has(program)) return null;
 	const version = VERSION_FLAGS[program];
-	if (version && rest.length === 1 && version.includes(rest[0].text))
+	// Only the real one: a venv's program is a file of the project's.
+	const own =
+		first.text === program ||
+		SYSTEM_DIRS.has(first.text.replace(/\/{2,}/g, "/").replace(/\/[^/]*$/, ""));
+	if (own && version && rest.length === 1 && version.includes(rest[0].text))
 		return [act(env, () => m["chat.approval.do.version"]({ name: program }))];
 	const wrapped = wrapper(program, rest, env);
-	if (wrapped !== undefined) return wrapped;
-	return Object.hasOwn(READERS, program) ? READERS[program](rest, env) : null;
+	const actions =
+		wrapped !== undefined
+			? wrapped
+			: Object.hasOwn(READERS, program)
+				? READERS[program](rest, env)
+				: null;
+	// In a named folder, "." is only ever something to list or search.
+	const dots = rest.filter(isHere).length - (program === "jq" && rest.some(isHere) ? 1 : 0);
+	const unclear = actions?.some(
+		(a) => a.kind !== "list" && a.kind !== "search" && a.places.some((p) => p.kind === "folder")
+	);
+	return dots > 0 && unclear ? null : actions;
 }
 
 function readCommandLine(command: Command, env: Env): Action[] | null {
 	const { input } = command;
-	const own = readWords(command.words, input ? { ...env, piped: true } : env);
+	if (command.silenced && !env.last) return null;
+	// A redirection of this command comes after whatever a script inside it does.
+	const inside = { ...env, last: env.last && !input && command.saves.length === 0 };
+	const own = readWords(command.words, input ? { ...inside, piped: true } : inside);
 	if (!own) return null;
 	let actions = own;
 	if (input) {
@@ -2094,7 +2168,8 @@ function readPipeline(pipeline: Pipeline, env: Env): Action[] | null {
 	let fetched = false;
 	for (const [index, command] of pipeline.commands.entries()) {
 		const piped = env.piped || index > 0;
-		const own = readCommandLine(command, { ...env, piped });
+		const last = env.last && index === pipeline.commands.length - 1;
+		const own = readCommandLine(command, { ...env, piped, last });
 		if (!own) return null;
 		if (fetched) {
 			// What was downloaded may only be looked at, or saved by a redirection.
@@ -2141,6 +2216,7 @@ function readScript(source: string, env: Env): Action[] | null {
 			saves.length > 0 ||
 			dir.glob ||
 			dir.text.startsWith("-") ||
+			isHere(dir) ||
 			reachesDevices(dir)
 		)
 			return null;
@@ -2154,7 +2230,8 @@ function readScript(source: string, env: Env): Action[] | null {
 	const actions: Action[] = [];
 	for (const [index, pipeline] of pipelines.entries()) {
 		if (isCheck(pipeline) && pipelines[index + 1]?.op === "&&") continue;
-		const own = readPipeline(pipeline, inner);
+		const last = env.last && index === pipelines.length - 1;
+		const own = readPipeline(pipeline, { ...inner, last });
 		if (!own) return null;
 		actions.push(...own);
 	}
@@ -2165,6 +2242,8 @@ function readScript(source: string, env: Env): Action[] | null {
 // Rendering
 
 const placeKey = (places: Place[]) => JSON.stringify(places);
+
+const lower = (sentence: string) => sentence.charAt(0).toLocaleLowerCase() + sentence.slice(1);
 
 /** Innermost place first: "Read x in the folder y on z". */
 function placed(sentence: string, places: Place[]): string {
@@ -2179,7 +2258,8 @@ function placed(sentence: string, places: Place[]): string {
 			case "host":
 				return m["chat.approval.do.on_host"]({ action, name });
 			case "admin":
-				return m["chat.approval.do.as_admin"]({ action });
+				// In front: after a list it would read as one more item.
+				return m["chat.approval.do.as_admin"]({ action: lower(action) });
 		}
 	}, sentence);
 }
@@ -2189,7 +2269,7 @@ const machines = (places: Place[]) =>
 	placeKey(places.filter((p) => p.kind === "vm" || p.kind === "container" || p.kind === "host"));
 
 /** One action's sentence, and the places still to be said after it. */
-function say(action: Action): [string, Place[]] {
+function say(action: Action, alone: boolean): [string, Place[]] {
 	const { kind, names, places } = action;
 	const here = names.length > 0 && names.every((n) => n === currentFolder());
 	if (kind === "read") return [m["chat.approval.do.read"]({ names: list(names) }), places];
@@ -2201,14 +2281,17 @@ function say(action: Action): [string, Place[]] {
 			: [m["chat.approval.do.search"]({ names: said }), places];
 	}
 	// The folder has a name: say it rather than "the current folder".
-	const folder = places[places.length - 1];
-	if (folder?.kind === "folder") {
+	// With more to say, the folder goes in front and "the current folder" stays.
+	let at = places.length - 1;
+	while (places[at]?.kind === "admin") at -= 1;
+	const folder = places[at];
+	if (alone && folder?.kind === "folder") {
 		const { name } = folder;
 		return [
 			kind === "list"
 				? m["chat.approval.do.list_folder"]({ name })
 				: m["chat.approval.do.search_folder"]({ name }),
-			places.slice(0, -1),
+			places.filter((_, i) => i !== at),
 		];
 	}
 	return [
@@ -2243,7 +2326,7 @@ function render(all: Action[]): string | null {
 	const local = machines([]);
 	let after: Place[] = [];
 	const said = actions.map((a) => {
-		const [sentence, places] = say(a);
+		const [sentence, places] = say(a, actions.length === 1);
 		if (shared) {
 			after = places;
 			return sentence;
@@ -2254,15 +2337,20 @@ function render(all: Action[]): string | null {
 	const sentences = said.filter((x, i) => x.includes("…") || said.indexOf(x) === i);
 	if (sentences.length > MAX_ACTIONS) return null;
 	const joined = sentences.reduce((first, next) =>
-		m["chat.approval.do.then"]({
-			first,
-			next: next.charAt(0).toLocaleLowerCase() + next.slice(1),
-		})
+		m["chat.approval.do.then"]({ first, next: lower(next) })
 	);
-	return placed(joined, after);
+	const folders = after.filter((p) => p.kind === "folder");
+	if (sentences.length === 1 || folders.length === 0) return placed(joined, after);
+	// After the last of several, a folder would read as that one's only.
+	if (folders.length > 1) return null;
+	const rest = after.filter((p) => p.kind !== "folder");
+	return m["chat.approval.do.in_folder_first"]({
+		name: folders[0].name,
+		action: lower(placed(joined, rest)),
+	});
 }
 
-const TOP: Env = { places: [], depth: 0, piped: false };
+const TOP: Env = { places: [], depth: 0, piped: false, last: true };
 
 /** The sentence, and the warnings its actions add. Null when any part is unread. */
 export function readShellCommand(command: string): { title: string; tags: RiskTag[] } | null {
