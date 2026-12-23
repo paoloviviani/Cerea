@@ -120,7 +120,7 @@ test.describe("stopping the server", () => {
 		server.kill("SIGTERM");
 		const result = await Promise.race([
 			exited,
-			new Promise((resolve) => setTimeout(() => resolve("still running"), 15_000)),
+			new Promise((resolve) => setTimeout(() => resolve("still running"), 5_000)),
 		]);
 		expect(result, log).toEqual([0, null]);
 		expect(log).toContain("All exit handlers ran");
