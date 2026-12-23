@@ -135,7 +135,8 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   (rollback, new epoch) is discarded. When a `reset` or a fresh replay brings
   a newest page again, the older messages on screen stay if it joins them
   (`utils/keepOlderMessages.ts`: same ids in the same order, the join at the
-  page's start or at a later prompt); otherwise they are dropped and page in
+  page's start, or at its first prompt when the screen already has all of the
+  turn above it); otherwise, and when in doubt, they are dropped and page in
   again, as when one running turn fills the whole new page. The head of the list says "Loading
   earlier messages…", "Couldn't load earlier messages. Retry" or "Start of the
   session".
