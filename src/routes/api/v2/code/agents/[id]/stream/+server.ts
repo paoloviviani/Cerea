@@ -23,6 +23,9 @@
  * means this same open connection keeps tailing without the browser having
  * to reconnect, so a reset here never needs to close the stream.
  *
+ * Every `update` frame's data is padded (`ssePad.ts`), a subagent's included,
+ * so that the size of a frame does not show the length of the text in it.
+ *
  * No per-frame `logger.info` (R6): the old bridge's "trace the SSE bridge"
  * commit left three of them running at token rate, thousands of lines per
  * turn. Only connection-level failures are logged here.
@@ -50,6 +53,7 @@ import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import { OpError, type Envelope, type PermissionRequest } from "#lib/types/machineProtocol.ts";
 import { logger } from "#lib/server/logger.ts";
 import { sseResponse } from "#lib/server/sse.ts";
+import { padded } from "#lib/server/ssePad.ts";
 import { onAskReleased, onReviewNote, reviewNoteFor } from "#lib/server/review/wording.ts";
 import { toolImageUrl } from "#lib/server/code/toolImages.ts";
 import { primeRelayCards } from "#lib/server/code/relay/cards.ts";
@@ -323,7 +327,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 			// they go out with no id: an SSE event without one leaves the
 			// client's last event id where the parent's last frame put it.
 			const emit = (id: string | null, update: AgentStreamUpdate) =>
-				sse.send("update", update, id ?? undefined);
+				sse.send("update", padded(update), id ?? undefined);
 			// A reset travels the ordinary `update` channel (a frame the
 			// client already knows how to route to `consumeAgentUpdates`'s
 			// fold), not a distinct SSE event type — one fewer thing the
