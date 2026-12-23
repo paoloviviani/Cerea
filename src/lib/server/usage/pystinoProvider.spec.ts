@@ -177,7 +177,7 @@ describe("pystinoUsageProvider.getReport", () => {
 
 		expect(gatewayGetMock).not.toHaveBeenCalled();
 		expect(report.sections).toHaveLength(1);
-		expect(report.sections[0].error).toMatch(/OIDC session/);
+		expect(report.sections[0].error).toMatch(/Sign out, then sign in again/);
 	});
 
 	it("sends no per-group spend: the document's groups are never mapped out", async () => {

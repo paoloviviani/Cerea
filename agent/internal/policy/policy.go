@@ -537,7 +537,9 @@ func Allowed(roots []string, path string) (bool, error) {
 			// check that happens to run after it.
 			continue
 		}
-		if resolved == resolvedRoot || strings.HasPrefix(resolved, resolvedRoot+string(filepath.Separator)) {
+		// The root "/" already ends in the separator.
+		below := strings.TrimSuffix(resolvedRoot, string(filepath.Separator)) + string(filepath.Separator)
+		if resolved == resolvedRoot || strings.HasPrefix(resolved, below) {
 			return true, nil
 		}
 	}

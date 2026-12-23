@@ -934,6 +934,13 @@
 		// A request the reviewer is still deciding is no card yet: the turn is not parked on the user.
 		return last?.type === "elicitation" && !last.resolved && !last.request.reviewing;
 	});
+	/** Any card still waiting for the user's approval or answer, wherever it sits in the turn:
+	 * the silence then is theirs, not the model's. */
+	let awaitingAnswer = $derived(
+		blocks.some(
+			(block) => block.type === "elicitation" && !block.resolved && !block.request.reviewing
+		)
+	);
 	/** Reasoning, a running tool and growing text animate; a finished tool, a
 	 * settled question and a terminal subagent do not. A subagent still
 	 * running — polled or merely unpaired — keeps the shimmer. */
@@ -1264,7 +1271,7 @@
 				{#if isLast && loading}
 					<SilenceNotice
 						signature={`${message.content?.length ?? 0}:${message.updates?.length ?? 0}:${toolDraft?.bytes ?? 0}`}
-						active={isLast && loading}
+						active={isLast && loading && !awaitingAnswer}
 						bind:quiet={silent}
 					/>
 				{/if}

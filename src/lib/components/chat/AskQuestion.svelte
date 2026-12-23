@@ -32,9 +32,11 @@
 			action: ElicitationAction,
 			content?: Record<string, ElicitationValue>
 		) => Promise<{ ok: boolean; error?: string }>;
+		/** Drawn inside another card: no box of its own. */
+		flat?: boolean;
 	}
 
-	let { conversationId, request, onanswer }: Props = $props();
+	let { conversationId, request, onanswer, flat = false }: Props = $props();
 
 	const fields = $derived(request.fields ?? []);
 
@@ -160,7 +162,9 @@
 </script>
 
 <div
-	class="mb-2 flex max-h-[60vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line bg-surface p-4 shadow-lg"
+	class="flex max-h-[60vh] w-full max-w-4xl flex-col overflow-hidden {flat
+		? ''
+		: 'mb-2 rounded-xl border border-line bg-surface p-4 shadow-lg'}"
 	role="group"
 	aria-label={m["chat.ask.label"]()}
 >
