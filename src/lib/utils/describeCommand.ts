@@ -102,6 +102,8 @@ function tokenize(source: string): Pipeline[] | null {
 		const done: Word = word;
 		word = null;
 		if (climbs(done.text)) return false;
+		// In some shells `.*` and `.?` match `..`, the folder above.
+		if (done.glob && done.text.split("/").some((part) => /^\.[^/]*[*?[]/.test(part))) return false;
 		if (redirect) {
 			const { fd, kind } = redirect;
 			redirect = null;
@@ -511,8 +513,10 @@ function flagsOf(words: Word[], spec: FlagSpec): Parsed | null {
 	// program takes the value as optional.
 	const separate = (name: string, value: Word | undefined): Word | null =>
 		!value || (/^-./.test(value.text) && !spec.dashed?.includes(name)) ? null : value;
+	// A pattern may become the name of a file, which then says something else.
 	const fits = (name: string, value: Word) =>
-		!spec.numeric?.includes(name) || /^\d+$/.test(value.text);
+		(!value.glob || /^(include|exclude|exclude-dir|glob)$/.test(name)) &&
+		(!spec.numeric?.includes(name) || /^\d+$/.test(value.text));
 	for (let i = 0; i < words.length; i += 1) {
 		const word = words[i];
 		const text = word.text;
@@ -537,7 +541,8 @@ function flagsOf(words: Word[], spec: FlagSpec): Parsed | null {
 			} else if (spec.longNum?.includes(name)) {
 				if (!value || !/^\d+$/.test(value.text)) return null;
 				flags.push({ name, value });
-			} else if (spec.longOpt?.includes(name)) flags.push({ name, value });
+			} else if (value?.glob) return null;
+			else if (spec.longOpt?.includes(name)) flags.push({ name, value });
 			else if (spec.long?.includes(name) && !value) flags.push({ name });
 			else return null;
 		} else if (spec.count && /^-\d+$/.test(text)) {
@@ -634,6 +639,7 @@ const grep: Reader = (rest, env) => {
 	});
 	if (!parsed) return null;
 	const given = has(parsed, "e", "regexp", "f", "file");
+	if (!given && parsed.args[0]?.glob) return null;
 	const operands = given ? parsed.args : parsed.args.slice(1);
 	if (!given && parsed.args.length === 0) return null;
 	const patternFiles = showAll(
@@ -678,7 +684,7 @@ const rg: Reader = (rest, env) => {
 	if (!parsed) return null;
 	const listing = has(parsed, "files");
 	const given = listing || has(parsed, "e");
-	if (!given && parsed.args.length === 0) return null;
+	if (!given && (parsed.args.length === 0 || parsed.args[0].glob)) return null;
 	const operands = given ? parsed.args : parsed.args.slice(1);
 	const names = showAll(
 		operands.filter((w) => w.text !== "-"),
@@ -694,7 +700,7 @@ const jq: Reader = (rest, env) => {
 	const words: Word[] = [];
 	for (let i = 0; i < rest.length; i += 1) {
 		if (rest[i].text === "--arg" || rest[i].text === "--argjson") {
-			if (i + 2 >= rest.length) return null;
+			if (i + 2 >= rest.length || rest[i + 1].glob || rest[i + 2].glob) return null;
 			i += 2;
 		} else words.push(rest[i]);
 	}
@@ -716,6 +722,7 @@ const jq: Reader = (rest, env) => {
 	});
 	if (!parsed || parsed.args.length === 0) return null;
 	const [program, ...files] = parsed.args;
+	if (program.glob) return null;
 	// The environment and other files can be read from inside the program.
 	if (/\benv\b|\$ENV|\bimport\b|\binclude\b|modulemeta/.test(program.text)) return null;
 	const names = showAll(
@@ -802,7 +809,7 @@ const sed: Reader = (rest, env) => {
 		scripts.push(files[0]);
 		files = files.slice(1);
 	}
-	if (!scripts.every((s) => harmlessSed(s.text))) return null;
+	if (!scripts.every((s) => !s.glob && harmlessSed(s.text))) return null;
 	const names = showAll(
 		files.filter((w) => w.text !== "-"),
 		showRead
@@ -814,6 +821,7 @@ const awk: Reader = (rest, env) => {
 	const parsed = flagsOf(rest, { val: "Fv", leading: true });
 	if (!parsed || parsed.args.length === 0) return null;
 	const [program, ...files] = parsed.args;
+	if (program.glob) return null;
 	if (/[|>@]|system|getline|ENVIRON|SYMTAB|close|fflush|ARGV/.test(program.text)) return null;
 	// `name=value` operands set variables, and flags after the program are files.
 	if (files.some((w) => /^([A-Za-z_]\w*=|-.)/.test(w.text))) return null;
@@ -970,7 +978,7 @@ const chmod: Reader = (rest, env) => {
 		rest.filter((w) => !removing(w)),
 		{ bool: "Rvf", long: ["recursive"] }
 	);
-	if (!parsed) return null;
+	if (!parsed || (!rest.some(removing) && parsed.args[0]?.glob)) return null;
 	const operands = rest.some(removing) ? parsed.args : parsed.args.slice(1);
 	const names = showAll(operands);
 	if (!names?.length) return null;
@@ -1100,7 +1108,7 @@ const curl: Reader = (rest, env) => {
 		} else if (name === "F" || name === "form") {
 			sends = true;
 			// `;headers=@file` reads a second file.
-			if (text.includes("headers=")) return null;
+			if (/headers\s*=/i.test(text)) return null;
 			const upload = /^[^=]*=[@<](.*)$/s.exec(text);
 			if (upload) {
 				const [path, ...options] = upload[1].split(";");
@@ -1164,7 +1172,8 @@ function copies(env: Env, operands: Word[], tags: RiskTag[]): Action | null {
 	for (const side of sides) {
 		if (side.host === null) continue;
 		// The other computer's shell reads this path again.
-		if (!HOST.test(side.host) || side.host === "scp" || side.host === "rsync") return null;
+		if (!HOST.test(side.host) || /^(scp|rsync)$/i.test(side.host)) return null;
+		if (side.path.startsWith("//")) return null;
 		if (!/^[\p{L}\p{N}._~/@+=,%*?[\]-]*$/u.test(side.path)) return null;
 	}
 	const target = sides[sides.length - 1];
@@ -1440,7 +1449,7 @@ const git: Reader = (rest, env) => {
 // Packages, scripts and tests
 
 const JS_PACKAGE =
-	/^(@[A-Za-z0-9][A-Za-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@[A-Za-z0-9.^~<>=*_-]+)?$/;
+	/^(@[A-Za-z0-9][A-Za-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@(?!\.|~(?!\d))[A-Za-z0-9.^~<>=*_-]+)?$/;
 const PIP_PACKAGE =
 	/^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9_,.-]+\])?((==|>=|<=|~=|!=|>|<)[A-Za-z0-9.*+_-]+(,(==|>=|<=|~=|!=|>|<)[A-Za-z0-9.*+_-]+)*)?$/;
 const APT_PACKAGE = /^[a-z0-9][a-z0-9.+-]*(=[A-Za-z0-9.+:~-]+)?$/;
@@ -1536,8 +1545,10 @@ function tests(env: Env, names: string[]): Action[] {
 
 const pytest: Reader = (rest, env) => {
 	const parsed = flagsOf(rest, { bool: "vqxs", val: "km", longVal: ["tb"] });
-	const names = parsed && showAll(parsed.args);
-	return names ? tests(env, names) : null;
+	// `@file` holds more options.
+	if (!parsed || parsed.args.some((w) => w.text.startsWith("@"))) return null;
+	const names = showAll(parsed.args);
+	return names && tests(env, names);
 };
 
 const npx: Reader = (rest, env) => {
