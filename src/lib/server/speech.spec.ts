@@ -124,6 +124,20 @@ describe("speech synthesis", () => {
 		);
 	});
 
+	it("names the file for the audio that came back, not the format asked for", async () => {
+		postBinary.mockResolvedValue({
+			bytes: new TextEncoder().encode("RIFF").buffer,
+			contentType: "audio/wav",
+		});
+		const result = await synthesizeSpeech({
+			token: "tok",
+			input: "Hello",
+			speed: 1,
+			format: "mp3",
+		});
+		expect(result).toMatchObject({ ok: true, filename: "speech.wav" });
+	});
+
 	it.each([
 		{ input: " ", voice: "alto", speed: 1, format: "mp3" as SpeechFormat },
 		{ input: "Hello", voice: "v".repeat(201), speed: 1, format: "mp3" as SpeechFormat },

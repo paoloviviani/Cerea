@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Tools has a Speech page.** Users turn text into an audio file, with a choice of voice and speed, and play or download it. It needs a Pystino version with speech models, and a speech model granted to the user's group. `CHAT_SPEECH_MODEL` (optional) names the default model. No action needed on update.
 - **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
 
 ## v0.97.0 — 2026-12-23

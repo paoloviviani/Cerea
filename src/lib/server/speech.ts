@@ -134,6 +134,26 @@ function audioType(contentType: string): string | null {
 	return type === "application/octet-stream" || /^audio\/[a-z0-9.+-]+$/.test(type) ? type : null;
 }
 
+const EXTENSIONS: Record<string, SpeechFormat> = {
+	"audio/mpeg": "mp3",
+	"audio/mp3": "mp3",
+	"audio/wav": "wav",
+	"audio/x-wav": "wav",
+	"audio/wave": "wav",
+	"audio/ogg": "opus",
+	"audio/opus": "opus",
+	"audio/flac": "flac",
+	"audio/x-flac": "flac",
+	"audio/aac": "aac",
+	"audio/pcm": "pcm",
+	"audio/l16": "pcm",
+};
+
+/** Named for what came back: some models answer WAV whatever format was asked for. */
+function speechFilename(contentType: string, asked: SpeechFormat): string {
+	return `speech.${EXTENSIONS[contentType] ?? asked}`;
+}
+
 export interface SynthesizeOptions {
 	token: string | undefined;
 	input: string;
@@ -194,7 +214,7 @@ export async function synthesizeSpeech(options: SynthesizeOptions): Promise<Spee
 			ok: true,
 			audio: answer.bytes,
 			contentType,
-			filename: `speech.${format}`,
+			filename: speechFilename(contentType, format),
 		};
 	} catch (err) {
 		if (err instanceof GatewayTimeout) {
