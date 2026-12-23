@@ -116,3 +116,72 @@ func TestModelsWaitsForTheModelsTheConfigFileDeclares(t *testing.T) {
 		t.Fatalf("models = %v after %d reads, want the configured pystino/mock-model", ids, reads.Load())
 	}
 }
+
+// opencode loads its providers per folder, at the first request naming one: a
+// server up for hours still answers a folder nobody opened yet with an empty
+// list, then the built-in one. Models waits for that folder's own list, and a
+// list that never holds the configured models is waited for only once.
+func TestModelsWaitsForAFolderTheServerHasNotLoaded(t *testing.T) {
+	const builtin = `{"data":[{"id":"big-pickle","modelID":"big-pickle","providerID":"opencode","name":"Big Pickle","enabled":true}]}`
+	const settled = `{"data":[{"id":"mock-model","modelID":"mock-model","providerID":"pystino","name":"Mock Model","enabled":true}]}`
+	var reads atomic.Int32
+	var never atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		n := reads.Load()
+		if r.URL.Path == "/api/model" {
+			n = reads.Add(1)
+		}
+		loaded := n >= 3 && !never.Load()
+		switch {
+		case r.URL.Path == "/api/model" && n == 1:
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		case r.URL.Path == "/api/model" && !loaded:
+			_, _ = w.Write([]byte(builtin))
+		case r.URL.Path == "/api/model":
+			_, _ = w.Write([]byte(settled))
+		case r.URL.Path == "/api/model/default" && loaded:
+			_, _ = w.Write([]byte(`{"data":{"id":"mock-model","providerID":"pystino"}}`))
+		case r.URL.Path == "/api/model/default":
+			_, _ = w.Write([]byte(`{"data":null}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	cfgPath := filepath.Join(t.TempDir(), "opencode.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"provider":{"pystino":{"models":{"mock-model":{"name":"Mock Model"}}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := fakeServerBackend(t, srv)
+	b.cfg.ConfigPath = cfgPath
+	b.healthyAt.Store(time.Now().Add(-time.Hour).UnixNano())
+
+	models, err := b.Models(context.Background(), "/cold")
+	if err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if len(models) != 1 || models[0].ID != "pystino/mock-model" || !models[0].IsDefault {
+		t.Fatalf("models = %+v, want the folder's own list with its default", models)
+	}
+
+	wait := modelsFolderWait
+	modelsFolderWait = 300 * time.Millisecond
+	t.Cleanup(func() { modelsFolderWait = wait })
+	never.Store(true)
+	reads.Store(10)
+	if _, err := b.Models(context.Background(), "/never"); err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if n := reads.Load() - 10; n < 2 {
+		t.Fatalf("a folder that never settles was read %d times, want it waited for", n)
+	}
+	reads.Store(10)
+	if _, err := b.Models(context.Background(), "/never"); err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if n := reads.Load() - 10; n != 1 {
+		t.Fatalf("the second read asked %d times, want 1: it already waited once", n)
+	}
+}

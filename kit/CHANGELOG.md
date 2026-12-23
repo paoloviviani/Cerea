@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
+- **A coding session shows its model the first time it is opened.** After an update, or after a pause, the first session opened on a computer could show no model until the user opened another one and came back. Update galopin on computers that run coding agents to fix the cause; until then the page asks the computer again by itself, and the model can take a few seconds to appear.
 
 ## v0.97.0 — 2026-12-23
 
