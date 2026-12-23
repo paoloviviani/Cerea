@@ -242,6 +242,17 @@ function attachmentsOf(messages: LoadedMessage[]): Attached[] {
 	});
 }
 
+/** The version id of each of a message's attached files, in their order. */
+export function messageAttachmentVersions(
+	conversationId: string,
+	message: LoadedMessage
+): Array<{ file: MessageFile; versionId: string }> {
+	return attachmentsOf([message]).map((a) => ({
+		file: a.file,
+		versionId: attachmentVersionId(conversationId, message.id, a.file.name, a.sha256, a.ordinal),
+	}));
+}
+
 const identityOf = (file: { type: string; value: string }) => `${file.type}:${file.value}`;
 
 /**

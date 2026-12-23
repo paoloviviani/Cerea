@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	CLOSE_TAG_REGEX,
+	OPEN_TAG_REGEX,
 	applyArtifactUpdate,
 	artifactFileName,
 	collectArtifacts,
@@ -858,5 +860,39 @@ describe("one version per assistant turn (ADR 0135)", () => {
 		expect(registry.artifacts.get("page")?.versions).toHaveLength(1);
 		expect(registry.artifacts.get("notes")?.versions).toHaveLength(1);
 		expect(registry.artifacts.get("page")?.versions[0].content).toBe("<p>b</p>");
+	});
+});
+
+describe("long runs of brackets", () => {
+	it.each([OPEN_TAG_REGEX, CLOSE_TAG_REGEX])(
+		"match what %s matched without the lookbehind",
+		(re) => {
+			const before = new RegExp(re.source.replace("(?<!<)", ""), re.flags);
+			expect(before.source).not.toBe(re.source);
+			const pieces = ["<", "<", "<", "artifact", "ARTIFACT", "/", " ", ">", "a", '="x"', "\n"];
+			// A fixed sequence, so that a failure repeats.
+			let seed = 7;
+			const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+			const found = (match: RegExpExecArray | null) => match && [match.index, ...match];
+			let matched = 0;
+			for (let i = 0; i < 20_000; i++) {
+				const text = Array.from({ length: next(14) }, () => pieces[next(pieces.length)]).join("");
+				expect(found(re.exec(text)), text).toEqual(found(before.exec(text)));
+				expect(text.search(/(?<!<)<+artifact\b[^>]*$/i), text).toBe(
+					text.search(/<+artifact\b[^>]*$/i)
+				);
+				if (re.test(text)) matched++;
+			}
+			expect(matched).toBeGreaterThan(10);
+		}
+	);
+
+	it("are read once", () => {
+		const run = "<".repeat(50_000);
+		const started = performance.now();
+		// All of it may be the start of a tag still arriving.
+		expect(splitArtifactSegments(run)).toEqual([]);
+		splitArtifactSegments(`<artifact identifier="a" type="code">${run}`);
+		expect(performance.now() - started).toBeLessThan(1_000);
 	});
 });

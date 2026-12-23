@@ -20,7 +20,9 @@ import {
 	listConversationFilesEndpoint,
 } from "./files.ts";
 import { meEndpoint } from "./me.ts";
+import { listMessagesEndpoint } from "./messages.ts";
 import { openApiEndpoint } from "./openapi.ts";
+import { messageEventsEndpoint, messageToolUpdatesEndpoint } from "./replyEvents.ts";
 import {
 	appendUploadEndpoint,
 	createUploadEndpoint,
@@ -58,6 +60,10 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	openApiEndpoint,
 	tokenEndpoint,
 	revokeEndpoint,
+	// A chat's messages and replies.
+	listMessagesEndpoint,
+	messageEventsEndpoint,
+	messageToolUpdatesEndpoint,
 	// Files and uploads.
 	listConversationFilesEndpoint,
 	getConversationFileEndpoint,

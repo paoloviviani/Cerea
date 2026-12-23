@@ -645,6 +645,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				conversationId: convId,
 				messageId: messageToWriteTo.id,
 				continueFromSeq: messageToWriteTo.materializedSeq,
+				initialContentLength: messageToWriteTo.content.length,
 				userId: locals.user?._id,
 				sessionId: locals.sessionId,
 				snapshot: () => ({
