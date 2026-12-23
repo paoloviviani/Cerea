@@ -34,6 +34,7 @@ const subAgent = z
 		truncated: z.boolean(),
 		createdAt: z.string(),
 		updatedAt: z.string(),
+		archived: z.boolean().optional().describe("The user archived it. Lists still return it."),
 	})
 	.meta({ id: "SubAgent" });
 
@@ -52,7 +53,7 @@ const task = z
 		createdAt: z.string(),
 		updatedAt: z.string(),
 		finishedAt: z.string().optional(),
-		archived: z.boolean().optional().describe("The user took it off the list."),
+		archived: z.boolean().optional().describe("The user archived it. Lists still return it."),
 		movedFrom: z
 			.string()
 			.optional()
@@ -99,7 +100,9 @@ export const getSubAgentEndpoint = defineEndpoint({
 });
 
 const archiving = z.object({
-	archived: z.boolean().describe("True takes it off the list, false puts it back."),
+	archived: z
+		.boolean()
+		.describe("True marks it as archived, false removes the mark. Lists return it either way."),
 });
 
 export const updateSubAgentEndpoint = defineEndpoint({

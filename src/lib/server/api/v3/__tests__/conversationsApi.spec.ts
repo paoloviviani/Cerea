@@ -484,6 +484,55 @@ describe("sub-agents and tasks", () => {
 		expect(gone.status).toBe(404);
 	});
 
+	it("never says unchanged with entries the reader lacks, when a write lands mid-read", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		await transcriptOf(_id);
+		const params = { id: _id.toString(), uuid: "sub-1" };
+		const held = (await call(sub.GET, owner, { params })).body.subAgent.updatedAt;
+		const rows = collections.subAgentTranscripts;
+		const findOne = rows.findOne.bind(rows);
+		const spy = vi.spyOn(rows, "findOne").mockImplementationOnce((async (
+			...args: Parameters<typeof findOne>
+		) => {
+			const found = await findOne(...args);
+			await rows.updateOne({ conversationId: _id }, { $set: { updatedAt: new Date() } });
+			return found;
+		}) as never);
+
+		const res = await call(sub.GET, owner, {
+			params,
+			query: `since=${encodeURIComponent(held)}`,
+		});
+		spy.mockRestore();
+
+		expect(res.body).toMatchObject({ unchanged: true, subAgent: { updatedAt: held } });
+	});
+
+	it("says which sub-agents are archived, in the list and in one read", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner, withCard("sub-1"));
+		await transcriptOf(_id);
+		const id = _id.toString();
+		const params = { id, uuid: "sub-1" };
+		const read = async () => {
+			const listed = await call(subs.GET, owner, { params: { id } });
+			const full = await call(sub.GET, owner, { params });
+			const held = await call(sub.GET, owner, {
+				params,
+				query: `since=${encodeURIComponent(full.body.subAgent.updatedAt)}`,
+			});
+			expect(held.body.unchanged).toBe(true);
+			return [listed.body.items[0], full.body.subAgent, held.body.subAgent];
+		};
+
+		for (const view of await read()) expect(view).not.toHaveProperty("archived");
+		await call(sub.PATCH, owner, { params, body: { archived: true } });
+		for (const view of await read()) expect(view).toMatchObject({ uuid: "sub-1", archived: true });
+		await call(sub.PATCH, owner, { params, body: { archived: false } });
+		for (const view of await read()) expect(view).not.toHaveProperty("archived");
+	});
+
 	it("archives and deletes a finished sub-agent, and not one still working", async () => {
 		const { owner, stranger } = await twoUsers();
 		const _id = await conversationOf(owner, withCard("sub-1"));

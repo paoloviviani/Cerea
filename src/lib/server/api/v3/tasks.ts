@@ -4,7 +4,6 @@ import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { getTask, parseTaskId, toView } from "#lib/server/backgroundTasks/store.ts";
 import { toDetail } from "#lib/server/backgroundTasks/view.ts";
-import { transcriptUnchanged } from "#lib/server/subAgentTranscripts/unchanged.ts";
 import type { SubAgentTranscript, TranscriptEntry } from "#lib/types/SubAgentTranscript.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
@@ -21,7 +20,10 @@ export function slicePage<T>(list: string, all: T[], query: { cursor?: string; l
 	};
 }
 
-export const subAgentView = (row: Omit<SubAgentTranscript, "entries" | "_id">) => ({
+export const subAgentView = (
+	row: Omit<SubAgentTranscript, "entries" | "_id">,
+	archived: ReadonlySet<string>
+) => ({
 	uuid: row.uuid,
 	messageId: row.messageId,
 	title: row.title,
@@ -31,7 +33,17 @@ export const subAgentView = (row: Omit<SubAgentTranscript, "entries" | "_id">) =
 	truncated: Boolean(row.truncated),
 	createdAt: row.createdAt,
 	updatedAt: row.updatedAt,
+	...(archived.has(row.uuid) ? { archived: true } : {}),
 });
+
+/** The user's mark is on the conversation, not on the transcript. */
+async function archivedIn(conversationId: ObjectId): Promise<Set<string>> {
+	const found = await collections.conversations.findOne(
+		{ _id: conversationId },
+		{ projection: { archivedSubAgents: 1 } }
+	);
+	return new Set(found?.archivedSubAgents);
+}
 
 export async function listSubAgents(
 	conversationId: ObjectId,
@@ -42,7 +54,8 @@ export async function listSubAgents(
 		.sort({ createdAt: 1, uuid: 1 })
 		.toArray();
 	const page = slicePage("subagents", rows, query);
-	return { ...page, items: page.items.map(subAgentView) };
+	const archived = await archivedIn(conversationId);
+	return { ...page, items: page.items.map((row) => subAgentView(row, archived)) };
 }
 
 export async function readSubAgent(
@@ -51,13 +64,16 @@ export async function readSubAgent(
 	query: { cursor?: string; limit: number; since?: string }
 ) {
 	const key = { conversationId, uuid };
-	if (query.since && (await transcriptUnchanged(key, Date.parse(query.since)))) {
-		const held = await collections.subAgentTranscripts.findOne(key, {
-			projection: { entries: 0 },
-		});
+	const archived = await archivedIn(conversationId);
+	if (query.since) {
+		// One query: a time compared in another could answer "unchanged" for entries never sent.
+		const held = await collections.subAgentTranscripts.findOne(
+			{ ...key, updatedAt: new Date(query.since) },
+			{ projection: { entries: 0 } }
+		);
 		if (held) {
 			return {
-				subAgent: subAgentView(held),
+				subAgent: subAgentView(held, archived),
 				transcript: { items: [], nextCursor: null },
 				unchanged: true,
 			};
@@ -66,7 +82,7 @@ export async function readSubAgent(
 	const row = await collections.subAgentTranscripts.findOne(key);
 	if (!row) throw new ApiProblem("not_found", "Transcript not found.");
 	return {
-		subAgent: subAgentView(row),
+		subAgent: subAgentView(row, archived),
 		transcript: slicePage<TranscriptEntry>("transcript", row.entries, query),
 	};
 }

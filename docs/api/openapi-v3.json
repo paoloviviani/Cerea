@@ -4146,7 +4146,7 @@
 								"properties": {
 									"archived": {
 										"type": "boolean",
-										"description": "True takes it off the list, false puts it back."
+										"description": "True marks it as archived, false removes the mark. Lists return it either way."
 									}
 								},
 								"required": [
@@ -4845,7 +4845,7 @@
 								"properties": {
 									"archived": {
 										"type": "boolean",
-										"description": "True takes it off the list, false puts it back."
+										"description": "True marks it as archived, false removes the mark. Lists return it either way."
 									}
 								},
 								"required": [
@@ -8794,7 +8794,7 @@
 						"type": "string"
 					},
 					"archived": {
-						"description": "The user took it off the list.",
+						"description": "The user archived it. Lists still return it.",
 						"type": "boolean"
 					},
 					"movedFrom": {
@@ -11287,6 +11287,10 @@
 					},
 					"updatedAt": {
 						"type": "string"
+					},
+					"archived": {
+						"description": "The user archived it. Lists still return it.",
+						"type": "boolean"
 					}
 				},
 				"required": [
