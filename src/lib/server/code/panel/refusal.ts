@@ -14,6 +14,7 @@ export type RefusalCode = Extract<
 	| "file_changed"
 	| "commit_failed"
 	| "file_too_large"
+	| "unsupported_file_type"
 	| "computer_offline"
 	| "computer_did_not_answer"
 	| "computer_not_confirmed"

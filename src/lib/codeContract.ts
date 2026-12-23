@@ -56,6 +56,16 @@ export const isSha256 = (value: string): boolean => SHA256_RE.test(value);
 /** files.write's cap (§9.3), checked in the route too so an oversized save never crosses the link. */
 export const MAX_FILE_WRITE_BYTES = 1024 * 1024;
 
+/** Input limits of the files of a workspace, shared with `/api/v3`. */
+export const MAX_FILE_PATH_CHARS = 4096;
+export const MAX_FILE_REVISION_CHARS = 256;
+export const MAX_FILE_QUERY_CHARS = 1000;
+export const MAX_FILE_GLOB_CHARS = 256;
+export const MAX_FILE_NAMES_FOUND = 200;
+export const MAX_FILE_LINES_FOUND = 1000;
+export const MAX_UPLOAD_ID_CHARS = 128;
+export const MAX_FILE_WATCHED_PATHS = 64;
+
 const message = (text: string) => ({ error: text });
 
 /** What the machine answered, passed through as it sent it: typed from the protocol, checked only
@@ -334,7 +344,7 @@ const wholeNumber = (fallback: number, text: string) =>
 
 const filesPath = z
 	.string()
-	.max(4096, message("That path is too long."))
+	.max(MAX_FILE_PATH_CHARS, message("That path is too long."))
 	.optional()
 	.transform((value) => value ?? ".");
 
@@ -533,8 +543,13 @@ export const filesFind = endpoint({
 			.string()
 			.optional()
 			.transform((value) => (value ?? "").trim())
-			.pipe(z.string().min(1, message(FILES_QUERY_TEXT)).max(1000, message(FILES_QUERY_TEXT))),
-		limit: limitOf(50, 200),
+			.pipe(
+				z
+					.string()
+					.min(1, message(FILES_QUERY_TEXT))
+					.max(MAX_FILE_QUERY_CHARS, message(FILES_QUERY_TEXT))
+			),
+		limit: limitOf(50, MAX_FILE_NAMES_FOUND),
 	}),
 	response: machine<FilesFindResult>(),
 });
@@ -549,15 +564,20 @@ export const filesGrep = endpoint({
 			.string()
 			.optional()
 			.transform((value) => value ?? "")
-			.pipe(z.string().min(1, message(FILES_QUERY_TEXT)).max(1000, message(FILES_QUERY_TEXT))),
+			.pipe(
+				z
+					.string()
+					.min(1, message(FILES_QUERY_TEXT))
+					.max(MAX_FILE_QUERY_CHARS, message(FILES_QUERY_TEXT))
+			),
 		glob: z
 			.string()
 			.optional()
 			.transform((value) => value ?? "")
-			.pipe(z.string().max(256, message("That glob is too long."))),
+			.pipe(z.string().max(MAX_FILE_GLOB_CHARS, message("That glob is too long."))),
 		regex: flag,
 		case: flag,
-		limit: limitOf(200, 1000),
+		limit: limitOf(200, MAX_FILE_LINES_FOUND),
 	}),
 	response: machine<FilesGrepResult>(),
 });
@@ -567,11 +587,11 @@ export const filesWrite = endpoint({
 	template: `${W}/files/content`,
 	params: idParams,
 	body: z.object({
-		path: z.string().min(1).max(4096),
+		path: z.string().min(1).max(MAX_FILE_PATH_CHARS),
 		// Base64 of 1 MiB is 1.4 MB; anything longer cannot be within the cap.
 		content: z.string().max(2 * MAX_FILE_WRITE_BYTES),
 		encoding: z.enum(["utf-8", "base64"]).default("utf-8"),
-		baseRevision: z.string().max(256).nullable(),
+		baseRevision: z.string().max(MAX_FILE_REVISION_CHARS).nullable(),
 	}),
 	bodyError: "Expected { path, content, encoding?, baseRevision }.",
 	response: z.object({ entry }),
@@ -581,7 +601,10 @@ export const filesDelete = endpoint({
 	method: "POST",
 	template: `${W}/files/delete`,
 	params: idParams,
-	body: z.object({ path: z.string().min(1).max(4096), baseRevision: z.string().min(1).max(256) }),
+	body: z.object({
+		path: z.string().min(1).max(MAX_FILE_PATH_CHARS),
+		baseRevision: z.string().min(1).max(MAX_FILE_REVISION_CHARS),
+	}),
 	bodyError: "Expected { path, baseRevision }.",
 	response: z.object({}),
 });
@@ -591,8 +614,8 @@ export const filesUploadBegin = endpoint({
 	template: `${W}/files/upload/begin`,
 	params: idParams,
 	body: z.object({
-		dir: z.string().max(4096).default("."),
-		path: z.string().min(1).max(4096),
+		dir: z.string().max(MAX_FILE_PATH_CHARS).default("."),
+		path: z.string().min(1).max(MAX_FILE_PATH_CHARS),
 		size: z.number().int().min(0),
 		overwrite: z.boolean().default(false),
 		mkdirs: z.boolean().default(false),
@@ -629,7 +652,10 @@ export const filesUploadCommit = endpoint({
 	template: `${W}/files/upload/commit`,
 	params: idParams,
 	// `path` only names the audit row: a value that is not a string is left out, not refused.
-	body: z.object({ uploadId: z.string().min(1).max(128), path: z.unknown().optional() }),
+	body: z.object({
+		uploadId: z.string().min(1).max(MAX_UPLOAD_ID_CHARS),
+		path: z.unknown().optional(),
+	}),
 	bodyError: "Expected { uploadId }.",
 	response: z.object({ entry }),
 });
@@ -638,7 +664,7 @@ export const filesUploadAbort = endpoint({
 	method: "POST",
 	template: `${W}/files/upload/abort`,
 	params: idParams,
-	body: z.object({ uploadId: z.string().min(1).max(128) }),
+	body: z.object({ uploadId: z.string().min(1).max(MAX_UPLOAD_ID_CHARS) }),
 	bodyError: "Expected { uploadId }.",
 	response: z.object({}),
 });
