@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	backendacp "galopin/internal/backend/acp"
 	"galopin/internal/policy"
 	"gopkg.in/yaml.v3"
 )
@@ -139,6 +140,52 @@ func TestGooseModelCatalogDownloadIsBlocked(t *testing.T) {
 	}
 	if err := blockGooseModelCatalog(filepath.Join(t.TempDir(), "new")); err != nil {
 		t.Fatalf("a new home: %v", err)
+	}
+}
+
+// Both ways galopin starts goose put the file in place.
+func TestGooseStartsWithTheModelCatalogBlocked(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("GOOSE_PATH_ROOT", "")
+	engine, launch := filepath.Join(t.TempDir(), "goose"), t.TempDir()
+	creds := &credentials{ShimPort: 1, ShimSecret: "s"}
+	if err := writeGooseEngineConfig(engine, creds, []gatewayModel{{ID: "alpha"}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := backendacp.Config{Command: []string{filepath.Join(user, "no-goose-here")}}
+	if err := gooseManifest.prepare(&cfg, engine, policy.Default(), nil, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeGooseLaunchConfig(launch, creds, []gooseModel{{ID: "alpha", Context: 8000}}, "alpha", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{engine, launch} {
+		if fi, err := os.Lstat(filepath.Join(root, "data", "model_catalog")); err != nil || !fi.Mode().IsRegular() {
+			t.Errorf("%s: no plain file at data/model_catalog: %v", root, err)
+		}
+	}
+}
+
+// goose drops the images sent to a model its catalogue does not know, unless the provider
+// file says that the model takes them.
+func TestGooseProviderFileNamesModelsThatTakeImages(t *testing.T) {
+	b, err := gooseProviderJSON("127.0.0.1:1", "s", gooseModels([]gatewayModel{
+		{ID: "sees", InputModalities: []string{"text", "image"}}, {ID: "text-only", InputModalities: []string{"text"}},
+	}), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct{ Models []map[string]any }
+	if err := json.Unmarshal(b, &spec); err != nil {
+		t.Fatalf("%v in %s", err, b)
+	}
+	if len(spec.Models) != 2 || spec.Models[0]["supports_vision"] != true {
+		t.Fatalf("models = %v", spec.Models)
+	}
+	if _, said := spec.Models[1]["supports_vision"]; said {
+		t.Errorf("text-only declares supports_vision: %v", spec.Models[1])
 	}
 }
 

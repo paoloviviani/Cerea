@@ -8,6 +8,8 @@ package main
 //	  config/custom_providers/galopin.json   OpenAI-compatible, galopin's proxy + secret
 //	  data/sessions -> the user's own goose session store (amendment: sessions are
 //	                  shared with goose Desktop and the editor extensions)
+//	  data/model_catalog              a plain file, so that goose keeps its built-in
+//	                  model catalogue (blockGooseModelCatalog)
 //	  state/                          logs
 //
 // The session store is the one thing deliberately shared: everything else goose
@@ -62,10 +64,13 @@ func validEngine(e string) bool {
 // gooseRootFor is the supervised goose's GOOSE_PATH_ROOT, beside the credentials.
 func gooseRootFor(credsPath string) string { return gooseManifest.homeFor(credsPath) }
 
-// gooseModel is one entry of the generated provider's models list.
+// gooseModel is one entry of the generated provider's models list. Images is written only
+// when the gateway says so: goose then judges by its own catalogue, which does not know
+// models newer than the pinned goose and drops their images without an error.
 type gooseModel struct {
 	ID      string
 	Context int
+	Images  bool
 }
 
 // gooseModels turns the gateway catalogue into goose's models (chat models
@@ -73,7 +78,7 @@ type gooseModel struct {
 func gooseModels(models []gatewayModel) []gooseModel {
 	var out []gooseModel
 	for _, m := range gooseManifest.engineModels(models) {
-		out = append(out, gooseModel{ID: m.ID, Context: m.Context})
+		out = append(out, gooseModel{ID: m.ID, Context: m.Context, Images: m.Images})
 	}
 	return out
 }
@@ -94,8 +99,9 @@ type gooseProviderSpec struct {
 }
 
 type gooseModelSpec struct {
-	Name         string `json:"name"`
-	ContextLimit int    `json:"context_limit"`
+	Name           string `json:"name"`
+	ContextLimit   int    `json:"context_limit"`
+	SupportsVision bool   `json:"supports_vision,omitempty"`
 }
 
 // gooseProviderJSON renders the provider file for the proxy at shimAddr. The
@@ -107,7 +113,7 @@ type gooseModelSpec struct {
 func gooseProviderJSON(shimAddr, secret string, models []gooseModel, sessionHeader bool) ([]byte, error) {
 	em := make([]engineModel, len(models))
 	for i, m := range models {
-		em[i] = engineModel{ID: m.ID, Context: m.Context}
+		em[i] = engineModel{ID: m.ID, Context: m.Context, Images: m.Images}
 	}
 	f := gooseManifest.fileFor("config/custom_providers/" + gooseProviderID + ".json")
 	f.SessionHeader = sessionHeader
@@ -238,14 +244,16 @@ func linkGooseSessions(root string) error {
 	return os.Symlink(target, link)
 }
 
-// blockGooseModelCatalog keeps the supervised goose on the model catalogue its pinned
-// release ships. At every start goose downloads models.dev's catalogue and swaps it in
-// under a lock that its provider setup, in the first session/new or session/load, takes
-// twice for reading: a swap that lands between the two reads deadlocks goose for good
-// (goose 1.63.0, model_info_for_provider_model), and every call then times out. goose has
-// no setting for it, so a plain file stands where it would save the download: the save
-// fails before the swap, and goose logs a warning. The gateway's models lose nothing they
-// need, their context windows come from galopin's provider file.
+// blockGooseModelCatalog keeps a goose that galopin starts on the model catalogue its
+// release ships. At its start goose downloads models.dev's catalogue and, when it changed,
+// swaps it in under a lock that its provider setup, in the first session/new or
+// session/load, takes twice for reading: a swap that lands between the two reads deadlocks
+// goose for good (goose 1.63.0, model_info_for_provider_model), and every call then times
+// out. goose has no setting for it, so a plain file stands where it would save the
+// download: the save fails before the swap, and goose logs a warning. What the built-in
+// catalogue does not know about a newer model comes from galopin's provider file (context
+// window, images); the gateway sets the output limit when a request names none.
+// Check whether this is still needed when the goose pin moves (packaging/goose-version).
 func blockGooseModelCatalog(root string) error {
 	path := filepath.Join(root, "data", "model_catalog")
 	if fi, err := os.Lstat(path); err == nil {
