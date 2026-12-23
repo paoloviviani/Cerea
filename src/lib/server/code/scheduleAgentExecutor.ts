@@ -206,6 +206,13 @@ registerExecutor({
 			};
 		}
 		const device = await ownedDevice(userId, target.deviceId);
+		if (device?.status === "paired" && device.agentsOffAt) {
+			return {
+				status: "failed",
+				detail: "The computer is no longer used for agents.",
+				disable: AGENTS_OFF_SCHEDULE_REASON,
+			};
+		}
 		if (!device || device.status !== "paired" || isConnectorsDevice(device)) {
 			return {
 				status: "failed",
@@ -341,13 +348,18 @@ registerExecutor({
 	},
 });
 
+/** Why a schedule of a computer switched off for agents (`agentUse.ts`) is off. */
+export const AGENTS_OFF_SCHEDULE_REASON =
+	"This computer is no longer used for agents, so the schedule was switched off.";
+
 /**
  * A machine was revoked: switch off every schedule that points at it now,
  * rather than at the next run. The run-time check stays as the backstop.
  */
 export async function disableSchedulesForDevice(
 	userId: ObjectId | undefined,
-	deviceId: string
+	deviceId: string,
+	reason = "This machine was revoked, so the schedule was switched off."
 ): Promise<number> {
 	if (!userId) return 0;
 	const { modifiedCount } = await collections.schedules.updateMany(
@@ -361,7 +373,7 @@ export async function disableSchedulesForDevice(
 			$set: {
 				enabled: false,
 				nextRunAt: null,
-				disabledReason: "This machine was revoked, so the schedule was switched off.",
+				disabledReason: reason,
 				updatedAt: new Date(),
 			},
 		}

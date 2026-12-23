@@ -203,6 +203,47 @@ test.describe("MCP Apps: rendering @needs-apps-render", () => {
 		expect(offered.join("")).not.toContain("echo_app");
 	});
 
+	test("the app page keeps its state when the turn it came from ends", async ({
+		page,
+		db,
+		session,
+		mockOpenAI,
+	}) => {
+		await seedAppsConnector(db, session.sessionId);
+		await mockOpenAI.setDefaultScenario({
+			// Two calls, so the end of the turn also folds the rows into a summary.
+			toolCalls: [
+				{ id: "call_plain", name: "plain", arguments: "{}" },
+				{ id: "call_probe", name: "show_probe", arguments: "{}" },
+			],
+			content: ["Done ", "showing."],
+			// The app is up well before the answer that ends the turn.
+			initialDelayMs: 4_000,
+			finishReason: "stop",
+		});
+		await page.goto(`${E2E_APP_BASE}/`);
+		await waitForHydration(page);
+		await page.getByPlaceholder("Ask anything").fill("run both");
+		await page.getByRole("button", { name: "Send message" }).click();
+		await page.waitForURL(/\/conversation\/[a-f0-9]{24}/);
+		const allowed = (n: number) =>
+			expect(
+				page.getByRole("button", { name: "Expand" }).filter({ hasText: "Allowed" })
+			).toHaveCount(n);
+		await page.getByRole("button", { name: "Allow once" }).first().click({ timeout: 45_000 });
+		await allowed(1);
+		await page.getByRole("button", { name: "Allow once" }).first().click({ timeout: 45_000 });
+		await allowed(2);
+		const inside = APP.inside(page);
+		await expect(inside.locator("#load-marker")).toContainText("marker:", { timeout: 45_000 });
+		const marker = await inside.locator("#load-marker").textContent();
+		await expect(page.getByRole("button", { name: "Stop generating" }).first()).toBeVisible();
+		await expect(lastAssistant(page)).toContainText("Done showing.", { timeout: 20_000 });
+		await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
+		await expect(lastAssistant(page)).toContainText("Used 2 tools");
+		await expect(inside.locator("#load-marker")).toHaveText(must(marker));
+	});
+
 	test("full screen is a real full-window layer above the app, and the page does not reload", async ({
 		page,
 		db,

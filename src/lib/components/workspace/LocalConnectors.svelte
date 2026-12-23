@@ -20,6 +20,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDate } from "#lib/i18n/format.ts";
 	import { dropCodeDevice, refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
+	import { CodeApiError, setAgentUse } from "#lib/codeApi.ts";
 	import { dropCachedTree } from "#lib/stores/codeTreeCache.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 	import { openBrowser, setBrowserDefault } from "#lib/browserApi.ts";
@@ -89,7 +90,8 @@
 	let loading = $state(true);
 	let failure = $state<string | null>(null);
 	let busy = $state<string | null>(null);
-	let needsFreshSignIn = $state(false);
+	/** Which action asked for a fresh sign-in, for the card's words. */
+	let needsFreshSignIn = $state<"approve" | "agents" | null>(null);
 
 	const toasts = useNotificationsStore();
 	let openingBrowser = $state<string | null>(null);
@@ -162,15 +164,36 @@
 	async function approve(machine: LocalMachineView) {
 		busy = machine.id;
 		failure = null;
-		needsFreshSignIn = false;
+		needsFreshSignIn = null;
 		try {
 			await confirmLocalMachine(machine.id);
 			await refresh();
 		} catch (err) {
 			if (err instanceof LocalConnectorsApiError && err.code === "reauth_required") {
-				needsFreshSignIn = true;
+				needsFreshSignIn = "approve";
 			} else {
 				failure = err instanceof Error ? err.message : m["workspace.local.could_not_approve"]();
+			}
+		} finally {
+			busy = null;
+		}
+	}
+
+	/** Coding agents back on for a computer they were switched off for. */
+	async function useForAgents(machine: LocalMachineView) {
+		busy = machine.id;
+		failure = null;
+		needsFreshSignIn = null;
+		try {
+			await setAgentUse(machine.id, true);
+			void refreshCodeDevices();
+			await refresh();
+		} catch (err) {
+			if (err instanceof CodeApiError && err.status === 401) {
+				needsFreshSignIn = "agents";
+			} else {
+				failure =
+					err instanceof Error ? err.message : m["workspace.local.could_not_use_for_agents"]();
 			}
 		} finally {
 			busy = null;
@@ -487,9 +510,18 @@ loginctl enable-linger "$USER"`;
 	{/if}
 	{#if needsFreshSignIn}
 		<div class={s.ERROR} role="alert" data-testid="local-reauth">
-			<p class="font-medium">{m["workspace.local.reauth_title"]()}</p>
+			<p class="font-medium">
+				{needsFreshSignIn === "agents"
+					? m["workspace.local.reauth_agents_title"]()
+					: m["workspace.local.reauth_title"]()}
+			</p>
 			<p class="mt-1 text-xs">
-				<Rich parts={m["workspace.local.reauth_detail"].parts()} tags={{ link: reauthLink }} />
+				<Rich
+					parts={needsFreshSignIn === "agents"
+						? m["workspace.local.reauth_agents_detail"].parts()
+						: m["workspace.local.reauth_detail"].parts()}
+					tags={{ link: reauthLink }}
+				/>
 			</p>
 		</div>
 	{/if}
@@ -598,6 +630,17 @@ loginctl enable-linger "$USER"`;
 							>
 								{m["workspace.local.managed"]()}
 							</a>
+						{/if}
+						{#if machine.canUseForAgents}
+							<button
+								type="button"
+								class={s.CARD_ACTION}
+								disabled={busy === machine.id}
+								data-testid="local-machine-use-for-agents"
+								onclick={() => void useForAgents(machine)}
+							>
+								{m["workspace.local.use_for_agents"]()}
+							</button>
 						{/if}
 						{#if !machine.cloud}
 							<button
