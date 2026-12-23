@@ -136,7 +136,10 @@ and delete one it started.
   approve**: the session and its transcript are gone for good, files on the computer stay. A session still
   working is stopped first and is deleted only once stopped. It refuses sessions this chat only prompted or did
   not start, and ones another chat has prompted since: delete those on the Agents page. It says deleted only
-  when the computer confirms it. Sessions a deleted one had started on its own keep running, and it says so.
+  when the computer confirms it: if the engine cannot delete sessions, or refuses, it says the session was not
+  deleted, and if the computer does not answer it says it does not know. An older galopin on an engine other
+  than opencode cannot confirm a delete; updating it fixes that. Sessions a deleted one had started on its own
+  keep running, and it says so, or says that it could not check.
 - Starting and sending follow the chat's tool approval setting; listing and reading never ask. A scheduled chat
   set to ask refuses to start or send.
 - It reaches only your computers, needs a sign-in from the last 7 days, and records each start, send, stop and delete.

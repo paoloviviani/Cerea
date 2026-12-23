@@ -1,5 +1,5 @@
 import { agentsDelete, agentsGet } from "#lib/codeContract.ts";
-import { deleteCodeSession } from "#lib/server/code/deleteSession.ts";
+import { deleteCodeSessionForPanel } from "#lib/server/code/deleteSession.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { resolveWorkspace } from "#lib/server/code/panel/lookup.ts";
 import { toSession } from "#lib/server/code/panel/mappers.ts";
@@ -17,7 +17,7 @@ export const GET = codeRoute(agentsGet, async ({ link, device, params }) => {
 });
 
 export const DELETE = codeRoute(agentsDelete, async ({ link, device, params }) => {
-	await callOp(() => deleteCodeSession(link, device, params.id));
+	await callOp(() => deleteCodeSessionForPanel(link, device, params.id));
 	return { ok: true };
 });
 

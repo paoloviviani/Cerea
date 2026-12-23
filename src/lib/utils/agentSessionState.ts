@@ -11,7 +11,7 @@ export type AgentSessionState =
  * asking, so a list read before the session was created cannot condemn it), and
  * the session is in none of it. /code lists only live sessions (an archived one
  * leaves the list the same way a deleted one does), so absence is the whole
- * signal. An offline or unread computer confirms nothing.
+ * signal. An offline or unread computer, or a list that is not whole, confirms nothing.
  */
 export function agentSessionGone(
 	device: CodeDeviceView | undefined,
@@ -20,7 +20,7 @@ export function agentSessionGone(
 	sessionId: string,
 	since: number
 ): boolean {
-	if (!device?.online || !tree || tree.off) return false;
+	if (!device?.online || !tree || tree.off || tree.partial) return false;
 	if (fetchedAt === undefined || fetchedAt < since) return false;
 	return !tree.agents.some((a) => a.id === sessionId);
 }

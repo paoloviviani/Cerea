@@ -24,10 +24,18 @@ export async function stopAgentWork(
 	isCurrent: () => boolean
 ): Promise<void> {
 	const running = async () => {
-		const { sessions } = await send<{ sessions: Session[] }>("session.list", {});
-		return sessions.filter(
+		const { sessions, complete } = await send<{ sessions: Session[]; complete?: boolean }>(
+			"session.list",
+			{}
+		);
+		const open = sessions.filter(
 			(s) => s.status === "busy" || s.status === "retry" || s.pendingPermissions > 0
 		);
+		// Nothing running in a listing that is not whole says nothing: as a failed listing.
+		if (open.length === 0 && complete === false) {
+			throw new Error("the computer could not list all its sessions");
+		}
+		return open;
 	};
 	const openTerminals = async () => {
 		try {
