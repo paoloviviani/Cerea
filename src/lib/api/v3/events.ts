@@ -40,6 +40,11 @@ export const eventSchemas = {
 		.describe(
 			"A connector of the user's was added, changed, signed in to or out of, switched, or removed. A sign-in that was declined or failed changes nothing and sends nothing. Computers' connectors are not reported."
 		),
+	computer: z
+		.object({ computerId: z.string() })
+		.describe(
+			"A computer of the user's was added, confirmed, changed or removed, or went online or offline: read `GET /computers` again. At most one every few seconds for one computer."
+		),
 	conversation: z.object({
 		conversationId: z.string(),
 		change: openEnum(["created", "renamed", "archived", "unarchived", "deleted"]),
