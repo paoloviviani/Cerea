@@ -820,15 +820,50 @@ func modelRefString(ref map[string]any) string {
 // /api/model (empty, or lacking the default model) is read as "still loading"
 // rather than as the answer; modelsSettle is how long opencode 2.4 takes to
 // load its models, before which no answer is trusted.
+//
+// opencode loads its providers per folder, at the first request naming it: a
+// server that has been up for hours answers a folder nobody opened yet with the
+// same empty or built-in list (seen on 2.5.1). modelsFolderWait
+// bounds the wait for that, from the read's own start; it stays well inside the
+// link's 15 s deadline for an op.
 const (
 	modelsWarmup = 15 * time.Second
 	modelsSettle = 2 * time.Second
 )
 
+// A var so a test need not wait it out.
+var modelsFolderWait = 8 * time.Second
+
+// modelsGaveUp says whether a read of this folder already waited the whole
+// modelsFolderWait on this start of the server: a list that never settles (the
+// config declares a model opencode does not offer) is waited for once, not at
+// every read.
+func (b *Backend) modelsGaveUp(dir string) bool {
+	b.modelsMu.Lock()
+	defer b.modelsMu.Unlock()
+	at, ok := b.modelsUnsettled[dir]
+	return ok && at == b.healthyAt.Load()
+}
+
+func (b *Backend) noteModelsSettled(dir string, settled bool) {
+	b.modelsMu.Lock()
+	defer b.modelsMu.Unlock()
+	if settled {
+		delete(b.modelsUnsettled, dir)
+		return
+	}
+	if b.modelsUnsettled == nil {
+		b.modelsUnsettled = map[string]int64{}
+	}
+	b.modelsUnsettled[dir] = b.healthyAt.Load()
+}
+
 func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Model, error) {
 	var list []any
 	var def map[string]any
 	configured := configuredModelRefs(b.cfg.ConfigPath)
+	started := time.Now()
+	gaveUp := b.modelsGaveUp(workspaceDir)
 	for {
 		list, def = nil, nil
 		if err := b.doData(ctx, http.MethodGet, withLoc("/api/model", workspaceDir), nil, &list); err != nil {
@@ -843,11 +878,18 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 		// any fixed wait), but it is recognisable: the models the machine's own
 		// config file declares are not in the list yet. So a list is trusted once
 		// it holds every one of them (and the server's default model); an empty
-		// one, or one without them, is retried until modelsWarmup, after which
+		// one, or one without them, is retried until modelsWarmup, and for
+		// modelsFolderWait on a folder the server had not loaded, after which
 		// the answer is believed whatever it is. modelsSettle stays as the floor
 		// for a server with no config file to compare against.
 		since := time.Since(time.Unix(0, b.healthyAt.Load()))
-		if since > modelsWarmup || (since > modelsSettle && len(list) > 0 && listHasDefault(list, def) && listHasAll(list, configured)) {
+		settled := len(list) > 0 && listHasDefault(list, def) && listHasAll(list, configured)
+		if settled && since > modelsSettle {
+			b.noteModelsSettled(workspaceDir, true)
+			break
+		}
+		if since > modelsWarmup && (gaveUp || time.Since(started) > modelsFolderWait) {
+			b.noteModelsSettled(workspaceDir, false)
 			break
 		}
 		select {

@@ -192,7 +192,10 @@ func writeGooseLaunchConfig(root string, creds *credentials, models []gooseModel
 	if err := writeFileAtomic(filepath.Join(root, "config", "config.yaml"), []byte(cfg), 0o600); err != nil {
 		return err
 	}
-	return linkGooseSessions(root)
+	if err := linkGooseSessions(root); err != nil {
+		return err
+	}
+	return blockGooseModelCatalog(root)
 }
 
 // launchGoose runs the user's own interactive goose against the gateway.

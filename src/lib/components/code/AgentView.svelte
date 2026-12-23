@@ -67,7 +67,9 @@
 	import { forkableMessageIds } from "#lib/utils/codeFork.ts";
 	import { shouldShowPendingPlaceholder } from "#lib/utils/pendingPlaceholder.ts";
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
+	import { keepOlderMessages } from "#lib/utils/keepOlderMessages.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
+	import { resolveActiveModel } from "#lib/utils/activeModel.ts";
 	import { onAppResume } from "#lib/utils/appResume.ts";
 	import { watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
 	import { SUBAGENT_TRANSCRIPTS } from "#lib/utils/subAgents.ts";
@@ -393,7 +395,12 @@
 			: null
 	);
 	let presentedRegistry = $derived(
-		buildPresentedRegistry(shownFiles, presentedStore?.live ?? {}, presentedStore?.kept)
+		buildPresentedRegistry(
+			shownFiles,
+			presentedStore?.live ?? {},
+			presentedStore?.kept,
+			deviceOffline && presentedStore?.copiesRead === true
+		)
 	);
 	/** Images, PDFs and Office files Cerea kept a copy of: the chat's file view opens them. */
 	let presentedFileRegistry = $derived(
@@ -671,6 +678,11 @@
 	// on every poll tick of an offline machine.
 	$effect(() => {
 		if (skipMachineFetches) return;
+		void deviceId;
+		void agentId;
+		snapshotEpoch += 1;
+		snapshotLive = true;
+		modelRetries = 0;
 		refreshAgent();
 		(async () => {
 			if (!workspaceId) return;
@@ -681,15 +693,60 @@
 				workspace = null;
 			}
 		})();
+		// Back from the background, a model that never came is asked for again.
+		const stopResume = onAppResume(() => {
+			modelRetries = 0;
+			if (modelUnknown()) void refreshAgent();
+		});
+		return () => {
+			stopResume();
+			clearTimeout(modelRetryTimer);
+			snapshotEpoch += 1;
+			snapshotLive = false;
+		};
 	});
+
+	/** Bumped when the view moves to another session or its computer goes away:
+	 * an answer that lands after that is of the old one, and dropped. */
+	let snapshotEpoch = 0;
+	/** Off while the computer is offline and once the view is gone: a composer
+	 * action that ends after that must not start asking again. */
+	let snapshotLive = false;
+	/** Waits before the session and its model list are asked for again while the
+	 * model is unknown: a computer or a folder that is still starting answers
+	 * the first read with an error, or with a list that is not complete yet. */
+	const MODEL_RETRY_MS = [1000, 2000, 4000, 8000, 15_000];
+	let modelRetries = 0;
+	let modelRetryTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** Whether the pill has no model of the list to name. */
+	function modelUnknown(): boolean {
+		return !agent || !resolveActiveModel(agent.modelId, models);
+	}
+
+	function retryModel() {
+		clearTimeout(modelRetryTimer);
+		if (!modelUnknown()) {
+			modelRetries = 0;
+			return;
+		}
+		if (modelRetries >= MODEL_RETRY_MS.length) return;
+		modelRetryTimer = setTimeout(
+			() => void (agent ? refreshLists() : refreshAgent()),
+			MODEL_RETRY_MS[modelRetries++]
+		);
+	}
 
 	/** One snapshot read, from mount and after every composer switch: the
 	 * strip's pills, the composer's mode/model pills and the permission
 	 * selector label from the daemon's own word, never from what a request
 	 * claimed. */
 	async function refreshAgent(lists = true) {
+		if (!snapshotLive) return;
+		const epoch = snapshotEpoch;
 		try {
 			const detail = await getAgent(deviceId, agentId);
+			if (epoch !== snapshotEpoch) return;
 			agent = detail.agent;
 			agentCwd = detail.cwd;
 			// The snapshot's own word, not a guess: if the daemon's last real
@@ -698,11 +755,16 @@
 			// probe's next poll to catch up.
 			if (detail.enrollmentExpired) codeEnrollment[deviceId] = "expired";
 			if (lists) void refreshLists();
-		} catch {
+		} catch (err) {
+			if (epoch !== snapshotEpoch) return;
 			// The transcript carries its own states; a strip that only
-			// errors when the daemon is off is worse than fallbacks.
-			agent = null;
-			agentCwd = null;
+			// errors when the daemon is off is worse than fallbacks. A session
+			// that is gone stays gone; anything else may pass, so what was read
+			// before stays on screen.
+			if (err instanceof CodeApiError && err.status === 404) {
+				agent = null;
+				agentCwd = null;
+			} else retryModel();
 		}
 	}
 
@@ -711,6 +773,7 @@
 	 * daemon. A failure lands in the pill's own menu — sending a follow-up
 	 * never needed the lists. */
 	async function refreshLists() {
+		const epoch = snapshotEpoch;
 		const provider = agent?.provider;
 		if (!provider) {
 			modes = null;
@@ -725,6 +788,7 @@
 			listProviderModes(deviceId, provider, folder),
 			listProviderModels(deviceId, provider, folder),
 		]);
+		if (epoch !== snapshotEpoch) return;
 		if (modesResult.status === "fulfilled") {
 			modes = modesResult.value.modes;
 			modesFailure = null;
@@ -743,6 +807,7 @@
 			modelsHidden = 0;
 			modelsFailure = err instanceof Error ? err.message : m["code.view.could_not_models"]();
 		}
+		retryModel();
 	}
 
 	// Other sessions this transcript names (a "From agent" bubble, a
@@ -837,7 +902,9 @@
 		// (stale-while-revalidate); a rollback's re-run never does.
 		const cached = skipCacheOnce ? undefined : untrack(() => getTranscript(key));
 		skipCacheOnce = false;
-		const staged = cached !== undefined;
+		let staged = cached !== undefined;
+		// From a `reset` until its history is whole.
+		let rebuilding = false;
 		pending = false;
 		if (cached) {
 			messages = [...cached.messages];
@@ -888,11 +955,15 @@
 			if (!staged || swapped) return;
 			swapped = true;
 			const apply = () => {
-				// The cached copy's older pages are dropped here: the replay
-				// brings the newest page, and older ones page in again.
+				// The replay brings the newest page. Older pages already on screen
+				// stay when it joins them, else they are dropped and page in again.
+				const joined = freshHasMore ? keepOlderMessages(messages, target) : null;
+				if (joined) target.splice(0, target.length, ...joined);
 				messages = target;
-				historyHasMore = freshHasMore;
-				historyBefore = freshBefore;
+				if (!joined) {
+					historyHasMore = freshHasMore;
+					historyBefore = freshBefore;
+				}
 				historyFetching = false;
 				historyError = null;
 				pagingEpoch += 1;
@@ -916,9 +987,14 @@
 						onCompaction: (c) => (lastCompaction = c),
 						onChildActivity: (childId) => noteChildActivity(childId),
 						onHistoryDone: () => {
+							rebuilding = false;
 							if (staged) swapIn();
 							else historyPending = false;
 							saveTranscript(key);
+							// Reading the history is what makes goose or Vibe open a session it
+							// did not hold since it started: only now can it say the model
+							// and list its modes.
+							if (!agent?.modelId) void refreshAgent();
 						},
 						onHistoryMeta: (meta) => {
 							if (staged && !swapped) {
@@ -930,7 +1006,16 @@
 							historyBefore = meta.before ?? null;
 						},
 						onReset: () => {
-							// A new epoch: the cached copy is of the old one.
+							// What is on screen stays until the new history is whole,
+							// as a cached copy does.
+							if (!historyPending && !cachedView) {
+								messages = [...target];
+								staged = true;
+								swapped = false;
+								cachedView = true;
+							}
+							rebuilding = true;
+							// A cached copy is of what is being replaced.
 							dropTranscript(key);
 							usage = null;
 							lastCompaction = null;
@@ -963,7 +1048,7 @@
 					// here would open it while the new history is still folding.
 					if (!abort.signal.aborted) {
 						historyPending = false;
-						if (staged && target.length > 0) swapIn();
+						if (staged && !rebuilding && target.length > 0) swapIn();
 						if (embedded) {
 							streamEnded = true;
 							stopResume = onAppResume(() => (streamNonce += 1));
@@ -977,7 +1062,7 @@
 			stopResume?.();
 			// Leaving the session (or re-running for the same one): keep the
 			// transcript for the way back, unless a rollback just changed it.
-			if (!skipCacheOnce) saveTranscript(key);
+			if (!skipCacheOnce && !rebuilding) saveTranscript(key);
 		};
 	});
 

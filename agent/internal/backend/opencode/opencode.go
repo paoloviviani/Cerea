@@ -217,6 +217,9 @@ type Backend struct {
 	// can fill in ContextMax without a request per event.
 	modelsMu   sync.Mutex
 	modelLimit map[string]int
+	// modelsUnsettled is, per folder, the healthyAt of the server start on which
+	// a read waited for its models in vain (see modelsGaveUp).
+	modelsUnsettled map[string]int64
 	// healthyAt is when waitHealthy last saw the server answer: opencode 2.4
 	// answers /api/info before it has loaded its providers' models, so an empty
 	// model list in the first moments after this is "not loaded yet", not "none".
