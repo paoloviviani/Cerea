@@ -423,3 +423,63 @@ describe("a followed reply", () => {
 		screen.unmount();
 	});
 });
+
+const approval = (elicitationId: string, message: string, state: "running" | "awaiting_input") => [
+	{ type: "turnState", state, serverNow: t.getTime() },
+	{ ...request, request: { ...request.request, elicitationId, message } },
+];
+/** An earlier reply and the last one, on two branches. */
+const twoReplies = (earlier: unknown[], last: unknown[]) => [
+	{ ...treeWith([])[0], children: ["e0", "a0"] },
+	{ ...treeWith(earlier)[1], id: "e0", generationId: "ge" },
+	{ ...treeWith(last)[1] },
+];
+const earlierId = "22222222-2222-4222-8222-222222222222";
+
+describe("answering an earlier reply while the page follows the last one", () => {
+	const earlier = approval(earlierId, "Earlier", "awaiting_input");
+	const parked = approval(request.request.elicitationId, "Last", "awaiting_input");
+
+	async function answered() {
+		const mounted = await mount();
+		await mounted.screen.rerender({ data: dataFor(twoReplies(earlier, parked)) } as never);
+		await vi.waitFor(() => expect(FakeReplyStream.opened.at(-1)?.url).toContain("/a0/"));
+		appNavigation().invalidate.mockImplementation(async () => {
+			await mounted.screen.rerender({ data: dataFor(twoReplies(earlier, parked)) } as never);
+		});
+		const { answeredReply } = await import("#lib/stores/answeredReply.ts");
+		answeredReply.set({ conversationId: "c1", messageId: "e0" });
+		await vi.waitFor(() => expect(FakeReplyStream.opened.at(-1)?.url).toContain("/e0/"));
+		return mounted;
+	}
+
+	const resumed = () =>
+		dataFor(twoReplies(approval(earlierId, "Earlier", "running"), parked)) as never;
+
+	it("follows the answered one, with Stop while it runs, then the last one again", async () => {
+		const { screen } = await answered();
+		appNavigation().invalidate.mockImplementation(async () => {});
+		await screen.rerender({ data: resumed() });
+		await vi.waitFor(() =>
+			expect(screen.container.querySelector(".stop-generating-btn")).not.toBeNull()
+		);
+		const done = [{ type: "turnState", state: "done", serverNow: t.getTime() }];
+		await screen.rerender({ data: dataFor(twoReplies(done, parked)) } as never);
+		await vi.waitFor(() => expect(FakeReplyStream.opened.at(-1)?.url).toContain("/a0/"));
+		await vi.waitFor(() =>
+			expect(screen.container.querySelector(".stop-generating-btn")).toBeNull()
+		);
+		screen.unmount();
+	});
+
+	it("stops every unfinished reply of the chat", async () => {
+		const { screen, stop, calls } = await answered();
+		appNavigation().invalidate.mockImplementation(async () => {});
+		await screen.rerender({ data: resumed() });
+		saved = true;
+		await stop();
+		await vi.waitFor(() => expect(calls("/messages/e0/stop")).toBe(1));
+		await vi.waitFor(() => expect(calls("/messages/a0/stop")).toBe(1));
+		screen.unmount();
+	});
+});

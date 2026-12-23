@@ -53,10 +53,12 @@
 	import { streamStart } from "#lib/utils/haptics.ts";
 	import { requireAuthUser } from "#lib/utils/auth.ts";
 	import {
+		isAssistantGenerationTerminal,
 		isConversationGenerationActive,
 		isTurnSubscribable,
 		createReattachGuard,
 		streamErrorOf,
+		turnStateOf,
 	} from "#lib/utils/generationState.ts";
 	import { noteServerNow } from "#lib/utils/clockSkew.svelte.ts";
 	import { trackAttachmentSource } from "#lib/utils/execution/attachmentMounts.svelte.ts";
@@ -125,6 +127,8 @@
 	let reattachRetryTimer: ReturnType<typeof setTimeout> | undefined;
 	/** The reply `reattachController` follows. */
 	let followed: Message | undefined;
+	/** Its id, for `$loading`: an answer can carry on a reply that is not the last one. */
+	let followedId = $state<string>();
 	/** The number of the last event the followed reply's drawn text is from: what Stop names. */
 	let drawn: { messageId: string; eventNumber: number | undefined } | undefined;
 	/** A reply whose stream was refused: not followed again until a reload replaces the object. */
@@ -240,6 +244,11 @@
 			if (stopRequestedFor === answered.conversationId) {
 				stopRequestedFor = null;
 				$isAborted = false;
+			}
+			// One stream at a time: the last reply's gives way, and comes back when this one ends.
+			if (!owner && reattachController && followed?.id !== answered.messageId) {
+				reattachController.abort();
+				reattachController = undefined;
 			}
 			if (!owner && !reattachController) void safeInvalidate(UrlDependency.Conversation);
 		});
@@ -793,6 +802,7 @@
 		const controller = new AbortController();
 		reattachController = controller;
 		followed = reply;
+		followedId = reply.id;
 		const runConvId = convId;
 		const streamingMode = resolveStreamingMode($settings);
 		const eventNumber = reply.materializedSeq ?? 0;
@@ -923,12 +933,27 @@
 			lastAssistant.interrupted = true;
 		}
 
+		// The other replies of the chat that run or wait: Stop ends them all, as the stop of the
+		// whole chat does for a send.
+		const others = messages.filter((m) => {
+			const state = turnStateOf(m)?.state;
+			return (
+				m.id !== lastAssistant?.id &&
+				(state === "running" || state === "waiting" || state === "awaiting_input")
+			);
+		});
+
 		const sendStopRequest = async () => {
 			if (!sentHere && lastAssistant) {
-				await apiV3(
-					`/conversations/${encodeURIComponent(stoppedConvId)}/messages/${encodeURIComponent(lastAssistant.id)}/stop`,
-					{ method: "POST", body: lastEvent === undefined ? {} : { lastEvent } }
-				);
+				const stop = (messageId: string, body: { lastEvent?: number }) =>
+					apiV3(
+						`/conversations/${encodeURIComponent(stoppedConvId)}/messages/${encodeURIComponent(messageId)}/stop`,
+						{ method: "POST", body }
+					);
+				await Promise.all([
+					stop(lastAssistant.id, lastEvent === undefined ? {} : { lastEvent }),
+					...others.map((reply) => stop(reply.id, {})),
+				]);
 				return;
 			}
 			const response = await fetch(`${base}/conversation/${stoppedConvId}/stop-generating`, {
@@ -1158,7 +1183,10 @@
 
 	$effect(() => {
 		// No staleness heuristic: the reaper marks a dead run terminal, flipping this false.
-		const streaming = isConversationGenerationActive(messages);
+		const reply = messages.find((m) => m.id === followedId);
+		const streaming =
+			isConversationGenerationActive(messages) ||
+			(reply !== undefined && !isAssistantGenerationTerminal(reply));
 		if (stopRequestedFor === convId) {
 			$loading = false;
 		} else if (streaming) {
