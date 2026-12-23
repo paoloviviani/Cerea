@@ -47,6 +47,25 @@ function looksLikeAuthFailure(message: string): boolean {
 }
 
 /**
+ * `secret` is the key as stored: a header value alone does not tell where a prefix ends, when
+ * there is no space after it or the key holds one.
+ */
+function withoutSecrets(
+	message: string,
+	headers: Record<string, string>,
+	secret: string | null | undefined
+): string {
+	const secrets = Object.values(headers).flatMap((value) => [value, value.split(" ").at(-1) ?? ""]);
+	return (
+		[...secrets, secret ?? ""]
+			.filter((value) => value.length >= 4)
+			// The longest first, so that no part of a value is left beside a shorter match.
+			.sort((a, b) => b.length - a.length)
+			.reduce((text, value) => text.replaceAll(value, "[hidden]"), message)
+	);
+}
+
+/**
  * Ask a server what it can do.
  *
  * `headers` is whatever the caller has decided to send — for a connector that
@@ -63,7 +82,9 @@ export async function listTools(
 	url: string,
 	headers: Record<string, string> = {},
 	/** Give up sooner than the default, for a check somebody is waiting on while adding or saving. */
-	timeoutMs: number = TIMEOUT_MS
+	timeoutMs: number = TIMEOUT_MS,
+	/** The credential inside `headers`, to be kept out of an error text. */
+	secret?: string | null
 ): Promise<ToolListing> {
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -113,8 +134,13 @@ export async function listTools(
 			releaseClient(client);
 		}
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		logger.error({ err: error }, "[mcp] pooled health listing failed");
+		// A server may echo what it was sent: the credential must reach neither a log nor the row.
+		const message = withoutSecrets(
+			error instanceof Error ? error.message : String(error),
+			headers,
+			secret
+		);
+		logger.error({ err: message }, "[mcp] pooled health listing failed");
 		return {
 			ok: false,
 			error: message,

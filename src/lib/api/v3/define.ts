@@ -45,6 +45,8 @@ interface EndpointBase {
 	errors: readonly ErrorCode[];
 	/** For a stream: the event kinds and their data. The handler answers the `Response` itself. */
 	events?: Readonly<Record<string, z.ZodType>>;
+	/** A request with `Prefer: return=minimal` (RFC 7240) is answered 204 with no body. */
+	preferMinimal?: true;
 	/**
 	 * The handler answers its own `Response`, sent without being parsed: only for a body built
 	 * once from code, never for anything of a user's. `response` still describes it.

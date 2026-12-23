@@ -10,6 +10,7 @@ import {
 	type Update,
 	type UpdateKind,
 } from "#lib/api/v3/replyEvents.ts";
+import type { z } from "zod";
 import { logger } from "#lib/server/logger.ts";
 import {
 	MessageCodeExecutionUpdateType,
@@ -24,6 +25,7 @@ import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
 import { cut, lastSteps, withoutBytes, type Leaving } from "./bounded.ts";
 import type { FileRefs } from "./files.ts";
 import { tolerant } from "./tolerant.ts";
+import { webUpdate } from "./web.ts";
 
 /** Holds what a tool was given or answered: passed as it is, nulls included. */
 const FREE_FORM = new Set(["parameters", "args", "outputs", "content", "browse", "fields"]);
@@ -159,7 +161,7 @@ async function publish(
 	update: MessageUpdate,
 	afterPart: number,
 	files: FileRefs,
-	full: boolean
+	{ full, web }: { full: boolean; web: boolean }
 ): Promise<Update | null> {
 	let source: object = update;
 	if (update.type === MessageUpdateType.Title) {
@@ -177,7 +179,7 @@ async function publish(
 	const kind = update.type as UpdateKind;
 	const { subtype, ...rest } = source as Payload & { subtype?: string };
 	delete rest.type;
-	const schema = payloadSchemas[kind];
+	const schema = Object.hasOwn(payloadSchemas, kind) ? payloadSchemas[kind] : undefined;
 	const subtypes = UPDATE_SUBTYPES[kind];
 	const required = subtypes ? subtypes[subtype ?? ""] : [];
 	const stored = withoutNulls(rest) as Payload & Given;
@@ -187,33 +189,61 @@ async function publish(
 			? (tolerant(schema, await withoutBytes(stored, leaving), `update.${kind}`) as
 					Payload | undefined)
 			: undefined;
-	if (!payload || required?.some((field) => payload[field] === undefined)) {
-		logger.warn({ type: update.type }, "api: a stored update is off contract");
-		return null;
-	}
+	const fits = payload && !required?.some((field) => payload[field] === undefined);
+	if (!fits) logger.warn({ type: update.type }, "api: a stored update is off contract");
+	const given = fits && (full ? payload : bounded(kind, payload, leaving.leftOut === true));
+	// The web interface reads an old record as it was stored, so it still gets one off contract.
+	const kept = web
+		? webUpdate(
+				Object.fromEntries(
+					Object.entries(update).filter(([key]) => key !== "type" && key !== "subtype")
+				),
+				given || undefined,
+				// The text a final answer repeats is in the parts.
+				update.type === MessageUpdateType.FinalAnswer ? ["text"] : []
+			)
+		: undefined;
+	// A kind with no schema has no event to go out under, stored fields or not.
+	if (!fits && (!kept || !schema)) return null;
+	const sent =
+		given && kept && BOUNDED_KINDS.has(kind) ? withoutRepeated(kind, given, kept) : given;
 	return updateSchema.parse({
 		type: kind,
 		subtype: subtypes ? subtype : undefined,
-		id: updateId(update),
+		id: updateId(update) ?? kind,
 		afterPart,
-		[kind]: full ? payload : bounded(kind, payload, leaving.leftOut === true),
+		[kind]: sent || undefined,
+		web: kept,
 	});
 }
 
 /**
- * Null for what is not published: keep-alives, compaction (it is for the model), text (it is
- * parts), unknown kinds and what cannot be read. `full` leaves long values whole, and bytes that
- * no file of the chat holds.
+ * The web reads `web` over the published fields, so what is there whole is not sent cut beside it.
+ * A list the schema requires is sent empty.
+ */
+function withoutRepeated(kind: UpdateKind, payload: Payload, web: Payload): Payload {
+	const shape: Record<string, z.ZodType> = payloadSchemas[kind].shape;
+	const out = { ...payload };
+	for (const key of Object.keys(web)) {
+		if (out[key] === undefined) continue;
+		if (shape[key]?.safeParse(undefined).success) delete out[key];
+		else if (Array.isArray(out[key])) out[key] = [];
+	}
+	return out;
+}
+
+/**
+ * Null for what is not published: keep-alives, text (it is parts), unknown kinds and what cannot
+ * be read. `full` leaves long values whole, and bytes that no file of the chat holds. `web` adds
+ * what only the web interface's session gets (`web.ts`).
  */
 export async function publishUpdate(
 	update: MessageUpdate,
 	afterPart: number,
 	files: FileRefs,
-	{ full = false }: { full?: boolean } = {}
+	{ full = false, web = false }: { full?: boolean; web?: boolean } = {}
 ): Promise<Update | null> {
-	if (update.type === MessageUpdateType.Stream || update.type === MessageUpdateType.Compaction) {
-		return null;
-	}
+	if (update.type === MessageUpdateType.Stream) return null;
 	if (
 		update.type === MessageUpdateType.Reasoning &&
 		update.subtype === MessageReasoningUpdateType.Stream
@@ -224,7 +254,7 @@ export async function publishUpdate(
 		return null;
 	}
 	try {
-		return await publish(update, afterPart, files, full);
+		return await publish(update, afterPart, files, { full, web });
 	} catch (err) {
 		logger.warn({ type: update.type, err }, "api: a stored update cannot be published");
 		return null;

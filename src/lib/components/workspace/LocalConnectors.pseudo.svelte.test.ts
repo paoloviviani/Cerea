@@ -4,6 +4,7 @@ import { renderWithApp } from "../__tests__/renderWithApp";
 import { unbracketedText } from "../__tests__/pseudoText";
 import { m } from "#lib/paraglide/messages.js";
 import { overwriteGetLocale } from "#lib/paraglide/runtime.js";
+import { connectorListing, LIST_URL } from "#lib/components/__tests__/connectorListing.ts";
 
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
 
@@ -35,17 +36,17 @@ function mount(list: unknown[]) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) =>
-			String(input).includes("/api/v2/mcp/connectors")
-				? Response.json({
-						data: (list as typeof machines).flatMap((machine) =>
+			String(input).includes(LIST_URL)
+				? connectorListing(
+						(list as typeof machines).flatMap((machine) =>
 							machine.servers.map((server) => ({
 								id: `local:${machine.id}:${server.name}`,
 								key: `connector:local:${machine.id}:${server.name}`,
 								enabled: true,
 								name: server.name,
 								url: "",
-								auth: "none",
-								scope: "user",
+								auth: "none" as const,
+								scope: "user" as const,
 								manageable: false,
 								connected: server.state === "ready",
 								canAuthorize: false,
@@ -54,13 +55,23 @@ function mount(list: unknown[]) {
 									deviceId: machine.id,
 									machineName: machine.name,
 									server: server.name,
-									transport: server.transport,
-									state: server.state,
+									transport: server.transport as "stdio",
+									state: server.state as "ready",
 								},
 							}))
-						),
+						)
+					)
+				: Response.json({
+						items: (list as typeof machines).map((machine) => ({
+							...machine,
+							kind: "computer",
+							pending: machine.status === "pending",
+							updatedAt: machine.createdAt,
+							agents: { used: machine.mode !== "connectors", switchable: false },
+							connectors: { servers: machine.servers, offered: true },
+						})),
+						nextCursor: null,
 					})
-				: Response.json({ machines: list })
 		)
 	);
 	return renderWithApp(LocalConnectors, {} as never, {

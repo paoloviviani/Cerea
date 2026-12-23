@@ -187,4 +187,17 @@ describe("AgentSessionCard", () => {
 		await expect.element(screen.getByText("Fix the flaky login test")).toBeVisible();
 		expect(screen.baseElement.querySelector('[data-testid="agent-session-wake"]')).toBeNull();
 	});
+
+	it("reads deleted, with no link, from the chat's own delete, and so does the earlier card", async () => {
+		machine();
+		const earlier = await mount({ sessionId: "ses 9" });
+		const deleted = await mount({ sessionId: "ses 9", action: "deleted" });
+		await expect
+			.element(deleted.getByTestId("agent-session-route").last())
+			.toMatchTextContent("Deleted · Studio laptop › cerea");
+		await expect
+			.element(earlier.getByTestId("agent-session-removed").first())
+			.toMatchTextContent("Deleted");
+		await expect.element(earlier.getByRole("link")).not.toBeInTheDocument();
+	});
 });

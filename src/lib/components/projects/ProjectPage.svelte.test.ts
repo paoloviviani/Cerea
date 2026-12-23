@@ -13,6 +13,7 @@ import ProjectPage from "./ProjectPage.svelte";
 import { renderWithApp, appNavigation } from "#lib/components/__tests__/renderWithApp.ts";
 import { connectors, connectorsLoaded } from "#lib/stores/mcpConnectors.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
+import { connectorListing, LIST_URL } from "#lib/components/__tests__/connectorListing.ts";
 import type { ProjectView } from "#lib/types/Project.ts";
 
 vi.mock("$env/dynamic/public", () => ({
@@ -112,8 +113,8 @@ function stubApi(
 			const method = init?.method ?? "GET";
 			const body =
 				typeof init?.body === "string" && init.body ? JSON.parse(init.body) : (init?.body ?? null);
-			if (url.endsWith("/api/v2/mcp/connectors") && method === "GET") {
-				return Response.json({ data: options.connectors ?? [CONN_ON(), CONN_OFF()] });
+			if (url.includes(LIST_URL) && method === "GET") {
+				return connectorListing(options.connectors ?? [CONN_ON(), CONN_OFF()]);
 			}
 			if (url.includes("/api/v2/gateway/vector_stores") && method === "GET") {
 				return Response.json({ data: STORES });
@@ -142,6 +143,13 @@ function stubApi(
 				return Response.json({
 					data: [projectView(), projectView({ id: "proj-2", name: "Annual report" })],
 				});
+			}
+			if (url.endsWith("/api/v3/conversations") && method === "POST") {
+				seen.push({ method, url, body });
+				return Response.json(
+					{ code: "forbidden", detail: "That project is not available to you." },
+					{ status: 403 }
+				);
 			}
 			if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
 				seen.push({ method, url, body });
@@ -536,6 +544,18 @@ async function menuItem(rowTitle: string, name: string): Promise<HTMLElement> {
 }
 
 describe("ProjectPage chats", () => {
+	it("starts a chat in the project over the public API, and shows its refusal", async () => {
+		const seen = stubApi({ project: projectView({ conversationCount: 2 }), chats: CHATS });
+		await mountExisting();
+		await waitForText("Budget questions");
+
+		button("New chat")?.click();
+		await waitForText("That project is not available to you.");
+		expect(seen.map((call) => [call.method, call.body])).toEqual([
+			["POST", { model: "m", projectId: "proj-1" }],
+		]);
+	});
+
 	it("removes a chat from the project without a native confirm, and keeps the others", async () => {
 		const seen = stubApi({ project: projectView({ conversationCount: 2 }), chats: CHATS });
 		const confirmSpy = vi.spyOn(window, "confirm");

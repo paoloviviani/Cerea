@@ -40,6 +40,8 @@ export async function billableGroups(token: string): Promise<GatewayGroup[] | nu
 	try {
 		response = await gatewayFetch(`${base}/billing/groups`, {
 			headers: { Authorization: `Bearer ${token}` },
+			// A gateway that hangs would otherwise outlast the browser's own wait.
+			signal: AbortSignal.timeout(5_000),
 		});
 		// A 404 means the gateway predates ADR 0061, which is not worth a 502: the dropdown
 		// simply has nothing to offer and every request bills the default.

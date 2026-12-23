@@ -214,6 +214,8 @@ export interface McpConnector extends Timestamps {
 	 * made from the tool names.
 	 */
 	description?: string;
+	/** How many times it was edited, so that two edits at once cannot both be written. */
+	revision?: number;
 }
 
 /**
@@ -238,6 +240,13 @@ export interface McpToken extends Timestamps {
 	 * the connector is not offered in their chats until they replace it (which clears this).
 	 */
 	refusedAt?: Date;
+	/**
+	 * The connector's address when this was made (`mcp/signInRow.ts`). Absent on a row from
+	 * before it was kept.
+	 */
+	url?: string;
+	/** When the user last signed in, or saved their key. A refresh leaves it alone. */
+	signedInAt?: Date;
 	/** When the access token stops working; refreshed shortly before. */
 	expiresAt?: Date;
 	scope?: string;
@@ -355,6 +364,8 @@ export interface McpOauthPending {
 	/** The `state` parameter: single-use, deleted when consumed. */
 	state: string;
 	connectorId: McpConnector["_id"];
+	/** The connector's address when the flow began. A row from before this was kept has none. */
+	url?: McpConnector["url"];
 	userId: OwnerKey;
 	sessionId: string;
 	verifier: string;
@@ -369,8 +380,8 @@ export interface McpOauthPending {
  * out to the callback back.
  *
  * Keyed by the `state` the machine put in the authorization URL, and bound to the person that started it (any of their sessions), the device and the server it is for. Holds no token and no PKCE
- * verifier: both stay on the machine. Single use (deleted when consumed) and short-lived (a TTL
- * index drops an abandoned one).
+ * verifier: both stay on the machine. Single use (deleted when consumed) and short-lived: it cannot
+ * finish after `expiresAt`, and a TTL index drops an abandoned one a day later.
  */
 export interface LocalConnectorOauth {
 	_id: ObjectId;

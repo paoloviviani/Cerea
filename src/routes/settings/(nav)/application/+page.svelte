@@ -37,6 +37,8 @@
 	import { webSearchUnavailableReason } from "#lib/utils/webSearchAvailability.ts";
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
 	import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
+	import { deleteAllChats } from "#lib/utils/chatApi.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { onMount, tick } from "svelte";
 	import { scrollToAnchor } from "#lib/utils/scrollToAnchor.ts";
 	import { MediaQuery } from "svelte/reactivity";
@@ -221,11 +223,11 @@
 
 	async function deleteAllConversations() {
 		try {
-			await client.conversations.delete().then(handleResponse);
+			await deleteAllChats();
 			await goto(`${base}/`, { refreshAll: true });
 		} catch (err) {
 			console.error(err);
-			$error = err instanceof Error ? err.message : String(err);
+			$error = errorSentence(err, String(err));
 		}
 	}
 

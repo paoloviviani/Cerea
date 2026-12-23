@@ -148,7 +148,7 @@ describe("sweepParkedCalls", () => {
 		expect((await collections.parkedCalls.findOne({}))?.status).toBe("abandoned");
 		const state = await collections.turnStates.findOne({ conversationId: row.conversationId });
 		expect(state?.status).toBe("failed");
-		expect(state?.error).toContain("abandoned");
+		expect(state?.error).toContain("Ask again");
 		// Persisted into the message, with no producer to emit it: the next
 		// snapshot reads terminal — the banner clears and Resume is on offer.
 		const conv = await collections.conversations.findOne({ _id: row.conversationId });

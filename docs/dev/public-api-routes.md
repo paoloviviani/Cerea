@@ -30,14 +30,14 @@ The ADR does not settle these.
 | Billing accounts, default document reader                          | 1       | They are settings.                                                  |
 | Schedule grant                                                     | 3       | It belongs to schedules.                                            |
 | Browsing approvals                                                 | 1       | Approvals are step 1; the choice of browser is step 2.              |
-| Code run in the page                                               | 1       | The web sends messages through `/api/v3` from step 1.               |
+| Code run in the page                                               | 1       | The web sends messages through `/api/v3`.                           |
 | Withheld download, fetch a URL                                     | 1       | Part of a chat's files.                                             |
 | File previews, Office editor, MCP app diagnostics                  | 4       | They go with drawn previews, documents and MCP apps.                |
 | Experiment dashboard status                                        | 4       | An extra of a reply, not needed to chat.                            |
 | Slides and table export, slide logo                                | 4       | Export and drawn previews.                                          |
 | Agent artifacts                                                    | 4       | "Artifacts and their edits", though agents are step 3.              |
 | Connectors of agents and their sessions, auto-approval, review log | 3       | They only act on agents and need a recent sign-in.                  |
-| Connector sign-in redirects                                        | outside | An authorization server sends the browser to a registered address.  |
+| Connector sign-in redirects, and the page an app's sign-in ends on | outside | An authorization server sends the browser to a registered address.  |
 | Extension configuration                                            | outside | The extension is updated apart from the server, like galopin.       |
 | Restore a built-in skill                                           | outside | Administration, though not under `/admin`.                          |
 | The gateway forwarder                                              | 4       | Its knowledge paths are product features; the forwarding stays out. |
@@ -50,14 +50,7 @@ What an app needs by sections 7 to 12 that no route offers today.
 
 | Need                                                                                | Section | Step   |
 | ----------------------------------------------------------------------------------- | ------- | ------ |
-| Send that answers `202` with the ids, safe to repeat, `409 reply_running`           | 7       | 1      |
-| Reading a chat gives each unfinished message's event number                         | 7       | 1      |
-| Typed text parts, drafts, `events_expired` in the reply stream                      | 7       | 1      |
-| One feed per user: replies, approvals, agent sessions, tasks, schedules, renames    | 8       | 1      |
-| The user's notification choices outside web push                                    | 8       | 1      |
-| Saying on send what the client can run (`python`)                                   | 9       | 1      |
-| Cursor pages and `problem+json` errors on the areas above                           | 10      | 1 to 4 |
-| Sending a message that refers to an upload by id (`takeUploads` is ready)           | 11      | 1      |
+| Cursor pages and `problem+json` errors on the areas of these steps                  | 10      | 2 to 4 |
 | Save a new version of any chat file, `409 file_locked`                              | 11      | 4      |
 | Mermaid diagrams as pictures                                                        | 11      | 4      |
 | A terminal ticket for an app (no `Origin`), bound to its sign-in, closed on removal | 12      | 3      |
@@ -91,6 +84,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/messages/[messageId]/events`                 | GET, stream           | follow a reply                              | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/tool-updates`           | GET                   | one reply's tool results, whole             | 1     |
 | `/api/v3/conversations/[id]/code-runs/[executionId]`                     | POST                  | an app's answer to a code run               | 1     |
+| `/api/v3/conversations/[id]/code-runs/[executionId]/paused`              | POST                  | the app running code went away              | 1     |
 | `/api/v3/conversations/[id]/files`                                       | GET                   | a chat's files and versions                 | 1     |
 | `/api/v3/conversations/[id]/files/[fileId]`                              | GET                   | one file of a chat                          | 1     |
 | `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/content` | GET                   | a version's bytes or thumbnail              | 1     |
@@ -103,7 +97,18 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/billing-accounts`                                               | GET                   | accounts the user may bill                  | 1     |
 | `/api/v3/document-readers`                                               | GET                   | readers for uploaded documents              | 1     |
 | `/api/v3/transcriptions`                                                 | POST                  | dictation                                   | 1     |
-| `/api/v3/connectors`                                                     | GET PATCH             | connectors of a chat, switch one on or off  | 1     |
+| `/api/v3/connectors`                                                     | GET POST PATCH DELETE | connectors: list, switch, add, change       | 1     |
+| `/api/v3/connectors/detail`                                              | GET                   | one connector's settings                    | 2     |
+| `/api/v3/connectors/check`                                               | POST                  | list a connector's tools again              | 2     |
+| `/api/v3/connectors/sign-in`                                             | POST                  | start a connector's sign-in                 | 2     |
+| `/api/v3/connectors/sign-out`                                            | POST                  | drop the user's sign-in or key              | 2     |
+| `/api/v3/connectors/key`                                                 | PUT                   | the user's own key                          | 2     |
+| `/api/v3/computers`                                                      | GET PATCH DELETE      | the user's computers: list, change, remove  | 2     |
+| `/api/v3/computers/confirm`                                              | POST                  | confirm a waiting computer                  | 2     |
+| `/api/v3/computers/upgrade`                                              | POST                  | upgrade galopin in place                    | 2     |
+| `/api/v3/browser/computers`                                              | GET                   | computers whose browser is ready            | 2     |
+| `/api/v3/browser/default`                                                | PUT                   | default computer for browsing               | 2     |
+| `/api/v3/browser/open`                                                   | POST                  | open a page on a computer                   | 2     |
 | `/api/v3/projects`                                                       | GET                   | the user's projects, read only              | 1     |
 | `/api/v3/conversations`                                                  | GET POST DELETE       | list and search; create; delete all         | 1     |
 | `/api/v3/conversations/[id]`                                             | GET PATCH DELETE      | settings and state; change; delete          | 1     |
@@ -132,7 +137,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/user/validate-token`       | POST           | grant admin with the server's admin token | outside: administration               |
 | `/api/v2/user`                   | GET            | signed-in user                            | 0                                     |
 | `/api/v2/user/settings`          | GET POST       | read and save settings                    | 1                                     |
-| `/settings/(nav)`                | POST           | save settings (the web's store)           | 1                                     |
+| `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                     |
 | `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                     |
 | `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                     |
 | `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats     | 3                                     |
@@ -164,15 +169,15 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 | Route                                                    | Methods                   | For                                         | Place                      |
 | -------------------------------------------------------- | ------------------------- | ------------------------------------------- | -------------------------- |
-| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects)             | 1                          |
-| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue (the rest: †)         | 1                          |
-| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply                      | 1                          |
-| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                | 1                          |
-| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now              | 1                          |
-| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question            | 1                          |
+| `/conversation`                                          | GET POST                  | create a chat (`GET` redirects) †           | 1                          |
+| `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, edit, retry, continue †               | 1                          |
+| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply †                    | 1                          |
+| `/conversation/[id]/stop-generating`                     | POST                      | stop a reply †                              | 1                          |
+| `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now †            | 1                          |
+| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question †          | 1                          |
 | `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from            | outside: debug information |
-| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all                 | 1                          |
-| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages (the rest: †)            | 1                          |
+| `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all †               | 1                          |
+| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages †                        | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message †                          | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost †                         | 1                          |
 | `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title †                      | 1                          |
@@ -192,8 +197,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/conversation/[id]/withheld-download`                      | GET POST | owner's download of a withheld file | 1     |
 | `/api/fetch-url`                                            | GET      | fetch a URL as an attachment        | 1     |
 | `/api/transcribe`                                           | POST     | dictation                           | 1     |
-| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page      | 1     |
-| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden    | 1     |
+| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page †    | 1     |
+| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden †  | 1     |
 | `/conversation/[id]/code-execution/output`                  | GET POST | upload and list a run's files       | 1     |
 | `/conversation/[id]/code-execution/output/[sha256]`         | GET      | download a run's file               | 1     |
 | `/conversation/[id]/code-execution/run-files`               | POST     | attach a run's files to a message   | 1     |
@@ -238,10 +243,10 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | Route                                     | Methods          | For                                            | Place                        |
 | ----------------------------------------- | ---------------- | ---------------------------------------------- | ---------------------------- |
 | `/api/v2/code/devices`                    | GET PATCH DELETE | paired computers: list, confirm, revoke        | 2                            |
-| `/api/v2/local-connectors`                | GET              | computers that serve connectors                | 2                            |
-| `/api/v2/local-connectors/machines/[id]`  | PATCH DELETE     | approve or revoke one                          | 2                            |
-| `/api/v2/local-connectors/tools`          | GET              | a local server's tools                         | 2                            |
-| `/api/v2/local-connectors/oauth/start`    | POST             | sign in to a local server                      | 2                            |
+| `/api/v2/local-connectors`                | GET              | computers that serve connectors †              | 2                            |
+| `/api/v2/local-connectors/machines/[id]`  | PATCH DELETE     | approve or revoke one †                        | 2                            |
+| `/api/v2/local-connectors/tools`          | GET              | a local server's tools †                       | 2                            |
+| `/api/v2/local-connectors/oauth/start`    | POST             | sign in to a local server †                    | 2                            |
 | `/api/v2/local-connectors/oauth/callback` | GET              | return from its authorization server           | outside: browser redirect    |
 | `/api/v2/local-connectors/own-machine`    | POST             | desktop app offers its computer                | outside: present desktop app |
 | `/api/mcp/servers`                        | GET              | the deployment's connectors                    | 2                            |
@@ -250,9 +255,10 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/mcp/connectors/[id]`             | GET POST DELETE  | probe, sign in, disconnect, delete             | 2                            |
 | `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off †                 | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
-| `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
-| `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |
-| `/api/v2/browser/open`                    | POST             | open a page on a computer                      | 2                            |
+| `/mcp/signed-in`                          | load             | where an app's connector sign-in ends          | outside: browser redirect    |
+| `/api/v2/browser/computers`               | GET              | computers with a ready browser †               | 2                            |
+| `/api/v2/browser/default`                 | PUT              | default computer for browsing †                | 2                            |
+| `/api/v2/browser/open`                    | POST             | open a page on a computer †                    | 2                            |
 | `/api/v2/browser-extension/config`        | GET              | how the extension signs in                     | outside: browser extension   |
 
 ### Agents

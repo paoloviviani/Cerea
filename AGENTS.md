@@ -318,12 +318,13 @@ Never write a conversation's `messages` array back from an earlier read: see
 - `connectorSwitches` - One row per person: the connectors they switched off (default-on) or on (default-off); owner-keyed (ADR 0104)
 - `customModels` - A person's own custom models: a base model plus a system prompt. Owner-keyed like `settings`
 - `cloudEnvironments`, `cloudEnvTokens` - A user's hosted agent environment (one per user: machine id, hashes of the one-time code and the credential, never the secrets) and the short-lived access tokens handed to it, by hash, TTL (ADR 0130)
-- `cloudRemovals` - Cloud machines of erased or merged accounts still to be removed (environment id
+- `cloudRemovals` - Cloud machines still to be removed, of erased or merged accounts, failed creates and unconfirmed deletes (environment id
   and the manager's owner string only); retried until gone, never erased with an account
 - `codeDevices` - Paired coding-agent machines. Pairing records
   only: name, the machine's own `machineId`, its OIDC `sub`/`iss`, one owner,
-  the backends/policy/credential health it last reported. Nothing
-  capability-bearing; a revoked machine stays as a tombstone. No agent state
+  the backends/policy/credential health it last reported. One secret: its
+  last access token, sealed, kept only so that removal can ask for its sign-in to be ended
+  (`code/endSignIn.ts`); a revoked machine stays as a tombstone. No agent state
 
 ## Environment Setup
 
@@ -518,7 +519,7 @@ Full reference: [docs/dev/code-panel.md](docs/dev/code-panel.md).
 
 A kind-agnostic core (`src/lib/server/schedules/`) with one executor per kind
 (`chat`, agent). The executor contract is the header of `executors.ts`. A chat run
-is the conversation route's own turn, unattended, authenticated through the
+is a chat message's own turn (`generation/startTurn.ts`, `runTurn.ts`), unattended, authenticated through the
 user's background OIDC grant (`schedules/grants.ts`); permission mode is Ask or
 Allow, never looser than the user's setting. The `schedule` tool only proposes;
 a click on the approval card creates. Coordination between agents is the session's word and the Agents row; there are no coordination switches or grants.

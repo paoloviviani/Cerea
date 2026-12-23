@@ -312,6 +312,22 @@ function oauthErrorResponses(schemas: Schemas): Json {
 
 const BYTES = { type: "string", format: "binary" };
 
+const PREFER = {
+	name: "Prefer",
+	in: "header",
+	required: false,
+	description:
+		"`return=minimal` (RFC 7240) asks for no body: the change is made and answered 204, without the wait for the answer to be built.",
+	schema: { type: "string" },
+};
+
+const MINIMAL = {
+	description: "Success, with no body: the request said `Prefer: return=minimal`.",
+	headers: {
+		"Preference-Applied": { description: "`return=minimal`.", schema: { type: "string" } },
+	},
+};
+
 const headerObjects = (headers: Readonly<Record<string, string>>): Json =>
 	Object.fromEntries(
 		Object.entries(headers).map(([name, description]) => [
@@ -371,6 +387,7 @@ function operation(entry: Endpoint, schemas: Schemas): Json {
 			description: header.description,
 			schema: { type: "string" },
 		})),
+		...(entry.preferMinimal ? [PREFER] : []),
 	];
 	return {
 		operationId: entry.name,
@@ -403,6 +420,7 @@ function operation(entry: Endpoint, schemas: Schemas): Json {
 			: {}),
 		responses: {
 			...(entry.raw ? rawResponses(status, entry.raw) : { [String(status)]: success }),
+			...(entry.preferMinimal ? { "204": MINIMAL } : {}),
 			...(entry.oauth ? oauthErrorResponses(schemas) : errorResponses(entry)),
 		},
 	};

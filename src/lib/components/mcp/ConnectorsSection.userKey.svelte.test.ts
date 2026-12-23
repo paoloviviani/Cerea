@@ -12,6 +12,7 @@ import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 import { connectors } from "#lib/stores/mcpConnectors.ts";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import { renderWithApp } from "../__tests__/renderWithApp";
+import { connectorListing, LIST_URL } from "../__tests__/connectorListing";
 
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
 
@@ -45,8 +46,8 @@ function stubApi() {
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			const method = init?.method ?? "GET";
-			if (url.includes("/api/v2/mcp/connectors") && method === "GET") {
-				return Response.json({ data: [current] });
+			if (url.includes(LIST_URL) && method === "GET") {
+				return connectorListing([current]);
 			}
 			seen.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
 			return Response.json({});
@@ -101,9 +102,9 @@ describe("a user-key connector card in Resources", () => {
 
 		await vi.waitFor(() =>
 			expect(seen).toContainEqual({
-				method: "POST",
-				url: "/api/v2/mcp/connectors/c-key",
-				body: { action: "setKey", key: "ghp_secret_value" },
+				method: "PUT",
+				url: "/api/v3/connectors/key",
+				body: { id: "connector:c-key", key: "ghp_secret_value" },
 			})
 		);
 		// The form closes and nothing on the page holds the key any more.
@@ -126,11 +127,13 @@ describe("a user-key connector card in Resources", () => {
 
 		await page.getByRole("button", { name: "Check key" }).click();
 		await vi.waitFor(() =>
-			expect(seen).toContainEqual(expect.objectContaining({ body: { action: "checkKey" } }))
+			expect(seen).toContainEqual(
+				expect.objectContaining({ method: "PUT", body: { id: "connector:c-key" } })
+			)
 		);
 		await page.getByRole("button", { name: "Remove key" }).click();
 		await vi.waitFor(() =>
-			expect(seen).toContainEqual(expect.objectContaining({ body: { action: "disconnect" } }))
+			expect(seen).toContainEqual(expect.objectContaining({ url: "/api/v3/connectors/sign-out" }))
 		);
 	});
 

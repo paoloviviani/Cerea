@@ -358,7 +358,7 @@ export async function submitElicitationAnswer({
 			},
 			{ projection: { _id: 1 } }
 		);
-		if (ended) return { ok: false, status: 409, error: "This turn has ended.", reason: "closed" };
+		if (ended) return closed();
 	}
 
 	let validated: Record<string, ElicitationValue> | undefined;

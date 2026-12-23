@@ -7,13 +7,11 @@ import {
 } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { writable } from "svelte/store";
-import superjson from "superjson";
 import { page as browserPage } from "vitest/browser";
 import { navigating } from "$app/state";
 import { get } from "svelte/store";
 import { error } from "#lib/stores/errors.ts";
 import { pendingComposerPayload } from "#lib/stores/pendingComposerPayload.ts";
-import { elicitationToResume } from "#lib/stores/elicitationResume.ts";
 import {
 	newConversationsStore,
 	CONVERSATIONS_CONTEXT_KEY,
@@ -22,7 +20,18 @@ import {
 	ActiveGenerationsStore,
 	ACTIVE_GENERATIONS_CONTEXT_KEY,
 } from "#lib/stores/activeGenerations.svelte.ts";
-import { PARENT_NOT_FOUND_MESSAGE } from "#lib/utils/sendRefusals.ts";
+import {
+	answerSend,
+	answerUpload,
+	failing,
+	fakeReplies,
+	finished as answered,
+	problem,
+	running as open,
+	type ReplyScript,
+} from "#lib/components/__tests__/fakeSendApi.ts";
+import { FakeReplyStream } from "#lib/components/__tests__/fakeReplyStream.ts";
+import type { SendRequest } from "#lib/utils/apiSend.ts";
 import { chatDraftKey, readComposerDraft } from "#lib/utils/composerDraft.ts";
 
 /**
@@ -125,36 +134,21 @@ const dataFor = (chat: string) => ({
 	turnState: null,
 });
 
-const line = (update: unknown) => new TextEncoder().encode(JSON.stringify(update) + "\n");
-const jsonl = (body: ReadableStream<Uint8Array>) =>
-	new Response(body, { headers: { "Content-Type": "application/jsonl" } });
-const finished = (text: string) =>
-	jsonl(
-		new ReadableStream({
-			start(controller) {
-				controller.enqueue(line({ type: "stream", token: text }));
-				controller.enqueue(line({ type: "finalAnswer", text, interrupted: false }));
-				controller.enqueue(line({ type: "status", status: "finished" }));
-				controller.close();
-			},
-		})
-	);
+const finished = (text: string) => answered(text);
 /** A reply that stays open until the page aborts it. */
-const running = () =>
-	jsonl(
-		new ReadableStream({
-			start: (controller) => controller.enqueue(line({ type: "stream", token: "partial" })),
-		})
-	);
+const running = () => open();
+const parentGone = () => problem(404, "message_not_found");
 
 /** The route's parameters, reactive as the app's are. */
 const route = $state({ id: "c1" });
 let posts: { chat: string; inputs?: string }[];
 let stops: string[];
 let polls: number;
-let respond: (signal?: AbortSignal | null) => Response | Promise<Response>;
-/** What each posted send named and carried. */
-let sent: { resumeElicitationId?: string; files: number; signal?: AbortSignal | null }[];
+let respond: (
+	signal?: AbortSignal | null
+) => Response | ReplyScript | Promise<Response | ReplyScript>;
+/** What each posted send carried. */
+let sent: { files: number; signal?: AbortSignal | null }[];
 let stopAnswer: () => Response;
 /** What a poll of the conversation finds: a turn that never settles keeps the poll going. */
 let settled: boolean;
@@ -172,37 +166,29 @@ beforeEach(() => {
 	reading = undefined;
 	Object.assign(navigating, { to: null });
 	error.set(undefined);
-	elicitationToResume.set(null);
+	vi.stubGlobal("EventSource", fakeReplies());
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			const stop = url.match(/\/conversation\/(\w+)\/stop-generating$/);
+			const stop = url.match(/\/conversations\/(\w+)\/messages\/[^/]+\/stop$/);
 			if (stop) {
 				stops.push(stop[1]);
 				return stopAnswer();
 			}
-			if (url.endsWith("/conversations/c1")) {
+			if (url.includes("/conversations/c1/messages?leaf=")) {
 				polls++;
-				const tree = dataFor("c1").messages;
-				if (!settled) Object.assign(tree[1], { updates: [], generationId: "g" });
-				return new Response(superjson.stringify({ messages: tree }), { status: 200 });
+				return Response.json({ items: [{ status: settled ? "done" : "running", files: [] }] });
 			}
-			const chat = url.match(/\/conversation\/(\w+)$/)?.[1];
+			const chat = url.match(/\/conversations\/(\w+)\/messages$/)?.[1];
 			if (chat && init?.method === "POST") {
-				const form = init.body as FormData;
-				const post = JSON.parse(String(form.get("data"))) as {
-					inputs?: string;
-					resumeElicitationId?: string;
-				};
-				posts.push({ chat, inputs: post.inputs });
-				sent.push({
-					resumeElicitationId: post.resumeElicitationId,
-					files: form.getAll("files").length,
-					signal: init.signal,
-				});
-				return respond(init.signal);
+				const body = JSON.parse(String(init.body)) as SendRequest;
+				posts.push({ chat, inputs: body.text });
+				sent.push({ files: body.uploads?.length ?? 0, signal: init.signal });
+				return answerSend(body, respond(init.signal));
 			}
+			const upload = answerUpload(url, init);
+			if (upload) return upload;
 			return new Response("{}", { status: 200 });
 		})
 	);
@@ -331,7 +317,7 @@ describe("a send that is still waiting when the user opens another chat", () => 
 
 	it("refused for a stale parent, is not re-sent in the other chat", async () => {
 		const { type, switchTo } = await mount();
-		respond = () => Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+		respond = () => parentGone();
 		const release = holdRefresh();
 		type("two");
 		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
@@ -376,17 +362,6 @@ describe("while the next chat is still loading", () => {
 		await settle();
 		expect(posts).toEqual([]);
 		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
-	});
-
-	it("an answered prompt is not resumed until its chat is back", async () => {
-		const { leave } = await mount();
-		respond = running;
-		leave("c2");
-		await settle(50);
-		elicitationToResume.set({ conversationId: "c1", elicitationId: "e" });
-		await settle(300);
-		expect(posts).toEqual([]);
-		expect(get(elicitationToResume)).not.toBeNull();
 	});
 });
 
@@ -625,7 +600,7 @@ async function edit(screen: Awaited<ReturnType<typeof mount>>["screen"], text: s
 }
 
 describe("a send the server refuses while the box has text", () => {
-	const refusal = () => Response.json({ message: "Too many requests" }, { status: 429 });
+	const refusal = () => problem(429, "rate_limited", "Too many requests");
 
 	it("comes back ahead of that text", async () => {
 		const { type, box } = await mount();
@@ -715,26 +690,112 @@ describe("files attached for the next message", () => {
 		await vi.waitFor(() => expect(posts).toHaveLength(2));
 		await expectKept(page, 2);
 	});
-
-	it("stay there when a tool prompt is answered", async () => {
-		const page = await mount();
-		await page.attach("notes.txt");
-		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
-		await vi.waitFor(() => expect(posts).toHaveLength(1));
-		expect(sent[0].resumeElicitationId).toBe("e1");
-		await expectKept(page);
-	});
 });
 
 describe("a posted send left before its response", () => {
-	it("keeps its text: the server may never have received it", async () => {
-		const { type, leave, box } = await mount();
+	/** An answer that is given when the returned function is called. */
+	function held() {
+		let answer: (script: ReplyScript) => void = () => {};
+		respond = () => new Promise<ReplyScript>((resolve) => (answer = resolve));
+		return () => answer(running());
+	}
+
+	it("keeps its text until then: the server may never have received it", async () => {
+		const { type, leave } = await mount();
 		respond = unanswered;
 		type("two");
 		await vi.waitFor(() => expect(posts).toHaveLength(1));
-		leave("c1");
-		await vi.waitFor(() => expect(box().value).toBe("two"));
+		leave("c2");
+		await settle();
 		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+
+	it("is not cancelled, and the draft goes once the server has it", async () => {
+		const { type, switchTo } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		switchTo("c2");
+		await settle();
+		expect(sent[0].signal?.aborted ?? false).toBe(false);
+
+		answer();
+
+		await vi.waitFor(() => expect(readComposerDraft(chatDraftKey("c1"))).toBeNull());
+	});
+
+	it("is as it was when another guard keeps the user on the page", async () => {
+		const { type, leave, box } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		leave("c2", cancelled());
+		Object.assign(navigating, { to: null });
+		await settle();
+		expect(box().value).toBe("");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
+
+		answer();
+
+		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(1));
+		expect(box().value).toBe("");
+	});
+
+	it("keeps its text when it failed before the cancelled navigation was known", async () => {
+		const { type, leave, box } = await mount();
+		let answer: () => void = () => {};
+		respond = () =>
+			new Promise<Response>(
+				(resolve) => (answer = () => resolve(problem(429, "rate_limited", "Too many requests")))
+			);
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		let cancel: () => void = () => {};
+		const complete = new Promise<void>(
+			(_, reject) => (cancel = () => reject(new Error("navigation cancelled")))
+		);
+		complete.catch(() => {});
+		leave("c2", complete);
+		answer();
+		await settle();
+
+		cancel();
+		Object.assign(navigating, { to: null });
+		await settle();
+
+		expect(box().value).toBe("two");
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("two");
+	});
+
+	it("keeps what was typed after it", async () => {
+		const { type, write, leave, box } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		leave("c2");
+		await vi.waitFor(() => expect(box().value).toBe("two"));
+		write("two\n\nthree");
+
+		answer();
+
+		await vi.waitFor(() => expect(box().value).toBe("three"));
+		expect(readComposerDraft(chatDraftKey("c1"))).toBe("three");
+	});
+
+	it("is stopped once the server has it, when Stop was pressed before leaving", async () => {
+		const { type, stop, switchTo } = await mount();
+		const answer = held();
+		type("two");
+		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await stop();
+		switchTo("c2");
+		await settle();
+		expect(stops).toEqual([]);
+
+		answer();
+
+		await vi.waitFor(() => expect(stops).toEqual(["c1"]));
+		expect(readComposerDraft(chatDraftKey("c1"))).toBeNull();
 	});
 });
 
@@ -744,7 +805,7 @@ describe("the re-send after the server asked for a sync", () => {
 		await attach("first.txt");
 		respond = () => {
 			respond = () => finished("ok");
-			return Response.json({ message: PARENT_NOT_FOUND_MESSAGE }, { status: 409 });
+			return parentGone();
 		};
 		const release = holdRefresh();
 		type("two");
@@ -769,15 +830,7 @@ async function failedTurn() {
 	const page = await mount();
 	respond = () => {
 		respond = () => finished("ok");
-		return jsonl(
-			new ReadableStream({
-				start(controller) {
-					controller.enqueue(line({ type: "stream", token: "half" }));
-					controller.enqueue(line({ type: "status", status: "error", message: "it broke" }));
-					controller.close();
-				},
-			})
-		);
+		return failing("half", "it broke");
 	};
 	const release = holdRefresh();
 	page.type("two");
@@ -817,26 +870,6 @@ describe("the automatic Continue prompt", () => {
 	});
 });
 
-describe("a tool prompt answered while a send waits", () => {
-	it("is resumed after that send, not dropped", async () => {
-		const { type } = await mount();
-		const release = holdRefresh();
-		type("two");
-		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(1));
-		type("three");
-		await settle();
-		elicitationToResume.set({ conversationId: "c1", elicitationId: "e1", messageId: "c1-a0" });
-		await settle();
-		release();
-		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalledTimes(2));
-		await settle();
-		release();
-		await vi.waitFor(() => expect(posts).toHaveLength(3));
-		expect(sent.map((post) => post.resumeElicitationId)).toEqual([undefined, undefined, "e1"]);
-		release();
-	});
-});
-
 describe("a page unload that another guard cancels", () => {
 	it("keeps the stored draft: the browser may still let the user go", async () => {
 		const { type, leave } = await mount();
@@ -866,9 +899,9 @@ describe("a refresh that fails after a send", () => {
 		respond = running;
 		write("");
 		type("again");
-		await vi.waitFor(() => expect(posts).toHaveLength(1));
+		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(1));
 		// A send still listed as not posted would keep this click from closing the stream.
 		leave("c1");
-		expect(sent[0].signal?.aborted).toBe(true);
+		expect(FakeReplyStream.opened.at(-1)?.readyState).toBe(FakeReplyStream.CLOSED);
 	});
 });

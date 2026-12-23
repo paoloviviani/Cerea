@@ -6,7 +6,12 @@ import { createApi } from "../src/manager/api.ts";
 import { MemoryAudit } from "../src/manager/audit.ts";
 import { P_RUNTIME } from "../src/manager/config.ts";
 import { LeaseManager } from "../src/manager/leases.ts";
-import { CREATING_WINDOW_MS, MachineManager, versionOfTag } from "../src/manager/machines.ts";
+import {
+	CREATING_WINDOW_MS,
+	MachineManager,
+	machineContainerName,
+	versionOfTag,
+} from "../src/manager/machines.ts";
 import { HttpError } from "../src/shared/http.ts";
 import { FakeDocker, TOKEN, testConfig } from "./fakes.ts";
 
@@ -207,6 +212,48 @@ describe("class P: lifecycle", () => {
 		assert.equal(s.docker.volumes.size, 0);
 		assert.deepEqual(s.machines.keys(), []);
 	});
+	it("a failed start whose volume cannot be removed stays listed, so that it can be deleted", async () => {
+		const s = await ready();
+		s.docker.failCreate = true;
+		const remove = s.docker.removeVolume.bind(s.docker);
+		s.docker.removeVolume = async () => {
+			throw new Error("in use");
+		};
+		await assert.rejects(s.machines.create({ owner: "u1", environment: E1 }));
+		assert.equal((await s.machines.list("u1", false)).length, 1);
+		s.docker.removeVolume = remove;
+		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.volumes.size, 0);
+		assert.deepEqual(s.machines.keys(), []);
+	});
+	it("a container made by a create that timed out is found by its name and removed", async () => {
+		const s = await ready();
+		const name = machineContainerName(E1);
+		const make = s.docker.createContainer.bind(s.docker);
+		s.docker.createContainer = async (n, spec) => {
+			const id = await make(n, spec);
+			// the runtime made it and knows it by name; its id never arrived
+			s.docker.containers.set(n, s.docker.containers.get(id)!);
+			s.docker.containers.delete(id);
+			throw new Error("timed out");
+		};
+		await assert.rejects(s.machines.create({ owner: "u1", environment: E1 }));
+		assert.ok(s.docker.removed.includes(name));
+		assert.equal(s.docker.volumes.size, 0);
+		assert.deepEqual(s.machines.keys(), []);
+	});
+	it("a failed create leaves alone a container of that name that is not its own, and its volume", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1 });
+		const [id] = [...s.docker.containers.keys()];
+		const name = machineContainerName(E1);
+		s.docker.containers.set(name, s.docker.containers.get(id)!);
+		s.docker.containers.delete(id);
+		s.docker.failCreate = true; // the name is taken
+		await assert.rejects(s.machines.create({ owner: "u2", environment: E1 }));
+		assert.ok(s.docker.containers.has(name));
+		assert.equal(s.docker.volumes.size, 1);
+	});
 	it("caps the number of machines", async () => {
 		const s = await ready({ SANDBOX_MACHINES_MAX: "1" });
 		await s.machines.create({ owner: "u1", environment: E1 });
@@ -234,12 +281,37 @@ describe("class P: lifecycle", () => {
 		await s.machines.create({ owner: "u1", environment: E1 });
 		const id = [...s.docker.containers.keys()][0];
 		s.docker.containers.get(id)!.State = { Running: false, OOMKilled: true };
-		assert.equal((await s.machines.view("u1", E1, false)).state, "stopped");
+		const ended = await s.machines.view("u1", E1, false);
+		assert.equal(ended.state, "stopped");
+		assert.equal(ended.exited, true);
 		assert.ok(actions(s.audit).includes("machine.exited:success"));
+		await s.machines.adopt(); // a manager restart still knows
+		assert.equal((await s.machines.view("u1", E1, false)).exited, true);
 		await s.machines.start("u1", E1);
-		assert.equal((await s.machines.view("u1", E1, false)).state, "running");
+		const again = await s.machines.view("u1", E1, false);
+		assert.equal(again.state, "running");
+		assert.equal(again.exited, false);
 		assert.ok(s.docker.removed.includes(id));
 		assert.equal(s.docker.containers.size, 1);
+	});
+	it("one that ended by itself still says so when its start fails, and a stop does not", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1 });
+		const id = [...s.docker.containers.keys()][0];
+		s.docker.containers.get(id)!.State = { Running: false };
+		assert.equal((await s.machines.view("u1", E1, false)).exited, true);
+		const make = s.docker.createContainer.bind(s.docker);
+		s.docker.createContainer = async () => {
+			throw new Error("no room");
+		};
+		await assert.rejects(s.machines.start("u1", E1));
+		assert.equal(s.docker.containers.size, 0);
+		assert.equal((await s.machines.view("u1", E1, false)).exited, true);
+		s.docker.createContainer = make;
+		await s.machines.start("u1", E1);
+		await s.machines.stop("u1", E1);
+		const stopped = await s.machines.view("u1", E1, false);
+		assert.deepEqual([stopped.state, stopped.exited], ["stopped", false]);
 	});
 	it("a start of a running machine changes nothing", async () => {
 		const s = await ready();
@@ -311,6 +383,17 @@ describe("class P: the enrolment code", () => {
 		assert.equal(await settling, true);
 		assert.equal((await s.machines.view("u1", E1)).state, "running");
 		assert.equal((await s.machines.view("u1", E1)).enrolment_in_env, false);
+	});
+	it("a swap whose new container cannot start leaves it stopped by nobody, not by the idle timer", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		s.docker.execAnswers.test = { exitCode: 0 };
+		s.docker.createContainer = async () => {
+			throw new Error("no room");
+		};
+		assert.equal(await s.machines.settle("u1", E1), false);
+		const v = await s.machines.view("u1", E1, false);
+		assert.deepEqual([v.state, v.exited], ["stopped", true]);
 	});
 	it("settleAll replaces only the machines that carry a code and have enrolled", async () => {
 		const s = await ready();
@@ -428,6 +511,7 @@ describe("class P: idle stop", () => {
 		assert.deepEqual(await s.machines.reap(), { settled: 0, stopped: 0 });
 		t += 25 * 60_000; // the file is now 36 minutes old
 		assert.deepEqual(await s.machines.reap(), { settled: 0, stopped: 1 });
+		assert.equal((await s.machines.view("u1", E1, false)).exited, false);
 		assert.equal(s.docker.containers.size, 0);
 		assert.equal(s.docker.volumes.size, 1);
 		const rec = s.audit.records.find((r) => r.action === "machine.stop");

@@ -113,7 +113,25 @@ async function boxOf(locator: ReturnType<Page["locator"]>) {
 	if (!box) throw new Error("not on screen");
 	return box;
 }
-const y = async (locator: ReturnType<Page["locator"]>) => (await boxOf(locator)).y;
+/**
+ * The tops of the last question, the card and one answer, read in one frame: a chat just loaded
+ * still scrolls to its end, and reads made one after another can show an order never on screen.
+ */
+async function places(page: Page, answer: "first" | "last") {
+	await expect(page.getByTestId("artifact-edit-card")).toBeVisible({ timeout: 30_000 });
+	return page.evaluate((answer) => {
+		const top = (selector: string, index: number) => {
+			const found = [...document.querySelectorAll(selector)].at(index);
+			if (!found) throw new Error(`not on screen: ${selector}`);
+			return found.getBoundingClientRect().top;
+		};
+		return {
+			asked: top('[data-message-type="user"]', -1),
+			edited: top('[data-testid="artifact-edit-card"]', 0),
+			reply: top('[data-message-role="assistant"]', answer === "first" ? 0 : -1),
+		};
+	}, answer);
+}
 
 test("document: your edit is a card on your side, cards open the latest, an older version is read-only", async ({
 	page,
@@ -146,18 +164,13 @@ test("document: your edit is a card on your side, cards open the latest, an olde
 	await mockOpenAI.setDefaultScenario({ content: ["Glad", " to help", "."], chunkDelayMs: 10 });
 	await send(page, "thanks, that helps");
 	await expect(assistantReplies(page).last()).toContainText("Glad to help.", { timeout: 30_000 });
-	const order = async () => {
-		const edited = await y(page.getByTestId("artifact-edit-card"));
-		const asked = await y(page.locator('[data-message-type="user"]').last());
-		return { edited, asked, reply: await y(assistantReplies(page).first()) };
-	};
-	let places = await order();
-	expect(places.reply).toBeLessThan(places.edited);
-	expect(places.edited).toBeLessThan(places.asked);
+	let shown = await places(page, "first");
+	expect(shown.reply).toBeLessThan(shown.edited);
+	expect(shown.edited).toBeLessThan(shown.asked);
 	await page.reload();
 	await expect(page.getByTestId("artifact-edit-card")).toBeVisible({ timeout: 30_000 });
-	places = await order();
-	expect(places.edited).toBeLessThan(places.asked);
+	shown = await places(page, "first");
+	expect(shown.edited).toBeLessThan(shown.asked);
 	await expect(page.getByTestId("artifact-card-newer")).toHaveCount(1);
 
 	// Every card opens the latest version, editable.
@@ -239,11 +252,9 @@ test("a turn from another window: your last words are saved first, and their car
 		const card = view.getByTestId("artifact-edit-card");
 		await expect(card).toBeVisible({ timeout: 30_000 });
 		await expect(card).toContainText("You edited · v2");
-		const asked = await y(view.locator('[data-message-type="user"]').last());
-		const answered = await y(assistantReplies(view).last());
-		const edited = await y(card);
+		const { asked, edited, reply } = await places(view, "last");
 		expect(asked).toBeLessThan(edited);
-		expect(edited).toBeLessThan(answered);
+		expect(edited).toBeLessThan(reply);
 	}
 	await shot(page, "desktop-en-light-3-edit-before-turn");
 });

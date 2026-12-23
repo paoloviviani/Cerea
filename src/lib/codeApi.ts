@@ -1,7 +1,8 @@
 /**
  * Talking to the coding-agent panel from a page, through this app's own endpoints.
  *
- * Every call goes to `/api/v2/code/<path>`. Pairing rows are brokered by Cerea
+ * Changing a computer (confirm, remove, upgrade, its switches) goes to `/api/v3/computers`; every
+ * other call goes to `/api/v2/code/<path>`. Pairing rows are brokered by Cerea
  * itself (per-user Mongo records); live agent state is forwarded to the
  * paired machine over the socket it dialled out on (spec §8). Either way
  * the browser holds no secret — putting one on the page would make every
@@ -31,6 +32,8 @@ import type {
 } from "#lib/types/machineProtocol.ts";
 import superjson from "superjson";
 import { base } from "#lib/utils/base.ts";
+import { apiV3, ApiV3Error, type ApiV3Options } from "#lib/utils/apiV3.ts";
+import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 import {
 	applyCodeStatus,
 	codeReauth,
@@ -169,7 +172,9 @@ function codeReauthPathFallback(): string {
 export class CodeApiError extends Error {
 	constructor(
 		message: string,
-		readonly status: number
+		readonly status: number,
+		/** The API's error code, where the answer had one. */
+		readonly code?: string
 	) {
 		super(message);
 		this.name = "CodeApiError";
@@ -293,32 +298,47 @@ export async function listDevices(): Promise<{ devices: CodeDeviceView[] }> {
 	);
 }
 
+const STALE_SIGN_IN = "Your sign-in is older than 7 days. Sign in again.";
+
+/** A change to one computer, over `/api/v3/computers`. A refusal is thrown with the panel's
+ * sentence for it; a stale sign-in also hides the panel, as on every other /code call. */
+async function computerCall(
+	path: string,
+	options: Pick<ApiV3Options, "method" | "body">,
+	timeoutMs = DEVICE_TIMEOUT_MS
+): Promise<void> {
+	try {
+		await apiV3(path, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+	} catch (err) {
+		if (!(err instanceof ApiV3Error)) throw err;
+		if (err.code === "reauth_required") {
+			flagCodeReauth();
+			throw new CodeApiError(STALE_SIGN_IN, 401);
+		}
+		const message =
+			err.code === "not_found"
+				? "No such paired device."
+				: err.code === "computer_not_pending"
+					? "That device is not awaiting confirmation."
+					: errorSentence(err, "", (status) => `The request failed with status ${status}.`);
+		throw new CodeApiError(message, err.status, err.code);
+	}
+}
+
 /** Confirm a machine that connected and is waiting in `pending` — the fresh
  * human approval review C2 calls for. Pushes the `status: paired` frame
  * down the machine's live socket if it is still connected. */
 export async function confirmDevice(id: string): Promise<{ confirmed: boolean }> {
-	return unwrap(
-		await fetch(`${root()}/devices?id=${encodeURIComponent(id)}`, {
-			method: "PATCH",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ action: "confirm" }),
-			signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
-		})
-	);
+	await computerCall("/computers/confirm", { method: "POST", body: { id } });
+	return { confirmed: true };
 }
 
 /** Start an upgrade of a computer's galopin from here (C159): the owner's Upgrade button.
  * Refused (409) unless the computer is online and reported it can upgrade itself in place;
  * galopin answers once its installer has detached, so this waits longer than other calls. */
 export async function startUpgrade(id: string): Promise<{ started: boolean }> {
-	return unwrap(
-		await fetch(`${root()}/devices?id=${encodeURIComponent(id)}`, {
-			method: "PATCH",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ action: "upgrade" }),
-			signal: AbortSignal.timeout(70_000),
-		})
-	);
+	await computerCall("/computers/upgrade", { method: "POST", body: { id } }, 70_000);
+	return { started: true };
 }
 
 /** "Never auto review requests" (ADR 0107): stored on the device, for its owner. */
@@ -326,14 +346,8 @@ export async function setNeverReview(
 	id: string,
 	value: boolean
 ): Promise<{ neverReview: boolean }> {
-	return unwrap(
-		await fetch(`${root()}/devices?id=${encodeURIComponent(id)}`, {
-			method: "PATCH",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ action: "never-review", value }),
-			signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
-		})
-	);
+	await computerCall("/computers", { method: "PATCH", body: { id, neverReview: value } });
+	return { neverReview: value };
 }
 
 /** One connector a user can switch on for a coding session (ADR 0108, item 3). */
@@ -397,16 +411,35 @@ export async function getAutoApproval(): Promise<{
 	);
 }
 
+/** Switch coding agents off for one of your computers (it stays for its connectors), or on again. */
+export async function setAgentUse(id: string, value: boolean): Promise<{ agentUse: boolean }> {
+	await computerCall("/computers", { method: "PATCH", body: { id, agents: value } });
+	return { agentUse: value };
+}
+
 /** Revoke a paired machine, or reject one still `pending` — the same
  * tombstoning action either way (spec §4): the row becomes `revoked` and a
- * reconnect with the same machine id is refused from then on. */
-export async function revokeDevice(id: string): Promise<{ revoked: boolean }> {
-	return unwrap(
-		await fetch(`${root()}/devices?id=${encodeURIComponent(id)}`, {
-			method: "DELETE",
-			signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
-		})
-	);
+ * reconnect with the same machine id is refused from then on. A cloud environment's
+ * computer keeps its own route: the public API leaves it to go with its container. */
+export async function revokeDevice(
+	id: string,
+	cloudEnvironmentId?: string
+): Promise<{ revoked: boolean }> {
+	if (cloudEnvironmentId) {
+		return unwrap(
+			await fetch(`${root()}/devices?id=${encodeURIComponent(id)}`, {
+				method: "DELETE",
+				signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS),
+			})
+		);
+	}
+	try {
+		await computerCall(`/computers?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+	} catch (err) {
+		// Removed already, from another tab or screen: what was asked for holds.
+		if (!(err instanceof CodeApiError && err.code === "not_found")) throw err;
+	}
+	return { revoked: true };
 }
 
 // -- live machine state, over its link, per paired device --------------------

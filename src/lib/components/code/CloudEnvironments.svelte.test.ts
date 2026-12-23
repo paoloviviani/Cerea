@@ -1,3 +1,5 @@
+import { get } from "svelte/store";
+import { error as errorToast } from "#lib/stores/errors.ts";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
@@ -129,6 +131,7 @@ function mount(devices: unknown[] = []) {
 
 beforeEach(() => {
 	localStorage.clear();
+	errorToast.set(undefined);
 	clearCodePanelCache();
 	clearCloud();
 	codeDeviceList.devices = [];
@@ -185,7 +188,7 @@ describe("the button", () => {
 		expect(header.previousElementSibling?.textContent).toContain("Pair");
 	});
 
-	it("is disabled at the limit, and says 'You have 3 of 3 cloud environments'", async () => {
+	it("at the limit says so only when pressed, and asks the server for nothing", async () => {
 		const three = [
 			env({ id: "1".repeat(24), name: "One", deviceId: null, state: "stopped", stopped: "user" }),
 			env({ id: "2".repeat(24), name: "Two", deviceId: null, state: "stopped", stopped: "user" }),
@@ -193,12 +196,14 @@ describe("the button", () => {
 		];
 		server({ limit: 3 }, three);
 		const screen = await mount([laptop()]);
-		await expect
-			.element(screen.getByTestId("cloud-limit"))
-			.toMatchTextContent("You have 3 of 3 cloud environments");
-		const button = screen.getByRole("button", { name: "Create cloud environment" });
-		await expect.element(button).toBeDisabled();
-		expect(button.element().getAttribute("title")).toBe("You have 3 of 3 cloud environments");
+		await expect.element(screen.getByTestId("cloud-card").nth(2)).toBeVisible();
+		expect(screen.baseElement.textContent).not.toContain("You have 3 of 3");
+		expect(get(errorToast)).toBeUndefined();
+		await screen.getByRole("button", { name: "Create cloud environment" }).click();
+		expect(get(errorToast)).toBe(
+			"You have 3 of 3 cloud environments. Delete one to create another."
+		);
+		expect(api.createEnvironment).not.toHaveBeenCalled();
 	});
 });
 
@@ -259,16 +264,25 @@ describe("creating", () => {
 	it("tells a user whose sign-in has run out to sign in again, with the action, not an error", async () => {
 		server({ gatewayAccess: { available: false, reason: "sign_in_again" } });
 		const screen = await mount([laptop()]);
+		// no environment yet: nothing until they try to create one
+		const create = screen.getByRole("button", { name: "Create cloud environment" });
+		await expect.element(create).toBeEnabled();
+		await expect.element(screen.getByTestId("cloud-sign-in-again")).not.toBeInTheDocument();
+		await create.click();
+		expect(api.createEnvironment).not.toHaveBeenCalled();
 		await expect
 			.element(screen.getByText("Sign in to Cerea again to use cloud environments"))
 			.toBeVisible();
 		const action = screen.getByRole("link", { name: "Sign in again" });
 		await expect.element(action).toBeVisible();
 		expect(action.element().getAttribute("href")).toContain("/login?reauth=1");
-		await expect
-			.element(screen.getByRole("button", { name: "Create cloud environment" }))
-			.toBeDisabled();
-		expect(screen.baseElement.querySelector('[data-testid="cloud-error"]')).toBeNull();
+		expect(get(errorToast)).toBeUndefined();
+	});
+
+	it("shows the sign-in notice without a press to a user who has an environment: it cannot reach the models", async () => {
+		server({ gatewayAccess: { available: false, reason: "sign_in_again" } }, [env()]);
+		const screen = await mount([cloudDevice()]);
+		await expect.element(screen.getByTestId("cloud-sign-in-again")).toBeVisible();
 	});
 
 	it("shows the same notice when the create itself answers sign_in_again", async () => {
@@ -286,7 +300,7 @@ describe("creating", () => {
 		await expect
 			.element(screen.getByText("Sign in to Cerea again to use cloud environments"))
 			.toBeVisible();
-		expect(screen.baseElement.querySelector('[data-testid="cloud-error"]')).toBeNull();
+		expect(get(errorToast)).toBeUndefined();
 	});
 
 	it("says what went wrong when the create fails, in the server's words", async () => {
@@ -295,9 +309,9 @@ describe("creating", () => {
 		);
 		const screen = await mount([laptop()]);
 		await screen.getByRole("button", { name: "Create cloud environment" }).click();
-		await expect
-			.element(screen.getByTestId("cloud-error"))
-			.toMatchTextContent("The server has no room for another environment.");
+		await vi.waitFor(() =>
+			expect(get(errorToast)).toBe("The server has no room for another environment.")
+		);
 	});
 });
 

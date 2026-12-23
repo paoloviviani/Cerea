@@ -6,13 +6,16 @@ import type { answerCodeRunEndpoint } from "#lib/api/v3/codeRuns.ts";
 import { findCodeRun, recordClientRun } from "#lib/server/codeExecution/answer.ts";
 import {
 	MAX_DELIVERABLE_TOTAL_BYTES_PER_CONVERSATION,
+	markStoredRefs,
 	storeDeliverable,
 } from "#lib/server/execution/deliverables.ts";
+import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { confirmUploads, takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
 import type { ParkedCall, PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { OUTPUT_ROOT } from "#lib/utils/execution/protocol.ts";
 import { ownedConversationId } from "./owned.ts";
 import { ApiProblem } from "./problem.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 type Answer = z.output<typeof answerCodeRunEndpoint.body>;
 
@@ -70,21 +73,30 @@ async function record(
 		throw new ApiProblem("conflict", "This run belongs to the server sandbox.");
 	}
 
-	const { uploads, notSent, ...fields } = body;
+	const { uploads, notSent, web: claimed, ...fields } = body;
+	const web = isWebSession(locals) ? claimed : undefined;
 	// As it was before `notSent`, so that a repeat of an answer recorded then still matches.
 	const answerHash = createHash("sha256")
-		.update(JSON.stringify({ ...fields, uploads, ...(notSent.length ? { notSent } : {}) }))
+		.update(
+			JSON.stringify({
+				...fields,
+				uploads,
+				...(notSent.length ? { notSent } : {}),
+				...(web ? { web } : {}),
+			})
+		)
 		.digest("hex");
 	const userId = locals.user?._id;
-	// Uploads belong to a signed-in user.
-	if (uploads.length && !userId) {
+	// Who the uploads belong to: the user, or the web's visitor where there is no sign-in.
+	const owner = userId ?? (isWebSession(locals) ? locals.sessionId : undefined);
+	if (uploads.length && !owner) {
 		throw new ApiProblem("unauthenticated", "Sign in to send files.");
 	}
 	const claimKey = `code-run:${executionId}`;
 	const done = async () => {
 		// The first call may have stopped between recording the answer and keeping its uploads.
-		if (userId && uploads.length) {
-			await confirmUploads(userId, uploads, conversationId, claimKey);
+		if (owner && uploads.length) {
+			await confirmUploads(owner, uploads, conversationId, claimKey);
 		}
 		return { messageId: run.messageId };
 	};
@@ -94,9 +106,9 @@ async function record(
 	if (run.outcome) return done();
 
 	const taken =
-		userId && uploads.length
+		owner && uploads.length
 			? await takeUploadBytes(
-					userId,
+					owner,
 					uploads,
 					conversationId,
 					claimKey,
@@ -141,6 +153,10 @@ async function record(
 			fileRefs.push({ name, size, sha256, uploaded: false });
 			produced.push({ path: `${OUTPUT_ROOT}/${name}`, size });
 		}
+		if (web) {
+			fileRefs.push(...(await markStoredRefs(conversationId, web.fileRefs)));
+			produced.push(...web.files);
+		}
 		const result = await recordClientRun({
 			conversationId,
 			executionId,
@@ -164,4 +180,23 @@ async function record(
 	} finally {
 		if (!recorded) await taken?.release();
 	}
+}
+
+export async function pauseCodeRun(
+	locals: App.Locals,
+	params: { id: string; executionId: string }
+): Promise<{ resumeAt: Date }> {
+	const conversationId = await ownedConversationId(locals, params.id);
+	const backend = executionBackend();
+	const run = await findCodeRun(conversationId, params.executionId);
+	if (!backend.supportsPause || !run) {
+		throw new ApiProblem("not_found", "There is no such code run.");
+	}
+	// A server-sandbox run is paced by the server alone: a client must not stretch its deadline.
+	if (run.runner === "server") {
+		throw new ApiProblem("conflict", "This run belongs to the server sandbox.");
+	}
+	const result = await backend.pause(conversationId, params.executionId);
+	if (!result.ok) throw notWaiting();
+	return { resumeAt: result.resumeAt };
 }

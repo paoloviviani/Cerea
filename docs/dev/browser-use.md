@@ -197,7 +197,7 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   is free. Calls of one run, overlapping ones included, share one acquisition.
 - **Panel.** `LocalMachineView.browser` is `ready`, `busy` (a live lease), `offline` or `problem`;
   `browserRetired` is set for a computer whose galopin still has the retired runtime (its row says "an old version, update galopin"; `browser` is
-  `problem` then, because the chat cannot use it until `galopin browser setup` replaces it). The Resources >
+  `problem` then (`/api/v3/computers` says `browserReason: "outdated"`), because the chat cannot use it until `galopin browser setup` replaces it). The Resources >
   Connectors computer section shows the state. The desktop app's own "This computer" tab
   is the desktop worker's.
 - **Both ways Playwright runs.** On its own profile Playwright saves a download into the output

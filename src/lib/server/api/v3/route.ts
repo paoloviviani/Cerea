@@ -10,6 +10,7 @@
  */
 import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import type { z } from "zod";
+import { CONTRACT_MISMATCH } from "#lib/api/v3/problem.ts";
 import { routeIdOf, type Endpoint } from "#lib/api/v3/define.ts";
 import { ENDPOINTS } from "#lib/api/v3/registry.ts";
 import { loginEnabled } from "#lib/server/auth.ts";
@@ -34,15 +35,31 @@ export interface ApiContext<E extends Endpoint> {
 	body: Output<E["body"]>;
 	/** Headers to add to the answer, `Cache-Control` included. */
 	headers: Headers;
+	/** The caller asked for no answer, and the entry allows it: skip building one. */
+	minimal: boolean;
 }
 
 type Result<E extends Endpoint> = E extends
 	{ events: object } | { ownResponse: true } | { raw: object }
 	? Response
-	: WithDates<z.input<E["response"]>>;
+	: WithDates<z.input<E["response"]>> | (E extends { preferMinimal: true } ? undefined : never);
+
+/** Whether `Prefer` asks for `return=minimal`. Of a preference given twice, the first counts. */
+function prefersMinimal(request: Request): boolean {
+	const given = (request.headers.get("prefer") ?? "")
+		.split(",")
+		.map((preference) =>
+			preference
+				.split(";")[0]
+				.split("=")
+				.map((part) => part.trim())
+		)
+		.find(([name]) => name.toLowerCase() === "return");
+	return given?.[1]?.replace(/^"(.*)"$/, "$1") === "minimal";
+}
 
 const invalid = (where: string, error: z.ZodError) =>
-	new ApiProblem("invalid_request", "The request does not match the contract.", {
+	new ApiProblem("invalid_request", CONTRACT_MISMATCH, {
 		fields: [...new Set(error.issues.map((issue) => [where, ...issue.path].join(".")))],
 	});
 
@@ -183,10 +200,12 @@ export function apiRoute<E extends Endpoint>(
 			checkCaller(entry, event.locals);
 			const input = await readInput(entry, event, before);
 			const headers = new Headers();
+			const minimal = Boolean(entry.preferMinimal) && prefersMinimal(event.request);
 			const result: unknown = await handler({
 				event,
 				locals: event.locals,
 				headers,
+				minimal,
 				...input,
 			} as ApiContext<E>);
 
@@ -199,6 +218,11 @@ export function apiRoute<E extends Endpoint>(
 				response = result;
 			} else if (status === 204) {
 				response = new Response(null, { status });
+			} else if (minimal) {
+				response = new Response(null, {
+					status: 204,
+					headers: { "preference-applied": "return=minimal" },
+				});
 			} else {
 				response = new Response(serialize(entry, result), {
 					status,

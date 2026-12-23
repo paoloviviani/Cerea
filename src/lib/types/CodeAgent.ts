@@ -370,9 +370,9 @@ export interface CodeChanges {
  * A paired machine: somebody's own box, running `galopin`, dialled in
  * over the machine link (`reports/2026-09-24-thin-agent-protocol.md`).
  *
- * Nothing capability-bearing lives here — the row names a machine and records
- * what it last reported about itself; the only thing that can actually reach
- * it is a live socket in the in-process registry (`#lib/server/code/machines.ts`),
+ * Nothing here can reach a machine — the row names it and records what it last
+ * reported about itself (and keeps its sealed token, `signIn`, to end its
+ * sign-in on removal); the only thing that can actually reach it is a live socket in the in-process registry (`#lib/server/code/machines.ts`),
  * which a Mongo dump cannot hold. Revoking is real: the socket is closed
  * (4403) and a `machineId` marked `revoked` is refused at the next connect,
  * unlike the old daemon capability tuple this replaces.
@@ -410,6 +410,8 @@ export interface CodeDevice {
 	/** galopin's own version (`hello.agent.version`): the Cerea release it was built from, or
 	 * "0.1.0" for a build from before that. Absent until the machine's next hello. */
 	agentVersion?: string;
+	/** `hello.agent.os`: the system it runs on. Absent until the machine's next hello. */
+	agentOs?: string;
 	/** `hello.agent.container`: galopin runs in a Docker/Podman container, upgraded by pulling the image. */
 	agentContainer?: boolean;
 	/** `hello.agent.upgrade`: whether this galopin can upgrade itself when Cerea asks; absent
@@ -460,6 +462,23 @@ export interface CodeDevice {
 	mcpServersAt?: Date;
 	/** "Never auto review requests" (ADR 0107): set by the owner, read by the review service. */
 	neverReview?: boolean;
+	/** The owner switched coding agents off for this computer (`code/agentUse.ts`): it stays paired
+	 * as connectors-only, whatever mode its hello says, until they switch them on again. */
+	agentsOffAt?: Date;
+	/** The last token this computer presented, sealed (`secretBox`), so removing it can end its
+	 * sign-in at the identity provider (`code/endSignIn.ts`). Server only: no view carries it.
+	 * `endBy` is set by the removal: the end is retried until then, not before `nextTry`, with
+	 * `tries` counting the unanswered requests. */
+	signIn?: {
+		sealed: string;
+		hint: "access_token" | "refresh_token";
+		at: Date;
+		endBy?: Date;
+		nextTry?: Date;
+		tries?: number;
+	};
+	/** On a removed computer: SHA-256 of the last tokens it presented, which are refused. */
+	refusedTokenHashes?: string[];
 }
 
 /** A working directory the daemon serves agents from. Lives on the daemon. */
@@ -596,7 +615,8 @@ export interface CodeAuditEntry {
 	outcome?: string;
 	/** The schedule an agent's `schedule.*` call touched. */
 	scheduleId?: string;
-	/** The chat conversation that started or prompted a session (`agent.start`, `agent.send`; ADR 0106). */
+	/** The chat conversation a session was started, prompted or stopped from (`agent.start`,
+	 * `agent.send`, `agent.stop`, `agent.delete`; ADR 0106). */
 	conversationId?: string;
 	/** A relayed `coord.*` call's target (ADR 0121): ids only, never a name, text or title. */
 	targetDeviceId?: string;

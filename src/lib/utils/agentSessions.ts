@@ -15,7 +15,7 @@ import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
  *
  * One row per session (device + session id), however many times the chat
  * prompted it: the newest message's title and the time of the last prompt.
- * Newest first.
+ * A session the chat deleted has no row. Newest first.
  */
 export interface ChatAgentSession {
 	deviceId: string;
@@ -38,6 +38,11 @@ export function collectAgentSessions(
 			// "ended" cards are the chat being told, not a prompt of its own.
 			const prompted = update.action !== "ended";
 			const key = `${update.deviceId}:${update.sessionId}`;
+			// Deleted by the chat: no row to show for it.
+			if (update.action === "deleted") {
+				found.delete(key);
+				continue;
+			}
 			const previous = found.get(key);
 			const stamp = message.updatedAt ?? message.createdAt;
 			const at = stamp ? new Date(stamp).toISOString() : "";

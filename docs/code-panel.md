@@ -81,8 +81,18 @@ tick **Remember me** get silent re-sign-in after an ordinary expiry.
 
 - A computer's token is checked locally against the issuer's keys: issuer, audience, client and expiry must
   match, and ID tokens are refused. Its subject must belong to someone who has signed in to this chat.
-- A new computer is **pending** and receives nothing until its owner confirms it. **Reject** and **Revoke**
-  refuse that computer id from then on and galopin revokes its own refresh token.
+- A new computer is **pending** and receives nothing until its owner confirms it. **Reject** and
+  **Remove computer** refuse that computer id from then on and galopin revokes its own refresh token.
+  On removal Cerea also asks the identity provider to end the computer's sign-in, also when the computer
+  is off. Whether and when that ends it depends on the provider, so for a lost computer end the sign-in
+  there too. A provider without a revocation endpoint is not asked. Cerea keeps the computer's last token
+  for this, encrypted with `CHAT_SECRET_KEY`; without that key it asks only for a computer that is online
+  at removal. If the identity provider does not answer, Cerea retries for up to 30 days.
+  **Remove computer** is in the Agents sidebar and on the computer's card in Resources → Connectors; a
+  cloud environment is deleted from the sidebar only.
+- **Stop using for agents**, in the sidebar, keeps the computer for its [connectors](local-connectors.md)
+  only. Running sessions and terminals stop, or, if the computer is offline, stop when it next connects. Cerea treats
+  it as a connectors computer, whatever it reports, until you turn agents on again.
 - The browser never talks to a computer: every request goes to Cerea, which checks the computer belongs to
   the caller.
 - If the gateway refuses a computer's account (disabled, sessions ended), the computer shows **access

@@ -21,7 +21,7 @@ import { appConfig } from "#lib/server/appConfig.ts";
  * as a backstop.
  *
  * The machine dials out to this deployment itself — no relay, and nothing
- * capability-bearing at rest in Cerea (`#lib/server/code/machines.ts`,
+ * at rest in Cerea can reach it (`#lib/server/code/machines.ts`,
  * `reports/2026-09-24-thin-agent-protocol.md`).
  */
 export function codeAgentsEnabled(): boolean {
@@ -141,7 +141,7 @@ export async function codeAgentsAccessFor(
  * (a misconfiguration, said as such); "not_granted" otherwise.
  */
 export async function localConnectorsAccessFor(
-	locals: App.Locals
+	locals: Pick<App.Locals, "sessionId" | "token">
 ): Promise<"ok" | "not_granted" | "not_configured"> {
 	if (!localConnectorsEnabled() || !isGatewayPreset()) return "ok";
 	if (!locals.token) return "not_granted";

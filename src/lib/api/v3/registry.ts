@@ -1,6 +1,6 @@
 /** Every public endpoint. A route file under `/api/v3` serves one of these, and the reverse. */
 import { answerApprovalEndpoint, listApprovalsEndpoint } from "./approvals.ts";
-import { answerCodeRunEndpoint } from "./codeRuns.ts";
+import { answerCodeRunEndpoint, pauseCodeRunEndpoint } from "./codeRuns.ts";
 import { revokeEndpoint, tokenEndpoint } from "./auth.ts";
 import {
 	createConversationEndpoint,
@@ -35,7 +35,29 @@ import {
 import { getEventsEndpoint } from "./events.ts";
 // Models, settings and dictation.
 import { listBillingAccountsEndpoint, listDocumentReadersEndpoint } from "./billing.ts";
-import { listConnectorsEndpoint, updateConnectorEndpoint } from "./connectors.ts";
+import {
+	listBrowserComputersEndpoint,
+	openBrowserEndpoint,
+	setDefaultBrowserEndpoint,
+} from "./browser.ts";
+import {
+	checkConnectorEndpoint,
+	createConnectorEndpoint,
+	deleteConnectorEndpoint,
+	getConnectorEndpoint,
+	listConnectorsEndpoint,
+	putConnectorKeyEndpoint,
+	signInConnectorEndpoint,
+	signOutConnectorEndpoint,
+	updateConnectorEndpoint,
+} from "./connectors.ts";
+import {
+	confirmComputerEndpoint,
+	listComputersEndpoint,
+	removeComputerEndpoint,
+	updateComputerEndpoint,
+	upgradeComputerEndpoint,
+} from "./computers.ts";
 import {
 	createCustomModelEndpoint,
 	deleteCustomModelEndpoint,
@@ -75,6 +97,7 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	wakeReplyEndpoint,
 	// Code a reply asked an app to run.
 	answerCodeRunEndpoint,
+	pauseCodeRunEndpoint,
 	// Files and uploads.
 	listConversationFilesEndpoint,
 	getConversationFileEndpoint,
@@ -100,6 +123,23 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	listConnectorsEndpoint,
 	updateConnectorEndpoint,
 	listProjectsEndpoint,
+	// Connector settings and the choice of browser.
+	getConnectorEndpoint,
+	createConnectorEndpoint,
+	deleteConnectorEndpoint,
+	checkConnectorEndpoint,
+	signInConnectorEndpoint,
+	signOutConnectorEndpoint,
+	putConnectorKeyEndpoint,
+	listBrowserComputersEndpoint,
+	setDefaultBrowserEndpoint,
+	openBrowserEndpoint,
+	// The user's computers.
+	listComputersEndpoint,
+	updateComputerEndpoint,
+	removeComputerEndpoint,
+	confirmComputerEndpoint,
+	upgradeComputerEndpoint,
 	// Conversations, approvals, helpers and the event stream.
 	listConversationsEndpoint,
 	createConversationEndpoint,

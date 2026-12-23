@@ -14,6 +14,7 @@
 	schedule then fails to save so a retry does not make a second one.
 -->
 <script lang="ts">
+	import { findOfferedModel } from "#lib/utils/activeModel.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { onMount, untrack } from "svelte";
 	import { page } from "$app/state";
@@ -146,7 +147,8 @@
 	let sessionDefaults = $state<{ step: string; modelId: string | null } | null>(null);
 	function applyModelDefault() {
 		const wanted = sessionDefaults?.modelId;
-		if (!editing && !modelId && wanted && models.some((x) => x.id === wanted)) modelId = wanted;
+		if (editing || modelId || !wanted) return;
+		modelId = findOfferedModel(models, wanted)?.id ?? "";
 	}
 	let enabled = $state(untrack(() => editing?.enabled) ?? true);
 	let stopAfter = $state(

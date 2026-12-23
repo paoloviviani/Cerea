@@ -160,4 +160,5 @@ export const updateSettingsEndpoint = defineEndpoint({
 	maxBodyBytes: SETTINGS_PATCH_MAX_BYTES,
 	errors: ["conflict", "rate_limited", "forbidden", "settings_too_large", "upstream_error"],
 	response: settings,
+	preferMinimal: true,
 });

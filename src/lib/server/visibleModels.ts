@@ -96,11 +96,18 @@ async function billingOrganizationOf(locals: Pick<App.Locals, "isAdmin" | "sessi
 export async function callerByokModels(
 	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">
 ): Promise<ProcessedModel[] | null> {
+	const own = await askByokModels(locals);
+	// A refusal is "could not tell" here: a stored own-model choice is kept, and never selectable.
+	return own === "refused" ? null : own;
+}
+
+async function askByokModels(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">
+): Promise<ProcessedModel[] | "refused" | null> {
 	const bearer = locals.token;
 	if (!bearer) return [];
 	const json = await callerList(bearer, await billingOrganizationOf(locals));
-	// A refusal is "could not tell" here: a stored own-model choice is kept, and never selectable.
-	return json && json !== "refused" ? buildByokModels(json) : null;
+	return json && json !== "refused" ? buildByokModels(json) : json;
 }
 
 /**
@@ -113,8 +120,21 @@ export async function modelsFor(
 	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
 	modelId: string | undefined
 ): Promise<ProcessedModel[]> {
+	return (await askedModelsFor(locals, modelId)) ?? sharedModels;
+}
+
+/**
+ * `modelsFor` for a turn: null when the id is a `my/` one and the gateway could not be asked, so
+ * that an outage is not read as "this model is gone". A refusal is an answer: no models of theirs.
+ */
+export async function askedModelsFor(
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
+	modelId: string | undefined
+): Promise<ProcessedModel[] | null> {
 	if (!modelId?.startsWith("my/")) return sharedModels;
-	return [...sharedModels, ...((await callerByokModels(locals)) ?? [])];
+	const own = await askByokModels(locals);
+	if (own === null) return null;
+	return own === "refused" ? sharedModels : [...sharedModels, ...own];
 }
 
 /**

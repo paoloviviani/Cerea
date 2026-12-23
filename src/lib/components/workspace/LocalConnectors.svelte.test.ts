@@ -6,9 +6,11 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 
 import LocalConnectors from "./LocalConnectors.svelte";
+import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import type { LocalMachineView } from "#lib/types/LocalConnectors.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 import { renderWithApp, unmountRendered } from "../__tests__/renderWithApp";
+import { connectorListing, LIST_URL } from "../__tests__/connectorListing";
 
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
 
@@ -51,6 +53,31 @@ function connectorsOf(machines: LocalMachineView[]): McpConnectorView[] {
 	);
 }
 
+/** The machine as `GET /api/v3/computers` lists it. */
+function computer(view: LocalMachineView) {
+	return {
+		id: view.id,
+		name: view.name,
+		kind: view.cloud ? "cloud_environment" : view.extension ? "browser" : "computer",
+		pending: view.status === "pending",
+		online: view.online,
+		lastSeenAt: view.lastSeenAt ?? null,
+		createdAt: view.createdAt,
+		updatedAt: view.createdAt,
+		agents: { used: view.mode === "agent", switchable: view.canUseForAgents === true },
+		connectors: {
+			servers: view.servers,
+			browser: view.browser ?? null,
+			browserDefault: view.browserDefault === true,
+			browserReason: view.browserRetired ? "outdated" : null,
+			offered: true,
+		},
+	};
+}
+
+const refusal = (code: string, detail = "old") =>
+	Response.json({ status: 401, code, detail }, { status: 401 });
+
 interface Seen {
 	method: string;
 	url: string;
@@ -70,9 +97,10 @@ function stubApi(
 				url: String(input),
 				body: init?.body as string,
 			};
-			if (call.url.includes("/api/v2/mcp/connectors"))
-				return Response.json({ data: connectorsOf(list()) });
-			if (call.method === "GET") return Response.json({ machines: list() });
+			if (call.url.includes(LIST_URL)) return connectorListing(connectorsOf(list()));
+			if (call.method === "GET") {
+				return Response.json({ items: list().map(computer), nextCursor: null });
+			}
 			seen.push(call);
 			return answer(call) ?? Response.json({});
 		})
@@ -242,7 +270,7 @@ describe("LocalConnectors", () => {
 			() => [machine({ id: "m1", status: approved ? "paired" : "pending" })],
 			seen,
 			(call) => {
-				if (call.method === "PATCH") approved = true;
+				if (call.method === "POST") approved = true;
 				return undefined;
 			}
 		);
@@ -251,9 +279,9 @@ describe("LocalConnectors", () => {
 		await expect.element(screen.getByText("Waiting for approval (1)")).toBeInTheDocument();
 		await screen.getByRole("button", { name: "Approve" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
-		expect(seen[0].method).toBe("PATCH");
-		expect(seen[0].url).toContain("/api/v2/local-connectors/machines/m1");
-		expect(JSON.parse(seen[0].body as string)).toEqual({ action: "confirm" });
+		expect(seen[0].method).toBe("POST");
+		expect(seen[0].url).toContain("/api/v3/computers/confirm");
+		expect(JSON.parse(seen[0].body as string)).toEqual({ id: "m1" });
 		await expect.element(screen.getByRole("heading", { name: "laptop" })).toBeInTheDocument();
 	});
 
@@ -261,10 +289,7 @@ describe("LocalConnectors", () => {
 		stubApi(
 			() => [machine({ id: "m1", status: "pending" })],
 			[],
-			(call) =>
-				call.method === "PATCH"
-					? Response.json({ code: "reauth_required", message: "old" }, { status: 401 })
-					: undefined
+			(call) => (call.method === "POST" ? refusal("reauth_required") : undefined)
 		);
 		const screen = await mount();
 		await screen.getByRole("button", { name: "Approve" }).click();
@@ -324,7 +349,7 @@ describe("LocalConnectors", () => {
 			"Invalid",
 			"Offline",
 			"Connected",
-			"Revoke",
+			"Remove computer",
 		]) {
 			expect(body, word).toContain(word);
 		}
@@ -333,23 +358,138 @@ describe("LocalConnectors", () => {
 		expect(body).toContain("${API_KEY} is not set");
 	});
 
-	it("revokes only after a confirmation, and never offers it for an agent machine", async () => {
+	it("revokes only after a confirmation", async () => {
 		const seen: Seen[] = [];
-		vi.stubGlobal("confirm", () => true);
-		stubApi(
-			() => [machine({ id: "m1" }), machine({ id: "m2", name: "coder", mode: "agent" })],
-			seen
-		);
+		const asked: string[] = [];
+		let answer = false;
+		vi.stubGlobal("confirm", (question: string) => {
+			asked.push(question);
+			return answer;
+		});
+		stubApi(() => [machine({ id: "m1" })], seen);
 		const screen = await mount();
-		await expect.element(screen.getByRole("heading", { name: "laptop" })).toBeInTheDocument();
-		const revokes = screen.getByRole("button", { name: "Revoke" });
-		await expect.element(revokes).toBeInTheDocument();
-		expect(screen.baseElement.querySelectorAll("button").length).toBeGreaterThan(0);
-		await revokes.click();
+		await screen.getByRole("button", { name: "Remove computer" }).click();
+		await vi.waitFor(() => expect(asked).toHaveLength(1));
+		expect(asked[0]).not.toContain("coding agents");
+		expect(seen).toHaveLength(0);
+		answer = true;
+		await screen.getByRole("button", { name: "Remove computer" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
 		expect(seen[0]).toMatchObject({ method: "DELETE" });
-		expect(seen[0].url).toContain("/machines/m1");
-		expect(text(screen)).toContain("Manage in Agents");
+		expect(seen[0].url).toContain("/api/v3/computers?id=m1");
+		expect(screen.baseElement.querySelector('[data-testid="local-machine-managed"]')).toBeNull();
+	});
+
+	it("removes a computer that runs coding agents, saying that they end, and links to Agents", async () => {
+		const seen: Seen[] = [];
+		const asked: string[] = [];
+		vi.stubGlobal("confirm", (question: string) => {
+			asked.push(question);
+			return true;
+		});
+		let gone = false;
+		stubApi(
+			() => (gone ? [] : [machine({ id: "m2", name: "coder", mode: "agent" })]),
+			seen,
+			(call) => {
+				if (call.method === "DELETE") gone = true;
+				return undefined;
+			}
+		);
+		codeDeviceList.devices = [{ id: "m2" }, { id: "other" }] as typeof codeDeviceList.devices;
+		const screen = await mount({ codeAgentsEnabled: true });
+		await expect
+			.element(screen.getByRole("link", { name: "Manage in Agents" }))
+			.toHaveAttribute("href", expect.stringMatching(/\/code$/));
+		await screen.getByRole("button", { name: "Remove computer" }).click();
+		await vi.waitFor(() => expect(seen).toHaveLength(1));
+		expect(seen[0]).toMatchObject({ method: "DELETE" });
+		expect(seen[0].url).toContain("/api/v3/computers?id=m2");
+		expect(asked[0]).toContain("ends coding agents on that computer");
+		await vi.waitFor(() => expect(codeDeviceList.devices.map((d) => d.id)).toEqual(["other"]));
+		codeDeviceList.devices = [];
+	});
+
+	it("shows a computer with agents off as connectors only, and switches them on again", async () => {
+		const seen: Seen[] = [];
+		let on = false;
+		stubApi(
+			() => [
+				machine({
+					id: "m1",
+					...(on ? { mode: "agent" as const } : { canUseForAgents: true as const }),
+				}),
+			],
+			seen,
+			(call) => {
+				on = call.url.includes("/api/v3/computers");
+				return undefined;
+			}
+		);
+		const screen = await mount();
+		await expect.element(screen.getByText("Connectors only")).toBeInTheDocument();
+		await screen.getByRole("button", { name: "Use for agents" }).click();
+		await expect.element(screen.getByText("Coding agents and connectors")).toBeInTheDocument();
+		const patch = seen.find((call) => call.method === "PATCH");
+		expect(patch?.url).toContain("/api/v3/computers");
+		expect(JSON.parse(patch?.body ?? "")).toEqual({ id: "m1", agents: true });
+		expect(
+			screen.baseElement.querySelector('[data-testid="local-machine-use-for-agents"]')
+		).toBeNull();
+	});
+
+	it("asks for a fresh sign-in when switching agents on needs one", async () => {
+		stubApi(
+			() => [machine({ id: "m1", canUseForAgents: true })],
+			[],
+			() => refusal("reauth_required")
+		);
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Use for agents" }).click();
+		await expect
+			.element(screen.getByText("Sign in again to use a computer for agents."))
+			.toBeInTheDocument();
+		await expect
+			.element(screen.getByText(/Using a computer for agents lets Cerea run work on it/))
+			.toBeInTheDocument();
+		expect(screen.baseElement.textContent).not.toContain("Approving a computer");
+		const link = screen.getByRole("link", { name: "Sign in again" });
+		await expect.element(link).toHaveAttribute("href", expect.stringContaining("reauth=1"));
+	});
+
+	it("offers no agents switch for a computer that enrolled connectors only", async () => {
+		stubApi(() => [machine({ id: "m1" })]);
+		const screen = await mount();
+		await expect.element(screen.getByText("Connectors only")).toBeInTheDocument();
+		expect(
+			screen.baseElement.querySelector('[data-testid="local-machine-use-for-agents"]')
+		).toBeNull();
+	});
+
+	it("shows no link to Agents to a user without coding agents, who can still remove the computer", async () => {
+		stubApi(() => [machine({ id: "m2", name: "coder", mode: "agent" })]);
+		const screen = await mount({ codeAgentsEnabled: false });
+		await expect.element(screen.getByRole("button", { name: "Remove computer" })).toBeVisible();
+		expect(screen.baseElement.querySelector('[data-testid="local-machine-managed"]')).toBeNull();
+	});
+
+	it("offers a cloud environment only the link to Agents", async () => {
+		stubApi(() => [machine({ id: "m1", name: "cloud", mode: "agent", cloud: true })]);
+		const screen = await mount({ codeAgentsEnabled: true });
+		await expect
+			.element(screen.getByRole("link", { name: "Manage in Agents" }))
+			.toBeInTheDocument();
+		expect(screen.baseElement.querySelector('[data-testid="local-machine-revoke"]')).toBeNull();
+	});
+
+	it("says when each computer was added, to tell two of one name apart", async () => {
+		stubApi(() => [
+			machine({ id: "m1", createdAt: "2026-12-22T12:00:00.000Z" }),
+			machine({ id: "m2", createdAt: "2026-11-03T12:00:00.000Z" }),
+		]);
+		const screen = await mount();
+		await expect.element(screen.getByText("Added Dec 22, 2026")).toBeInTheDocument();
+		await expect.element(screen.getByText("Added Nov 3, 2026")).toBeInTheDocument();
 	});
 
 	describe("browser actions on a computer's card", () => {
@@ -393,8 +533,8 @@ describe("LocalConnectors", () => {
 				() => [machine({ id: "m1", name: "Laptop", browser: "ready" })],
 				seen,
 				(call) =>
-					call.url.endsWith("/api/v2/browser/open")
-						? Response.json({ opened: true, computer: "Laptop", tied: false })
+					call.url.endsWith("/api/v3/browser/open")
+						? Response.json({ computer: "Laptop", title: "", url: "", tied: false })
 						: undefined
 			);
 			const screen = await mount({ browserUseEnabled: true });
@@ -402,9 +542,9 @@ describe("LocalConnectors", () => {
 			openButton(screen)?.click();
 			await vi.waitFor(() => expect(seen).toHaveLength(1));
 			expect(seen[0].method).toBe("POST");
-			expect(seen[0].url).toContain("/api/v2/browser/open");
+			expect(seen[0].url).toContain("/api/v3/browser/open");
 			// No conversation: nothing here ties the page to a chat.
-			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ deviceId: "m1" });
+			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ computerId: "m1" });
 		});
 
 		it("shows the server's reason when it cannot open (busy)", async () => {
@@ -412,9 +552,9 @@ describe("LocalConnectors", () => {
 				() => [machine({ id: "m1", browser: "ready" })],
 				[],
 				(call) =>
-					call.url.endsWith("/api/v2/browser/open")
+					call.url.endsWith("/api/v3/browser/open")
 						? Response.json(
-								{ error: "busy", message: "The browser on laptop is busy with a task." },
+								{ code: "computer_busy", detail: "The browser on laptop is busy with a task." },
 								{ status: 409 }
 							)
 						: undefined
@@ -436,11 +576,11 @@ describe("LocalConnectors", () => {
 			defaultBox(screen)?.click();
 			await vi.waitFor(() => expect(seen).toHaveLength(1));
 			expect(seen[0]).toMatchObject({ method: "PUT" });
-			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ deviceId: "m1" });
+			expect(JSON.parse(seen[0].body ?? "{}")).toEqual({ computerId: "m1" });
 			await vi.waitFor(() => expect(defaultBox(screen)?.checked).toBe(true));
 			defaultBox(screen)?.click();
 			await vi.waitFor(() => expect(seen).toHaveLength(2));
-			expect(JSON.parse(seen[1].body ?? "{}")).toEqual({ deviceId: null });
+			expect(JSON.parse(seen[1].body ?? "{}")).toEqual({ computerId: null });
 		});
 
 		it("shows which computer is the default", async () => {

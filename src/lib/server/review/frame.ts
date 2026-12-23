@@ -32,6 +32,8 @@ export interface AskFields {
 	path?: string;
 	sessionTitle: string;
 	workspace: string;
+	/** The machine's secret check (`secretKey`/`secretFile`, PROTOCOL.md §7): names, never a value. */
+	secret?: { key: string; file: string };
 }
 
 /** Longest value of one untrusted field. An ask longer than this is not reviewed (see `tooLong`). */
@@ -50,10 +52,41 @@ function scrub(value: string): string {
 	return out;
 }
 
+/** galopin's keys that are not names of a secret (agent/internal/decide/secretvalue.go). */
+const FILE_ITSELF = "the file itself";
+const UNREAD_WORD = "a word galopin cannot read";
+const SECRET_FOLDER = "a folder that holds a secret file";
+
+/**
+ * The computed line for the machine's secret check: the kind of finding only. Key and file names
+ * come from files the agent can write, so they go in the fenced action (`secretFields`).
+ */
+function secretLine({ key, file }: { key: string; file: string }): string {
+	const named = file ? " (secret_file in the action)" : "";
+	switch (key) {
+		case FILE_ITSELF:
+			return `secret check: the command sends something off this computer and names a file that holds secrets${named}`;
+		case UNREAD_WORD:
+			return "secret check: the command sends something off this computer and has a part the computer could not read, which could name a file that holds secrets; the command was not checked for secret values";
+		case SECRET_FOLDER:
+			return `secret check: the command sends something off this computer and names a folder that holds a file with secrets${named}`;
+		default:
+			return `secret check: the action contains the value of a secret kept on this computer (secret_key${file ? " and secret_file" : ""} in the action)`;
+	}
+}
+
+/** The secret check's names, bounded and fenced like the rest of the action. */
+function secretFields({ key, file }: { key: string; file: string }): Record<string, string> {
+	const named = ![FILE_ITSELF, UNREAD_WORD, SECRET_FOLDER].includes(key);
+	return {
+		...(named ? { secret_key: scrub(key.slice(0, 200)) } : {}),
+		...(file ? { secret_file: scrub(file.slice(0, 200)) } : {}),
+	};
+}
+
 /**
  * The predicate's text: contract, the administrator's policy, the trailer last. On the default
- * policy, `withContext` selects the default that has the context sentence; without it the text is
- * exactly what the agents' reviewer has always been sent (ADR 0156 part 2 is not built yet).
+ * policy, `withContext` selects the default that has the context sentence.
  */
 export function predicateInstructions(
 	policy: string,
@@ -167,7 +200,12 @@ export function inputText(f: AskFields, context?: ReviewContext): string {
 	};
 	if (f.command) untrusted.command = scrub(f.command);
 	if (f.path) untrusted.path = scrub(f.path);
-	const computed = [`class: ${f.class}`, ...(f.scope ? [`scope: ${f.scope}`] : [])].join("\n");
+	if (f.secret) Object.assign(untrusted, secretFields(f.secret));
+	const computed = [
+		`class: ${f.class}`,
+		...(f.scope ? [`scope: ${f.scope}`] : []),
+		...(f.secret ? [secretLine(f.secret)] : []),
+	].join("\n");
 	let trusted = "";
 	if (context) {
 		if (context.agentDid) untrusted.earlier_calls = scrub(context.agentDid);

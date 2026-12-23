@@ -54,7 +54,6 @@ import {
 	conversationBusy,
 	driveTurn,
 	httpMessage,
-	readTurn,
 	releaseTurnSlot,
 	takeTurnSlot,
 	type TurnReport,
@@ -213,6 +212,83 @@ export async function releaseSession(
 		// The prompt is sent already: it must not read as failed.
 		logger.warn({ err: String(err) }, "chat_wake_release_failed");
 	}
+}
+
+/**
+ * This chat stopped the session: forget that it is to be picked up for it, and take out an end
+ * already waiting for it, so a stopped session never wakes the chat to "carry on". What another
+ * chat remembers or has waiting is left alone, and so is a wake whose turn has started (that end
+ * is being handled). Returns what puts it back, for a stop that did not happen; a failure partway
+ * through puts it back itself.
+ */
+export async function forgetSession(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionId: string,
+	conversationId: ObjectId
+): Promise<() => Promise<void>> {
+	const owner = await ownerFilterValue(userId);
+	const where = { userId: owner, deviceId, sessionId, conversationId };
+	const rows = await collections.agentSessionChats.find(where).toArray();
+	const notStarted = {
+		$or: [{ state: "queued" as const }, { state: "running" as const, ranAt: { $exists: false } }],
+	};
+	const waiting = await collections.chatWakes
+		.find({
+			userId: owner,
+			conversationId,
+			sessions: { $elemMatch: { deviceId, sessionId } },
+			...notStarted,
+		})
+		.toArray();
+	const restore = async () => {
+		for (const row of rows) {
+			try {
+				await collections.agentSessionChats.insertOne(row);
+			} catch (err) {
+				// Still there, or remembered again meanwhile: the newer row stands.
+				if ((err as { code?: number }).code !== 11000) throw err;
+			}
+		}
+		for (const row of waiting) {
+			const sessions = row.sessions.filter(
+				(s) => s.deviceId === deviceId && s.sessionId === sessionId
+			);
+			const back = await collections.chatWakes.updateOne(
+				{
+					_id: row._id,
+					...notStarted,
+					sessions: { $not: { $elemMatch: { deviceId, sessionId } } },
+				},
+				{ $push: { sessions: { $each: sessions } } }
+			);
+			if (back.matchedCount > 0 || row.state !== "queued") continue;
+			// The row went with its last session; one that is still there has it, or has run.
+			if ((await collections.chatWakes.countDocuments({ _id: row._id })) === 0) {
+				await addToQueue(userId, conversationId, sessions, new Date());
+			}
+		}
+	};
+	try {
+		await collections.agentSessionChats.deleteMany(where);
+		for (const row of waiting) {
+			await collections.chatWakes.updateOne(
+				{ _id: row._id, ...notStarted },
+				{ $pull: { sessions: { deviceId, sessionId } } }
+			);
+			// A row left with nothing to tell goes; a running one is its runner's to finish.
+			await collections.chatWakes.deleteOne({
+				_id: row._id,
+				state: "queued",
+				sessions: { $size: 0 },
+				"tasks.0": { $exists: false },
+			});
+		}
+	} catch (err) {
+		await restore().catch((e) => logger.warn({ err: String(e) }, "chat_wake_restore_failed"));
+		throw err;
+	}
+	return restore;
 }
 
 // -- hear the end ------------------------------------------------------------------------------
@@ -762,7 +838,7 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 	);
 	let report: TurnReport;
 	try {
-		const response = await driveTurn({
+		const turn = await driveTurn({
 			user,
 			token: access.token,
 			sessionId: appSession ?? `wake:${conversationId.toString()}`,
@@ -773,7 +849,7 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 			// The chat's own approval setting, as for any turn: on manual a tool that needs one is parked.
 			scheduledRun: { permissionMode: "allow", parkApprovals: true, turnKind: "wake" },
 		});
-		report = await readTurn(response);
+		report = await turn.ended;
 	} catch (err) {
 		report = { finished: false, error: { message: httpMessage(err).message } };
 	} finally {

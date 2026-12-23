@@ -245,7 +245,14 @@ describe("the grant", () => {
 	it("a code run's grant carries ADR 0141's exclusions and the nested run kind", () => {
 		const g = codeRunGrant({ userId: "u1" });
 		expect(g.runKind).toBe("nestedCode");
-		expect([...g.excluded].sort()).toEqual(["agent_send", "agent_start", "browse", "execute_code"]);
+		expect([...g.excluded].sort()).toEqual([
+			"agent_delete",
+			"agent_send",
+			"agent_start",
+			"agent_stop",
+			"browse",
+			"execute_code",
+		]);
 	});
 
 	it("holds the run's limits: the 101st call, an over-large result, and a thrown source", async () => {

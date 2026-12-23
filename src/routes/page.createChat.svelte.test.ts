@@ -1,7 +1,10 @@
 import HomePage from "./+page.svelte";
 import { renderWithApp, appNavigation } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
+import { error } from "#lib/stores/errors.ts";
+import { takePendingConversation } from "#lib/utils/pendingConversation.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { page as browserPage } from "vitest/browser";
 import {
 	newConversationsStore,
@@ -9,8 +12,7 @@ import {
 } from "#lib/stores/conversations.svelte.ts";
 
 /**
- * The new-chat page after the server replaced failed first chats: the sidebar
- * drops the ids the create response names, then shows the new chat.
+ * The new-chat page: what it does with the create answer of the public API, and with a refusal.
  */
 // Same mocks as ChatWindowSendFailed.svelte.test.ts: ChatWindow reaches the MCP stores,
 // which read `$env/dynamic/public` and kick off a module-scope
@@ -64,49 +66,112 @@ vi.mock("#lib/stores/mcpConnectors.ts", async () => {
 
 const model = { id: "m", name: "M", displayName: "M", providers: [] } as never;
 
+const at = "2026-12-01T10:00:00.000Z";
+const created = {
+	id: "new1",
+	title: "New Chat",
+	model: "m",
+	projectId: null,
+	knowledgeBases: [],
+	createdAt: at,
+	updatedAt: at,
+	messages: [
+		{
+			id: "root",
+			role: "system",
+			children: [],
+			createdAt: at,
+			updatedAt: at,
+			parts: [{ type: "text", id: "p0", text: "Be kind.", complete: true }],
+		},
+	],
+	replaced: ["old1", "old2"],
+};
+let answer: () => Response;
+
 beforeEach(() => {
+	answer = () => Response.json(created, { status: 201 });
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
-			if (String(input).endsWith("/conversation"))
-				return Response.json({ conversationId: "new1", replaced: ["old1", "old2"] });
+			if (String(input).endsWith("/api/v3/conversations")) return answer();
 			return new Response("{}", { status: 200 });
 		})
 	);
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const store = newConversationsStore();
+
+async function send(text: string) {
+	await (browserPage as unknown as { viewport: (w: number, h: number) => Promise<void> }).viewport(
+		1280,
+		800
+	);
+	const screen = await renderWithApp(
+		HomePage,
+		{ data: { models: [model], oldModels: [], codeAgentsEnabled: false } } as never,
+		{
+			page: { route: { id: "/" }, data: {} },
+			context: new Map<unknown, unknown>([
+				["settings", writable({ directPaste: false, activeModel: "m" })],
+				[CONVERSATIONS_CONTEXT_KEY, store],
+			]),
+		}
+	);
+	const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
+	box.focus();
+	box.value = text;
+	box.dispatchEvent(new Event("input", { bubbles: true }));
+	box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+	return { screen, box };
+}
+
 describe("the new-chat page", () => {
-	it("drops the failed chats the server replaced from the sidebar", async () => {
-		await (
-			browserPage as unknown as { viewport: (w: number, h: number) => Promise<void> }
-		).viewport(1280, 800);
-		const store = newConversationsStore();
+	beforeEach(() => store.init([]));
+
+	it("drops the failed chats the server replaced, and hands the new chat to its page", async () => {
 		store.prepend({ id: "old1", title: "Hello", model: "m", updatedAt: new Date() });
 		store.prepend({ id: "old2", title: "Hello", model: "m", updatedAt: new Date() });
 		store.prepend({ id: "keep", title: "Other", model: "m", updatedAt: new Date() });
-		const screen = await renderWithApp(
-			HomePage,
-			{ data: { models: [model], oldModels: [], codeAgentsEnabled: false } } as never,
-			{
-				page: { route: { id: "/" }, data: {} },
-				context: new Map<unknown, unknown>([
-					["settings", writable({ directPaste: false, activeModel: "m" })],
-					[CONVERSATIONS_CONTEXT_KEY, store],
-				]),
-			}
-		);
-		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
-		box.focus();
-		box.value = "Hello again";
-		box.dispatchEvent(new Event("input", { bubbles: true }));
-		box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		const { screen } = await send("Hello again");
 		await vi.waitFor(() => expect(appNavigation().goto).toHaveBeenCalled());
-		const ids = store.list.map((c) => c.id);
-		expect(ids).toContain("new1");
-		expect(ids).toContain("keep");
-		expect(ids).not.toContain("old1");
-		expect(ids).not.toContain("old2");
+		expect(store.list.map((c) => c.id)).toEqual(["new1", "keep"]);
+		expect(takePendingConversation("new1")).toEqual({
+			id: "new1",
+			title: "New Chat",
+			model: "m",
+			modelId: "m",
+			rootMessageId: "root",
+			preprompt: "Be kind.",
+			updatedAt: new Date(at),
+			messages: [
+				{
+					id: "root",
+					from: "system",
+					content: "Be kind.",
+					createdAt: new Date(at),
+					updatedAt: new Date(at),
+					children: [],
+					ancestors: [],
+				},
+			],
+		});
 		screen.unmount();
+	});
+
+	it.each([
+		[409, "limit_reached", "You have reached the maximum number of chats.", undefined],
+		[401, "unauthenticated", "Sign in to continue.", m["app.errors.auth_only"]()],
+		[500, "internal", "Something went wrong.", m["app.errors.default"]()],
+	])("keeps the draft and says why after a %i", async (status, code, detail, shown) => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		error.set(undefined);
+		answer = () => Response.json({ code, detail }, { status });
+		const { screen, box } = await send("Hello again");
+		await vi.waitFor(() => expect(get(error)).toBe(shown ?? detail));
+		await vi.waitFor(() => expect(box.value).toBe("Hello again"));
+		screen.unmount();
+		vi.mocked(console.error).mockRestore();
 	});
 });

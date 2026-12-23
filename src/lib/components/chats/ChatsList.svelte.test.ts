@@ -5,7 +5,7 @@
  * the sidebar's store.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import superjson from "superjson";
+import { chatListBody } from "../__tests__/chatList.ts";
 
 import ChatsList from "./ChatsList.svelte";
 import { renderWithApp, setPage } from "../__tests__/renderWithApp";
@@ -73,7 +73,7 @@ describe("ChatsList delete", () => {
 				if (/\/api\/v3\/conversations\/[^/]+$/.test(url)) {
 					return new Response("nope", { status: 404 });
 				}
-				return new Response(superjson.stringify({ conversations: ROWS, hasMore: false }));
+				return Response.json(chatListBody(ROWS));
 			})
 		);
 	});
@@ -125,7 +125,7 @@ describe("ChatsList delete", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/projects")
 					? Response.json({ data: [] })
-					: new Response(superjson.stringify({ conversations: many, hasMore: false }))
+					: Response.json(chatListBody(many))
 			)
 		);
 		await renderWithApp(ChatsList, {} as never);
@@ -172,7 +172,7 @@ describe("ChatsList tabs", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				String(input).includes("/api/v2/projects")
 					? Response.json({ data: [] })
-					: new Response(superjson.stringify({ conversations: ROWS, hasMore: false }))
+					: Response.json(chatListBody(ROWS))
 			)
 		);
 		await renderWithApp(ChatsList, {} as never);
@@ -213,7 +213,7 @@ describe("ChatsList tabs", () => {
 					});
 				}
 				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
-				return new Response(superjson.stringify({ conversations: ROWS, hasMore: false }));
+				return Response.json(chatListBody(ROWS));
 			})
 		);
 		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=artifacts" } });
@@ -247,13 +247,12 @@ describe("ChatsList archive", () => {
 					return new Response(null, { status: 204 });
 				}
 				listUrls.push(url);
-				return new Response(
-					superjson.stringify({
-						conversations: url.includes("archived=1")
+				return Response.json(
+					chatListBody(
+						url.includes("archived=true")
 							? [{ ...ROWS[0], archivedAt: new Date().toISOString() }]
-							: ROWS,
-						hasMore: false,
-					})
+							: ROWS
+					)
 				);
 			})
 		);
@@ -289,7 +288,7 @@ describe("ChatsList archive", () => {
 	it("?tab=archived lists archived chats with Unarchive and Delete, and no Archive", async () => {
 		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=archived" } });
 		await vi.waitFor(() => expect(text()).toContain("Budget talk"));
-		expect(listUrls[0]).toContain("archived=1");
+		expect(listUrls[0]).toContain("archived=true");
 		expect(text()).toContain("Archived chats");
 		const tabs = [...document.body.querySelectorAll('nav[aria-label="Chats sections"] a')];
 		expect(tabs[2].getAttribute("aria-current")).toBe("page");

@@ -21,6 +21,8 @@ export interface MockMachine {
 	id: string;
 	owner: string;
 	state: "running" | "stopped";
+	/** Still being made: every change is refused. */
+	busy: boolean;
 	enrolmentInEnv: boolean;
 	enrolmentCode: string | null;
 	createdAt: string;
@@ -128,14 +130,18 @@ export function createMockManager(): { server: Server; machines: Map<string, Moc
 				const m: MockMachine = {
 					id,
 					owner,
-					state: "running",
+					// as the real manager: listed from the start, and stopped until its container runs
+					state: "stopped",
+					busy: true,
 					enrolmentInEnv: !!enrolment,
 					enrolmentCode: enrolment?.code ?? null,
 					createdAt: new Date().toISOString(),
 					diskMb: 120,
 				};
+				machines.set(`${owner}/${id}`, m);
 				setTimeout(() => {
-					machines.set(`${owner}/${id}`, m);
+					m.state = "running";
+					m.busy = false;
 					send(201, view(m));
 				}, createDelayMs);
 			});
@@ -148,6 +154,10 @@ export function createMockManager(): { server: Server; machines: Map<string, Moc
 		const m = machines.get(`${owner}/${pm[1]}`);
 		if (!m) return send(404, { error: { code: "no_such_machine", message: "none" } });
 		if (!pm[2] && req.method === "GET") return send(200, view(m));
+		if (m.busy)
+			return send(409, {
+				error: { code: "busy", message: "the hosted machine is changing state" },
+			});
 		// as the real manager: no stop or delete while the machine still carries its enrolment code
 		if (
 			(pm[2] === "stop" || (!pm[2] && req.method === "DELETE")) &&

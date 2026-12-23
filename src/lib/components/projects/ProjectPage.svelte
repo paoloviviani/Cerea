@@ -37,7 +37,12 @@
 -->
 <script lang="ts">
 	import { ApiV3Error } from "#lib/utils/apiV3.ts";
-	import { deleteChat as removeConversation, refusalMessage } from "#lib/utils/chatApi.ts";
+	import {
+		createChat,
+		deleteChat as removeConversation,
+		refusalMessage,
+	} from "#lib/utils/chatApi.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "#lib/components/skeleton/SkeletonFormRow.svelte";
@@ -373,22 +378,16 @@
 		failure = null;
 		try {
 			if (!startModel) throw new Error(m["projects.page.no_models"]());
-			const response = await fetch(`${base}/conversation`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ model: startModel, projectId: project.id }),
+			const { id: conversationId } = await createChat({
+				model: startModel,
+				projectId: project.id,
 			});
-			if (!response.ok) {
-				const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-				throw new Error(
-					parsed?.message ?? m["projects.page.chat_start_status"]({ status: response.status })
-				);
-			}
-			const { conversationId } = (await response.json()) as { conversationId: string };
 			projectsChanged();
 			await goto(`${base}/conversation/${conversationId}`);
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.page.chat_start_failed"]();
+			failure = errorSentence(err, m["projects.page.chat_start_failed"](), (status) =>
+				m["projects.page.chat_start_status"]({ status })
+			);
 		} finally {
 			busy = false;
 		}

@@ -16,14 +16,17 @@ Reading a chat and following a reply (ADR 0169, section 7). Sending and stopping
 whole tree, or with `leaf` the branch ending there. A message has `parentId` and `children`, so an
 app can draw the branches. Which replies are being written is read before their content, so a turn
 that ends meanwhile is listed as unfinished, with its `eventNumber`: following it gives the rest.
-A cursor whose message was deleted is `invalid_cursor`: start again.
+A cursor whose message was deleted is `invalid_cursor`: start again. `all=true` gives every message
+in one answer to the web interface's own session, which shows a whole chat and would otherwise have
+it read again for each page. An app's request is paged as without it: an answer's size has no bound.
 
 A reply has `parts` (its text, in order), `updates` (what else happened) and `status`. While it is
 `running`, `waiting` or `awaiting_input` it also has `eventNumber`: what it holds includes every
 event up to that number.
 
 **Parts** are `text`, `reasoning` or `artifact`. No mark in the text needs parsing. An artifact
-part with `operation: "update"` has no text; its `edits` come once the block has ended.
+part with `operation: "update"` has no text; `edits` are its replacements, those completed so far
+while the block is still arriving.
 
 **Updates** keep the stored kinds and names (`src/lib/types/MessageUpdate.ts`). Each is one object:
 `type`, `subtype` for `tool`, `elicitation`, `codeExecution` and `reasoning`, `id` (what it is
@@ -41,6 +44,8 @@ about), `afterPart` (how many parts come before it), and the rest under the fiel
 ```
 
 Files are named by their stable ids ([conversation-files.md](conversation-files.md)), never by hash.
+A `reasoning` part with `separate: true` is reasoning the model sent beside its text, not in it.
+A `compaction` update says that older turns are being summarised, or were.
 
 **For an app's author:** `type`, `subtype`, a part's `type` and every value listed as "known values"
 may gain values. Decode them as strings. An update of a kind you do not know has `type`, `id` and
@@ -63,9 +68,19 @@ base64 text is as it was, and only bytes that a file of the chat holds are left 
 
 A stored value that does not fit is left out, with a log line; it never fails the page.
 
-Not published: replay data kept for the model (raw arguments, the text before a tool round), the
+None of this is published to an app: replay data kept for the model (raw arguments, the text before a tool round), the
 text a final answer repeats, stored hashes, and the values a redaction hid. The list for a message
 is at the top of `serialize/message.ts`.
+
+**The web interface's own session** also gets a `web` object on a conversation, a message, a file
+and an update (`serialize/web.ts`): stored fields the contract does not publish, among them stored
+hashes, inline bytes, whole values where the published ones are cut, and the values a redaction hid.
+It is not part of the contract and may change with the page. It is given to the session of the
+cookie (or a visitor's, where there is no sign-in), which the hook names (`locals.webSession`): an
+app's token never gets it, so the limits above are what an app sees. Where `web` holds a tool's
+values whole, the cut ones are not sent beside them. A running reply's message also has the stored
+previews of calls being written (`web.drafts`). `src/lib/utils/apiReply.ts` reads it back into the shapes the
+chat page's components use.
 
 ## The stream
 
@@ -77,6 +92,7 @@ is at the top of `serialize/message.ts`.
 | `partReset`      | `from`: drop the part at this index and after it |
 | `partStart`      | `index`, `part` (type, id, artifact fields)      |
 | `partDelta`      | `id`, `text` to append                           |
+| `partEdit`       | `id`, `edit`: one more replacement of an update  |
 | `partEnd`        | `id`, `complete`, `edits` for an update          |
 | an update kind   | the update object, the event named as its `type` |
 | `draft`          | what is being written now (below), no number     |
@@ -106,7 +122,7 @@ applied to the text as it arrives: the stored reply is given when the turn ends.
 ### Sizes
 
 The size of a frame must not show the length of a piece of text. Each event's `data`, drafts
-included, is brought to a multiple of 128 bytes of UTF-8 with a `pad` field (`serialize/pad.ts`);
+included, is brought to a multiple of 128 bytes of UTF-8 with a `pad` field (`server/ssePad.ts`);
 what else a frame holds (the event's name, its number) does not depend on the text. Ignore `pad`.
 Padding the text itself with NUL characters would not do: JSON writes each as six bytes.
 
@@ -163,6 +179,15 @@ it could not save. The uploads of one answer may be 250 MB in all (`file_too_lar
 keeps of runs' files. The same answer again succeeds; another one is `already_answered`; after the reply stopped
 waiting it is `no_longer_waiting`. The web's route and this one share `codeExecution/answer.ts`.
 
+An app that leaves the screen while it runs code says `POST .../code-runs/{executionId}/paused`, and
+again when it is back and starts over: the reply then waits longer. Where the server never waits
+longer the answer is `not_found`; ignore it.
+
+The web interface answers here too. It has already stored a run's files by hash, so it names them
+under `web`, which is ignored from an app. A file a chat code block or an artifact made by itself is
+still recorded on the old `code-execution/run-files` route: it names the card that ran the code,
+which only the page knows.
+
 **What a reply may ask for** depends on what its client said it can run (`Message.clientAbilities`,
 ADR 0169 section 9). Without `python` in the list, only the server sandbox runs code, where the
 administrator set it up; otherwise `execute_code` is not offered and the model is told that Python
@@ -179,6 +204,7 @@ on each event:
   partReset   -> parts.length = from
   partStart   -> parts[index] = part, with text ""
   partDelta   -> parts[id].text += text
+  partEdit    -> append edit to parts[id].edits
   partEnd     -> parts[id].complete = complete (and edits)
   end         -> close; the reply is over
   events_expired -> close; read the messages again and start over

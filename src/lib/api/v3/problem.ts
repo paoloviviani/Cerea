@@ -14,10 +14,23 @@ export const ERROR_CODES = {
 	forbidden_origin: { status: 403, title: "Origin not allowed" },
 	file_withheld: { status: 403, title: "File withheld by a privacy rule" },
 	not_found: { status: 404, title: "Not found" },
+	message_not_found: { status: 404, title: "No such message" },
 	method_not_allowed: { status: 405, title: "Method not allowed" },
 	conflict: { status: 409, title: "Conflict" },
 	too_many_uploads: { status: 409, title: "Too many uploads" },
+	computer_offline: { status: 409, title: "The computer is offline" },
+	computer_busy: { status: 409, title: "The computer's browser is busy" },
+	computer_not_confirmed: { status: 409, title: "The computer is not confirmed yet" },
+	computer_not_pending: { status: 409, title: "The computer is not waiting for confirmation" },
+	computer_not_for_agents: { status: 409, title: "No coding agents on this computer" },
+	connectors_unavailable: { status: 409, title: "Connectors are not available" },
+	computer_up_to_date: { status: 409, title: "The computer is up to date" },
+	upgrade_unavailable: { status: 409, title: "Cannot be upgraded from here" },
+	upgrade_running: { status: 409, title: "An upgrade is running" },
+	browser_headless: { status: 409, title: "The browser has no window" },
+	site_blocked: { status: 403, title: "Site not allowed" },
 	gone: { status: 410, title: "No longer there" },
+	model_gone: { status: 410, title: "Model no longer there" },
 	precondition_failed: { status: 412, title: "Precondition failed" },
 	already_answered: { status: 409, title: "Already answered" },
 	no_longer_waiting: { status: 409, title: "No longer waiting" },
@@ -38,6 +51,9 @@ export const ERROR_CODES = {
 	upstream_timeout: { status: 504, title: "Upstream timed out" },
 	settings_too_large: { status: 413, title: "Settings too large" },
 } as const;
+
+/** The `detail` of a request that failed its schema; `fields` says where. */
+export const CONTRACT_MISMATCH = "The request does not match the contract.";
 
 export type ErrorCode = keyof typeof ERROR_CODES;
 

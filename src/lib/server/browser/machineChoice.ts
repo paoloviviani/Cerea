@@ -8,6 +8,7 @@
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { ringComputers } from "#lib/server/bus/channels.ts";
 
 export interface ChoiceStore {
 	/** The computer this conversation already uses: its `browserDeviceId`. */
@@ -72,6 +73,7 @@ export async function setDefaultDevice(
 			{ userId: await ownerFilterValue(userId), browserDefault: true },
 			{ $unset: { browserDefault: "", browserDefaultAt: "" } }
 		);
+		ringComputers(userId);
 		return true;
 	}
 	if (!ObjectId.isValid(deviceId)) return false;
@@ -91,6 +93,7 @@ export async function setDefaultDevice(
 		{ userId: await ownerFilterValue(userId), browserDefault: true, _id: { $ne: _id } },
 		{ $unset: { browserDefault: "", browserDefaultAt: "" } }
 	);
+	ringComputers(userId);
 	return true;
 }
 

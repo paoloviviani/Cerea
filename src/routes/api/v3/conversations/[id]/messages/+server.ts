@@ -4,11 +4,13 @@ import { listMessagesEndpoint } from "#lib/api/v3/messages.ts";
 import { sendMessageEndpoint } from "#lib/api/v3/send.ts";
 import { sendMessage } from "#lib/server/api/v3/send.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
+import { inUserLocale } from "#lib/server/api/v3/locale.ts";
 import { decodeCursor, encodeCursor } from "#lib/server/api/v3/cursor.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { conversationFileRefs } from "#lib/server/api/v3/serialize/files.ts";
 import { publishMessage } from "#lib/server/api/v3/serialize/message.ts";
 import { usableMessage } from "#lib/server/api/v3/serialize/tolerant.ts";
+import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 import {
 	isUnfinished,
 	liveReplies,
@@ -77,7 +79,9 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 		if (at === -1) throw new ApiProblem("invalid_cursor", "This cursor is not valid here.");
 		from = at + 1;
 	}
-	const page = newestFirst.slice(from, from + query.limit);
+	// The page shows a whole chat: in pages it would be read again for each one.
+	const size = query.all && isWebSession(locals) ? newestFirst.length : query.limit;
+	const page = newestFirst.slice(from, from + size);
 
 	// And once more after it, for a turn that began, or began and ended, in between.
 	const liveAfter = await liveReplies(conversationId);
@@ -115,6 +119,7 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 			eventNumber: isUnfinished(status) ? (message.materializedSeq ?? 0) : undefined,
 			files,
 			pruned,
+			web: isWebSession(locals),
 		});
 		if (published) items.push(published);
 	}
@@ -129,8 +134,10 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 	};
 });
 
-export const POST = apiRoute(sendMessageEndpoint, ({ event, locals, params, body }) =>
-	sendMessage(locals, event.getClientAddress(), params.id, body)
-);
+export const POST = apiRoute(sendMessageEndpoint, ({ event, locals, params, body }) => {
+	const send = () => sendMessage(locals, event.getClientAddress(), params.id, body);
+	// The web's replies and refusals are worded in the user's language, the run included.
+	return isWebSession(locals) ? inUserLocale(event, send) : send();
+});
 
 export const fallback = apiMethodNotAllowed;

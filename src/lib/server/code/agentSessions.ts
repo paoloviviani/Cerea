@@ -170,7 +170,9 @@ export function sessionState(session: Session, openQuestions = 0): AgentSessionS
 export class AgentStepError extends Error {
 	constructor(
 		readonly step: "create" | "permission" | "prompt",
-		readonly original: unknown
+		readonly original: unknown,
+		/** The session, once it was created: it exists even though a later step failed. */
+		readonly sessionId?: string
 	) {
 		super(original instanceof Error ? original.message : String(original));
 	}
@@ -300,7 +302,7 @@ export async function startAgentSession(
 	try {
 		await applyPermissionWord(link, session, input.permissionMode, input.autoClasses);
 	} catch (err) {
-		throw new AgentStepError("permission", err);
+		throw new AgentStepError("permission", err, session.id);
 	}
 	try {
 		await input.afterCreate?.(session);
@@ -311,7 +313,7 @@ export async function startAgentSession(
 	try {
 		await sendPrompt(link, session.id, input.prompt, input.sender);
 	} catch (err) {
-		throw new AgentStepError("prompt", err);
+		throw new AgentStepError("prompt", err, session.id);
 	}
 	return session;
 }

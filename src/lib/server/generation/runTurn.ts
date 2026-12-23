@@ -339,6 +339,29 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 	}
 
 	async function run() {
+		try {
+			await runToEnd();
+		} finally {
+			// Also when the end of the turn throws: the watcher, the cap timer and the registry
+			// entries would otherwise last as long as the process.
+			clearDraft(turnKey);
+			release();
+		}
+
+		// Consume the stop marker once the stop has been honored and the
+		// interrupted state persisted. Markers are conversation-scoped, so a
+		// leftover would trip the watcher of the next generation; consuming
+		// here (instead of unconditionally deleting in pre-flight) keeps
+		// markers alive long enough for concurrent in-flight generations to
+		// observe them. A stop of this reply alone leaves the marker to whom it is for.
+		if (abortedByUser) {
+			await consumeStopMarker(convId, messageToWriteTo.id, effectiveGenerationId).catch((err) =>
+				logger.warn(err, "Failed to consume stop marker")
+			);
+		}
+	}
+
+	async function runToEnd() {
 		if (metricsEnabled && metrics) {
 			metrics.model.messagesTotal.inc(metricsLabels);
 		}
@@ -636,20 +659,6 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 			scopedTag: messageToWriteTo.turnTagVersion === 2,
 			token: settlementToken(locals, subAgentTime),
 		});
-		clearDraft(turnKey);
-		release();
-
-		// Consume the stop marker once the stop has been honored and the
-		// interrupted state persisted. Markers are conversation-scoped, so a
-		// leftover would trip the watcher of the next generation; consuming
-		// here (instead of unconditionally deleting in pre-flight) keeps
-		// markers alive long enough for concurrent in-flight generations to
-		// observe them. A stop of this reply alone leaves the marker to whom it is for.
-		if (abortedByUser) {
-			await consumeStopMarker(convId, messageToWriteTo.id, effectiveGenerationId).catch((err) =>
-				logger.warn(err, "Failed to consume stop marker")
-			);
-		}
 	}
 
 	// Emit the streamed-so-far text as an interrupted final answer. The

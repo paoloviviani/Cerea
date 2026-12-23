@@ -49,8 +49,8 @@ function stubFor(settings: Record<string, unknown>, requests: { url: string }[])
 		if (url.includes("/api/v2/models")) {
 			return respondSuperjson(GATEWAY_LINES);
 		}
-		if (url.includes("/api/v2/conversations")) {
-			return respondSuperjson({ conversations: [], hasMore: false });
+		if (url.includes("/api/v3/conversations")) {
+			return respondRaw({ items: [], nextCursor: null });
 		}
 		if (url.includes("/api/mcp/servers")) return respondRaw([]);
 		if (url.includes("/api/v3/custom-models")) return respondRaw({ items: [], nextCursor: null });
@@ -160,5 +160,61 @@ describe("+layout.ts reads the custom models from the public API", () => {
 			() => new Response(JSON.stringify({ code: "unauthenticated" }), { status: 401 })
 		);
 		expect(out.customModels).toEqual([]);
+	});
+});
+
+describe("+layout.ts reads the chats from the public API", () => {
+	const loadWith = async (answer: () => Response) => {
+		const { load } = await import("../+layout");
+		const rest = stubFor({}, []);
+		const fetchImpl = (async (info: RequestInfo, init?: RequestInit) =>
+			String(info).includes("/api/v3/conversations")
+				? answer()
+				: rest(info as never, init as never)) as unknown as typeof fetch;
+		return (await load(loadParams(fetchImpl) as unknown as Parameters<typeof load>[0])) as {
+			conversations: object[];
+			conversationsNextCursor: string | null;
+		};
+	};
+
+	it("lists them, with the default model where a chat names none", async () => {
+		const at = "2026-12-01T10:00:00.000Z";
+		const out = await loadWith(() =>
+			respondRaw({
+				items: [
+					{
+						id: "c1",
+						title: " Trip ",
+						titleByUser: false,
+						model: "",
+						projectId: null,
+						unread: true,
+						archivedAt: null,
+						updatedAt: at,
+						lastActivityAt: at,
+					},
+				],
+				nextCursor: "next",
+			})
+		);
+		expect(out.conversations).toEqual([
+			{
+				id: "c1",
+				title: "Trip",
+				model: "org/alpha",
+				updatedAt: new Date(at),
+				lastActivityAt: new Date(at),
+				unread: true,
+			},
+		]);
+		expect(out.conversationsNextCursor).toBe("next");
+	});
+
+	it("has none for a signed-out visitor, who is refused", async () => {
+		const out = await loadWith(
+			() => new Response(JSON.stringify({ code: "unauthenticated" }), { status: 401 })
+		);
+		expect(out.conversations).toEqual([]);
+		expect(out.conversationsNextCursor).toBeNull();
 	});
 });

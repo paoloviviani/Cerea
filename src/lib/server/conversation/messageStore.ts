@@ -97,14 +97,19 @@ export async function appendTurnMessages(
  * Marks a parked answer as running again under `generationId`: the send that answers a prompt
  * creates no message. `scheduled` says whether a scheduled run resumes it, which a later resume
  * by the sweeper reads: a browser that continues the answer clears the mark. `clientAbilities`
- * are those of the client that answered, which runs what the turn does next. False when the
+ * and `timezone` are those of the client that answered, which runs what the turn does next.
+ * False when the
  * message or its conversation is gone.
  */
 export async function startResumedTurn(
 	conversationId: ObjectId,
 	messageId: Message["id"],
 	generationId: string,
-	{ scheduled, clientAbilities }: { scheduled: boolean; clientAbilities?: string[] }
+	{
+		scheduled,
+		clientAbilities,
+		timezone,
+	}: { scheduled: boolean; clientAbilities?: string[]; timezone?: string }
 ): Promise<boolean> {
 	const now = new Date();
 	const result = await collections.conversations.updateOne(
@@ -114,6 +119,7 @@ export async function startResumedTurn(
 				"messages.$.generationId": generationId,
 				...(scheduled ? { "messages.$.scheduledTurn": true } : {}),
 				...(clientAbilities ? { "messages.$.clientAbilities": clientAbilities } : {}),
+				...(timezone ? { "messages.$.timezone": timezone } : {}),
 				updatedAt: now,
 				lastActivityAt: now,
 			},
@@ -121,6 +127,7 @@ export async function startResumedTurn(
 				archivedAt: "",
 				...(scheduled ? {} : { "messages.$.scheduledTurn": "" }),
 				...(clientAbilities ? {} : { "messages.$.clientAbilities": "" }),
+				...(timezone ? {} : { "messages.$.timezone": "" }),
 			},
 		}
 	);

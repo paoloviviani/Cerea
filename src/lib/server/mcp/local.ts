@@ -21,6 +21,7 @@ import { connectorNameKey } from "#lib/utils/connectorName.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { ringComputers } from "#lib/server/bus/channels.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
 import { localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { isEnabled, loadSwitches } from "./deploymentModes";
@@ -116,6 +117,9 @@ export async function serversOf(
 		listCache.set(deviceId, { at: Date.now(), servers });
 		void collections.codeDevices
 			.updateOne({ _id: device._id }, { $set: { mcpServers: servers, mcpServersAt: new Date() } })
+			.then(() => {
+				if (JSON.stringify(servers) !== JSON.stringify(stored)) ringComputers(device.userId);
+			})
 			.catch((err) => logger.warn({ err, deviceId }, "mcp_local_list_not_stored"));
 		return { servers, live: true };
 	} catch (err) {

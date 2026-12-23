@@ -126,6 +126,16 @@ async function chat(reply: Partial<Message> = {}) {
 	};
 }
 
+/**
+ * The same chat read as an app, which gets only what the contract publishes: the web's own
+ * session also gets a `web` object with what its page keeps.
+ */
+async function asApp<C extends Awaited<ReturnType<typeof chat>>>(c: C): Promise<C> {
+	await grant(c.user._id);
+	const { accessToken } = await signIn(c.user._id);
+	return { ...c, headers: { authorization: `Bearer ${accessToken}` } };
+}
+
 /** A turn's producer: each update is folded into the message and logged as its own event. */
 async function producer(c: Awaited<ReturnType<typeof chat>>, generationId = crypto.randomUUID()) {
 	const message = c.answer;
@@ -279,7 +289,9 @@ function client(initial: { parts?: Json[]; updates?: Json[] } = {}) {
 			else if (event === "partStart") {
 				state.parts[body.index as number] = { ...(body.part as Json), text: "", complete: false };
 			} else if (event === "partDelta") part().text = (part().text as string) + body.text;
-			else if (event === "partEnd") {
+			else if (event === "partEdit") {
+				part().edits = [...((part().edits as unknown[]) ?? []), body.edit];
+			} else if (event === "partEnd") {
 				Object.assign(part(), { complete: body.complete });
 				if (body.edits) part().edits = body.edits;
 			} else if (event === "end") state.status = body.status as string;
@@ -334,7 +346,7 @@ async function finished(updates = turn(), status: "completed" | "interrupted" = 
 describe("GET messages", () => {
 	it("publishes the reply as typed parts and updates, with nothing internal", async () => {
 		const c = await finished();
-		const body = await listed(c);
+		const body = await listed(await asApp(c));
 		expect(body.items.map((m: Json) => m.id)).toEqual(["a", "u", "s"]);
 		const [reply, question, root] = body.items;
 		expect(question).toMatchObject({ role: "user", parentId: "s", children: ["a"] });
@@ -436,7 +448,7 @@ describe("GET messages", () => {
 				},
 			}
 		);
-		const question = (await listed(c)).items[1];
+		const question = (await listed(await asApp(c))).items[1];
 		expect(question.files).toEqual([
 			{
 				fileId: conversationFileId(c.id, "n.txt"),
@@ -499,6 +511,22 @@ describe("a turn that ends or begins while the messages are read", () => {
 });
 
 describe("GET a reply's events", () => {
+	it("gives an artifact update's replacements as each is completed", async () => {
+		const c = await finished([
+			token('<artifact identifier="p" type="update"><old_str>a</old_str><new_str>b</new_str>'),
+			token("<old_str>c</old_str><new_str>d</new_str></artifact>"),
+		]);
+		const frames = await follow(c);
+		const edits = frames.filter((f) => f.event === "partEdit").map((f) => unpadded(f.data).edit);
+		expect(edits).toEqual([
+			{ old: "a", new: "b" },
+			{ old: "c", new: "d" },
+		]);
+		const at = (event: string) => frames.findIndex((f) => f.event === event);
+		expect(at("partEdit")).toBeLessThan(at("partEnd"));
+		expect(replay(frames).parts[0]).toMatchObject({ edits, complete: true });
+	});
+
 	it("ends where the message ends, whole", async () => {
 		const c = await finished();
 		const frames = await follow(c);
@@ -918,8 +946,9 @@ describe("large and binary tool values", () => {
 				},
 			},
 		]);
-		const body = await listed(c);
-		const stream = JSON.stringify(await follow(c));
+		const app = await asApp(c);
+		const body = await listed(app);
+		const stream = JSON.stringify(await follow(app));
 		for (const wire of [JSON.stringify(body), stream]) {
 			expect(wire).not.toContain(data.slice(0, 80));
 		}
@@ -946,7 +975,7 @@ describe("large and binary tool values", () => {
 		expect(unstored.data).toBe(data);
 		expect(named).toMatchObject({ omitted: true, size: 900, fileId: expect.any(String) });
 		expect(named.data).toBeUndefined();
-		const [short] = (await listed(c)).items[0].updates;
+		const [short] = (await listed(await asApp(c))).items[0].updates;
 		expect(short.tool.truncated).toBe(true);
 		expect(short.tool.result.outputs[0].text).toBe("[binary data left out]");
 	});
@@ -975,7 +1004,7 @@ describe("large and binary tool values", () => {
 		const c = await finished([
 			result([{ content: values }, { mimeType: "image/png", data, size: 3 }]),
 		]);
-		const [reply] = (await listed(c)).items;
+		const [reply] = (await listed(await asApp(c))).items;
 		const [first, second] = reply.updates[0].tool.result.outputs;
 		expect(first.content).toEqual(values);
 		expect(second).toMatchObject({ omitted: true, size: 6000 });
@@ -985,7 +1014,7 @@ describe("large and binary tool values", () => {
 		const c = await finished([
 			result([{ text: `<img src="data:text/plain;charset=utf-8;base64,${data}">` }]),
 		]);
-		const [reply] = (await listed(c)).items;
+		const [reply] = (await listed(await asApp(c))).items;
 		expect(reply.updates[0].tool.result.outputs[0].text).toBe(
 			'<img src="data:text/plain;charset=utf-8;base64,[binary data left out]">'
 		);
@@ -1026,7 +1055,7 @@ describe("large and binary tool values", () => {
 	it("never empties what the user is asked to approve", async () => {
 		const args = { mimeType: "image/png", data, url: `data:image/png;base64,${data}` };
 		const c = await finished(asked(args));
-		const [reply] = (await listed(c)).items;
+		const [reply] = (await listed(await asApp(c))).items;
 		const [call, ask] = reply.updates;
 		expect(call.tool.call.parameters).toEqual(args);
 		expect(ask.elicitation.request.toolApproval.args).toEqual(args);
@@ -1037,7 +1066,7 @@ describe("large and binary tool values", () => {
 	it("cuts approval arguments openly, and gives them whole on request", async () => {
 		const args = { data: "QUJD".repeat(10_000), mimeType: "image/png" };
 		const c = await finished(asked(args));
-		const [reply] = (await listed(c)).items;
+		const [reply] = (await listed(await asApp(c))).items;
 		const [call, ask] = reply.updates;
 		for (const [payload, sent] of [
 			[call.tool, call.tool.call.parameters],
@@ -1094,7 +1123,7 @@ describe("large and binary tool values", () => {
 			},
 			result([{ list: Array.from({ length: 100_000 }, () => "") }]),
 		] as MessageUpdate[]);
-		const body = await listed(c);
+		const body = await listed(await asApp(c));
 		const by = Object.fromEntries(
 			body.items[0].updates.map((u: Json) => [u.type, u[u.type as string]])
 		);
@@ -1149,7 +1178,7 @@ describe("large and binary tool values", () => {
 			version: 1,
 			createdAt: new Date(),
 		} as never);
-		const [reply] = (await listed(c)).items;
+		const [reply] = (await listed(await asApp(c))).items;
 		expect(reply.updates[0].tool.result.outputs[0].content[0]).toMatchObject({
 			fileId: expect.stringMatching(/^file_/),
 			versionId: expect.stringMatching(/^fver_/),
@@ -1160,7 +1189,7 @@ describe("large and binary tool values", () => {
 	it("cuts what is too long for a page, says so, and gives it whole on request", async () => {
 		const long = "a line of output\n".repeat(20_000);
 		const c = await finished([result([{ text: long }])]);
-		const body = await listed(c);
+		const body = await listed(await asApp(c));
 		const [update] = body.items[0].updates;
 		expect(update.tool.truncated).toBe(true);
 		expect(update.tool.result.outputs[0].text.length).toBeLessThan(17_000);

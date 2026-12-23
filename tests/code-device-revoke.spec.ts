@@ -1,7 +1,7 @@
 /**
  * Removing a device's pairing from the sidebar — Remove in the ⋯ menu of a
  * paired row, and the reject button on a pending one — must send a real
- * DELETE to `/api/v2/code/devices?id=...` and drop the row from the tree.
+ * DELETE to `/api/v3/computers?id=...` and drop the row from the tree.
  * This had never been exercised by any spec: `listDevices` returned every
  * row regardless of `status`, so a revoked device kept rendering exactly
  * like a live one and the action looked like it did nothing. Runs under
@@ -49,7 +49,7 @@ test("removing a paired device sends a real DELETE and the row goes away", async
 
 	const deletes: number[] = [];
 	page.on("requestfinished", async (req) => {
-		if (req.method() === "DELETE" && req.url().includes("/api/v2/code/devices")) {
+		if (req.method() === "DELETE" && req.url().includes("/api/v3/computers")) {
 			deletes.push((await req.response())?.status() ?? 0);
 		}
 	});
@@ -60,14 +60,14 @@ test("removing a paired device sends a real DELETE and the row goes away", async
 
 	// The machine's ⋯ menu holds the removal (no trash on the row any more).
 	await page.getByRole("button", { name: "Computer settings" }).click();
-	await page.getByRole("menuitem", { name: "Remove" }).click();
+	await page.getByRole("menuitem", { name: "Remove computer" }).click();
 	// Revoking is confirmed first: the dialog names the machine and says what ends.
-	await page.getByRole("dialog").getByRole("button", { name: "Revoke pairing" }).click();
+	await page.getByRole("dialog").getByRole("button", { name: "Remove computer" }).click();
 	await expect(page.getByText("real e2e box")).toHaveCount(0, { timeout: 10_000 });
 
 	// The listener records the status after awaiting the response, a beat after
 	// the row goes: wait for it rather than read the list at once.
-	await expect.poll(() => deletes, { message: "no DELETE reached the server" }).toEqual([200]);
+	await expect.poll(() => deletes, { message: "no DELETE reached the server" }).toEqual([204]);
 	const row = await db.collection("codeDevices").findOne({ _id: deviceId });
 	expect(row?.status).toBe("revoked");
 });
@@ -86,7 +86,7 @@ test("rejecting a pending device sends a real DELETE and the row goes away", asy
 
 	const deletes: number[] = [];
 	page.on("requestfinished", async (req) => {
-		if (req.method() === "DELETE" && req.url().includes("/api/v2/code/devices")) {
+		if (req.method() === "DELETE" && req.url().includes("/api/v3/computers")) {
 			deletes.push((await req.response())?.status() ?? 0);
 		}
 	});
@@ -101,7 +101,7 @@ test("rejecting a pending device sends a real DELETE and the row goes away", asy
 
 	// The listener records the status after awaiting the response, a beat after
 	// the row goes: wait for it rather than read the list at once.
-	await expect.poll(() => deletes, { message: "no DELETE reached the server" }).toEqual([200]);
+	await expect.poll(() => deletes, { message: "no DELETE reached the server" }).toEqual([204]);
 	const row = await db.collection("codeDevices").findOne({ _id: deviceId });
 	expect(row?.status).toBe("revoked");
 });

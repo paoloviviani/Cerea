@@ -25,11 +25,13 @@
 	interface Props {
 		tool: MessageToolUpdate[];
 		loading?: boolean;
-		/** Off where the caller shows the app view itself, outside a fold. */
+		/** Off for a call made inside another run (NestedToolCalls), which shows no app view. */
 		showApp?: boolean;
+		/** Off while the row is folded into a run's summary: only its app view is left, in place. */
+		showRow?: boolean;
 	}
 
-	let { tool, loading = false, showApp = true }: Props = $props();
+	let { tool, loading = false, showApp = true, showRow = true }: Props = $props();
 
 	let isOpen = $state(false);
 
@@ -324,135 +326,138 @@
 {:else if toolFnName}
 	<BlockWrapper>
 		<!-- Header row -->
-		<div class="flex max-w-full flex-col items-start gap-1 select-none">
-			<div class="flex max-w-full items-center gap-1">
-				<button
-					type="button"
-					class="group/header flex max-w-full cursor-pointer items-center gap-1 text-left whitespace-nowrap focus:outline-hidden"
-					onclick={() => (isOpen = !isOpen)}
-					aria-label={isOpen ? m["chat.tool.collapse"]() : m["chat.tool.expand"]()}
-				>
-					<!-- Errors here are often recoverable (the model retries or works around
+		{#if showRow}
+			<div class="flex max-w-full flex-col items-start gap-1 select-none">
+				<div class="flex max-w-full items-center gap-1">
+					<button
+						type="button"
+						class="group/header flex max-w-full cursor-pointer items-center gap-1 text-left whitespace-nowrap focus:outline-hidden"
+						onclick={() => (isOpen = !isOpen)}
+						aria-label={isOpen ? m["chat.tool.collapse"]() : m["chat.tool.expand"]()}
+					>
+						<!-- Errors here are often recoverable (the model retries or works around
 				     them), so the header stays in the same muted gray as every other
 				     state; the amber icon is the only signal until the row is expanded. -->
-					<!-- One leading glyph, which says either what the row is or what
+						<!-- One leading glyph, which says either what the row is or what
 				     happened to it: a wrench for an ordinary call, the amber
 				     triangle when it failed. Not both — the text beside it already
 				     reads "Error calling tool", so nothing is lost by the swap, and
 				     a second icon in a row that also carries a label, a name and a
 				     chevron is where this stops being scannable. -->
-					{#if toolError}
-						<LucideTriangleAlert class="size-3.5 shrink-0 text-warn" />
-					{:else}
-						<LucideWrench
-							class="size-3.5 shrink-0 text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
-						/>
-					{/if}
-					<span
-						class="shrink-0 text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-							? 'text-ink-muted'
-							: 'text-ink-faint'}"
-						class:router-shimmer={isExecuting}
-					>
-						{#if coordination}{coordination.label}{:else}{toolError
-								? m["chat.tool.error_calling"]()
-								: toolDone
-									? m["chat.tool.called"]()
-									: m["chat.tool.calling"]()}{/if}
-					</span>
-					{#if !coordination}
-						<code
-							class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
-						>
-							{availableTools.find((entry) => entry.name === toolFnName)?.displayName ?? toolFnName}
-						</code>
-					{/if}
-					{#if isExecuting && progressCount}
-						<span class="shrink-0 text-xs text-ink-faint tabular-nums">({progressCount})</span>
-					{/if}
-					{#if !coordination}
-						<LucideChevronRight
-							class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-								? 'rotate-90 text-ink-muted'
-								: 'text-ink-faint'}"
-						/>
-					{/if}
-				</button>
-				{#if coordination}
-					{#if coordination.href}
-						<a
-							href={coordination.href}
-							class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted underline-offset-2 hover:underline"
-							data-testid="session-link">{coordination.title}</a
-						>
-					{:else}
-						<span class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted"
-							>{coordination.title}</span
-						>
-					{/if}
-					{#if coordination.autoApproved}
+						{#if toolError}
+							<LucideTriangleAlert class="size-3.5 shrink-0 text-warn" />
+						{:else}
+							<LucideWrench
+								class="size-3.5 shrink-0 text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
+							/>
+						{/if}
 						<span
-							class="shrink-0 rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted"
-							title={m["chat.tool.auto_approved_title"]()}
-							data-testid="auto-approved-badge">{m["chat.tool.auto_approved"]()}</span
-						>
-					{/if}
-					<button
-						type="button"
-						class="group/chevron shrink-0 cursor-pointer focus:outline-hidden"
-						onclick={() => (isOpen = !isOpen)}
-						aria-label={isOpen ? m["chat.tool.collapse"]() : m["chat.tool.expand"]()}
-					>
-						<LucideChevronRight
-							class="size-3.5 transition-all duration-200 group-hover/chevron:text-gray-600 dark:group-hover/chevron:text-gray-300 {isOpen
-								? 'rotate-90 text-ink-muted'
+							class="shrink-0 text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
+								? 'text-ink-muted'
 								: 'text-ink-faint'}"
-						/>
+							class:router-shimmer={isExecuting}
+						>
+							{#if coordination}{coordination.label}{:else}{toolError
+									? m["chat.tool.error_calling"]()
+									: toolDone
+										? m["chat.tool.called"]()
+										: m["chat.tool.calling"]()}{/if}
+						</span>
+						{#if !coordination}
+							<code
+								class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
+							>
+								{availableTools.find((entry) => entry.name === toolFnName)?.displayName ??
+									toolFnName}
+							</code>
+						{/if}
+						{#if isExecuting && progressCount}
+							<span class="shrink-0 text-xs text-ink-faint tabular-nums">({progressCount})</span>
+						{/if}
+						{#if !coordination}
+							<LucideChevronRight
+								class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
+									? 'rotate-90 text-ink-muted'
+									: 'text-ink-faint'}"
+							/>
+						{/if}
 					</button>
+					{#if coordination}
+						{#if coordination.href}
+							<a
+								href={coordination.href}
+								class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted underline-offset-2 hover:underline"
+								data-testid="session-link">{coordination.title}</a
+							>
+						{:else}
+							<span class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted"
+								>{coordination.title}</span
+							>
+						{/if}
+						{#if coordination.autoApproved}
+							<span
+								class="shrink-0 rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted"
+								title={m["chat.tool.auto_approved_title"]()}
+								data-testid="auto-approved-badge">{m["chat.tool.auto_approved"]()}</span
+							>
+						{/if}
+						<button
+							type="button"
+							class="group/chevron shrink-0 cursor-pointer focus:outline-hidden"
+							onclick={() => (isOpen = !isOpen)}
+							aria-label={isOpen ? m["chat.tool.collapse"]() : m["chat.tool.expand"]()}
+						>
+							<LucideChevronRight
+								class="size-3.5 transition-all duration-200 group-hover/chevron:text-gray-600 dark:group-hover/chevron:text-gray-300 {isOpen
+									? 'rotate-90 text-ink-muted'
+									: 'text-ink-faint'}"
+							/>
+						</button>
+					{/if}
+				</div>
+				{#if coordination?.cleaned?.length || coordination?.remote?.length}
+					<ul
+						class="ml-6 flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted"
+						data-testid="cleanup-list"
+					>
+						{#each coordination.cleaned ?? [] as row (row.sessionId)}
+							<li
+								class="min-w-0 truncate"
+								class:text-amber-600={row.problem}
+								class:dark:text-amber-400={row.problem}
+							>
+								{#if row.problem}
+									{m["chat.tool.cleanup_problem"]({
+										title: row.title ?? m["chat.tool.other_session"](),
+										problem: row.problem,
+									})}
+								{:else if row.stopped}
+									{m["chat.tool.cleanup_stopped"]({
+										title: row.title ?? m["chat.tool.other_session"](),
+									})}
+								{:else}
+									{m["chat.tool.cleanup_deleted"]({
+										title: row.title ?? m["chat.tool.other_session"](),
+									})}
+								{/if}
+							</li>
+						{/each}
+						{#each coordination.remote ?? [] as note (note)}
+							<li class="min-w-0 truncate text-warn">{note}</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if isExecuting && progressLines.length}
+					<div class="flex min-w-0 flex-col gap-0.5">
+						{#each progressLines as line (line)}
+							<span class="truncate text-xs text-ink-faint">{line}</span>
+						{/each}
+					</div>
 				{/if}
 			</div>
-			{#if coordination?.cleaned?.length || coordination?.remote?.length}
-				<ul
-					class="ml-6 flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted"
-					data-testid="cleanup-list"
-				>
-					{#each coordination.cleaned ?? [] as row (row.sessionId)}
-						<li
-							class="min-w-0 truncate"
-							class:text-amber-600={row.problem}
-							class:dark:text-amber-400={row.problem}
-						>
-							{#if row.problem}
-								{m["chat.tool.cleanup_problem"]({
-									title: row.title ?? m["chat.tool.other_session"](),
-									problem: row.problem,
-								})}
-							{:else if row.stopped}
-								{m["chat.tool.cleanup_stopped"]({
-									title: row.title ?? m["chat.tool.other_session"](),
-								})}
-							{:else}
-								{m["chat.tool.cleanup_deleted"]({
-									title: row.title ?? m["chat.tool.other_session"](),
-								})}
-							{/if}
-						</li>
-					{/each}
-					{#each coordination.remote ?? [] as note (note)}
-						<li class="min-w-0 truncate text-warn">{note}</li>
-					{/each}
-				</ul>
-			{/if}
-			{#if isExecuting && progressLines.length}
-				<div class="flex min-w-0 flex-col gap-0.5">
-					{#each progressLines as line (line)}
-						<span class="truncate text-xs text-ink-faint">{line}</span>
-					{/each}
-				</div>
-			{/if}
-		</div>
+		{/if}
 
-		{#if !isOpen && (stripImages.length > 0 || stripNotShown > 0)}
+		{#if showRow && !isOpen && (stripImages.length > 0 || stripNotShown > 0)}
 			<!-- Its own line under the header, which stays one line on a narrow
 			     screen. Every box is size-12 whether or not its image has loaded
 			     (or is waiting for a tap), so nothing moves when one does. -->
@@ -512,14 +517,14 @@
 			</div>
 		{/if}
 
-		<!-- The page the tool linked to is the result: shown whether the row is folded or not. A run of
-		     tool rows folded into a summary shows its apps itself (ToolCallsSummary), so `showApp` is off. -->
+		<!-- The page the tool linked to is the result: shown whether the row is folded or not, and
+		     above the details, so that opening them does not move it. -->
 		{#if showApp}
 			<ToolAppView {tool} />
 		{/if}
 
 		<!-- Expandable content -->
-		{#if isOpen}
+		{#if showRow && isOpen}
 			<div class="mt-2 mb-4 space-y-3 text-ink-faint">
 				{#each tool as update, i (`${update.subtype}-${i}`)}
 					{#if update.subtype === MessageToolUpdateType.Call}

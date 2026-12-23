@@ -29,7 +29,7 @@ and tool approvals of a reply that has ended.
 | `invalid_request`   | the content does not fit the fields                    |
 
 A reply that stopped to wait (a question, a connector's durable call) is carried on by the server
-once an app has answered; the app only watches the events. Sending the same answer again answers 200
+once an app or the web page has answered; either only watches the events. Sending the same answer again answers 200
 and queues the reply again, so a client whose first try was cut off just repeats it. The answer is
 marked on its row (`serverResume`), which is also how a restart finds one that was never queued.
 
@@ -69,6 +69,8 @@ details with the other endpoints.
 | `task`         | `id`, `conversationId`, `state`                                             |
 | `schedule_run` | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days       |
 | `conversation` | `conversationId`, `change`: created, renamed, archived, unarchived, deleted |
+| `connector`    | `connectorId`, `change`: created, changed, deleted                          |
+| `computer`     | `computerId`: added, confirmed, changed, removed, online or offline         |
 
 There is no history: after a reconnect, the new snapshot replaces what the client held. Ignore
 kinds and states you do not know. The server closes the stream after 10 minutes.
@@ -85,10 +87,23 @@ the safety poll `pollInterval("liveFeed")` finds the same changes: every 10 seco
 the bus is down. A reply or task that was active and is no longer in the answer is read by its id,
 because its end can carry an older `updatedAt` than the last look.
 
+The reader is made by whichever stream came first and may outlive its token or its app sign-in, so
+no source asks the gateway: a refusal of that old token would be taken as the user's. `computer`
+is therefore not filtered by the user's rights. A doorbell for connectors or computers alone reads
+only that list, so a connection that flaps does not have everything else read at each ring.
+
 The conversation list is all of a user's conversations, so it is read only on its doorbell, after a
 reply ended, and otherwise every 60 seconds (15 with the bus down). The index
 `{ userId, sessionId, archivedAt, title, _id }` covers the read: keep its projection to `_id`,
 `title` and `archivedAt`, or every document is fetched again.
+
+`connector` covers the connectors the user sees, except those on computers: the row, their own
+sign-in (when it was last made) or key, their switch, and the administrator's mode and apps
+setting: one switched off is not there. A declined or failed sign-in changes nothing, so it sends
+no event. Like the conversation list it is read on its doorbell
+(`connectors:{owner}`, rung by `mcp/manage.ts`, the switch and a stored sign-in) and otherwise
+every 60 seconds, which is how an administrator's change arrives. It is not in the snapshot: after
+a reconnect, list the connectors again.
 
 A new kind of thing, agent sessions next, is one more source: a field of the snapshot and an event
 kind, added without changing the others.

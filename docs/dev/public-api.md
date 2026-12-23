@@ -60,8 +60,13 @@ it: an app has none, even when its user is an administrator.
 - A model's `abilities` already include the user's own switches in the settings.
 - **`PATCH /settings`** changes the fields sent in one write. The per-model records change per
   model id (null removes one) and are written only if unchanged since they were read, so two
-  devices do not undo each other. The web interface still saves its whole copy through
-  `/settings`, which can overwrite a change made elsewhere since its page was loaded.
+  devices do not undo each other. The web interface sends the fields that changed, and only its
+  own settings go to `/settings`.
+- **`Prefer: return=minimal`** (RFC 7240) on `PATCH /settings` is answered 204 with
+  `Preference-Applied: return=minimal`. The answer asks the gateway for the user's models, which a
+  caller that drops it need not wait for. What is still asked of the gateway is a check of
+  `defaultModelId` or `billingAccountId` when one is sent; a switch asks nothing. An entry takes
+  the header with `preferMinimal: true`.
 - **A settings row has a size limit** in bytes (`settings_too_large`), well below what the web's
   save of the whole row accepts.
 - **A route's own refusals that need no body** (a feature off, a missing token, a rate limit) go
@@ -76,6 +81,100 @@ it: an app has none, even when its user is an administrator.
 - **Left out of `me.features`**, of what the web reads: sign-in and administrator flags, the task
   model, the PyPI switch, the console link, and the settings for pairing a computer (step 2).
 - **A multipart entry** says `bodyType: "multipart"`; its body schema's fields are the parts.
+
+## Connector settings and the choice of browser
+
+- **One implementation:** `server/mcp/manage.ts` serves `/api/v3/connectors` (apps and the web's
+  Resources) and the old `/api/v2/mcp/connectors` (the admin screen); it refuses with `ConnectorRefusal`, which each words its own way. The API
+  is never an administrator: a deployment's connector is read-only apart from the switch, the
+  user's sign-in and their own key.
+- **Secrets are never answered**, header prefixes included. A personal connector's address is
+  answered as the user typed it, as on the web. `health.ts` removes a credential a server echoes
+  from the error it records and logs.
+- **A change of address** (`PATCH` with a `url`) is refused unless `auth` comes with it for a
+  stored key moving to another origin (a new key or client, or `none`), and for a hand-entered
+  client moving anywhere.
+- **A sign-in or key is bound to the address it was made for** (`mcpTokens.url`,
+  `mcp/signInRow.ts`): a refresh, a code exchange or a saved key that was under way while the
+  address changed leaves a row that counts as none. A row from before this has no `url` and is
+  accepted; an edit of the address stamps the old one first. A check, a re-check and a client
+  registration likewise write only to the address they read.
+- **Replacing one's own key** sends the feed's `connector` event: it sets `signedInAt`.
+- **Two edits at once:** `editConnector` writes only the row it read, redoes the edit on the new
+  row, and after three misses answers `conflict`. Sign-ins are dropped after the write.
+- **Check** on an `oauth` connector with a usable sign-in only lists its tools. A probe alone never
+  turns `oauth` into `none`. A re-check does when the user holds no sign-in and the server lists its
+  tools without one; `PATCH` with `auth` `none` does when asked.
+- **A computer's connector** is listed, switched, read (with the tools its computer lists, or why
+  not) and signed in to; every other call answers `conflict`, as the web has no such action.
+- **Signing in** (`POST /connectors/sign-in`) returns the address to open in the system browser,
+  which must be signed in to Cerea as the same user. The callback ends on `/mcp/signed-in`
+  instead of the chat. That page and `/mcp/callback` are open to a signed-out browser: nothing is
+  exchanged or spent then, and the user is told to sign in and come back. A declined sign-in is
+  said to be declined, with no sign-in asked.
+- **An app's flow** is marked in its `state` (`app.` before the random part), so the small page is
+  chosen also once the state is spent or expired. A forged mark gets only that page.
+- **The way back after signing in:** the callback's query is kept in an HttpOnly, SameSite=Lax
+  cookie of its own per flow (10 minutes, cleared on use), and the addresses carry only its id, so
+  two flows open at once each finish their own. It is kept only while that `state` is pending, and
+  holds only `state`, `code`, `error` and `iss`. Both routes answer `Referrer-Policy: no-referrer`.
+  A query too long for a cookie is not kept: the user signs in and starts again.
+- **The outcome:** a successful sign-in shows in the connector's `status`, and the feed says to read
+  it: the `connector` event, or the `computer` event for a connector on a computer. A declined or
+  failed one changes nothing and sends nothing: an app needs a time limit on its wait.
+- **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
+- **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the old route.
+- **The list for a settings screen:** `GET /connectors?include=detail` adds `detail` (what
+  `/connectors/detail` adds) or, for a computer's connector, `computer`. The web reads every page
+  and draws from it (`utils/connectorsApi.ts`).
+- **What only the web's cookie session gets** (no app token), so that its screens did not change:
+  `next` on sign-in (the page to come back to; the callback keeps only its path and query, and ignores a path
+  that resolves to `//host`), a
+  `PATCH` that moves a connector's address without restating its key or client, and its own
+  sentences for "nothing can be stored here" and for a sign-in that could not start.
+
+## Computers
+
+`/api/v3/computers` is one list of what the Agents panel and Resources > Connectors show
+(`code/computers.ts`). Each right has its web list's gate, and a user acts only on a computer they
+see:
+
+| Rights           | Sees                                                         | May                                                                  |
+| ---------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| coding agents    | agent computers, one the gateway revoked included            | confirm, remove, upgrade, `agents`, `neverReview`                    |
+| local connectors | connectors computers, paired agent computers with `mcp.json` | confirm (connectors computers), remove, connector detail and sign-in |
+| both             | both sets                                                    | all of the above                                                     |
+| neither          | `not_found`                                                  | nothing                                                              |
+
+- "Coding agents" is `codeAgentsAllowedFor`; "local connectors" is the deployment switch, as the
+  old routes ask. So with the switch on, a user granted neither still has the connectors rows,
+  although `me.features.agents` and `me.features.localConnectors` are both false: `localConnectors`
+  is the user's own grant, not whether `/computers` answers.
+- Without the right to coding agents, `PATCH` of `agents` or `neverReview` answers `forbidden`,
+  upgrade answers `upgrade_unavailable`, and a computer the user does not see is `not_found`;
+  `computer_not_for_agents` is about the computer. Switching agents off also needs the user's `local_connectors`, or the computer
+  would be left with nothing.
+- A recent sign-in is asked for confirm, upgrade and every `PATCH` (`agents` and `neverReview`,
+  each way), from the web's cookie session too (ADR 0169 section 6). Reading and `DELETE` do not ask:
+  the old Connectors list and removal (`/api/v2/local-connectors`) asked for none. The web's
+  `/api/v2/code/` asks it of every call, unchanged.
+- **Confirming from an app** has no browser click behind it: it is as safe as the app's token, held
+  to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
+- **The web interface** draws Resources > Connectors from this list (`localConnectorsApi.ts`):
+  the computers with `connectors.offered`, newest `updatedAt` first. Both its screens change a
+  computer here. The Agents panel still lists from `/api/v2/code/devices`, whose rows carry what an
+  agent session needs (backends, the machine's capabilities and policy, its credential), and a
+  cloud environment's computer is still removed there.
+- **What only the web's cookie session gets**: `next` on a computer's sign-in, as for any other
+  connector. An app's sign-in ends on `/mcp/signed-in`.
+- The `computer` event is not filtered by the two rights: the shared reader would have to ask the
+  gateway with the token of whichever stream started it. It carries the id of the user's own
+  computer and no more; what they may see is decided when they read the list. A
+  right given or taken away rings nothing: a client reads `/me` and `/computers` again after a
+  reconnect, which the server forces every 10 minutes.
+- The `computer` event is read from the rows and the machine registry, rung on `computers:{owner}`;
+  one computer is reported at most every 5 seconds. Online is what this process's registry holds,
+  as in the list.
 
 ## Writing schemas
 

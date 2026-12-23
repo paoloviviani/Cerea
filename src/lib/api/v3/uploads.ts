@@ -8,6 +8,11 @@ import { openEnum } from "./schema.ts";
 
 /** Per user, over uploads that nothing has taken yet. */
 export const MAX_OPEN_UPLOADS = 50;
+/**
+ * The web interface's own: the files of one message, and its uploads that nothing has taken yet.
+ * It had no lower limit before it sent through this API.
+ */
+export const MAX_WEB_FILES = 500;
 
 const params = z.object({ id: z.string() });
 
@@ -49,7 +54,7 @@ export const createUploadEndpoint = defineEndpoint({
 	response: z.undefined(),
 	raw: {
 		description:
-			"tus 1.0 with the `creation`, `termination` and `expiration` extensions. No body. The upload is at `Location`; its id is the last segment. The largest file is 30 MB, and 25 MB for audio. An upload no message uses is removed after a day.",
+			"tus 1.0 with the `creation`, `termination` and `expiration` extensions. No body. The upload is at `Location`; its id is the last segment. The largest file is 30 MB, and 25 MB for audio. An upload no message uses is removed after a day (the web interface's after an hour).",
 		requestHeaders: {
 			...TUS,
 			"Upload-Length": { description: "The file's size in bytes, at least 1.", required: true },

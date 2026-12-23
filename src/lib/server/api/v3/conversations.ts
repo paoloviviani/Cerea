@@ -26,9 +26,13 @@ import { markConversationRead, projectOfChat } from "#lib/server/conversation/ma
 import { maySelectModel } from "#lib/server/conversation/selectableModel.ts";
 import { ringChats } from "#lib/server/bus/channels.ts";
 import type { ReasoningEffort } from "#lib/utils/reasoningEfforts.ts";
+import type { Conversation } from "#lib/types/Conversation.ts";
+import { isWebSession } from "./serialize/web.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
 import { noConversation, objectIdFrom, ownedConversationId } from "./owned.ts";
+import { conversationFileRefs } from "./serialize/files.ts";
+import { publishMessage } from "./serialize/message.ts";
 
 const hexId = z.string().regex(/^[0-9a-f]{24}$/);
 // `f` is a digest of the filters the cursor was made with: a position means nothing under others.
@@ -195,6 +199,12 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 			updatedAt: Date;
 			lastActivityAt?: Date;
 			replies?: { id: string; from: string }[];
+			preprompt?: string;
+			rootMessageId?: string;
+			plan?: Conversation["plan"];
+			archivedSubAgents?: string[];
+			deletedSubAgents?: string[];
+			prunedArtifactVersions?: string[];
 		}>([
 			{ $match: { _id: id, ...ownerCondition(locals) } },
 			{
@@ -212,6 +222,12 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 					createdAt: 1,
 					updatedAt: 1,
 					lastActivityAt: 1,
+					preprompt: 1,
+					rootMessageId: 1,
+					plan: 1,
+					archivedSubAgents: 1,
+					deletedSubAgents: 1,
+					prunedArtifactVersions: 1,
 					replies: {
 						$map: {
 							input: {
@@ -234,7 +250,7 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 	const state = last
 		? await collections.turnStates.findOne({ conversationId: id, messageId: last.id })
 		: null;
-	const { projectName } = await projectOfChat(locals, conv.projectId);
+	const { projectName, projectDefaults } = await projectOfChat(locals, conv.projectId);
 	const { createdAt, updatedAt, lastActivityAt } = datesOf(conv);
 	return {
 		id: conv._id.toString(),
@@ -260,8 +276,18 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 						until: state.waitUntil,
 						reason: state.waitReason,
 						error: state.error,
+						serverNow: new Date(),
 					},
 				}
+			: {}),
+		systemPrompt: conv.preprompt || undefined,
+		rootMessageId: conv.rootMessageId ?? undefined,
+		projectDefaults,
+		plan: conv.plan ?? undefined,
+		archivedSubAgents: conv.archivedSubAgents,
+		deletedSubAgents: conv.deletedSubAgents,
+		...(isWebSession(locals) && conv.prunedArtifactVersions
+			? { web: { prunedArtifactVersions: conv.prunedArtifactVersions } }
 			: {}),
 	};
 }
@@ -291,7 +317,26 @@ export async function startConversation(
 	if (id && (await existing())) return conversationView(locals, id);
 	try {
 		const created = await createConversation(locals, values, { userAgent, id });
-		return await conversationView(locals, new ObjectId(created.conversationId));
+		const _id = new ObjectId(created.conversationId);
+		const files = conversationFileRefs({ _id });
+		const messages = await Promise.all(
+			created.messages.map((message) =>
+				publishMessage({
+					message,
+					parentId: undefined,
+					children: [],
+					status: undefined,
+					eventNumber: undefined,
+					files,
+					pruned: new Set(),
+				})
+			)
+		);
+		return {
+			...(await conversationView(locals, _id)),
+			messages: messages.filter((message) => message !== undefined),
+			replaced: created.replaced,
+		};
 	} catch (thrown) {
 		// The only 429 of a creation: a full account, which waiting does not clear.
 		if (isHttpError(thrown, 429)) throw new ApiProblem("limit_reached", thrown.body.message);
