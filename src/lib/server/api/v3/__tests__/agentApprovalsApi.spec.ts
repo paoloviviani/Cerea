@@ -321,8 +321,8 @@ describe("the list", () => {
 		expect(item.argumentsText).toBeUndefined();
 		expect(item.actions.map((a: { action: string }) => a.action)).toEqual(["decline", "accept"]);
 		expect(code(await answer(c, "gp_1", "accept", { scope: "always" }))).toEqual([
-			400,
-			"invalid_request",
+			409,
+			"approval_changed",
 		]);
 	});
 
@@ -396,12 +396,10 @@ describe("answering", () => {
 		);
 		waiting(other, []);
 		const { shown } = await listed(c, "que1");
+		const tool = (await listed(c, "per1", "once")).shown;
 		const bad: Array<[string, string, object | undefined]> = [
-			["per1", "accept", undefined],
-			["per1", "accept", { scope: "conversation" }],
-			["per1", "accept", { scope: "once", extra: 1 }],
+			["per1", "accept", { scope: "once", shown: tool, extra: 1 }],
 			["per1", "decline", { scope: "once" }],
-			["loop", "accept", { scope: "always" }],
 			["que1", "accept", { shown, q0: "A" }],
 			["que1", "accept", { shown, q0: ["A", "B"], q1: ["C"] }],
 			["que1", "accept", { shown, q0: "A", q1: ["not an option"] }],
@@ -525,6 +523,7 @@ describe("an ask that changed under its id", () => {
 	const CHANGES: Array<[string, Record<string, unknown>]> = [
 		["tool", { tool: "shell" }],
 		["class", { class: "edit" }],
+		["readOnly", { readOnly: true }],
 		["metadata", { metadata: { command: "rm -rf /" } }],
 		["patterns", { patterns: ["rm -rf /"] }],
 		["always", { always: ["*"] }],
@@ -540,6 +539,55 @@ describe("an ask that changed under its id", () => {
 		Object.assign(asks.permissions[0].request, change);
 		for (const content of [once, always]) {
 			expect(code(await answer(c, "per1", "accept", content))).toEqual([409, "approval_changed"]);
+		}
+		expect(replies).toEqual([]);
+	});
+
+	it("takes neither accept when the reviewer's note changed", async () => {
+		const c = await computers.machine(owner);
+		const { replies } = waiting(c, [permission(c.sessionId, "per1")]);
+		const once = await listed(c, "per1", "once");
+		setReviewNote("per1", { text: "Not sure enough.", allowed: false });
+		try {
+			expect(code(await answer(c, "per1", "accept", once))).toEqual([409, "approval_changed"]);
+		} finally {
+			clearReviewNote("per1");
+		}
+		expect(replies).toEqual([]);
+	});
+
+	it.each([
+		["null, then absent", { secretKey: null, secretFile: null }, {}],
+		["absent, then null", {}, { secretKey: null, secretFile: null }],
+	])("takes a secret field as %s for the same ask", async (_name, first, then) => {
+		const c = await computers.machine(owner);
+		const { asks } = waiting(c, [permission(c.sessionId, "per1", first)]);
+		const once = await listed(c, "per1", "once");
+		asks.permissions[0].request = permission(c.sessionId, "per1", then).request;
+		expect((await answer(c, "per1", "accept", once)).status).toBe(204);
+	});
+
+	it("says approval_changed to any accept without what was shown", async () => {
+		const c = await computers.machine(owner);
+		const { replies } = waiting(
+			c,
+			[permission(c.sessionId, "per1")],
+			[question(c.sessionId, "que1")]
+		);
+		for (const [id, content] of [
+			["per1", undefined],
+			["per1", {}],
+			["per1", { scope: "once" }],
+			["per1", { scope: "conversation" }],
+			["que1", undefined],
+			["que1", { q0: "A", q1: ["C"] }],
+		] as const) {
+			expect([id, content, ...code(await answer(c, id, "accept", content))]).toEqual([
+				id,
+				content,
+				409,
+				"approval_changed",
+			]);
 		}
 		expect(replies).toEqual([]);
 	});
@@ -705,8 +753,8 @@ describe("a call to another computer", () => {
 			"approval_changed",
 		]);
 		expect(code(await answer(c, "gp_relay1", "accept", { scope: "always" }))).toEqual([
-			400,
-			"invalid_request",
+			409,
+			"approval_changed",
 		]);
 		await spoilTicket(c.deviceId, "gp_relay1");
 		resetRelayViews();
@@ -751,8 +799,8 @@ describe("a call to another computer", () => {
 		const [item] = await list(c);
 		expect(item.actions.map((a: { action: string }) => a.action)).toEqual(["decline"]);
 		expect(code(await answer(c, "gp_unknown", "accept", { scope: "once" }))).toEqual([
-			400,
-			"invalid_request",
+			409,
+			"approval_changed",
 		]);
 		expect(replies).toEqual([]);
 	});

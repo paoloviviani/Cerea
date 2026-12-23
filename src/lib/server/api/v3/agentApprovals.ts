@@ -29,6 +29,7 @@ import type { RelayCardView } from "#lib/types/CodeRelay.ts";
 import type {
 	PendingPermission,
 	PendingQuestion,
+	PermissionRequest,
 	PermissionRulesResult,
 	Question,
 } from "#lib/types/machineProtocol.ts";
@@ -160,10 +161,29 @@ const digest = (content: unknown) =>
 		)
 		.digest("base64url");
 
-/** Everything of a tool ask that decides what allowing it does. */
+/** Everything of a tool ask that the user decides on: what it does and what the item says of it. */
 const permissionDigest = (request: PendingPermission["request"]) => {
-	const { tool, class: kind, metadata, patterns, always, secretKey, secretFile } = request;
-	return digest({ tool, class: kind, metadata, patterns, always, secretKey, secretFile });
+	// `reviewNote` is Cerea's own addition (`withReviewNote`), not a field the computer sends.
+	const {
+		tool,
+		class: kind,
+		metadata,
+		patterns,
+		always,
+		reviewNote,
+	} = request as PermissionRequest;
+	return digest({
+		tool,
+		class: kind,
+		metadata,
+		patterns,
+		always,
+		reviewNote,
+		readOnly: request.readOnly === true,
+		// A computer may send one that is not there as null or leave it out.
+		secretKey: request.secretKey ?? undefined,
+		secretFile: request.secretFile ?? undefined,
+	});
 };
 
 /**
@@ -326,13 +346,14 @@ const answered = () =>
 /** The decision of one of the listed actions, or a refusal. */
 function decisionOf(item: AgentApprovalItem, { action, content = {} }: Answer) {
 	const { scope, ticket, shown, ...rest } = content;
+	// An accept that does not say what was shown cannot be matched to the ask as it is now.
+	if (action === "accept" && shown === undefined) throw changed();
 	if (Object.keys(rest).length) throw notListed();
 	const listed = item.actions.find(
 		(offered) => offered.action === action && offered.content?.scope === scope
 	);
-	// An accept that carries what a card carried, and is not offered any more: the ask has changed.
-	const carried = ticket !== undefined || shown !== undefined;
-	if (!listed) throw action === "accept" && carried ? changed() : notListed();
+	// An accept of a listed card that is not offered any more: the ask has changed.
+	if (!listed) throw action === "accept" ? changed() : notListed();
 	if (listed.content?.ticket !== ticket || listed.content?.shown !== shown) throw changed();
 	return {
 		decision:
