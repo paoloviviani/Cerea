@@ -107,3 +107,18 @@ with its result.
 A run renews its gateway token from the background grant (`textGeneration/utils/freshAuth.ts`). For an
 app's run it asks only while the app's sign-in is active, and of the grant that sign-in was allowed
 over. A removed app's running reply goes on with the token it has and gets no new one.
+
+A background task keeps the `sessionId` of the app that started it (`appSession`): the app's reply
+that called for it, or the app that moved a web reply's sub-agent to the background. Its sign-in ends
+when it is removed, lapses, or the grant it was allowed over is gone (`appSignIn/runSignIn.ts`).
+
+- Every run of the task checks the sign-in before it takes a token, also a follow-up (`task_send`,
+  which is refused outright). Once it has ended the task fails with "The app that started this task
+  is no longer signed in." and takes no token. A run already going renews as an app's reply does.
+- The turn the task's end starts (`code/chatWake.ts`) runs under the app's `sessionId`. With the
+  sign-in ended there is no turn: the chat is marked unread and the user is notified. A wake that
+  also reports an agent session or a task started on the web runs as before, without the tasks of
+  ended sign-ins.
+
+Tasks started on the web or by a schedule, and tasks recorded without `appSession`, are not held to
+any sign-in.

@@ -12,6 +12,7 @@ import {
 	type DelegateModel,
 } from "./delegateTool";
 import { logger } from "#lib/server/logger.ts";
+import { APP_SIGNED_OUT, runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { startBackgroundTask, startedText } from "#lib/server/backgroundTasks/handoff.ts";
 import {
 	cancelTask,
@@ -327,6 +328,11 @@ export function createBackgroundTaskTools(
 					};
 				}
 				// It ended meanwhile: carry on as for a task that is not running.
+			}
+			// Said now: a run would only end at once, and nothing would pick the chat up for it.
+			const userId = ctx.userId;
+			if (task.appSession && userId && !(await runSignIn(userId, task.appSession))) {
+				return { error: APP_SIGNED_OUT };
 			}
 			// The tools it was started with, within what this turn offers now.
 			const tools = resolveSubAgentTools(deps, task.tools);

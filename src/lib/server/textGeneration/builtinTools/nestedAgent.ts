@@ -64,6 +64,8 @@ export interface NestedAgentDeps {
 	 */
 	completionBase: NestedCompletionBase;
 	requestHeaders: Record<string, string>;
+	/** The `sessionId` of an app's turn: a background task started from it is held to that sign-in. */
+	appSession?: string;
 	/**
 	 * Called with what each of the sub-agent's model calls reported (tokens, in-stream cost),
 	 * so the turn's details count it. Every sub-agent completion path calls it.

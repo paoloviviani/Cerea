@@ -171,6 +171,32 @@ afterEach(async () => {
 });
 
 describe("Continue in background", () => {
+	it.each([
+		["the app that moved a web reply's sub-agent", undefined, "app:mover", "app:mover"],
+		["the reply's own app, whoever moved it", "app:reply", "app:mover", "app:reply"],
+		["no app, for a web reply moved on the web", undefined, undefined, undefined],
+	])("holds the task to %s", async (_name, turnApp, mover, kept) => {
+		const conversationId = await seedConversation();
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		const { openai, requests } = scripted([async () => (await gate, { content: "never seen" })]);
+		const deps = { ...depsFor(openai), ...(turnApp ? { appSession: turnApp } : {}) };
+		const { delegate } = toolsFor(deps);
+		const ctx = ctxFor(conversationId);
+
+		const call = delegate.execute({ title: "Sky", task: "Find the colour of the sky" }, ctx);
+		await until(async () => requests.length >= 1);
+		await requestHandoff(ctx.uuid, {
+			userId: person.user._id.toString(),
+			conversationId: conversationId.toString(),
+			...(mover ? { appSession: mover } : {}),
+		});
+		await call;
+
+		expect((await onlyTask())?.appSession).toBe(kept);
+		release();
+	});
+
 	it("moves a working delegate call to a task that keeps its thread and finishes on its own", async () => {
 		const conversationId = await seedConversation();
 		let release!: () => void;

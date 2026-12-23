@@ -31,6 +31,11 @@ export interface BackgroundTask extends Timestamps {
 	conversationId: ObjectId;
 	/** The assistant message the task was started in: the branch the result is reported to. */
 	originMessageId?: string;
+	/**
+	 * The `sessionId` of the app that started it (ADR 0169): its runs, and the turn their end
+	 * starts, get a token only while that sign-in lasts. Absent on web and scheduled starts.
+	 */
+	appSession?: string;
 	title: string;
 	/** The brief the first run started from. */
 	task: string;

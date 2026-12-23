@@ -69,6 +69,7 @@ export async function createTask(input: {
 	userId: OwnerKey;
 	conversationId: ObjectId;
 	originMessageId?: string;
+	appSession?: string;
 	title: string;
 	task: string;
 	model?: string;
@@ -84,6 +85,7 @@ export async function createTask(input: {
 		userId: await writeOwnerKey(input.userId),
 		conversationId: input.conversationId,
 		...(input.originMessageId ? { originMessageId: input.originMessageId } : {}),
+		...(input.appSession ? { appSession: input.appSession } : {}),
 		title: input.title,
 		task: input.task,
 		...(input.model ? { model: input.model } : {}),

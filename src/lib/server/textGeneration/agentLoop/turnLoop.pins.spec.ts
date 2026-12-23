@@ -2157,7 +2157,11 @@ describe("a turn's token once a sub-agent has worked (utils/freshAuth.ts)", () =
 		mocks.refresh = { asked: [] };
 		realTools();
 		const seen: string[] = [];
-		let bound: { subAgentTime?: { working(ms: number): () => void }; refreshAuth?: unknown } = {};
+		let bound: {
+			subAgentTime?: { working(ms: number): () => void };
+			refreshAuth?: unknown;
+			appSession?: string;
+		} = {};
 		const definition = (name: string) => ({
 			type: "function" as const,
 			function: { name, description: name, parameters: { type: "object", properties: {} } },
@@ -2218,8 +2222,10 @@ describe("a turn's token once a sub-agent has worked (utils/freshAuth.ts)", () =
 
 	it("is held to the app's sign-in in a reply an app asked for", async () => {
 		const sessionId = `app:${new ObjectId().toString()}`;
-		const { asked } = await run(false, sessionId);
+		const { asked, bound } = await run(false, sessionId);
 		expect(asked).toEqual([[USER, { forSchedule: false, appSession: sessionId }]]);
+		// What a background task started from this turn records.
+		expect(bound.appSession).toBe(sessionId);
 	});
 
 	it("comes from the schedule's grant in a turn nobody started by hand", async () => {

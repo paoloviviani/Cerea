@@ -420,7 +420,10 @@ describe("sub-agents and tasks", () => {
 		});
 		const res = await call(subBg.POST, owner, { params: { id, uuid: "live-1" } });
 		expect(res.status).toBe(204);
-		expect(handoff).toHaveBeenCalled();
+		expect(handoff).toHaveBeenCalledWith(undefined);
+		// An app's token names its sign-in, which the task is then held to.
+		await call(subBg.POST, await appToken(owner), { params: { id, uuid: "live-1" } });
+		expect(handoff).toHaveBeenLastCalledWith(expect.stringMatching(/^app:[0-9a-f]{24}$/));
 	});
 
 	it("reads a task and cancels it", async () => {

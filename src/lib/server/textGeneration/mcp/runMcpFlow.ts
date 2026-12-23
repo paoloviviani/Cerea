@@ -891,17 +891,19 @@ async function* runMcpFlowInner({
 		// the tool phase's limit.
 		const subAgentTime = givenSubAgentTime ?? createSubAgentTime();
 		// A long sub-agent can outlast the token the turn started with (`utils/freshAuth.ts`).
+		const appSession = isAppSessionId(locals?.sessionId ?? "") ? locals?.sessionId : undefined;
 		const refreshAuth =
 			appConfig.USE_USER_TOKEN && locals?.token && locals.user?._id
 				? createRefreshAuth(locals.user._id, {
 						forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
-						...(isAppSessionId(locals.sessionId ?? "") ? { appSession: locals.sessionId } : {}),
+						...(appSession ? { appSession } : {}),
 					})
 				: undefined;
 		const nestedAgentDeps = {
 			openai,
 			subAgentTime,
 			...(refreshAuth ? { refreshAuth } : {}),
+			...(appSession ? { appSession } : {}),
 			completionBase,
 			// Every sub-agent model call reports here, so the turn's tokens count them.
 			reportUsage: (report: CallReport) => turnStats.reportSubAgent(report),

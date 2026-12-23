@@ -44,6 +44,7 @@ import {
 	writeOwnerKey,
 } from "#lib/server/identity/personKey.ts";
 import { claim, every, giveUp, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
+import { runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
@@ -314,7 +315,10 @@ export async function onAgentSessionEnded(
  * the chat will be picked up. A task the user cancelled wakes nothing.
  */
 export async function onBackgroundTaskEnded(
-	task: Pick<BackgroundTask, "_id" | "userId" | "conversationId" | "title" | "originMessageId">,
+	task: Pick<
+		BackgroundTask,
+		"_id" | "userId" | "conversationId" | "title" | "originMessageId" | "appSession"
+	>,
 	outcome: BackgroundTaskOutcome,
 	now: Date = new Date()
 ): Promise<boolean> {
@@ -331,6 +335,7 @@ export async function onBackgroundTaskEnded(
 			title: task.title,
 			outcome,
 			...(task.originMessageId ? { originMessageId: task.originMessageId } : {}),
+			...(task.appSession ? { appSession: task.appSession } : {}),
 		},
 	]);
 	return true;
@@ -622,6 +627,14 @@ async function stillEndedTasks(userId: OwnerKey, tasks: WakeTask[]): Promise<Wak
 	return kept;
 }
 
+/** The tasks no app started, and those whose app is still signed in. */
+async function stillSignedIn(userId: ObjectId, tasks: WakeTask[]): Promise<WakeTask[]> {
+	const kept = await Promise.all(
+		tasks.map(async (t) => !t.appSession || Boolean(await runSignIn(userId, t.appSession)))
+	);
+	return tasks.filter((_, index) => kept[index]);
+}
+
 /** The message a wake continues: the leaf of the branch holding the task's origin, else the last one. */
 export function wakeParent(
 	messages: Array<{ id: string; children?: string[] }>,
@@ -661,8 +674,15 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 	if (!rowAvailable(row)) return finish(row, "switched-off");
 
 	const sessions = await stillEnded(row.sessions);
-	const tasks = await stillEndedTasks(rowOwner, row.tasks ?? []);
-	if (sessions.length === 0 && tasks.length === 0) return finish(row, "nothing");
+	const ended = await stillEndedTasks(rowOwner, row.tasks ?? []);
+	if (sessions.length === 0 && ended.length === 0) return finish(row, "nothing");
+	// A task an app started gets a turn only while that app is signed in.
+	const tasks = await stillSignedIn(userId, ended);
+	if (sessions.length === 0 && tasks.length === 0) {
+		await markUnread(conversationId);
+		await pushEnded(userId, conversationId, sessions, ended);
+		return finish(row, "no-access");
+	}
 
 	// A turn of this chat still generating: wait for it to end, then wake.
 	if (await conversationBusy(conversationId, now)) {
@@ -682,7 +702,10 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 		return finish(row, "capped");
 	}
 
-	const access = await backgroundToken(userId);
+	// With nothing else to report, the turn is the app's own: held to its sign-in throughout.
+	const appSession =
+		sessions.length === 0 && tasks.every((t) => t.appSession) ? tasks[0]?.appSession : undefined;
+	const access = await backgroundToken(userId, appSession);
 	if (!access.ok) {
 		await markUnread(conversationId);
 		if (access.reason !== "error" && sessions.length > 0) {
@@ -709,7 +732,7 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 		const response = await driveTurn({
 			user,
 			token: access.token,
-			sessionId: `wake:${conversationId.toString()}`,
+			sessionId: appSession ?? `wake:${conversationId.toString()}`,
 			conversationId,
 			parentMessageId: hasTasks ? wakeParent(conv.messages, tasks) : conv.messages.at(-1)?.id,
 			text: wakeHeader(sessions, tasks),
