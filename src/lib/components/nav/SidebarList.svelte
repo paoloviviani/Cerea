@@ -215,7 +215,7 @@
 					<SessionMark {mark} />
 				{:else}
 					<span
-						class="inline-flex max-w-[8rem] shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 text-xs leading-5 font-normal text-ink-faint"
+						class="inline-flex max-w-[10rem] shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 text-xs leading-5 font-normal text-ink-faint"
 						title={row.machine.name}
 						data-testid="session-computer"
 					>
