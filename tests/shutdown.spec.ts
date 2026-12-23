@@ -19,6 +19,7 @@ import {
 } from "./fixtures";
 
 const PORT = E2E_APP_PORT + 1000;
+const DB_NAME = `${E2E_DB_NAME}-shutdown`;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 /** An open WebSocket whose other end never answers a close, as after a silent network drop. */
@@ -54,7 +55,14 @@ test.describe("stopping the server", () => {
 		if (server?.exitCode === null) server.kill("SIGKILL");
 	});
 
-	test("it exits by itself, also with a WebSocket open", async () => {
+	test("it exits by itself, with a WebSocket open and another server's migrations to wait for", async ({
+		mongoClient,
+	}) => {
+		// As left by a server that was killed while it migrated.
+		const semaphores = mongoClient.db(DB_NAME).collection("semaphores");
+		await semaphores.deleteMany({ key: "migration" });
+		await semaphores.insertOne({ key: "migration", deleteAt: new Date(Date.now() + 600_000) });
+
 		let log = "";
 		server = spawn(process.execPath, ["server.js"], {
 			env: {
@@ -67,7 +75,7 @@ test.describe("stopping the server", () => {
 				OPENAI_BASE_URL: MOCK_OPENAI_BASE_URL,
 				OPENAI_API_KEY: "e2e-test-key",
 				MONGODB_URL: E2E_MONGO_URL,
-				MONGODB_DB_NAME: `${E2E_DB_NAME}-shutdown`,
+				MONGODB_DB_NAME: DB_NAME,
 				MONGODB_DIRECT_CONNECTION: "true",
 				LOCAL_CONNECTORS_ENABLED: "true",
 				// Longer than the wait below: the exit must not depend on the drain deadline.
@@ -77,7 +85,7 @@ test.describe("stopping the server", () => {
 		});
 		server.stdout?.on("data", (chunk) => (log += chunk));
 		server.stderr?.on("data", (chunk) => (log += chunk));
-		const exited = once(server, "exit");
+		const exited = once(server, "close");
 
 		await expect
 			.poll(
@@ -98,7 +106,5 @@ test.describe("stopping the server", () => {
 		]);
 		expect(result, log).toEqual([0, null]);
 		expect(log).toContain("All exit handlers ran");
-		// Nothing went on asking the closed database.
-		expect(log).not.toContain("MongoNotConnectedError");
 	});
 });

@@ -16,4 +16,6 @@ fi;
 
 export PUBLIC_VERSION=$(node -p "require('./package.json').version")
 
-dotenv -e /app/.env -c -- node --dns-result-order=ipv4first /app/server.js
+# `exec`: the shell is the container's first process and passes no signal on, so without it the
+# server would never hear that the container is stopping.
+exec dotenv -e /app/.env -c -- node --dns-result-order=ipv4first /app/server.js

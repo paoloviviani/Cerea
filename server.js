@@ -142,7 +142,8 @@ function gracefulShutdown() {
 
 // Node's `closeAllConnections` leaves out sockets that were upgraded (machine links,
 // terminals, live dictation), and `close` waits for them. The app says when its exit
-// handlers are done (`src/lib/server/exitHandler.ts`): nothing uses them after that.
+// handlers are done (`src/lib/server/exitHandler.ts`): the runs are finalized by then and the
+// database is closed, so what still goes on over one (a download from a computer) is cut.
 function closeUpgradedSockets() {
 	for (const socket of upgradedSockets) socket.destroy();
 }
