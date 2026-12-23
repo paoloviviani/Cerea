@@ -20,7 +20,7 @@ import type { SseWriter } from "#lib/server/sse.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { conversationFileRefs } from "./files.ts";
-import { padded } from "./pad.ts";
+import { padded } from "#lib/server/ssePad.ts";
 import { ReplyBuilder, type PartFrame } from "./reply.ts";
 import { replyStatus } from "./status.ts";
 import { usableMessage } from "./tolerant.ts";
