@@ -360,6 +360,11 @@ function secureResponse(event: RequestEvent, response: Response): void {
 		response.headers.append("Content-Security-Policy", frameAncestors);
 	}
 
+	// A connector sign-in's addresses carry what finishes it: never handed on as a referrer.
+	if (event.route.id === "/mcp/callback" || event.route.id === "/mcp/signed-in") {
+		response.headers.set("Referrer-Policy", "no-referrer");
+	}
+
 	if (event.url.pathname.startsWith(`${base}/api/`)) {
 		// Account-scoped JSON (minted keys, one-time passwords and tickets pass through
 		// here) must not be stored by a shared cache or the browser's history. A route

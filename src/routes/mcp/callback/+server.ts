@@ -21,7 +21,8 @@
  * (`routes/mcp/signed-in`), success or not: the browser it opened is not where
  * the user was chatting. That browser may not be signed in to Cerea at all, so
  * this route is open to a signed-out visitor: it then exchanges nothing, and
- * says to sign in (or, for the web's own flow, goes straight there).
+ * says to sign in (or, for the web's own flow, goes straight there). The way back
+ * is kept in a cookie (`mcp/signedInPage.ts`) and the address carries only its id.
  */
 
 import { base } from "#lib/utils/base.ts";
@@ -34,7 +35,13 @@ import {
 import { logger } from "#lib/server/logger.ts";
 import { loginEnabled } from "#lib/server/auth.ts";
 import { collections } from "#lib/server/database.ts";
-import { signedInPage } from "#lib/server/mcp/signedInPage.ts";
+import {
+	APP_STATE_PREFIX,
+	keepReturn,
+	resumePath,
+	signedInPage,
+	takeReturn,
+} from "#lib/server/mcp/signedInPage.ts";
 
 /** Back into the app, saying how it went, without leaking detail to the URL. */
 function back(
@@ -52,29 +59,38 @@ function back(
 	throw redirect(303, `${url.pathname}${url.search}`);
 }
 
-export const GET: RequestHandler = async ({ url, locals }) => {
-	const state = url.searchParams.get("state");
-	const code = url.searchParams.get("code");
-	const denied = url.searchParams.get("error");
+export const GET: RequestHandler = async ({ url, locals, cookies }) => {
+	const signedOut = !locals.user && loginEnabled;
+	// Back from signing in: the callback's own query was kept meanwhile.
+	const resume = url.searchParams.get("resume");
+	const kept = resume && !signedOut ? takeReturn(cookies, resume) : undefined;
+	const query = kept ? new URLSearchParams(kept) : url.searchParams;
 
-	// Where the flow was to end, read without spending the state.
-	const pending = state
-		? await collections.mcpOauthPending.findOne(
-				{ state },
-				{ projection: { next: 1, connectorId: 1 } }
-			)
-		: null;
-	const forApp = pending?.next === signedInPage();
+	const state = query.get("state");
+	const code = query.get("code");
+	const denied = query.get("error");
+
+	const forApp = (state ?? resume ?? "").startsWith(APP_STATE_PREFIX);
 	const home = forApp ? signedInPage() : `${base}/`;
-	// The page names the connector; the web's chat does not need it for a failure.
-	const failed = forApp ? pending.connectorId.toString() : undefined;
+	// The page names the connector; the web's chat does not need it for a failure. Read without
+	// spending the state, and absent once it is spent or expired.
+	const pending =
+		forApp && state
+			? await collections.mcpOauthPending.findOne({ state }, { projection: { connectorId: 1 } })
+			: null;
+	const failed = pending?.connectorId.toString();
 
-	if (!locals.user && loginEnabled) {
-		const resume = `${url.pathname}${url.search}`;
-		const to = forApp
-			? `${signedInPage()}?${new URLSearchParams({ mcp: "failed", mcpDetail: "no-session", resume })}`
-			: `${base}/login?${new URLSearchParams({ next: resume })}`;
-		redirect(303, to);
+	if (signedOut) {
+		// Declined is the whole story: signing in would change nothing.
+		if (denied === "access_denied") back(signedInPage(), "failed", "declined");
+		const id = resume ?? (state ? keepReturn(cookies, state, url.search) : undefined);
+		const path = resumePath(id);
+		if (forApp) {
+			const page = new URLSearchParams({ mcp: "failed", mcpDetail: "no-session" });
+			if (path) page.set("resume", id as string);
+			redirect(303, `${signedInPage()}?${page}`);
+		}
+		redirect(303, path ? `${base}/login?${new URLSearchParams({ next: path })}` : `${base}/login`);
 	}
 
 	if (denied) {

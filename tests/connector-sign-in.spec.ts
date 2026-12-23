@@ -136,14 +136,14 @@ test("a signed-out browser is told to sign in, and then finishes", async ({ brow
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	});
-	await pending(new ObjectId(), "first");
+	await pending(new ObjectId(), "app.first");
 	const context = await browser.newContext();
 	const page = await context.newPage();
 
-	await page.goto(`${server}/mcp/callback?state=first&code=c`);
+	await page.goto(`${server}/mcp/callback?state=app.first&code=c`);
 	await expect(page.getByRole("heading", { name: "Not signed in" })).toBeVisible();
 	await expect(page.getByRole("alert")).toContainText("not signed in to Cerea");
-	expect(await db.collection("mcpOauthPending").countDocuments({ state: "first" })).toBe(1);
+	expect(await db.collection("mcpOauthPending").countDocuments({ state: "app.first" })).toBe(1);
 	await shot(page, "signed-out-light");
 
 	await page.getByRole("link", { name: "Sign in to Cerea" }).click();
@@ -153,8 +153,8 @@ test("a signed-out browser is told to sign in, and then finishes", async ({ brow
 	await shot(page, "wrong-user-light");
 
 	const user = await db.collection("users").findOne({ email: USER.email });
-	await pending(user?._id as ObjectId, "second");
-	await page.goto(`${server}/mcp/callback?state=second&error=access_denied`);
+	await pending(user?._id as ObjectId, "app.second");
+	await page.goto(`${server}/mcp/callback?state=app.second&error=access_denied`);
 	await expect(page.getByRole("alert")).toContainText("cancelled or refused");
 	await expect(page.getByText("Team notes")).toBeVisible();
 	await expect(page.getByText("start the sign-in again")).toBeVisible();

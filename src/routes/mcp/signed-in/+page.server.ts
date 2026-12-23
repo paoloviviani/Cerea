@@ -4,10 +4,11 @@
  * an app's own address. The query only chooses the words: success is shown when the user's
  * sign-in is really stored.
  */
-import { loginEnabled, sanitizeReturnPath } from "#lib/server/auth.ts";
+import { loginEnabled } from "#lib/server/auth.ts";
 import { collections } from "#lib/server/database.ts";
 import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import { usableBy } from "#lib/server/mcp/connectors.ts";
+import { resumePath } from "#lib/server/mcp/signedInPage.ts";
 import { base } from "#lib/utils/base.ts";
 
 export const csr = false;
@@ -17,9 +18,8 @@ type Problem = (typeof PROBLEMS)[number] | "failed";
 
 /** The sign-in of the callback this page was reached from, to return to once signed in. */
 function resumeLink(resume: string | null): string | undefined {
-	const path = sanitizeReturnPath(resume);
-	if (!path?.startsWith(`${base}/mcp/callback?`)) return undefined;
-	return `${base}/login?${new URLSearchParams({ next: path })}`;
+	const path = resumePath(resume);
+	return path && `${base}/login?${new URLSearchParams({ next: path })}`;
 }
 
 export const load = async ({ url, locals }) => {
@@ -27,11 +27,12 @@ export const load = async ({ url, locals }) => {
 	const problem: Problem = PROBLEMS.find((p) => p === detail) ?? "failed";
 	const user = locals.user;
 	if (!user && loginEnabled) {
+		const declined = problem === "declined";
 		return {
 			connected: false,
 			name: null,
-			problem: "no-session" as const,
-			signIn: resumeLink(url.searchParams.get("resume")),
+			problem: declined ? problem : ("no-session" as const),
+			signIn: declined ? undefined : resumeLink(url.searchParams.get("resume")),
 		};
 	}
 	const id = url.searchParams.get("mcpConnector") ?? "";

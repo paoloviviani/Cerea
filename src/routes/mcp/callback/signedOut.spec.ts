@@ -18,12 +18,14 @@ const { signedInPage } = await import("#lib/server/mcp/signedInPage.ts");
 const { load } = await import("../signed-in/+page.server");
 const { GET } = await import("./+server");
 
-const query = (state: string) => `state=${state}&code=c`;
+const APP = "app.from-an-app";
+const WEB = "from-the-web";
+const query = (state: string) => `state=${state}&code=c-${state}`;
 
 beforeAll(async () => {
 	for (const [state, next] of [
-		["from-an-app", signedInPage()],
-		["from-the-web", "/settings"],
+		[APP, signedInPage()],
+		[WEB, "/settings"],
 	]) {
 		await collections.mcpOauthPending.insertOne({
 			_id: new ObjectId(),
@@ -39,33 +41,71 @@ beforeAll(async () => {
 	}
 }, 30_000);
 
-const call = async (state: string) => {
+const call = async (search: string, cookie?: string, locals?: object) => {
 	const res = await testRequest(GET, {
-		path: `/mcp/callback?${query(state)}`,
+		path: `/mcp/callback?${search}`,
 		routeId: "/mcp/callback",
+		...(cookie ? { headers: { cookie } } : {}),
+		...(locals ? { locals } : {}),
 	});
-	return [res.status, res.headers.get("location") as string] as const;
+	const cookies = res.headers.getSetCookie().filter((c) => c.startsWith("mcp-return-"));
+	return { res, location: new URL(res.headers.get("location") as string, "http://x"), cookies };
 };
+/** The `Cookie` header a browser would send back. */
+const jar = (cookies: string[]) => cookies.map((c) => c.split(";")[0]).join("; ");
 
 describe("signed out", () => {
-	it("says to sign in for an app's flow, with the way back", async () => {
-		const [status, location] = await call("from-an-app");
-		expect(status).toBe(303);
-		const to = new URL(location, "http://x");
-		expect(to.pathname).toBe(signedInPage());
-		const page = await load({ url: to, locals: {} } as never);
+	it("says to sign in for an app's flow, with the way back and no code in an address", async () => {
+		const { res, location, cookies } = await call(query(APP));
+		expect(res.status).toBe(303);
+		expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+		expect(location.pathname).toBe(signedInPage());
+		expect(location.href).not.toMatch(/c-app|state/);
+		expect(cookies).toHaveLength(1);
+		expect(cookies[0]).toMatch(/HttpOnly/);
+		expect(cookies[0]).toMatch(/SameSite=Lax/);
+		const page = await load({ url: location, locals: {} } as never);
 		expect(page).toMatchObject({ connected: false, problem: "no-session" });
 		const signIn = new URL(page.signIn as string, "http://x");
 		expect(signIn.pathname).toMatch(/\/login$/);
-		expect(signIn.searchParams.get("next")).toBe(`/mcp/callback?${query("from-an-app")}`);
+		expect(signIn.searchParams.get("next")).toMatch(/^\/mcp\/callback\?resume=app\.[\w-]{16}$/);
 	});
 
 	it("sends the web's flow to sign in and back, spending nothing", async () => {
-		const [, location] = await call("from-the-web");
-		const to = new URL(location, "http://x");
-		expect(to.pathname).toMatch(/\/login$/);
-		expect(to.searchParams.get("next")).toBe(`/mcp/callback?${query("from-the-web")}`);
+		const { location, cookies } = await call(query(WEB));
+		expect(location.pathname).toMatch(/\/login$/);
+		expect(location.searchParams.get("next")).toMatch(/^\/mcp\/callback\?resume=[\w-]{16}$/);
+		expect(cookies).toHaveLength(1);
 		expect(await collections.mcpOauthPending.countDocuments()).toBe(2);
+	});
+
+	it("finishes each of two open flows from its own cookie, once", async () => {
+		const app = await call(query(APP));
+		const web = await call(query(WEB));
+		const both = jar([...app.cookies, ...web.cookies]);
+		const next = web.location.searchParams.get("next") as string;
+		const resume = next.slice(next.indexOf("?") + 1);
+		// Signed in as somebody else than the state was made for: the web's state is found and spent.
+		const locals = { user: { _id: new ObjectId() }, sessionId: "s" };
+		const done = await call(resume, both, locals);
+		expect(done.location.searchParams.get("mcpDetail")).toBe("wrong-user");
+		expect(done.location.pathname).not.toContain("signed-in");
+		expect(done.cookies).toHaveLength(1);
+		expect(done.cookies[0]).toContain("Max-Age=0");
+		expect(await collections.mcpOauthPending.countDocuments({ state: APP })).toBe(1);
+		// With the cookie gone there is nothing to finish.
+		const again = await call(resume, jar(app.cookies), locals);
+		expect(again.location.searchParams.get("mcpDetail")).toBe("incomplete");
+	});
+
+	it("says a declined sign-in was declined", async () => {
+		for (const state of [APP, WEB]) {
+			const { location, cookies } = await call(`state=${state}&error=access_denied`);
+			expect(location.pathname).toBe(signedInPage());
+			expect(cookies).toEqual([]);
+			const page = await load({ url: location, locals: {} } as never);
+			expect(page).toMatchObject({ problem: "declined", signIn: undefined });
+		}
 	});
 
 	it("offers no sign-in link to anywhere but the callback", async () => {

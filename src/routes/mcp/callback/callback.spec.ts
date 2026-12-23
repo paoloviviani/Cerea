@@ -12,7 +12,7 @@ import {
 } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import { seal } from "#lib/server/mcp/secretBox.ts";
-import { signedInPage } from "#lib/server/mcp/signedInPage.ts";
+import { APP_STATE_PREFIX, signedInPage } from "#lib/server/mcp/signedInPage.ts";
 import { load } from "../signed-in/+page.server";
 import { GET } from "./+server";
 
@@ -89,18 +89,28 @@ describe("an app's sign-in", () => {
 		} as never);
 		await collections.mcpOauthPending.updateOne(
 			{ state: "a-state-we-issued" },
-			{ $set: { next: signedInPage(), connectorId } }
+			{ $set: { state: APP, next: signedInPage(), connectorId } }
 		);
 	});
 
+	const APP = `${APP_STATE_PREFIX}a-state-we-issued`;
 	const call = (query: string, locals: Partial<App.Locals>) =>
 		testRequest(GET, { path: `/mcp/callback?${query}`, routeId: "/mcp/callback", locals });
 
 	it("says declined there, and keeps the web's own flow in the chat", async () => {
-		const res = await call("state=a-state-we-issued&error=access_denied", owner.locals);
+		const res = await call(`state=${APP}&error=access_denied`, owner.locals);
 		expect(res.headers.get("location")).toMatch(/\/mcp\/signed-in\?mcp=failed&mcpDetail=declined/);
 		const web = await call("state=never-issued&error=access_denied", owner.locals);
 		expect(web.headers.get("location")).not.toContain("signed-in");
+	});
+
+	it("ends on the small page also when its state expired or was used", async () => {
+		const res = await call(`state=${APP_STATE_PREFIX}gone&code=c`, owner.locals);
+		expect(res.headers.get("location")).toContain("/mcp/signed-in?mcp=failed&mcpDetail=exchange");
+		// The mark alone does nothing to a flow of the web's.
+		const forged = await call(`state=${APP_STATE_PREFIX}forged&code=c`, stranger.locals);
+		expect(forged.headers.get("location")).toContain("signed-in?mcp=failed");
+		expect(await collections.mcpOauthPending.countDocuments()).toBe(1);
 	});
 
 	it("shows success only when the user's sign-in is stored", async () => {

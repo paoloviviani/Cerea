@@ -214,6 +214,8 @@ export interface McpConnector extends Timestamps {
 	 * made from the tool names.
 	 */
 	description?: string;
+	/** How many times it was edited, so that two edits at once cannot both be written. */
+	revision?: number;
 }
 
 /**
@@ -238,6 +240,8 @@ export interface McpToken extends Timestamps {
 	 * the connector is not offered in their chats until they replace it (which clears this).
 	 */
 	refusedAt?: Date;
+	/** When the user last signed in (OAuth). A refresh leaves it alone. */
+	signedInAt?: Date;
 	/** When the access token stops working; refreshed shortly before. */
 	expiresAt?: Date;
 	scope?: string;

@@ -62,6 +62,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ssrfSafeFetch } from "#lib/server/urlSafety.ts";
 import { open, seal } from "./secretBox";
+import { APP_STATE_PREFIX, signedInPage } from "./signedInPage.ts";
 import type { McpConnector, McpRegistration } from "#lib/types/McpConnector.ts";
 import { authorizationParams, requestedScopes, sendsResource } from "./providerQuirks";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -246,7 +247,8 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 	};
 
 	state(): string {
-		this.issuedState = randomBytes(32).toString("base64url");
+		const forApp = this.mode.kind === "begin" && this.mode.next === signedInPage();
+		this.issuedState = (forApp ? APP_STATE_PREFIX : "") + randomBytes(32).toString("base64url");
 		return this.issuedState;
 	}
 
@@ -310,6 +312,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 			connectorId: this.connector._id,
 			userId: this.userId,
 			body: tokens as unknown as Record<string, unknown>,
+			signedIn: this.mode.kind === "complete",
 		});
 	}
 
@@ -585,8 +588,10 @@ async function storeTokens(options: {
 	connectorId: ObjectId;
 	userId: OwnerKey;
 	body: Record<string, unknown>;
+	/** From a code exchange, not a refresh. */
+	signedIn: boolean;
 }): Promise<void> {
-	const { connectorId, userId, body } = options;
+	const { connectorId, userId, body, signedIn } = options;
 	const expiresIn = typeof body.expires_in === "number" ? body.expires_in : undefined;
 	const now = new Date();
 
@@ -601,6 +606,7 @@ async function storeTokens(options: {
 				: {}),
 			...(expiresIn ? { expiresAt: new Date(Date.now() + expiresIn * 1000) } : {}),
 			...(typeof body.scope === "string" ? { scope: body.scope } : {}),
+			...(signedIn ? { signedInAt: now } : {}),
 			updatedAt: now,
 		},
 		$setOnInsert: { _id: new ObjectId(), connectorId, userId, createdAt: now },
