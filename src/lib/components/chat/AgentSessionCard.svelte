@@ -9,11 +9,14 @@
 	- A stale sign-in shows the compact sign-in card instead of the state: the
 	  /code endpoints refuse everything else, and the panel drops what it held.
 	- An offline machine shows one plain line.
+	- In the chat that holds it, the newest card of a session answers its approvals and
+	  questions (`CodeAskCard`, the reads shared through `codeAsks`) and follows it in the
+	  side panel; while the panel shows that session, the card says to answer there.
 	- Without /code for this user (`codeAgentsEnabled`) the card is the record
 	  only: no state, no link to a page that would 404.
 -->
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
 	import { m } from "#lib/paraglide/messages.js";
@@ -45,6 +48,11 @@
 	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucidePanelRight from "~icons/lucide/panel-right";
+	import CodeAskCard from "#lib/components/code/CodeAskCard.svelte";
+	import { codeAsks, isAskOf, useCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+	import { getAgentSessionChat } from "#lib/utils/agentSessionChat.ts";
 
 	interface Props {
 		update: MessageAgentSessionUpdate;
@@ -85,8 +93,32 @@
 		storedRemoval ?? (live && !codeReauth.required && gone ? "gone" : undefined)
 	);
 
+	const chat = getAgentSessionChat();
+	/** The user's own session, seen from the chat that holds it: it can be followed. */
+	let ownHere = $derived(!!chat && live && !codeReauth.required && !!device && !removal);
+	/** Only the newest card of a session carries its approvals and questions. */
+	let latest = $derived(ownHere && (chat?.isLatest(update) ?? false));
+	let asks = $derived(
+		latest ? codeAsks.items.filter((a) => isAskOf(a, update.deviceId, update.sessionId)) : []
+	);
+	let inPanel = $derived(sidePane.showsAgentSession(update.deviceId, update.sessionId));
+	$effect(() => {
+		if (latest) return untrack(useCodeAsks);
+	});
+
+	function follow() {
+		sidePane.openAgentSession({
+			deviceId: update.deviceId,
+			workspaceId: update.workspaceId,
+			sessionId: update.sessionId,
+			title: update.title,
+		});
+	}
+
 	let state = $derived<State>(
-		agentSessionState(device, tree, update.sessionId, codeDeviceList.loading)
+		asks.length > 0
+			? "needs-you"
+			: agentSessionState(device, tree, update.sessionId, codeDeviceList.loading)
 	);
 
 	const TONES: Record<State, keyof typeof s.PILL_TONES> = {
@@ -237,8 +269,40 @@
 		{/if}
 	{/if}
 
+	{#if asks.length > 0}
+		{#if inPanel}
+			<p class="mt-2 text-xs text-ink-muted" data-testid="agent-session-in-panel">
+				{m["chat.agent_session.answer_in_panel"]()}
+			</p>
+		{:else}
+			{#each asks as ask (ask.key)}
+				<div class="mt-3 border-t border-line-quiet pt-3" data-testid="agent-session-ask">
+					{#if ask.sessionId !== update.sessionId}
+						<p class="mb-1.5 truncate text-xs text-ink-muted" title={ask.sessionTitle}>
+							{ask.sessionTitle}
+						</p>
+					{/if}
+					<CodeAskCard item={ask} flat />
+				</div>
+			{/each}
+		{/if}
+	{/if}
+
 	{#if live && !codeReauth.required && !removal}
-		<div class="mt-2.5">
+		<div class="mt-2.5 flex flex-wrap items-center gap-2">
+			{#if ownHere}
+				<button
+					type="button"
+					class="{s.CARD_ACTION} w-fit border-accent! text-accent!"
+					aria-label={m["chat.agent_session.follow_label"]({ title })}
+					aria-pressed={inPanel}
+					data-testid="agent-session-follow"
+					onclick={follow}
+				>
+					<LucidePanelRight class="size-3.5" aria-hidden="true" />
+					{m["chat.agent_session.follow"]()}
+				</button>
+			{/if}
 			<a
 				{href}
 				class={s.CARD_ACTION + " w-fit"}

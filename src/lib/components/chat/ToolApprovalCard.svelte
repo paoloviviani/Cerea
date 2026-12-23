@@ -63,6 +63,8 @@
 		) => Promise<{ ok: boolean; error?: string; note?: string }>;
 		/** The allow button's label; the agent path approves a single request. */
 		approveLabel?: string;
+		/** Drawn inside another card: no box, and the view is not scrolled to the buttons. */
+		flat?: boolean;
 	}
 
 	let {
@@ -72,6 +74,7 @@
 		resolved,
 		onanswer,
 		approveLabel = m["chat.approval.allow_once"](),
+		flat = false,
 	}: Props = $props();
 
 	const toolApproval = $derived(request.toolApproval);
@@ -135,7 +138,8 @@
 	 * click's own verb would be a lie on the settled row. */
 	let alreadyAnswered = $state<string | null>(null);
 	/** Brings the buttons above the composer when the card appears. */
-	const revealAsk = useRevealAsk();
+	const reveal = useRevealAsk();
+	const revealAsk = (node: HTMLElement) => (flat ? undefined : reveal(node));
 
 	let settledLabel = $derived.by(() => {
 		if (alreadyAnswered && !resolved) return alreadyAnswered;
@@ -442,7 +446,7 @@
 {:else}
 	<BlockWrapper>
 		<div
-			class="mx-1 my-4 rounded-lg border border-line bg-surface p-3.5"
+			class={flat ? "" : "mx-1 my-4 rounded-lg border border-line bg-surface p-3.5"}
 			data-ask-card={request.elicitationId}
 		>
 			{#if relay}

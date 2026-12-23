@@ -68,6 +68,9 @@
 	import { shouldShowPendingPlaceholder } from "#lib/utils/pendingPlaceholder.ts";
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
+	import { watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+	import { SUBAGENT_TRANSCRIPTS } from "#lib/utils/subAgents.ts";
+	import { setPdfAttachmentHost } from "#lib/utils/pdfAttachment.ts";
 	import {
 		CodeApiError,
 		cancelAgent,
@@ -165,9 +168,26 @@
 		agentId: string;
 		/** The workspace the address named, so the strip can name it without guessing. */
 		workspaceId?: string;
+		/**
+		 * Shown beside a chat, in its side pane: the transcript, its cards and the composer
+		 * only. No side pane or panels of its own, no phone top bar, nothing that reads or
+		 * changes the page address, and nothing shared with the chat (its artifacts, draft
+		 * or quotes).
+		 */
+		embedded?: boolean;
 	}
 
-	let { deviceId, agentId, workspaceId }: Props = $props();
+	let { deviceId, agentId, workspaceId, embedded = false }: Props = $props();
+	// Never the chat's own: nothing here offers its sub-agents or edits its attachments.
+	// svelte-ignore state_referenced_locally
+	if (embedded) {
+		setContext(SUBAGENT_TRANSCRIPTS, false);
+		setPdfAttachmentHost({
+			conversationId: () => undefined,
+			answerMessageId: () => undefined,
+			hasFile: () => false,
+		});
+	}
 
 	/** Whether `CodePanel`'s probe (on agent open, on device switch) last
 	 * found this device's enrollment expired — the composer refuses to send
@@ -354,7 +374,8 @@
 	 * its cards read the file back through the explorer's own ops, so they need the
 	 * explorer too. An older galopin shows no card: the call stays a plain tool row. */
 	let presentedOffered = $derived(
-		filesOffered &&
+		!embedded &&
+			filesOffered &&
 			!filesVetoed &&
 			codeDeviceList.devices
 				.find((d) => d.id === deviceId)
@@ -592,6 +613,7 @@
 	// from the conversations store, and an agent is not one — it reports
 	// itself here, and clears the slot when the screen goes away.
 	$effect(() => {
+		if (embedded) return;
 		codeNav.agentTitle = agent
 			? agentDisplayTitle(agent.title, workspace, m["code.nav.new_session"]())
 			: "";
@@ -601,6 +623,7 @@
 	// A fresh agent screen owns the side pane: whatever a previous surface
 	// left open is not this agent's content.
 	$effect(() => {
+		if (embedded) return;
 		sidePane.reset();
 		return () => sidePane.reset();
 	});
@@ -617,7 +640,7 @@
 	}
 	let terminalRestoreChecked = false;
 	$effect(() => {
-		if (!browser || terminalRestoreChecked || !terminalOffered) return;
+		if (embedded || !browser || terminalRestoreChecked || !terminalOffered) return;
 		terminalRestoreChecked = true;
 		if (sessionStorage.getItem(terminalOpenKey()) === "1") {
 			sidePane.openTerminal();
@@ -876,7 +899,10 @@
 		untrack(() => {
 			(async () => {
 				try {
-					await consumeAgentUpdates(codeAgentStream(deviceId, agentId, abort.signal), target, {
+					const stream = codeAgentStream(deviceId, agentId, abort.signal);
+					// Beside a chat, its answers clear the chat's cards at once.
+					const updates = embedded ? watchCodeAsks(deviceId, agentId, stream) : stream;
+					await consumeAgentUpdates(updates, target, {
 						isAborted: () => abort.signal.aborted,
 						onAbort: () => abort.abort(),
 						onTurnEvent: () => (pending = false),
@@ -1250,7 +1276,7 @@
 	// A list that has just become active opens the pane on its own, once,
 	// on a screen with room for it, and only into an empty slot.
 	$effect(() => {
-		if (!latestTasks || !planIsActive(latestTasks, sessionBusy)) return;
+		if (embedded || !latestTasks || !planIsActive(latestTasks, sessionBusy)) return;
 		const key = planKey(agentId, latestTasks);
 		untrack(() => sidePane.maybeAutoOpenTasks(key, !narrowViewport.current));
 	});
@@ -1666,7 +1692,9 @@
 	<div
 		class="pointer-events-auto flex flex-col gap-0.5 px-4 pt-3 pb-2 {headerHasLines
 			? ''
-			: 'max-md:py-0'}"
+			: embedded
+				? ''
+				: 'max-md:py-0'}"
 		data-testid="agent-header-block"
 	>
 		{#if agent?.parentId}
@@ -1701,12 +1729,13 @@
 			</a>
 		{/if}
 		<AgentHeaderRow
-			name={codeNav.agentTitle}
-			folder={workspaceName}
+			name={embedded ? workspaceName : codeNav.agentTitle}
+			folder={embedded ? undefined : workspaceName}
 			path={workspace?.path}
 			turnState={agent ? shownState : null}
 			stateLabel={STATE_LABELS[shownState]()}
 			engine={agent?.provider}
+			{embedded}
 			items={paneItems}
 			onselect={selectPane}
 			onopenpanels={refreshChangesCount}
@@ -1814,7 +1843,7 @@
 			{subagentFor}
 			{subagentCard}
 			presentedCard={presentedOffered && presentedStore ? presentedCard : undefined}
-			{messageActions}
+			messageActions={embedded ? undefined : messageActions}
 			{messageActionsWhen}
 			bind:this={column}
 		>
@@ -1921,15 +1950,17 @@
 		</ChatMessageColumn>
 
 		<!-- The chat's own artifact panel, for a page or document the agent showed -->
-		<ArtifactPanel
-			registry={presentedRegistry}
-			fileRegistry={presentedFileRegistry}
-			items={[]}
-			fileUrlFor={presentedFileUrl}
-			deleteOlder={presentedDeleteOlder}
-			agentShare={presentedAgentShare}
-			agentEdit={presentedEdit}
-		/>
+		{#if !embedded}
+			<ArtifactPanel
+				registry={presentedRegistry}
+				fileRegistry={presentedFileRegistry}
+				items={[]}
+				fileUrlFor={presentedFileUrl}
+				deleteOlder={presentedDeleteOlder}
+				agentShare={presentedAgentShare}
+				agentEdit={presentedEdit}
+			/>
+		{/if}
 
 		{#if sidePane.open && sidePane.view === "tasks"}
 			<SidePane label={m["code.view.tasks"]()} title={m["code.view.tasks"]()}>
@@ -2042,7 +2073,15 @@
 		oncreated={(created) => {
 			const createdInto = workspace;
 			newAgentDialogOpen = false;
-			if (createdInto) {
+			if (createdInto && embedded) {
+				// Beside a chat the new session is followed here; the page address stays.
+				sidePane.openAgentSession({
+					deviceId,
+					workspaceId: createdInto.id,
+					sessionId: created.id,
+					title: created.title,
+				});
+			} else if (createdInto) {
 				void goto(`${base}/code?device=${deviceId}&ws=${createdInto.id}&agent=${created.id}`, {
 					reset: false,
 				});

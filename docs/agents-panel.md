@@ -78,6 +78,14 @@ You can type while the agent works. **Send** folds your message into the running
 above the box as **Waiting for the agent to finish**, and you can cancel it until the agent takes it.
 **Stop and send** interrupts first. An agent reached over ACP does not take mid-turn messages.
 
+## Follow a session from a chat
+
+A chat that started or prompted a session shows a card for it. **Follow here** opens the session beside
+the chat (over it on a phone): its transcript, what it asks, **Stop**, and a message box that writes to the
+agent. The chat stays where it was. Files, changes and the terminal are on the Agents page, with
+**Open in Agents**. An approval or question is answered on the newest card of the session, or in the side
+panel while it is open.
+
 ## Needs you and notifications
 
 Approvals and questions from all your sessions appear in one **Needs you** list, answerable where it
@@ -85,7 +93,8 @@ is. Answering anywhere clears it everywhere.
 
 - At the top of the Agents page.
 - As a bar at the top of every other page, collapsed ("2 need you"), only while something waits.
-- Above the message box of a chat that started or prompted those sessions.
+- In a chat that started or prompted those sessions, on the session's card, with one line above the
+  message box while something waits.
 
 The **Agents** switch in the sidebar carries a count. To be told when the tab is closed, turn on
 [notifications](notifications.md): an agent needs you, a long turn finished, a scheduled run ended

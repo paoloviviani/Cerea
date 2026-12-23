@@ -121,7 +121,7 @@ and delete one it started.
 
 - It picks the computer and workspace from the conversation and asks you if it cannot tell (with one online
   computer and one workspace it uses those).
-- It starts the session and returns at once. The chat keeps a card with its state and **Open in Agents**;
+- It starts the session and returns at once. The chat keeps a card with its state, [**Follow here**](agents-panel.md#follow-a-session-from-a-chat) and **Open in Agents**;
   sessions are also listed under **Background work** in the chat's [**In this chat** panel](artifacts.md#the-artifacts-panel).
 - A new session begins with your **New coding sessions** defaults. The chat never changes an existing
   session's permission step, and cannot choose yours.
