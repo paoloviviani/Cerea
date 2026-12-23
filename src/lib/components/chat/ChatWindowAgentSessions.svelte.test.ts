@@ -263,6 +263,60 @@ describe("a chat's waiting sessions", () => {
 		expect(buttons(document.body, "Allow once")).toHaveLength(0);
 	});
 
+	it.each(["approval", "question"])(
+		"keeps the jump arrows off the buttons of a session's %s on a phone",
+		async (kind) => {
+			await browserPage.viewport(360, 640);
+			if (kind === "question") {
+				fake.pending = [];
+				fake.questions = [
+					{
+						sessionId: "a1",
+						workspaceId: "w1",
+						sessionTitle: "Mine",
+						request: {
+							id: "q1",
+							sessionId: "a1",
+							questions: [
+								{
+									question: "Which?",
+									header: "Pick",
+									options: [{ label: "One", description: "" }],
+								},
+							],
+						},
+					},
+				];
+			}
+			const screen = await mount([sessionUpdate()]);
+			screen.container.style.cssText = "display: flex; flex-direction: column; height: 640px";
+			const name = kind === "question" ? "Skip" : "Allow once";
+			await vi.waitFor(() => expect(buttons(cards()[0], name)).toHaveLength(1));
+			const above = document.createElement("div");
+			above.style.height = "900px";
+			const below = above.cloneNode() as HTMLElement;
+			const message = cards()[0].closest("[data-message-id]") as HTMLElement;
+			message.before(above);
+			message.after(below);
+			const scroller = cards()[0].closest(".chat-scroller") as HTMLElement;
+			const arrows = () =>
+				[...document.body.querySelectorAll<HTMLElement>("button")].filter((b) =>
+					/^Scroll/i.test(b.getAttribute("aria-label") ?? "")
+				);
+			const drawn = () => arrows().filter((b) => b.getClientRects().length > 0).length;
+			// The view follows the added height first, and only then does the user scroll away.
+			await vi.waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(900));
+			scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+			scroller.scrollTop = 0;
+			await vi.waitFor(() => expect(drawn()).toBeGreaterThan(0));
+			buttons(cards()[0], name)[0].scrollIntoView({ block: "center" });
+			await vi.waitFor(() => {
+				expect(arrows().length).toBeGreaterThan(0);
+				expect(drawn()).toBe(0);
+			});
+		}
+	);
+
 	it("answers a subagent's question on its parent's card, through the parent", async () => {
 		fake.pending = [];
 		fake.questions = [

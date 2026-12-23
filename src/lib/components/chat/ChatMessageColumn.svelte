@@ -167,7 +167,7 @@
 	$effect.pre(() => {
 		chatScroll.narrowPane = narrowPane;
 	});
-	provideRevealAsk(chatScroll.revealAsk);
+	provideRevealAsk({ reveal: chatScroll.revealAsk, keepClear: chatScroll.keepClearOfAsk });
 	/** The jump buttons would sit on a waiting card's own in a narrow column. */
 	const hideJumps = $derived(
 		!chatScroll.askOnScreen ? "" : narrowPane ? "hidden!" : "max-md:hidden"
