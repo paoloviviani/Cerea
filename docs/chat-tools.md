@@ -134,9 +134,9 @@ running helper's card. When the task finishes or fails, the chat is woken and th
 
 ## Tools
 
-**Tools**, at the foot of the sidebar, has three pages: [Schedules](schedules.md), **Document
-extraction** and **Transcription**. The last two do on demand what a chat does with an attachment,
-charged to you, under the same limits and privacy rules.
+**Tools**, at the foot of the sidebar, has four pages: [Schedules](schedules.md), **Document
+extraction**, **Transcription** and **Speech**. Extraction and transcription do on demand what a chat
+does with an attachment, charged to you, under the same limits and privacy rules.
 
 **Document extraction.** Choose a PDF, a Word, Excel, PowerPoint, OpenDocument or EPUB file, or a PNG,
 JPEG or WebP image (up to **30 MB**), and get its text. For a PDF you can give a page range (`3`,
@@ -147,9 +147,14 @@ download it as `.md` or `.txt`.
 M4V, 3GP, WebM, MKV) up to **25 MB**. Pick the language if you know it. Download the text as `.txt`;
 there is no subtitle file.
 
-**Recent** keeps each run, with the file and its results, **until you delete it**. **Open** shows the
-result again; **Run again with these options** reuses the stored file. Running the same options again
-costs nothing. Deleting an entry removes the file and results for good.
+**Recent** keeps each extraction and transcription run, with the file and its results, **until you
+delete it**. **Open** shows the result again; **Run again with these options** reuses the stored file.
+Running the same options again costs nothing. Deleting an entry removes the file and results for good.
+
+**Speech.** Type up to **10,000 characters**, pick a voice and a speaking speed (0.25 to 4), and get an
+MP3 or WAV file to play or download, charged to you. If the model lists no voices, type a voice ID or
+leave **Voice** empty for the default one. The audio is not kept: download it before you leave the
+page. It needs a speech model, and a Pystino version with speech support.
 
 ## Turn details
 
