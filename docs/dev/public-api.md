@@ -274,8 +274,9 @@ export const GET = agentRoute(
   agent cards use (`codeInboxCards.ts`, `approvalSummary.ts`, `approvalText.ts`, `withReviewNote`).
 - **`POST /agents/approvals` reads the ask from the computer first** and forwards only a listed action
   of a listed ask. An accept carries in `content` a digest of the ask as listed (the tool call's
-  tool, class, metadata, patterns, always and secret fields, or the questions), compared with the ask
-  as it is when answered (`approval_changed`); a decline needs none. A relay ask also carries its
+  tool, class, read-only flag, metadata, patterns, always, reviewer's note and secret fields, or the
+  questions), compared with the ask as it is when answered. An accept of a changed ask, or without
+  its digest, is `approval_changed`; a decline needs none. A relay ask also carries its
   ticket hash, and is approvable only while Cerea holds that unanswered ticket. An ask a reviewer is
   deciding is not listed, so it cannot be answered. Answers to one ask run one at a time. This is stricter than the web's route, which forwards
   what it is given.
@@ -285,7 +286,11 @@ export const GET = agentRoute(
   saved profiles) with `appSignInId`. Other approvals leave no row in either interface.
 - **`PATCH /agents/auto-approval`** writes what is sent over the settings as stored when saving, not
   as read before the gateway was asked. Saves of one user, the web's included, run one at a time.
-  A model is checked against the catalogue only when it differs from the stored one.
+  A model is checked against the catalogue when it differs from the stored one, and when the reviewer
+  is turned on; turning it off and changing the kinds of request check nothing.
+- **A save re-sends the per-kind map** to the sessions on Auto, in a queue of the user's own, apart
+  from the one saves wait in: the computers end with the newest map, and no save waits on one to be
+  stored.
 
 ## Files of a workspace
 
