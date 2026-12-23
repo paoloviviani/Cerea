@@ -1,8 +1,8 @@
 /**
- * Tools, through the real app against the mock gateway: one sidebar entry, three sections (Schedules,
- * Document extraction, Transcription), each its own address; on a phone the sections are one switcher.
+ * Tools, through the real app against the mock gateway: one sidebar entry, four sections (Schedules,
+ * Document extraction, Transcription, Speech), each its own address; on a phone the sections are one switcher.
  * A recording and a document go through the standalone tools to the mock's `/v1/audio/transcriptions`
- * and `/v1/ocr` as the signed-in user, and the old `/schedules` addresses redirect with their query.
+ * and `/v1/ocr` as the signed-in user, text goes to `/v1/audio/speech` and back as audio, and the old `/schedules` addresses redirect with their query.
  *
  * Signed in with a seeded session that carries a gateway token, as `composer-audio.spec` does: a
  * session-only visitor has no credential to call the gateway with.
@@ -89,7 +89,7 @@ test("@smoke Tools on a phone: switch between Schedules, Transcription and Docum
 	await expect(switcher).toBeVisible();
 	expect(await horizontalOverflow(page)).toEqual([]);
 
-	// The switcher lists the three sections; pick Transcription.
+	// The switcher lists the sections; pick Transcription.
 	await switcher.click();
 	await page.getByRole("link", { name: "Transcription" }).click();
 	await expect(page).toHaveURL(/\/tools\/transcription$/);
@@ -209,4 +209,37 @@ test("desktop: the sections are a tab row, each its own address", async ({ page,
 		"aria-current",
 		"page"
 	);
+});
+
+test("Speech: a voice from the model's list, then play and download the audio", async ({
+	page,
+	db,
+	session,
+	mockOpenAI,
+}) => {
+	await signIn(db, session.sessionId);
+	await page.goto(`${E2E_APP_BASE}/tools/speech`);
+	await hydrated(page);
+
+	// The model's own default is preselected.
+	await expect(page.getByLabel("Voice", { exact: true })).toHaveValue("bass");
+	await page.getByLabel("Text to speak").fill("Good morning.");
+	await page.getByTestId("speech-submit").click();
+
+	const player = page.getByLabel("Audio of your text");
+	await expect(player).toBeVisible();
+	// The player really decodes it: half a second of audio.
+	await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.duration)).toBeCloseTo(0.5);
+	const download = page.waitForEvent("download");
+	await page.getByTestId("speech-download").click();
+	expect((await download).suggestedFilename()).toBe("speech.wav");
+
+	const calls = (await mockOpenAI.requests()).filter((r) => r.path === "/v1/audio/speech");
+	expect(calls).toHaveLength(1);
+	expect(calls[0].body).toMatchObject({
+		model: "mock-speech",
+		voice: "bass",
+		input: "Good morning.",
+		authorization: "Bearer e2e-tooler-token",
+	});
 });

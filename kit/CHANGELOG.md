@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Preview: native apps can work with coding agents.** `/chat/api/v3` now also covers workspaces, git, files, sessions and their live transcript, approvals, agent settings, terminals, schedules and cloud environments. Apps open terminals over a new WebSocket address, `/chat/api/v3/terminals/connect` (without `/chat` if the chat is served at the root). The kit's proxy passes it. If your own reverse proxy lets only some paths through, add it, with WebSocket upgrades. No other action needed on update.
+- **Tools has a Speech page.** Users turn text into an audio file, with a choice of voice and speed, and play or download it. It needs a Pystino version with speech models, and a speech model granted to the user's group. `CHAT_SPEECH_MODEL` (optional) names the default model. No action needed on update.
 - **A file a coding agent showed no longer says "Generating…" for ever.** Files not opened yet show their kind. An opened file says "Reading the file…" while it loads, and says so when it could not be read. No action needed on update.
 - **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
 - **On a phone, the scroll arrows no longer cover the buttons of a coding agent's request in a chat.** No action needed on update.
