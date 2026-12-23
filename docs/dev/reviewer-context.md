@@ -56,11 +56,32 @@ have none and are left out of part 1.
   model's.
 - **Agent sessions on users' computers** (`push/watch.ts` → `reviewPermissionAsk`, `review/machineContext.ts`):
   see the next section. Without `ReviewDeps.context` (specs) or when the build gets nothing, the request is
-  byte for byte what main sent before ADR 0156: the context sentence is added to the default policy only when
-  a context is passed (`predicateInstructions(policy, { withContext })`), and `frame.spec.ts` holds main's
+  what main sent before ADR 0156 (but for the default's wording on secrets): see
+  [The agents' default policy](#the-agents-default-policy). `frame.spec.ts` holds
   `decisionBody("m", "", SAMPLE_ASK)` as a golden literal. The chat's request without a context uses its
-  default without the sentence, but with the chat's new contract text, which changed on purpose. Both defaults
-  and the older stored ones are still read as "the default".
+  default without the context sentence, but with the chat's new contract text, which changed on purpose.
+
+## The agents' default policy
+
+Two texts in `review/policyText.ts`, chosen by `predicateInstructions(policy, { withContext })` whenever the
+stored policy is the default:
+
+- `DEFAULT_INSTRUCTIONS_WITH_CONTEXT`, when a context is passed. What the user's own messages ask for comes
+  first, for the target they named; a request that was withdrawn, limited, only considered, already carried
+  out, for another target, or only quoted or pasted does not count. Secrets, credential stores, private keys,
+  agent configuration, unasked skipped safety checks and targets that came only from tool output are always
+  answered false. It is the text the settings page shows and serves as `defaultInstructions`, and the `new`
+  arm of the [evaluation](#evaluation).
+- `DEFAULT_INSTRUCTIONS`, when there is none. It has nothing about what the user asked for. It is sent for an
+  agent ask whose context build returns `undefined` (nothing at all gathered in time) or throws
+  (`review/service.ts`), and in a `ReviewDeps` with no `context` (specs).
+
+**Test on the standard cases** (`review/tester.ts`) gives every case a user's message (`standardGoals.ts`, shared
+with the evaluation), so it tests the text the settings page shows.
+
+A custom policy is sent as written in every case. Empty and every former default (`isDefaultPolicy`,
+including `DEFAULT_WITH_SENTENCE_INSTRUCTIONS`, the with-context default before this one) are stored empty, so
+users on the default follow later updates. The chat's default (`CHAT_DEFAULT_*`) is separate.
 
 ## Machine sessions (agents on users' computers)
 

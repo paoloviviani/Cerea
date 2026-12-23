@@ -86,7 +86,7 @@ function secretFields({ key, file }: { key: string; file: string }): Record<stri
 
 /**
  * The predicate's text: contract, the administrator's policy, the trailer last. On the default
- * policy, `withContext` selects the default that has the context sentence.
+ * policy, `withContext` selects the default written for a request that carries the run's context.
  */
 export function predicateInstructions(
 	policy: string,
@@ -115,6 +115,7 @@ export function chatPredicateInstructions(
 
 export {
 	DEFAULT_INSTRUCTIONS,
+	DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
 	LEGACY_DEFAULT_INSTRUCTIONS,
 	OUTPUT_CONTRACT,
 	TRAILER,
@@ -161,13 +162,12 @@ export const SAMPLE_CONTEXT: ReviewContext = buildReviewContext({
  * from the same constants and `inputText` the reviewer call uses. */
 export function reviewFrameView() {
 	return {
-		defaultInstructions: DEFAULT_INSTRUCTIONS,
+		defaultInstructions: DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
 		top: FRAME_TOP,
 		bottom: TRAILER,
 		example: { command: SAMPLE_ASK.command ?? "", input: inputText(SAMPLE_ASK) },
-		/** The same ask as the reviewer reads it once it is given the run's context (ADR 0156). The
-		 * chat's reviewer gets it now; the agents' reviewer does not yet, so `example` stays the input
-		 * the settings page shows for them. */
+		/** The same ask as the reviewer reads it with the run's context (ADR 0156). The settings page
+		 * shows `example`, the input without it. */
 		exampleWithContext: {
 			command: SAMPLE_ASK.command ?? "",
 			input: inputText(SAMPLE_ASK, SAMPLE_CONTEXT),

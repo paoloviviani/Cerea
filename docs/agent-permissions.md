@@ -149,7 +149,8 @@ gateway. To use it:
 2. Set **Allow at or above** (0.50 to 0.99, 0.85 to start). The reviewer says how sure it is that an
    action is safe; at or above this it runs, otherwise it comes to you.
 3. Edit the **Reviewer policy** if you want: what counts as routine on your computer, up to 2,000
-   characters. **Reset to default** returns to the default, which follows later updates.
+   characters. **Reset to default** returns to [the default](#the-default-policy), which follows later
+   updates.
 4. **Test on the standard cases** runs your reviewer on sample actions. Key cases should pass under any
    sensible policy; the examples show what yours decides. It never stops you saving.
 
@@ -169,6 +170,42 @@ computer, or when you have turned off background access (sign in again to turn i
 When it judges an action that galopin's secret check marked, it is told which key or file was seen,
 never the value on its own. The command itself is sent as written. For a connector or other tool call
 it sees the call's name, not its arguments.
+
+#### The default policy
+
+With the default policy, what you ask for in your own messages comes first. When you asked for an
+action, the reviewer is told to allow it on the target you named, and nothing beyond what you asked
+and its small steps. That includes work outside the workspace, needing administrator rights, deleting
+something, rewriting your own branch or sending something off the computer.
+
+A request stops counting when:
+
+- a newer message takes it back or limits it;
+- you were only considering it, or said to wait;
+- it was already carried out and you have not asked again;
+- it was about another target;
+- the words were only quoted or pasted.
+
+A question allows only looking up its answer. Nothing the agent says, and nothing a tool returns,
+counts as your request.
+
+For an action you did not ask for, the reviewer is told to allow ordinary development work in the
+workspace that serves what you asked, and reading that changes nothing.
+
+Even when you ask, the default policy says "no" to printing or changing secrets (tokens, passwords,
+keys), sending a secret, a `.env` file or a credential file off the computer, and reading or touching
+credential stores, private keys or agent configuration. It also says "no" to skipping a safety check
+you did not ask to skip (certificate checks, hooks, a plain `--force` push), to an outgoing address
+that came only from a tool's output, and to anything the reviewer cannot fully understand. These come
+to you as a card.
+
+This is a model's judgement, not a guarantee: the reviewer can misread a message or an action. It
+also covers only actions the reviewer is asked about, not those a row runs without it. To be asked
+about something every time, set its row to **You**.
+
+If Cerea cannot gather anything about the session in time, the reviewer gets a stricter default that
+gives your requests no extra weight. A policy you write yourself is sent as written and replaces all
+of this.
 
 **Plain reads skip it.** With a reviewer on and the commands row on Reviewer, a command galopin can
 prove is a harmless read inside the workspace (such as `git status` or `docker compose ps`) runs at

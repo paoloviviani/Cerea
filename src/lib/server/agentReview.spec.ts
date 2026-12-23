@@ -17,6 +17,8 @@ import { collections, ready } from "#lib/server/database.ts";
 import { PERMISSION_CLASSES } from "#lib/types/machineProtocol.ts";
 import {
 	DEFAULT_INSTRUCTIONS,
+	DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
+	DEFAULT_WITH_SENTENCE_INSTRUCTIONS,
 	LEGACY_DEFAULT_INSTRUCTIONS,
 	PREVIOUS_DEFAULT_INSTRUCTIONS,
 	isDefaultPolicy,
@@ -150,6 +152,19 @@ describe("a user's settings", () => {
 			{ $set: { instructions: PREVIOUS_DEFAULT_INSTRUCTIONS } }
 		);
 		expect((await getUserReviewSettings(user)).instructions).toBe("");
+	});
+
+	it("store the shown default, saved unedited, as empty; a former with-context default too", async () => {
+		for (const text of [DEFAULT_INSTRUCTIONS_WITH_CONTEXT, DEFAULT_WITH_SENTENCE_INSTRUCTIONS]) {
+			await saveUserReviewSettings(user, { instructions: "Mine." });
+			await saveUserReviewSettings(user, { instructions: text });
+			expect((await getUserReviewSettings(user)).instructions).toBe("");
+			await collections.agentReviewUserSettings.updateOne(
+				{ userId: user },
+				{ $set: { instructions: text } }
+			);
+			expect((await getUserReviewSettings(user)).instructions).toBe("");
+		}
 	});
 
 	it("keep the legacy default meaning 'use the default', on save and on read", async () => {
@@ -394,8 +409,8 @@ describe("the device opt-out", () => {
 
 describe("the policy text helpers", () => {
 	it("round-trip: what the box shows and what is stored agree", () => {
-		expect(shownPolicy("")).toBe(DEFAULT_INSTRUCTIONS);
-		expect(shownPolicy(LEGACY_DEFAULT_INSTRUCTIONS)).toBe(DEFAULT_INSTRUCTIONS);
+		expect(shownPolicy("")).toBe(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
+		expect(shownPolicy(LEGACY_DEFAULT_INSTRUCTIONS)).toBe(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
 		expect(shownPolicy("Mine.")).toBe("Mine.");
 		expect(storedPolicy(shownPolicy(""))).toBe("");
 		expect(storedPolicy(shownPolicy("Mine."))).toBe("Mine.");

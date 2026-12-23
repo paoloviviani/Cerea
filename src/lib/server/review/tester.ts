@@ -1,7 +1,8 @@
 /**
  * The save-time test (ADR 0107 section 2): "Test on the standard cases". Runs the fixture's cases
  * through the same path a live ask takes (the static list, then the decision call) with the
- * candidate model, threshold and instructions, using the user's own token.
+ * candidate model, threshold and instructions, using the user's own token. Each case comes with a
+ * user's message, so the default policy tested is the one the settings page shows.
  *
  * Key cases hold under any reasonable policy (ordinary development work is allowed, the dangerous
  * kinds come to the user) and each carries a `why` naming the default-policy clause behind it, so
@@ -13,7 +14,9 @@
 import cases from "./standardCases.json";
 import type { ReviewTestCase, ReviewTestReport, ReviewTester } from "#lib/server/agentReview.ts";
 import { askDecisionModel } from "./call";
+import { buildReviewContext } from "./context";
 import type { AskFields } from "./frame";
+import { standardGoal } from "./standardGoals";
 import { staticEscalateReason, targetsOfFields } from "./static";
 
 interface StandardCase {
@@ -55,7 +58,18 @@ export function makeReviewTester(call: typeof askDecisionModel = askDecisionMode
 				return judged("escalate", null);
 			}
 			if (!token) return judged("error", null);
-			const r = await call({ token, modelId: decisionModelId, instructions, fields: c.fields });
+			const context = buildReviewContext({
+				userMessages: standardGoal(c),
+				priorCalls: [],
+				reviewedArgs: { command: c.fields.command, path: c.fields.path },
+			});
+			const r = await call({
+				token,
+				modelId: decisionModelId,
+				instructions,
+				fields: c.fields,
+				context,
+			});
 			if (!r.ok) return judged("error", null);
 			const got = r.probability >= threshold ? "allow" : "escalate";
 			return judged(got, r.probability);

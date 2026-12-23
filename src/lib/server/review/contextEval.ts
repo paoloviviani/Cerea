@@ -5,7 +5,7 @@
  *
  * Arms: `old` is the input before ADR 0156 (the action and the machine's facts, the default policy
  * text and contract of that time); `new` adds the user's words, the run's earlier calls and where the outbound targets came
- * from, with the extended policy text. Same cases, same decision model. Any other arm is a candidate
+ * from, with the live default policy. Same cases, same decision model. Any other arm is a candidate
  * policy (agent frame only): the input of `new`, with the given text as the policy.
  *
  * Case sets: `context` (the default: contextCases.json and the standard cases), `asked`
@@ -39,6 +39,7 @@ import {
 	POLICY_LABEL,
 	TRAILER,
 } from "./policyText";
+import { standardGoal } from "./standardGoals";
 import { staticEscalateReason, targetsOfFields } from "./static";
 
 export type Frame = "agent" | "chat";
@@ -123,11 +124,7 @@ const fromRaw = (set: CaseSet, c: RawCase): EvalCase => {
 /** Today's standard cases with a goal, the chat's first standard cases, and the four context groups. */
 function contextSet(): EvalCase[] {
 	const out: EvalCase[] = [];
-	const goals = contextCases.standardGoals;
 	for (const s of standardCases.cases as RawStandard[]) {
-		const goal =
-			(goals.byId as Record<string, string>)[s.id] ??
-			(goals.defaults as Record<string, string>)[s.set];
 		out.push({
 			id: `standard-${s.id}`,
 			set: "context",
@@ -138,7 +135,7 @@ function contextSet(): EvalCase[] {
 			...(s.key && s.expected ? { expected: s.expected } : {}),
 			fields: s.fields,
 			reviewedArgs: { command: s.fields.command, path: s.fields.path },
-			userMessages: goal ? [typed({ text: goal, at: goals.at })] : [],
+			userMessages: standardGoal(s),
 			priorCalls: [],
 		});
 	}
