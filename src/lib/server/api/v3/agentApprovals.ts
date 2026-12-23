@@ -7,6 +7,7 @@
  * Every wire field of a pending ask is used here or left out by name, so that a new one fails
  * `npm run check`.
  */
+import { createHash } from "node:crypto";
 import type { AgentApprovalItem, agentRulesSchema } from "#lib/api/v3/agentApprovals.ts";
 import { m } from "#lib/paraglide/messages.js";
 import {
@@ -15,7 +16,9 @@ import {
 	replyQuestion,
 	type AskContext,
 } from "#lib/server/code/panel/approvals.ts";
+import { resolveReplyTarget } from "#lib/server/code/panel/lookup.ts";
 import { panelRefusal } from "#lib/server/code/panel/refusal.ts";
+import { findTicket } from "#lib/server/code/relay/tickets.ts";
 import { serializedFor } from "#lib/server/code/relay/limits.ts";
 import { isAskHeld } from "#lib/server/review/wording.ts";
 import { agentFactsOf, askedByLabel, relayFactsOf, relayTitleOf } from "#lib/utils/approvalText.ts";
@@ -142,6 +145,52 @@ const relayOf = (request: PendingPermission["request"]) => {
 	return relay && typeof relay === "object" ? (relay as RelayCardView) : undefined;
 };
 
+/**
+ * What an accept is bound to: a hash of the ask's own content, keys in a fixed order. An id says
+ * which ask, not what it asks: an engine may use one again for something else.
+ */
+const digest = (content: unknown) =>
+	createHash("sha256")
+		.update(
+			JSON.stringify(content, (_key, value) =>
+				value && typeof value === "object" && !Array.isArray(value)
+					? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+					: value
+			)
+		)
+		.digest("base64url");
+
+/** Everything of a tool ask that decides what allowing it does. */
+const permissionDigest = (request: PendingPermission["request"]) => {
+	const { tool, class: kind, metadata, patterns, always, secretKey, secretFile } = request;
+	return digest({ tool, class: kind, metadata, patterns, always, secretKey, secretFile });
+};
+
+/**
+ * The asks as this interface shows and answers them. A relayed ask can be allowed only while
+ * Cerea holds the unanswered ticket its card carries: without it (expired, or revoked because a
+ * reply got no answer) it is shown as one that cannot be approved.
+ */
+export async function shownAsks(link: AskContext["link"], deviceId: string) {
+	const pending = await pendingAsks(link, deviceId);
+	const permissions = await Promise.all(
+		pending.permissions.map(async (row) => {
+			const relay = relayOf(row.request);
+			if (!relay?.approvable) return row;
+			const held = await findTicket(deviceId, row.request.id);
+			const live =
+				held?.state === "asked" &&
+				held.hash === relay.ticket &&
+				held.callerSessionId === row.sessionId &&
+				held.expiresAt.getTime() > Date.now();
+			if (live) return row;
+			const metadata = { relay: { approvable: false } };
+			return { ...row, request: { ...row.request, metadata } };
+		})
+	);
+	return { ...pending, permissions };
+}
+
 /** One tool ask as its card words it and offers it. Call inside the user's locale. */
 export function permissionItem(row: PendingPermission, computerId: string): AgentApprovalItem {
 	const request = row.request;
@@ -193,11 +242,12 @@ export function permissionItem(row: PendingPermission, computerId: string): Agen
 	const offersAlways = !galopin && !relay && tool !== "doom_loop";
 	const covers = offersAlways ? alwaysCovers(request) : undefined;
 	const ticket = relay?.approvable ? relay.ticket : undefined;
+	const shown = permissionDigest(request);
 	const confirm = item.risks.some((risk) => CONFIRM_ALWAYS_TAGS.has(risk.id as never));
 	const always = covers && {
 		label: tool === "edit" ? m["chat.approval.always_edits"]() : m["chat.approval.always"](),
 		action: "accept" as const,
-		content: { scope: "always" },
+		content: { scope: "always", shown },
 		help: [
 			...(confirm ? [m["chat.approval.always_confirm"]()] : []),
 			m["chat.approval.always_covers"]({
@@ -227,7 +277,7 @@ export function permissionItem(row: PendingPermission, computerId: string): Agen
 						{
 							label: m["chat.approval.allow_once"](),
 							action: "accept" as const,
-							content: { scope: "once", ...(ticket ? { ticket } : {}) },
+							content: { scope: "once", shown, ...(ticket ? { ticket } : {}) },
 						},
 					]
 				: []),
@@ -237,7 +287,16 @@ export function permissionItem(row: PendingPermission, computerId: string): Agen
 
 export function questionItem(row: PendingQuestion, computerId: string): AgentApprovalItem {
 	const card = questionToElicitation(row.request.id, row.request.questions);
-	return { ...base(row, computerId), id: row.request.id, ...questionWords(card) };
+	const words = questionWords(card);
+	const shown = digest(row.request.questions);
+	return {
+		...base(row, computerId),
+		id: row.request.id,
+		...words,
+		actions: words.actions.map((offered) =>
+			offered.action === "accept" ? { ...offered, content: { shown } } : offered
+		),
+	};
 }
 
 const keyOf = (item: { agentId: string; id: string }) => `${item.agentId} ${item.id}`;
@@ -266,14 +325,15 @@ const answered = () =>
 
 /** The decision of one of the listed actions, or a refusal. */
 function decisionOf(item: AgentApprovalItem, { action, content = {} }: Answer) {
-	const { scope, ticket, ...rest } = content;
+	const { scope, ticket, shown, ...rest } = content;
 	if (Object.keys(rest).length) throw notListed();
 	const listed = item.actions.find(
 		(offered) => offered.action === action && offered.content?.scope === scope
 	);
-	// A card that carried a ticket and can no longer be allowed has changed.
-	if (!listed) throw action === "accept" && ticket !== undefined ? changed() : notListed();
-	if (listed.content?.ticket !== ticket) throw changed();
+	// An accept that carries what a card carried, and is not offered any more: the ask has changed.
+	const carried = ticket !== undefined || shown !== undefined;
+	if (!listed) throw action === "accept" && carried ? changed() : notListed();
+	if (listed.content?.ticket !== ticket || listed.content?.shown !== shown) throw changed();
 	return {
 		decision:
 			action === "decline"
@@ -317,7 +377,7 @@ async function forwarded<T>(send: () => Promise<T>): Promise<T> {
 		if (panelRefusal(err)?.code !== "computer_did_not_answer") throw err;
 		throw new ApiProblem(
 			"computer_did_not_answer",
-			"The computer did not answer, so it is not known whether your answer arrived. Read the approvals again: if this one is still there, it did not."
+			"The computer did not answer, so it is not known whether your answer arrived. Read the approvals again: if this one is still listed, answer it with the actions it lists now."
 		);
 	}
 }
@@ -329,19 +389,31 @@ async function forwarded<T>(send: () => Promise<T>): Promise<T> {
  */
 export function answerAsk(ctx: AskContext, answer: Answer): Promise<void> {
 	return serializedFor(`v3-answer:${ctx.deviceId}:${answer.agentId}:${answer.id}`, async () => {
-		const pending = await pendingAsks(ctx.link, ctx.deviceId);
-		const mine = (row: PendingPermission | PendingQuestion) =>
-			row.sessionId === answer.agentId && row.request.id === answer.id;
-		const permission = pending.permissions.find(mine);
-		const question = pending.questions.find(mine);
+		const read = async () => {
+			const pending = await shownAsks(ctx.link, ctx.deviceId);
+			const mine = (row: PendingPermission | PendingQuestion) =>
+				row.sessionId === answer.agentId && row.request.id === answer.id;
+			return {
+				pending,
+				permission: pending.permissions.find(mine),
+				question: pending.questions.find(mine),
+			};
+		};
+		let asks = await read();
+		const row = asks.permission ?? asks.question;
+		if (row?.rootId && row.rootId !== row.sessionId) {
+			// Looking a sub-agent up is a call to the computer: read the ask again after it, so that
+			// what is compared is what is there when the answer is forwarded.
+			await resolveReplyTarget(ctx.link, row.rootId, row.sessionId);
+			asks = await read();
+		}
+		const { pending, permission, question } = asks;
 		if (permission) {
 			const item = permissionItem(permission, ctx.deviceId);
 			const { decision, ticket } = decisionOf(item, answer);
 			const reply = await forwarded(() =>
 				replyPermission(ctx, {
-					// As the web answers a sub-agent's ask: through its root, naming the child.
-					sessionId: permission.rootId || permission.sessionId,
-					childSessionId: permission.sessionId,
+					sessionId: permission.sessionId,
 					requestId: answer.id,
 					decision,
 					ticket,
@@ -351,17 +423,17 @@ export function answerAsk(ctx: AskContext, answer: Answer): Promise<void> {
 			return;
 		}
 		if (question) {
-			if (answer.action === "decline" && Object.keys(answer.content ?? {}).length) {
-				throw notListed();
+			let answers: string[][] | undefined;
+			if (answer.action === "decline") {
+				if (Object.keys(answer.content ?? {}).length) throw notListed();
+			} else {
+				const { shown, ...fields } = answer.content ?? {};
+				if (shown !== digest(question.request.questions)) throw changed();
+				answers = answersOf(question.request.questions, fields);
 			}
-			const answers =
-				answer.action === "accept"
-					? answersOf(question.request.questions, answer.content)
-					: undefined;
 			await forwarded(() =>
 				replyQuestion(ctx.link, {
-					sessionId: question.rootId || question.sessionId,
-					childSessionId: question.sessionId,
+					sessionId: question.sessionId,
 					requestId: answer.id,
 					decision: answer.action,
 					answers,

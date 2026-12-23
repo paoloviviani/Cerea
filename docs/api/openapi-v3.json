@@ -999,7 +999,7 @@
 			},
 			"post": {
 				"operationId": "answerAgentApproval",
-				"summary": "Answer one ask with one of its listed actions: send that action's `action` and `content` as they are. For a question's `accept`, send the answers in `content` instead, one per field (`q0`, `q1`, …): a string, or a list of strings where the field takes several. The ask is read from the computer again first: one that changed is `approval_changed` (show it again), one that no longer waits is `already_answered`, one that is not this session's is `not_found`. After `computer_did_not_answer` it is not known whether the answer arrived: read the list, and if the ask is still there it did not.",
+				"summary": "Answer one ask with one of its listed actions: send that action's `action` and `content` as they are. For a question's `accept`, add the answers to that `content`, one per field (`q0`, `q1`, …): a string, or a list of strings where the field takes several. The `content` of an `accept` ties the answer to what was shown. The ask is read from the computer again first: one that changed since it was listed, or an `accept` without its listed `content`, is `approval_changed` (show it again), one that no longer waits is `already_answered`, one that is not this session's is `not_found`. After `computer_did_not_answer` it is not known whether the answer arrived: read the list, and if the ask is still listed, answer it with the actions it lists now. A call to another computer may no longer offer to allow it: it can then only be declined.",
 				"tags": [
 					"agents"
 				],

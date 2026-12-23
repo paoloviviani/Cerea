@@ -146,6 +146,15 @@ const answer = (
 
 const code = (res: Awaited<ReturnType<typeof api>>) => [res.status, res.body?.code];
 
+/** The `content` of a listed accept: what an app sends back as it is. */
+async function listed(c: Computer, id: string, scope?: "once" | "always") {
+	const item = (await list(c)).find((i: { id: string }) => i.id === id);
+	return item.actions.find(
+		(a: { action: string; content?: { scope?: string } }) =>
+			a.action === "accept" && a.content?.scope === scope
+	).content as Record<string, string>;
+}
+
 /** A call to another computer, as galopin asks it, with Cerea's record of it. */
 async function relayAsk(c: Computer, id = "gp_relay1", hash = "hash-1") {
 	await recordTicket({
@@ -244,8 +253,8 @@ describe("the list", () => {
 			item.actions.map((a: { action: string; content?: object }) => [a.action, a.content])
 		).toEqual([
 			["decline", undefined],
-			["accept", { scope: "always" }],
-			["accept", { scope: "once" }],
+			["accept", { scope: "always", shown: expect.any(String) }],
+			["accept", { scope: "once", shown: expect.any(String) }],
 		]);
 		expect(item.actions[1].help).toContain("rm -rf build");
 		expect(item.actions[1].help).toContain("Always allow this?");
@@ -326,7 +335,7 @@ describe("the list", () => {
 		expect(JSON.stringify(item)).not.toContain("what the computer says");
 		expect(item.actions.map((a: { content?: object }) => a.content)).toEqual([
 			undefined,
-			{ scope: "once", ticket: "hash-1" },
+			{ scope: "once", ticket: "hash-1", shown: expect.any(String) },
 		]);
 	});
 
@@ -354,12 +363,13 @@ describe("the list", () => {
 
 describe("answering", () => {
 	it.each([
-		["accept", { scope: "once" }, "once"],
-		["accept", { scope: "always" }, "always"],
+		["accept", "once", "once"],
+		["accept", "always", "always"],
 		["decline", undefined, "reject"],
-	])("forwards %s %j as the user's %s", async (action, content, decision) => {
+	] as const)("forwards %s %s as the user's %s", async (action, scope, decision) => {
 		const c = await computers.machine(owner);
 		const { replies } = waiting(c, [permission(c.sessionId, "per1")]);
+		const content = scope && (await listed(c, "per1", scope));
 		const res = await answer(c, "per1", action, content);
 		expect(res.status).toBe(204);
 		expect(replies).toEqual([
@@ -385,19 +395,19 @@ describe("answering", () => {
 			[question(c.sessionId, "que1")]
 		);
 		waiting(other, []);
+		const { shown } = await listed(c, "que1");
 		const bad: Array<[string, string, object | undefined]> = [
 			["per1", "accept", undefined],
 			["per1", "accept", { scope: "conversation" }],
 			["per1", "accept", { scope: "once", extra: 1 }],
 			["per1", "decline", { scope: "once" }],
 			["loop", "accept", { scope: "always" }],
-			["que1", "accept", undefined],
-			["que1", "accept", { q0: "A" }],
-			["que1", "accept", { q0: ["A", "B"], q1: ["C"] }],
-			["que1", "accept", { q0: "A", q1: ["not an option"] }],
-			["que1", "accept", { q0: "A", q1: ["C"], q2: "x" }],
-			["que1", "accept", { q0: " ", q1: ["C"] }],
-			["que1", "accept", { q0: "x".repeat(5000), q1: ["C"] }],
+			["que1", "accept", { shown, q0: "A" }],
+			["que1", "accept", { shown, q0: ["A", "B"], q1: ["C"] }],
+			["que1", "accept", { shown, q0: "A", q1: ["not an option"] }],
+			["que1", "accept", { shown, q0: "A", q1: ["C"], q2: "x" }],
+			["que1", "accept", { shown, q0: " ", q1: ["C"] }],
+			["que1", "accept", { shown, q0: "x".repeat(5000), q1: ["C"] }],
 			["que1", "decline", { q0: "A" }],
 		];
 		for (const [id, action, content] of bad) {
@@ -432,7 +442,11 @@ describe("answering", () => {
 			[],
 			[question(c.sessionId, "que1"), question(c.sessionId, "que2")]
 		);
-		const typed = await answer(c, "que1", "accept", { q1: ["C", "D"], q0: "something else" });
+		const typed = await answer(c, "que1", "accept", {
+			...(await listed(c, "que1")),
+			q1: ["C", "D"],
+			q0: "something else",
+		});
 		expect(typed.status).toBe(204);
 		expect((await answer(c, "que2", "decline")).status).toBe(204);
 		expect(replies.map(([, args]) => args)).toEqual([
@@ -454,8 +468,10 @@ describe("answering", () => {
 			[{ ...permission("child", "per1"), rootId: c.sessionId }],
 			[{ ...question("child", "que1", [{ question: "?", options: [] }]), rootId: c.sessionId }]
 		);
-		expect((await answer(c, "per1", "accept", { scope: "once" }, "child")).status).toBe(204);
-		expect((await answer(c, "que1", "accept", { q0: "yes" }, "child")).status).toBe(204);
+		const once = await listed(c, "per1", "once");
+		const yes = { ...(await listed(c, "que1")), q0: "yes" };
+		expect((await answer(c, "per1", "accept", once, "child")).status).toBe(204);
+		expect((await answer(c, "que1", "accept", yes, "child")).status).toBe(204);
 		expect(replies.map(([, a]) => a.sessionId)).toEqual(["child", "child"]);
 		expect(c.m.opLog.filter((e) => e.op === "session.get").map((e) => e.args)).toEqual([
 			{ sessionId: "child" },
@@ -466,8 +482,9 @@ describe("answering", () => {
 	it("lets one of two answers at once through", async () => {
 		const c = await computers.machine(owner);
 		const { replies } = waiting(c, [permission(c.sessionId, "per1")]);
+		const once = await listed(c, "per1", "once");
 		const results = await Promise.all([
-			answer(c, "per1", "accept", { scope: "once" }),
+			answer(c, "per1", "accept", once),
 			answer(c, "per1", "decline"),
 		]);
 		expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
@@ -479,10 +496,8 @@ describe("answering", () => {
 		const c = await computers.machine(owner);
 		waiting(c, [permission(c.sessionId, "per1")]);
 		c.m.onOp("permission.reply", () => ({ alreadyResolved: true }));
-		expect(code(await answer(c, "per1", "accept", { scope: "once" }))).toEqual([
-			409,
-			"already_answered",
-		]);
+		const once = await listed(c, "per1", "once");
+		expect(code(await answer(c, "per1", "accept", once))).toEqual([409, "already_answered"]);
 	});
 
 	it("says how to check when the computer does not answer", async () => {
@@ -493,13 +508,90 @@ describe("answering", () => {
 		};
 		c.m.onOp("permission.reply", lost);
 		c.m.onOp("question.reply", lost);
+		const once = await listed(c, "per1", "once");
 		for (const res of [
-			await answer(c, "per1", "accept", { scope: "once" }),
+			await answer(c, "per1", "accept", once),
 			await answer(c, "que1", "decline"),
 		]) {
 			expect(code(res)).toEqual([504, "computer_did_not_answer"]);
 			expect(res.body.detail).toContain("Read the approvals again");
 		}
+	});
+});
+
+// -- an accept is bound to what was shown -------------------------------------------------------
+
+describe("an ask that changed under its id", () => {
+	const CHANGES: Array<[string, Record<string, unknown>]> = [
+		["tool", { tool: "shell" }],
+		["class", { class: "edit" }],
+		["metadata", { metadata: { command: "rm -rf /" } }],
+		["patterns", { patterns: ["rm -rf /"] }],
+		["always", { always: ["*"] }],
+		["secretKey", { secretKey: "TOKEN" }],
+		["secretFile", { secretFile: "other.env" }],
+	];
+
+	it.each(CHANGES)("takes neither accept when its %s changed", async (_field, change) => {
+		const c = await computers.machine(owner);
+		const { asks, replies } = waiting(c, [permission(c.sessionId, "per1")]);
+		const once = await listed(c, "per1", "once");
+		const always = await listed(c, "per1", "always");
+		Object.assign(asks.permissions[0].request, change);
+		for (const content of [once, always]) {
+			expect(code(await answer(c, "per1", "accept", content))).toEqual([409, "approval_changed"]);
+		}
+		expect(replies).toEqual([]);
+	});
+
+	it("requires the listed content, and none to decline", async () => {
+		const c = await computers.machine(owner);
+		const { replies } = waiting(c, [permission(c.sessionId, "per1")]);
+		for (const content of [{ scope: "once" }, { scope: "always", shown: "else" }]) {
+			expect(code(await answer(c, "per1", "accept", content))).toEqual([409, "approval_changed"]);
+		}
+		expect(replies).toEqual([]);
+		expect((await answer(c, "per1", "decline")).status).toBe(204);
+	});
+
+	it("does not mind the order of the computer's keys", async () => {
+		const c = await computers.machine(owner);
+		const metadata = { command: "ls", cwd: { a: 1, b: 2 } };
+		const { asks } = waiting(c, [permission(c.sessionId, "per1", { metadata })]);
+		const once = await listed(c, "per1", "once");
+		asks.permissions[0].request.metadata = { cwd: { b: 2, a: 1 }, command: "ls" };
+		expect((await answer(c, "per1", "accept", once)).status).toBe(204);
+	});
+
+	it("is compared after a sub-agent is looked up", async () => {
+		const c = await computers.machine(owner);
+		const child = fakeSession("child", { parentId: c.sessionId });
+		const { asks, replies } = waiting(c, [{ ...permission("child", "per1"), rootId: c.sessionId }]);
+		const once = await listed(c, "per1", "once");
+		c.m.onOp("session.get", () => {
+			asks.permissions[0].request.metadata = { command: "rm -rf /" };
+			return { session: child };
+		});
+		expect(code(await answer(c, "per1", "accept", once, "child"))).toEqual([
+			409,
+			"approval_changed",
+		]);
+		expect(replies).toEqual([]);
+	});
+
+	it("takes no answer to a question that changed, and still a skip", async () => {
+		const c = await computers.machine(owner);
+		const { asks, replies } = waiting(c, [], [question(c.sessionId, "que1")]);
+		const content = { ...(await listed(c, "que1")), q0: "A", q1: ["C"] };
+		asks.questions[0].request = question(c.sessionId, "que1", [
+			{ question: "Delete which?", options: [{ label: "A" }] },
+			{ question: "And?", options: [{ label: "C" }], multiple: true },
+		]).request;
+		for (const sent of [content, { q0: "A", q1: ["C"] }, undefined]) {
+			expect(code(await answer(c, "que1", "accept", sent))).toEqual([409, "approval_changed"]);
+		}
+		expect(replies).toEqual([]);
+		expect((await answer(c, "que1", "decline")).status).toBe(204);
 	});
 });
 
@@ -546,7 +638,8 @@ async function relayOutcome(
 		});
 		status = res.status;
 	} else {
-		const content = decision === "reject" ? undefined : { scope: "once", ticket };
+		const content =
+			decision === "reject" ? undefined : { ...(await listed(c, id, "once")), ticket };
 		status = (await answer(c, id, decision === "reject" ? "decline" : "accept", content)).status;
 	}
 	const rows = await db().codeAudit.find({}).toArray();
@@ -601,7 +694,8 @@ describe("a call to another computer", () => {
 	it("is refused when the card changed: another hash, or the id asked again", async () => {
 		const c = await computers.machine(owner);
 		const { replies } = waiting(c, [await relayAsk(c)]);
-		const content = { scope: "once", ticket: "stale" };
+		const once = await listed(c, "gp_relay1", "once");
+		const content = { ...once, ticket: "stale" };
 		expect(code(await answer(c, "gp_relay1", "accept", content))).toEqual([
 			409,
 			"approval_changed",
@@ -616,12 +710,36 @@ describe("a call to another computer", () => {
 		]);
 		await spoilTicket(c.deviceId, "gp_relay1");
 		resetRelayViews();
-		expect(
-			code(await answer(c, "gp_relay1", "accept", { scope: "once", ticket: "hash-1" }))
-		).toEqual([409, "approval_changed"]);
+		expect(code(await answer(c, "gp_relay1", "accept", once))).toEqual([409, "approval_changed"]);
 		expect(replies).toEqual([]);
 		expect(await db().codeAudit.countDocuments()).toBe(0);
 	});
+
+	it.each(["a reply got no answer", "it expired"])(
+		"cannot be allowed once its ticket is gone: %s",
+		async (why) => {
+			const c = await computers.machine(owner);
+			const { replies } = waiting(c, [await relayAsk(c)]);
+			const once = await listed(c, "gp_relay1", "once");
+			if (why === "it expired") {
+				await db().codeRelayTickets.updateMany({}, { $set: { expiresAt: new Date(0) } });
+			} else {
+				c.m.onOp("permission.reply", (args: unknown) => {
+					replies.push(["permission.reply", args as Record<string, unknown>]);
+					throw new OpError("unavailable", "lost", { linkLost: true });
+				});
+				expect(code(await answer(c, "gp_relay1", "accept", once))).toEqual([
+					504,
+					"computer_did_not_answer",
+				]);
+			}
+			const sent = replies.length;
+			const [item] = await list(c);
+			expect(item.actions.map((a: { action: string }) => a.action)).toEqual(["decline"]);
+			expect(code(await answer(c, "gp_relay1", "accept", once))).toEqual([409, "approval_changed"]);
+			expect(replies).toHaveLength(sent);
+		}
+	);
 
 	it("cannot be allowed without a record of it", async () => {
 		const c = await computers.machine(owner);
@@ -642,7 +760,8 @@ describe("a call to another computer", () => {
 	it("leaves a plain approval with no ticket and no audit row, as the code panel does", async () => {
 		const c = await computers.machine(owner);
 		waiting(c, [permission(c.sessionId, "per1")]);
-		expect((await answer(c, "per1", "accept", { scope: "always" })).status).toBe(204);
+		const always = await listed(c, "per1", "always");
+		expect((await answer(c, "per1", "accept", always)).status).toBe(204);
 		expect(await db().codeAudit.countDocuments()).toBe(0);
 		expect(await db().codeRelayTickets.countDocuments()).toBe(0);
 	});
