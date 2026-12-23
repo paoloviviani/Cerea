@@ -108,8 +108,8 @@ rows = tools.call("search_issues", query="label:bug")
 Each call passes the same checks as one the assistant makes: the tools enabled for the chat, approval
 cards, the blocker and the audit. A tool set to ask shows its card and the run waits, up to about three
 minutes. The sandbox still has no network and no credentials. Limits: 100 calls a run, 4 MiB a result,
-16 MiB a run. `execute_code`, `agent_start`, `agent_send` and tools that wait on a question cannot be
-called. Output of a run that used tools is treated as untrusted. A background thread left by an earlier
+16 MiB a run. `execute_code`, `agent_start`, `agent_send`, `agent_stop`, `agent_delete` and tools that wait on a question
+cannot be called. Output of a run that used tools is treated as untrusted. A background thread left by an earlier
 run in the same sandbox can still make calls during a later one, which are attributed to the later run.
 
 ## A separate sandbox host

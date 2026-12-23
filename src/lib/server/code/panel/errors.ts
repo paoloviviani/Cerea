@@ -3,7 +3,7 @@
  */
 import { error } from "@sveltejs/kit";
 import { OpError } from "#lib/types/machineProtocol.ts";
-import { isSessionAlreadyGone, readableBackendMessage } from "#lib/server/code/sessionRemoval.ts";
+import { readableBackendMessage } from "#lib/server/code/sessionRemoval.ts";
 
 /** A provider list asked for the composer's folder. A machine that does not
  * know that workspace (not registered yet, removed, or another machine's)
@@ -56,16 +56,5 @@ export async function callOp<T>(fn: () => Promise<T>): Promise<T> {
 			}
 		}
 		throw err;
-	}
-}
-
-/** Archiving or deleting a session that is no longer on the computer is the state asked
- * for, not a failure: the machine's "not found" and opencode's `SessionNotFoundError`
- * both count as done. Other errors pass through to `callOp`. */
-export async function orAlreadyGone(call: Promise<unknown>): Promise<void> {
-	try {
-		await call;
-	} catch (err) {
-		if (!isSessionAlreadyGone(err)) throw err;
 	}
 }

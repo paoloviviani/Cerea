@@ -46,6 +46,7 @@
 	on a given engine.
 -->
 <script lang="ts">
+	import { findOfferedModel } from "#lib/utils/activeModel.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { onMount } from "svelte";
 	import Modal from "#lib/components/Modal.svelte";
@@ -143,7 +144,8 @@
 			// The list is optional: without it the session uses the computer's default.
 		}
 		if (defaultModelId) {
-			if (models.some((x) => x.id === defaultModelId)) modelId = defaultModelId;
+			const offered = findOfferedModel(models, defaultModelId);
+			if (offered) modelId = offered.id;
 			else modelNote = models.length > 0;
 		}
 	}

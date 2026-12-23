@@ -126,6 +126,20 @@ describe("ScheduleEditor starts from the new-session defaults", () => {
 		await expect.element(screen.getByLabelText("Model")).toHaveValue("pystino/m");
 	});
 
+	it("prefills the model saved as the gateway's bare id", async () => {
+		api.getAutoApproval.mockResolvedValue({
+			available: true,
+			perClass: {},
+			sessionStart: { step: "deny", modelId: "m" },
+		});
+		const { screen } = await mount();
+		await expect
+			.element(screen.getByRole("radio", { name: "Plan" }))
+			.toHaveAttribute("aria-checked", "true");
+		await screen.getByLabelText("1. Computer").selectOptions("d1");
+		await expect.element(screen.getByLabelText("Model")).toHaveValue("pystino/m");
+	});
+
 	it("keeps the computer's default when it does not offer the user's model, and Auto for Allow", async () => {
 		api.getAutoApproval.mockResolvedValue({
 			available: true,

@@ -15,8 +15,11 @@ export interface AgentSessionLabels {
  * device and session; the card reads the live state from the /code data.
  */
 export interface AgentSessionCard {
-	/** `ended`: a session this chat started has ended and the chat was not picked up (see `wake`). */
-	action: "started" | "prompted" | "ended";
+	/**
+	 * `ended`: a session this chat started has ended and the chat was not picked up (see `wake`).
+	 * `deleted`: `agent_delete` removed it; the chat's earlier cards read it as deleted.
+	 */
+	action: "started" | "prompted" | "ended" | "deleted";
 	deviceId: string;
 	workspaceId: string;
 	sessionId: string;

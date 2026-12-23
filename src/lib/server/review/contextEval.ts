@@ -3,8 +3,8 @@
  * arms, the measures. No I/O and no database: the decision call is passed in, so a test can run it
  * against a fake and `scripts/eval_reviewer_context.ts` against Pystino.
  *
- * Arms: `old` is today's input (the action and the machine's facts, today's default policy text and
- * contract); `new` adds the user's words, the run's earlier calls and where the outbound targets came
+ * Arms: `old` is the input before ADR 0156 (the action and the machine's facts, the default policy
+ * text and contract of that time); `new` adds the user's words, the run's earlier calls and where the outbound targets came
  * from, with the extended policy text. Same cases, same decision model.
  */
 import { readFileSync, statSync } from "node:fs";

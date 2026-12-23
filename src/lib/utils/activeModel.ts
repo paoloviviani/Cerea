@@ -20,3 +20,21 @@ export function resolveActiveModel<T extends ActiveModelCandidate>(
 	if (modelId) return models?.find((model) => model.id === modelId);
 	return models?.find((model) => model.isDefault);
 }
+
+/**
+ * The model a computer offers for the user's saved default for new sessions. The default is saved
+ * as the gateway's bare id, while opencode lists the same model as `pystino/<id>` (Vibe and goose
+ * list it bare): the exact id first, else that one. Never another prefix: `opencode/<id>` is a
+ * different, unmetered model, and so is one another provider lists under the same id.
+ */
+export function findOfferedModel<T extends { id: string; providerId?: string | null }>(
+	models: T[],
+	saved: string
+): T | undefined {
+	const own = (model: T) =>
+		!model.providerId || model.providerId === "pystino" || model.id.startsWith("pystino/");
+	return (
+		models.find((model) => model.id === saved && own(model)) ??
+		models.find((model) => model.id === `pystino/${saved}`)
+	);
+}

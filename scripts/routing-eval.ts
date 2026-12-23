@@ -248,6 +248,16 @@ const AGENT_TOOLS = [
 		properties: { deviceId: { type: "string" }, sessionId: { type: "string" } },
 		required: ["deviceId", "sessionId"],
 	}),
+	fn("agent_stop", "Stop a coding-agent session this conversation started or prompted.", {
+		type: "object",
+		properties: { deviceId: { type: "string" }, sessionId: { type: "string" } },
+		required: ["deviceId", "sessionId"],
+	}),
+	fn("agent_delete", "Delete for good a coding-agent session this conversation started.", {
+		type: "object",
+		properties: { deviceId: { type: "string" }, sessionId: { type: "string" } },
+		required: ["deviceId", "sessionId"],
+	}),
 ];
 function agentResult(call: ToolCall): string | undefined {
 	switch (call.name) {
