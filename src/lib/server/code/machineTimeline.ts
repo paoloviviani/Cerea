@@ -409,11 +409,10 @@ function applyThinking(
 		const part = event.part;
 		const kind = part.type === "reasoning" ? "reasoning" : "text";
 		// The text contract (PROTOCOL.md §7): a part's first event carries its
-		// text so far and growth after that arrives as deltas, so a part already
-		// seen adds nothing here.
-		const known = state.kinds.has(part.id);
+		// text so far and growth after that arrives as deltas, so a part whose
+		// text the client has adds nothing here.
 		state.kinds.set(part.id, kind);
-		const out = routeText(state, part.id, kind, known ? "" : part.text);
+		const out = routeText(state, part.id, kind, state.routed.has(part.id) ? "" : part.text);
 		const waiting = state.held.get(part.id);
 		if (waiting !== undefined) {
 			state.held.delete(part.id);
@@ -974,9 +973,9 @@ function answeredQuestionFromPart(part: Part): AgentStreamUpdate[] {
 	];
 }
 
-/** The reasoning part a running turn is still writing: the last part of the
- * last message, when the session is busy. Its block is open on any client
- * that has seen it. */
+/** The reasoning part a snapshot leaves open: the last part of the last
+ * message, when the session is busy, so the deltas that follow continue its
+ * block. */
 function trailingReasoning(transcript: Transcript): string | null {
 	if (transcript.status !== "busy" && transcript.status !== "retry") return null;
 	const last = (transcript.messages ?? []).at(-1);
@@ -984,20 +983,100 @@ function trailingReasoning(transcript: Transcript): string | null {
 	return part?.type === "reasoning" && part.text ? part.id : null;
 }
 
-/** Seed live part routing from a transcript: each part's type, so a delta
- * for a part announced before it still routes, and the open block of a
- * reasoning part still being written (the caller leaves it open too). The
- * SSE bridge also calls it alone when a reconnect resumes from a cursor and
- * no snapshot is replayed. */
-export function seedThinking(transcript: Transcript, state: ThinkingState): void {
+/** Seed live part routing from a transcript the client holds: each part's type,
+ * so a delta for a part announced before it still routes, its text, so a later
+ * replacement is seen as one, and the reasoning part whose block is open on the
+ * client, if any. */
+export function seedThinking(
+	transcript: Transcript,
+	state: ThinkingState,
+	openPart: string | null
+): void {
 	for (const { parts } of transcript.messages ?? []) {
 		for (const part of parts ?? []) {
 			if (part.role === "user") continue;
-			if (part.type === "reasoning") state.kinds.set(part.id, "reasoning");
-			else if (part.type === "text" && !part.synthetic) state.kinds.set(part.id, "text");
+			if (part.type !== "reasoning" && !(part.type === "text" && !part.synthetic)) continue;
+			state.kinds.set(part.id, part.type);
+			if (part.text) state.routed.set(part.id, part.text);
 		}
 	}
-	state.openPart = trailingReasoning(transcript);
+	state.openPart = openPart;
+}
+
+/**
+ * The session as a resuming client holds it, from the session as it is now and
+ * every event between the client's cursor and it; null unless replaying those on
+ * top is certain to show what a fresh load would (PROTOCOL.md §8). That is so
+ * only for answer text and thinking, after what the client has: anything else
+ * in the gap (a user's prompt, a tool or other part, a message announced again,
+ * text that replaces text) takes a reset. `last` is the newest message the
+ * client has and `open` the reasoning part whose block is open on it (empty:
+ * none), both URI-encoded as its cursor carries them; the latter comes back as
+ * `openPart`, and an unknown one takes a reset.
+ */
+export function transcriptAtCursor(
+	current: Transcript,
+	gap: NormalizedEvent[],
+	last: string,
+	open: string
+): { transcript: Transcript; openPart: string | null } | null {
+	const messages = current.messages ?? [];
+	const count = messages.findIndex((m) => encodeURIComponent(m.message.id) === last) + 1;
+	// Not on the newest page: more was missed than it holds, or it was removed.
+	if (last ? count === 0 : current.hasMore) return null;
+	const held = messages.slice(0, count);
+	const has = new Set(held.map((m) => m.message.id));
+	let openPart: string | null = null;
+	if (open) {
+		const part = held
+			.flatMap(({ parts }) => parts ?? [])
+			.find((p) => p.type === "reasoning" && encodeURIComponent(p.id) === open);
+		if (!part) return null;
+		openPart = part.id;
+	}
+	// Only the newest of them can still take more.
+	const closed = new Set(held.slice(0, -1).map((m) => m.message.id));
+	const arrived = new Set<string>();
+	const announced = new Set<string>();
+	const appended = new Map<string, string>();
+	for (const event of gap) {
+		if (event.kind === "message") {
+			if (event.message.role === "user" || has.has(event.message.id)) return null;
+			arrived.add(event.message.id);
+		} else if (event.kind === "part") {
+			const part = event.part;
+			if (part.role === "user" || closed.has(part.messageId)) return null;
+			if (part.type !== "reasoning" && !(part.type === "text" && !part.synthetic)) return null;
+			// Text in a part's event is its first, or replaces what was there.
+			if (part.text && (announced.has(part.id) || has.has(part.messageId))) return null;
+			announced.add(part.id);
+			arrived.add(part.messageId);
+		} else if (event.kind === "delta") {
+			if (event.role === "user" || closed.has(event.messageId)) return null;
+			arrived.add(event.messageId);
+			if (event.field === "text" && !announced.has(event.partId)) {
+				appended.set(event.partId, (appended.get(event.partId) ?? "") + event.delta);
+			}
+		} else if (event.kind === "todo" || event.kind === "part.removed") {
+			return null;
+		}
+	}
+	if (messages.slice(count).some((m) => !arrived.has(m.message.id))) return null;
+	// A delta for a part the client has: what it holds is the text without it.
+	let found = 0;
+	const atCursor = held.map(({ message, parts }) => ({
+		message,
+		parts: (parts ?? [])
+			.filter((part) => !announced.has(part.id))
+			.map((part) => {
+				const tail = appended.get(part.id);
+				if (tail === undefined || !("text" in part) || !part.text.endsWith(tail)) return part;
+				found++;
+				return { ...part, text: part.text.slice(0, part.text.length - tail.length) };
+			}),
+	}));
+	if (found !== appended.size) return null;
+	return { transcript: { ...current, messages: atCursor }, openPart };
 }
 
 /** A transcript's messages → the panel's message frames, in order — the one
@@ -1072,18 +1151,10 @@ export function snapshotToUpdates(
 	const updates: AgentStreamUpdate[] = [];
 	let lastAssistantError: string | undefined;
 	if (thinking) {
-		seedThinking(transcript, thinking);
 		// What the snapshot below sends is every part's whole text, so that is
 		// what the client holds for it.
 		thinking.routed.clear();
-		for (const { parts } of transcript.messages ?? []) {
-			for (const part of parts ?? []) {
-				if (part.role === "user") continue;
-				if (part.type === "reasoning" || (part.type === "text" && !part.synthetic)) {
-					if (part.text) thinking.routed.set(part.id, part.text);
-				}
-			}
-		}
+		seedThinking(transcript, thinking, trailingReasoning(transcript));
 	}
 	const openPart = thinking?.openPart ?? null;
 	// The task plan goes where it last changed: right after the message that
