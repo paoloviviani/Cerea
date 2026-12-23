@@ -100,7 +100,7 @@ running `galopin`, and `docs/agent-engines.md` the engines; what matters when ch
   resource under `routes/api/v2/code/v1/` (ADR 0165), each mapping one
   permitted browser path to exactly one typed op (spec §6); the paths, query,
   bodies and answers of all of them are the contract in `src/lib/codeContract.ts`,
-  which `codeApi.ts` calls through `call(entry, input)`. `routes/api/v2/code/[...path]`
+  which the client modules under `src/lib/code/` call through `call(entry, input)`. `routes/api/v2/code/[...path]`
   only refuses what no route serves.
   Every route file exports only `codeRoute(...)` handlers and `fallback = codeFallback`
   (`__tests__/route-wrapping.spec.ts` checks it), so no handler skips `requireCodeAgents`.

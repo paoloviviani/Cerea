@@ -8,7 +8,8 @@
 {{- range $i, $m := .Models}}{{if $i}},{{end}}
     {
       "name": {{json $m.ID}},
-      "context_limit": {{$m.Context}}
+      "context_limit": {{$m.Context}}{{if $m.Images}},
+      "supports_vision": true{{end}}
     }
 {{- end}}
   ],
