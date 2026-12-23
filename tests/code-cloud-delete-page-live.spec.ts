@@ -45,7 +45,7 @@ async function blockers(page: Page) {
 async function openAgents(page: Page) {
 	const branch = page.getByRole("button", { name: /^(Expand|Collapse) Computers$/ });
 	if (!(await branch.isVisible().catch(() => false))) {
-		const opener = page.getByRole("button", { name: "Open Agents panel" });
+		const opener = page.getByRole("button", { name: "Open Computers" });
 		const menu = page.getByRole("button", { name: "Open menu" });
 		if (
 			await opener

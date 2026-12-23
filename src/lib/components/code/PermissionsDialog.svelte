@@ -139,6 +139,11 @@
 						: ""
 	);
 
+	/** A link to another page: the dialog goes, unless the link opens in a new tab. */
+	function leave(event: MouseEvent) {
+		if (!event.ctrlKey && !event.metaKey && !event.shiftKey) onclose();
+	}
+
 	async function remove(id: string) {
 		if (removing) return;
 		removing = id;
@@ -212,12 +217,14 @@
 						</table>
 						<a
 							href="{base}/workspace?tab=agents"
+							onclick={leave}
 							class="mt-1 mr-3 inline-block text-xs text-ink-muted underline hover:text-ink"
 							data-testid="permission-agents-link">{m["code.permissions.agents_link"]()}</a
 						>
 						{#if reviewerFor(setup)}
 							<a
 								href="{base}/settings/review-log"
+								onclick={leave}
 								class="mt-1 inline-block text-xs text-ink-muted underline hover:text-ink"
 								data-testid="permission-review-log-link"
 								>{m["code.permissions.review_log_link"]()}</a

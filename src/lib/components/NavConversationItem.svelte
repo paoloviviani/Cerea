@@ -40,6 +40,8 @@
 		onregenerateTitle?: (id: string) => void;
 		/** The chat's project, shown where the list is not already inside it. */
 		projectName?: string;
+		/** The row is in the sidebar's date list (see `chatDrag`). */
+		inList?: boolean;
 	}
 
 	let {
@@ -49,6 +51,7 @@
 		oneditConversationTitle,
 		onregenerateTitle,
 		projectName,
+		inList = false,
 	}: Props = $props();
 
 	// What the coding-agent sessions this chat started ask of the user.
@@ -122,7 +125,13 @@
 	ondragstart={(event) => {
 		if (readOnly || !event.dataTransfer) return;
 		const id = conv.id.toString();
-		chatDrag.current = { id, title: conv.title, model: conv.model, projectId: conv.projectId };
+		chatDrag.current = {
+			id,
+			title: conv.title,
+			model: conv.model,
+			projectId: conv.projectId,
+			...(inList ? { fromList: true } : {}),
+		};
 		event.dataTransfer.setData(CHAT_DRAG_TYPE, id);
 		event.dataTransfer.setData("text/plain", conv.title);
 		event.dataTransfer.effectAllowed = "move";
@@ -213,7 +222,7 @@
 					class="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-faint hover:bg-selected hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-selected data-[state=open]:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100 {mark ||
 					projectName
 						? // A badge or mark sits at the row's edge until the menu is wanted.
-							'md:-ml-2 md:w-0.5 md:group-hover:ml-0 md:group-hover:w-6 md:focus-visible:ml-0 md:focus-visible:w-6 md:data-[state=open]:ml-0 md:data-[state=open]:w-6'
+							'md:-ml-2 md:w-0.5 md:group-hover:ml-0 md:group-hover:w-6 md:focus-visible:ml-0 md:focus-visible:w-6 md:data-[state=open]:ml-0 md:data-[state=open]:w-6 md:[@media(hover:none)]:ml-0 md:[@media(hover:none)]:w-6 md:[@media(hover:none)]:opacity-100'
 						: ''}"
 					aria-label={m["app.nav_item.actions"]()}
 					title={m["app.nav_item.more_options"]()}

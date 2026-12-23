@@ -12,6 +12,9 @@ const reauth = vi.hoisted(() => [] as (() => void)[]);
 
 import {
 	SESSION_CHATS_RETRY_MS,
+	SESSION_HOLD_MS,
+	SESSION_HOLD_RETRY_MS,
+	chatsChanged,
 	clearSessionChats,
 	isStandalone,
 	noteSessions,
@@ -90,5 +93,64 @@ describe("the session-to-chat links", () => {
 		answer({ links: [link("a")] });
 		await read;
 		expect(sessionChats.links).toEqual({});
+	});
+
+	it("asks again for a session first seen while a chat was generating, until its link is there", async () => {
+		vi.useFakeTimers();
+		listSessionChats.mockResolvedValue({ links: [] });
+		noteSessions(["d:new"], true);
+		await vi.advanceTimersByTimeAsync(10);
+		expect(isStandalone("d:new")).toBe(false);
+		listSessionChats.mockResolvedValue({ links: [link("new")] });
+		await vi.advanceTimersByTimeAsync(SESSION_HOLD_RETRY_MS);
+		expect(listSessionChats).toHaveBeenCalledTimes(2);
+		expect(sessionsOfChat("c1")).toEqual(["d:new"]);
+		// Linked: nothing is left to ask for.
+		await vi.advanceTimersByTimeAsync(SESSION_HOLD_MS);
+		expect(listSessionChats).toHaveBeenCalledTimes(2);
+	});
+
+	it("counts a held session standalone after 30 seconds, and asks no more", async () => {
+		vi.useFakeTimers();
+		listSessionChats.mockResolvedValue({ links: [] });
+		noteSessions(["d:new"], true);
+		await vi.advanceTimersByTimeAsync(SESSION_HOLD_MS - 1000);
+		expect(isStandalone("d:new")).toBe(false);
+		// A session spawned by a held one waits with it.
+		noteSessions(["d:new", "d:child"]);
+		await vi.advanceTimersByTimeAsync(10);
+		expect(isStandalone("d:child", ["d:child", "d:new"])).toBe(false);
+		await vi.advanceTimersByTimeAsync(SESSION_HOLD_RETRY_MS);
+		expect(isStandalone("d:new")).toBe(true);
+		const calls = listSessionChats.mock.calls.length;
+		expect(calls).toBeLessThan(10);
+		await vi.advanceTimersByTimeAsync(SESSION_HOLD_MS);
+		expect(listSessionChats).toHaveBeenCalledTimes(calls);
+	});
+
+	it("holds no session that was seen before a chat began generating", async () => {
+		listSessionChats.mockResolvedValue({ links: [] });
+		noteSessions(["d:old"]);
+		await vi.waitFor(() => expect(isStandalone("d:old")).toBe(true));
+		noteSessions(["d:old"], true);
+		expect(isStandalone("d:old")).toBe(true);
+	});
+
+	it("reads again when a chat changes, once something has been asked", async () => {
+		listSessionChats.mockResolvedValue({ links: [] });
+		chatsChanged();
+		expect(listSessionChats).not.toHaveBeenCalled();
+		noteSessions(["d:a"]);
+		await vi.waitFor(() => expect(isStandalone("d:a")).toBe(true));
+		chatsChanged();
+		expect(listSessionChats).toHaveBeenCalledTimes(2);
+	});
+
+	it("files a session spawned by a chat's session under that chat", async () => {
+		listSessionChats.mockResolvedValue({ links: [link("root")] });
+		noteSessions(["d:root", "d:child"]);
+		await vi.waitFor(() => expect(sessionsOfChat("c1")).toEqual(["d:root"]));
+		expect(isStandalone("d:child", ["d:child", "d:root"])).toBe(false);
+		expect(isStandalone("d:child", ["d:child", "d:elsewhere"])).toBe(true);
 	});
 });

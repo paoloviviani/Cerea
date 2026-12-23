@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CodeAgentSession } from "#lib/types/CodeAgent.ts";
-import { sessionMark, strongestMark, topLevelSessions } from "./sessionMark";
+import { sessionMark, spawnChain, strongestMark, topLevelSessions } from "./sessionMark";
 
 const session = (id: string, extra: Partial<CodeAgentSession> = {}) =>
 	({ id, title: id, workspaceId: "w", state: "idle", ...extra }) as CodeAgentSession;
@@ -63,5 +63,35 @@ describe("sessionMark", () => {
 			session("b", { parentId: "a" }),
 		]);
 		expect(list.map((s) => [s.id, s.workspaceId])).toEqual([["a", "w"]]);
+	});
+});
+
+describe("spawnChain", () => {
+	const by = (sessionId: string, computerId?: string) => ({
+		spawnedBy: { sessionId, title: sessionId, ...(computerId ? { computerId } : {}) },
+	});
+
+	it("walks spawners, and a subagent's parent, nearest first", () => {
+		const agents = [
+			session("root"),
+			session("spawned", by("root")),
+			session("sub", { parentId: "spawned" }),
+			session("again", by("sub")),
+		];
+		expect(spawnChain("d", "again", agents)).toEqual(["d:again", "d:sub", "d:spawned", "d:root"]);
+		expect(spawnChain("d", "root", agents)).toEqual(["d:root"]);
+	});
+
+	it("names a spawner that is no longer listed, and stops there", () => {
+		expect(spawnChain("d", "s", [session("s", by("gone"))])).toEqual(["d:s", "d:gone"]);
+	});
+
+	it("ends at a cycle", () => {
+		const agents = [session("a", by("b")), session("b", by("a"))];
+		expect(spawnChain("d", "a", agents)).toEqual(["d:a", "d:b"]);
+	});
+
+	it("does not follow a spawner on another computer", () => {
+		expect(spawnChain("d", "s", [session("s", by("x", "other"))])).toEqual(["d:s"]);
 	});
 });

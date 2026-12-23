@@ -69,24 +69,21 @@
 			chatsComplete: !hasMore,
 			machines: agentsOn ? sidebarMachines() : [],
 			standalone: isStandalone,
+			needsYou: (deviceId, sessionId) => markOfSession(deviceId, sessionId) === "needs-you",
 			now: new Date(now),
 		})
 	);
 	const firstHeading = $derived(rows[0]?.key);
 
-	// A chat whose turn has ended may have started a session; one that left the list may have freed
-	// its sessions.
+	// A chat whose turn has ended may have started a session. (Archiving, unarchiving and deleting
+	// say so themselves: `chatsChanged`.)
 	const activeGenerations = useActiveGenerationsStore();
 	let running: string[] = [];
-	let listed = 0;
 	$effect(() => {
 		const next = activeGenerations?.ids?.() ?? [];
-		const count = conversations.length;
 		const ended = running.some((id) => !next.includes(id));
-		const fewer = count < listed;
 		running = next;
-		listed = count;
-		if (agentsOn && (ended || fewer)) untrack(() => void refreshSessionChats());
+		if (agentsOn && ended) untrack(() => void refreshSessionChats());
 	});
 
 	// Project names: the Projects branch's own cache, filled here when the branch has not.
@@ -143,7 +140,9 @@
 	});
 
 	let dropOver = $state(false);
-	const accepts = () => chatDrag.current?.projectId !== undefined;
+	// Only a drag from somewhere else: a project chat is listed here too, and a small drag of its
+	// own row must not take it out of its project.
+	const accepts = () => chatDrag.current?.projectId !== undefined && !chatDrag.current.fromList;
 </script>
 
 {#snippet allChats()}
@@ -188,6 +187,7 @@
 		{:else if row.kind === "chat"}
 			<NavConversationItem
 				conv={row.conv}
+				inList
 				projectName={row.conv.projectId ? projectNames[row.conv.projectId] : undefined}
 				{oneditConversationTitle}
 				{ondeleteConversation}

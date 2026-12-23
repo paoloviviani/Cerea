@@ -67,6 +67,9 @@
 	import LucideSettings from "~icons/lucide/settings";
 	import { codeReauth } from "#lib/stores/codeReauth.svelte.ts";
 	import { useComputers } from "#lib/stores/codeComputers.svelte.ts";
+	import { useActiveGenerationsStore } from "#lib/stores/activeGenerations.svelte.ts";
+	import { loading } from "#lib/stores/loading.ts";
+	import { get } from "svelte/store";
 	import { bindCodeCacheOwner } from "#lib/stores/codeTreeCache.svelte.ts";
 	import { loadCodeStatus } from "#lib/codeApi.ts";
 
@@ -108,6 +111,7 @@
 	const hasMore = $derived(after !== null);
 
 	const moveConversation = useMoveConversation();
+	const activeGenerations = useActiveGenerationsStore();
 
 	/** A project chat was dropped on the list: take it out of its project. */
 	async function dropOut() {
@@ -176,7 +180,11 @@
 		bindCodeCacheOwner(page.data.user?.id);
 	});
 	$effect(() => {
-		if (agentsOn) return untrack(() => useComputers());
+		if (agentsOn) {
+			return untrack(() =>
+				useComputers(() => (activeGenerations?.ids().length ?? 0) > 0 || get(loading))
+			);
+		}
 	});
 
 	const toolsActive = $derived(

@@ -14,9 +14,10 @@ anyway was worse.
 
 **New chat** is a link, one click to the start page. Where coding agents are on, an arrow at its end
 opens a menu with **New chat** and **New session** (`NewAgentSession`); without agents there is no
-arrow. The menu's portal is mounted only while the menu is open: a mounted bits-ui portal puts
-Svelte's event delegation on `<body>`, and `Modal` stops click propagation there, which turns a link
-inside a dialog into a full page load.
+arrow. A dialog sits on `<body>`, where Svelte may delegate its events (any mounted bits-ui portal
+puts them there), so `Modal` lets a click on a link travel on: stopped, the link would be a full
+page load instead of a client-side navigation. A dialog with a link to another page closes itself
+when the link is followed (`PermissionsDialog`), since the sidebar it was opened from stays.
 
 **Projects is a page as well as a folder.** The **label is a link** (to `/projects`) and **only the
 chevron expands or collapses** the branch. They are two controls and two tab stops, never one button:
@@ -29,6 +30,7 @@ the chevron is its own button named "Expand Projects" / "Collapse Projects" with
 first and the choice is remembered in the browser (`utils/computersOpen.ts`); the two mounted
 sidebars (desktop and drawer) share it. Navigation never opens it. Closed, it says how many computers
 are online, or "Sign in again" when the sign-in has gone stale. Without agents it is not drawn.
+A cloud create in progress on the first-run screen opens it once, without remembering that.
 
 **The width is one variable.** The desktop sidebar is `--nav-width` (340px, in
 `styles/main.css`): the layout's grid column, the collapse handle riding its
@@ -62,26 +64,35 @@ Four rules:
 - **a project's chats are under the project and in the date list too**, there
   with the project's name as a badge (`projectId` on `ConvSidebar`). The list is
   "what you worked on lately", and a chat must not vanish from it for being
-  filed. `/chats` marks them the same way.
+  filed. `/chats` marks them the same way. Being listed twice, a rename or a delete on any surface
+  says so through `stores/chatSync.ts`, which keeps both lists in step. Only a drag that did not
+  start in the date list takes a chat out of its project when dropped on it (`chatDrag.fromList`).
 
 **The date list** (`SidebarList.svelte`, `utils/sidebarList.ts`) holds chats, project chats
 included, and the agent sessions no chat started, newest first, under the date headings of
 `groupConversations`. A session row has the code icon and the computer's name; it links to
 `/code?device=&ws=&agent=`. Sessions are listed for `SESSION_LIST_WINDOW_MS` (30 days) after their
 last activity, and while more chat pages exist, sessions older than the oldest loaded chat are held
-back, so order never needs correcting. "All chats" on the first heading leads to `/chats`, and the
+back, so order never needs correcting (one that needs the user is listed all the same). "All chats" on the first heading leads to `/chats`, and the
 list is the drop target that takes a chat out of its project.
 
 A chat that started sessions has **no rows for them**: its own row carries a mark, "Needs you" or
 "Working" (`utils/sessionMark.ts`, the one rule used by chat rows, session rows and the tree). Needs
 you means the session or a subagent under it waits for an answer; a computer that is offline gives no
-mark. Opening a chat from a "Needs you" row opens the waiting session's card, once
-(`stores/revealAsk.svelte.ts`); a user who scrolls first is left alone.
+mark. A session spawned by a chat's session (`session_spawn`) belongs to that chat too: the sidebar
+follows `spawnedBy` on the same computer (`spawnChain`) up to a linked session, and the line above
+the message box offers its ask. Opening a chat from a "Needs you" row opens the waiting session,
+once (`stores/revealAsk.svelte.ts`); a user who scrolls or presses anything first is left alone, as
+is one whose side panel shows that session already.
 
 - **Which chat started a session** comes from `GET /api/v2/code/session-chats`: the caller's own
-  links only, without deleted or archived chats. `stores/codeSessionChats.svelte.ts` keeps them in
-  memory, reads again for a session it has not asked about, on window focus and when a chat's answer
-  ends, and holds a session back from the list until it has asked.
+  links only, without deleted or archived chats. The link is written whenever coding agents are on;
+  stopping a session keeps it (flagged `stopped`, which only stops the wake), deleting the session
+  removes it. `stores/codeSessionChats.svelte.ts` keeps them in memory and reads again for a session
+  it has not asked about, on window focus, when a chat's answer ends, and when a chat is archived,
+  unarchived or deleted. It holds a session back from the list until it has asked; one first seen
+  while a chat is generating may be asked about before its link is written, so it is held, and asked
+  again every few seconds, for `SESSION_HOLD_MS` (30 s) before it counts as standalone.
 - **The sessions themselves** are the machines' answers (`codeTreeCache`), read on every page while
   agents are on by one shared owner (`stores/codeComputers.svelte.ts`, `useComputers`). There is no
   server-side session store: the machine owns its sessions, and `CodeAgent.ts` forbids a second one.

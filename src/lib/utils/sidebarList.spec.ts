@@ -121,3 +121,41 @@ describe("buildSidebarList", () => {
 		expect(build({})).toEqual([]);
 	});
 });
+
+describe("buildSidebarList with more chat pages", () => {
+	it("never holds back a session that needs the user", () => {
+		const rows = build({
+			chats: [chat("a", 1)],
+			chatsComplete: false,
+			machines: [machine([session("waits", 100), session("idle", 100)])],
+			needsYou: (_, id) => id === "waits",
+		});
+		expect(keys(rows)).toContain("agent:d1:waits");
+		expect(keys(rows)).not.toContain("agent:d1:idle");
+	});
+
+	it("still leaves a session older than the window to Computers", () => {
+		const rows = build({
+			machines: [machine([session("old", 31 * 24)])],
+			needsYou: () => true,
+		});
+		expect(rows).toEqual([]);
+	});
+
+	it("asks about a session with the ones it came from", () => {
+		const chains: string[][] = [];
+		build({
+			machines: [
+				machine([
+					session("root", 1),
+					session("child", 1, { spawnedBy: { sessionId: "root", title: "r" } }),
+				]),
+			],
+			standalone: (_, chain) => {
+				chains.push(chain);
+				return true;
+			},
+		});
+		expect(chains).toContainEqual(["d1:child", "d1:root"]);
+	});
+});

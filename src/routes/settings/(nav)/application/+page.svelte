@@ -38,6 +38,8 @@
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
 	import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
 	import { deleteAllChats } from "#lib/utils/chatApi.ts";
+	import { projectsChanged } from "#lib/stores/projectsRevision.ts";
+	import { chatsChanged } from "#lib/stores/codeSessionChats.svelte.ts";
 	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { onMount, tick } from "svelte";
 	import { scrollToAnchor } from "#lib/utils/scrollToAnchor.ts";
@@ -224,6 +226,8 @@
 	async function deleteAllConversations() {
 		try {
 			await deleteAllChats();
+			projectsChanged();
+			chatsChanged();
 			await goto(`${base}/`, { refreshAll: true });
 		} catch (err) {
 			console.error(err);

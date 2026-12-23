@@ -7,11 +7,11 @@
 	import { goto } from "$app/navigation";
 	import { base } from "#lib/utils/base.ts";
 	import { m } from "#lib/paraglide/messages.js";
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import LucideLaptop from "~icons/lucide/laptop";
 	import CloudCreateButton from "./CloudCreateButton.svelte";
 	import { cloud, useCloudPoll } from "#lib/stores/cloudEnvironments.svelte.ts";
-	import { setComputersOpen } from "#lib/stores/codeComputers.svelte.ts";
+	import { revealComputers } from "#lib/stores/codeComputers.svelte.ts";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import { refreshCodeDevices } from "#lib/stores/codeDeviceList.svelte.ts";
 	import type { CodeDeviceView } from "#lib/codeApi.ts";
@@ -25,7 +25,8 @@
 	onMount(() => useCloudPoll());
 	// A create shows its progress in the Computers tree.
 	$effect(() => {
-		if (cloud.pending.length > 0) setComputersOpen(true);
+		const keys = cloud.pending.map((create) => create.key);
+		untrack(() => revealComputers(keys));
 	});
 
 	function paired(device: CodeDeviceView) {

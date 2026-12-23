@@ -1,7 +1,8 @@
 <!--
 	One thin line above the message box while sessions of this chat wait for the user: the
 	card that answers may be scrolled away, or in a long chat not drawn. Its button opens the
-	session in the side panel. The session already shown there is left out.
+	session in the side panel. The session already shown there is left out. A session that one of
+	the chat's sessions spawned counts as the chat's: it has no card here, so this line is its way.
 -->
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
@@ -16,12 +17,35 @@
 		useCodeAsks,
 	} from "#lib/stores/codeAsks.svelte.ts";
 	import { sidePane, type AgentSessionPaneRef } from "#lib/stores/sidePane.svelte.ts";
+	import { codeTreeCache } from "#lib/stores/codeTreeCache.svelte.ts";
+	import { spawnChain } from "#lib/utils/sessionMark.ts";
 
 	/** The sessions this chat started or prompted. */
 	let { sessions }: { sessions: AgentSessionPaneRef[] } = $props();
 
+	/** The chat's sessions, and the sessions they spawned that are asking for something. */
+	let candidates = $derived.by(() => {
+		const keyOf = (s: { deviceId: string; sessionId: string }) => `${s.deviceId}:${s.sessionId}`;
+		const mine = new Set(sessions.map(keyOf));
+		const spawned = new Map<string, AgentSessionPaneRef>();
+		for (const ask of codeAsks.items) {
+			const sessionId = ask.rootId ?? ask.sessionId;
+			const agents = codeTreeCache.trees[ask.deviceId]?.agents ?? [];
+			const [own, ...from] = spawnChain(ask.deviceId, sessionId, agents);
+			if (mine.has(own) || !from.some((key) => mine.has(key))) continue;
+			const session = agents.find((a) => a.id === sessionId);
+			spawned.set(own, {
+				deviceId: ask.deviceId,
+				workspaceId: session?.workspaceId ?? ask.workspaceId,
+				sessionId,
+				title: session?.title || ask.sessionTitle,
+			});
+		}
+		return [...sessions, ...spawned.values()];
+	});
+
 	let waiting = $derived(
-		sessions.flatMap((session) => {
+		candidates.flatMap((session) => {
 			const shown = sidePane.showsAgentSession(session.deviceId, session.sessionId);
 			// An ask is left out only once the panel showing the session has received it.
 			const ask = codeAsks.items.find(
@@ -39,6 +63,17 @@
 	// as soon as the ask is here. A timer's turn later, after what the change of chat resets.
 	$effect(() => {
 		if (revealAsk.conversationId === null || revealAsk.conversationId !== page.params.id) return;
+		// The waiting session is in the side panel already: there is nothing to open, and closing
+		// the panel later must not open it again.
+		const inPanel = candidates.some(
+			(s) =>
+				sidePane.showsAgentSession(s.deviceId, s.sessionId) &&
+				codeAsks.items.some((a) => isAskOf(a, s.deviceId, s.sessionId))
+		);
+		if (inPanel) {
+			untrack(() => cancelReveal());
+			return;
+		}
 		const first = waiting[0];
 		if (!first) return;
 		const timer = setTimeout(() => {

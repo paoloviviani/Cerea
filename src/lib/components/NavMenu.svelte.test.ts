@@ -8,6 +8,7 @@ import { codeReauth, resetCodeReauth, flagCodeReauth } from "#lib/stores/codeRea
 import { clearCodePanelCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import { computersBranch } from "#lib/stores/codeComputers.svelte.ts";
 import { clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";
+import { chatDrag } from "#lib/stores/chatDrag.svelte.ts";
 import { ACTIVE_GENERATIONS_CONTEXT_KEY } from "#lib/stores/activeGenerations.svelte.ts";
 
 // NavMenu mounts the sidebar tree, whose project rows read the
@@ -280,6 +281,43 @@ describe("NavMenu's list", () => {
 		screen.unmount();
 	});
 
+	it("shows the unread dot on a row of a chat that was answered", async () => {
+		const screen = await mount([chat, { ...chat, id: "c2", unread: true }]);
+		const dots = host.querySelectorAll('[data-testid="unread-dot"]');
+		expect(dots).toHaveLength(1);
+		expect(dots[0].closest("div")?.querySelector("a")?.getAttribute("href")).toBe(
+			"/conversation/c2"
+		);
+		screen.unmount();
+	});
+
+	it("does not take a project chat out of its project when its own row is dragged in the list", async () => {
+		const screen = await mount([{ ...chat, projectId: "p1" }]);
+		const list = host.querySelector('[data-testid="sidebar-list"]') as HTMLElement;
+		const source = list.querySelector('[draggable="true"]') as HTMLElement;
+		const transfer = new DataTransfer();
+		const fire = (target: HTMLElement, type: string) => {
+			const event = new DragEvent(type, {
+				dataTransfer: transfer,
+				bubbles: true,
+				cancelable: true,
+			});
+			target.dispatchEvent(event);
+			return event;
+		};
+		fire(source, "dragstart");
+		expect(chatDrag.current).toMatchObject({ id: "c1", projectId: "p1", fromList: true });
+		// Not accepted as a drop: the event is left alone, and the drag stays unused.
+		expect(fire(list, "dragover").defaultPrevented).toBe(false);
+		expect(fire(list, "drop").defaultPrevented).toBe(false);
+		fire(source, "dragend");
+		// The same chat dragged from under Projects is taken out.
+		chatDrag.current = { id: "c1", title: chat.title, projectId: "p1" };
+		expect(fire(list, "dragover").defaultPrevented).toBe(true);
+		chatDrag.current = null;
+		screen.unmount();
+	});
+
 	it("has no Computers branch and no New menu without agents, and asks nothing of /code", async () => {
 		const fetchSpy = vi.fn(async (input: RequestInfo | URL) =>
 			String(input).includes("/api/v2/code")
@@ -337,7 +375,7 @@ describe("NavMenu's computers", () => {
 		);
 	}
 
-	async function mount(opts: { routeId?: string; conversations?: object[] } = {}) {
+	async function mount(opts: { routeId?: string; conversations?: object[]; url?: URL } = {}) {
 		const screen = await renderWithApp(
 			NavMenu,
 			{
@@ -347,7 +385,11 @@ describe("NavMenu's computers", () => {
 				codeAgentsEnabled: true,
 			} as never,
 			{
-				page: { route: { id: opts.routeId ?? "/" }, data: { models: [], user: { id: "u1" } } },
+				page: {
+					route: { id: opts.routeId ?? "/" },
+					data: { models: [], user: { id: "u1" } },
+					...(opts.url ? { url: opts.url } : {}),
+				},
 				baseElement: host,
 				context: new Map<unknown, unknown>([
 					[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false, ids: () => [] }],
@@ -512,6 +554,116 @@ describe("NavMenu's computers", () => {
 				expect(box.height).toBe(want);
 			}
 		}
+	});
+
+	it("files a session spawned by a chat's session under that chat, not on a row of its own", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({ devices: [device("a")] });
+		listAgents.mockResolvedValue({
+			agents: [
+				agent("mine"),
+				agent("child", {
+					state: "waiting-permission",
+					spawnedBy: { sessionId: "mine", title: "Session mine" },
+				}),
+				agent("free"),
+				agent("its", { spawnedBy: { sessionId: "free", title: "Session free" } }),
+			],
+		});
+		listSessionChats.mockResolvedValue({
+			links: [{ deviceId: "a", sessionId: "mine", conversationId: "c1" }],
+		});
+		await mount({ conversations: [{ id: "c1", title: "Fix it", updatedAt: new Date() }] });
+		await vi.waitFor(() =>
+			expect(host.querySelectorAll('[data-testid="session-list-row"]')).toHaveLength(2)
+		);
+		const text = [...host.querySelectorAll('[data-testid="session-list-row"]')]
+			.map((row) => row.textContent)
+			.join();
+		expect(text).toContain("Session free");
+		expect(text).toContain("Session its");
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="session-mark"]')?.textContent?.trim()).toBe(
+				"Needs you"
+			)
+		);
+	});
+
+	it("leaves out the sessions of a computer that was revoked", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({
+			devices: [device("a"), device("gone", { reenroll: "revoked" })],
+		});
+		listAgents.mockImplementation(async (id: string) => ({
+			agents: [agent(`on-${id}`)],
+		}));
+		await mount();
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="session-list-row"]')?.textContent).toContain(
+				"Session on-a"
+			)
+		);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(host.querySelectorAll('[data-testid="session-list-row"]')).toHaveLength(1);
+		expect(host.querySelector('[data-testid="computers-online"]')?.textContent).toBe("1 online");
+	});
+
+	it("marks a session's row as the open one only on /code", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({ devices: [device("a")] });
+		listAgents.mockResolvedValue({ agents: [agent("alone")] });
+		const row = () => host.querySelector('[data-testid="session-list-row"]');
+		const url = new URL("http://localhost/code?device=a&ws=w1&agent=alone");
+		await mount({ url, routeId: "/conversation/[id]" });
+		await vi.waitFor(() => expect(row()).not.toBeNull());
+		expect(row()?.className).not.toContain("bg-selected");
+		screens.splice(0).forEach((screen) => screen.unmount());
+		await mount({ url, routeId: "/code" });
+		await vi.waitFor(() => expect(row()?.className).toContain("bg-selected"));
+	});
+
+	it("has no sideways scroll at phone width", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({
+			devices: [device("a", { name: "a-very-long-computer-name-indeed.example.org" })],
+		});
+		listAgents.mockResolvedValue({
+			agents: [agent("alone", { title: "An extremely long session title ".repeat(5) })],
+		});
+		host.style.width = "320px";
+		await mount({
+			conversations: [
+				{ id: "c1", title: "An extremely long chat title ".repeat(5), updatedAt: new Date() },
+			],
+		});
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="session-list-row"]')).not.toBeNull()
+		);
+		const list = host.querySelector('[data-testid="sidebar-list"]') as HTMLElement;
+		expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+		for (const row of list.querySelectorAll('[data-testid="session-list-row"], a')) {
+			expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(
+				list.getBoundingClientRect().right
+			);
+		}
+	});
+
+	it("does not read the session links again when the list only grows", async () => {
+		stubFetch();
+		listDevices.mockResolvedValue({ devices: [device("a")] });
+		listAgents.mockResolvedValue({ agents: [agent("alone")] });
+		const first = { id: "c1", title: "One", updatedAt: new Date() };
+		const screen = await mount({ conversations: [first] });
+		await vi.waitFor(() =>
+			expect(host.querySelector('[data-testid="session-list-row"]')).not.toBeNull()
+		);
+		const calls = listSessionChats.mock.calls.length;
+		await screen.rerender({
+			conversations: [first, { ...first, id: "c2", title: "Two" }],
+		} as never);
+		await screen.rerender({ conversations: [first] } as never);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(listSessionChats.mock.calls.length).toBe(calls);
 	});
 });
 

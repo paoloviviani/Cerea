@@ -9,7 +9,7 @@ import {
 	groupConversations,
 	type ConversationGroup,
 } from "#lib/utils/conversationGroups.ts";
-import { topLevelSessions } from "#lib/utils/sessionMark.ts";
+import { spawnChain, topLevelSessions } from "#lib/utils/sessionMark.ts";
 
 /**
  * A session older than this is not listed (all of them are under Computers): the link to the chat
@@ -48,8 +48,11 @@ export function buildSidebarList(input: {
 	/** False while more chat pages exist. */
 	chatsComplete: boolean;
 	machines: SidebarMachine[];
-	/** Whether a session, as `${deviceId}:${sessionId}`, is known to belong to no chat. */
-	standalone: (key: string) => boolean;
+	/** Whether a session, as `${deviceId}:${sessionId}`, is known to belong to no chat: `chain` is
+	 * it and the sessions it came from (`spawnChain`). */
+	standalone: (key: string, chain: string[]) => boolean;
+	/** A session waiting for the user is listed even before its chat page is loaded. */
+	needsYou?: (deviceId: string, sessionId: string) => boolean;
 	now?: Date;
 }): SidebarRow[] {
 	const now = input.now ?? new Date();
@@ -59,17 +62,17 @@ export function buildSidebarList(input: {
 		row: { key: `conv:${String(conv.id)}`, kind: "chat", conv },
 	}));
 	// While more chat pages exist, a session older than the oldest chat loaded waits for its page,
-	// so that the order never has to be corrected afterwards.
-	const floor = Math.max(
-		now.getTime() - SESSION_LIST_WINDOW_MS,
-		input.chatsComplete || items.length === 0 ? 0 : Math.min(...items.map(activityTime))
-	);
+	// so that the order never has to be corrected afterwards. One that needs the user never waits.
+	const oldest = now.getTime() - SESSION_LIST_WINDOW_MS;
+	const loaded =
+		input.chatsComplete || items.length === 0 ? 0 : Math.min(...items.map(activityTime));
 	for (const machine of input.machines) {
 		for (const session of topLevelSessions(machine.agents)) {
 			const updatedAt = new Date(session.updatedAt ?? 0);
-			if (!(updatedAt.getTime() >= floor)) continue;
+			if (!(updatedAt.getTime() >= oldest)) continue;
+			if (updatedAt.getTime() < loaded && !input.needsYou?.(machine.id, session.id)) continue;
 			const key = `${machine.id}:${session.id}`;
-			if (!input.standalone(key)) continue;
+			if (!input.standalone(key, spawnChain(machine.id, session.id, machine.agents))) continue;
 			items.push({ updatedAt, row: { key: `agent:${key}`, kind: "session", machine, session } });
 		}
 	}

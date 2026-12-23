@@ -24,11 +24,13 @@ import { codeNeedsYou } from "#lib/stores/codeNeedsYou.svelte.ts";
 import {
 	noteSessions,
 	refreshSessionChats,
+	sessionChats,
 	sessionsOfChat,
 } from "#lib/stores/codeSessionChats.svelte.ts";
 import { pendingSessions } from "#lib/utils/agentsStart.ts";
 import {
 	sessionMark,
+	spawnChain,
 	strongestMark,
 	topLevelSessions,
 	type SessionMark,
@@ -48,6 +50,20 @@ export function setComputersOpen(open: boolean): void {
 	computersBranch.restored = true;
 	computersBranch.open = open;
 	writeComputersOpen(globalThis.localStorage, open);
+}
+
+/** The creates the branch has been opened for already. */
+const revealed = new Set<string>();
+
+/**
+ * Open the branch to show cloud creates in progress (`keys`): once for each, so closing it stays
+ * closed, and never remembered, since the user did not choose it.
+ */
+export function revealComputers(keys: string[]): void {
+	if (keys.every((key) => revealed.has(key))) return;
+	for (const key of keys) revealed.add(key);
+	restoreComputersOpen();
+	computersBranch.open = true;
 }
 
 /** A computer that is paired and has not been shut out. */
@@ -98,9 +114,27 @@ export function markOfSession(
 	});
 }
 
-/** The mark a chat's row carries for the sessions it started. */
+/**
+ * Each chat's sessions that are not linked themselves but came from one that is (`spawnChain`).
+ * One walk for all the chat rows.
+ */
+const spawnedByChat = $derived.by(() => {
+	const chats: Record<string, string[]> = {};
+	for (const [deviceId, tree] of Object.entries(codeTreeCache.trees)) {
+		for (const session of topLevelSessions(tree.agents)) {
+			if (!session.spawnedBy) continue;
+			const [own, ...from] = spawnChain(deviceId, session.id, tree.agents);
+			if (own in sessionChats.links) continue;
+			const linked = from.find((key) => key in sessionChats.links);
+			if (linked) (chats[sessionChats.links[linked]] ??= []).push(own);
+		}
+	}
+	return chats;
+});
+
+/** The mark a chat's row carries for the sessions it started, and those they spawned. */
 export function markOfChat(conversationId: string): SessionMark | null {
-	const keys = sessionsOfChat(conversationId);
+	const keys = [...sessionsOfChat(conversationId), ...(spawnedByChat[conversationId] ?? [])];
 	if (keys.length === 0) return null;
 	const pending = pendingSessions(codeNeedsYou.pending);
 	return strongestMark(
@@ -113,6 +147,8 @@ export function markOfChat(conversationId: string): SessionMark | null {
 
 let users = 0;
 let stopAll: (() => void) | null = null;
+/** Whether a chat's answer is being written now. */
+let generating: () => boolean = () => false;
 
 function start(): () => void {
 	return $effect.root(() => {
@@ -130,7 +166,7 @@ function start(): () => void {
 			const keys = Object.entries(codeTreeCache.trees).flatMap(([deviceId, tree]) =>
 				topLevelSessions(tree.agents).map((session) => `${deviceId}:${session.id}`)
 			);
-			untrack(() => noteSessions(keys));
+			untrack(() => noteSessions(keys, generating()));
 		});
 		const readAll = (ifStale: boolean) => {
 			for (const device of untrack(loadable)) {
@@ -153,8 +189,9 @@ function start(): () => void {
 }
 
 /** Subscribe for a component's lifetime, once the sign-in is known to be fresh. */
-export function useComputers(): () => void {
+export function useComputers(chatGenerating?: () => boolean): () => void {
 	if (!browser) return () => undefined;
+	if (chatGenerating) generating = chatGenerating;
 	users += 1;
 	if (users === 1) stopAll = start();
 	let released = false;

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import NavConversationItem from "./NavConversationItem.svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { ACTIVE_GENERATIONS_CONTEXT_KEY } from "#lib/stores/activeGenerations.svelte.ts";
@@ -99,6 +100,12 @@ describe("NavConversationItem's mark", () => {
 		expect(revealAsk.conversationId).toBe("c1");
 		// A user who scrolls first is left alone.
 		window.dispatchEvent(new WheelEvent("wheel"));
+		expect(revealAsk.conversationId).toBeNull();
+		// So is one who presses anything else: a button, a scrollbar. The press of the click
+		// that asked does not count.
+		await userEvent.click(link);
+		expect(revealAsk.conversationId).toBe("c1");
+		window.dispatchEvent(new PointerEvent("pointerdown"));
 		expect(revealAsk.conversationId).toBeNull();
 		screen.unmount();
 	});

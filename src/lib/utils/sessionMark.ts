@@ -23,6 +23,30 @@ export function topLevelSessions(agents: CodeAgentSession[]): CodeAgentSession[]
 }
 
 /**
+ * A session and the ones it came from on the same computer, nearest first, as
+ * `${deviceId}:${sessionId}`: the session that spawned it (`spawnedBy`) or that it is a subagent
+ * of. A session spawned by a chat's session belongs to that chat, so the sidebar walks this up to
+ * the first session a chat is linked to. A cycle ends the walk; so does a spawner on another
+ * computer.
+ */
+export function spawnChain(
+	deviceId: string,
+	sessionId: string,
+	agents: CodeAgentSession[]
+): string[] {
+	const byId = new Map(agents.map((agent) => [agent.id, agent]));
+	const seen = new Set<string>();
+	let at: string | undefined = sessionId;
+	while (at && !seen.has(at)) {
+		seen.add(at);
+		const session: CodeAgentSession | undefined = byId.get(at);
+		const spawner = session?.spawnedBy;
+		at = session?.parentId ?? (spawner && !spawner.computerId ? spawner.sessionId : undefined);
+	}
+	return [...seen].map((id) => `${deviceId}:${id}`);
+}
+
+/**
  * A session needs the user when its state says so, an ask of it (or of a subagent under it) is
  * pending, or a subagent under it waits; it works while it runs. A computer that is offline has
  * only old news, so its sessions carry no mark. `session` is undefined when the tree does not

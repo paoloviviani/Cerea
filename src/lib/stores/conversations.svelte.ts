@@ -72,6 +72,16 @@ class ConversationsStore {
 		this.#list = this.#list.map((c) => (String(c.id) === id ? { ...c, projectId } : c));
 	}
 
+	/**
+	 * A project is gone: its chats leave the list, or (kept) lose the project. Always a new
+	 * array, so a sidebar that paged its own copy starts over from this one.
+	 */
+	dropProject(projectId: string, keepChats: boolean): void {
+		this.#list = keepChats
+			? this.#list.map((c) => (c.projectId === projectId ? { ...c, projectId: undefined } : c))
+			: this.#list.filter((c) => c.projectId !== projectId);
+	}
+
 	/** The latest title set for each conversation this session, by id. */
 	get titles(): Readonly<Record<string, string>> {
 		return this.#titles;

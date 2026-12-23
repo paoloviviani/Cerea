@@ -15,6 +15,8 @@ export interface DraggedChat {
 	model?: string;
 	/** The project it is in, if any. */
 	projectId?: string;
+	/** The drag began on a row of the sidebar's date list, where a project chat also is. */
+	fromList?: boolean;
 }
 
 export const chatDrag = $state<{ current: DraggedChat | null }>({ current: null });

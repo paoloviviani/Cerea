@@ -51,7 +51,7 @@
 	import { useArchiveConversation } from "#lib/utils/useArchiveConversation.ts";
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
-	import { projectsChanged } from "#lib/stores/projectsRevision.ts";
+	import { chatDeleted } from "#lib/stores/chatSync.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonRows from "#lib/components/skeleton/SkeletonRows.svelte";
@@ -107,8 +107,7 @@
 		try {
 			await removeConversation(String(row.id));
 			rows = rows.filter((entry) => String(entry.id) !== String(row.id));
-			convsStore?.remove(String(row.id));
-			projectsChanged();
+			chatDeleted(convsStore, String(row.id));
 		} catch (err) {
 			console.error(err);
 			toasts?.pushMessage(m["nav.projects.delete_chat_failed"](), "error");
@@ -179,14 +178,13 @@
 			try {
 				await removeConversation(id);
 				done.push(id);
-				convsStore?.remove(id);
+				chatDeleted(convsStore, id);
 			} catch (err) {
 				console.error(err);
 				failed.push(id);
 			}
 		}
 		if (done.length > 0) {
-			projectsChanged();
 			toasts?.pushMessage(m["select.chats.deleted"]({ count: done.length }));
 		}
 		afterBulk(done, failed);

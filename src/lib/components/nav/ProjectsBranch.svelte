@@ -58,6 +58,7 @@
 	import { chatDrag } from "#lib/stores/chatDrag.svelte.ts";
 	import { useMoveConversation } from "#lib/utils/useMoveConversation.ts";
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
+	import { chatDeleted, chatRenamed, projectDeleted } from "#lib/stores/chatSync.ts";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
 	import type { ProjectView } from "#lib/types/Project.ts";
 	import DeleteProjectModal from "../projects/DeleteProjectModal.svelte";
@@ -305,6 +306,7 @@
 		};
 		try {
 			await changeChat(conversationId, { title });
+			chatRenamed(convsStore, conversationId, title);
 		} catch (err) {
 			console.error(err);
 			alert(m["nav.projects.rename_failed"]());
@@ -367,6 +369,7 @@
 			alert(m["nav.projects.delete_chat_failed"]());
 			return;
 		}
+		chatDeleted(convsStore, conversationId);
 		if (page.params.id === conversationId) {
 			await goto(base);
 		}
@@ -387,9 +390,9 @@
 				{ method: "DELETE" }
 			);
 			if (!response.ok) throw new Error(String(response.status));
-			delete cache.chats[project.id];
 			delete cache.expanded[project.id];
 			rememberOpen();
+			projectDeleted(convsStore, project.id, keepChats);
 			await loadProjects();
 		} catch {
 			throw new Error(m["projects.page.delete.failed"]());
