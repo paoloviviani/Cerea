@@ -38,6 +38,7 @@ vi.mock("#lib/server/customModels.ts", () => ({
 	}),
 }));
 vi.mock("#lib/server/visibleModels.ts", () => ({
+	askedModelsFor: async () => [],
 	isSelectableCatalogueId: () => true,
 	modelsFor: async () => [],
 }));
