@@ -273,6 +273,12 @@ export class ChatScroll {
 		};
 	};
 
+	/** The jump arrows stay off these buttons while they are on screen; the view does not move. */
+	keepClearOfAsk = (actions: HTMLElement) => {
+		this.watchAsk(actions);
+		return () => this.unwatchAsk(actions);
+	};
+
 	/** The first open card of the transcript, in reading order. */
 	private firstAsk(): [HTMLElement, HTMLElement] | undefined {
 		return [...this.asks]

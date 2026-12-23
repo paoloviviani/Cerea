@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useRevealAsk } from "#lib/utils/scroll/revealAsk.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import LucideArrowLeft from "~icons/lucide/arrow-left";
 	import LucideChevronDown from "~icons/lucide/chevron-down";
@@ -37,6 +38,8 @@
 	}
 
 	let { conversationId, request, onanswer, flat = false }: Props = $props();
+	/** The jump arrows stay off the buttons; the view does not move for them. */
+	const keepClear = useRevealAsk(() => true);
 
 	const fields = $derived(request.fields ?? []);
 
@@ -276,7 +279,7 @@
 					<p class="mt-2 text-xs text-danger">{error}</p>
 				{/if}
 
-				<div class="mt-2 flex min-h-8 items-center gap-2">
+				<div class="mt-2 flex min-h-8 items-center gap-2" use:keepClear>
 					{#if step > 0}
 						<button
 							type="button"
