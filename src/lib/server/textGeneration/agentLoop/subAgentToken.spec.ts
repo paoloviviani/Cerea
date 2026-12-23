@@ -89,10 +89,8 @@ describe("a sub-agent's token", () => {
 			}
 		);
 
-		expect(sent).toEqual([
-			{ Authorization: "Bearer fresh-token" },
-			{ Authorization: "Bearer fresh-token" },
-		]);
+		const fresh = { Authorization: "Bearer fresh-token", "x-session-id": expect.any(String) };
+		expect(sent).toEqual([fresh, fresh]);
 		expect(seen).toEqual(["fresh-token"]);
 		expect(await asked[0]?.freshToken?.("turn-token")).toBe("fresh-token");
 	});

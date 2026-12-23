@@ -15,6 +15,7 @@ import { buildPrompt } from "#lib/buildPrompt.ts";
 import { billToHeader } from "#lib/server/billTo.ts";
 import { redactionRequestHeaders } from "#lib/server/turnStats.ts";
 import { turnTagHeader } from "#lib/server/turnCost.ts";
+import { sessionHeader } from "#lib/server/sessionHeader.ts";
 import type { Endpoint } from "../endpoints";
 import type OpenAI from "openai";
 import {
@@ -187,6 +188,7 @@ export async function endpointOai(
 					// Which group pays, when the person chose one (ADR 0061).
 					...billToHeader(locals?.billingOrganization),
 					...turnTagHeader(messageId, conversationId),
+					...sessionHeader(conversationId),
 				},
 				signal: req.signal,
 			});
@@ -300,6 +302,7 @@ export async function endpointOai(
 							...billToHeader(locals?.billingOrganization),
 							...redactionRequestHeaders(locals),
 							...turnTagHeader(messageId, conversationId),
+							...sessionHeader(conversationId),
 						},
 						signal: req.signal,
 					}
@@ -322,6 +325,7 @@ export async function endpointOai(
 							...billToHeader(locals?.billingOrganization),
 							...redactionRequestHeaders(locals),
 							...turnTagHeader(messageId, conversationId),
+							...sessionHeader(conversationId),
 						},
 						signal: abortSignal,
 					}

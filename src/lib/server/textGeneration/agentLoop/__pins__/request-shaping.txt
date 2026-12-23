@@ -5,7 +5,8 @@
     "x-bill-to": "org-1",
     "x-pystino-redaction-summary": "1",
     "x-pystino-redaction-values": "1",
-    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1",
+    "x-session-id": "c0c0c0c0c0c0c0c0c0c0c0c0"
   }
 }
 [2] request {

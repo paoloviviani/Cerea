@@ -162,5 +162,8 @@ system message now.
   an hour's silence the message gets a model-only "(sent …, … after the previous message)" prefix.
 - **Large text** (`textGeneration/utils/largeContent.ts`): past 25% of the context window,
   attachments and pastes become a pointer with a head and tail sample; the file is under `/mnt/data`.
+- **Session.** The chat's model requests carry `x-session-id: <conversation id>`
+  (`sessionHeader.ts`), so an alias with several targets keeps the chat on one. A sub-agent run sends
+  `<conversation id>:<hash of the call that started it>`; titles carry none.
 - **Cost.** Every gateway request of a turn carries `x-pystino-tag: turn:<conversation id>:<message id>`; the settled
   cost is the gateway's total for that tag, read in the background after the turn ends.

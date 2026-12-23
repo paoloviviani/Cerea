@@ -2,7 +2,7 @@
   {"role":"user","content":"the brief"}
 #2 observer-activity "started"
 #3 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
-#4 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#4 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
 #5 usage {"inputTokens":9,"outputTokens":1}
@@ -15,7 +15,7 @@
   {"role":"user","content":"the brief"}
   {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_click","arguments":"{}"}}],"content":null}
   {"role":"tool","tool_call_id":"c1_0","content":"Error: the shared browser is busy"}
-#12 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#12 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
   {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_click","arguments":"{}"}}],"content":null}
