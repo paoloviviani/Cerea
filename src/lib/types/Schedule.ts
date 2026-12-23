@@ -20,6 +20,11 @@ import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 export const SCHEDULE_KINDS = ["agent", "chat"] as const;
 export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
 
+export const MAX_NAME_LENGTH = 80;
+export const MAX_PROMPT_LENGTH = 8000;
+/** The most runs a stopping criterion may ask for. */
+export const MAX_OCCURRENCES = 100_000;
+
 /** What a person picks. `hours` is "every N hours", anchored on `anchorAt`;
  * the rest are wall-clock in the schedule's timezone, DST-correct. */
 export type Recurrence =

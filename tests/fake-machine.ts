@@ -738,7 +738,8 @@ export class FakeMachine {
 					const from = requireWorkspace(model, a.worktree.from);
 					const workspace: Workspace = {
 						id: randomUUID(),
-						name: a.title ?? a.worktree.branch,
+						// galopin names a worktree after its branch and ignores `title`.
+						name: a.worktree.branch,
 						path: `${from.path}.worktrees/${a.worktree.branch}`,
 						createdAt: new Date().toISOString(),
 						isGitRepo: true,

@@ -23,11 +23,13 @@ export const ERROR_CODES = {
 	refused_by_computer: { status: 403, title: "The computer does not allow this" },
 	file_changed: { status: 409, title: "The file changed on the computer" },
 	commit_failed: { status: 409, title: "The commit failed" },
+	worktree_has_changes: { status: 409, title: "The worktree has unsaved work" },
 	computer_busy: { status: 409, title: "The computer's browser is busy" },
 	computer_not_confirmed: { status: 409, title: "The computer is not confirmed yet" },
 	computer_not_pending: { status: 409, title: "The computer is not waiting for confirmation" },
 	computer_not_for_agents: { status: 409, title: "No coding agents on this computer" },
 	connectors_unavailable: { status: 409, title: "Connectors are not available" },
+	cloud_environments_unavailable: { status: 409, title: "Cloud environments are not available" },
 	computer_up_to_date: { status: 409, title: "The computer is up to date" },
 	upgrade_unavailable: { status: 409, title: "Cannot be upgraded from here" },
 	upgrade_running: { status: 409, title: "An upgrade is running" },
@@ -79,7 +81,7 @@ export const problemSchema = z.object({
 		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
-			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`."
+			"More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`."
 		),
 });
 

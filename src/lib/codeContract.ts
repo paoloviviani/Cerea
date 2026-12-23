@@ -59,6 +59,29 @@ export const MAX_FILE_WRITE_BYTES = 1024 * 1024;
 /** How far back a turn may be named when asking what it used. */
 export const MAX_USAGE_AGO_MS = 30 * 86_400_000;
 
+/** Input limits of the files of a workspace, shared with `/api/v3`. */
+export const MAX_FILE_PATH_CHARS = 4096;
+export const MAX_FILE_REVISION_CHARS = 256;
+export const MAX_FILE_QUERY_CHARS = 1000;
+export const MAX_FILE_GLOB_CHARS = 256;
+export const MAX_FILE_NAMES_FOUND = 200;
+export const MAX_FILE_LINES_FOUND = 1000;
+export const MAX_UPLOAD_ID_CHARS = 128;
+export const MAX_FILE_WATCHED_PATHS = 64;
+
+/** What the workspace and git routes accept, for the public API's own schemas too. */
+export const WORKSPACE_LIMITS = {
+	path: 1024,
+	folderPrefix: 1024,
+	title: 120,
+	from: 120,
+	branch: 200,
+} as const;
+export const GIT_LIMITS = { path: 4096, paths: 2000, message: 16384, name: 255 } as const;
+
+export const isAbsoluteMachinePath = (path: string): boolean =>
+	path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
+
 const message = (text: string) => ({ error: text });
 
 /** What the machine answered, passed through as it sent it: typed from the protocol, checked only
@@ -337,7 +360,7 @@ const wholeNumber = (fallback: number, text: string) =>
 
 const filesPath = z
 	.string()
-	.max(4096, message("That path is too long."))
+	.max(MAX_FILE_PATH_CHARS, message("That path is too long."))
 	.optional()
 	.transform((value) => value ?? ".");
 
@@ -364,24 +387,23 @@ const workspaceBody = z.union([
 			.string()
 			.trim()
 			.min(1)
-			.max(1024)
-			.refine(
-				(p) => p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p),
-				"Expected an absolute path on the machine."
-			),
-		title: z.string().trim().max(120).optional(),
+			.max(WORKSPACE_LIMITS.path)
+			.refine(isAbsoluteMachinePath, "Expected an absolute path on the machine."),
+		title: z.string().trim().max(WORKSPACE_LIMITS.title).optional(),
 	}),
 	z.object({
 		worktree: z.object({
-			from: z.string().trim().min(1).max(120),
-			branch: z.string().trim().min(1).max(200),
-			base: z.string().trim().min(1).max(200).optional(),
+			from: z.string().trim().min(1).max(WORKSPACE_LIMITS.from),
+			branch: z.string().trim().min(1).max(WORKSPACE_LIMITS.branch),
+			base: z.string().trim().min(1).max(WORKSPACE_LIMITS.branch).optional(),
 		}),
-		title: z.string().trim().max(120).optional(),
+		title: z.string().trim().max(WORKSPACE_LIMITS.title).optional(),
 	}),
 ]);
 
-const gitPathsBody = z.object({ paths: z.array(z.string().min(1).max(4096)).min(1).max(2000) });
+const gitPathsBody = z.object({
+	paths: z.array(z.string().min(1).max(GIT_LIMITS.path)).min(1).max(GIT_LIMITS.paths),
+});
 
 const messageId = z.string().trim().min(1).max(128).optional();
 
@@ -416,7 +438,7 @@ export const workspacesSuggest = endpoint({
 		device: z.string(),
 		prefix: z
 			.string()
-			.max(1024, message("Expected ?prefix= with a reasonable length."))
+			.max(WORKSPACE_LIMITS.folderPrefix, message("Expected ?prefix= with a reasonable length."))
 			.optional()
 			.transform((value) => value ?? ""),
 	}),
@@ -434,7 +456,7 @@ export const workspacesTitle = endpoint({
 	method: "POST",
 	template: `${W}/title`,
 	params: idParams,
-	body: z.object({ title: z.string().trim().max(120).nullable() }),
+	body: z.object({ title: z.string().trim().max(WORKSPACE_LIMITS.title).nullable() }),
 	bodyError: "Expected { title: string | null }.",
 	response: z.object({ title: z.string().nullable() }),
 });
@@ -536,8 +558,13 @@ export const filesFind = endpoint({
 			.string()
 			.optional()
 			.transform((value) => (value ?? "").trim())
-			.pipe(z.string().min(1, message(FILES_QUERY_TEXT)).max(1000, message(FILES_QUERY_TEXT))),
-		limit: limitOf(50, 200),
+			.pipe(
+				z
+					.string()
+					.min(1, message(FILES_QUERY_TEXT))
+					.max(MAX_FILE_QUERY_CHARS, message(FILES_QUERY_TEXT))
+			),
+		limit: limitOf(50, MAX_FILE_NAMES_FOUND),
 	}),
 	response: machine<FilesFindResult>(),
 });
@@ -552,15 +579,20 @@ export const filesGrep = endpoint({
 			.string()
 			.optional()
 			.transform((value) => value ?? "")
-			.pipe(z.string().min(1, message(FILES_QUERY_TEXT)).max(1000, message(FILES_QUERY_TEXT))),
+			.pipe(
+				z
+					.string()
+					.min(1, message(FILES_QUERY_TEXT))
+					.max(MAX_FILE_QUERY_CHARS, message(FILES_QUERY_TEXT))
+			),
 		glob: z
 			.string()
 			.optional()
 			.transform((value) => value ?? "")
-			.pipe(z.string().max(256, message("That glob is too long."))),
+			.pipe(z.string().max(MAX_FILE_GLOB_CHARS, message("That glob is too long."))),
 		regex: flag,
 		case: flag,
-		limit: limitOf(200, 1000),
+		limit: limitOf(200, MAX_FILE_LINES_FOUND),
 	}),
 	response: machine<FilesGrepResult>(),
 });
@@ -570,11 +602,11 @@ export const filesWrite = endpoint({
 	template: `${W}/files/content`,
 	params: idParams,
 	body: z.object({
-		path: z.string().min(1).max(4096),
+		path: z.string().min(1).max(MAX_FILE_PATH_CHARS),
 		// Base64 of 1 MiB is 1.4 MB; anything longer cannot be within the cap.
 		content: z.string().max(2 * MAX_FILE_WRITE_BYTES),
 		encoding: z.enum(["utf-8", "base64"]).default("utf-8"),
-		baseRevision: z.string().max(256).nullable(),
+		baseRevision: z.string().max(MAX_FILE_REVISION_CHARS).nullable(),
 	}),
 	bodyError: "Expected { path, content, encoding?, baseRevision }.",
 	response: z.object({ entry }),
@@ -584,7 +616,10 @@ export const filesDelete = endpoint({
 	method: "POST",
 	template: `${W}/files/delete`,
 	params: idParams,
-	body: z.object({ path: z.string().min(1).max(4096), baseRevision: z.string().min(1).max(256) }),
+	body: z.object({
+		path: z.string().min(1).max(MAX_FILE_PATH_CHARS),
+		baseRevision: z.string().min(1).max(MAX_FILE_REVISION_CHARS),
+	}),
 	bodyError: "Expected { path, baseRevision }.",
 	response: z.object({}),
 });
@@ -594,8 +629,8 @@ export const filesUploadBegin = endpoint({
 	template: `${W}/files/upload/begin`,
 	params: idParams,
 	body: z.object({
-		dir: z.string().max(4096).default("."),
-		path: z.string().min(1).max(4096),
+		dir: z.string().max(MAX_FILE_PATH_CHARS).default("."),
+		path: z.string().min(1).max(MAX_FILE_PATH_CHARS),
 		size: z.number().int().min(0),
 		overwrite: z.boolean().default(false),
 		mkdirs: z.boolean().default(false),
@@ -632,7 +667,10 @@ export const filesUploadCommit = endpoint({
 	template: `${W}/files/upload/commit`,
 	params: idParams,
 	// `path` only names the audit row: a value that is not a string is left out, not refused.
-	body: z.object({ uploadId: z.string().min(1).max(128), path: z.unknown().optional() }),
+	body: z.object({
+		uploadId: z.string().min(1).max(MAX_UPLOAD_ID_CHARS),
+		path: z.unknown().optional(),
+	}),
 	bodyError: "Expected { uploadId }.",
 	response: z.object({ entry }),
 });
@@ -641,7 +679,7 @@ export const filesUploadAbort = endpoint({
 	method: "POST",
 	template: `${W}/files/upload/abort`,
 	params: idParams,
-	body: z.object({ uploadId: z.string().min(1).max(128) }),
+	body: z.object({ uploadId: z.string().min(1).max(MAX_UPLOAD_ID_CHARS) }),
 	bodyError: "Expected { uploadId }.",
 	response: z.object({}),
 });
@@ -663,7 +701,7 @@ export const gitDiff = endpoint({
 		path: z
 			.string(message("Expected ?path=."))
 			.min(1, message("Expected ?path=."))
-			.max(4096, message("Expected ?path=.")),
+			.max(GIT_LIMITS.path, message("Expected ?path=.")),
 		staged: flag,
 	}),
 	response: machine<GitDiffResult>(),
@@ -698,7 +736,7 @@ export const gitCommit = endpoint({
 	method: "POST",
 	template: `${W}/git/commit`,
 	params: idParams,
-	body: z.object({ message: z.string().min(1).max(16384) }),
+	body: z.object({ message: z.string().min(1).max(GIT_LIMITS.message) }),
 	bodyError: "Expected { message }.",
 	response: machine<GitCommitResult>(),
 });
@@ -707,7 +745,10 @@ export const gitBranch = endpoint({
 	method: "POST",
 	template: `${W}/git/branch`,
 	params: idParams,
-	body: z.object({ action: z.enum(["create", "switch"]), name: z.string().min(1).max(255) }),
+	body: z.object({
+		action: z.enum(["create", "switch"]),
+		name: z.string().min(1).max(GIT_LIMITS.name),
+	}),
 	bodyError: "Expected { action: create|switch, name }.",
 	response: machine<GitBranchResult>(),
 });
