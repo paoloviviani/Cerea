@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import superjson from "superjson";
 import { render } from "vitest-browser-svelte";
 import ScheduleAccessSettings from "./ScheduleAccessSettings.svelte";
 
-const answer = (body: object) => new Response(superjson.stringify(body));
+const answer = (body: object) => Response.json(body);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -17,7 +16,7 @@ describe("ScheduleAccessSettings", () => {
 				calls.push(init?.method ?? "GET");
 				if (init?.method === "DELETE") {
 					active = false;
-					return answer({ revoked: true, disabled: 2 });
+					return answer({ disabled: 2 });
 				}
 				return answer({ required: true, granted: true, active, chatSchedules: 2 });
 			})
