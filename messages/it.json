@@ -4997,6 +4997,17 @@
 			}
 		}
 	],
+	"mcp.signed_in.title_done": "Accesso eseguito",
+	"mcp.signed_in.title_not_done": "Accesso non eseguito",
+	"mcp.signed_in.done": "Hai eseguito l'accesso a {name}.",
+	"mcp.signed_in.go_back": "Torna all'app. Puoi chiudere questa pagina.",
+	"mcp.signed_in.declined": "L'accesso è stato annullato o rifiutato: non hai eseguito l'accesso a questo connettore.",
+	"mcp.signed_in.wrong_user": "Questo accesso è stato avviato da un altro utente. Esci da Cerea in questo browser, accedi con l'utente usato dall'app, poi ricomincia dall'app.",
+	"mcp.signed_in.no_session": "Questo browser non ha eseguito l'accesso a Cerea. Accedi per completare l'accesso al connettore.",
+	"mcp.signed_in.failed": "L'accesso non è stato completato.",
+	"mcp.signed_in.try_again": "Torna all'app e ricomincia l'accesso.",
+	"mcp.signed_in.sign_in": "Accedi a Cerea",
+	"mcp.signed_in.home": "Apri Cerea",
 	"app_sign_in.title": "Collega un'app",
 	"app_sign_in.renew_title": "Accedi di nuovo a un'app",
 	"app_sign_in.renew_reason": "L'app ha bisogno di un accesso recente per continuare a usare il tuo account.",

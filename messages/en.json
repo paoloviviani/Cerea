@@ -4925,6 +4925,17 @@
 			}
 		}
 	],
+	"mcp.signed_in.title_done": "Signed in",
+	"mcp.signed_in.title_not_done": "Not signed in",
+	"mcp.signed_in.done": "You are signed in to {name}.",
+	"mcp.signed_in.go_back": "Go back to the app. You can close this page.",
+	"mcp.signed_in.declined": "The sign-in was cancelled or refused, so you are not signed in to this connector.",
+	"mcp.signed_in.wrong_user": "This sign-in was started by a different user. Sign out of Cerea in this browser, sign in as the user the app is signed in as, then start again from the app.",
+	"mcp.signed_in.no_session": "This browser is not signed in to Cerea. Sign in to finish signing in to the connector.",
+	"mcp.signed_in.failed": "The sign-in did not finish.",
+	"mcp.signed_in.try_again": "Go back to the app and start the sign-in again.",
+	"mcp.signed_in.sign_in": "Sign in to Cerea",
+	"mcp.signed_in.home": "Open Cerea",
 	"app_sign_in.title": "Connect an app",
 	"app_sign_in.renew_title": "Sign in to an app again",
 	"app_sign_in.renew_reason": "The app needs a recent sign-in to keep using your account.",
