@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeSlice, splitsPair } from "#lib/utils/cutText.ts";
+import { safeSlice, splitsPair, stripLoneSurrogates } from "#lib/utils/cutText.ts";
 import { wellFormedJson } from "#lib/server/wellFormedJson.ts";
 import { sanitiseTitle } from "#lib/server/textGeneration/titleSanitize.ts";
 import { clampToReplyStop } from "#lib/server/generation/replyStop.ts";
@@ -42,6 +42,29 @@ describe("wellFormedJson", () => {
 			expect(JSON.parse(out)).toBe(written.replace(face[0], "\uFFFD"));
 		}
 	});
+	it("agrees with toWellFormed on random text", () => {
+		const pieces = ["\\", "\\", "u", "d", "8", "f", "0", face[0], face[1], '"', "\n", "a"];
+		let seed = 1;
+		const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+		for (let run = 0; run < 3_000; run++) {
+			const text = Array.from({ length: next(30) }, () => pieces[next(pieces.length)]).join("");
+			const wanted = (text as string & { toWellFormed(): string }).toWellFormed();
+			expect(JSON.parse(wellFormedJson(JSON.stringify(text))), JSON.stringify(text)).toBe(wanted);
+		}
+	});
+	it("takes a time in proportion to a run of backslashes", () => {
+		// The smaller first: a search that takes the square of the run fails here, not after an hour.
+		for (const length of [100_000, 1_000_000]) {
+			const slashes = "\\".repeat(length);
+			// Runs that lead to no escape, to text that looks like one, and to a real one.
+			const json = JSON.stringify([`${slashes}x`, `${slashes}udddd`, `${slashes}${face[0]}`]);
+			const from = performance.now();
+			const out = wellFormedJson(json);
+			// Milliseconds when linear: the bound leaves a busy machine plenty.
+			expect(performance.now() - from).toBeLessThan(5_000);
+			expect(out === json.replace("\\ud83d", "\uFFFD")).toBe(true);
+		}
+	}, 120_000);
 	it("is what a stream writes when asked, its events still padded", async () => {
 		expect(sseFrame({ data: bad, wellFormed: true })).toBe('data: "a\uFFFDb\uFFFD"\n\n');
 		const res = sseResponse(
@@ -52,6 +75,22 @@ describe("wellFormedJson", () => {
 		const data = (await res.text()).split("data: ")[1].trim();
 		expect(data).not.toContain("\\ud");
 		expect(Buffer.byteLength(data) % BUCKET).toBe(0);
+	});
+});
+
+describe("stripLoneSurrogates", () => {
+	it("drops halves that stand alone, and keeps pairs", () => {
+		expect(stripLoneSurrogates(`${face[1]}a${face}${face[0]}`)).toBe(`a${face}`);
+	});
+});
+
+describe("padding", () => {
+	it("is measured as the stream writes the data", () => {
+		const data = { text: face[0] };
+		for (const wellFormed of [true, false]) {
+			const frame = sseFrame({ data: padded(data, { wellFormed }), wellFormed });
+			expect(Buffer.byteLength(frame.slice("data: ".length).trim()) % BUCKET).toBe(0);
+		}
 	});
 });
 

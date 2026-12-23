@@ -7,8 +7,12 @@ import { wellFormedJson } from "./wellFormedJson.ts";
 
 export const BUCKET = 128;
 
-export function padded<T extends object>(data: T): T & { pad: string } {
-	// Measured as it is sent by a stream that writes half a pair as U+FFFD.
-	const length = Buffer.byteLength(wellFormedJson(JSON.stringify({ ...data, pad: "" })));
+/** `wellFormed`: as the stream's own option, since the data is measured as it will be written. */
+export function padded<T extends object>(
+	data: T,
+	{ wellFormed = true }: { wellFormed?: boolean } = {}
+): T & { pad: string } {
+	const json = JSON.stringify({ ...data, pad: "" });
+	const length = Buffer.byteLength(wellFormed ? wellFormedJson(json) : json);
 	return { ...data, pad: "x".repeat((BUCKET - (length % BUCKET)) % BUCKET) };
 }

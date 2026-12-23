@@ -9,7 +9,7 @@ import type { ObjectId } from "mongodb";
 import { withoutNestedToolUpdates } from "#lib/utils/nestedToolCalls.ts";
 import { stripThink } from "#lib/utils/stripThink.ts";
 import { isExternalToolName, markUntrustedResult } from "../untrusted";
-import { stripLoneSurrogates } from "../utils/loneSurrogates";
+import { stripLoneSurrogates } from "#lib/utils/cutText.ts";
 import { isTextFile } from "../utils/largeContent";
 import { CHARS_PER_TOKEN, weightedLength } from "./decide";
 

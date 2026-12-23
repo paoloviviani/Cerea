@@ -2,7 +2,7 @@
 
 import type { BackgroundTask, BackgroundTaskDetail } from "#lib/types/BackgroundTask.ts";
 import { buildEntries, capEntries } from "#lib/server/subAgentTranscripts/entries.ts";
-import { stripLoneSurrogates } from "#lib/server/textGeneration/utils/loneSurrogates.ts";
+import { stripLoneSurrogates } from "#lib/utils/cutText.ts";
 import { toView } from "./store";
 
 const clip = (text: string, max: number) =>

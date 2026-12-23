@@ -32,7 +32,7 @@ import { redactionFromError, type TurnStatsCollector } from "#lib/server/turnSta
 import { remainingImageBudget, type makeImageProcessor } from "#lib/server/endpoints/images.ts";
 import type { SdkEffort } from "#lib/server/reasoningEffort.ts";
 import { endOnUserTurn } from "../utils/endOnUserTurn";
-import { stripLoneSurrogates } from "../utils/loneSurrogates";
+import { stripLoneSurrogates } from "#lib/utils/cutText.ts";
 import { withUpstreamRetry } from "../utils/upstreamRetry";
 import { linkedRequestSignal, StreamIdleError } from "../utils/idleTimeout";
 import type { ArtifactsMode } from "../artifacts";
@@ -211,7 +211,7 @@ function splitThink(text: string): { content: string; reasoning: string } {
 	return { content, reasoning: thinkParts.join("\n") };
 }
 
-/** A tool message without half characters, which some providers refuse; see loneSurrogates.ts. */
+/** A tool message without half characters, which some providers refuse; see cutText.ts. */
 function withWholeCharacters(message: ChatCompletionMessageParam): ChatCompletionMessageParam {
 	if (message.role !== "tool") return message;
 	if (typeof message.content === "string") {

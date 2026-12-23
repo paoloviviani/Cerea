@@ -327,7 +327,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 			// they go out with no id: an SSE event without one leaves the
 			// client's last event id where the parent's last frame put it.
 			const emit = (id: string | null, update: AgentStreamUpdate) =>
-				sse.send("update", padded(update), id ?? undefined);
+				sse.send("update", padded(update, { wellFormed: false }), id ?? undefined);
 			// A reset travels the ordinary `update` channel (a frame the
 			// client already knows how to route to `consumeAgentUpdates`'s
 			// fold), not a distinct SSE event type — one fewer thing the
