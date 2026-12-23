@@ -180,7 +180,8 @@ export class AgentStepError extends Error {
 
 /**
  * A new session on a workspace, or `existing` reused with its mode and model set when they
- * differ. The new session's mode is the panel's own default (`plan`) when none is chosen.
+ * differ. A new session with no mode is on `plan`, the strictest: a caller that sets a step
+ * passes the mode that goes with it.
  */
 export async function createOrReuseSession(
 	link: MachineLink,
@@ -208,7 +209,6 @@ export async function createOrReuseSession(
 		await link.sessionCreate({
 			workspaceId: input.workspaceId,
 			title: input.title,
-			// The panel's own default when none is chosen.
 			modeId: input.modeId ?? "plan",
 			...(input.modelId ? { modelId: input.modelId } : {}),
 		})

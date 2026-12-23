@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A coding session started from the chat now begins as its step says.** It ran the plan agent where the computer's engine has one, as opencode does, which does not change files, while the chat said Ask, Auto or Allow. A session started on **Plan** from the Agents page now also refuses commands; it asked about them. The chat starts an agent by name only on computers running opencode, and only one the computer offers. No action needed on update.
+
 - **Approvals of a chat's coding sessions are answered on the session's own card.** The large card above the message box is gone: one thin line says which session needs the user, and its **Answer** button opens the session in the side panel. Sessions from elsewhere stay in the bar at the top. No action needed on update.
 - **Users can follow and write to a coding session inside the chat.** **Follow here** on a session's card opens it in the side panel, live, with its approvals and a message box. Files, changes and the terminal stay on the Agents page. No action needed on update.
 - **Steps read in plain words.** "Used tool `read`" is now "Read cart.py", and a command shows as "Ran a command" with the command itself. The tool's own name shows when a step is opened. Tools of connectors, and steps of chats from before this version, keep the earlier text. No action needed on update.

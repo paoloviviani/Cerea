@@ -124,7 +124,7 @@ and delete one it started.
 - It starts the session and returns at once. The chat keeps a card with its state, [**Follow here**](agents-panel.md#follow-a-session-from-a-chat) and **Open in Agents**;
   sessions are also listed under **Background work** in the chat's [**In this chat** panel](artifacts.md#the-artifacts-panel).
 - A new session begins with your **New coding sessions** defaults. The chat never changes an existing
-  session's permission step, and cannot choose yours.
+  session's permission step, and cannot choose yours, except to start on Plan.
 - If the computer does not offer your default model, nothing is started: the chat lists the models it does offer
   and asks which to use. In a scheduled chat it only says so and names them. A computer reads its model list
   again when galopin restarts.
