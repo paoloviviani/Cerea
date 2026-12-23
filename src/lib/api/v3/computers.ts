@@ -38,6 +38,81 @@ const galopin = z
 	})
 	.meta({ id: "ComputerGalopin" });
 
+/** What a computer's engine can do. Each is false on a galopin that predates it. */
+const engineCapabilities = z
+	.object({
+		files: z.boolean().describe("A prompt may carry files."),
+		images: z.boolean().describe("A prompt may carry pictures."),
+		usage: z.boolean().describe("It reports what a session used."),
+		compact: z.boolean().describe("A session can be compacted."),
+		revert: z.boolean().describe("A session can be taken back to before a message."),
+		revertFiles: z.boolean().describe("Doing so restores files too, in a git repository."),
+		unrevert: z.boolean().describe("It can be undone."),
+		fork: z.boolean().describe("A handoff can copy the session up to a turn."),
+		efforts: z.boolean().describe("A thinking effort can be set."),
+		steer: z.boolean().describe("A message sent during a turn joins it."),
+		queue: z.boolean().describe("A message sent during a turn waits for it to end."),
+		showUser: z.boolean().describe("The agent can show the user a file."),
+	})
+	.meta({ id: "ComputerEngineCapabilities" });
+
+const engine = z
+	.object({
+		id: z.string(),
+		version: z.string(),
+		capabilities: engineCapabilities,
+	})
+	.meta({ id: "ComputerEngine" });
+
+const machineCapabilities = z
+	.object({
+		files: z.boolean().describe("Files can be browsed."),
+		fileSearch: z.boolean(),
+		fileWatch: z.boolean().describe("Changes of files can be followed."),
+		fileWrite: z.boolean().describe("Files can be saved."),
+		fileUpload: z.boolean(),
+		fileDownload: z.boolean(),
+		folderDownload: z.boolean().describe("A folder can be downloaded as a zip."),
+		fileDelete: z.boolean(),
+		git: z.boolean(),
+		terminal: z.boolean(),
+		sessionChanges: z.boolean().describe("It says what the agent changed in one turn."),
+		delegateProfiles: z.boolean(),
+	})
+	.meta({ id: "ComputerCapabilities" });
+
+const policy = z
+	.object({
+		files: openEnum(["read", "off"]),
+		fileWrite: openEnum(["allowed", "denied"]),
+		terminal: openEnum(["allowed", "denied"]),
+		agentTools: openEnum(["allowed", "denied"]),
+		permissionCeiling: z
+			.record(z.string(), openEnum(["ask", "deny"]))
+			.describe(
+				"The most a session may be allowed there, by permission; `*` is every one not named. Empty: no limit known."
+			),
+	})
+	.meta({ id: "ComputerPolicy" });
+
+const agentDetail = z
+	.object({
+		machineId: z
+			.string()
+			.describe("The id galopin enrolled with: how an app finds the computer it runs on."),
+		engines: z.array(engine),
+		capabilities: machineCapabilities,
+		policy: policy.describe(
+			"The computer's own say over what may be done there. It enforces this itself."
+		),
+		credential: openEnum(["ok", "expiring", "expired"]).describe("Its sign-in to this server."),
+		runMode: openEnum(["service", "system_service", "terminal", "mac_app", "desktop_app", "docker"])
+			.optional()
+			.describe("How galopin is kept running there, when it says."),
+		cloudEnvironmentId: z.string().optional(),
+	})
+	.meta({ id: "ComputerAgentDetail" });
+
 const agents = z
 	.object({
 		used: z.boolean().describe("It runs coding agents, or waits to."),
@@ -58,6 +133,11 @@ const agents = z
 		neverReview: z
 			.boolean()
 			.describe("The automatic reviewer never answers this computer's requests."),
+		detail: agentDetail
+			.optional()
+			.describe(
+				"With `include=agents`, for a computer that runs coding agents, when they are available to the user."
+			),
 	})
 	.meta({ id: "ComputerAgents" });
 
@@ -140,8 +220,16 @@ export const listComputersEndpoint = defineEndpoint({
 	summary:
 		"The user's computers, by name. Not found only when coding agents are not available to the user and connectors on computers are off for the whole server. `me.features.localConnectors` says whether the user may use those connectors: it can be false, with `me.features.agents` false too, while this still answers, as the web interface lists them.",
 	recentSignIn: false,
-	query: z.object(pageQuery(50, 100)),
-	errors: ["forbidden", "not_found", "invalid_cursor"],
+	query: z.object({
+		...pageQuery(50, 100),
+		include: z
+			.enum(["agents"])
+			.optional()
+			.describe(
+				"`agents`: also what a session screen needs, in `agents.detail`. Needs a sign-in from the last 7 days."
+			),
+	}),
+	errors: ["forbidden", "not_found", "invalid_cursor", "reauth_required"],
 	response: pageOf(computer),
 });
 

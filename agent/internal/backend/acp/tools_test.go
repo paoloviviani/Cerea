@@ -80,6 +80,7 @@ func TestCreateSessionHandsTheAgentItsOwnMCPServer(t *testing.T) {
 		t.Fatalf("the marker survived ForgetSpawnMarks: %+v", b.SpawnMarks())
 	}
 	// Deleting the session revokes its endpoint.
+	b.cfg.DeleteExtension = true
 	if err := b.DeleteSession(context.Background(), "/w", s.ID); err != nil {
 		t.Fatal(err)
 	}

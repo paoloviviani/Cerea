@@ -310,11 +310,13 @@ describe("unions", () => {
 });
 
 describe("implied errors", () => {
-	it("documents 403 forbidden_origin for an entry with a body", () => {
-		const doc = build({ body: z.object({}) });
-		const responses = doc.paths["/api/v3/thing"]["post"]["responses"] as Json;
-		expect(responses["403"]["description"]).toContain("forbidden_origin");
-		expect(build({}).paths["/api/v3/thing"]["post"]["responses"]).not.toHaveProperty("403");
+	it("documents 403 forbidden_origin for every write", () => {
+		for (const doc of [build({ body: z.object({}) }), build({})]) {
+			const responses = doc.paths["/api/v3/thing"]["post"]["responses"] as Json;
+			expect(responses["403"]["description"]).toContain("forbidden_origin");
+		}
+		const read = build({ method: "GET" }).paths["/api/v3/thing"]["get"]["responses"];
+		expect(read).not.toHaveProperty("403");
 	});
 });
 
@@ -355,5 +357,21 @@ describe("what an app's generated client can decode of messages", () => {
 			"text",
 			"complete",
 		]);
+	});
+});
+
+describe("a query parameter that is a list", () => {
+	it("is described as sent once per value", () => {
+		const doc = build({
+			method: "GET",
+			query: z.object({ path: z.array(z.string()).optional(), one: z.string().optional() }),
+		});
+		const [path, one] = doc.paths["/api/v3/thing"]["get"]["parameters"] as unknown as object[];
+		expect(path).toMatchObject({
+			style: "form",
+			explode: true,
+			schema: { type: "array", items: { type: "string" } },
+		});
+		expect(one).not.toHaveProperty("explode");
 	});
 });

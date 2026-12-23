@@ -1314,3 +1314,127 @@ func TestVibeEngineOwnProviderModelsAndMissingSignIn(t *testing.T) {
 	}
 	t.Logf("no sign-in: %s", msg)
 }
+
+// A delete is for good: after a restart of the agent the session is not listed. Covers a
+// live session with turns, a compacted one, one never prompted, one the new process does
+// not hold, and an id Vibe has never heard of.
+func TestVibeEngineDeletedSessionsStayDeleted(t *testing.T) {
+	r := newVibeRig(t)
+	ctx := context.Background()
+	create := func(title, prompt string) string {
+		s, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prompt != "" {
+			if _, reply := r.turn(s.ID, prompt, backend.DecisionOnce); !strings.Contains(reply, "mock") {
+				t.Fatalf("%s: reply %q", title, reply)
+			}
+		}
+		return s.ID
+	}
+	listed := func() map[string]bool {
+		list, err := r.b.ListSessions(ctx, r.work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := map[string]bool{}
+		for _, s := range list {
+			ids[s.ID] = true
+		}
+		return ids
+	}
+	restart := func() {
+		if err := r.b.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		r.start()
+	}
+	del := func(id string) {
+		if err := r.b.DeleteSession(ctx, r.work, id); err != nil {
+			t.Fatalf("delete %s: %v", id, err)
+		}
+	}
+
+	live := create("live", "say hello")
+	compacted := create("compacted", "say hello again")
+	if err := r.b.(backend.Compactor).Compact(ctx, r.work, compacted); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, r, compacted)
+	r.turn(compacted, "after compaction", backend.DecisionOnce)
+	empty := create("never prompted", "")
+	later := create("deleted after a restart", "say hi")
+
+	// Restart first so every one of them is saved and listed, then delete some live
+	// (reopened) and one the new process has not opened.
+	restart()
+	before := listed()
+	for _, id := range []string{live, compacted, later} {
+		if !before[id] {
+			t.Fatalf("%s not listed before the delete: %v", id, before)
+		}
+	}
+	for _, id := range []string{live, compacted} {
+		if _, err := r.b.Transcript(ctx, r.work, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	del(live)
+	del(compacted)
+	del(empty)
+	del(later)
+	del("0d3a1b7c-1111-2222-3333-444455556666")
+	restart()
+	after := listed()
+	for name, id := range map[string]string{"live": live, "compacted": compacted, "never prompted": empty, "not held": later} {
+		if after[id] {
+			t.Errorf("%s: %s is listed again", name, id)
+		}
+	}
+}
+
+// The same for sessions this process created and still holds, deleted without a restart in
+// between.
+func TestVibeEngineDeletingALiveSessionStaysDeleted(t *testing.T) {
+	r := newVibeRig(t)
+	ctx := context.Background()
+	var ids []string
+	for _, prompt := range []string{"say hello", ""} {
+		s, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prompt != "" {
+			r.turn(s.ID, prompt, backend.DecisionOnce)
+		}
+		ids = append(ids, s.ID)
+	}
+	compacted, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.turn(compacted.ID, "remember 41", backend.DecisionOnce)
+	if err := r.b.(backend.Compactor).Compact(ctx, r.work, compacted.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, r, compacted.ID)
+	r.turn(compacted.ID, "still there", backend.DecisionOnce)
+	ids = append(ids, compacted.ID)
+	for _, id := range ids {
+		if err := r.b.DeleteSession(ctx, r.work, id); err != nil {
+			t.Fatalf("delete %s: %v", id, err)
+		}
+	}
+	if err := r.b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	r.start()
+	list, err := r.b.ListSessions(ctx, r.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Errorf("listed again after deleting everything: %+v", list)
+	}
+}

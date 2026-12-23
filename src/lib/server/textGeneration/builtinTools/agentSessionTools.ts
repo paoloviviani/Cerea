@@ -4,8 +4,9 @@ import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { codeAgentsAccessFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
-import { deleteCodeSession } from "#lib/server/code/deleteSession.ts";
+import { deleteCodeSession, isDeleteUnconfirmed } from "#lib/server/code/deleteSession.ts";
 import {
+	isListingIncomplete,
 	isSessionAlreadyGone,
 	isUntracked,
 	lookUpSession,
@@ -199,7 +200,7 @@ const offline = (device: CodeDevice) =>
 
 function opMessage(err: unknown, what: string): string {
 	if (err instanceof OpError) {
-		return err.code === "unavailable"
+		return err.code === "unavailable" && err.details?.linkLost === true
 			? `The computer went offline while ${what}.`
 			: `${what}: ${err.message}`;
 	}
@@ -293,7 +294,7 @@ async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 			if (!isMachineOnline(id)) return { id, name: device.name, state: "offline" as const };
 			const link = new MachineLink(id);
 			try {
-				const [{ workspaces }, { sessions }] = await Promise.all([
+				const [{ workspaces }, { sessions, complete, fromMemory }] = await Promise.all([
 					link.workspaceList(),
 					link.sessionList(),
 				]);
@@ -302,6 +303,11 @@ async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 					name: device.name,
 					state: "online" as const,
 					workspaces: workspaces.map((w) => ({ id: w.id, name: w.name })),
+					...(complete === false || fromMemory
+						? {
+								note: "Some sessions could not be listed: one missing here is not known to be gone.",
+							}
+						: {}),
 					sessions: sessions
 						.filter((s) => !s.parentId)
 						.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -899,19 +905,47 @@ async function refuseOpenAsks(
 	);
 }
 
-/** The sessions this one started with its own tools that are still at work: not its subagents. */
-async function startedByIt(link: MachineLink, sessionId: string, wait: Within): Promise<number> {
+/**
+ * The sessions this one started with its own tools that are still at work: not its subagents.
+ * `checked` is false when the listing could not be read, or not all of it.
+ */
+async function startedByIt(
+	link: MachineLink,
+	sessionId: string,
+	wait: Within
+): Promise<{ atWork: number; checked: boolean }> {
 	try {
-		const { sessions } = await wait(link.sessionList());
-		return sessions.filter(
+		const { sessions, complete } = await wait(link.sessionList());
+		const atWork = sessions.filter(
 			(s) =>
 				s.spawnedBy?.sessionId === sessionId &&
 				!s.spawnedBy.computerId &&
 				(running(s) || s.pendingPermissions > 0)
 		).length;
+		return { atWork, checked: complete !== false };
 	} catch {
-		return 0;
+		return { atWork: 0, checked: false };
 	}
+}
+
+/** What to tell of them: `left` is what was not done to them. */
+function startedNotes(
+	others: { atWork: number; checked: boolean },
+	left: string,
+	doIt: string
+): string[] {
+	return [
+		...(others.atWork
+			? [
+					`${others.atWork} other session(s) it started are still at work. They were not ${left}${doIt}`,
+				]
+			: []),
+		...(others.checked
+			? []
+			: [
+					"The sessions it started could not all be checked: some may still be at work. Tell the user to check the Agents page.",
+				]),
+	];
 }
 
 function openText(work: OpenWork): string {
@@ -1094,11 +1128,11 @@ async function stopSession(
 				: stillOpen
 					? `The stop was sent but the session is NOT stopped: ${openText(stillOpen)}. Do not say it stopped: tell the user what is still open, and that they can check it on the Agents page. This chat will not be picked up when it ends.`
 					: "The stop was sent, but the session and its subagents could not all be read afterwards, so it is not known whether everything stopped. Do not say it stopped: tell the user to check it on the Agents page. This chat will not be picked up when it ends.",
-		...(others
-			? [
-					`${others} other session(s) it started are still at work. They were not stopped and may report back to it: tell the user to stop them on the Agents page.`,
-				]
-			: []),
+		...startedNotes(
+			others,
+			"stopped",
+			" and may report back to it: tell the user to stop them on the Agents page."
+		),
 	];
 	return {
 		text: JSON.stringify({
@@ -1192,6 +1226,45 @@ async function knownAs(
 		: undefined;
 }
 
+/** What a delete that did not succeed means, and what to tell. */
+function deleteFailure(err: unknown, kept: string): { outcome: string; error: string } {
+	if (isDeleteUnconfirmed(err)) {
+		return {
+			outcome: "unconfirmed",
+			error: `${opMessage(err, "deleting the session")} Do not say it was deleted. Tell the user.`,
+		};
+	}
+	// galopin could not look the session up, so it sent the engine nothing.
+	if (isListingIncomplete(err)) {
+		return {
+			outcome: "failed",
+			error: `${kept}: the computer could not list all its sessions, so this one could not be checked. Tell the user, and try again later.`,
+		};
+	}
+	const code = err instanceof OpError ? err.code : undefined;
+	if (code === "unsupported") {
+		return {
+			outcome: "failed",
+			error:
+				`${kept}: the engine on that computer cannot delete sessions. Tell the user, who can ` +
+				"keep it as it is, or remove it with the engine's own tools on that computer.",
+		};
+	}
+	// `unavailable`, a lost link, or anything that is not the computer's answer: it may have arrived.
+	if (code === undefined || code === "unavailable" || !refusedByComputer(err)) {
+		return {
+			outcome: "unknown",
+			error:
+				`${opMessage(err, "deleting the session")} It is not known whether the session was deleted: ` +
+				"do not say it was. Tell the user to check the Agents page, or call agent_delete again later.",
+		};
+	}
+	return {
+		outcome: "failed",
+		error: `${opMessage(err, "deleting the session")} ${kept}. Tell the user.`,
+	};
+}
+
 async function deleteSession(
 	userId: ObjectId,
 	args: Record<string, unknown>,
@@ -1282,8 +1355,9 @@ async function deleteSession(
 				},
 			}
 		: await knownAs(userId, conversationId, deviceId, sessionId);
-	// The last thing before the delete: the calls above take a while, and another chat may have
-	// prompted it meanwhile.
+	// The calls above take a while: it may have been set going again meanwhile. Looked at last, and
+	// then whether another chat prompted it.
+	const busy = session && !wasGone ? await openWork(link, sessionId, wait) : undefined;
 	if (await promptedElsewhere(userId, conversationId, deviceId, sessionId)) {
 		return { error: stoppedFirst ? PROMPTED_AFTER_STOP : PROMPTED_BY_ANOTHER_CHAT };
 	}
@@ -1302,20 +1376,19 @@ async function deleteSession(
 	if (deadline.aborted) {
 		return { error: `The computer did not answer in time. ${kept}. Tell the user.` };
 	}
+	if (busy && (busy.unknown || !nothingOpen(busy))) {
+		const why = nothingOpen(busy)
+			? "it could not be confirmed that it is still idle"
+			: `it is at work again: ${openText(busy)}`;
+		return { error: `${kept}: ${why}. Tell the user.` };
+	}
 	let outcome: "deleted" | "gone";
 	try {
 		outcome = await deleteCodeSession(link, device, sessionId, wait);
 	} catch (err) {
-		// The computer's own no is final; anything else may have arrived.
-		const refused = refusedByComputer(err);
-		await recordCodeAuditRow(userId, { ...audit, outcome: refused ? "failed" : "unknown" });
-		return {
-			error:
-				`${opMessage(err, "deleting the session")} ` +
-				(refused
-					? `${kept}. Tell the user.`
-					: "It is not known whether the session was deleted: do not say it was. Tell the user to check the Agents page, or call agent_delete again later."),
-		};
+		const failure = deleteFailure(err, kept);
+		await recordCodeAuditRow(userId, { ...audit, outcome: failure.outcome });
+		return { error: failure.error };
 	}
 	// Some engines answer a delete of a session they no longer have as done.
 	if (wasGone) outcome = "gone";
@@ -1340,11 +1413,11 @@ async function deleteSession(
 				outcome === "gone"
 					? "The session was already gone from the computer. Files on the computer are untouched."
 					: "The session and its transcript are deleted for good. Files on the computer are untouched.",
-				...(others
-					? [
-							`${others} other session(s) it started are still at work. They were not stopped or deleted: tell the user to stop them on the Agents page.`,
-						]
-					: []),
+				...startedNotes(
+					others,
+					"stopped or deleted",
+					": tell the user to stop them on the Agents page."
+				),
 			].join(" "),
 		}),
 		...(known

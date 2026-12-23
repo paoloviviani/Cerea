@@ -2,7 +2,6 @@
  * What the file explorer's read routes do before anything else: the deployment switch, the
  * machine's own `files` policy (a refusal is audited), and the path's length.
  */
-import { error } from "@sveltejs/kit";
 import type {
 	filesDownload,
 	filesFind,
@@ -15,6 +14,7 @@ import type {
 } from "#lib/codeContract.ts";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import { codeFilesEnabled } from "#lib/server/codeEnabled.ts";
+import { refuse } from "./refusal.ts";
 import type { CodeContext } from "./route.ts";
 
 type FilesEndpoint =
@@ -30,7 +30,7 @@ type FilesEndpoint =
 export async function filesGate<E extends FilesEndpoint>(
 	ctx: CodeContext<E>
 ): Promise<{ workspaceId: string; relPath: string }> {
-	if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
+	if (!codeFilesEnabled()) refuse(404, "not_found", "The file explorer is not turned on here.");
 	const workspaceId = ctx.params.id;
 	if (ctx.device.policy?.files === "off") {
 		await recordCodeAudit(ctx.event, {
@@ -38,8 +38,9 @@ export async function filesGate<E extends FilesEndpoint>(
 			deviceId: ctx.deviceId,
 			workspaceId,
 		});
-		error(
+		refuse(
 			403,
+			"refused_by_computer",
 			"This machine was enrolled with --no-files: re-enroll without it to browse files here."
 		);
 	}

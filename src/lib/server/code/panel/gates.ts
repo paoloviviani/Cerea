@@ -2,7 +2,6 @@
  * The gates the file, git and terminal routes share: the deployment switch, the machine's own
  * policy and its capability, each refusal audited. galopin enforces its policy again on its side.
  */
-import { error } from "@sveltejs/kit";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import {
 	codeFileWriteEnabled,
@@ -10,6 +9,7 @@ import {
 	codeTerminalEnabled,
 } from "#lib/server/codeEnabled.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { refuse } from "./refusal.ts";
 
 /** The exact fix text for a machine that vetoes terminals — carried on the
  * disabled Terminal tab (ADR 0090 §2.3). */
@@ -30,11 +30,11 @@ export async function requireTerminalAllowed(
 	scope: { workspaceId?: string; terminalId?: string } = {}
 ): Promise<void> {
 	if (!codeTerminalEnabled()) {
-		error(404, "The terminal is not turned on here.");
+		refuse(404, "not_found", "The terminal is not turned on here.");
 	}
 	if (device.policy?.terminal !== "allowed") {
 		await recordCodeAudit(event, { action: "terminal.refused", deviceId, ...scope });
-		error(403, TERMINAL_VETO_NOTE);
+		refuse(403, "refused_by_computer", TERMINAL_VETO_NOTE);
 	}
 }
 
@@ -60,22 +60,27 @@ export async function requireFileWriteAllowed(
 	deviceId: string,
 	workspaceId: string
 ): Promise<void> {
-	if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
-	if (!codeFileWriteEnabled()) error(404, "Saving files is not turned on here.");
+	if (!codeFilesEnabled()) refuse(404, "not_found", "The file explorer is not turned on here.");
+	if (!codeFileWriteEnabled()) refuse(404, "not_found", "Saving files is not turned on here.");
 	if (device.policy?.files === "off") {
 		await recordCodeAudit(event, { action: "files.write.refused", deviceId, workspaceId });
-		error(
+		refuse(
 			403,
+			"refused_by_computer",
 			"This machine was enrolled with --no-files: re-enroll it without that flag to save files here."
 		);
 	}
 	if (device.machine?.capabilities.fileWrite !== true) {
 		await recordCodeAudit(event, { action: "files.write.refused", deviceId, workspaceId });
-		error(403, "galopin on this computer cannot save files yet: update it to save files here.");
+		refuse(
+			403,
+			"not_supported_by_computer",
+			"galopin on this computer cannot save files yet: update it to save files here."
+		);
 	}
 	if (device.policy?.fileWrite !== "allowed") {
 		await recordCodeAudit(event, { action: "files.write.refused", deviceId, workspaceId });
-		error(403, FILE_WRITE_VETO_NOTE);
+		refuse(403, "refused_by_computer", FILE_WRITE_VETO_NOTE);
 	}
 }
 
@@ -96,16 +101,21 @@ export async function requireGitAllowed(
 ): Promise<void> {
 	if (write) await requireFileWriteAllowed(event, device, deviceId, workspaceId);
 	else {
-		if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
+		if (!codeFilesEnabled()) refuse(404, "not_found", "The file explorer is not turned on here.");
 		if (device.policy?.files === "off") {
-			error(
+			refuse(
 				403,
+				"refused_by_computer",
 				"This machine was enrolled with --no-files: re-enroll it without that flag to use git here."
 			);
 		}
 	}
 	if (device.machine?.capabilities.git !== true) {
 		await recordCodeAudit(event, { action: "git.refused", deviceId, workspaceId });
-		error(403, "galopin on this computer cannot show git yet: update it to use git here.");
+		refuse(
+			403,
+			"not_supported_by_computer",
+			"galopin on this computer cannot show git yet: update it to use git here."
+		);
 	}
 }

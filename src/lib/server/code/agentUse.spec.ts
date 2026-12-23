@@ -492,6 +492,26 @@ describe("stopping the agent work of a computer switched off", () => {
 		await stopped(machine);
 	});
 
+	it("does not call a computer quiet on a listing that is not whole", async () => {
+		const { deviceId } = await paired();
+		await off(deviceId);
+		const sessions = [session("hidden", "busy")];
+		const machine = working(sessions);
+		let whole = false;
+		machine.onOp("session.list", () => (whole ? { sessions } : { sessions: [], complete: false }));
+		await machine.hello();
+		await vi.waitFor(() =>
+			expect(machine.opLog.filter((o) => o.op === "session.list")).toHaveLength(1)
+		);
+		await settle(50);
+		// The pass ended without the second look that would call it stopped.
+		expect(machine.opLog.filter((o) => o.op === "session.list")).toHaveLength(1);
+
+		whole = true;
+		await revalidateLiveMachineConnections();
+		await vi.waitFor(() => expect(cancelled(machine)).toEqual(["hidden"]));
+	});
+
 	it("stops work that starts by itself long after the first pass", async () => {
 		const { deviceId } = await paired();
 		await off(deviceId);

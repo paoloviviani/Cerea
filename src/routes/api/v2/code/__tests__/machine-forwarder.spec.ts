@@ -138,6 +138,15 @@ async function connectAndPair(options: FakeMachineOptions = {}): Promise<FakeMac
 }
 
 describe("the forwarder over a live machine link", () => {
+	it("marks a list galopin holds only in memory as not whole", async () => {
+		const machine = await connectAndPair();
+		machine.onOp("session.list", () => ({ sessions: [], fromMemory: true }));
+		const res = await forwarder(forwarderGET, `/api/v2/code/v1/agents?device=${machine.deviceId}`, {
+			locals: user.locals,
+		});
+		expect(await parse<{ complete?: boolean }>(res)).toMatchObject({ complete: false });
+	});
+
 	it("creates a workspace and a session, and lists them back", async () => {
 		const machine = await connectAndPair();
 		const deviceId = machine.deviceId as string;
