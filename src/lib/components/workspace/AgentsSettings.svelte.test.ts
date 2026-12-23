@@ -198,6 +198,16 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		}
 	});
 
+	it("the outside row's help shows only on Secret rules; the secrets row says it covers .env", async () => {
+		stub(view({}, { perClass: { ...PER_CLASS, outside: "reviewer" } }));
+		await renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		await expect.element(page.getByTestId("agents-row-outside-reviewer")).toBeChecked();
+		await expect.element(page.getByTestId("agents-row-secrets-help")).toMatchTextContent(".env");
+		expect(document.querySelector('[data-testid="agents-row-outside-rules-help"]')).toBeNull();
+		await page.getByTestId("agents-row-outside-rules").click();
+		await expect.element(page.getByTestId("agents-row-outside-rules-help")).toBeVisible();
+	});
+
 	it("the Secret rules info button is only on the outside row and opens a popover that closes on Esc and on a second click", async () => {
 		stub(view());
 		await renderWithApp(AgentsSettings, {}, { context: settingsContext() });
