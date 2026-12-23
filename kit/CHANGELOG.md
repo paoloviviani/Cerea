@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A new goose session no longer hangs on rare occasions.** goose could stop answering when its first session was created right after it started, until galopin was restarted. Update galopin on computers that run goose. No other action needed on update.
 - **Every open file can be closed on a phone.** In the Agents panel's Files pane, the list of open files was partly hidden by the bar above the file, so a file opened alone could not be closed. No action needed on update.
 
 ## v0.97.0 — 2026-12-23
