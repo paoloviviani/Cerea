@@ -380,7 +380,7 @@ describe("ConnectorsSection: connectors on the person's computers", () => {
 });
 
 describe("ConnectorsSection: cards on a phone, and the detail sheet", () => {
-	/** List endpoint plus the local tools route, answering by connector id. */
+	/** List endpoint plus a computer's connector detail, answering by connector id. */
 	function stub(
 		list: McpConnectorView[],
 		tools: (id: string) => Response = () => Response.json({ tools: [] })
@@ -390,7 +390,7 @@ describe("ConnectorsSection: cards on a phone, and the detail sheet", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/v2/local-connectors/tools")) {
+				if (url.includes("/api/v3/connectors/detail")) {
 					const id = new URL(url, "http://x").searchParams.get("id") ?? "";
 					asked.push(id);
 					return tools(id);

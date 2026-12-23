@@ -17,7 +17,7 @@ describe("The Resources tabs, in the pseudo-locale", () => {
 		overwriteGetLocale(() => "en-XA");
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ data: [], machines: [] }))
+			vi.fn(async () => Response.json({ data: [], items: [], nextCursor: null }))
 		);
 		const screen = await renderWithApp(
 			WorkspacePanel,
