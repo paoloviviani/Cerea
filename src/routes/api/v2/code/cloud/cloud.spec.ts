@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
 		failCreate: false,
 		/** The machine is made, and the answer is lost. */
 		loseCreate: false,
+		onLostCreate: undefined as ((code: string) => Promise<unknown>) | undefined,
 		/** Set, a create waits here; the machine is listed as stopped meanwhile, as the real manager does. */
 		holdCreate: undefined as Promise<void> | undefined,
 		/** The manager still holds the machine as being created: it refuses stop and delete itself. */
@@ -170,7 +171,10 @@ function stubManager() {
 			}
 			state.manager.machines.set(`${owner}/${id}`, { state: "running" });
 			// Made, but Cerea never hears so (a proxy's timeout, a dropped connection).
-			if (state.manager.loseCreate) return json(504, {});
+			if (state.manager.loseCreate) {
+				await state.manager.onLostCreate?.(body.enrolment.code);
+				return json(504, {});
+			}
 			return json(201, view(owner, id));
 		}
 		if (url.pathname === "/v1/machines" && method === "GET") {
@@ -331,6 +335,7 @@ beforeEach(() => {
 	state.manager.runsc = true;
 	state.manager.failCreate = false;
 	state.manager.loseCreate = false;
+	state.manager.onLostCreate = undefined;
 	state.manager.holdCreate = undefined;
 	state.manager.creating = false;
 	state.manager.reportCreating = false;
@@ -625,9 +630,26 @@ describe("the signed-in API: owner scoping", () => {
 		state.manager.creating = true;
 		await a.create();
 		expect(state.manager.machines.size).toBe(1);
+		state.manager.loseCreate = false;
+		state.manager.enforcePerUser = true;
+		state.manager.limit = 1;
+		expect((await a.create()).data.error.message).toContain("still being removed");
 		state.manager.creating = false;
 		await runCloudRemovals(() => new Date(Date.now() + 60 * 60_000));
 		expect(state.manager.machines.size).toBe(0);
+		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
+	});
+
+	it("keeps an environment that enrolled though the answer to its create was lost: it may be in use", async () => {
+		const a = mine(await person());
+		state.manager.loseCreate = true;
+		state.manager.onLostCreate = async (code) => expect((await enrol(code)).status).toBe(200);
+		const created = await a.create();
+		expect(created.status).toBe(201);
+		expect(state.manager.machines.size).toBe(1);
+		expect((await a.list()).data.environments.map((e: any) => e.id)).toEqual([
+			created.data.environment.id,
+		]);
 		expect(await collections.cloudRemovals.countDocuments({})).toBe(0);
 	});
 

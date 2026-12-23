@@ -1,6 +1,7 @@
 /**
- * The containers and volumes of erased or merged accounts that the sandbox manager has not removed
- * yet. A row is written before the environment row goes and stays until the manager has removed the
+ * The containers and volumes that the sandbox manager has not removed yet: of erased or merged
+ * accounts, of a create that failed after they may have been made, and of a delete the manager
+ * answered before it had read its machines back. A row is written before the environment row goes and stays until the manager has removed the
  * machine, so nothing is forgotten while cloud environments are off or the manager does not answer.
  * A row holds only what the manager needs to remove it: the environment id and the owner string.
  */
@@ -18,7 +19,7 @@ const RETRY_FIRST_MS = 60_000;
 const RETRY_MAX_MS = 60 * 60_000;
 /** How long one instance has a row to itself: longer than the manager's delete call can take. */
 const LEASE_MS = 5 * 60_000;
-/** An erasure or a sign-in merge waits this long for the manager, then leaves the rest to the pass. */
+/** The caller (an erasure, a sign-in merge, a failed create, a delete) waits this long for the manager, then leaves the rest to the pass. */
 const INLINE_WAIT_MS = 5_000;
 
 /** `nextTryAt` is both when the row is due and, while an instance works on it, its lease. */

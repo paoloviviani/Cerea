@@ -61,7 +61,7 @@ export interface CloudEnvToken {
 }
 
 /**
- * A machine the manager still has to remove after its account was erased or merged
+ * A machine the manager still has to remove after its account was erased or merged, or its create failed
  * (`server/code/cloud/removals.ts`). Deliberately not tied to the account: erasure keeps it.
  */
 export interface CloudRemoval {

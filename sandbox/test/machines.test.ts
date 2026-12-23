@@ -6,7 +6,12 @@ import { createApi } from "../src/manager/api.ts";
 import { MemoryAudit } from "../src/manager/audit.ts";
 import { P_RUNTIME } from "../src/manager/config.ts";
 import { LeaseManager } from "../src/manager/leases.ts";
-import { CREATING_WINDOW_MS, MachineManager, versionOfTag } from "../src/manager/machines.ts";
+import {
+	CREATING_WINDOW_MS,
+	MachineManager,
+	machineContainerName,
+	versionOfTag,
+} from "../src/manager/machines.ts";
 import { HttpError } from "../src/shared/http.ts";
 import { FakeDocker, TOKEN, testConfig } from "./fakes.ts";
 
@@ -218,6 +223,22 @@ describe("class P: lifecycle", () => {
 		assert.equal((await s.machines.list("u1", false)).length, 1);
 		s.docker.removeVolume = remove;
 		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.volumes.size, 0);
+		assert.deepEqual(s.machines.keys(), []);
+	});
+	it("a container made by a create that timed out is found by its name and removed", async () => {
+		const s = await ready();
+		const name = machineContainerName(E1);
+		const make = s.docker.createContainer.bind(s.docker);
+		s.docker.createContainer = async (n, spec) => {
+			const id = await make(n, spec);
+			// the runtime made it and knows it by name; its id never arrived
+			s.docker.containers.set(n, s.docker.containers.get(id)!);
+			s.docker.containers.delete(id);
+			throw new Error("timed out");
+		};
+		await assert.rejects(s.machines.create({ owner: "u1", environment: E1 }));
+		assert.ok(s.docker.removed.includes(name));
 		assert.equal(s.docker.volumes.size, 0);
 		assert.deepEqual(s.machines.keys(), []);
 	});

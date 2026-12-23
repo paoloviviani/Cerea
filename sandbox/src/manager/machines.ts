@@ -432,12 +432,20 @@ export class MachineManager {
 	 */
 	private async discard(env: MachineEnv): Promise<void> {
 		try {
+			await this.findContainer(env);
 			if (env.containerId) await this.docker.remove(env.containerId);
 			await this.docker.removeVolume(env.volume);
 		} catch {
 			return;
 		}
 		this.envs.delete(keyOf(env.owner, env.id));
+	}
+
+	/** A create that timed out can still have made the container, whose id was never heard: its name tells. */
+	private async findContainer(env: MachineEnv): Promise<void> {
+		if (env.containerId) return;
+		const name = machineContainerName(env.id);
+		if (await this.docker.inspect(name)) env.containerId = name;
 	}
 
 	private async removeContainer(env: MachineEnv): Promise<void> {
@@ -598,6 +606,7 @@ export class MachineManager {
 		if (env.busy) throw new HttpError(409, "busy", "the hosted machine is changing state");
 		env.busy = true;
 		try {
+			await this.findContainer(env);
 			await this.removeContainer(env);
 			await this.docker.removeVolume(env.volume);
 		} catch (err) {

@@ -398,8 +398,9 @@ function requireDeployable(): { cerea: string } {
 }
 
 /**
- * The manager refused a create for the per-user limit after Cerea had counted room for it: either it
- * holds machines Cerea no longer lists, or its own SANDBOX_MACHINES_PER_USER is lower. Says which.
+ * The manager refused a create for the per-user limit after Cerea had counted room for it: it holds
+ * machines Cerea no longer lists (some may be on their way out), or its own
+ * SANDBOX_MACHINES_PER_USER is lower. Says which.
  * The leftovers are named in the log, never removed here: they are volumes with a user's files.
  */
 async function limitMismatch(userId: ObjectId, limit: number): Promise<CloudError> {
@@ -415,12 +416,19 @@ async function limitMismatch(userId: ObjectId, limit: number): Promise<CloudErro
 		{ limit, listed: listed.size, atManager: machines?.length ?? null, unlisted },
 		"cloud environment: the manager's per-user limit refused a create Cerea had room for"
 	);
-	return new CloudError(
-		409,
-		"limit",
-		unlisted.length > 0
-			? "The server still holds cloud environments of yours that are no longer listed, and they count towards your limit. Ask your administrator to remove them."
-			: "The server that hosts cloud environments allows you fewer than Cerea does. Ask your administrator."
+	const refusal = (message: string) => new CloudError(409, "limit", message);
+	if (!machines) return refusal("You have reached your limit of cloud environments.");
+	if (unlisted.length === 0)
+		return refusal(
+			"The server that hosts cloud environments allows you fewer than Cerea does. Ask your administrator."
+		);
+	const beingRemoved = await collections.cloudRemovals.countDocuments({
+		_id: { $in: unlisted.map((id) => new ObjectId(id)) },
+	});
+	return refusal(
+		beingRemoved === unlisted.length
+			? "An earlier cloud environment of yours is still being removed. Try again in a few minutes."
+			: "The server still holds cloud environments of yours that are no longer listed, and they count towards your limit. Ask your administrator to remove them."
 	);
 }
 
@@ -495,11 +503,24 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 	try {
 		await manager().createMachine(owner(userId), _id.toHexString(), { code, url: cerea });
 	} catch (err) {
-		// A refusal (4xx) made nothing. After anything else (no answer, a failure half-way) the manager
-		// may hold a machine: without this row nobody could see or delete it, yet it would count
+		// The answer can be lost after the machine was made, and the container enrols by itself: an
+		// environment in use is kept. Taking the code away in the same write means it cannot enrol
+		// any more from here on.
+		const abandoned = await collections.cloudEnvironments.updateOne(
+			{ _id, "enrolment.usedAt": { $exists: false } },
+			{ $unset: { enrolment: "" }, $set: { updatedAt: new Date() } }
+		);
+		if (abandoned.matchedCount === 0 && (await collections.cloudEnvironments.findOne({ _id }))) {
+			logger.warn({ err: String(err) }, "cloud environment: enrolled though its create failed");
+			await audit(userId, "cloud.create", { outcome: "ok" });
+			return statusFor(userId, _id.toHexString());
+		}
+		// The manager's own refusal made nothing. After anything else (no answer, a failure half-way)
+		// it may hold a machine: without this row nobody could see or delete it, yet it would count
 		// towards the user's limit there.
-		if (!(err instanceof SandboxError && err.status >= 400 && err.status < 500))
-			await removeCloudMachine(_id, owner(userId));
+		const refused =
+			err instanceof SandboxError && err.status >= 400 && err.status < 500 && err.code !== "error";
+		if (!refused) await removeCloudMachine(_id, owner(userId));
 		await collections.cloudEnvironments.deleteOne({ _id });
 		await audit(userId, "cloud.create", { outcome: "failed" });
 		if (err instanceof SandboxError && err.code === "quota_user")
