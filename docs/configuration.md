@@ -101,10 +101,10 @@ personal tokens off; the other presets write no key.
 
 ## Secrets shared with the gateway
 
-| Variable             | Default | What it does                                                                                                                                                |
-| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHAT_SECRET_KEY`    | none    | Encrypts stored connector credentials. Without it connectors do not work. **If you change it, stored credentials can no longer be read.**                   |
-| `CHAT_ERASURE_TOKEN` | empty   | Lets the gateway delete a user's data in the chat. `./configure` creates it. Internal routes are used over the compose network and refuse proxied requests. |
+| Variable             | Default | What it does                                                                                                                                                            |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHAT_SECRET_KEY`    | none    | Encrypts stored connector credentials and computers' sign-in tokens. Without it connectors do not work. **If you change it, stored credentials can no longer be read.** |
+| `CHAT_ERASURE_TOKEN` | empty   | Lets the gateway delete a user's data in the chat. `./configure` creates it. Internal routes are used over the compose network and refuse proxied requests.             |
 
 ## Notifications
 
