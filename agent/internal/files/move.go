@@ -105,6 +105,9 @@ func (s *Service) Move(root, fromRel, toRel string) error {
 		return mapFSErr(err)
 	}
 	if err := s.holdsNoDenied(fromDir, path.Base(fromRel), fromReal); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return errUnread("the folder")
+		}
 		return err
 	}
 	if err := renameNoReplace(fromDir, path.Base(fromRel), toDir, path.Base(toRel)); err != nil {
@@ -117,6 +120,11 @@ func (s *Service) Move(root, fromRel, toRel string) error {
 		return err
 	}
 	return nil
+}
+
+// errUnread refuses the move of a folder that cannot be checked all the way down.
+func errUnread(what string) error {
+	return fmt.Errorf("%w: %s could not be read, so the folder cannot be moved", ErrForbidden, what)
 }
 
 // holdsNoDenied refuses when name, at real, is a folder with a denied path
@@ -148,6 +156,9 @@ func (s *Service) holdsNoDenied(parent *os.Root, name, real string) error {
 		}
 		if e.IsDir() {
 			if err := s.holdsNoDenied(dir, e.Name(), child); err != nil {
+				if errors.Is(err, fs.ErrPermission) {
+					return errUnread("a subfolder")
+				}
 				return err
 			}
 		}
