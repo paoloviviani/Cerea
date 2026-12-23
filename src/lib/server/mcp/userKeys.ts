@@ -58,7 +58,7 @@ export async function checkUserKey(
 ): Promise<KeyOutcome> {
 	let result: Awaited<ReturnType<typeof listTools>>;
 	try {
-		result = await listTools(connector.url, keyHeader(connector, key), timeoutMs);
+		result = await listTools(connector.url, keyHeader(connector, key), timeoutMs, key);
 	} catch (err) {
 		logger.warn({ err: String(err), connector: connector.name }, "mcp_user_key_check_threw");
 		return "unchecked";
