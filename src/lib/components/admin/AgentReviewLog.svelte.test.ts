@@ -43,7 +43,19 @@ function stub(opts: { log?: unknown[]; next?: string | null } = {}) {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			calls.push(String(input));
-			return Response.json({ entries: opts.log ?? [], next: opts.next ?? null });
+			if (!String(input).includes("/api/v3/")) {
+				return Response.json({ entries: opts.log ?? [], next: opts.next ?? null });
+			}
+			const items = (opts.log ?? []) as typeof logEntries;
+			return Response.json({
+				items: items.map(({ deviceId, machine, sessionId, ...entry }) => ({
+					...entry,
+					computerId: deviceId,
+					computerName: machine,
+					agentId: sessionId,
+				})),
+				nextCursor: opts.next ?? null,
+			});
 		})
 	);
 }
@@ -102,9 +114,19 @@ describe("Administration -> Agents -> Review log", () => {
 		await expect
 			.poll(() => document.querySelectorAll('[data-testid="auto-log-card"]').length)
 			.toBe(2);
-		expect(calls[0]).toContain("/api/v2/code/review-log");
+		expect(calls[0]).toContain("/api/v3/agents/review-log");
 		expect(calls[0]).not.toContain("/admin/");
 		await expect.element(page.getByTestId("auto-log-cards")).toMatchTextContent("npm test");
+		await expect.element(page.getByTestId("auto-log-cards")).toMatchTextContent("studio-laptop");
+	});
+
+	it("narrows the user's own log by computer and pages it by cursor", async () => {
+		stub({ log: logEntries, next: "c2" });
+		await renderWithApp(AgentReviewLog, { scope: "own" });
+		await page.getByTestId("auto-log-more").click();
+		await vi.waitFor(() => expect(calls.some((c) => c.includes("cursor=c2"))).toBe(true));
+		await page.getByLabelText("Computer", { exact: true }).selectOptions("d1");
+		await vi.waitFor(() => expect(calls.some((c) => c.includes("onComputerId=d1"))).toBe(true));
 	});
 });
 

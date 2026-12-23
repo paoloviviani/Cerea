@@ -60,8 +60,8 @@ function stub(v: unknown, opts: { testStatus?: number; testBody?: unknown } = {}
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			calls.push({ url, init });
-			if (url.includes("/code/local-agents")) {
-				if (init?.method === "PUT") {
+			if (url.includes("/agents/connectors")) {
+				if (init?.method === "PATCH") {
 					return Response.json({ selected: JSON.parse(String(init.body)).keys });
 				}
 				return Response.json({
@@ -74,11 +74,12 @@ function stub(v: unknown, opts: { testStatus?: number; testBody?: unknown } = {}
 			}
 			if (url.includes("/auto-approval/test")) {
 				if (opts.testStatus && opts.testStatus !== 200) {
-					return Response.json({ message: "no" }, { status: opts.testStatus });
+					const code = opts.testStatus === 503 ? "unavailable" : "internal";
+					return Response.json({ code, detail: "no" }, { status: opts.testStatus });
 				}
 				return Response.json(opts.testBody ?? { passed: true, cases: [] });
 			}
-			if (init?.method === "PUT") return Response.json(view({}, JSON.parse(String(init.body))));
+			if (init?.method === "PATCH") return Response.json(view({}, JSON.parse(String(init.body))));
 			return Response.json(v);
 		})
 	);
@@ -118,7 +119,9 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		await expect.element(page.getByTestId("local-agent-connector:b")).toBeDisabled();
 		await tracker.click();
 		await expect.element(tracker).toBeChecked();
-		const put = calls.find((c) => c.url.includes("/code/local-agents") && c.init?.method === "PUT");
+		const put = calls.find(
+			(c) => c.url.includes("/agents/connectors") && c.init?.method === "PATCH"
+		);
 		expect(JSON.parse(String(put?.init?.body))).toEqual({ keys: ["connector:a"] });
 	});
 
@@ -135,7 +138,7 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		await select.selectOptions("pystino/alpha");
 		await page.getByRole("button", { name: /save/i }).click();
 		const put = calls.find(
-			(c) => c.url.includes("/auto-approval/settings") && c.init?.method === "PUT"
+			(c) => c.url.includes("/agents/auto-approval") && c.init?.method === "PATCH"
 		);
 		expect(JSON.parse(String(put?.init?.body)).sessionStartModel).toBe("pystino/alpha");
 	});
@@ -150,7 +153,7 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		await expect.element(page.getByTestId("agents-start-step-no-model")).toBeVisible();
 		await page.getByRole("button", { name: /save/i }).click();
 		const put = calls.find(
-			(c) => c.url.includes("/auto-approval/settings") && c.init?.method === "PUT"
+			(c) => c.url.includes("/agents/auto-approval") && c.init?.method === "PATCH"
 		);
 		expect(JSON.parse(String(put?.init?.body)).sessionStartStep).toBe("auto");
 	});
@@ -282,8 +285,8 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		await page.getByTestId("agents-row-outside-rules").click();
 		await expect.element(page.getByTestId("agents-save")).toBeEnabled();
 		await page.getByTestId("agents-save").click();
-		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PUT")).toBe(true));
-		const put = calls.find((c) => c.init?.method === "PUT");
+		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
+		const put = calls.find((c) => c.init?.method === "PATCH");
 		expect(JSON.parse(String(put?.init?.body)).perClass.outside).toBe("rules");
 	});
 
@@ -328,9 +331,9 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		await page.getByTestId("agents-row-edit-reviewer").click();
 		await expect.element(page.getByTestId("agents-save")).toBeEnabled();
 		await page.getByTestId("agents-save").click();
-		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PUT")).toBe(true));
-		const put = calls.find((c) => c.init?.method === "PUT");
-		expect(put?.url).toContain("/api/v2/code/auto-approval/settings");
+		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
+		const put = calls.find((c) => c.init?.method === "PATCH");
+		expect(put?.url).toBe("/api/v3/agents/auto-approval");
 		expect(JSON.parse(String(put?.init?.body))).toMatchObject({
 			enabled: true,
 			decisionModelId: "judge-a",
@@ -413,7 +416,7 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 	});
 
 	it("says the test is not available when the server has none", async () => {
-		stub(view(), { testStatus: 501 });
+		stub(view(), { testStatus: 503 });
 		await renderWithApp(AgentsSettings, {}, { context: settingsContext() });
 		await page.getByTestId("agents-enabled").click();
 		await page.getByLabelText("Decision model").selectOptions("judge-a");
@@ -422,6 +425,24 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 			.element(page.getByText("The standard-case test is not available here."))
 			.toBeVisible();
 		await expect.element(page.getByTestId("agents-save")).toBeEnabled();
+	});
+
+	it("sends every field of the form when saving, so none is left to an older value", async () => {
+		stub(view());
+		await renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		await page.getByTestId("agents-row-outside-you").click();
+		await page.getByTestId("agents-save").click();
+		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
+		const put = calls.find((c) => c.init?.method === "PATCH");
+		expect(Object.keys(JSON.parse(String(put?.init?.body))).sort()).toEqual([
+			"decisionModelId",
+			"enabled",
+			"instructions",
+			"perClass",
+			"sessionStartModel",
+			"sessionStartStep",
+			"threshold",
+		]);
 	});
 
 	it("pre-fills the box with the default policy and says so; reset is disabled while it equals the default", async () => {
@@ -461,9 +482,9 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 			.element(page.getByTestId("agents-policy-indicator"))
 			.toMatchTextContent("Custom policy");
 		await page.getByTestId("agents-save").click();
-		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PUT")).toBe(true));
+		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
 		expect(
-			JSON.parse(String(calls.find((c) => c.init?.method === "PUT")?.init?.body)).instructions
+			JSON.parse(String(calls.find((c) => c.init?.method === "PATCH")?.init?.body)).instructions
 		).toBe(`${DEFAULT_POLICY} Also never touch ~/data.`);
 	});
 
@@ -475,9 +496,9 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 			.element(page.getByTestId("agents-policy-indicator"))
 			.toMatchTextContent("Default policy");
 		await page.getByTestId("agents-save").click();
-		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PUT")).toBe(true));
+		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
 		expect(
-			JSON.parse(String(calls.find((c) => c.init?.method === "PUT")?.init?.body)).instructions
+			JSON.parse(String(calls.find((c) => c.init?.method === "PATCH")?.init?.body)).instructions
 		).toBe("");
 	});
 

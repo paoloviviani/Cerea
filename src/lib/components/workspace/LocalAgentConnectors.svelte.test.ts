@@ -15,10 +15,11 @@ function stub(over: Record<string, unknown> = {}) {
 	calls.length = 0;
 	vi.stubGlobal(
 		"fetch",
-		vi.fn(async (_url: string, init?: RequestInit) => {
-			if (init?.method === "PUT") {
+		vi.fn(async (url: string, init?: RequestInit) => {
+			expect(url).toBe("/api/v3/agents/connectors");
+			if (init?.method === "PATCH") {
 				const body = JSON.parse(String(init.body));
-				calls.push({ method: "PUT", body: String(init.body) });
+				calls.push({ method: "PATCH", body: String(init.body) });
 				return Response.json({
 					selected: body.keys ?? ["connector:g"],
 					appsToo: body.appsToo ?? true,
@@ -31,7 +32,7 @@ function stub(over: Record<string, unknown> = {}) {
 				],
 				computers: [
 					{
-						deviceId: "d1",
+						computerId: "d1",
 						name: "Work laptop",
 						options: [
 							{
@@ -106,5 +107,24 @@ describe("Resources -> Agents: the one list of connectors your agents may use", 
 		await toggle.click();
 		await expect.element(toggle).not.toBeChecked();
 		expect(JSON.parse(calls[0].body ?? "{}")).toEqual({ appsToo: false });
+	});
+
+	it("shows the server's sentence for a list it refuses, rather than a status", async () => {
+		stub();
+		const answer = vi.mocked(fetch);
+		const read = answer.getMockImplementation() as typeof fetch;
+		answer.mockImplementation(async (url, init) =>
+			init?.method === "PATCH"
+				? Response.json(
+						{ code: "invalid_request", detail: "You do not have that connector." },
+						{ status: 400 }
+					)
+				: read(url, init)
+		);
+		await renderWithApp(LocalAgentConnectors, {});
+		await page.getByTestId("local-agent-connector:k").click();
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("You do not have that connector.");
 	});
 });

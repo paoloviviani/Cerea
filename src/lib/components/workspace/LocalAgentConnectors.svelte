@@ -11,7 +11,8 @@
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "#lib/components/skeleton/SkeletonFormRow.svelte";
 	import { onMount } from "svelte";
-	import { base } from "#lib/utils/base.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { SECTION_HEADING, SECTION_LEDE } from "#lib/components/overlay/styles.ts";
 
@@ -27,7 +28,7 @@
 	const sk = delayedLoading(() => loading);
 	let loadFailure = $state<string | null>(null);
 	interface Computer {
-		deviceId: string;
+		computerId: string;
 		name: string;
 		options: Option[];
 	}
@@ -39,25 +40,18 @@
 	let busyKey = $state<string | null>(null);
 	let failure = $state<string | null>(null);
 
-	async function read(response: Response): Promise<Record<string, unknown>> {
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["workspace.agents.error_status"]({ status: response.status })
-			);
-		}
-		return (await response.json()) as Record<string, unknown>;
-	}
+	const sentence = (err: unknown, fallback: string) =>
+		errorSentence(err, fallback, (status) => m["workspace.agents.error_status"]({ status }));
 
 	async function load() {
 		try {
-			const data = await read(await fetch(`${base}/api/v2/code/local-agents`));
+			const data = await apiV3<Record<string, unknown>>("/agents/connectors");
 			options = Array.isArray(data.options) ? (data.options as Option[]) : [];
 			computers = Array.isArray(data.computers) ? (data.computers as Computer[]) : [];
 			selected = Array.isArray(data.selected) ? (data.selected as string[]) : [];
 			appsToo = data.appsToo !== false;
 		} catch (err) {
-			loadFailure = err instanceof Error ? err.message : m["workspace.agents.read_failed"]();
+			loadFailure = sentence(err, m["workspace.agents.read_failed"]());
 		} finally {
 			loading = false;
 		}
@@ -68,17 +62,14 @@
 		busyKey = busy;
 		failure = null;
 		try {
-			const data = await read(
-				await fetch(`${base}/api/v2/code/local-agents`, {
-					method: "PUT",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify(body),
-				})
-			);
-			selected = data.selected as string[];
+			const data = await apiV3<{ selected: string[]; appsToo: boolean }>("/agents/connectors", {
+				method: "PATCH",
+				body,
+			});
+			selected = data.selected;
 			appsToo = data.appsToo !== false;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["workspace.agents.save_failed"]();
+			failure = sentence(err, m["workspace.agents.save_failed"]());
 		} finally {
 			busyKey = null;
 		}
@@ -156,8 +147,8 @@
 			{#if options.length > 0}
 				{@render rows(options)}
 			{/if}
-			{#each computers.filter((c) => c.options.length > 0) as computer (computer.deviceId)}
-				<div data-testid="local-agents-computer-{computer.deviceId}">
+			{#each computers.filter((c) => c.options.length > 0) as computer (computer.computerId)}
+				<div data-testid="local-agents-computer-{computer.computerId}">
 					<h4 class="px-4 pt-3 text-sm font-medium">
 						{m["workspace.agents.local.computer"]({ name: computer.name })}
 					</h4>
