@@ -70,6 +70,7 @@ details with the other endpoints.
 | `schedule_run` | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days       |
 | `conversation` | `conversationId`, `change`: created, renamed, archived, unarchived, deleted |
 | `connector`    | `connectorId`, `change`: created, changed, deleted                          |
+| `computer`     | `computerId`: added, confirmed, changed, removed, online or offline         |
 
 There is no history: after a reconnect, the new snapshot replaces what the client held. Ignore
 kinds and states you do not know. The server closes the stream after 10 minutes.
@@ -85,6 +86,11 @@ look sooner, at most once a second. Without them, and across server processes wh
 the safety poll `pollInterval("liveFeed")` finds the same changes: every 10 seconds, or every 2 when
 the bus is down. A reply or task that was active and is no longer in the answer is read by its id,
 because its end can carry an older `updatedAt` than the last look.
+
+The reader is made by whichever stream came first and may outlive its token or its app sign-in, so
+no source asks the gateway: a refusal of that old token would be taken as the user's. `computer`
+is therefore not filtered by the user's rights. A doorbell for connectors or computers alone reads
+only that list, so a connection that flaps does not have everything else read at each ring.
 
 The conversation list is all of a user's conversations, so it is read only on its doorbell, after a
 reply ended, and otherwise every 60 seconds (15 with the bus down). The index

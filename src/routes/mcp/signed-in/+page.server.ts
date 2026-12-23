@@ -8,6 +8,8 @@ import { loginEnabled } from "#lib/server/auth.ts";
 import { collections } from "#lib/server/database.ts";
 import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import { usableBy } from "#lib/server/mcp/connectors.ts";
+import { isLocalKey } from "#lib/server/mcp/deploymentModes.ts";
+import { localConnectorViews } from "#lib/server/mcp/local.ts";
 import { resumePath } from "#lib/server/mcp/signedInPage.ts";
 import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
 import { base } from "#lib/utils/base.ts";
@@ -37,6 +39,16 @@ export const load = async ({ url, locals }) => {
 		};
 	}
 	const id = url.searchParams.get("mcpConnector") ?? "";
+	// A computer's connector: the computer holds the tokens, so its own state says it.
+	if (user && isLocalKey(id)) {
+		const found = (await localConnectorViews(user._id)).find((v) => v.key === id);
+		return {
+			connected: url.searchParams.get("mcp") === "connected" && found?.local?.state === "ready",
+			name: found?.name ?? null,
+			problem,
+			signIn: undefined,
+		};
+	}
 	const connector = user ? await usableBy(id, user._id) : null;
 	const row =
 		user && connector

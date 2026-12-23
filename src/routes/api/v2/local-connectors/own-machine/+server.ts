@@ -17,6 +17,7 @@
  */
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
+import { ringComputers } from "#lib/server/bus/channels.ts";
 import { requireLocalConnectors } from "#lib/server/localConnectors.ts";
 import { notifyDevicePaired } from "#lib/server/code/machines.ts";
 import { sessionAuthFresh } from "#lib/server/code/stepUp.ts";
@@ -57,7 +58,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				{ _id: existing._id, status: "pending", "machine.mode": "connectors" },
 				{ $set: { status: "paired", pairedAt: now, pairedVia: "approve", updatedAt: now } }
 			);
-			if (promoted.modifiedCount === 1) notifyDevicePaired(existing._id.toString(), "connectors");
+			if (promoted.modifiedCount === 1) {
+				notifyDevicePaired(existing._id.toString(), "connectors");
+				ringComputers(userId);
+			}
 		} else if (
 			existing.status === "paired" &&
 			existing.pairedVia === "hello" &&

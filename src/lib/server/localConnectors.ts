@@ -45,7 +45,11 @@ export async function localMachineViews(
 	return Promise.all(relevant.map((device) => machineView(device, codeAgents)));
 }
 
-async function machineView(device: CodeDevice, codeAgents: boolean): Promise<LocalMachineView> {
+/** One computer as the Local connectors tab shows it. */
+export async function machineView(
+	device: CodeDevice,
+	codeAgents: boolean
+): Promise<LocalMachineView> {
 	const id = device._id.toString();
 	const online = isMachineOnline(id);
 	// A machine that is not approved yet is asked nothing: it may not offer anything yet.

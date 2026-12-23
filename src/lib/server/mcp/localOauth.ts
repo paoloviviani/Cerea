@@ -19,7 +19,7 @@ import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
 import { localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import { localConnectorId, parseLocalConnectorId } from "./localUrl";
-import { resetLocalListCache } from "./local";
+import { resetLocalListCache, serversOf } from "./local";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
@@ -191,8 +191,10 @@ export async function completeLocalSignIn(options: {
 	} catch (err) {
 		throw mapOpError(err, device.name);
 	}
-	// The server was `needs-login` in the list; it is `ready` now.
+	// The server was `needs-login` in the list; it is `ready` now. Read again behind the response,
+	// so that the stored list and whoever follows the computer hear of it.
 	resetLocalListCache(pending.deviceId);
+	void serversOf(device, { fresh: true });
 	return {
 		next: pending.next,
 		connectorId: localConnectorId(pending.deviceId, pending.server),

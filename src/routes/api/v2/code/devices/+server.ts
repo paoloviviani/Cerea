@@ -18,19 +18,17 @@
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { collections } from "#lib/server/database.ts";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
-import { MachineLink, isMachineOnline, notifyDevicePaired } from "#lib/server/code/machines.ts";
-import { machineMode, OpError } from "#lib/types/machineProtocol.ts";
-import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
-import { GALOPIN_LAST_CHANGED } from "#lib/utils/appVersion.ts";
-import { servedGalopinVersion } from "#lib/server/galopinDist.ts";
-import { UPGRADE_TIMEOUT_MS, galopinNeedsUpgrade, type UpgradeRun } from "#lib/galopinUpgrade.ts";
+import { ringComputers } from "#lib/server/bus/channels.ts";
+import {
+	confirmPendingDevice,
+	setDeviceNeverReview,
+	startDeviceUpgrade,
+	type UpgradeRefusal,
+} from "#lib/server/code/deviceActions.ts";
 import { getOwnedDevice, listDevices, requireCodeAgents } from "#lib/server/codeDevices.ts";
 import { removeOwnedDevice } from "#lib/server/code/removeDevice.ts";
 import { setAgentUse, type AgentUseRefusal } from "#lib/server/code/agentUse.ts";
-import type { CodeDevice } from "#lib/types/CodeAgent.ts";
-import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export const GET: RequestHandler = async ({ locals }) => {
 	await requireCodeAgents(locals);
@@ -65,63 +63,16 @@ const patchSchema = z.discriminatedUnion("action", [
 	z.object({ action: z.literal("upgrade") }),
 ]);
 
-/** Start an upgrade of the owner's computer. Refuses a computer that is offline, did not report
- * `agent.upgrade.inPlace: true`, is current already, or is mid-upgrade; records the start so
- * the panel can show it, and takes the record back when galopin refuses before detaching. */
-async function startUpgrade(device: CodeDevice, userId: ObjectId): Promise<Response> {
-	const deviceId = device._id.toString();
-	if (device.status !== "paired") error(409, "That computer is not confirmed yet.");
-	if (!isMachineOnline(deviceId)) error(409, "That computer is offline.");
-	if (!device.agentUpgrade?.inPlace) {
-		error(409, "This computer cannot be upgraded from here. Use the upgrade command instead.");
-	}
-	if (!galopinNeedsUpgrade(device.agentVersion, GALOPIN_LAST_CHANGED)) {
-		error(409, "This computer is already up to date.");
-	}
-	const now = new Date();
-	const run: UpgradeRun = {
-		startedAt: now,
-		fromVersion: device.agentVersion ?? "",
-		targetVersion: await servedGalopinVersion(),
-		state: "running",
-	};
-	// One start at a time: the filter fails when a run is still going and not yet timed out.
-	const claimed = await collections.codeDevices.updateOne(
-		{
-			_id: device._id,
-			userId: await ownerFilterValue(userId),
-			$or: [
-				{ upgradeRun: { $exists: false } },
-				{ "upgradeRun.state": { $ne: "running" } },
-				{ "upgradeRun.startedAt": { $lte: new Date(now.getTime() - UPGRADE_TIMEOUT_MS) } },
-			],
-		},
-		{ $set: { upgradeRun: run, updatedAt: now } }
-	);
-	if (claimed.matchedCount === 0) error(409, "An upgrade is already running on that computer.");
-	try {
-		await new MachineLink(deviceId).machineUpgrade();
-	} catch (err) {
-		// The link closing or timing out leaves it unknown whether galopin started: the run stays
-		// "running" and the next hello (or the timeout) decides.
-		if (err instanceof OpError && err.details?.linkLost === true) {
-			return json({ started: true, upgrade: run, unconfirmed: true });
-		}
-		const restore = device.upgradeRun
-			? { $set: { upgradeRun: device.upgradeRun } }
-			: { $unset: { upgradeRun: "" as const } };
-		await collections.codeDevices.updateOne({ _id: device._id }, restore);
-		if (err instanceof OpError) {
-			if (err.code === "forbidden" || err.code === "unsupported" || err.code === "invalid") {
-				error(409, err.message);
-			}
-			if (err.code === "unavailable") error(503, err.message);
-			error(502, err.message);
-		}
-		throw err;
-	}
-	return json({ started: true, upgrade: run });
-}
+const UPGRADE_STATUS: Record<UpgradeRefusal, number> = {
+	not_paired: 409,
+	offline: 409,
+	not_in_place: 409,
+	current: 409,
+	running: 409,
+	refused: 409,
+	unavailable: 503,
+	failed: 502,
+};
 
 /** Confirm a pending machine: the browser's Confirm click, the second
  * factor a phished device-code approval alone never reaches (C2). */
@@ -145,33 +96,24 @@ export const PATCH: RequestHandler = async ({ locals, request, url }) => {
 		if (!result.ok) {
 			error(result.reason === "not_found" ? 404 : 409, AGENT_USE_REFUSALS[result.reason]);
 		}
+		ringComputers(userId);
 		return superjsonResponse({ agentUse: parsed.data.value });
 	}
 	const device = await getOwnedDevice(locals, id.data);
-	if (parsed.data.action === "upgrade") return startUpgrade(device, userId);
+	if (parsed.data.action === "upgrade") {
+		const result = await startDeviceUpgrade(device, userId);
+		if (!result.ok) error(UPGRADE_STATUS[result.reason], result.message);
+		const { upgrade, unconfirmed } = result;
+		return json({ started: true, upgrade, ...(unconfirmed ? { unconfirmed } : {}) });
+	}
 	if (parsed.data.action === "never-review") {
-		const { matchedCount } = await collections.codeDevices.updateOne(
-			{ _id: device._id, userId: await ownerFilterValue(userId) },
-			{ $set: { neverReview: parsed.data.value, updatedAt: new Date() } }
-		);
-		if (matchedCount === 0) error(404, "No such paired device.");
+		if (!(await setDeviceNeverReview(userId, device._id, parsed.data.value))) {
+			error(404, "No such paired device.");
+		}
 		return superjsonResponse({ neverReview: parsed.data.value });
 	}
-	if (device.status !== "pending") error(409, "That device is not awaiting confirmation.");
-
-	const now = new Date();
-	// Pinned to the mode that was read, so the live link is flipped only if it is of that mode.
-	const mode = machineMode(device.machine);
-	const confirmed = await collections.codeDevices.updateOne(
-		{
-			_id: device._id,
-			status: "pending",
-			...(mode === "connectors" ? { "machine.mode": "connectors" } : AGENT_DEVICE_FILTER),
-		},
-		{ $set: { status: "paired", pairedAt: now, pairedVia: "approve", updatedAt: now } }
-	);
-	if (confirmed.modifiedCount !== 1) error(409, "That device is not awaiting confirmation.");
-	notifyDevicePaired(device._id.toString(), mode);
+	if (!(await confirmPendingDevice(device)))
+		error(409, "That device is not awaiting confirmation.");
 	return json({ confirmed: true });
 };
 
@@ -192,5 +134,6 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
 	if (!locals.user || !(await removeOwnedDevice(locals.user._id, objectId.toString())).ok) {
 		error(404, "No such paired device.");
 	}
+	ringComputers(locals.user._id);
 	return json({ revoked: true });
 };
