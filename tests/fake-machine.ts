@@ -359,7 +359,7 @@ export class FakeMachine {
 
 	/**
 	 * Waits for the two reads the event feed makes of a confirmed computer when it connects, then
-	 * forgets every op so far, so that a spec sees only what its own calls sent.
+	 * forgets those two, so that a spec sees only what else was sent.
 	 */
 	async settled(): Promise<void> {
 		const reads = ["session.list", "permissions.pending"];
@@ -368,7 +368,11 @@ export class FakeMachine {
 			if (Date.now() > end) throw new Error("the computer was not asked what it has going");
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
-		this.opLog.length = 0;
+		for (const op of reads)
+			this.opLog.splice(
+				this.opLog.findIndex((sent) => sent.op === op),
+				1
+			);
 	}
 
 	/** Push a normalized event for one session, auto-incrementing its seq
@@ -558,6 +562,8 @@ export class FakeMachine {
 		const frame = parsed as unknown as { type: string };
 		if (frame.type === "welcome") {
 			const welcome = parsed as unknown as { deviceId: string; status: "pending" | "paired" };
+			// Set here, not after `await`: a request may be read right behind the welcome.
+			this.status = welcome.status;
 			const resolver = this.welcomeResolvers.shift();
 			resolver?.(welcome);
 			return;
@@ -577,8 +583,9 @@ export class FakeMachine {
 			waiter?.(res);
 			return;
 		}
-		if (frame.type === "auth" || frame.type === "status") {
-			return; // nothing to do for a fake machine
+		if (frame.type === "status") {
+			if ((parsed as { status?: string }).status === "paired") this.status = "paired";
+			return;
 		}
 	}
 
@@ -704,6 +711,10 @@ export class FakeMachine {
 	private async handleReq(req: ReqFrame): Promise<void> {
 		this.opLog.push({ op: req.op, args: req.args });
 		try {
+			// As galopin: nothing is answered before it has heard that it is confirmed.
+			if (this.status === "pending") {
+				throw new OpError("forbidden", "This machine is not confirmed yet.");
+			}
 			const override = this.overrides.get(req.op);
 			const result = override ? await override(req.args) : this.defaultAnswer(req.op, req.args);
 			this.ws.send(JSON.stringify({ type: "res", id: req.id, ok: true, result }));

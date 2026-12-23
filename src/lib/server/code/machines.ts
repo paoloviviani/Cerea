@@ -569,12 +569,13 @@ export function notifyDevicePaired(deviceId: string, expectedMode: MachineMode):
 	const state = registry.get(deviceId);
 	if (!state || state.mode !== expectedMode) return;
 	state.status = "paired";
-	followAgents(state);
 	try {
 		state.ws.send(JSON.stringify({ type: "status", status: "paired" }));
 	} catch (err) {
 		logger.warn({ err, deviceId }, "machine link: failed to push paired status");
 	}
+	// After that frame: until it hears it, the computer refuses every op.
+	followAgents(state);
 }
 
 function scheduleAuthDeadline(state: ConnectionState): void {
