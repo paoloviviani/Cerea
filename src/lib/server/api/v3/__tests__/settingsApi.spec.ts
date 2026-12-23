@@ -22,7 +22,7 @@ const BASE = "test-org/test-model";
 const TEXT = "test-org/text-only";
 /** What the gateway says: its answer about groups, and the models each billed account grants. */
 const gateway = vi.hoisted(() => ({
-	groups: undefined as undefined | (() => Response),
+	groups: undefined as undefined | ((init?: RequestInit) => Response | Promise<Response>),
 	granted: {} as Record<string, string[] | number>,
 }));
 vi.mock("#lib/server/gatewayFetch.ts", async (original) => {
@@ -33,7 +33,7 @@ vi.mock("#lib/server/gatewayFetch.ts", async (original) => {
 			const headers = args[1]?.headers as Record<string, string> | undefined;
 			if (String(args[0]).endsWith("/billing/groups")) {
 				return (
-					gateway.groups?.() ??
+					gateway.groups?.(args[1]) ??
 					Response.json({
 						data: [
 							{ id: "1", name: "lab", description: "The lab", is_default: false },
@@ -448,6 +448,20 @@ describe("GET /api/v3/billing-accounts and /document-readers", () => {
 		expect(second.items).toEqual([
 			{ id: "course", name: "course", isDefault: true, current: true },
 		]);
+	});
+
+	it("gives up on a gateway that never answers", async () => {
+		const who = await testCaller();
+		gateway.groups = (init) =>
+			new Promise((_, reject) =>
+				init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+			);
+		const real = AbortSignal.timeout.bind(AbortSignal);
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => real(20));
+		const res = await who.app(billing.GET, "/api/v3/billing-accounts");
+		expect([res.status, (await res.json()).code]).toEqual([502, "upstream_error"]);
+		expect((await patch(who.app, { billingAccountId: "lab" })).status).toBe(502);
+		expect(timeout).toHaveBeenCalledWith(5_000);
 	});
 
 	it("is empty without a gateway token, and never says the sign-in is bad", async () => {
