@@ -1058,6 +1058,7 @@
 	"code.workspace_dialog.directory_placeholder": "/home/tu/checkouts/mio-repo",
 	"code.workspace_dialog.failed": "Workspace non riuscito",
 	"code.workspace_dialog.hint": "Percorso completo sul computer, non sul dispositivo da cui stai navigando.",
+	"code.workspace_dialog.leads_to_allowed": "porta a una cartella consentita",
 	"code.workspace_dialog.matching": "Directory corrispondenti",
 	"code.workspace_dialog.subtitle": "Una directory su questo computer in cui gli agenti possono lavorare.",
 	"code.workspace_dialog.title": "Aggiungi un workspace",

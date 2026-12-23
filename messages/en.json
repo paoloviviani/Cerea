@@ -1049,6 +1049,7 @@
 	"code.workspace_dialog.directory_placeholder": "/home/you/checkouts/myrepo",
 	"code.workspace_dialog.failed": "Workspace failed",
 	"code.workspace_dialog.hint": "Full path on the computer, not on the device you are browsing from.",
+	"code.workspace_dialog.leads_to_allowed": "leads to an allowed folder",
 	"code.workspace_dialog.matching": "Matching directories",
 	"code.workspace_dialog.subtitle": "A directory on this computer where agents can work.",
 	"code.workspace_dialog.title": "Add a workspace",

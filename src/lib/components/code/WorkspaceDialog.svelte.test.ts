@@ -23,6 +23,7 @@ const answers: Record<string, object[]> = {
 	"": [dir("/home/me/Documents/X"), dir("/srv/work")],
 	"/home/me/": [dir("/home/me/Documents", { leadsToRoot: true })],
 	"/home/me/Documents/": [dir("/home/me/Documents/X")],
+	"/srv/": [dir("/srv/work")],
 };
 
 function machine(workspaceRoots: string[]) {
@@ -72,7 +73,12 @@ describe("WorkspaceDialog folder field", () => {
 	it("carries on inside a folder that leads to an allowed one", async () => {
 		const { screen, field } = await mount();
 		await field.fill("/home/me/");
-		await screen.getByRole("option", { name: "/home/me/Documents", exact: true }).click();
+		await screen
+			.getByRole("option", {
+				name: "/home/me/Documents leads to an allowed folder",
+				exact: true,
+			})
+			.click();
 		await expect.element(field).toHaveValue("/home/me/Documents/");
 		await screen.getByRole("option", { name: "/home/me/Documents/X" }).click();
 		await expect.element(field).toHaveValue("/home/me/Documents/X");
@@ -116,5 +122,68 @@ describe("WorkspaceDialog folder field", () => {
 		expect(onclose).not.toHaveBeenCalled();
 		await userEvent.keyboard("{Escape}");
 		expect(onclose).toHaveBeenCalled();
+	});
+
+	it("tells a screen reader which folders lead on, and ties the allowed folders to the field", async () => {
+		const { screen, field } = await mount();
+		await expect
+			.element(field)
+			.toHaveAccessibleDescription("Folders this computer allows: /home/me/Documents/X, /srv/work");
+		await field.fill("/home/me/");
+		await expect
+			.element(screen.getByRole("option"))
+			.toHaveAccessibleName("/home/me/Documents leads to an allowed folder");
+	});
+
+	it("asks for the list of the typed text before an arrow key moves in one", async () => {
+		const { screen, field } = await mount();
+		await field.fill("/home/me/");
+		await expect.element(screen.getByRole("option")).toBeVisible();
+		let arrive = () => {};
+		api.suggestWorkspaceDirectories.mockImplementation(
+			(_device: string, prefix: string) =>
+				new Promise((resolve) => (arrive = () => resolve({ directories: answers[prefix] ?? [] })))
+		);
+		await field.fill("/srv/");
+		// Before the debounced lookup: the list on screen is still the previous one.
+		await userEvent.keyboard("{ArrowDown}{Enter}");
+		await expect.element(field).toHaveValue("/srv/");
+		expect(api.createWorkspace).not.toHaveBeenCalled();
+		arrive();
+		await expect.element(screen.getByRole("option", { name: "/srv/work" })).toBeVisible();
+	});
+
+	it("does not send the form on Enter while the list an arrow key asked for is on its way", async () => {
+		let arrive: (value: unknown) => void = () => {};
+		api.suggestWorkspaceDirectories.mockImplementation(
+			() => new Promise((resolve) => (arrive = resolve))
+		);
+		const { screen, field } = await mount();
+		await field.click(); // asks for the empty field's list
+		await userEvent.keyboard("{ArrowDown}{Enter}");
+		await field.fill("/srv/w");
+		await userEvent.keyboard("{ArrowDown}{Enter}");
+		expect(api.createWorkspace).not.toHaveBeenCalled();
+		arrive({ directories: [dir("/srv/work")] });
+		await expect.element(screen.getByRole("option", { name: "/srv/work" })).toBeVisible();
+		await userEvent.keyboard("{ArrowDown}{Enter}");
+		await expect.element(field).toHaveValue("/srv/work");
+		expect(api.createWorkspace).not.toHaveBeenCalled();
+	});
+
+	it("keeps the highlight when the same text is answered again", async () => {
+		const { screen, field } = await mount();
+		await field.fill("/home/me/");
+		const option = screen.getByRole("option");
+		await expect.element(option).toBeVisible();
+		// Typed and taken back: the list still answers the text, a lookup is due.
+		await userEvent.keyboard("x{Backspace}{ArrowDown}");
+		await expect.element(option).toHaveAttribute("aria-selected", "true");
+		await vi.waitFor(() => expect(api.suggestWorkspaceDirectories).toHaveBeenCalledTimes(3));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		await expect.element(option).toHaveAttribute("aria-selected", "true");
+		await userEvent.keyboard("{Enter}");
+		await expect.element(field).toHaveValue("/home/me/Documents/");
+		expect(api.createWorkspace).not.toHaveBeenCalled();
 	});
 });

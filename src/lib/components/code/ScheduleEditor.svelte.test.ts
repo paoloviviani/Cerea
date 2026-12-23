@@ -738,7 +738,7 @@ describe("ScheduleEditor new folder", () => {
 		await screen.getByLabelText("2. Workspace").selectOptions("__new__");
 		const field = screen.getByRole("combobox", { name: "Directory on the computer" });
 		await field.click();
-		await screen.getByRole("option", { name: "/home/me", exact: true }).click();
+		await screen.getByRole("option", { name: "/home/me leads to an allowed folder" }).click();
 		await expect.element(field).toHaveValue("/home/me/");
 		await screen.getByRole("option", { name: "/home/me/x" }).click();
 		await expect.element(field).toHaveValue("/home/me/x");

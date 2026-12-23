@@ -36,6 +36,7 @@
 	}: Props = $props();
 
 	const listId = $derived(`${id}-listbox`);
+	const allowedId = $derived(`${id}-allowed`);
 	const allowed = $derived(
 		codeDeviceList.devices.find((d) => d.id === deviceId)?.policy?.workspaceRoots ?? []
 	);
@@ -46,18 +47,28 @@
 	let open = $state(false);
 	let active = $state(-1);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// What `suggestions` answer, and the one lookup whose answer still counts.
+	let listFor: string | null = null;
+	let pending: { key: string; arrowed: boolean } | null = null;
 	const DEBOUNCE_MS = 250;
 
 	const asPrefix = (text: string) => (text.trim() ? text : "");
+	const keyOf = (device: string, prefix: string) => `${device}\n${prefix}`;
+	const currentKey = () => keyOf(deviceId, asPrefix(value));
 
 	function close() {
 		open = false;
 		active = -1;
 	}
 
-	// Debounced: only the last keystroke's lookup is still pending when it fires.
-	function schedule() {
+	function cancel() {
 		clearTimeout(timer);
+		pending = null;
+	}
+
+	// Debounced: only the last keystroke's lookup is still waiting when it fires.
+	function schedule() {
+		cancel();
 		active = -1;
 		if (!available) return clear();
 		timer = setTimeout(() => void lookUp(asPrefix(value)), DEBOUNCE_MS);
@@ -65,29 +76,43 @@
 
 	function clear() {
 		suggestions = [];
+		listFor = null;
 		close();
 	}
 
 	async function lookUp(prefix: string) {
 		if (!available) return;
 		const device = deviceId;
-		// The field may have moved on while this was in flight.
-		const stale = () => asPrefix(value) !== prefix || deviceId !== device;
+		const mine = { key: keyOf(device, prefix), arrowed: false };
+		pending = mine;
+		// A later lookup, typing or Escape replaces `pending`; a change of
+		// computer only changes the key.
+		const stale = () => pending !== mine || currentKey() !== mine.key;
 		try {
 			const { directories } = await suggestWorkspaceDirectories(device, prefix);
 			if (stale()) return;
-			suggestions = directories;
-			active = -1;
-			open = directories.length > 0 && document.activeElement === input;
+			pending = null;
+			// An older galopin can name one folder twice.
+			const found = directories.filter(
+				(dir, i) => directories.findIndex((d) => d.path === dir.path) === i
+			);
+			// The same text answered again keeps the highlight where it was.
+			const kept = listFor === mine.key ? suggestions[active]?.path : undefined;
+			suggestions = found;
+			listFor = mine.key;
+			active = found.findIndex((d) => d.path === kept);
+			open = found.length > 0 && document.activeElement === input;
 		} catch {
 			// Completion is a help, not the form's validation: a failed lookup just
 			// leaves the list empty.
-			if (!stale()) clear();
+			if (stale()) return;
+			pending = null;
+			clear();
 		}
 	}
 
 	function choose(dir: CodeDirectory) {
-		clearTimeout(timer);
+		cancel();
 		clear();
 		if (dir.leadsToRoot) {
 			value = `${dir.path}/`;
@@ -99,10 +124,17 @@
 	}
 
 	async function move(step: 1 | -1) {
-		if (!open) {
-			if (suggestions.length === 0) return void lookUp(asPrefix(value));
-			open = true;
+		// The arrows only act on the list of the text in the field: for any other
+		// text they ask for its list first.
+		if (listFor !== currentKey() || suggestions.length === 0) {
+			if (pending?.key !== currentKey()) {
+				clearTimeout(timer);
+				void lookUp(asPrefix(value));
+			}
+			if (pending) pending.arrowed = true;
+			return;
 		}
+		if (!open) open = true;
 		const last = suggestions.length - 1;
 		active = step === 1 ? (active >= last ? 0 : active + 1) : active <= 0 ? last : active - 1;
 		await tick();
@@ -115,13 +147,18 @@
 			event.preventDefault();
 			void move(event.key === "ArrowDown" ? 1 : -1);
 		} else if (event.key === "Enter") {
-			if (open && suggestions[active]) {
+			if (pending?.arrowed) {
+				// The list they reached for is not there yet: not the form's Enter.
+				event.preventDefault();
+			} else if (open && suggestions[active]) {
 				event.preventDefault();
 				choose(suggestions[active]);
 			} else {
 				close();
 			}
-		} else if (event.key === "Escape" && open) {
+		} else if (event.key === "Escape") {
+			cancel();
+			if (!open) return;
 			event.preventDefault();
 			event.stopPropagation();
 			close();
@@ -131,6 +168,12 @@
 	onDestroy(() => clearTimeout(timer));
 </script>
 
+<!-- Above the field, so that the open list does not cover it. -->
+{#if allowed.length > 0}
+	<p id={allowedId} class="{s.HINT} mb-1.5 break-words" data-testid="allowed-folders">
+		{m["code.workspace_dialog.allowed_folders"]({ folders: allowed.join(", ") })}
+	</p>
+{/if}
 <div class="relative">
 	<!-- data-owns-escape: a dialog around this leaves Escape to the open list. -->
 	<input
@@ -146,6 +189,7 @@
 		aria-controls={listId}
 		aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
 		data-owns-escape={open ? "" : undefined}
+		aria-describedby={allowed.length > 0 ? allowedId : undefined}
 		bind:this={input}
 		bind:value
 		oninput={schedule}
@@ -163,6 +207,8 @@
 			bind:this={list}
 			role="listbox"
 			aria-label={m["code.workspace_dialog.matching"]()}
+			tabindex="-1"
+			onmousedown={(e) => e.preventDefault()}
 			class="absolute z-20 mt-1 scrollbar-custom max-h-48 w-full overflow-y-auto rounded-lg border border-line bg-surface py-1 text-sm shadow-lg"
 		>
 			{#each suggestions as dir, index (dir.path)}
@@ -176,25 +222,21 @@
 					active
 						? 'bg-hover'
 						: ''}"
-					onpointerdown={(e) => e.preventDefault()}
 					onclick={() => choose(dir)}
 				>
 					<LucideFolder class="size-3.5 shrink-0 text-ink-faint" />
-					<span class="min-w-0 flex-1 truncate">{dir.path}</span>
+					<!-- Wrapped, not cut: the end of a path is the part that tells folders apart. -->
+					<span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{dir.path}</span>
 					{#if dir.isGitRepo}
 						<!-- i18n: literal (the git command) -->
 						<span class="shrink-0 text-xs text-ink-faint">git</span>
 					{/if}
 					{#if dir.leadsToRoot}
 						<LucideChevronRight class="size-3.5 shrink-0 text-ink-faint" />
+						<span class="sr-only">{m["code.workspace_dialog.leads_to_allowed"]()}</span>
 					{/if}
 				</button>
 			{/each}
 		</div>
 	{/if}
 </div>
-{#if allowed.length > 0}
-	<p class="{s.HINT} break-words" data-testid="allowed-folders">
-		{m["code.workspace_dialog.allowed_folders"]({ folders: allowed.join(", ") })}
-	</p>
-{/if}

@@ -676,7 +676,10 @@
 				{/if}
 
 				{#if makingWorkspace}
-					<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="new-workspace">
+					<div
+						class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end"
+						data-testid="new-workspace"
+					>
 						<div class="min-w-0">
 							<label class={s.LABEL} for="sched-newpath"
 								>{m["code.schedule_editor.new_dir"]()}</label
