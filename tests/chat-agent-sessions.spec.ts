@@ -241,7 +241,7 @@ test.describe("chat drives agent sessions: real machine", () => {
 		// b (part). The card's state settles: the real opencode answers and the session goes idle.
 		await expect(card).toHaveAttribute("data-state", "idle", { timeout: 90_000 });
 
-		// "Open in /code" lands on that session, under the user's Begin in (Allow).
+		// "Open in Agents" lands on that session, under the user's Begin in (Allow).
 		await card.getByRole("link", { name: /Open .* in \/code/ }).click();
 		await expect(page).toHaveURL(
 			new RegExp(`/code\\?device=${deviceId}&ws=.*&agent=${created.id}`)

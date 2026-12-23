@@ -19,6 +19,7 @@
 	interface Props {
 		status: {
 			available: boolean;
+			reachable: boolean;
 			readers: { id: string; local: boolean }[];
 			default: string | null;
 			pdfOnly: boolean;
@@ -58,9 +59,15 @@
 
 	{#if !status.available}
 		<div class={s.EMPTY} data-testid="extraction-unavailable">
-			<p class={s.EMPTY_TITLE}>{m["tools.extraction.unavailable_title"]()}</p>
+			<p class={s.EMPTY_TITLE}>
+				{status.reachable
+					? m["tools.extraction.unavailable_title"]()
+					: m["tools.extraction.unreachable_title"]()}
+			</p>
 			<p class="max-w-md text-center text-xs text-ink-muted">
-				{m["tools.extraction.unavailable"]()}
+				{status.reachable
+					? m["tools.extraction.unavailable"]()
+					: m["tools.extraction.unreachable"]()}
 			</p>
 		</div>
 	{:else}

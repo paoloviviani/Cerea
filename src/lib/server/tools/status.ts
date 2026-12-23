@@ -22,6 +22,8 @@ export interface ToolsStatus {
 	};
 	extraction: {
 		available: boolean;
+		/** The gateway answered when the readers were listed. */
+		reachable: boolean;
 		readers: { id: string; local: boolean }[];
 		default: string | null;
 		/** A direct OCR endpoint reads PDFs only: the page says so and offers no images. */
@@ -44,6 +46,7 @@ export async function toolsStatus(token: string | undefined): Promise<ToolsStatu
 			},
 			extraction: {
 				available: false,
+				reachable: false,
 				readers: [],
 				default: null,
 				pdfOnly: directOcrConfigured(),
@@ -69,6 +72,7 @@ export async function toolsStatus(token: string | undefined): Promise<ToolsStatu
 		},
 		extraction: {
 			available: defaultReader !== null,
+			reachable: readers !== null,
 			readers: readers ?? [],
 			default: defaultReader,
 			pdfOnly: directOcrConfigured(),
