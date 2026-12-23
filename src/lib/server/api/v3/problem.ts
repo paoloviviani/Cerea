@@ -10,6 +10,7 @@ import {
 	type ErrorCode,
 	type Problem,
 } from "#lib/api/v3/problem.ts";
+import { panelRefusal } from "#lib/server/code/panel/refusal.ts";
 import { logger } from "#lib/server/logger.ts";
 import { getRequestContext } from "#lib/server/requestContext.ts";
 
@@ -20,17 +21,23 @@ export class ApiProblem extends Error {
 	readonly status: number;
 	readonly fields?: string[];
 	readonly headers: Record<string, string>;
+	readonly details?: Record<string, unknown>;
 
 	constructor(
 		readonly code: ErrorCode,
 		detail: string = ERROR_CODES[code].title,
-		options: { fields?: string[]; headers?: Record<string, string> } = {}
+		options: {
+			fields?: string[];
+			headers?: Record<string, string>;
+			details?: Record<string, unknown>;
+		} = {}
 	) {
 		super(detail);
 		this.name = "ApiProblem";
 		this.status = ERROR_CODES[code].status;
 		this.fields = options.fields;
 		this.headers = options.headers ?? {};
+		this.details = options.details;
 	}
 }
 
@@ -43,6 +50,7 @@ export function problemResponse(problem: ApiProblem): Response {
 		code: problem.code,
 		requestId: getRequestContext()?.requestId ?? randomUUID(),
 		...(problem.fields ? { fields: problem.fields } : {}),
+		...(problem.details ? { details: problem.details } : {}),
 	};
 	const headers = new Headers({
 		"content-type": PROBLEM_CONTENT_TYPE,
@@ -74,6 +82,10 @@ function codeForStatus(status: number): ErrorCode {
  */
 export function toProblem(thrown: unknown): ApiProblem {
 	if (thrown instanceof ApiProblem) return thrown;
+	const refusal = panelRefusal(thrown);
+	if (refusal) {
+		return new ApiProblem(refusal.code, refusal.detail, { details: refusal.details });
+	}
 	if (isHttpError(thrown)) {
 		return new ApiProblem(codeForStatus(thrown.status), thrown.body.message);
 	}
