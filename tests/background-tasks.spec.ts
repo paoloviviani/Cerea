@@ -290,7 +290,8 @@ test.describe("background tasks", () => {
 			},
 			"Started the sky research.",
 			"Research the sky colour at https://example.test/sky in the background",
-			{ answer: "The sky is blue (daytime).", delayMs: 500 }
+			// Long enough that the turn ends, and the next scenario is set, while the task still works.
+			{ answer: "The sky is blue (daytime).", delayMs: 3_000 }
 		);
 		await expect(assistant(page).last()).toContainText("Started the sky research.", {
 			timeout: 60_000,
@@ -316,7 +317,7 @@ test.describe("background tasks", () => {
 			routes: [
 				{
 					contains: TASK_PROMPT,
-					scenario: { nonStreamContent: "At sunset it is orange.", nonStreamDelayMs: 500 },
+					scenario: { nonStreamContent: "At sunset it is orange.", nonStreamDelayMs: 3_000 },
 				},
 			],
 		} satisfies ScenarioSelector);

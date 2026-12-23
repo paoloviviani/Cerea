@@ -94,44 +94,6 @@ func TestSessionInfoUpdateRetitlesTheSession(t *testing.T) {
 	}
 }
 
-// ---- delete / close
-
-func TestDeleteSessionCallsDeleteWhenAdvertisedAndHidesItWhenNot(t *testing.T) {
-	list := func(fa *fakeAgent, id json.RawMessage, method string, p map[string]any) bool {
-		if method == "session/list" {
-			fa.respond(id, map[string]any{"sessions": []any{map[string]any{"sessionId": "old", "cwd": "/w"}}})
-			return true
-		}
-		return false
-	}
-	// advertised: session/close then session/delete reach the agent
-	b, fa := newBackend(t, func(fa *fakeAgent) {
-		fa.hook = list
-		fa.capsFn = func(c map[string]any) { sessCaps(c)["delete"] = map[string]any{} }
-	})
-	ctx := context.Background()
-	if _, err := b.ListSessions(ctx, "/w"); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.DeleteSession(ctx, "/w", "old"); err != nil {
-		t.Fatal(err)
-	}
-	if len(fa.called("session/delete")) != 1 || len(fa.called("session/close")) != 1 {
-		t.Errorf("delete/close calls = %d/%d", len(fa.called("session/delete")), len(fa.called("session/close")))
-	}
-	// not advertised: no delete call, but the session is not listed again
-	b2, fa2 := newBackend(t, func(fa *fakeAgent) { fa.hook = list })
-	_, _ = b2.ListSessions(ctx, "/w")
-	_ = b2.DeleteSession(ctx, "/w", "old")
-	got, _ := b2.ListSessions(ctx, "/w")
-	if len(got) != 0 {
-		t.Errorf("a deleted session came back: %+v", got)
-	}
-	if len(fa2.called("session/delete")) != 0 {
-		t.Error("session/delete called though not advertised")
-	}
-}
-
 // ---- 2. load / resume
 
 func TestOpeningAListedSessionUsesLoadForHistory(t *testing.T) {

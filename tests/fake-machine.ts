@@ -833,7 +833,7 @@ export class FakeMachine {
 			case "session.delete": {
 				const { sessionId } = args as { sessionId: string };
 				model.sessions = model.sessions.filter((s) => s.id !== sessionId);
-				return {};
+				return { confirmed: true };
 			}
 			case "session.setMode": {
 				const { sessionId, modeId } = args as { sessionId: string; modeId: string };

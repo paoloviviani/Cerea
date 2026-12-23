@@ -49,6 +49,34 @@ describe("lookUpSession", () => {
 		...over,
 	});
 
+	it("is unknown, not gone, when galopin could not list its sessions whole", async () => {
+		const found = await lookUpSession(
+			link({
+				sessionGet: () =>
+					Promise.reject(
+						new OpError("unavailable", "not all listed", { reason: "listing_incomplete" })
+					),
+			}),
+			"ses_1"
+		);
+		expect(found.state).toBe("unknown");
+	});
+
+	it("reads once more after a listing that is not whole", async () => {
+		let listed = false;
+		const found = await lookUpSession(
+			link({
+				sessionGet: () => (listed ? Promise.resolve({ session }) : untracked()),
+				sessionList: async () => {
+					listed = true;
+					return { sessions: [], complete: false };
+				},
+			}),
+			"ses_1"
+		);
+		expect(found.state).toBe("there");
+	});
+
 	it("finds a live session galopin only tracks again after a listing", async () => {
 		let listed = false;
 		const found = await lookUpSession(
