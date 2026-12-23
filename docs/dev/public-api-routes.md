@@ -351,21 +351,27 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Cloud environments and schedules
 
-| Route                              | Methods          | For                             | Place            |
-| ---------------------------------- | ---------------- | ------------------------------- | ---------------- |
-| `/api/v2/code/cloud`               | GET POST         | list, create                    | 3                |
-| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE | status, rename, delete          | 3                |
-| `/api/v2/code/cloud/[id]/start`    | POST             | start                           | 3                |
-| `/api/v2/code/cloud/[id]/stop`     | POST             | stop                            | 3                |
-| `/api/v2/code/cloud/availability`  | GET              | are they on and healthy         | 3                |
-| `/api/v2/code/cloud/enrol`         | POST             | environment enrols              | outside: galopin |
-| `/api/v2/code/cloud/token`         | POST             | environment refreshes its token | outside: galopin |
-| `/api/v2/code/cloud/revoke`        | POST             | environment revokes its token   | outside: galopin |
-| `/api/v2/code/schedules`           | GET POST         | list, create                    | 3                |
-| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE | read, change, delete            | 3                |
-| `/api/v2/code/schedules/[id]/run`  | POST             | run now                         | 3                |
-| `/api/v2/code/schedules/[id]/runs` | GET              | history                         | 3                |
-| `/api/v2/code/schedules/preview`   | POST             | next run times                  | 3                |
+| Route                              | Methods               | For                                     | Place            |
+| ---------------------------------- | --------------------- | --------------------------------------- | ---------------- |
+| `/api/v2/code/cloud`               | GET POST              | list, create                            | 3                |
+| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE      | status, rename, delete                  | 3                |
+| `/api/v2/code/cloud/[id]/start`    | POST                  | start                                   | 3                |
+| `/api/v2/code/cloud/[id]/stop`     | POST                  | stop                                    | 3                |
+| `/api/v2/code/cloud/availability`  | GET                   | are they on and healthy                 | 3                |
+| `/api/v2/code/cloud/enrol`         | POST                  | environment enrols                      | outside: galopin |
+| `/api/v2/code/cloud/token`         | POST                  | environment refreshes its token         | outside: galopin |
+| `/api/v2/code/cloud/revoke`        | POST                  | environment revokes its token           | outside: galopin |
+| `/api/v2/code/schedules`           | GET POST              | list, create                            | 3                |
+| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE      | read, change, delete                    | 3                |
+| `/api/v2/code/schedules/[id]/run`  | POST                  | run now                                 | 3                |
+| `/api/v2/code/schedules/[id]/runs` | GET                   | history                                 | 3                |
+| `/api/v2/code/schedules/preview`   | POST                  | next run times                          | 3                |
+| `/api/v3/schedules`                | GET POST PATCH DELETE | schedules: list, make, change, delete   | 3                |
+| `/api/v3/schedules/detail`         | GET                   | one schedule                            | 3                |
+| `/api/v3/schedules/run`            | POST                  | run now                                 | 3                |
+| `/api/v3/schedules/runs`           | GET                   | history                                 | 3                |
+| `/api/v3/schedules/preview`        | POST                  | next run times                          | 3                |
+| `/api/v3/schedules/access`         | GET DELETE            | background access; an app reads it only | 3                |
 
 ### Projects, knowledge, memory and skills
 

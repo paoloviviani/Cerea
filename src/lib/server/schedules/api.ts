@@ -1,9 +1,9 @@
 /**
  * What every schedules route shares: the sign-in and deployment gates, the
  * JSON content-type rule, and the mapping of a `ScheduleError` onto an HTTP
- * answer. The routes themselves live under `/api/v2/code/schedules`, so the
- * /code stale-sign-in guard (`hooks/handle.ts`, 7 days) covers every one of
- * them by prefix, with nothing here to remember.
+ * answer. The web's routes live under `/api/v2/code/schedules`, so the /code
+ * stale-sign-in guard (`hooks/handle.ts`, 7 days) covers every one of them by
+ * prefix; `/api/v3/schedules` asks for the same entry by entry.
  */
 
 import { error } from "@sveltejs/kit";
