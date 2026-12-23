@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"galopin/internal/foldname"
 )
 
 // Folder download limits (PROTOCOL.md §9.3 files.zip.*).
@@ -80,7 +82,15 @@ type zipSkip struct{ rel, why string }
 func (s *Service) walkZip(r *os.Root, dir string) (items []zipItem, skipped []zipSkip, total int64, err error) {
 	var walk func(d string) error
 	walk = func(d string) error {
-		f, err := r.Open(d)
+		dirRoot, real, err := s.openDir(r, d)
+		if err != nil {
+			return err
+		}
+		defer dirRoot.Close()
+		if real != d {
+			return fmt.Errorf("%w: a folder changed while it was read", ErrInvalid)
+		}
+		f, err := dirRoot.Open(".")
 		if err != nil {
 			return mapFSErr(err)
 		}
@@ -93,7 +103,7 @@ func (s *Service) walkZip(r *os.Root, dir string) (items []zipItem, skipped []zi
 		for _, e := range ents {
 			rel := path.Join(d, e.Name())
 			switch {
-			case e.Name() == ".git":
+			case foldname.IsGitDir(e.Name()):
 				skipped = append(skipped, zipSkip{rel, "git internals are never shown"})
 			case s.Redacted(rel):
 				skipped = append(skipped, zipSkip{rel, "hidden by this machine's policy"})
@@ -104,7 +114,7 @@ func (s *Service) walkZip(r *os.Root, dir string) (items []zipItem, skipped []zi
 					return err
 				}
 			case e.Type().IsRegular():
-				info, err := e.Info()
+				info, err := dirRoot.Lstat(e.Name())
 				if err != nil {
 					return mapFSErr(err)
 				}
@@ -145,8 +155,15 @@ func (s *Service) ZipBegin(root, rel string) (ZipInfo, error) {
 	if err != nil {
 		return ZipInfo{}, err
 	}
+	real := "." // where the folder really is
 	if rel != "." {
-		info, err := r.Lstat(rel)
+		parent, _, err := s.openParent(r, rel)
+		if err != nil {
+			r.Close()
+			return ZipInfo{}, err
+		}
+		info, err := parent.Lstat(path.Base(rel))
+		parent.Close()
 		if err != nil {
 			r.Close()
 			return ZipInfo{}, mapFSErr(err)
@@ -159,6 +176,13 @@ func (s *Service) ZipBegin(root, rel string) (ZipInfo, error) {
 			r.Close()
 			return ZipInfo{}, fmt.Errorf("%w: not a folder", ErrInvalid)
 		}
+		dirRoot, resolved, err := s.openDir(r, rel)
+		if err != nil {
+			r.Close()
+			return ZipInfo{}, err
+		}
+		dirRoot.Close()
+		real = resolved
 	}
 	s.zips.mu.Lock()
 	n := len(s.zips.byID)
@@ -167,7 +191,7 @@ func (s *Service) ZipBegin(root, rel string) (ZipInfo, error) {
 		r.Close()
 		return ZipInfo{}, fmt.Errorf("%w: too many folder downloads at once", ErrInvalid)
 	}
-	items, skipped, total, err := s.walkZip(r, rel)
+	items, skipped, total, err := s.walkZip(r, real)
 	if err != nil {
 		r.Close()
 		return ZipInfo{}, err
@@ -184,7 +208,7 @@ func (s *Service) ZipBegin(root, rel string) (ZipInfo, error) {
 	pr, pw := io.Pipe()
 	go func() {
 		defer r.Close()
-		pw.CloseWithError(writeZip(r, pw, name, rel, items, skipped))
+		pw.CloseWithError(s.writeZip(r, pw, name, real, items, skipped))
 	}()
 	sess := &zipSession{pr: pr}
 	s.zips.mu.Lock()
@@ -203,7 +227,7 @@ func (s *Service) ZipBegin(root, rel string) (ZipInfo, error) {
 // shows the owner (a hidden file is listed there, locked), so the list tells
 // them nothing new, and it is what lets them see why a file is missing. Never
 // a file's content.
-func writeZip(r *os.Root, w io.Writer, name, base string, items []zipItem, skipped []zipSkip) error {
+func (s *Service) writeZip(r *os.Root, w io.Writer, name, base string, items []zipItem, skipped []zipSkip) error {
 	zw := zip.NewWriter(w)
 	for _, it := range items {
 		hdr := &zip.FileHeader{Name: path.Join(name, under(base, it.rel)), Method: zip.Deflate, Modified: it.mod}
@@ -212,9 +236,9 @@ func writeZip(r *os.Root, w io.Writer, name, base string, items []zipItem, skipp
 		if err != nil {
 			return err
 		}
-		f, err := r.Open(it.rel)
+		f, _, err := s.openPlain(r, it.rel)
 		if err != nil {
-			return mapFSErr(err)
+			return err
 		}
 		// Only what was counted: a file that grew meanwhile is cut at its
 		// size, so the caps hold.

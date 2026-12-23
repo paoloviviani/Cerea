@@ -10,7 +10,11 @@ import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/Mess
 import { permissionToElicitation } from "#lib/utils/codeInboxCards.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import type { PlanStep } from "#lib/types/Plan.ts";
-import { clearTranscripts, getTranscript } from "#lib/stores/agentTranscriptCache.ts";
+import {
+	clearTranscripts,
+	getTranscript,
+	transcriptKey,
+} from "#lib/stores/agentTranscriptCache.ts";
 
 /**
  * The machine is a fake: the stream is a gate the test opens with the frames
@@ -49,6 +53,14 @@ const fake = vi.hoisted(() => ({
 	sends: [] as string[],
 	/** Every `respondPermission` call's arguments, as the view made it. */
 	replies: [] as unknown[][],
+	/** What each model list read answers, in order; the last one repeats. */
+	modelLists: [[]] as unknown[][],
+	/** Snapshot reads that fail before the first good one. */
+	snapshotFailures: 0,
+	/** The session's own model, and whether it is known only once its history was read. */
+	modelId: null as string | null,
+	modelAfterHistory: false,
+	historyRead: false,
 }));
 
 // The composer's MCP stores read `$env/dynamic/public` at module scope and
@@ -69,6 +81,7 @@ vi.mock("#lib/codeAgentStream.ts", () => ({
 		// The real bridge ends its history replay with this marker before
 		// tailing (see the stream endpoint); the view gates its first paint
 		// on it, so a test's frames are the history and need it too.
+		fake.historyRead = true;
 		yield { type: "historyDone" };
 		if (fake.endStream) return;
 		while (!signal.aborted) {
@@ -85,6 +98,10 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
 	getAgent: async () => {
 		fake.snapshotReads += 1;
+		if (fake.snapshotFailures > 0) {
+			fake.snapshotFailures -= 1;
+			throw new Error("The computer did not answer");
+		}
 		return {
 			agent: {
 				id: "a1",
@@ -94,7 +111,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 				state: "idle",
 				updatedAt: "2026-09-30T00:00:00Z",
 				modeId: null,
-				modelId: null,
+				modelId: fake.modelAfterHistory && !fake.historyRead ? null : fake.modelId,
 				permissionMode: fake.mode,
 				parentId: fake.parentId,
 				...(fake.staleDeny ? { staleDeny: true } : {}),
@@ -136,7 +153,9 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	listWorkspaces: async () => ({ workspaces: [] }),
 	listSubagents: async () => ({ subagents: [] }),
 	listProviderModes: async () => ({ modes: [] }),
-	listProviderModels: async () => ({ models: [] }),
+	listProviderModels: async () => ({
+		models: fake.modelLists.length > 1 ? fake.modelLists.shift() : fake.modelLists[0],
+	}),
 	// MOCK of the contract with the agent half: a read of opencode's rules.
 	getPermissionRules: async () => {
 		fake.ruleReads += 1;
@@ -203,6 +222,11 @@ beforeEach(() => {
 	fake.wake = null;
 	fake.reverts = [];
 	fake.sends = [];
+	fake.modelLists = [[]];
+	fake.snapshotFailures = 0;
+	fake.modelId = null;
+	fake.modelAfterHistory = false;
+	fake.historyRead = false;
 	clearTranscripts();
 	sidePane.reset();
 });
@@ -270,6 +294,57 @@ describe("AgentView Tasks pane", () => {
 		await expect.element(screen.getByTestId("code-tasks")).toBeVisible();
 		await expect.element(screen.getByText("write the view")).toBeVisible();
 		await expect.element(screen.getByText("ship")).toBeVisible();
+	});
+});
+
+describe("AgentView model on the first open", () => {
+	const LIST = [
+		{ id: "gw/fast", label: "Fast one", isDefault: true },
+		{ id: "gw/big", label: "Big one" },
+	];
+	const pill = (screen: Awaited<ReturnType<typeof mount>>, name: string) =>
+		expect.element(screen.getByTitle(name, { exact: true }).first(), { timeout: 5000 });
+
+	it("asks again when the computer first answers with a list that is still loading", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [[], LIST];
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+	});
+
+	it("asks again when the first read of the session fails", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [LIST];
+		fake.snapshotFailures = 1;
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+	});
+
+	it("keeps what it showed when a later read fails", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [LIST];
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+		const reads = fake.snapshotReads;
+		fake.snapshotFailures = 1;
+		// The end of the history re-reads a session that named no model.
+		await arrive([]);
+		await vi.waitFor(() => expect(fake.snapshotReads).toBeGreaterThan(reads));
+		await vi.waitFor(() => expect(fake.snapshotFailures).toBe(0));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(screen.getByTestId("permission-mode-ask")).toBeVisible();
+		await pill(screen, "Fast one").toBeVisible();
+	});
+
+	it("names the session's own model once reading its history made the computer open it", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.modelLists = [LIST];
+		fake.modelId = "gw/big";
+		fake.modelAfterHistory = true;
+		const screen = await mount();
+		await pill(screen, "Fast one").toBeVisible();
+		await arrive([]);
+		await pill(screen, "Big one").toBeVisible();
 	});
 });
 
@@ -735,6 +810,70 @@ describe("AgentView transcript cache", () => {
 		// The re-run replays cold: the skeleton, not the old copy, and nothing
 		// stored under the address while the history is in question.
 		await expect.element(screen.getByTestId("transcript-loading")).toBeVisible();
+		expect(getTranscript("d1:a1")).toBeUndefined();
+	});
+});
+
+describe("AgentView stream reset", () => {
+	const history = (text: string) => [
+		{ type: "user", text },
+		{ type: MessageUpdateType.TurnState, state: "done", serverNow: 0 },
+	];
+
+	it("keeps the transcript on screen until the new history is whole", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await arrive(history("before the reset"));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+
+		push({ type: "reset" });
+		for (const frame of history("half of the new one")) push(frame);
+		await vi.waitFor(() => expect(fake.live).toHaveLength(0));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+		await expect.element(screen.getByText("half of the new one")).not.toBeInTheDocument();
+
+		push({ type: "historyDone" });
+		await expect.element(screen.getByText("half of the new one")).toBeVisible();
+		await expect.element(screen.getByText("before the reset")).not.toBeInTheDocument();
+	});
+
+	it("keeps the older pages loaded when the new newest page joins them", async () => {
+		const turn = (n: number) => [
+			{ type: "messageBoundary", role: "user", messageId: `u${n}` },
+			{ type: "user", text: `prompt ${n}` },
+			{ type: "messageBoundary", role: "assistant", messageId: `m${n}` },
+			{ type: MessageUpdateType.Stream, token: `answer ${n}`, partId: `p${n}` },
+			{ type: MessageUpdateType.TurnState, state: "done", serverNow: 0 },
+		];
+		const screen = await mount("r3");
+		await arrive([...turn(1), ...turn(2), { type: "historyMeta", hasMore: true, before: "u1" }]);
+		await expect.element(screen.getByText("answer 2")).toBeVisible();
+		const first = () => screen.getByText("prompt 1").element().closest("[data-message-id]");
+		const before = first()?.getAttribute("data-message-id");
+
+		push({ type: "reset" });
+		for (const frame of [...turn(2), ...turn(3)]) push(frame);
+		push({ type: "historyMeta", hasMore: true, before: "u2" });
+		push({ type: "historyDone" });
+
+		await expect.element(screen.getByText("answer 3")).toBeVisible();
+		await expect.element(screen.getByText("prompt 1")).toBeVisible();
+		expect(first()?.getAttribute("data-message-id")).toBe(before);
+		expect(screen.getByText("prompt 2").elements()).toHaveLength(1);
+		expect(getTranscript(transcriptKey("d1", "r3"))?.before).toBe("u1");
+	});
+
+	it("keeps no copy of a transcript left while it is being rebuilt", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = await mount();
+		await arrive(history("before the reset"));
+		await expect.element(screen.getByText("before the reset")).toBeVisible();
+
+		push({ type: "reset" });
+		for (const frame of history("half of the new one")) push(frame);
+		await vi.waitFor(() => expect(fake.live).toHaveLength(0));
+		screen.unmount();
+
 		expect(getTranscript("d1:a1")).toBeUndefined();
 	});
 });
