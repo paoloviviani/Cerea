@@ -5,6 +5,20 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted(() => ({ access: true }));
+/** The gateway's decision models; `whileAsked` runs while a change waits for them. */
+const gateway = vi.hoisted(() => ({
+	models: [] as string[],
+	whileAsked: undefined as undefined | (() => Promise<void>),
+}));
+vi.mock("#lib/server/agentReviewModels.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/agentReviewModels.ts")>()),
+	probeDecisionModels: async () => {
+		const wait = gateway.whileAsked;
+		gateway.whileAsked = undefined;
+		await wait?.();
+		return { configured: true, reachable: true, models: gateway.models };
+	},
+}));
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/codeEnabled.ts")>()),
 	codeAgentsEnabled: () => true,
@@ -59,6 +73,8 @@ afterAll(() => computers.stop());
 
 beforeEach(async () => {
 	flags.access = true;
+	gateway.models = ["judge", "other"];
+	gateway.whileAsked = undefined;
 	({ owner, stranger } = await twoUsers());
 	await db().sessions.updateMany({ userId: owner.user._id }, { $set: { authTime: new Date() } });
 	token = await appToken(owner);
@@ -159,6 +175,38 @@ describe("auto-approval", () => {
 			body: JSON.stringify(body),
 		});
 	const base = { enabled: false, decisionModelId: null, threshold: 0.9, instructions: "Mine." };
+
+	it.each([{ enabled: false }, { perClass: { edit: "you" } }])(
+		"saves %j when the stored model has left the catalogue",
+		async (change) => {
+			await webSave({ ...base, enabled: true, decisionModelId: "judge" });
+			gateway.models = ["other"];
+			const res = await api(auto.PATCH, change, token);
+			expect(res.status).toBe(200);
+			expect(res.body.settings).toMatchObject({ decisionModelId: "judge", ...change });
+			// A new model is still checked, and the web still checks the one it sends.
+			expect(code(await api(auto.PATCH, { decisionModelId: "gone" }, token))).toEqual([
+				400,
+				"invalid_request",
+			]);
+			expect((await webSave({ ...base, decisionModelId: "judge" })).status).toBe(400);
+		}
+	);
+
+	it("keeps what is saved while the gateway is asked", async () => {
+		await webSave(base);
+		gateway.whileAsked = async () => {
+			const meanwhile = { ...base, threshold: 0.99, perClass: { edit: "you" } };
+			expect((await webSave(meanwhile)).status).toBe(200);
+		};
+		const res = await api(auto.PATCH, { decisionModelId: "other" }, token);
+		expect(res.status).toBe(200);
+		expect(await stored()).toMatchObject({
+			decisionModelId: "other",
+			threshold: 0.99,
+			perClass: { edit: "you" },
+		});
+	});
 
 	it("changes only what is sent, a kind of request included", async () => {
 		await webSave({ ...base, perClass: { edit: "you", web: "you" }, sessionStartStep: "deny" });
