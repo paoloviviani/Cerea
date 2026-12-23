@@ -238,6 +238,31 @@ func linkGooseSessions(root string) error {
 	return os.Symlink(target, link)
 }
 
+// blockGooseModelCatalog keeps the supervised goose on the model catalogue its pinned
+// release ships. At every start goose downloads models.dev's catalogue and swaps it in
+// under a lock that its provider setup, in the first session/new or session/load, takes
+// twice for reading: a swap that lands between the two reads deadlocks goose for good
+// (goose 1.63.0, model_info_for_provider_model), and every call then times out. goose has
+// no setting for it, so a plain file stands where it would save the download: the save
+// fails before the swap, and goose logs a warning. The gateway's models lose nothing they
+// need, their context windows come from galopin's provider file.
+func blockGooseModelCatalog(root string) error {
+	path := filepath.Join(root, "data", "model_catalog")
+	if fi, err := os.Lstat(path); err == nil {
+		if fi.Mode().IsRegular() {
+			return nil
+		}
+		// A cache an earlier run downloaded, in goose's galopin-owned home.
+		if err := os.RemoveAll(path); err != nil {
+			return fmt.Errorf("removing goose's downloaded model catalogue %s: %w", path, err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte("galopin keeps goose on its built-in model catalogue: do not delete this file.\n"), 0o600)
+}
+
 // gooseEnv is the supervised goose's environment: the caller's, with every
 // provider credential and GOOSE_* setting removed and galopin's put in.
 func gooseEnv(root string, base []string) []string { return gooseManifest.environ(root, base) }

@@ -122,6 +122,30 @@ func TestGooseEngineConfigIsGaloppinsOwn(t *testing.T) {
 // galopin wires into the ACP backend stamps them, and a model of any other provider
 // (one a session reports that galopin's provider file does not list) is left alone, so
 // the free-model gate refuses it.
+// goose must never swap a downloaded model catalogue in: the swap can deadlock its first
+// session/new. A file stands where the download is saved, also over an earlier run's cache.
+func TestGooseModelCatalogDownloadIsBlocked(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "data", "model_catalog")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "models_dev_api.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second start finds the file in place
+		if err := blockGooseModelCatalog(root); err != nil {
+			t.Fatal(err)
+		}
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("%s is not a plain file: %v %v", path, fi, err)
+		}
+	}
+	if err := blockGooseModelCatalog(filepath.Join(t.TempDir(), "new")); err != nil {
+		t.Fatalf("a new home: %v", err)
+	}
+}
+
 func TestGooseModelProviderStampsOnlyCustomProviderModels(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
