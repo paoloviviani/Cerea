@@ -362,6 +362,8 @@
 			for await (const update of codeAgentStream(deviceId, sessionId, signal)) {
 				if (signal.aborted) return;
 				if (update.type === "reset") {
+					// Followed again if the re-read still lists its ask.
+					tails.delete(`${deviceId}:${sessionId}`);
 					void refresh();
 					return;
 				}

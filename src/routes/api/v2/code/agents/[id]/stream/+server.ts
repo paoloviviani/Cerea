@@ -14,14 +14,21 @@
  * the seam a fixed cursor makes safe to filter by identity rather than
  * content.
  *
- * SSE `id` is `<epoch>:<seq>` of the envelope a frame came from, so
- * `EventSource` resumes correctly on any reconnect. An epoch change — the
- * machine's process restarted, so its in-memory session state (and this
- * connection's whole cursor) is gone — sends a plain `reset` event; the
- * client (`codeAgentStream.ts`) re-folds the transcript from scratch on it.
- * Listener migration across a machine reconnect (`machines.ts`'s `onHello`)
- * means this same open connection keeps tailing without the browser having
- * to reconnect, so a reset here never needs to close the stream.
+ * SSE `id` is `<epoch>:<seq>:<newest message the client has>:<reasoning part
+ * whose block is open on it, if any>`, and only a frame that leaves the client
+ * whole up to that point carries one: the last frame of
+ * each live or replayed envelope, and the `historyDone` that ends the history.
+ * `EventSource` keeps the last id it saw, so a connection cut anywhere else
+ * resumes from before what it cut. `<epoch>:-1` asks for the snapshot again: it
+ * marks a snapshot's first frame, a cut that a replay would repeat, and every
+ * point where the client holds a subagent's unanswered card (the child's own
+ * events are not replayed). A reconnect is replayed only when that is certain
+ * to match a fresh load (`transcriptAtCursor`); otherwise a plain `reset` and
+ * the whole snapshot answer it, and the client (`codeAgentStream.ts`) re-folds
+ * the transcript from scratch. Those also go out mid-stream when the machine
+ * restarts, when the sequence skips an event the machine's link dropped, and
+ * when a part's text is replaced. When the machine's link is made again the
+ * stream is closed, and the client resumes from its cursor.
  *
  * Every `update` frame's data is padded (`ssePad.ts`), a subagent's included,
  * so that the size of a frame does not show the length of the text in it.
@@ -32,29 +39,43 @@
  */
 
 import { error, type RequestHandler } from "@sveltejs/kit";
-import { MachineLink, subscribeSessionTree } from "#lib/server/code/machines.ts";
+import {
+	MachineLink,
+	subscribeDeviceConnection,
+	subscribeSessionTree,
+} from "#lib/server/code/machines.ts";
 import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
 import {
-	eventToUpdates,
 	foldEnvelopeEvents,
 	lastAssistantErrorOf,
-	providerRefusalReason,
-	trackedErrorReason,
 	newThinkingState,
 	partDiverges,
 	seedThinking,
+	transcriptAtCursor,
 	permissionRequestToUpdate,
+	questionRequestedToUpdate,
 	snapshotToUpdates,
 	userMessageIdsOf,
 	commandMarkersOf,
 	type ChildContext,
 } from "#lib/server/code/machineTimeline.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
-import { OpError, type Envelope, type PermissionRequest } from "#lib/types/machineProtocol.ts";
+import {
+	OpError,
+	type Envelope,
+	type PermissionRequest,
+	type Transcript,
+} from "#lib/types/machineProtocol.ts";
+import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { logger } from "#lib/server/logger.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 import { padded } from "#lib/server/ssePad.ts";
-import { onAskReleased, onReviewNote, reviewNoteFor } from "#lib/server/review/wording.ts";
+import {
+	isAskHeld,
+	onAskReleased,
+	onReviewNote,
+	reviewNoteFor,
+} from "#lib/server/review/wording.ts";
 import { toolImageUrl } from "#lib/server/code/toolImages.ts";
 import { primeRelayCards } from "#lib/server/code/relay/cards.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
@@ -79,6 +100,12 @@ const RESET_MIN_INTERVAL_MS = 5000;
  * ordinary end. */
 const REAUTH_PAYLOAD = { code: "reauth_required" };
 
+/** The id of a snapshot not yet whole: no cursor to resume from. */
+const partialId = (epoch: string) => `${epoch}:-1`;
+
+/** A frame and the id it goes out with, if it may be resumed after. */
+type Frame = { id: string | null; update: AgentStreamUpdate };
+
 export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 	await requireCodeAgents(locals);
 	const sessionId = params.id ?? "";
@@ -101,25 +128,34 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		wake?.();
 		wake = null;
 	};
-	const unsubscribe = subscribeSessionTree(deviceId, sessionId, (envelope) => {
-		buffered.push(envelope);
-		notify();
-	});
-
 	// A subagent's title for its cards' "Subagent ‹title›" label — the
 	// roster when it answers, a `session` event when one names it, else
-	// the bare "Subagent:" fallback the fold applies.
+	// the bare "Subagent:" fallback the fold applies. Every subagent heard
+	// from is listed, so that its waiting asks can be read again.
 	const childTitles = new Map<string, string | null>();
 	const childOf = (id: string): ChildContext | undefined =>
 		id === sessionId ? undefined : { childId: id, childTitle: childTitles.get(id) ?? null };
-	const learnTitle = (envelope: Envelope) => {
-		if (
-			envelope.sessionId !== sessionId &&
-			envelope.event.kind === "session" &&
-			typeof envelope.event.session.title === "string"
-		) {
-			childTitles.set(envelope.sessionId, envelope.event.session.title);
+	const unsubscribeTree = subscribeSessionTree(deviceId, sessionId, (envelope) => {
+		if (envelope.sessionId !== sessionId) {
+			const title = envelope.event.kind === "session" ? envelope.event.session.title : null;
+			childTitles.set(envelope.sessionId, title ?? childTitles.get(envelope.sessionId) ?? null);
 		}
+		buffered.push(envelope);
+		notify();
+	});
+	// A link made again may be a new connection, which this subscription is not
+	// on (`machines.ts` keeps listeners only when the two overlap): the stream
+	// ends, and the client comes back from its cursor.
+	let relinked = false;
+	let onRelink: (() => void) | undefined;
+	const unwatchLink = subscribeDeviceConnection(deviceId, (online) => {
+		if (!online) return;
+		relinked = true;
+		onRelink?.();
+	});
+	const unsubscribe = () => {
+		unsubscribeTree();
+		unwatchLink();
 	};
 	try {
 		const { sessions } = await link.sessionChildren({ sessionId });
@@ -131,17 +167,79 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 
 	const lastEventId = request.headers.get("last-event-id");
 	let clientEpoch: string | undefined;
-	let clientSeq: number | undefined;
-	if (lastEventId) {
-		const sep = lastEventId.indexOf(":");
-		if (sep > 0) {
-			clientEpoch = lastEventId.slice(0, sep);
-			clientSeq = Number.parseInt(lastEventId.slice(sep + 1), 10);
-		}
+	let clientSeq = 0;
+	let clientLast = "";
+	let clientOpen = "";
+	const [epochPart, seqPart, lastPart, openPart] = (lastEventId ?? "").split(":");
+	// An id without all four fields says too little to resume from.
+	if (epochPart && Number.parseInt(seqPart, 10) >= 0 && openPart !== undefined) {
+		clientEpoch = epochPart;
+		clientSeq = Number.parseInt(seqPart, 10);
+		clientLast = lastPart;
+		clientOpen = openPart;
 	}
 
 	const pagingCapable = device.backends.some((b) => b.capabilities.historyPaging === true);
+	const page = pagingCapable ? { limit: SNAPSHOT_PAGE_LIMIT } : {};
+	let lastAssistantError: string | undefined;
+	let userMessageIds = new Map<string, string>();
+	// The command markers ride the same tracking: seeded from the snapshot,
+	// learned live, resolved per part (PROTOCOL.md §7).
+	let commandMarkers = new Map<string, { name: string; arguments: string }>();
+	// Which part is thinking and which is the answer: a `delta` names only its
+	// part, so the type each `part` event announced is kept for the connection's
+	// life (machineTimeline's `ThinkingState`).
+	let thinking = newThinkingState();
+	// The messages the client has, and the newest of them, for its cursor.
+	const known = new Set<string>();
+	let newest: string | undefined;
+	const has = (messageId: string) => {
+		if (known.has(messageId)) return;
+		known.add(messageId);
+		newest = messageId;
+	};
+	// Asks that can still change on the client: a parent's or a subagent's
+	// approval (the reviewer may still say something), with the hold and the note
+	// its card last went out with, and which cards are a subagent's and unanswered.
+	const liveAsks = new Map<
+		string,
+		{ request: PermissionRequest; child?: ChildContext; held?: boolean; note?: string }
+	>();
+	const childCards = new Set<string>();
+	const noteApproval = (request: PermissionRequest, child?: ChildContext) => {
+		liveAsks.set(request.id, { request, child });
+		if (child) childCards.add(request.id);
+	};
+	/** An approval card as it stands now: history reads and file lookups lie between building
+	 * a frame and sending it, and the reviewer does not wait for them. */
+	const asItStands = (update: AgentStreamUpdate): AgentStreamUpdate => {
+		if (
+			update.type !== MessageUpdateType.Elicitation ||
+			update.subtype !== MessageElicitationUpdateType.Request
+		)
+			return update;
+		const id = update.request.elicitationId;
+		const ask = liveAsks.get(id);
+		const note = reviewNoteFor(id);
+		// An allowed ask is settled by the machine's reply, not by a fresh card.
+		if (!ask || note?.allowed) return update;
+		ask.held = isAskHeld(id);
+		ask.note = note?.text;
+		return permissionRequestToUpdate(ask.request, ask.child);
+	};
+	/** Where the client stands once it has everything up to `seq`: what a resume starts from. */
+	const cursor = (epoch: string, seq: number): string => {
+		// A delta still waiting for its part is not on the client, and what went
+		// out after it would be sent twice by a replay.
+		if (childCards.size > 0 || thinking.held.size > 0) return partialId(epoch);
+		const last = encodeURIComponent(newest ?? "");
+		return `${epoch}:${seq}:${last}:${encodeURIComponent(thinking.openPart ?? "")}`;
+	};
+
+	// A resume is replayed only when that is certain to show what a fresh load
+	// would; otherwise the session as it is now answers it.
 	let sync;
+	let resumed: Transcript | undefined;
 	try {
 		// History paging (§6): Cerea asks the newest page only when this
 		// machine advertised the capability — an older galopin never sees the
@@ -152,8 +250,43 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		sync = await link.sessionSync({
 			sessionId,
 			...(clientEpoch ? { epoch: clientEpoch, afterSeq: clientSeq } : {}),
-			...(pagingCapable ? { limit: SNAPSHOT_PAGE_LIMIT } : {}),
+			...page,
 		});
+		if (!("snapshot" in sync)) {
+			const { epoch, seq, events } = sync;
+			const current = await link.sessionSync({ sessionId, ...page });
+			if ("snapshot" in current) {
+				// What arrived while the stream was opening is replayed too.
+				const gap = events
+					.concat(
+						buffered.filter((e) => e.sessionId === sessionId && e.epoch === epoch && e.seq > seq)
+					)
+					.filter((e) => e.seq <= current.seq);
+				// Every event between the cursor and that snapshot must be in hand.
+				const whole =
+					current.epoch === epoch &&
+					gap.length === current.seq - clientSeq &&
+					gap.every((e, i) => e.seq === clientSeq + 1 + i);
+				const atCursor = whole
+					? transcriptAtCursor(
+							current.snapshot,
+							gap.map((e) => e.event),
+							clientLast,
+							clientOpen
+						)
+					: null;
+				if (atCursor) {
+					resumed = current.snapshot;
+					seedThinking(atCursor.transcript, thinking, atCursor.openPart);
+					lastAssistantError = lastAssistantErrorOf(atCursor.transcript);
+					userMessageIds = userMessageIdsOf(current.snapshot);
+					commandMarkers = commandMarkersOf(current.snapshot);
+					for (const { message } of atCursor.transcript.messages) has(message.id);
+				} else {
+					sync = current;
+				}
+			}
+		}
 	} catch (err) {
 		unsubscribe();
 		// `unavailable` is the routine "this machine is not connected right
@@ -167,24 +300,62 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		error(502, "The paired computer could not be reached.");
 	}
 
-	const epochChangedAtOpen = clientEpoch !== undefined && clientEpoch !== sync.epoch;
-	let initial: AgentStreamUpdate[];
-	let lastAssistantError: string | undefined;
-	let userMessageIds: Map<string, string>;
-	// The command markers ride the same tracking: seeded from the snapshot,
-	// learned live, resolved per part (PROTOCOL.md §7).
-	let commandMarkers: Map<string, { name: string; arguments: string }>;
-	// Which part is thinking and which is the answer: a `delta` names only its
-	// part, so the type each `part` event announced is kept for the connection's
-	// life (machineTimeline's `ThinkingState`).
-	let thinking = newThinkingState();
+	const initial: Frame[] = [];
+	// One envelope at a time, so that its last frame can carry its id: the id is
+	// the watched session's own cursor, so a subagent's frames never have one.
+	const foldFrames = (envelope: Envelope): Frame[] => {
+		const { event, epoch, seq } = envelope;
+		const own = envelope.sessionId === sessionId;
+		const child = childOf(envelope.sessionId);
+		const folded = foldEnvelopeEvents(
+			[envelope],
+			lastAssistantError,
+			userMessageIds,
+			childOf,
+			commandMarkers,
+			imageUrl,
+			thinking
+		);
+		lastAssistantError = folded.lastAssistantError;
+		userMessageIds = folded.userMessageIds;
+		commandMarkers = folded.commandMarkers;
+		if (own) {
+			if (event.kind === "message") has(event.message.id);
+			else if (event.kind === "part") has(event.part.messageId);
+			else if (event.kind === "delta") has(event.messageId);
+		}
+		let childAsk = false;
+		if (event.kind === "permission.asked") {
+			noteApproval(event.request, child);
+			childAsk = !own;
+		} else if (event.kind === "question.asked" && !own) {
+			childCards.add(event.request.id);
+			childAsk = true;
+		} else if (event.kind === "permission.replied" || event.kind === "question.resolved") {
+			liveAsks.delete(event.requestId);
+			childCards.delete(event.requestId);
+		}
+		const last = folded.updates.length - 1;
+		return folded.updates.map((update, i) => {
+			let id: string | null = null;
+			if (childAsk) id = partialId(epoch);
+			else if (own && i === last) id = cursor(epoch, seq);
+			// Cut after the close of a thinking block, a replay would close it again.
+			else if (own && i === 0 && update.type === "stream") id = partialId(epoch);
+			return { id, update };
+		});
+	};
 	if ("snapshot" in sync) {
 		// A relay ask (ADR 0121) is drawn from Cerea's record: load the ones this process has not seen.
 		await primeRelayCards(deviceId, sync.snapshot.permissions ?? []);
-		initial = snapshotToUpdates(sync.snapshot, imageUrl, sessionId, thinking);
+		// The client holds a transcript already, or part of one.
+		const updates: AgentStreamUpdate[] = lastEventId ? [{ type: "reset" }] : [];
+		updates.push(...snapshotToUpdates(sync.snapshot, imageUrl, sessionId, thinking));
 		lastAssistantError = lastAssistantErrorOf(sync.snapshot);
 		userMessageIds = userMessageIdsOf(sync.snapshot);
 		commandMarkers = commandMarkersOf(sync.snapshot);
+		for (const { message } of sync.snapshot.messages ?? []) has(message.id);
+		for (const permission of sync.snapshot.permissions ?? []) noteApproval(permission);
 		// The snapshot's paging facts, delivered while the first paint is
 		// still gated: hasMore says whether older pages exist behind the
 		// snapshot, before is the cursor they continue from (the snapshot's
@@ -192,44 +363,30 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		// Absent on a machine that never trimmed — nothing pages there.
 		// Cerea-internal, like historyDone below.
 		if (sync.snapshot.hasMore !== undefined) {
-			initial.push({
+			updates.push({
 				type: "historyMeta",
 				hasMore: sync.snapshot.hasMore,
 				...(sync.snapshot.before ? { before: sync.snapshot.before } : {}),
 			});
 		}
+		initial.push(...updates.map((update) => ({ id: null, update })));
 	} else {
-		// A reconnect resumed from a cursor: the parts announced before it are
-		// not in the replayed gap, so their types come from the session as it
-		// stands now. Best effort — without it a gap's deltas wait for their
-		// part and are released as answer text when the turn moves on.
-		try {
-			const current = await link.sessionSync({ sessionId });
-			if ("snapshot" in current) seedThinking(current.snapshot, thinking);
-		} catch {
-			// The live tail still carries every part announced from here on.
+		for (const envelope of sync.events) initial.push(...foldFrames(envelope));
+		// A card the client holds from before its cursor may have been released
+		// by the reviewer meanwhile: it is sent again as it stands.
+		await primeRelayCards(deviceId, resumed?.permissions ?? []);
+		for (const permission of resumed?.permissions ?? []) {
+			noteApproval(permission);
+			if (reviewNoteFor(permission.id)?.allowed) continue;
+			initial.push({ id: null, update: permissionRequestToUpdate(permission) });
 		}
-		const folded = foldEnvelopeEvents(
-			sync.events,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			imageUrl,
-			thinking
-		);
-		initial = folded.updates;
-		lastAssistantError = folded.lastAssistantError;
-		userMessageIds = folded.userMessageIds;
-		commandMarkers = folded.commandMarkers;
 	}
 
 	// Seed the cards for approvals already waiting on a subagent: opening
 	// the view mid-turn (or re-opening it after an SSE reconnect, whose
 	// cursor only covers the parent) must show the same card the live tail
-	// would have carried. Questions have no snapshot field, so only
-	// permissions seed here — a waiting question re-announces on the
-	// child's next event.
+	// would have carried. A machine older than the snapshot's `questions`
+	// field sends none: its waiting question returns on the child's next event.
 	const seenChildAsks = new Set<string>();
 	const seedChildAsks = async (): Promise<AgentStreamUpdate[]> => {
 		const cards: AgentStreamUpdate[] = [];
@@ -241,7 +398,16 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 				for (const permission of childSync.snapshot.permissions ?? []) {
 					if (seenChildAsks.has(permission.id)) continue;
 					seenChildAsks.add(permission.id);
+					noteApproval(permission, { childId, childTitle: title });
 					cards.push(permissionRequestToUpdate(permission, { childId, childTitle: title }));
+				}
+				for (const { id, questions } of childSync.snapshot.questions ?? []) {
+					if (seenChildAsks.has(id)) continue;
+					seenChildAsks.add(id);
+					childCards.add(id);
+					cards.push(
+						questionRequestedToUpdate({ requestId: id, questions }, { childId, childTitle: title })
+					);
 				}
 			} catch {
 				// One child's history failing to load must not fail the parent's
@@ -250,7 +416,9 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		}
 		return cards;
 	};
-	initial.push(...(await seedChildAsks()));
+	const seeded = await seedChildAsks();
+	const seededId = "snapshot" in sync ? null : partialId(sync.epoch);
+	initial.push(...seeded.map((update) => ({ id: seededId, update })));
 
 	// An ask the seed already turned into a card must not fold a second
 	// time when its live envelope drains below: the ask was emitted before
@@ -279,26 +447,29 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 	// other mid-stream epoch change). The sync's cursor is the parent
 	// session's own: a child's envelope is ordered on the child's own
 	// sequence, so every same-epoch child envelope buffered here is new.
-	const drainedNow = buffered
+	// A hole in the sequence, or a replaced part, stops the drain: the live
+	// loop answers it.
+	const arrived = buffered
 		.splice(0)
 		.filter((e) =>
 			e.sessionId === sessionId
 				? e.epoch === sync.epoch && e.seq > sync.seq
 				: e.epoch === sync.epoch
 		);
-	for (const envelope of drainedNow) learnTitle(envelope);
-	const drainedFolded = foldEnvelopeEvents(
-		dedupeSeeded(drainedNow),
-		lastAssistantError,
-		userMessageIds,
-		childOf,
-		commandMarkers,
-		imageUrl,
-		thinking
-	);
-	lastAssistantError = drainedFolded.lastAssistantError;
-	userMessageIds = drainedFolded.userMessageIds;
-	commandMarkers = drainedFolded.commandMarkers;
+	// Where the client stands once the history is whole: past what is drained.
+	let openSeq = sync.seq;
+	const drained: Frame[] = [];
+	for (const [i, envelope] of arrived.entries()) {
+		if (envelope.sessionId === sessionId) {
+			const { event, seq } = envelope;
+			if (seq > openSeq + 1 || (event.kind === "part" && partDiverges(thinking, event))) {
+				buffered.push(...arrived.slice(i));
+				break;
+			}
+			openSeq = Math.max(openSeq, seq);
+		}
+		if (dedupeSeeded([envelope]).length > 0) drained.push(...foldFrames(envelope));
+	}
 
 	// A user frame carries its clientMessageId; the files uploaded under that id
 	// (the attachment store) ride on the frame so the transcript renders them,
@@ -321,18 +492,14 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		async (sse) => {
 			let onClose: (() => void) | undefined;
 			let currentEpoch = sync.epoch;
-			// `id` is the watched session's own (epoch, seq) cursor, which the
-			// client echoes back as Last-Event-ID to resume. A subagent's
-			// frames are ordered on the subagent's sequence, not this one, so
-			// they go out with no id: an SSE event without one leaves the
-			// client's last event id where the parent's last frame put it.
+			// A frame with no id leaves the client's last event id where the
+			// last frame that had one put it.
 			const emit = (id: string | null, update: AgentStreamUpdate) =>
-				sse.send("update", padded(update, { wellFormed: false }), id ?? undefined);
+				sse.send("update", padded(asItStands(update), { wellFormed: false }), id ?? undefined);
 			// A reset travels the ordinary `update` channel (a frame the
 			// client already knows how to route to `consumeAgentUpdates`'s
 			// fold), not a distinct SSE event type — one fewer thing the
 			// client has to know how to parse.
-			const emitReset = (id: string) => emit(id, { type: "reset" });
 
 			sse.onClose(() => {
 				onClose?.();
@@ -351,80 +518,93 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 			}
 
 			try {
-				const openId = `${sync.epoch}:${sync.seq}`;
-				if (epochChangedAtOpen) emitReset(openId);
-				for (const update of initial) {
+				const opening: Frame[] = [
+					...initial,
+					...drained,
+					// The history is fully out: everything above was this
+					// connection's replay (the snapshot plus what buffered while it
+					// was in flight), everything below is the live tail. The client
+					// gates its first paint on this marker — a long transcript
+					// renders once, landed at the newest message, rather than
+					// progressively from the top (see `AgentHistoryDoneUpdate`).
+					{ id: cursor(sync.epoch, openSeq), update: { type: "historyDone" } },
+				];
+				if ("snapshot" in sync) opening[0].id ??= partialId(sync.epoch);
+				for (const { id, update } of opening) {
 					if (sse.closed) return;
-					emit(openId, await withFiles(update));
+					emit(id, await withFiles(update));
 				}
-				for (const update of drainedFolded.updates) {
-					if (sse.closed) return;
-					emit(openId, await withFiles(update));
-				}
-				// The history is fully out: everything above was this
-				// connection's replay (the snapshot plus what buffered while it
-				// was in flight), everything below is the live tail. The client
-				// gates its first paint on this marker — a long transcript
-				// renders once, landed at the newest message, rather than
-				// progressively from the top (see `AgentHistoryDoneUpdate`).
-				emit(openId, { type: "historyDone" });
-				// Live tail: every subsequent envelope gets its own id. An
-				// epoch change here means the machine's process restarted —
-				// its session state (and every seq before this point) is
-				// gone — so the client re-folds from scratch, but the
-				// connection itself stays open (listener migration in
-				// `machines.ts` means a reconnected machine keeps pushing
-				// through this same subscription).
+				// Live tail: every subsequent envelope gets its own id, on its
+				// last frame. An epoch change here means the machine's process
+				// restarted — its session state (and every seq before this
+				// point) is gone — so the client re-folds from scratch.
 				// The reviewer judges an ask after the machine announced it, so a
 				// live card is emitted before its note exists. When the note
 				// lands, the same request is emitted again with it; the client
-				// replaces the card's request in place.
-				const liveAsks = new Map<string, { request: PermissionRequest; child?: ChildContext }>();
+				// replaces the card's request in place. A held ask went out as a
+				// quiet "checking" line; released, it is the user's to answer, so
+				// the same request goes again without the hold. Not when the
+				// reviewer allowed it: the machine's reply settles the line, and a
+				// fresh card would undo that.
+				const askAgain = (requestId: string) => {
+					const ask = liveAsks.get(requestId);
+					if (sse.closed || !ask || reviewNoteFor(requestId)?.allowed) return;
+					emit(null, permissionRequestToUpdate(ask.request, ask.child));
+				};
+				// Released or noted after its card went out and before anything listened.
+				const askChanged = () => {
+					for (const [requestId, ask] of liveAsks) {
+						const released = ask.held && !isAskHeld(requestId);
+						if (released || ask.note !== reviewNoteFor(requestId)?.text) askAgain(requestId);
+					}
+				};
 				// Each teardown is registered where its subscription is made: `onClose`
 				// runs at once on a stream that closed during the awaits above, so
 				// neither can outlive it.
 				if (sse.closed) return;
 				sse.onClose(
 					onReviewNote((requestId, note) => {
-						const ask = liveAsks.get(requestId);
-						if (sse.closed || !ask || note.allowed) return;
-						emit(null, permissionRequestToUpdate(ask.request, ask.child));
+						if (!note.allowed) askAgain(requestId);
 					})
 				);
-				// A held ask went out as a quiet "checking" line; released, it is the user's to
-				// answer, so the same request goes again without the hold. Not when the reviewer
-				// allowed it: the machine's reply settles the line, and a fresh card would undo that.
-				sse.onClose(
-					onAskReleased((requestId) => {
-						const ask = liveAsks.get(requestId);
-						if (sse.closed || !ask || reviewNoteFor(requestId)?.allowed) return;
-						emit(null, permissionRequestToUpdate(ask.request, ask.child));
-					})
-				);
+				sse.onClose(onAskReleased(askAgain));
+				askChanged();
 				// A re-sync (below) covers every envelope up to its own cursor.
 				let coveredEpoch: string | null = null;
 				let coveredSeq = -1;
+				// Epochs a re-sync found gone: what is still queued of them is dropped.
+				const replaced = new Set<string>();
+				const covered = (e: Envelope) =>
+					replaced.has(e.epoch) ||
+					(e.sessionId === sessionId && e.epoch === coveredEpoch && e.seq <= coveredSeq);
+				// The session's sequence is contiguous (every kind of event takes one
+				// number), so a jump is an event the machine's link dropped. Nothing
+				// past a hole goes out: the history that fills it brings it.
+				let lastSeq = openSeq;
+				let holed = false;
 				// Resets are coalesced in one window per stream: a divergence inside
 				// the window waits for it to end (one reset covers however many
 				// parts diverged), it is never dropped.
 				let lastResetAt = 0;
 				let resetDue = false;
 				let resetTimer: ReturnType<typeof setTimeout> | undefined;
+				// A history that cannot be had while events are missing ends the
+				// stream: the client reconnects from before them.
+				const failed = () => {
+					if (holed) sse.close();
+					return false;
+				};
 				const resync = async (): Promise<boolean> => {
 					lastResetAt = Date.now();
 					resetDue = false;
 					let fresh;
 					try {
-						fresh = await link.sessionSync({
-							sessionId,
-							...(pagingCapable ? { limit: SNAPSHOT_PAGE_LIMIT } : {}),
-						});
+						fresh = await link.sessionSync({ sessionId, ...page });
 					} catch {
-						return false;
+						return failed();
 					}
-					if (sse.closed || !("snapshot" in fresh)) return false;
+					if (sse.closed || !("snapshot" in fresh)) return failed();
 					await primeRelayCards(deviceId, fresh.snapshot.permissions ?? []);
-					const freshId = `${fresh.epoch}:${fresh.seq}`;
 					const freshThinking = newThinkingState();
 					const updates = snapshotToUpdates(fresh.snapshot, imageUrl, sessionId, freshThinking);
 					if (fresh.snapshot.hasMore !== undefined) {
@@ -437,86 +617,85 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					// The reset empties the client, subagent cards included: they are
 					// seeded again, as at open.
 					seenChildAsks.clear();
+					childCards.clear();
+					liveAsks.clear();
+					known.clear();
+					newest = undefined;
+					for (const { message } of fresh.snapshot.messages ?? []) has(message.id);
+					for (const permission of fresh.snapshot.permissions ?? []) noteApproval(permission);
 					updates.push(...(await seedChildAsks()));
 					const framed: AgentStreamUpdate[] = [];
 					for (const update of updates) framed.push(await withFiles(update));
 					if (sse.closed) return false;
+					if (fresh.epoch !== currentEpoch) replaced.add(currentEpoch);
 					currentEpoch = fresh.epoch;
 					coveredEpoch = fresh.epoch;
 					coveredSeq = fresh.seq;
+					lastSeq = fresh.seq;
+					holed = false;
+					clearTimeout(resetTimer);
+					resetTimer = undefined;
 					lastAssistantError = lastAssistantErrorOf(fresh.snapshot);
 					userMessageIds = userMessageIdsOf(fresh.snapshot);
 					commandMarkers = commandMarkersOf(fresh.snapshot);
 					thinking = freshThinking;
-					emitReset(freshId);
-					for (const update of framed) emit(freshId, update);
-					emit(freshId, { type: "historyDone" });
+					emit(partialId(fresh.epoch), { type: "reset" });
+					for (const update of framed) emit(null, update);
+					emit(cursor(fresh.epoch, fresh.seq), { type: "historyDone" });
 					return true;
 				};
+				const requestResync = async (): Promise<boolean> => {
+					const wait = lastResetAt + RESET_MIN_INTERVAL_MS - Date.now();
+					if (wait <= 0) return resync();
+					resetTimer ??= setTimeout(() => {
+						resetTimer = undefined;
+						resetDue = true;
+						notify();
+					}, wait);
+					return false;
+				};
 				onClose = () => clearTimeout(resetTimer);
+				onRelink = () => sse.close();
+				if (relinked) return sse.close();
 				for (;;) {
 					if (sse.closed) return;
 					if (resetDue) await resync();
 					if (sse.closed) return;
 					const next = buffered.shift();
 					if (next !== undefined) {
-						if (
-							next.sessionId === sessionId &&
-							next.epoch === coveredEpoch &&
-							next.seq <= coveredSeq
-						) {
-							continue;
-						}
-						const id = `${next.epoch}:${next.seq}`;
+						if (covered(next)) continue;
+						const own = next.sessionId === sessionId;
 						if (next.epoch !== currentEpoch) {
+							// The machine restarted: its history replaces the client's.
+							holed = true;
+							await resync();
+							if (sse.closed) return;
+							if (covered(next)) continue;
 							currentEpoch = next.epoch;
-							// A fresh epoch's message/session ids are unrelated to the
-							// old one's — carrying either tracked value over could
-							// mislabel the new epoch's own first frames.
-							lastAssistantError = undefined;
-							userMessageIds = new Map();
-							commandMarkers = new Map();
-							thinking = newThinkingState();
-							seenChildAsks.clear();
-							// A subagent's envelope can be the first to show the new
-							// epoch; its seq is not this session's cursor.
-							emit(next.sessionId === sessionId ? id : null, { type: "reset" });
+							if (own) lastSeq = next.seq - 1;
 						}
-						learnTitle(next);
+						if (own && next.seq > lastSeq + 1) {
+							holed = true;
+							await requestResync();
+							if (sse.closed) return;
+							if (covered(next)) continue;
+						}
+						if (own) {
+							// Waiting for the reset that fills the hole.
+							if (holed && resetTimer) continue;
+							// Also after a machine that answered short of this event, so
+							// that one hole asks for one reset.
+							holed = false;
+							lastSeq = Math.max(lastSeq, next.seq);
+						}
 						const child = childOf(next.sessionId);
 						// A part event for text the client already holds, that is not an
 						// extension of it: the backend replaced the part (healing text a
 						// gap truncated). Deltas cannot say that, so the client is reset
 						// and re-folded from a fresh snapshot, coalesced per stream window.
 						if (!child && next.event.kind === "part" && partDiverges(thinking, next.event)) {
-							const wait = lastResetAt + RESET_MIN_INTERVAL_MS - Date.now();
-							if (wait <= 0) {
-								if (await resync()) continue;
-								if (sse.closed) return;
-							} else if (!resetTimer) {
-								resetTimer = setTimeout(() => {
-									resetTimer = undefined;
-									resetDue = true;
-									notify();
-								}, wait);
-							}
-						}
-						if (!child && next.event.kind === "message") {
-							if (next.event.message.role === "assistant") {
-								lastAssistantError = providerRefusalReason(next.event.message.error);
-							} else if (next.event.message.clientMessageId) {
-								userMessageIds.set(next.event.message.id, next.event.message.clientMessageId);
-							}
-							if (next.event.message.role === "user" && next.event.message.command) {
-								commandMarkers.set(next.event.message.id, next.event.message.command);
-							}
-						}
-						// A provider refusal (an HTTP status, PROTOCOL.md §7) leaves
-						// its framed reason here, so the `idle` that follows the
-						// error event ends the turn on the same text the event
-						// emitted — hint included.
-						if (!child && next.event.kind === "error") {
-							lastAssistantError = trackedErrorReason(next.event) ?? lastAssistantError;
+							if (await requestResync()) continue;
+							if (sse.closed) return;
 						}
 						// A re-announced ask this connection already carded
 						// folds once — its resolutions still flow, only the
@@ -526,22 +705,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 						if (next.event.kind === "permission.asked") {
 							await primeRelayCards(deviceId, [next.event.request]);
 						}
-						const updates = eventToUpdates(
-							next.event,
-							lastAssistantError,
-							(messageId) => userMessageIds.get(messageId),
-							child,
-							(messageId) => commandMarkers.get(messageId),
-							imageUrl,
-							next.sessionId,
-							thinking
-						);
-						if (next.event.kind === "permission.asked") {
-							liveAsks.set(next.event.request.id, { request: next.event.request, child });
-						} else if (next.event.kind === "permission.replied") {
-							liveAsks.delete(next.event.requestId);
-						}
-						for (const update of updates) emit(child ? null : id, await withFiles(update));
+						for (const { id, update } of foldFrames(next)) emit(id, await withFiles(update));
 						continue;
 					}
 					await new Promise<void>((resolve) => {
