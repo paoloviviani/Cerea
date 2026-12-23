@@ -142,7 +142,8 @@ see:
   old routes ask. So with the switch on, a user granted neither still has the connectors rows,
   although `me.features.agents` and `me.features.localConnectors` are both false: `localConnectors`
   is the user's own grant, not whether `/computers` answers.
-- A change that needs coding agents answers `forbidden` to a user without them;
+- Without the right to coding agents, `PATCH` of `agents` or `neverReview` answers `forbidden`,
+  upgrade answers `upgrade_unavailable`, and a computer the user does not see is `not_found`;
   `computer_not_for_agents` is about the computer. Switching agents off also needs the user's `local_connectors`, or the computer
   would be left with nothing.
 - A recent sign-in is asked for what gives a computer or the reviewer more to do: confirm, upgrade,
@@ -151,7 +152,9 @@ see:
   to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
 - The `computer` event is not filtered by the two rights: the shared reader would have to ask the
   gateway with the token of whichever stream started it. It carries the id of the user's own
-  computer and no more; what they may see is decided when they read the list.
+  computer and no more; what they may see is decided when they read the list. A
+  right given or taken away rings nothing: a client reads `/me` and `/computers` again after a
+  reconnect, which the server forces every 10 minutes.
 - The `computer` event is read from the rows and the machine registry, rung on `computers:{owner}`;
   one computer is reported at most every 5 seconds. Online is what this process's registry holds,
   as in the list.
