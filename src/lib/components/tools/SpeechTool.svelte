@@ -1,4 +1,4 @@
-<!-- Tools → Speech: text in, a Kokoro-compatible audio file out. -->
+<!-- Tools → Speech: text in, an audio file out. -->
 <script lang="ts">
 	import { onDestroy, onMount } from "svelte";
 	import { m } from "#lib/paraglide/messages.js";
@@ -23,7 +23,8 @@
 	let text = $state("");
 	let model = $state("");
 	let voices = $state<Voice[]>([]);
-	let voice = $state("af_heart");
+	/** Empty means the provider's default voice. */
+	let voice = $state("");
 	let speed = $state("1");
 	let format = $state<"mp3" | "wav">("mp3");
 	let busy = $state(false);
@@ -33,6 +34,8 @@
 	let audioUrl = $state("");
 	let filename = $state("");
 	let audioType = $state("");
+	/** What the audio on screen was made with; the fields may have changed since. */
+	let made = $state({ model: "", voice: "", speed: 1 });
 	const speedNumber = $derived(Number(speed));
 	const speedValid = $derived(
 		Number.isFinite(speedNumber) && speedNumber >= 0.25 && speedNumber <= 4
@@ -45,30 +48,38 @@
 		audioType = "";
 	}
 
+	// Only the reply for the model selected last counts.
+	let voicesRequest = 0;
+
 	async function loadVoices() {
-		voicesLoading = true;
+		const request = ++voicesRequest;
+		// The previous model's voices must not be offered or sent for this one.
+		voices = [];
+		voice = "";
 		voicesError = null;
-		if (!model) {
-			voices = [];
-			voicesLoading = false;
-			return;
-		}
+		voicesLoading = !!model;
+		if (!model) return;
 		try {
 			const response = await fetch(
 				`${base}/api/v2/tools/speech?model=${encodeURIComponent(model)}`
 			);
 			const body = (await response.json().catch(() => null)) as {
 				voices?: Voice[];
+				defaultVoice?: string | null;
 				error?: string;
 			} | null;
+			if (request !== voicesRequest) return;
 			if (!response.ok) throw new Error(body?.error ?? m["tools.speech.voices_failed"]());
 			voices = body?.voices ?? [];
-			if (voices.length && !voices.some((entry) => entry.id === voice)) voice = voices[0].id;
+			if (voices.length) {
+				const preferred = voices.find((entry) => entry.id === body?.defaultVoice);
+				voice = (preferred ?? voices[0]).id;
+			}
 		} catch (err) {
-			voices = [];
+			if (request !== voicesRequest) return;
 			voicesError = err instanceof Error ? err.message : m["tools.speech.voices_failed"]();
 		} finally {
-			voicesLoading = false;
+			if (request === voicesRequest) voicesLoading = false;
 		}
 	}
 
@@ -85,7 +96,8 @@
 
 	async function run(event: SubmitEvent) {
 		event.preventDefault();
-		if (busy || !text.trim() || !voice.trim() || !speedValid || !model) return;
+		if (busy || !text.trim() || !speedValid || !model) return;
+		const request = { model, voice: voice.trim(), speed: speedNumber };
 		busy = true;
 		error = null;
 		clearAudio();
@@ -95,9 +107,9 @@
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					input: text,
-					model,
-					voice: voice.trim(),
-					speed: speedNumber,
+					model: request.model,
+					voice: request.voice || undefined,
+					speed: request.speed,
 					response_format: format,
 				}),
 			});
@@ -108,6 +120,7 @@
 			const blob = await response.blob();
 			audioType = response.headers.get("content-type") || blob.type;
 			filename = filenameFrom(response.headers.get("content-disposition"));
+			made = request;
 			audioUrl = URL.createObjectURL(blob);
 		} catch (err) {
 			error = err instanceof Error ? err.message : m["tools.speech.failed"]();
@@ -171,12 +184,20 @@
 							{/each}
 						</select>
 					{:else}
-						<input id="speech-voice" class={s.INPUT} bind:value={voice} disabled={busy} />
+						<input
+							id="speech-voice"
+							class={s.INPUT}
+							maxlength="200"
+							bind:value={voice}
+							disabled={busy}
+						/>
 					{/if}
 					{#if voicesLoading}
 						<p class={s.HINT}>{m["tools.speech.voices_loading"]()}</p>
 					{:else if voicesError}
 						<p class={s.HINT}>{voicesError}</p>
+					{:else if !voices.length}
+						<p class={s.HINT}>{m["tools.speech.voice_hint"]()}</p>
 					{/if}
 				</div>
 				<div>
@@ -209,7 +230,7 @@
 				<button
 					type="submit"
 					class={s.PRIMARY}
-					disabled={busy || !text.trim() || !voice.trim() || !speedValid || !model}
+					disabled={busy || !text.trim() || !speedValid || !model}
 					data-testid="speech-submit"
 				>
 					{busy ? m["tools.speech.working"]() : m["tools.speech.submit"]()}
@@ -237,7 +258,9 @@
 					</a>
 				</div>
 				<p class="text-xs text-ink-muted">
-					{m["tools.speech.meta"]({ model, voice, speed: speedNumber })}
+					{made.voice
+						? m["tools.speech.meta"](made)
+						: m["tools.speech.meta_default_voice"]({ model: made.model, speed: made.speed })}
 				</p>
 			</section>
 		{/if}

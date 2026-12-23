@@ -22,6 +22,7 @@
 	import LucideCalendarClock from "~icons/lucide/calendar-clock";
 	import LucideScanText from "~icons/lucide/scan-text";
 	import LucideAudioLines from "~icons/lucide/audio-lines";
+	import LucideVolume2 from "~icons/lucide/volume-2";
 
 	interface Props {
 		flags: ToolsFlags;
@@ -34,7 +35,7 @@
 		schedules: { label: () => m["tools.section.schedules"](), icon: LucideCalendarClock },
 		extraction: { label: () => m["tools.section.extraction"](), icon: LucideScanText },
 		transcription: { label: () => m["tools.section.transcription"](), icon: LucideAudioLines },
-		speech: { label: () => m["tools.section.speech"](), icon: LucideAudioLines },
+		speech: { label: () => m["tools.section.speech"](), icon: LucideVolume2 },
 	} satisfies Record<ToolsSection, { label: () => string; icon: unknown }>;
 
 	const sections = $derived(availableToolsSections(flags));
