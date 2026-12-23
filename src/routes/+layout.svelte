@@ -67,10 +67,10 @@
 	// The $effect below handles client-side resyncs when data.conversations
 	// reference changes after subsequent invalidations.
 	// Last-write-wins from server is acceptable; see conversations.svelte.ts.
-	convsStore.init(data.conversations);
+	convsStore.init(data.conversations, data.conversationsNextCursor);
 
 	$effect(() => {
-		convsStore.init(data.conversations);
+		convsStore.init(data.conversations, data.conversationsNextCursor);
 	});
 
 	let isNavCollapsed = $state(false);
@@ -369,6 +369,7 @@
 	<MobileNav title={mobileNavTitle}>
 		<NavMenu
 			conversations={convsStore.list}
+			nextCursor={convsStore.nextCursor}
 			user={data.user}
 			gatewayIsAdmin={data.gatewayIsAdmin}
 			codeAgentsEnabled={data.codeAgentsEnabled}
@@ -382,6 +383,7 @@
 	>
 		<NavMenu
 			conversations={convsStore.list}
+			nextCursor={convsStore.nextCursor}
 			user={data.user}
 			gatewayIsAdmin={data.gatewayIsAdmin}
 			codeAgentsEnabled={data.codeAgentsEnabled}

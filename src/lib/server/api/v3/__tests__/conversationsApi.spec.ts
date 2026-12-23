@@ -299,6 +299,41 @@ describe("create", () => {
 		expect(await collections.conversations.countDocuments({ userId: owner.user._id })).toBe(1);
 	});
 
+	it("answers the first messages, and names the failed first chat it replaced", async () => {
+		const { owner } = await twoUsers();
+		const failed = await conversationOf(owner, {
+			messages: [
+				message("s", "system", "", { children: ["u"] }),
+				message("u", "user", "Hello", { ancestors: ["s"], children: ["a"] }),
+				message("a", "assistant", "", {
+					ancestors: ["s", "u"],
+					updates: [{ type: "status", status: "error" }],
+				}),
+			],
+			createdAt: new Date(),
+		});
+		const res = await call(list.POST, owner, {
+			body: { model: "m", idempotencyKey: "key-first-msg" },
+		});
+		expect(res.status).toBe(201);
+		expect(res.body.replaced).toEqual([failed.toString()]);
+		const stored = await collections.conversations.findOne({ _id: new ObjectId(res.body.id) });
+		expect(res.body.messages).toEqual([
+			expect.objectContaining({
+				id: stored?.rootMessageId,
+				role: "system",
+				children: [],
+				parts: [expect.objectContaining({ type: "text", text: "Be kind." })],
+			}),
+		]);
+		const again = await call(list.POST, owner, {
+			body: { model: "m", idempotencyKey: "key-first-msg" },
+		});
+		expect(again.body.id).toBe(res.body.id);
+		expect(again.body.messages).toBeUndefined();
+		expect(again.body.replaced).toBeUndefined();
+	});
+
 	it("refuses a model the user may not pick, and another user's project", async () => {
 		const { owner, stranger } = await twoUsers();
 		expect((await call(list.POST, owner, { body: { model: "hidden" } })).status).toBe(400);

@@ -22,7 +22,7 @@ const BASE = "test-org/test-model";
 const TEXT = "test-org/text-only";
 /** What the gateway says: its answer about groups, and the models each billed account grants. */
 const gateway = vi.hoisted(() => ({
-	groups: undefined as undefined | (() => Response),
+	groups: undefined as undefined | ((init?: RequestInit) => Response | Promise<Response>),
 	granted: {} as Record<string, string[] | number>,
 }));
 vi.mock("#lib/server/gatewayFetch.ts", async (original) => {
@@ -33,7 +33,7 @@ vi.mock("#lib/server/gatewayFetch.ts", async (original) => {
 			const headers = args[1]?.headers as Record<string, string> | undefined;
 			if (String(args[0]).endsWith("/billing/groups")) {
 				return (
-					gateway.groups?.() ??
+					gateway.groups?.(args[1]) ??
 					Response.json({
 						data: [
 							{ id: "1", name: "lab", description: "The lab", is_default: false },
@@ -70,6 +70,7 @@ const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
+const gatewayModule = await import("#lib/server/gatewayFetch.ts");
 const { testCaller } = await import("./appCaller.ts");
 const settings = await import("../../../../../routes/api/v3/settings/+server.ts");
 const webSettings = await import("../../../../../routes/settings/(nav)/+server.ts");
@@ -154,6 +155,46 @@ describe("PATCH /api/v3/settings", () => {
 		expect(row).not.toHaveProperty("globalSystemPrompt");
 		expect(row).not.toHaveProperty("locale");
 		expect(row?.memoryEnabled).toBe(true);
+	});
+
+	it("answers 204 with no body to `Prefer: return=minimal`, the change made", async () => {
+		const who = await testCaller();
+		for (const prefer of ["return=minimal", 'respond-async, Return="minimal"; x=1']) {
+			const res = await who.app(settings.PATCH, "/api/v3/settings", {
+				method: "PATCH",
+				body: { memoryEnabled: true },
+				headers: { prefer },
+			});
+			expect(res.status, prefer).toBe(204);
+			expect(res.headers.get("preference-applied")).toBe("return=minimal");
+			expect(await res.text()).toBe("");
+		}
+		expect((await rowOf(who))?.memoryEnabled).toBe(true);
+		const whole = await who.app(settings.PATCH, "/api/v3/settings", {
+			method: "PATCH",
+			body: { memoryEnabled: false },
+			headers: { prefer: "return=representation, return=minimal" },
+		});
+		expect(await whole.json()).toMatchObject({ memoryEnabled: false });
+	});
+
+	it("asks the gateway nothing for a switch whose answer is not wanted", async () => {
+		const who = await testCaller();
+		const spy = vi.spyOn(gatewayModule, "gatewayFetch");
+		const res = await who.app(settings.PATCH, "/api/v3/settings", {
+			method: "PATCH",
+			body: { webSearchEnabled: false, toolOverrides: { [BASE]: true } },
+			headers: { prefer: "return=minimal" },
+		});
+		expect(res.status).toBe(204);
+		expect(spy).not.toHaveBeenCalled();
+		// What does need checking is still asked.
+		await who.app(settings.PATCH, "/api/v3/settings", {
+			method: "PATCH",
+			body: { defaultModelId: TEXT },
+			headers: { prefer: "return=minimal" },
+		});
+		expect(spy).toHaveBeenCalledTimes(1);
 	});
 
 	it("changes per-model records one id at a time, ids with dots included", async () => {
@@ -407,6 +448,20 @@ describe("GET /api/v3/billing-accounts and /document-readers", () => {
 		expect(second.items).toEqual([
 			{ id: "course", name: "course", isDefault: true, current: true },
 		]);
+	});
+
+	it("gives up on a gateway that never answers", async () => {
+		const who = await testCaller();
+		gateway.groups = (init) =>
+			new Promise((_, reject) =>
+				init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+			);
+		const real = AbortSignal.timeout.bind(AbortSignal);
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => real(20));
+		const res = await who.app(billing.GET, "/api/v3/billing-accounts");
+		expect([res.status, (await res.json()).code]).toEqual([502, "upstream_error"]);
+		expect((await patch(who.app, { billingAccountId: "lab" })).status).toBe(502);
+		expect(timeout).toHaveBeenCalledWith(5_000);
 	});
 
 	it("is empty without a gateway token, and never says the sign-in is bad", async () => {

@@ -1,5 +1,5 @@
 import { browser } from "$app/env";
-import { base } from "#lib/utils/base.ts";
+import { createSettingsSaver } from "#lib/utils/settingsSave.ts";
 import type { Accent, Background, Sidebar } from "#lib/utils/palettes.ts";
 import type { ReasoningEffort, StreamingMode } from "#lib/types/Settings.ts";
 import type { LocationMode } from "#lib/utils/location.ts";
@@ -53,8 +53,46 @@ export function useSettingsStore() {
 export function createSettingsStore(initialValue: Omit<SettingsStore, "recentlySaved">) {
 	const baseStore = writable({ ...initialValue, recentlySaved: false });
 
+	const saver = createSettingsSaver(initialValue);
 	let timeoutId: NodeJS.Timeout;
 	let showSavedOnNextSync = false;
+
+	/** Save after a pause, so a run of changes is one save. */
+	function saveSoon() {
+		clearTimeout(timeoutId);
+		timeoutId = setTimeout(async () => {
+			try {
+				await saver.flush();
+			} catch {
+				// Offline: nothing was saved, so nothing says it was.
+				return;
+			}
+
+			if (showSavedOnNextSync) {
+				// set savedRecently to true for 3s
+				baseStore.update((s) => ({
+					...s,
+					recentlySaved: true,
+				}));
+				setTimeout(() => {
+					baseStore.update((s) => ({
+						...s,
+						recentlySaved: false,
+					}));
+				}, 3000);
+			}
+
+			showSavedOnNextSync = false;
+		}, 300);
+	}
+
+	// Closing the page must not lose a choice still waiting for the pause.
+	if (browser) {
+		globalThis.addEventListener?.("pagehide", () => {
+			clearTimeout(timeoutId);
+			saver.leave();
+		});
+	}
 
 	async function setSettings(settings: Partial<SettingsStore>) {
 		baseStore.update((s) => ({
@@ -64,33 +102,8 @@ export function createSettingsStore(initialValue: Omit<SettingsStore, "recentlyS
 
 		if (browser) {
 			showSavedOnNextSync = true; // User edit, should show "Saved"
-			clearTimeout(timeoutId);
-			timeoutId = setTimeout(async () => {
-				await fetch(`${base}/settings`, {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify(get(baseStore)),
-				});
-
-				if (showSavedOnNextSync) {
-					// set savedRecently to true for 3s
-					baseStore.update((s) => ({
-						...s,
-						recentlySaved: true,
-					}));
-					setTimeout(() => {
-						baseStore.update((s) => ({
-							...s,
-							recentlySaved: false,
-						}));
-					}, 3000);
-				}
-
-				showSavedOnNextSync = false;
-			}, 300);
-			// debounce server calls by 300ms
+			saver.note(get(baseStore));
+			saveSoon();
 		}
 	}
 
@@ -120,31 +133,8 @@ export function createSettingsStore(initialValue: Omit<SettingsStore, "recentlyS
 
 		// Save to server (debounced) - note: we don't set showSavedOnNextSync
 		if (browser) {
-			clearTimeout(timeoutId);
-			timeoutId = setTimeout(async () => {
-				await fetch(`${base}/settings`, {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify(get(baseStore)),
-				});
-
-				if (showSavedOnNextSync) {
-					baseStore.update((s) => ({
-						...s,
-						recentlySaved: true,
-					}));
-					setTimeout(() => {
-						baseStore.update((s) => ({
-							...s,
-							recentlySaved: false,
-						}));
-					}, 3000);
-				}
-
-				showSavedOnNextSync = false;
-			}, 300);
+			saver.note(get(baseStore));
+			saveSoon();
 		}
 	}
 	async function instantSet(settings: Partial<SettingsStore>) {
@@ -154,16 +144,8 @@ export function createSettingsStore(initialValue: Omit<SettingsStore, "recentlyS
 		}));
 
 		if (browser) {
-			await fetch(`${base}/settings`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({
-					...get(baseStore),
-					...settings,
-				}),
-			});
+			saver.note(get(baseStore), Object.keys(settings));
+			await saver.flush();
 		}
 	}
 
