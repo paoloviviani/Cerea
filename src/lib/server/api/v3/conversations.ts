@@ -26,6 +26,8 @@ import { markConversationRead, projectOfChat } from "#lib/server/conversation/ma
 import { maySelectModel } from "#lib/server/conversation/selectableModel.ts";
 import { ringChats } from "#lib/server/bus/channels.ts";
 import type { ReasoningEffort } from "#lib/utils/reasoningEfforts.ts";
+import type { Conversation } from "#lib/types/Conversation.ts";
+import { isWebSession } from "./serialize/web.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
 import { noConversation, objectIdFrom, ownedConversationId } from "./owned.ts";
@@ -180,6 +182,12 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 			updatedAt: Date;
 			lastActivityAt?: Date;
 			replies?: { id: string; from: string }[];
+			preprompt?: string;
+			rootMessageId?: string;
+			plan?: Conversation["plan"];
+			archivedSubAgents?: string[];
+			deletedSubAgents?: string[];
+			prunedArtifactVersions?: string[];
 		}>([
 			{ $match: { _id: id, ...ownerCondition(locals) } },
 			{
@@ -197,6 +205,12 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 					createdAt: 1,
 					updatedAt: 1,
 					lastActivityAt: 1,
+					preprompt: 1,
+					rootMessageId: 1,
+					plan: 1,
+					archivedSubAgents: 1,
+					deletedSubAgents: 1,
+					prunedArtifactVersions: 1,
 					replies: {
 						$map: {
 							input: {
@@ -219,7 +233,7 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 	const state = last
 		? await collections.turnStates.findOne({ conversationId: id, messageId: last.id })
 		: null;
-	const { projectName } = await projectOfChat(locals, conv.projectId);
+	const { projectName, projectDefaults } = await projectOfChat(locals, conv.projectId);
 	return {
 		id: conv._id.toString(),
 		title: conv.title,
@@ -244,8 +258,18 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 						until: state.waitUntil,
 						reason: state.waitReason,
 						error: state.error,
+						serverNow: new Date(),
 					},
 				}
+			: {}),
+		systemPrompt: conv.preprompt ?? undefined,
+		rootMessageId: conv.rootMessageId ?? undefined,
+		projectDefaults,
+		plan: conv.plan ?? undefined,
+		archivedSubAgents: conv.archivedSubAgents,
+		deletedSubAgents: conv.deletedSubAgents,
+		...(isWebSession(locals) && conv.prunedArtifactVersions
+			? { web: { prunedArtifactVersions: conv.prunedArtifactVersions } }
 			: {}),
 	};
 }

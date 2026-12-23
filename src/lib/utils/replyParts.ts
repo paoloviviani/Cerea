@@ -36,6 +36,8 @@ export interface ReplyPart {
 	/** False when the block's closing mark never came, or the reply was cut off in it. */
 	complete: boolean;
 	artifact?: ReplyArtifact;
+	/** Of reasoning: it came beside the text, not inside it. */
+	aside?: true;
 }
 
 /** The letters after the `<` of each tag. */
@@ -167,7 +169,7 @@ export class ReplyParser {
 		if (!text) return;
 		if (!this.aside) {
 			if (this.current?.kind !== "artifact") this.endCurrent(true);
-			this.aside = { kind: "reasoning", text: "", ended: false, complete: false };
+			this.aside = { kind: "reasoning", text: "", ended: false, complete: false, aside: true };
 			this.parts.push(this.aside);
 		}
 		this.aside.text += text;
@@ -481,4 +483,60 @@ export class ReplyParser {
 		if (this.aside) Object.assign(this.aside, { ended: true, complete });
 		this.aside = undefined;
 	}
+}
+
+/** A part as it is published (`Part` of the public API), as far as writing it back needs it. */
+export interface WritablePart {
+	type: string;
+	text: string;
+	complete: boolean;
+	separate?: boolean;
+	identifier?: string;
+	operation?: string;
+	artifactType?: string;
+	title?: string;
+	language?: string;
+	edits?: ArtifactUpdatePair[];
+}
+
+/** A line break at the start is dropped when parsed, so one more is written for it. */
+const needsLead = (text: string) => /^\r?\n/.test(text);
+/** As at the end; and a last `<` would be taken for part of the closing tag. */
+const needsTail = (text: string) => /(?:\r?\n[ \t]*|<)$/.test(text);
+
+/**
+ * The inverse of the parser: a part with its marks, spelled as the artifact tool writes them.
+ * What it makes parses back to the same part. While a part is open, what is written for it only
+ * grows as the part does, so that a stream can append it.
+ */
+export function writePart(part: WritablePart): string {
+	if (part.separate) return "";
+	if (part.type === "reasoning") {
+		return THINK_OPEN + part.text + (part.complete ? THINK_CLOSE : "");
+	}
+	if (part.type !== "artifact") return part.text;
+	const update = part.operation === "update";
+	const attribute = (name: string, value: string | undefined) =>
+		value === undefined ? "" : ` ${name}="${value}"`;
+	// Values hold no quote and no `>`: the parser reads neither into one.
+	const open =
+		`<${ARTIFACT}` +
+		attribute("identifier", part.identifier) +
+		attribute("type", update ? "update" : part.artifactType) +
+		attribute("title", part.title) +
+		attribute("language", part.language) +
+		">";
+	const close = `<${CLOSE}>`;
+	if (update) {
+		const pairs = (part.edits ?? [])
+			.map((edit) => `<old_str>${edit.old}</old_str><new_str>${edit.new}</new_str>`)
+			.join("");
+		return open + pairs + (part.complete ? close : "");
+	}
+	return (
+		open +
+		(needsLead(part.text) ? "\n" : "") +
+		part.text +
+		(part.complete ? (needsTail(part.text) ? "\n" : "") + close : "")
+	);
 }

@@ -5,7 +5,7 @@ import type { FileRefs } from "./files.ts";
 import { publishUpdate } from "./updates.ts";
 
 describe("publishUpdate", () => {
-	it("leaves a compaction out without calling it off contract", async () => {
+	it("publishes a compaction, which the web and apps both show", async () => {
 		const warn = vi.spyOn(logger, "warn");
 
 		const published = await publishUpdate(
@@ -14,7 +14,10 @@ describe("publishUpdate", () => {
 			{} as FileRefs
 		);
 
-		expect(published).toBeNull();
+		expect(published).toMatchObject({
+			type: "compaction",
+			compaction: { status: "done", summary: "So far" },
+		});
 		expect(warn).not.toHaveBeenCalled();
 	});
 });

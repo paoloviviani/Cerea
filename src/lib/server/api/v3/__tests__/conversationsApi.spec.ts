@@ -312,7 +312,11 @@ describe("one conversation", () => {
 			updatedAt: new Date(),
 		});
 		const res = await call(one.GET, owner, { params: { id: _id.toString() } });
-		expect(res.body.reply).toEqual({ messageId: "a", status: "awaiting_input" });
+		expect(res.body.reply).toEqual({
+			messageId: "a",
+			status: "awaiting_input",
+			serverNow: expect.any(String),
+		});
 		expect(res.body.webSearch).toBe(true);
 		expect(res.body).not.toHaveProperty("messages");
 		const stored = await collections.conversations.findOne({ _id });

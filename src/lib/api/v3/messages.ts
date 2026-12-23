@@ -1,7 +1,7 @@
 /** A chat's messages (ADR 0169, section 7). */
 import { z } from "zod";
 import { defineEndpoint } from "./define.ts";
-import { partSchema, turnStatsSchema, updateSchema } from "./replyEvents.ts";
+import { partSchema, turnStatsSchema, updateSchema, webOnly } from "./replyEvents.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
 
@@ -30,6 +30,14 @@ const messageFile = z
 		])
 			.optional()
 			.describe("Why a document's text could not be read."),
+		extractionReason: z.string().optional().describe("The same, in the reader's own words."),
+		readerModel: z.string().optional().describe("The model that read the document."),
+		readerFallback: z
+			.boolean()
+			.optional()
+			.describe("The chosen reader was unavailable, so the default one read it."),
+		language: z.string().optional().describe("The language heard in a recording."),
+		web: webOnly,
 	})
 	.meta({ id: "MessageFile" });
 
@@ -75,6 +83,7 @@ export const messageSchema = z
 			)
 			.optional()
 			.describe("Versions the user made by hand after this reply."),
+		web: webOnly,
 	})
 	.meta({ id: "Message" });
 

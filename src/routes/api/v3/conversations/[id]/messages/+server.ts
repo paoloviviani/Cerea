@@ -9,6 +9,7 @@ import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { conversationFileRefs } from "#lib/server/api/v3/serialize/files.ts";
 import { publishMessage } from "#lib/server/api/v3/serialize/message.ts";
 import { usableMessage } from "#lib/server/api/v3/serialize/tolerant.ts";
+import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 import {
 	isUnfinished,
 	liveReplies,
@@ -115,6 +116,7 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 			eventNumber: isUnfinished(status) ? (message.materializedSeq ?? 0) : undefined,
 			files,
 			pruned,
+			web: isWebSession(locals),
 		});
 		if (published) items.push(published);
 	}

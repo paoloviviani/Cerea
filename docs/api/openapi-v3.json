@@ -3255,6 +3255,9 @@
 					"agentSession": {
 						"$ref": "#/components/schemas/Event_streamMessageEvents_agentSession"
 					},
+					"compaction": {
+						"$ref": "#/components/schemas/Event_streamMessageEvents_compaction"
+					},
 					"draft": {
 						"$ref": "#/components/schemas/Event_streamMessageEvents_draft"
 					},
@@ -3295,7 +3298,7 @@
 				],
 				"responses": {
 					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `partReset`: `#/components/schemas/Event_streamMessageEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamMessageEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamMessageEvents_partDelta`\n- `partEnd`: `#/components/schemas/Event_streamMessageEvents_partEnd`\n- `status`: `#/components/schemas/Event_streamMessageEvents_status`\n- `title`: `#/components/schemas/Event_streamMessageEvents_title`\n- `tool`: `#/components/schemas/Event_streamMessageEvents_tool`\n- `file`: `#/components/schemas/Event_streamMessageEvents_file`\n- `finalAnswer`: `#/components/schemas/Event_streamMessageEvents_finalAnswer`\n- `reasoning`: `#/components/schemas/Event_streamMessageEvents_reasoning`\n- `routerMetadata`: `#/components/schemas/Event_streamMessageEvents_routerMetadata`\n- `turnStats`: `#/components/schemas/Event_streamMessageEvents_turnStats`\n- `elicitation`: `#/components/schemas/Event_streamMessageEvents_elicitation`\n- `plan`: `#/components/schemas/Event_streamMessageEvents_plan`\n- `subAgent`: `#/components/schemas/Event_streamMessageEvents_subAgent`\n- `browse`: `#/components/schemas/Event_streamMessageEvents_browse`\n- `memory`: `#/components/schemas/Event_streamMessageEvents_memory`\n- `turnState`: `#/components/schemas/Event_streamMessageEvents_turnState`\n- `backgroundTask`: `#/components/schemas/Event_streamMessageEvents_backgroundTask`\n- `codeExecution`: `#/components/schemas/Event_streamMessageEvents_codeExecution`\n- `agentSession`: `#/components/schemas/Event_streamMessageEvents_agentSession`\n- `draft`: `#/components/schemas/Event_streamMessageEvents_draft`\n- `end`: `#/components/schemas/Event_streamMessageEvents_end`\n- `events_expired`: `#/components/schemas/Event_streamMessageEvents_events_expired`",
+						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `partReset`: `#/components/schemas/Event_streamMessageEvents_partReset`\n- `partStart`: `#/components/schemas/Event_streamMessageEvents_partStart`\n- `partDelta`: `#/components/schemas/Event_streamMessageEvents_partDelta`\n- `partEnd`: `#/components/schemas/Event_streamMessageEvents_partEnd`\n- `status`: `#/components/schemas/Event_streamMessageEvents_status`\n- `title`: `#/components/schemas/Event_streamMessageEvents_title`\n- `tool`: `#/components/schemas/Event_streamMessageEvents_tool`\n- `file`: `#/components/schemas/Event_streamMessageEvents_file`\n- `finalAnswer`: `#/components/schemas/Event_streamMessageEvents_finalAnswer`\n- `reasoning`: `#/components/schemas/Event_streamMessageEvents_reasoning`\n- `routerMetadata`: `#/components/schemas/Event_streamMessageEvents_routerMetadata`\n- `turnStats`: `#/components/schemas/Event_streamMessageEvents_turnStats`\n- `elicitation`: `#/components/schemas/Event_streamMessageEvents_elicitation`\n- `plan`: `#/components/schemas/Event_streamMessageEvents_plan`\n- `subAgent`: `#/components/schemas/Event_streamMessageEvents_subAgent`\n- `browse`: `#/components/schemas/Event_streamMessageEvents_browse`\n- `memory`: `#/components/schemas/Event_streamMessageEvents_memory`\n- `turnState`: `#/components/schemas/Event_streamMessageEvents_turnState`\n- `backgroundTask`: `#/components/schemas/Event_streamMessageEvents_backgroundTask`\n- `codeExecution`: `#/components/schemas/Event_streamMessageEvents_codeExecution`\n- `agentSession`: `#/components/schemas/Event_streamMessageEvents_agentSession`\n- `compaction`: `#/components/schemas/Event_streamMessageEvents_compaction`\n- `draft`: `#/components/schemas/Event_streamMessageEvents_draft`\n- `end`: `#/components/schemas/Event_streamMessageEvents_end`\n- `events_expired`: `#/components/schemas/Event_streamMessageEvents_events_expired`",
 						"content": {
 							"text/event-stream": {
 								"schema": {
@@ -8469,6 +8472,27 @@
 					}
 				}
 			},
+			"CompactionUpdate": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"done",
+							"failed"
+						],
+						"description": "Known values: running, done, failed. More may be added."
+					},
+					"summary": {
+						"description": "When `done`.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"status"
+				]
+			},
 			"Connector": {
 				"type": "object",
 				"properties": {
@@ -8636,6 +8660,99 @@
 					"reply": {
 						"description": "The last reply's state, when it has one.",
 						"$ref": "#/components/schemas/ReplyState"
+					},
+					"systemPrompt": {
+						"description": "The instructions this chat was started with.",
+						"type": "string"
+					},
+					"rootMessageId": {
+						"description": "The first message of the tree. Absent on a chat from before branches.",
+						"type": "string"
+					},
+					"projectDefaults": {
+						"description": "What the chat's project sets where the chat has no choice of its own.",
+						"type": "object",
+						"properties": {
+							"defaultWebSearch": {
+								"type": "boolean"
+							}
+						}
+					},
+					"plan": {
+						"description": "The model's current plan.",
+						"type": "object",
+						"properties": {
+							"goal": {
+								"type": "string"
+							},
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"step": {
+											"type": "string"
+										},
+										"status": {
+											"type": "string",
+											"x-extensible-enum": [
+												"pending",
+												"in_progress",
+												"completed",
+												"skipped"
+											],
+											"description": "Known values: pending, in_progress, completed, skipped. More may be added."
+										},
+										"label": {
+											"type": "string"
+										},
+										"priority": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"step",
+										"status"
+									]
+								}
+							},
+							"version": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"updatedAt": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"goal",
+							"steps",
+							"version",
+							"updatedAt"
+						]
+					},
+					"archivedSubAgents": {
+						"description": "Helpers the user archived, by the `uuid` of their `subAgent` update.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"deletedSubAgents": {
+						"description": "Helpers the user deleted, by the same `uuid`.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [
@@ -9246,6 +9363,9 @@
 			"Event_streamMessageEvents_codeExecution": {
 				"$ref": "#/components/schemas/Update"
 			},
+			"Event_streamMessageEvents_compaction": {
+				"$ref": "#/components/schemas/Update"
+			},
 			"Event_streamMessageEvents_draft": {
 				"$ref": "#/components/schemas/Draft"
 			},
@@ -9736,6 +9856,14 @@
 								"at"
 							]
 						}
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [
@@ -9803,6 +9931,30 @@
 							"empty",
 							"unsupported"
 						]
+					},
+					"extractionReason": {
+						"description": "The same, in the reader's own words.",
+						"type": "string"
+					},
+					"readerModel": {
+						"description": "The model that read the document.",
+						"type": "string"
+					},
+					"readerFallback": {
+						"description": "The chosen reader was unavailable, so the default one read it.",
+						"type": "boolean"
+					},
+					"language": {
+						"description": "The language heard in a recording.",
+						"type": "string"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [
@@ -9982,6 +10134,10 @@
 					"deleted": {
 						"description": "The user deleted this version: no content.",
 						"type": "boolean"
+					},
+					"separate": {
+						"description": "Of reasoning: the model sent it beside its text, not inside it.",
+						"type": "boolean"
 					}
 				},
 				"required": [
@@ -10005,6 +10161,10 @@
 					},
 					"id": {
 						"type": "string"
+					},
+					"separate": {
+						"description": "Of reasoning: the model sent it beside its text, not inside it.",
+						"type": "boolean"
 					},
 					"identifier": {
 						"description": "Of an artifact: what this block writes to.",
@@ -10258,11 +10418,16 @@
 					},
 					"error": {
 						"type": "string"
+					},
+					"serverNow": {
+						"type": "string",
+						"description": "The server's clock as this was read: count `until` down from it."
 					}
 				},
 				"required": [
 					"messageId",
-					"status"
+					"status",
+					"serverNow"
 				]
 			},
 			"RevokeRequest": {
@@ -11132,6 +11297,10 @@
 					"reasoningTokens": {
 						"type": "number"
 					},
+					"contextTokens": {
+						"description": "How full the context window was at the end: the last request's tokens.",
+						"type": "number"
+					},
 					"subAgentCalls": {
 						"type": "number"
 					},
@@ -11270,10 +11439,11 @@
 							"backgroundTask",
 							"codeExecution",
 							"agentSession",
+							"compaction",
 							"artifactDraft",
 							"toolDraft"
 						],
-						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, artifactDraft, toolDraft. More may be added."
+						"description": "What happened. The field of this name holds the rest: skip a kind you do not know. Known values: status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan, subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft. More may be added."
 					},
 					"subtype": {
 						"type": "string",
@@ -11351,11 +11521,23 @@
 					"agentSession": {
 						"$ref": "#/components/schemas/AgentSessionUpdate"
 					},
+					"compaction": {
+						"description": "Earlier messages are being summarised for the model before this answer. They all stay in the chat.",
+						"$ref": "#/components/schemas/CompactionUpdate"
+					},
 					"artifactDraft": {
 						"$ref": "#/components/schemas/ArtifactDraftUpdate"
 					},
 					"toolDraft": {
 						"$ref": "#/components/schemas/ToolDraftUpdate"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [

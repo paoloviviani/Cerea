@@ -28,7 +28,12 @@ export interface PartFrame {
 }
 
 export function publishedPart(part: ReplyPart, index: number): Part {
-	const base = { id: `p${index}`, text: part.text, complete: part.ended && part.complete };
+	const base = {
+		id: `p${index}`,
+		text: part.text,
+		complete: part.ended && part.complete,
+		...(part.aside ? { separate: true } : {}),
+	};
 	return part.kind === "artifact" && part.artifact
 		? { type: "artifact", ...base, ...part.artifact }
 		: { type: part.kind === "reasoning" ? "reasoning" : "text", ...base };
@@ -37,7 +42,12 @@ export function publishedPart(part: ReplyPart, index: number): Part {
 const header = (part: ReplyPart, index: number) => {
 	const artifact = { ...part.artifact };
 	delete artifact.edits;
-	return { type: part.kind, id: `p${index}`, ...artifact };
+	return {
+		type: part.kind,
+		id: `p${index}`,
+		...(part.aside ? { separate: true } : {}),
+		...artifact,
+	};
 };
 
 /** The updates that stand between two pieces of text, so that text after one is a new part. */

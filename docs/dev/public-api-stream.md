@@ -41,6 +41,8 @@ about), `afterPart` (how many parts come before it), and the rest under the fiel
 ```
 
 Files are named by their stable ids ([conversation-files.md](conversation-files.md)), never by hash.
+A `reasoning` part with `separate: true` is reasoning the model sent beside its text, not in it.
+A `compaction` update says that older turns are being summarised, or were.
 
 **For an app's author:** `type`, `subtype`, a part's `type` and every value listed as "known values"
 may gain values. Decode them as strings. An update of a kind you do not know has `type`, `id` and
@@ -63,9 +65,16 @@ base64 text is as it was, and only bytes that a file of the chat holds are left 
 
 A stored value that does not fit is left out, with a log line; it never fails the page.
 
-Not published: replay data kept for the model (raw arguments, the text before a tool round), the
+None of this is published to an app: replay data kept for the model (raw arguments, the text before a tool round), the
 text a final answer repeats, stored hashes, and the values a redaction hid. The list for a message
 is at the top of `serialize/message.ts`.
+
+**The web interface's own session** also gets a `web` object on a conversation, a message, a file
+and an update (`serialize/web.ts`): stored fields the contract does not publish, among them stored
+hashes, inline bytes, whole values where the published ones are cut, and the values a redaction hid.
+It is not part of the contract and may change with the page. An app's token never gets it, so the
+limits above are what an app sees. `src/lib/utils/apiReply.ts` reads it back into the shapes the
+chat page's components use.
 
 ## The stream
 

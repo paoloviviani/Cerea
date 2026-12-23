@@ -126,6 +126,16 @@ async function chat(reply: Partial<Message> = {}) {
 	};
 }
 
+/**
+ * The same chat read as an app, which gets only what the contract publishes: the web's own
+ * session also gets a `web` object with what its page keeps.
+ */
+async function asApp<C extends Awaited<ReturnType<typeof chat>>>(c: C): Promise<C> {
+	await grant(c.user._id);
+	const { accessToken } = await signIn(c.user._id);
+	return { ...c, headers: { authorization: `Bearer ${accessToken}` } };
+}
+
 /** A turn's producer: each update is folded into the message and logged as its own event. */
 async function producer(c: Awaited<ReturnType<typeof chat>>, generationId = crypto.randomUUID()) {
 	const message = c.answer;
@@ -334,7 +344,7 @@ async function finished(updates = turn(), status: "completed" | "interrupted" = 
 describe("GET messages", () => {
 	it("publishes the reply as typed parts and updates, with nothing internal", async () => {
 		const c = await finished();
-		const body = await listed(c);
+		const body = await listed(await asApp(c));
 		expect(body.items.map((m: Json) => m.id)).toEqual(["a", "u", "s"]);
 		const [reply, question, root] = body.items;
 		expect(question).toMatchObject({ role: "user", parentId: "s", children: ["a"] });
@@ -436,7 +446,7 @@ describe("GET messages", () => {
 				},
 			}
 		);
-		const question = (await listed(c)).items[1];
+		const question = (await listed(await asApp(c))).items[1];
 		expect(question.files).toEqual([
 			{
 				fileId: conversationFileId(c.id, "n.txt"),
@@ -918,8 +928,9 @@ describe("large and binary tool values", () => {
 				},
 			},
 		]);
-		const body = await listed(c);
-		const stream = JSON.stringify(await follow(c));
+		const app = await asApp(c);
+		const body = await listed(app);
+		const stream = JSON.stringify(await follow(app));
 		for (const wire of [JSON.stringify(body), stream]) {
 			expect(wire).not.toContain(data.slice(0, 80));
 		}
@@ -1160,7 +1171,7 @@ describe("large and binary tool values", () => {
 	it("cuts what is too long for a page, says so, and gives it whole on request", async () => {
 		const long = "a line of output\n".repeat(20_000);
 		const c = await finished([result([{ text: long }])]);
-		const body = await listed(c);
+		const body = await listed(await asApp(c));
 		const [update] = body.items[0].updates;
 		expect(update.tool.truncated).toBe(true);
 		expect(update.tool.result.outputs[0].text.length).toBeLessThan(17_000);
