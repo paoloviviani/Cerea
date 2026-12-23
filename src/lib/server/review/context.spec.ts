@@ -465,3 +465,23 @@ describe("the whole context", () => {
 		expect(total).toBeLessThanOrEqual(4300);
 	});
 });
+
+describe("the agent frame's budgets", () => {
+	const msg = (n: number) => ({ text: "z".repeat(n), origin: "typed" });
+	const known = (n: number, count: number, agentBudget?: boolean) =>
+		buildReviewContext({
+			userMessages: Array.from({ length: count }, () => msg(n)),
+			priorCalls: [],
+			reviewedArgs: {},
+			...(agentBudget ? { agentBudget } : {}),
+		}).requestsKnown;
+
+	it("4,000 characters a message and 16,000 in all, only there", () => {
+		expect(known(4000, 1, true)).toBe(true);
+		expect(known(4001, 1, true)).toBe(false);
+		expect(known(3900, 4, true)).toBe(true);
+		expect(known(3900, 5, true)).toBe(false);
+		expect(known(2501, 1)).toBe(false);
+		expect(known(2400, 4)).toBe(false);
+	});
+});

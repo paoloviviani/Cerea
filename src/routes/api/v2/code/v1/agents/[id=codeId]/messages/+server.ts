@@ -4,7 +4,7 @@ import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { releaseSession } from "#lib/server/code/chatWake.ts";
 import { recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
-import { promptAttachments } from "#lib/server/code/promptAttachments.ts";
+import { promptAttachments, unseenFiles } from "#lib/server/code/promptAttachments.ts";
 import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 
 export const POST = codeRoute(agentsMessages, async (ctx) => {
@@ -24,7 +24,7 @@ export const POST = codeRoute(agentsMessages, async (ctx) => {
 	await recordPromptOrigin(
 		{ userId: ctx.device.userId, deviceId: ctx.deviceId, sessionId },
 		clientMessageId,
-		{ origin: "typed" }
+		{ origin: "typed", files: unseenFiles(attachments) }
 	);
 	await callOp(() =>
 		ctx.link.sessionPrompt({

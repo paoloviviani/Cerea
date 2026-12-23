@@ -27,19 +27,41 @@ import type { PromptOrigin } from "#lib/types/CodeMessageOrigin.ts";
 export type { PromptOrigin };
 
 /** What a send site says about the prompt it is about to send. */
-export type PromptSource =
+export type PromptSource = (
 	| { origin: "typed" }
 	| { origin: "command" }
 	| { origin: "schedule" }
 	| { origin: "schedule-model"; writer: "chat" | "agent" }
-	| { origin: "chat"; conversationId?: ObjectId; chatMessageId?: string };
+	| { origin: "chat"; conversationId?: ObjectId; chatMessageId?: string }
+) & {
+	/** Attached files that are not images: the reviewer cannot read them. */
+	files?: number;
+};
 
 export interface RecordedOrigin {
 	origin: PromptOrigin;
 	writer?: "chat" | "agent";
 	conversationId?: ObjectId;
 	chatMessageId?: string;
+	files?: number;
+	/** The server's time of the send. */
+	at?: Date;
 }
+
+/** The origins that are the user's own words. */
+const USER_ORIGINS: PromptOrigin[] = ["typed", "command", "schedule"];
+
+/** The most records of one session a review reads; past it they are not all known. */
+export const SESSION_ORIGINS_LIMIT = 1000;
+
+const recordedOf = (r: RecordedOrigin): RecordedOrigin => ({
+	origin: r.origin,
+	...(r.writer ? { writer: r.writer } : {}),
+	...(r.conversationId ? { conversationId: r.conversationId } : {}),
+	...(r.chatMessageId ? { chatMessageId: r.chatMessageId } : {}),
+	...(r.files ? { files: r.files } : {}),
+	...(r.at ? { at: r.at } : {}),
+});
 
 /** A fresh id for a prompt whose caller supplied none. */
 export function mintMessageId(): string {
@@ -102,6 +124,8 @@ export async function recordPromptOrigin(
 	else unset.conversationId = "";
 	if (source.origin === "chat" && source.chatMessageId) set.chatMessageId = source.chatMessageId;
 	else unset.chatMessageId = "";
+	if (source.files) set.files = source.files;
+	else unset.files = "";
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		// A re-sent id replaces what was there; `$unset` is never empty here.
@@ -132,32 +156,59 @@ export async function recordPromptOrigin(
 	}
 }
 
-/** The recorded origins among `ids`, by id. */
-export async function originsOf(
+/**
+ * Every record of one session, newest first up to `SESSION_ORIGINS_LIMIT` (`more` when there are
+ * others), by message id. Served by the unique index's prefix.
+ */
+export async function sessionOrigins(
 	userId: OwnerKey,
 	deviceId: string,
-	sessionId: string,
-	ids: string[]
-): Promise<Map<string, RecordedOrigin>> {
-	const out = new Map<string, RecordedOrigin>();
-	if (ids.length === 0) return out;
+	sessionId: string
+): Promise<{ records: Map<string, RecordedOrigin>; more: boolean }> {
 	const rows = await collections.codeMessageOrigins
-		.find({
+		.find(
+			{ userId: await ownerFilterValue(userId), deviceId, sessionId },
+			{
+				projection: {
+					_id: 0,
+					clientMessageId: 1,
+					origin: 1,
+					writer: 1,
+					conversationId: 1,
+					chatMessageId: 1,
+					files: 1,
+					at: 1,
+				},
+			}
+		)
+		.sort({ at: -1 })
+		.limit(SESSION_ORIGINS_LIMIT + 1)
+		.toArray();
+	const records = new Map<string, RecordedOrigin>();
+	for (const r of byAge(rows.slice(0, SESSION_ORIGINS_LIMIT))) {
+		records.set(r.clientMessageId, recordedOf(r));
+	}
+	return { records, more: rows.length > SESSION_ORIGINS_LIMIT };
+}
+
+/** True when one of the sessions has a record of the user's own words whose id is not in `known`. */
+export async function hasUserRecordBesides(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionIds: string[],
+	known: string[]
+): Promise<boolean> {
+	const row = await collections.codeMessageOrigins.findOne(
+		{
 			userId: await ownerFilterValue(userId),
 			deviceId,
-			sessionId,
-			clientMessageId: { $in: ids },
-		})
-		.toArray();
-	for (const r of byAge(rows)) {
-		out.set(r.clientMessageId, {
-			origin: r.origin,
-			...(r.writer ? { writer: r.writer } : {}),
-			...(r.conversationId ? { conversationId: r.conversationId } : {}),
-			...(r.chatMessageId ? { chatMessageId: r.chatMessageId } : {}),
-		});
-	}
-	return out;
+			sessionId: { $in: sessionIds },
+			origin: { $in: USER_ORIGINS },
+			clientMessageId: { $nin: known },
+		},
+		{ projection: { _id: 1 } }
+	);
+	return !!row;
 }
 
 /** The newest chat that sent this session a prompt, from the origin records, with its message. */

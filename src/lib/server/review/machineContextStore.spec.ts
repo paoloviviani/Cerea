@@ -152,3 +152,101 @@ describe("the chat of a session", () => {
 		expect(await realContextStore.chatOf(new ObjectId(), "d1", "s1")).toBeNull();
 	});
 });
+
+describe("what the reviewer's chat read leaves out", () => {
+	const conversation = async (second: Record<string, unknown>) => {
+		const _id = new ObjectId();
+		created.push(_id);
+		await collections.conversations.insertOne({
+			_id,
+			userId: user,
+			title: "Chat",
+			model: "m",
+			rootMessageId: "r",
+			messages: [
+				{ id: "r", from: "system", content: "", ancestors: [], children: ["u1"] },
+				{ id: "u1", from: "user", content: "go", origin: "typed", ancestors: ["r"], ...second },
+			],
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		return _id;
+	};
+
+	it("says a file came with a message, and that it was not read", async () => {
+		const id = await conversation({
+			files: [
+				{ type: "hash", name: "a.txt", value: "h", mime: "application/vnd.chatui.clipboard" },
+				{ type: "hash", name: "p.png", value: "h2", mime: "image/png" },
+			],
+		});
+		const msgs = await branchMessagesOf(user, id);
+		expect(msgs[0].text).toBe("go\n[1 attached file(s), not shown]");
+		expect(msgs.unread).toBe(true);
+		expect(msgs.userIds).toEqual(["u1"]);
+	});
+
+	it("a picture alone changes nothing", async () => {
+		const id = await conversation({
+			files: [{ type: "hash", name: "p.png", value: "h", mime: "image/png" }],
+		});
+		const msgs = await branchMessagesOf(user, id);
+		expect(msgs[0].text).toBe("go");
+		expect(msgs.unread).toBeUndefined();
+	});
+
+	it("a question card in the path is an answer that is not read", async () => {
+		const _id = await conversation({});
+		await collections.conversations.updateOne({ _id }, {
+			$push: {
+				messages: {
+					id: "a1",
+					from: "assistant",
+					content: "",
+					ancestors: ["r", "u1"],
+					updates: [
+						{ type: "tool", subtype: "call", uuid: "t", call: { name: "ask_user_question" } },
+					],
+				},
+			},
+		} as never);
+		expect((await branchMessagesOf(user, _id)).unread).toBe(true);
+	});
+
+	it("with no known turn, anything written off the path counts", async () => {
+		const id = await seed();
+		expect((await branchMessagesOf(user, id)).unread).toBe(true);
+		expect((await branchMessagesOf(user, id, "gone")).unread).toBe(true);
+	});
+
+	it("finds a newer record or chat message, and nothing else", async () => {
+		const id = await conversation({});
+		await recordPromptOrigin({ userId: user, deviceId: "d1", sessionId: "s1" }, "m1", {
+			origin: "typed",
+		});
+		await recordPromptOrigin({ userId: user, deviceId: "d1", sessionId: "s1" }, "m2", {
+			origin: "chat",
+		});
+		const read = {
+			deviceId: "d1",
+			sessionIds: ["kid", "s1"],
+			records: ["m1"],
+			chat: { conversationId: id, userIds: ["u1"] },
+		};
+		const newer = () => realContextStore.newerUserWords(user, read);
+		expect(await newer()).toBe(false);
+		await recordPromptOrigin({ userId: user, deviceId: "d1", sessionId: "kid" }, "m3", {
+			origin: "command",
+		});
+		expect(await newer()).toBe(true);
+		await collections.codeMessageOrigins.deleteMany({ clientMessageId: "m3" });
+		await collections.conversations.updateOne({ _id: id }, {
+			$push: { messages: { id: "w", from: "user", content: "", origin: "wake" } },
+		} as never);
+		expect(await newer()).toBe(false);
+		await collections.conversations.updateOne({ _id: id }, {
+			$push: { messages: { id: "u2", from: "user", content: "stop", origin: "typed" } },
+		} as never);
+		expect(await newer()).toBe(true);
+	});
+});

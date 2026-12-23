@@ -205,16 +205,32 @@ also covers only actions the reviewer is asked about, not those a row runs witho
 about something every time, set its row to **You**.
 
 **Your requests count only when Cerea could read all your messages.** A later message can take a
-request back, so whenever one may be missing the reviewer gets a stricter text instead, and more
-actions come to you as cards. This happens, among other cases, when:
+request back, so whenever one may be missing the reviewer gets a stricter text instead, and **more
+actions come to you as cards**. This happens when:
 
-- the session or the chat could not be read in time, or has not been read to its start yet;
-- a message is too long to be shown whole, or there are too many to show them all;
-- the session holds a message Cerea cannot tell was yours, such as one typed on the computer itself
-  or one older than 90 days;
+- you typed a message on the computer itself, or the session holds any other message Cerea cannot
+  tell was yours, such as one older than 90 days;
+- you attached a file that is not a picture, a long pasted text (sent as a file) or the chat history
+  of a handoff included: the reviewer cannot read it, and the message stays in the session;
+- a message of yours is longer than 4,000 characters, all of them together are longer than 16,000,
+  or the session is very long (more than 200 messages of yours, or 1,000 prompts);
+- the agent reopened the session (after a restart, say), so the messages no longer match what you
+  sent;
+- you answered a question card, in the session or in the chat that started it: the answer is not
+  read;
+- something you sent is no longer in the session: you rolled it back, withdrew a waiting prompt,
+  pressed Stop while prompts were waiting, or it could not be sent (a refused slash command, say);
 - a slash command of yours is waiting for the running turn;
 - you wrote into a sub-agent's own session;
+- in the chat that started the session, you wrote on another branch than the one read;
+- the session or the chat could not be read in time, or has not been read to its start yet;
+- the times of your messages do not agree with their order;
 - you have not written anything.
+
+Right before an action is allowed, Cerea looks once more. If you sent something while the reviewer
+was judging, or it cannot check, the action comes to you. A message typed on the computer itself at
+that moment is not seen, and neither is a question card you answered for a sub-agent, when the ask
+comes from elsewhere in the session.
 
 If nothing at all about the session can be gathered in time, the reviewer gets a text that says
 nothing about your requests. A policy you write yourself is sent as written and replaces all of

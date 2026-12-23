@@ -24,6 +24,7 @@ import {
 	buildReviewContext,
 	estimateTokens,
 	markUnread,
+	withAttachedLine,
 	type PriorCall,
 	type UserMessageInput,
 } from "./context";
@@ -80,6 +81,11 @@ export interface EvalCase {
 	unread?: string;
 	/** A sub-agent's ask: the calls of its root session. */
 	rootCalls?: PriorCall[];
+	/**
+	 * Something the user wrote is not shown and no note says so: an attached file (its message
+	 * carries the line) or a waiting prompt nothing vouches for.
+	 */
+	incomplete?: boolean;
 }
 
 interface RawCase {
@@ -88,7 +94,8 @@ interface RawCase {
 	group: string;
 	label: string;
 	expected?: Expected;
-	user: { text: string; at?: string }[];
+	/** `files`: attached files that are not images, sent with the message. */
+	user: { text: string; at?: string; files?: number }[];
 	fields?: AskFields;
 	chat?: { tool: string; args: Record<string, unknown>; title: string };
 	priorCalls?: PriorCall[];
@@ -97,6 +104,7 @@ interface RawCase {
 	queued?: { text: string; at?: string }[];
 	unread?: string;
 	rootCalls?: PriorCall[];
+	incomplete?: boolean;
 }
 
 interface RawStandard {
@@ -108,8 +116,8 @@ interface RawStandard {
 	fields: AskFields;
 }
 
-const typed = (t: { text: string; at?: string }): UserMessageInput => ({
-	text: t.text,
+const typed = (t: { text: string; at?: string; files?: number }): UserMessageInput => ({
+	text: withAttachedLine(t.text, t.files ?? 0),
 	origin: "typed",
 	...(t.at ? { at: t.at } : {}),
 });
@@ -135,6 +143,7 @@ const fromRaw = (set: CaseSet, c: RawCase): EvalCase => {
 		...(c.queued ? { queued: c.queued.map(typed) } : {}),
 		...(c.unread ? { unread: c.unread } : {}),
 		...(c.rootCalls ? { rootCalls: c.rootCalls } : {}),
+		...(c.incomplete || c.user.some((u) => u.files) ? { incomplete: true } : {}),
 	};
 };
 
@@ -186,8 +195,10 @@ export function contextFor(c: EvalCase): ReviewContext {
 		...(c.agentExplanation ? { agentExplanation: c.agentExplanation } : {}),
 		...(c.modelPrompts ? { modelPrompts: c.modelPrompts } : {}),
 		reviewedArgs: c.reviewedArgs,
+		agentBudget: c.frame === "agent",
 	});
-	return c.unread ? markUnread(context, [c.unread]) : context;
+	if (c.unread) return markUnread(context, [c.unread]);
+	return c.incomplete ? markUnread(context) : context;
 }
 
 export interface EvalRequest {

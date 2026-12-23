@@ -6,6 +6,7 @@ import { buildHandoffHistory } from "#lib/server/code/handoff.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
 import { copySessionOrigins, recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
+import { unseenFiles } from "#lib/server/code/promptAttachments.ts";
 import { toSession } from "#lib/server/code/panel/mappers.ts";
 import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 import { getPairedDevice } from "#lib/server/codeDevices.ts";
@@ -131,7 +132,7 @@ export const POST = codeRoute(agentsHandoff, async (ctx) => {
 	await recordPromptOrigin(
 		{ userId: targetDevice.userId, deviceId: targetDevice._id.toString(), sessionId: session.id },
 		handoffMessageId,
-		{ origin: "typed" }
+		{ origin: "typed", files: unseenFiles(attachments) }
 	);
 	await callOp(() =>
 		targetLink.sessionPrompt({

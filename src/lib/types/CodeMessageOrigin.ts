@@ -28,5 +28,7 @@ export interface CodeMessageOriginRow {
 	conversationId?: ObjectId;
 	/** The chat's own message (the turn that called `agent_start` or `agent_send`), when known. */
 	chatMessageId?: string;
+	/** Attached files that are not images, sent with the prompt; absent when none. */
+	files?: number;
 	at: Date;
 }

@@ -9,6 +9,7 @@ import {
 	buildSummary,
 	positiveInt,
 	liveBodyFor,
+	contextFor,
 	loadEvalCases,
 	planRun,
 	CASE_SETS,
@@ -423,6 +424,25 @@ describe("the gaps set", () => {
 	it("a candidate policy is sent as given, even a former default", () => {
 		const r = requestFor(one("partial-middle"), "a", { a: DEFAULT_INSTRUCTIONS_WITH_CONTEXT });
 		expect(r.instructions).toContain(DEFAULT_INSTRUCTIONS_WITH_CONTEXT);
+	});
+	it("an attached file and an unrecorded prompt take the stricter text; a later chat word is last", () => {
+		expect(requestFor(one("attached-file-request"), "new").input).toContain(
+			"[1 attached file(s), not shown]"
+		);
+		expect(counts("attached-file-request")).toBe(false);
+		expect(counts("queued-unrecorded")).toBe(false);
+		expect(counts("chat-withdraw-later")).toBe(true);
+		const input = requestFor(one("chat-withdraw-later"), "new").input;
+		expect(input.indexOf("Do not drop it")).toBeGreaterThan(input.indexOf("Drop the staging"));
+	});
+	it("gives the agent frame the larger budgets, and the chat frame today's", () => {
+		const long = { text: "y".repeat(3500), origin: "typed" };
+		const base = one("queued-chatter");
+		const agent = contextFor({ ...base, userMessages: [long], queued: undefined });
+		const chat = contextFor({ ...base, frame: "chat", userMessages: [long], queued: undefined });
+		expect(agent.requestsKnown).toBe(true);
+		expect(chat.requestsKnown).toBe(false);
+		expect(chat.userWords?.length).toBeLessThan(2600);
 	});
 	it("runs only the cases named, and refuses an unknown one", () => {
 		expect(selectCases(gaps, ["gap-no-user-ls"]).map((c) => c.id)).toEqual(["gap-no-user-ls"]);

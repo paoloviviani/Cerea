@@ -5,6 +5,9 @@ import type { HistoryPage, Message, Part, PermissionRequest } from "#lib/types/m
 import {
 	_goalCacheSize,
 	_resetMachineContextCache,
+	_resumeCacheSize,
+	type BuildRead,
+	USER_CHARS_KEPT,
 	buildMachineContext,
 	GOAL_CACHE_SIZE,
 	RECENT_MESSAGES,
@@ -87,7 +90,11 @@ function toolMsg(
 /** A machine holding `entries`; `paging` serves them as `session.sync` with a limit and `session.history`. */
 function machine(
 	entries: Entry[],
-	opts: { paging?: boolean; queued?: Array<{ id: string; text: string }> } = {}
+	opts: {
+		paging?: boolean;
+		queued?: Array<{ id: string; text: string; files?: number }>;
+		epoch?: string;
+	} = {}
 ) {
 	const paging = opts.paging ?? true;
 	const sync = vi.fn(async (a: { sessionId: string; limit?: number }) => {
@@ -95,7 +102,7 @@ function machine(
 		const messages = limit ? entries.slice(-limit) : entries;
 		const hasMore = !!limit && entries.length > limit;
 		return {
-			epoch: "e",
+			epoch: opts.epoch ?? "e",
 			seq: 1,
 			snapshot: {
 				messages,
@@ -111,6 +118,8 @@ function machine(
 	const history = vi.fn(
 		async (a: { sessionId: string; before: string; limit: number }): Promise<HistoryPage> => {
 			const at = entries.findIndex((e) => e.message.id === a.before);
+			// A cursor the machine does not know: an empty page, as the real ones answer.
+			if (at < 0) return { messages: [], hasMore: false, before: "" };
 			const page = entries.slice(Math.max(0, at - a.limit), at);
 			return { messages: page, hasMore: at - a.limit > 0, before: page[0]?.message.id ?? "" };
 		}
@@ -126,7 +135,11 @@ interface FakeStore extends ContextStore {
 	/** The leaf the last `branchMessages` call was given. */
 	leaf?: string;
 	branch: BranchMessages;
-	/** Sessions asked for their origins. */
+	/** Records of a sub-agent's own session, "kid". */
+	kidRecorded: Map<string, RecordedOrigin>;
+	/** There are more records than are read. */
+	more?: boolean;
+	/** Sessions asked for their records. */
 	originSessions: string[];
 }
 
@@ -138,15 +151,16 @@ function store(
 		chat: null,
 		branch: [],
 		originSessions: [],
+		kidRecorded: new Map(),
 		...over,
-		origins: async (_u, _d, sessionId, ids) => {
+		records: async (_u, _d, sessionId) => {
 			s.originSessions.push(sessionId);
-			return new Map(
-				ids.flatMap((id) =>
-					s.recorded.has(id) ? [[id, s.recorded.get(id) as RecordedOrigin]] : []
-				)
-			);
+			return {
+				records: new Map(sessionId === "kid" ? s.kidRecorded : s.recorded),
+				more: !!s.more,
+			};
 		},
+		newerUserWords: async () => false,
 		chatOf: async () =>
 			s.chat
 				? { conversationId: s.chat, ...(s.chatMessageId ? { messageId: s.chatMessageId } : {}) }
@@ -425,8 +439,8 @@ describe("an ask from a sub-agent", () => {
 		expect(ctx?.modelPrompts).toContain("Write the migration script for billing");
 		// The child's own calls are part 2.
 		expect(ctx?.agentDid).toContain("read");
-		// The origins are looked up under the root session's id.
-		expect(s.originSessions.every((id) => id === "root")).toBe(true);
+		// The records are read for the root session, and for the child to see the user wrote nothing.
+		expect([...s.originSessions].sort()).toEqual(["kid", "root"]);
 	});
 
 	it("a session that is its own root is read as before", async () => {
@@ -794,7 +808,7 @@ describe("the time budget", () => {
 
 	it("origins that cannot be read leave the session's words and part 4 out, keep the calls, and say so", async () => {
 		const s = store();
-		s.origins = async () => {
+		s.records = async () => {
 			throw new Error("db down");
 		};
 		const m = machine([
@@ -815,7 +829,7 @@ describe("the time budget", () => {
 			chat: conv,
 			branch: [{ text: "deploy to staging", origin: "typed", at: "2026-12-01T08:00:00Z" }],
 		});
-		s.origins = async () => {
+		s.records = async () => {
 			throw new Error("db down");
 		};
 		const m = machine([
@@ -926,7 +940,10 @@ describe("requests count only when everything the user wrote was read", () => {
 			expect(ctx?.userWords, `revert after ${before}`).not.toContain("deploy to production");
 			expect(ctx?.userWords).toContain("only explain it");
 			expect(ctx?.userWords).toContain("look at the deploy script");
-			expect(ctx?.requestsKnown).toBe(true);
+			// Cerea still has the record of what was rolled back: it cannot tell that from a loss.
+			expect(ctx?.requestsKnown).toBe(false);
+			s.recorded.delete("c-u2");
+			expect((await run(reverted, s))?.requestsKnown).toBe(true);
 		}
 	});
 
@@ -938,7 +955,6 @@ describe("requests count only when everything the user wrote was read", () => {
 			queued: [
 				{ id: "c-q2", text: '[Scheduled run of "N", daily (UTC); previous run none]\n\ncheck' },
 				{ id: "c-q1", text: "wait, don't delete it" },
-				{ id: "someone", text: "no record of this one" },
 			],
 		});
 		const ctx = await run(m, s);
@@ -946,7 +962,6 @@ describe("requests count only when everything the user wrote was read", () => {
 		expect(lines.at(-1)).toContain("wait, don't delete it");
 		expect(lines.at(-2)).toContain("check");
 		expect(ctx?.userWords).not.toContain("Scheduled run");
-		expect(ctx?.userWords).not.toContain("no record of this one");
 		expect(ctx?.requestsKnown).toBe(true);
 		expect(policyOf(ctx)).toBe("counting");
 	});
@@ -1071,5 +1086,401 @@ describe("requests count only when everything the user wrote was read", () => {
 		]);
 		expect((await run(m, s))?.repeated).toContain("1 time(s)");
 		expect((await run(m, s, { command: "npm run lint" }))?.repeated).toBeUndefined();
+	});
+});
+
+describe("requests do not count when a message of the user's may be missing", () => {
+	const at = (minute: number) => new Date(Date.UTC(2026, 11, 2, 9, minute));
+	const typed = (s: FakeStore, id: string, record: Partial<RecordedOrigin> = {}) =>
+		s.recorded.set(`c-${id}`, { origin: "typed", ...record });
+
+	it.each(["typed", "command", "schedule"] as const)(
+		"a %s prompt Cerea sent that is neither in the transcript nor waiting",
+		async (origin) => {
+			const s = store();
+			const m = machine([typedIn(s, "u1", "delete the old copy"), now()]);
+			expect((await run(m, s))?.requestsKnown).toBe(true);
+			s.recorded.set("c-lost", { origin });
+			expect((await run(m, s))?.requestsKnown).toBe(false);
+		}
+	);
+
+	it("a prompt a model wrote that is not there changes nothing", async () => {
+		const s = store();
+		const m = machine([typedIn(s, "u1", "tidy"), now()]);
+		s.recorded.set("c-lost", { origin: "chat" });
+		s.recorded.set("c-lost2", { origin: "schedule-model", writer: "agent" });
+		expect((await run(m, s))?.requestsKnown).toBe(true);
+	});
+
+	it("a session on a computer takes messages of up to 4,000 characters", async () => {
+		const s = store();
+		const ctx = await run(machine([typedIn(s, "u1", "y".repeat(3500)), now()]), s);
+		expect(ctx?.requestsKnown).toBe(true);
+	});
+
+	it("more records than are read", async () => {
+		const s = store();
+		s.more = true;
+		const ctx = await run(machine([typedIn(s, "u1", "tidy"), now()]), s);
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+
+	it("an empty history page where more was said: not the start, and read afresh next time", async () => {
+		const s = store();
+		const m = machine([typedIn(s, "u1", "tidy"), ...work(60), typedIn(s, "u2", "go"), now()]);
+		s.recorded.delete("c-u1");
+		m.history.mockResolvedValueOnce({ messages: [], hasMore: false, before: "" });
+		const ctx = await run(m, s);
+		expect(ctx?.userWords).toContain("first message could not be read");
+		expect(ctx?.requestsKnown).toBe(false);
+		expect(_goalCacheSize() + _resumeCacheSize()).toBe(0);
+	});
+
+	it("an empty page on a resumed cursor is not the start either", async () => {
+		const s = store();
+		const m = machine([typedIn(s, "u1", "tidy"), ...work(120), typedIn(s, "u2", "go"), now()]);
+		s.recorded.delete("c-u1");
+		const real = m.history.getMockImplementation();
+		m.history.mockImplementationOnce(async (a) => (real as NonNullable<typeof real>)(a));
+		m.history.mockImplementationOnce(async () => {
+			throw new Error("offline");
+		});
+		await run(m, s);
+		m.history.mockImplementation(async () => ({ messages: [], hasMore: false, before: "" }));
+		expect((await run(m, s))?.requestsKnown).toBe(false);
+	});
+
+	it("more without a cursor, from the sync or from a page", async () => {
+		for (const where of ["sync", "page"]) {
+			_resetMachineContextCache();
+			const s = store();
+			const m = machine([typedIn(s, "u1", "tidy"), ...work(60), typedIn(s, "u2", "go"), now()]);
+			s.recorded.delete("c-u1");
+			if (where === "page") {
+				m.history.mockResolvedValueOnce({ messages: [work(1, "p")[0]], hasMore: true });
+			} else {
+				const real = m.sync.getMockImplementation() as NonNullable<
+					ReturnType<typeof m.sync.getMockImplementation>
+				>;
+				m.sync.mockImplementation(async (a) => {
+					const r = await real(a);
+					return { ...r, snapshot: { ...r.snapshot, before: undefined as never } };
+				});
+			}
+			const ctx = await run(m, s);
+			expect(ctx?.requestsKnown, where).toBe(false);
+			expect(ctx?.userWords, where).toContain("first message could not be read");
+		}
+	});
+
+	it("a cached message is kept whatever the machine's clock says", async () => {
+		const s = store();
+		const late = typedIn(s, "u1", "never delete the archive");
+		late.message.createdAt = at(50).toISOString();
+		const entries = [late, ...work(100)];
+		const m = machine(entries);
+		await run(m, s);
+		// The clock went back: everything read now is "older" than the kept message.
+		clock = -100_000;
+		entries.push(...work(60, "n"), typedIn(s, "u2", "carry on"), now());
+		// The records carry the server's times, which did not go back.
+		typed(s, "u1", { at: at(1) });
+		typed(s, "u2", { at: at(2) });
+		const ctx = await run(m, s);
+		expect(ctx?.userWords).toContain("never delete the archive");
+		expect(ctx?.requestsKnown).toBe(true);
+	});
+
+	it("another run of the machine process, or a head with another time, is not joined", async () => {
+		for (const change of ["epoch", "time"]) {
+			_resetMachineContextCache();
+			const s = store();
+			const entries = [typedIn(s, "u1", "deploy it"), ...work(100)];
+			const head = entries.at(-1) as Entry;
+			await run(machine(entries), s);
+			// The same ids, another history: the first message is not the one that was kept.
+			const next = [typedIn(s, "u9", "only look"), ...entries.slice(1), ...work(10, "n"), now()];
+			if (change === "time") head.message.createdAt = at(1).toISOString();
+			s.recorded.delete("c-u1");
+			const m = machine(next, change === "epoch" ? { epoch: "other" } : {});
+			const ctx = await run(m, s);
+			expect(ctx?.userWords, change).not.toContain("deploy it");
+			expect(ctx?.userWords, change).toContain("only look");
+		}
+	});
+
+	it("what was dropped from the older read stays dropped in the joined one", async () => {
+		const s = store();
+		const many = Array.from({ length: USER_MESSAGES_KEPT + 5 }, (_, i) =>
+			typedIn(s, `m${i}`, `request number ${i}`)
+		);
+		const entries = [...many, ...work(50)];
+		await run(machine(entries), s);
+		// Only the kept ids stay recorded, so nothing but `over` can say something is missing.
+		for (let i = 1; i <= 5; i++) s.recorded.delete(`c-m${i}`);
+		entries.push(...work(1, "n"), now());
+		const m = machine(entries);
+		const ctx = await run(m, s);
+		expect(ctx?.userWords).toContain("are not shown");
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+
+	it("an older read's own older chain is joined too", async () => {
+		const s = store();
+		const entries = [typedIn(s, "u1", "the goal"), ...work(100)];
+		const m = machine(entries);
+		await run(m, s, {}, "chain");
+		// (A session of its own: an earlier spec's late read may still be landing under "ses1".)
+		// A review whose paging is cut off leaves the first read behind it as the older one.
+		entries.push(typedIn(s, "u2", "second"), ...work(100, "n"));
+		const answers = m.history.getMockImplementation() as NonNullable<
+			ReturnType<typeof m.history.getMockImplementation>
+		>;
+		m.history.mockImplementation(() => new Promise<HistoryPage>(() => undefined));
+		await run(m, s, { budgetMs: 60 }, "chain");
+		m.history.mockImplementation(answers);
+		entries.push(typedIn(s, "u3", "third"), ...work(100, "o"), now());
+		m.history.mockClear();
+		const ctx = await run(m, s, {}, "chain");
+		for (const text of ["the goal", "second", "third"]) expect(ctx?.userWords).toContain(text);
+		expect(ctx?.requestsKnown).toBe(true);
+		// Two pages down to the second read, two down to the first: never back to the start.
+		expect(m.history.mock.calls.length).toBeLessThanOrEqual(4);
+	});
+
+	it("keeps no more than 64,000 characters of a session's user text", async () => {
+		const s = store();
+		const big = Array.from({ length: 6 }, (_, i) =>
+			typedIn(s, `b${i}`, `${i} `.padEnd(14_000, "x"))
+		);
+		const ctx = await run(machine([...big, now()]), s);
+		expect(ctx?.userWords).toContain("are not shown");
+		expect(ctx?.requestsKnown).toBe(false);
+		// The first stays, then the newest that fit.
+		expect(ctx?.userWords).toContain("0 xxx");
+		expect(ctx?.userWords).toContain("5 xxx");
+		expect(USER_CHARS_KEPT).toBe(64_000);
+	});
+
+	const fileOf = (entry: Entry, mime: string): Entry => ({
+		...entry,
+		parts: [
+			...entry.parts,
+			{
+				id: `f-${entry.message.id}`,
+				messageId: entry.message.id,
+				role: "user",
+				type: "file",
+				mime,
+			},
+		],
+	});
+
+	it.each([
+		["the record counts it", { files: 1 }, undefined],
+		["the transcript holds it", {}, "text/plain"],
+		["an SVG is text", {}, "image/svg+xml"],
+	])("an attached file that is not a picture: %s", async (_name, record, mime) => {
+		const s = store();
+		const entry = typedIn(s, "u1", "do what the file says");
+		typed(s, "u1", record);
+		const ctx = await run(machine([mime ? fileOf(entry, mime) : entry, now()]), s);
+		expect(ctx?.userWords).toContain("do what the file says\n    [1 attached file(s), not shown]");
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+
+	it("a message that is only a file is shown by its line, on a slash command too", async () => {
+		const s = store();
+		const only = fileOf(typedIn(s, "u1", ""), "text/plain");
+		const ctx = await run(machine([only, now()]), s);
+		expect(ctx?.userWords).toContain("[1 attached file(s), not shown]");
+		expect(ctx?.requestsKnown).toBe(false);
+		const c = store();
+		c.recorded.set("c-u1", { origin: "command", files: 2 });
+		const cmd = userMsg("u1", "expanded", { command: { name: "fix", arguments: "it" } });
+		const got = await run(machine([cmd, now()]), c);
+		expect(got?.userWords).toContain("/fix it\n    [2 attached file(s), not shown]");
+		expect(got?.requestsKnown).toBe(false);
+	});
+
+	it("a picture alone changes nothing", async () => {
+		const s = store();
+		const entry = fileOf(typedIn(s, "u1", "look at this"), "image/png");
+		const ctx = await run(machine([entry, now()]), s);
+		expect(ctx?.userWords).not.toContain("attached");
+		expect(ctx?.requestsKnown).toBe(true);
+	});
+
+	it.each([
+		["by its record", { files: 1 }, undefined],
+		["by the queue's own count", {}, 1],
+	])("a waiting prompt with a file, %s", async (_name, record, files) => {
+		const s = store();
+		s.recorded.set("c-q1", { origin: "typed", ...record });
+		const m = machine([typedIn(s, "u1", "tidy"), now()], {
+			queued: [{ id: "c-q1", text: "and this", ...(files ? { files } : {}) }],
+		});
+		const ctx = await run(m, s);
+		expect(ctx?.userWords).toContain("and this\n    [1 attached file(s), not shown]");
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+
+	it("a waiting prompt with no record", async () => {
+		const s = store();
+		const m = machine([typedIn(s, "u1", "delete the old copy"), now()], {
+			queued: [{ id: "someone", text: "wait" }],
+		});
+		const ctx = await run(m, s);
+		expect(ctx?.requestsKnown).toBe(false);
+		expect(ctx?.userWords).not.toContain("wait");
+	});
+
+	const chatSession = (branch: BranchMessages) => {
+		const conv = new ObjectId();
+		const s = store({ chat: conv, branch });
+		s.recorded.set("c-u1", { origin: "typed", at: at(10) });
+		return s;
+	};
+
+	it("orders by the send's server time, not the machine's clock", async () => {
+		const s = chatSession([{ text: "no, do not", origin: "typed", at: at(20) }]);
+		const entry = userMsg("u1", "drop it", { createdAt: at(59).toISOString() });
+		const ctx = await run(machine([entry, now()]), s);
+		expect(ctx?.userWords?.indexOf("drop it")).toBeLessThan(
+			ctx?.userWords?.indexOf("no, do not") as number
+		);
+		expect(ctx?.requestsKnown).toBe(true);
+	});
+
+	it("a waiting prompt is placed by its send too: a later chat message stays last", async () => {
+		const s = chatSession([{ text: "stop, leave it", origin: "typed", at: at(30) }]);
+		s.recorded.set("c-q1", { origin: "typed", at: at(20) });
+		const m = machine([userMsg("u1", "drop it"), now()], {
+			queued: [{ id: "c-q1", text: "go on" }],
+		});
+		const ctx = await run(m, s);
+		expect(ctx?.userWords?.split("\n").at(-1)).toContain("stop, leave it");
+		expect(ctx?.requestsKnown).toBe(true);
+	});
+
+	it("times that contradict the transcript keep its order, and requests do not count", async () => {
+		const s = store();
+		s.recorded.set("c-u1", { origin: "typed", at: at(20) });
+		s.recorded.set("c-u2", { origin: "typed", at: at(10) });
+		const m = machine([userMsg("u1", "first asked"), userMsg("u2", "then this"), now()]);
+		const ctx = await run(m, s);
+		expect(ctx?.userWords?.indexOf("first asked")).toBeLessThan(
+			ctx?.userWords?.indexOf("then this") as number
+		);
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+
+	it("a chat that was read and gave nothing", async () => {
+		const s = chatSession([]);
+		const ctx = await run(machine([userMsg("u1", "do it"), now()]), s);
+		expect(ctx?.requestsKnown).toBe(false);
+	});
+
+	const asked = (tool: string, output: string, status: "completed" | "error" = "completed") => {
+		const msg = toolMsg("q", [{ callId: "q1", tool, input: {}, output }]);
+		(msg.parts[0] as { status: string }).status = status;
+		return msg;
+	};
+
+	it.each([
+		["question", "yes"],
+		["plan_exit", "yes"],
+		["galopin: ask user", "x"],
+		["mcp_galopin.ask_user", "x"],
+		["ask_user_question", "x"],
+		["other", "The person answered:\n1. Delete? -> no"],
+	])("an answered question card (%s), in the window or paged", async (tool, output) => {
+		for (const after of [1, 60]) {
+			_resetMachineContextCache();
+			const s = store();
+			const m = machine([typedIn(s, "u1", "tidy"), asked(tool, output), ...work(after), now()]);
+			expect((await run(m, s))?.requestsKnown, `${after}`).toBe(false);
+			// Kept with the cached read.
+			expect((await run(m, s))?.requestsKnown, `${after} again`).toBe(false);
+		}
+	});
+
+	it("a question that was dismissed is no answer", async () => {
+		const s = store();
+		const m = machine([typedIn(s, "u1", "tidy"), asked("question", "", "error"), now()]);
+		expect((await run(m, s))?.requestsKnown).toBe(true);
+	});
+
+	function family(
+		s: FakeStore,
+		child: Entry[],
+		opts: { hasMore?: boolean; queued?: Array<{ id: string; text: string }> } = {}
+	) {
+		const root = [typedIn(s, "r1", "deploy")];
+		const link: ContextLink = {
+			sessionSync: (async (a: { sessionId: string }) => ({
+				epoch: "e",
+				seq: 1,
+				snapshot:
+					a.sessionId === "root"
+						? { messages: root }
+						: {
+								messages: child,
+								...(opts.queued ? { queued: opts.queued } : {}),
+								...(opts.hasMore ? { hasMore: true } : {}),
+							},
+			})) as never,
+		};
+		return buildMachineContext({
+			userId: user,
+			deviceId: "d1",
+			sessionId: "kid",
+			rootSessionId: "root",
+			request,
+			link,
+			deps: { store: s, pagingCapable: () => !!opts.hasMore, budgetMs: () => 3000 },
+		});
+	}
+	const brief = () => userMsg("k1", "Deploy");
+
+	it("a sub-agent's own session: not read whole, a waiting prompt, an answer, a record", async () => {
+		expect((await family(store(), [brief(), now()]))?.requestsKnown).toBe(true);
+		// No message of its own in the window: only "not read to the start" says anything is missing.
+		const notWhole = await family(store(), [now()], { hasMore: true });
+		expect(notWhole?.requestsKnown).toBe(false);
+		const waiting = await family(store(), [brief(), now()], {
+			queued: [{ id: "x", text: "stop" }],
+		});
+		expect(waiting?.requestsKnown).toBe(false);
+		const answered = await family(store(), [brief(), asked("question", "no"), now()]);
+		expect(answered?.requestsKnown).toBe(false);
+		const s = store();
+		s.kidRecorded.set("c-kx", { origin: "typed" });
+		expect((await family(s, [brief(), now()]))?.requestsKnown).toBe(false);
+	});
+
+	it("says what it read, for the look before an allow", async () => {
+		const conv = new ObjectId();
+		const branch: BranchMessages = [{ text: "go", origin: "typed", at: at(1) }];
+		branch.userIds = ["m1"];
+		const s = store({ chat: conv, branch });
+		const read: BuildRead = { sessionIds: [], records: [] };
+		const m = machine([typedIn(s, "u1", "tidy"), now()]);
+		await buildMachineContext({
+			userId: user,
+			deviceId: "d1",
+			sessionId: "ses1",
+			request,
+			link: m.link,
+			deps: { store: s, pagingCapable: () => true, budgetMs: () => 3000 },
+			read,
+		});
+		expect(read).toEqual({
+			sessionIds: ["ses1"],
+			records: ["c-u1"],
+			chatUnknown: false,
+			chat: { conversationId: conv, userIds: ["m1"] },
+		});
 	});
 });

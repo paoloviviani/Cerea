@@ -5,7 +5,7 @@ import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
-import { promptAttachments } from "#lib/server/code/promptAttachments.ts";
+import { promptAttachments, unseenFiles } from "#lib/server/code/promptAttachments.ts";
 import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
 
 // A slash command run (PROTOCOL.md §6 session.command): accepted at once, the turn streams as
@@ -45,6 +45,7 @@ export const POST = codeRoute(agentsCommand, async (ctx) => {
 	const commandMessageId = body.messageId ?? randomUUID();
 	await recordPromptOrigin({ userId: ctx.device.userId, deviceId, sessionId }, commandMessageId, {
 		origin: "command",
+		files: unseenFiles(attachments),
 	});
 	try {
 		await callOp(() =>

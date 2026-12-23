@@ -25,6 +25,10 @@
  * from the child's own window, and the child's first message (written by the
  * delegating agent) is shown in part 2 as a model's prompt.
  *
+ * Every record of the session is read too: a prompt of the user's that Cerea sent and that is
+ * neither in the transcript nor waiting means something is missing, as does a waiting prompt with
+ * no record, an attached file that is not a picture, or an answered question card.
+ *
  * Whatever cannot be built in time is left out; the frame says so. `requestsKnown` is true only when
  * the user's words are all there, complete: whenever something they wrote may be missing it is false,
  * and the stricter default policy is sent. A build that gets nothing at all returns `undefined`, and
@@ -41,7 +45,9 @@ import type {
 } from "#lib/types/machineProtocol.ts";
 import {
 	buildReviewContext,
+	isUnseenFile,
 	markUnread,
+	withAttachedLine,
 	type ModelPromptInput,
 	type PriorCall,
 	type UserMessageInput,
@@ -58,6 +64,8 @@ const MAX_PAGES = 20;
 export const GOAL_CACHE_SIZE = 300;
 /** User messages kept of one session; past that they are not all known. */
 export const USER_MESSAGES_KEPT = 200;
+/** Characters of user text kept of one session; past that they are not all known. */
+export const USER_CHARS_KEPT = 64_000;
 
 const USER_TEXT_CHARS = 16_000;
 const MAX_MODEL_PROMPT_SOURCES = 3;
@@ -68,8 +76,11 @@ export interface ContextLink {
 	sessionHistory?(a: { sessionId: string; before: string; limit: number }): Promise<HistoryPage>;
 }
 
-/** A chat branch's user messages; `unread` when the user wrote something outside what was read. */
-export type BranchMessages = UserMessageInput[] & { unread?: boolean };
+/**
+ * A chat branch's user messages; `unread` when the user wrote something outside what was read.
+ * `userIds` are the ids of every user message of the conversation at the time of the read.
+ */
+export type BranchMessages = UserMessageInput[] & { unread?: boolean; userIds?: string[] };
 
 export interface RecordedOrigin {
 	origin: "typed" | "command" | "schedule" | "schedule-model" | "chat";
@@ -77,17 +88,33 @@ export interface RecordedOrigin {
 	/** The chat behind a `chat` prompt. */
 	conversationId?: ObjectId;
 	chatMessageId?: string;
+	/** Attached files that are not images; absent when none, and on records older than the field. */
+	files?: number;
+	/** The server's time of the send. */
+	at?: Date;
+}
+
+/** What a build read of the user's words, to look for newer ones before an allow is sent. */
+export interface BuildRead {
+	/** The user's session, and a sub-agent's own. */
+	sessionIds: string[];
+	/** Ids of the records read. */
+	records: string[];
+	chat?: { conversationId: ObjectId; userIds: string[] };
+	/** The session's chat could not be read: newer words cannot be ruled out. */
+	chatUnknown?: boolean;
 }
 
 /** Cerea's own records, behind an interface so a spec can stand in for them. */
 export interface ContextStore {
-	/** The recorded origins among `ids` (`code/messageOrigins.ts`). */
-	origins(
+	/** Every record of a session by message id; `more` when there are too many to read. */
+	records(
 		userId: ObjectId,
 		deviceId: string,
-		sessionId: string,
-		ids: string[]
-	): Promise<Map<string, RecordedOrigin>>;
+		sessionId: string
+	): Promise<{ records: Map<string, RecordedOrigin>; more: boolean }>;
+	/** True when the user has sent something since `read`. */
+	newerUserWords(userId: ObjectId, read: BuildRead & { deviceId: string }): Promise<boolean>;
 	/** The chat that started or last prompted the session, and its turn that did, when known. */
 	chatOf(
 		userId: ObjectId,
@@ -124,6 +151,8 @@ interface Seen {
 	/** A user message's own text; for a slash command `/name arguments`, never the expanded text. */
 	text: string;
 	parts: Part[];
+	/** A user message's attached files that are not images. */
+	files: number;
 	/** The text was shortened to be kept. */
 	cut?: boolean;
 }
@@ -146,8 +175,28 @@ function normalise(entry: { message: WireMessage; parts: Part[] }): Seen {
 		hasCommand: !!message.command,
 		text: message.role === "user" ? text : own,
 		parts: parts ?? [],
+		files:
+			message.role === "user"
+				? (parts ?? []).filter((p) => p.type === "file" && isUnseenFile(p.mime)).length
+				: 0,
 	};
 }
+
+/** Tools through which an agent asks the user something: opencode's own, and galopin's `ask_user`. */
+const QUESTION_TOOL = /^(question|plan_enter|plan_exit)$|ask[ _-]?user|exit[ _-]?plan/i;
+
+/** A question the user answered: the answer is the tool's output, which is not read. */
+function answeredQuestion(p: Part): boolean {
+	if (p.type !== "tool" || p.status !== "completed") return false;
+	const questions = p.input?.["questions"];
+	return (
+		QUESTION_TOOL.test(p.tool) ||
+		(Array.isArray(questions) && questions.length > 0) ||
+		!!p.output?.startsWith("The person answered:")
+	);
+}
+
+const holdsAnswer = (messages: Seen[]) => messages.some((m) => m.parts.some(answeredQuestion));
 
 // -- the session cache ----------------------------------------------------------------------------
 
@@ -172,6 +221,9 @@ class Lru<V> {
 			this.map.delete(oldest);
 		}
 	}
+	delete(key: string): void {
+		this.map.delete(key);
+	}
 	clear(): void {
 		this.map.clear();
 	}
@@ -184,11 +236,16 @@ class Lru<V> {
 interface Segment {
 	/** Oldest first. */
 	users: Seen[];
-	/** The newest message the stretch covers. */
+	/** The newest message the stretch covers, by id and time. */
 	head: string;
+	headAt: string;
+	/** The machine process the stretch was read from: another one may number its messages anew. */
+	epoch: string;
+	/** A question the user answered is in the stretch. */
+	asked: boolean;
 	/** The cursor to page back from; absent once the stretch reaches the session's start. */
 	before?: string;
-	/** Messages were dropped to keep within `USER_MESSAGES_KEPT`. */
+	/** Messages were dropped to keep within `USER_MESSAGES_KEPT` or `USER_CHARS_KEPT`. */
 	over?: boolean;
 	/** An older read, joined to this one once paging back meets its `head`. */
 	older?: Segment;
@@ -233,24 +290,37 @@ function kept(m: Seen): Seen {
 /** The user messages of `messages`; one with no text and no id says nothing and is not kept. */
 function usersOf(messages: Seen[]): Seen[] {
 	return messages
-		.filter((m) => m.role === "user" && (m.text.trim() || m.clientMessageId || m.hasCommand))
+		.filter(
+			(m) => m.role === "user" && (m.text.trim() || m.clientMessageId || m.hasCommand || m.files)
+		)
 		.map(kept);
 }
 
-/** `older` then `newer`, each message once, within `USER_MESSAGES_KEPT` (the oldest one stays). */
+/**
+ * `older` then `newer`, each message once, within `USER_MESSAGES_KEPT` and `USER_CHARS_KEPT`: the
+ * oldest one stays, then the newest that fit.
+ */
 function joined(older: Seen[], newer: Seen[]): { users: Seen[]; over: boolean } {
 	const known = new Set(newer.map((m) => m.id));
 	const all = [...older.filter((m) => !known.has(m.id)), ...newer];
-	if (all.length <= USER_MESSAGES_KEPT) return { users: all, over: false };
-	return { users: [all[0], ...all.slice(1 - USER_MESSAGES_KEPT)], over: true };
+	let chars = all.reduce((n, m) => n + m.text.length, 0);
+	if (all.length <= USER_MESSAGES_KEPT && chars <= USER_CHARS_KEPT) {
+		return { users: all, over: false };
+	}
+	chars = all[0].text.length;
+	let from = all.length;
+	while (from > 1 && all.length - from + 1 < USER_MESSAGES_KEPT) {
+		if (chars + all[from - 1].text.length > USER_CHARS_KEPT) break;
+		chars += all[--from].text.length;
+	}
+	return { users: [all[0], ...all.slice(from)], over: true };
 }
-
-const timeOf = (m: Seen) => Date.parse(m.createdAt);
 
 /**
  * Completes `seg`, built from the window `read`, back to the session's start: pages older messages
  * until they meet what was read before, or the start. Stops at `deadline` (and when one page does
- * not answer in time) and after `MAX_PAGES`, keeping the cursor reached for the next review.
+ * not answer in time) and after `MAX_PAGES`, keeping the cursor reached for the next review. A page
+ * with nothing in it, or "more" with no cursor, is never the start.
  */
 async function pageBack(
 	key: string,
@@ -261,20 +331,19 @@ async function pageBack(
 	deadline: number
 ): Promise<Segment> {
 	const history = link.sessionHistory;
-	const ids = new Set(read.map((m) => m.id));
-	let oldest = Math.min(...read.map(timeOf).filter((t) => !Number.isNaN(t)));
+	/** The messages read now, by id, with their times. */
+	const got = new Map(read.map((m) => [m.id, m.createdAt]));
 	for (let page = 0; ;) {
 		// Met what was read before: the session holds it still, and so everything older than it.
-		while (seg.older && ids.has(seg.older.head)) {
+		while (seg.older && got.get(seg.older.head) === seg.older.headAt) {
 			const old: Segment = seg.older;
-			// What should have been among the messages just read and was not is gone (reverted).
-			const still = old.users.filter((m) => !ids.has(m.id) && !(timeOf(m) > oldest));
-			const { users, over } = joined(still, seg.users);
+			const { users, over } = joined(old.users, seg.users);
 			seg = {
+				...seg,
 				users,
-				head: seg.head,
 				before: old.before,
 				over: over || seg.over || old.over,
+				asked: seg.asked || old.asked,
 				older: old.older,
 			};
 		}
@@ -293,31 +362,39 @@ async function pageBack(
 		if (!h) break; // late or failed: this cursor is tried again next time
 		page++;
 		const messages = (h.messages ?? []).map(normalise);
-		for (const m of messages) {
-			ids.add(m.id);
-			const t = timeOf(m);
-			if (t < oldest) oldest = t;
+		// We asked because there was more: a cursor that leads to nothing is not the start.
+		if (!messages.length) {
+			seg = { ...seg, before: "" };
+			break;
 		}
+		for (const m of messages) got.set(m.id, m.createdAt);
 		const { users, over } = joined(usersOf(messages), seg.users);
 		seg = {
 			...seg,
 			users,
 			over: over || seg.over,
+			asked: seg.asked || holdsAnswer(messages),
 			// "More, but no cursor" is not the start.
 			before: h.hasMore ? (h.before ?? "") : undefined,
 		};
 	}
 	// A chain of reads that never met grows no further than this.
 	if (seg.older?.older) seg.older = { ...seg.older, older: undefined };
-	sessions.put(key, seg);
+	// With no cursor to go on from, the next review reads afresh.
+	if (seg.before === "") sessions.delete(key);
+	else sessions.put(key, seg);
 	return seg;
 }
+
+type Queued = { id: string; text: string; files?: number };
 
 interface Gathered {
 	/** The newest messages, oldest first; unset when `session.sync` failed or timed out. */
 	recent?: Seen[];
 	/** Prompts waiting for the running turn. */
-	queued?: Array<{ id: string; text: string }>;
+	queued?: Queued[];
+	/** The user answered a question card in what was read. */
+	asked?: boolean;
 	/** The session's user messages, oldest first: all of them when `whole`. */
 	users?: Seen[];
 	/** `users` reaches the session's start and nothing was dropped. */
@@ -330,6 +407,7 @@ function take(out: Gathered, seg: Segment): void {
 	out.users = seg.users;
 	out.started = seg.before === undefined;
 	out.whole = seg.before === undefined && !seg.over;
+	out.asked = seg.asked;
 }
 
 async function gatherTranscript(
@@ -348,10 +426,13 @@ async function gatherTranscript(
 	const snap = r.snapshot;
 	const all = (snap.messages ?? []).map(normalise);
 	const key = sessionKey(userId, deviceId, sessionId);
-	out.queued = (snap.queued ?? []).map(({ id, text }) => ({ id, text }));
+	out.queued = (snap.queued ?? []).map(({ id, text, files }) => ({ id, text, files }));
 	const window: Segment = {
 		...joined([], usersOf(all)),
 		head: all.at(-1)?.id ?? "",
+		headAt: all.at(-1)?.createdAt ?? "",
+		epoch: r.epoch,
+		asked: holdsAnswer(all),
 		...(paging && snap.hasMore === true ? { before: snap.before ?? "" } : {}),
 	};
 	// Only the newest messages are the window, as on a machine that pages.
@@ -370,7 +451,9 @@ async function gatherTranscript(
 		);
 		if (!done) return;
 	}
-	const older = sessions.get(key);
+	const kept = sessions.get(key);
+	// Read from another run of the machine process: nothing of it is carried over.
+	const older = kept?.epoch === window.epoch ? kept : undefined;
 	const search = pageBack(
 		key,
 		link,
@@ -441,6 +524,8 @@ interface Split {
 	model: Array<ModelPromptInput & { at: string }>;
 	/** A message that may be the user's and nothing vouches for: it is left out. */
 	unvouched: boolean;
+	/** A message of the user's came with a file that is not shown. */
+	attached: boolean;
 	/** The chats whose assistant prompted the session. */
 	chats: string[];
 }
@@ -471,10 +556,11 @@ function splitMessages(messages: Seen[], origins: Map<string, RecordedOrigin>): 
 	const model: Split["model"] = [];
 	const chats: string[] = [];
 	let unvouched = false;
+	let attached = false;
 	const claimed = claimants(messages);
 	for (const m of messages) {
 		// Another session wrote it (`session_send`): not the user's.
-		if (m.role !== "user" || m.sentBy || !m.text.trim()) continue;
+		if (m.role !== "user" || m.sentBy || (!m.text.trim() && !m.files)) continue;
 		// Nothing vouches for it (no id, a second use of an id, or no record): not counted as the
 		// user's, though it may be theirs (typed on the computer, say).
 		const o =
@@ -485,16 +571,25 @@ function splitMessages(messages: Seen[], origins: Map<string, RecordedOrigin>): 
 			unvouched = true;
 			continue;
 		}
-		if (o.origin === "typed") user.push({ text: m.text, origin: "typed", at: m.createdAt });
-		else if (o.origin === "command") {
-			// Only with the machine's own marker is `m.text` the user's `/name arguments`; without it
-			// the text may be the expanded template.
-			if (m.hasCommand) user.push({ text: m.text, origin: "typed", at: m.createdAt });
-			else unvouched = true;
-		} else if (o.origin === "schedule") {
-			user.push({ text: m.text.replace(SCHEDULE_HEADER, ""), origin: "schedule", at: m.createdAt });
+		if (o.origin === "typed" || o.origin === "command" || o.origin === "schedule") {
+			// Only with the machine's own marker is a command's `m.text` the user's `/name arguments`;
+			// without it the text may be the expanded template.
+			if (o.origin === "command" && !m.hasCommand) {
+				unvouched = true;
+				continue;
+			}
+			const files = Math.max(o.files ?? 0, m.files);
+			if (files) attached = true;
+			const own = o.origin === "schedule" ? m.text.replace(SCHEDULE_HEADER, "") : m.text;
+			user.push({
+				text: withAttachedLine(own, files),
+				origin: o.origin === "schedule" ? "schedule" : "typed",
+				// The server's time of the send; the machine's clock only for a record without one.
+				at: o.at ?? m.createdAt,
+			});
 		} else {
 			if (o.origin === "chat") chats.push(o.conversationId?.toString() ?? "");
+			if (!m.text.trim()) continue;
 			model.push({
 				writer: writerLabel(o),
 				text: m.text.replace(SCHEDULE_HEADER, ""),
@@ -502,47 +597,66 @@ function splitMessages(messages: Seen[], origins: Map<string, RecordedOrigin>): 
 			});
 		}
 	}
-	return { user, model, unvouched, chats };
+	return { user, model, unvouched, attached, chats };
 }
 
 /**
  * The prompts waiting for the running turn that are the user's, as their newest messages. One with no
- * record is not theirs; a command's waiting text may be the expanded template, so it cannot be shown
- * (`unvouched`).
+ * record may be theirs, and a command's waiting text may be the expanded template: neither can be
+ * shown (`unvouched`).
  */
 function queuedMessages(
-	queued: Array<{ id: string; text: string }>,
+	queued: Queued[],
 	origins: Map<string, RecordedOrigin>,
 	sent: Seen[]
-): { user: UserMessageInput[]; unvouched: boolean } {
+): { user: UserMessageInput[]; unvouched: boolean; attached: boolean } {
 	const inTranscript = new Set(sent.map((m) => m.clientMessageId));
 	const user: UserMessageInput[] = [];
 	let unvouched = false;
-	const at = new Date();
+	let attached = false;
 	for (const q of queued) {
+		if (inTranscript.has(q.id)) continue;
 		const o = origins.get(q.id);
-		if (!o || inTranscript.has(q.id)) continue;
-		if (o.origin === "typed") user.push({ text: q.text, origin: "typed", at });
-		else if (o.origin === "schedule") {
-			user.push({ text: q.text.replace(SCHEDULE_HEADER, ""), origin: "schedule", at });
-		} else if (o.origin === "command") unvouched = true;
+		if (!o || o.origin === "command") unvouched = true;
+		else if (o.origin === "typed" || o.origin === "schedule") {
+			const files = o.files ?? q.files ?? 0;
+			if (files) attached = true;
+			const text = o.origin === "schedule" ? q.text.replace(SCHEDULE_HEADER, "") : q.text;
+			user.push({ text: withAttachedLine(text, files), origin: o.origin, at: o.at ?? new Date() });
+		}
 	}
-	return { user, unvouched };
+	return { user, unvouched, attached };
 }
 
-function byTime<T extends { at?: Date | string }>(items: T[]): T[] {
-	const t = (x: T) => {
-		const d = x.at instanceof Date ? x.at : x.at ? new Date(x.at) : null;
-		return d && !Number.isNaN(d.getTime()) ? d.getTime() : 0;
-	};
-	return items
-		.map((item, i) => ({ item, i }))
-		.sort((a, b) => t(a.item) - t(b.item) || a.i - b.i)
-		.map((x) => x.item);
+const timeAt = (m: UserMessageInput) => (m.at ? new Date(m.at).getTime() : NaN);
+
+/**
+ * The chat's messages and the session's, each kept in its own order, interleaved by time.
+ * `contradicted` when the times do not agree with an order, so which came last is not known.
+ */
+function mergeByTime(
+	chat: UserMessageInput[],
+	session: UserMessageInput[]
+): { messages: UserMessageInput[]; contradicted: boolean } {
+	const rising = (list: UserMessageInput[]) =>
+		list.every((m, i) => i === 0 || !(timeAt(m) < timeAt(list[i - 1])));
+	const contradicted =
+		!rising(session) ||
+		!rising(chat) ||
+		(chat.length > 0 && session.length > 0 && [...chat, ...session].some((m) => !timeAt(m)));
+	const messages: UserMessageInput[] = [];
+	let c = 0;
+	let s = 0;
+	while (c < chat.length || s < session.length) {
+		const takeSession =
+			c >= chat.length || (s < session.length && timeAt(session[s]) < timeAt(chat[c]));
+		messages.push(takeSession ? session[s++] : chat[c++]);
+	}
+	return { messages, contradicted };
 }
 
 /** Resolves to `undefined` when `ms` pass first; the work goes on, its late results unread. */
-function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+export function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
 	work.catch(() => undefined);
 	return new Promise((resolve) => {
 		const timer = setTimeout(() => resolve(undefined), Math.max(0, ms));
@@ -575,7 +689,11 @@ export interface MachineContextArgs {
 	path?: string;
 	link: ContextLink;
 	deps: MachineContextDeps;
+	/** Filled with what was read of the user's words. */
+	read?: BuildRead;
 }
+
+const USER_ORIGINS = new Set(["typed", "command", "schedule"]);
 
 export async function buildMachineContext(
 	a: MachineContextArgs
@@ -601,12 +719,12 @@ export async function buildMachineContext(
 		: undefined;
 	// The chat's own typed words are read at the same time: they need nothing from the machine.
 	// `[]` is "no chat"; `undefined` is "could not be read".
-	let chatId: string | undefined;
+	let chatRow: { conversationId: ObjectId } | undefined;
 	const chatWords = within(
 		(async (): Promise<BranchMessages> => {
 			const chat = await a.deps.store.chatOf(a.userId, a.deviceId, userSession);
 			if (!chat) return [];
-			chatId = chat.conversationId.toString();
+			chatRow = chat;
 			return a.deps.store.branchMessages(a.userId, chat.conversationId, chat.messageId);
 		})(),
 		left()
@@ -620,27 +738,42 @@ export async function buildMachineContext(
 	const ownRecent = own.recent ? [...own.recent] : undefined;
 	const ownUsers = [...(own.users ?? [])];
 
-	const ids = [
-		...new Set([
-			...seen.flatMap((m) => (m.clientMessageId ? [m.clientMessageId] : [])),
-			...queued.map((q) => q.id),
-		]),
-	];
-	const origins =
-		ids.length > 0
-			? await within(a.deps.store.origins(a.userId, a.deviceId, userSession, ids), left())
-			: new Map<string, RecordedOrigin>();
+	// Every record of the user's session, read after the transcript: what it says was sent must be
+	// there.
+	const records = (session: string) =>
+		within(
+			Promise.resolve().then(() => a.deps.store.records(a.userId, a.deviceId, session)),
+			left()
+		);
+	const [recorded, ownRecorded] = await Promise.all([
+		records(userSession),
+		rootId ? records(a.sessionId) : undefined,
+	]);
+	const origins = recorded?.records;
+	const present = new Set([...seen.map((m) => m.clientMessageId), ...queued.map((q) => q.id)]);
+	// Sent by the user as far as Cerea knows, and neither in the transcript nor waiting.
+	const missing = [...(origins ?? [])].some(
+		([id, o]) => USER_ORIGINS.has(o.origin) && !present.has(id)
+	);
+	if (a.read) {
+		a.read.sessionIds = [userSession, ...(rootId ? [a.sessionId] : [])];
+		a.read.records = [...(origins?.keys() ?? []), ...(ownRecorded?.records.keys() ?? [])];
+		a.read.chatUnknown = chat === undefined;
+		const conversationId = chatRow?.conversationId;
+		if (conversationId) a.read.chat = { conversationId, userIds: chat?.userIds ?? [] };
+	}
 
 	// Without the origins nothing vouches for any message of the session: its part of part 1 is
 	// missing, and so is part 4, which is checked against the user's words. The chat's own stamped
 	// words do not depend on them and are kept.
 	const split = origins ? splitMessages(seen, origins) : undefined;
 	const waiting = origins ? queuedMessages(queued, origins, seen) : undefined;
-	const userMessages = [
-		...byTime([...(chat ?? []), ...(split?.user ?? [])]),
-		// Typed while the turn runs: newer than everything else.
+	const chatId = chatRow?.conversationId.toString();
+	// The session's messages keep the transcript's order, the waiting ones after it.
+	const { messages: userMessages, contradicted } = mergeByTime(chat ?? [], [
+		...(split?.user ?? []),
 		...(waiting?.user ?? []),
-	];
+	]);
 	const modelPrompts: ModelPromptInput[] = split
 		? (split.model.length > MAX_MODEL_PROMPT_SOURCES
 				? [split.model[0], ...split.model.slice(-(MAX_MODEL_PROMPT_SOURCES - 1))]
@@ -663,6 +796,7 @@ export async function buildMachineContext(
 		...(rootId && recent ? { otherCalls: priorCallsOf(recent, a.request) } : {}),
 		...(ownRecent ? { agentExplanation: explanationOf(ownRecent, a.request) } : {}),
 		modelPrompts,
+		agentBudget: true,
 		reviewedArgs: {
 			...(a.command ? { command: a.command } : {}),
 			...(a.path ? { path: a.path } : {}),
@@ -692,15 +826,27 @@ export async function buildMachineContext(
 		!!chat?.some((m) => !m.origin) ||
 		!!split?.chats.some((id) => id !== chatId) ||
 		(chatId !== undefined && chat?.length === 0) ||
-		// The session: not vouched for, or shortened to be kept.
+		// The session: not vouched for, sent and not there, with a file or a question's answer that
+		// is not shown, in an order not known, or shortened to be kept.
 		!!split?.unvouched ||
 		!!waiting?.unvouched ||
+		!!split?.attached ||
+		!!waiting?.attached ||
+		!!recorded?.more ||
+		missing ||
+		contradicted ||
+		!!ask.asked ||
 		seen.some((m) => m.cut) ||
 		// A sub-agent's own session: the user can write there too.
 		(rootId !== undefined &&
 			(!own.whole ||
 				!!own.queued?.length ||
-				ownUsers.some((m) => m !== brief && !m.sentBy && m.text.trim())));
+				!!own.asked ||
+				// What the user sent there is not shown, whether or not the transcript holds it.
+				!ownRecorded ||
+				ownRecorded.more ||
+				[...ownRecorded.records.values()].some((o) => USER_ORIGINS.has(o.origin)) ||
+				ownUsers.some((m) => m !== brief && !m.sentBy && (m.text.trim() || m.files))));
 	if (notes.length || elsewhere) markUnread(ctx, notes);
 
 	// Nothing shown, because something could not be read; not because nothing matched.

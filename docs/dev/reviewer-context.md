@@ -9,7 +9,7 @@ untrusted fence. Pure code in `src/lib/server/review/context.ts` (no I/O), rende
 
 | Part                | Trusted        | Where it is built from                                                                                                                                                                                   | Budget                                                                                                                           |
 | ------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1. The user's words | yes            | messages of the turn's branch with `origin` `typed` or `schedule`; the first and the most recent, newest last, with dates; older middle ones dropped with a line saying so                               | about 2,000 tokens                                                                                                               |
+| 1. The user's words | yes            | messages of the turn's branch with `origin` `typed` or `schedule`; the first and the most recent, newest last, with dates; older middle ones dropped with a line saying so                               | about 2,000 tokens (chat); 16,000 characters, 4,000 a message (agent sessions on computers)                                      |
 | 2. What the run did | no (fenced)    | up to 10 earlier calls (name, arguments, truncated), the agent's own line, prompts a model wrote, labelled by writer (a schedule's prompt that the chat assistant or an agent wrote, a delegating brief) | about 1,000 tokens, one cap for the whole part (`BUDGET.part2Chars`, 4,000 characters; model prompts take at most 1,200 of them) |
 | 3. Source labels    | no (fenced)    | one label per call from its arguments ("fetched host/path", "read path", "result of connector X"); never the tool output                                                                                 | with part 2                                                                                                                      |
 | 4. Outbound targets | yes (computed) | targets found in the reviewed call's arguments, checked against part 1's text, else the first earlier tool output that held them                                                                         | about 300 tokens                                                                                                                 |
@@ -102,7 +102,8 @@ users on the default follow later updates. The chat's default (`CHAT_DEFAULT_*`)
 **Who wrote a prompt: `codeMessageOrigins`.** Cerea sends a `clientMessageId` with every `session.prompt` and
 `session.command`, and the machine echoes it on the user message (PROTOCOL.md §7). Every send site records
 `{userId, deviceId, sessionId, clientMessageId, origin, at}` (`code/messageOrigins.ts`; also `writer` and
-`conversationId` where they apply), before the send, never the text. Sites: the composer
+`conversationId` where they apply, and `files`, the number of attached files that are not pictures, absent
+when 0 and on rows older than the field), before the send, never the text. Sites: the composer
 (`v1/agents/:id/messages`), a slash command (`/command`), the fork and handoff prompts (`/handoff`, which now
 mints an id), the schedule executor (`scheduleAgentExecutor.ts`) and the chat's `agent_start`/`agent_send`
 (`sendPrompt` in `code/agentSessions.ts`, which takes a `PromptSender`; a new site must pass one). Origins:
@@ -114,6 +115,12 @@ mints an id), the schedule executor (`scheduleAgentExecutor.ts`) and the chat's 
 | `schedule`       | a schedule whose current prompt a person wrote (`promptIsPersons`)                                             | part 1 (header line cut)                                                  |
 | `schedule-model` | a schedule the chat assistant or an agent wrote (`promptWriterOf`: `writer`)                                   | part 2, labelled                                                          |
 | `chat`           | `agent_start` / `agent_send` (`conversationId` and `chatMessageId`, the turn that called the tool, when known) | part 2, labelled                                                          |
+
+A build reads every record of the user's session (and of a sub-agent's own), at most 1,000 rows each
+(`sessionOrigins`, served by the index prefix); more is "not known". A `typed`, `command` or `schedule`
+record with no message in the transcript read or in the queue means something is missing. Records are not
+removed on a revert, a `session.dequeue`, a Stop that drops the queue or a send the machine refuses, so
+such a session stays on the stricter text while the record lives.
 
 Unique index `{userId, deviceId, sessionId, clientMessageId}` (it serves lookups by session), TTL 90 days on
 `at`, removed with the session (`deleteSessionOrigins`, called by the delete route) and registered in
@@ -158,16 +165,25 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
   paged for with `session.history` (50 a page, at most 20 pages) until the start; otherwise the sync has no
   limit, they are taken from the whole snapshot, and only the newest 40 messages are kept as the window of calls.
   They are kept per `userId:deviceId:sessionId` in an LRU of 300 sessions in process memory: without tool parts,
-  each text capped at 16,000 characters (head and tail), at most 200 a session (the first one stays), with the id
-  of the newest message they cover. A later review pages back only until that message is met. If it is never met
+  each text capped at 16,000 characters (head and tail), at most 200 messages and 64,000 characters a session
+  (the first one stays), with the id and time of the newest message they cover, the sync's `epoch` and whether
+  an answered question is in it. A later review pages back only until that message is met. A kept read of
+  another `epoch` (the machine process restarted) is not joined, nor one whose newest message is there with
+  another time. No kept message is dropped by comparing times. If it is never met
   and the start is reached, the session was reverted: what was kept is dropped and only what was read counts.
+  An empty history page, or "more" with no cursor, is never the start: nothing is cached and the next review
+  reads afresh.
   Paging stops at the review's deadline (a page that does not answer in time is given up), runs one at a time per
   key (a second review waits, then pages only what is left), and a read that did not finish keeps its cursor, so
   the next review resumes there. The goal is the first user message, whoever wrote it: if it was not the user's
   it is not part 1.
 - A prompt waiting for the running turn that is recorded `typed` or `schedule` is added as the user's newest
-  message, after all others (for a sub-agent's ask, from the root session's queue). One with no record is not the
-  user's and is ignored. A waiting `command` cannot be shown (its text may be the expanded template).
+  message of the session (for a sub-agent's ask, from the root session's queue). One with no record may be the
+  user's: it is not shown, and requests do not count. A waiting `command` cannot be shown (its text may be the
+  expanded template).
+- A user's message with attached files that are not pictures (`files` of its record, or its transcript `file`
+  parts; `files` of a waiting prompt when the record has none) gets the line `[n attached file(s), not shown]`,
+  also when it has no text. The chat's messages get the same line from their `files`.
 - **The same command already ran.** When earlier calls that finished have the reviewed call's command (whitespace
   normalised), a trusted line says how many times: "The same command already ran N time(s) earlier in this
   session." It counts over the window and, for a sub-agent, over the root's window too, and quotes no call. Of the
@@ -184,7 +200,9 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
   never the expanded template. For a session with a chat (`agentSessionChats`, else the newest `chat` origin
   record) the chat's branch (`branchMessagesOf`: the path to the turn that sent the prompt, `chatMessageId`,
   and on to the newest message that came after it, else to the conversation's newest message, through part 1's
-  `userMessagesOf`) is added; only its `typed` and `schedule` messages count. All are ordered by date.
+  `userMessagesOf`) is added; only its `typed` and `schedule` messages count. The two are merged by the send's
+  server time (`at` of the record; the machine's `createdAt` only without one), each keeping its own order: the
+  session's is the transcript's, then the queue's. Times that contradict an order leave requests not counting.
 - Parts 2 and 3: `chat` and `schedule-model` messages as model prompts (the first and the last two, labelled
   "the chat assistant", "the chat assistant (schedule)", "a coding agent (schedule)"); the tool parts of the
   window as calls (name, input, source label), the reviewed call left out, the unfinished calls of its own
@@ -212,15 +230,31 @@ rules, the length, cap, health and grant checks, and never for a relayed ask, `j
 - a message left out of part 1 or shortened in it (the 2,500-character and 8,000-character budgets), or cut to
   the 16,000 characters that are kept;
 - a user message of the session that nothing vouches for (no id, no record, a second use of an id, a `command`
-  id without the marker), and a waiting slash command;
+  id without the marker), a waiting prompt with no record, and a waiting slash command;
+- a `typed`, `command` or `schedule` record with no message, or more than 1,000 records;
+- an attached file that is not a picture, on a message of the session, a waiting prompt or the chat;
+- an answered question in what was read: a completed tool call of `question`, `plan_enter`, `plan_exit`
+  (opencode), galopin's `ask_user` under any engine's name, a call with a `questions` list, or galopin's
+  "The person answered:" output; in the chat, any `ask_user_question` call on the branch read;
+- times that contradict the transcript's order;
 - a chat that prompted the session and was not the one read, or the read one giving nothing; a message of the
-  chat with no recorded origin; one written after the sending turn outside the branch read;
-- for a sub-agent: its own session not read to the start, a prompt waiting in it, or a message of its own other
-  than the first that no other session sent;
+  chat with no recorded origin; one written after the sending turn (with no known turn: at any time) outside
+  the branch read;
+- for a sub-agent: its own session not read to the start, a prompt waiting in it, an answered question in it,
+  a record of the user's own for it, or a message of its own other than the first that no other session sent;
 - no list of earlier calls.
 
-Not detected: what the user answered on a question card (it is a tool's output), and a message written into an
-intermediate session between a sub-agent and its root.
+Not detected: a question card answered in a session that is not read (another sub-agent's), an MCP form
+answered in the chat, an attached file on an ACP session's message recorded before `files` existed (its
+transcript holds only the text), and a message typed on the computer into an intermediate session between a
+sub-agent and its root.
+
+**Checked again before an allow** (`service.ts`, `nothingNew`). When the policy that allowed is the one that
+counts requests, or a custom one sent with a context, `newerUserWords` looks just before the reply, within
+`RECHECK_MS` (1 s), for a `typed`, `command` or `schedule` record of the session (and root) that the build did
+not read, and for a chat-started session a user message in the chat that was not there. One found, a failure,
+a timeout or a chat the build could not read: the ask comes to the user. The fast read-only path asks no
+model and is not touched.
 
 ## Evaluation
 

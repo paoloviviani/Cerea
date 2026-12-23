@@ -5,12 +5,29 @@
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { lastChatOf, originsOf } from "#lib/server/code/messageOrigins.ts";
+import {
+	hasUserRecordBesides,
+	lastChatOf,
+	sessionOrigins,
+} from "#lib/server/code/messageOrigins.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import type { Message } from "#lib/types/Message.ts";
+import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";
+import { ASK_USER_QUESTION_TOOL_NAME } from "#lib/server/askUserQuestion.ts";
+import { isUnseenFile, withAttachedLine } from "./context";
 import type { BranchMessages, ContextStore } from "./machineContext";
 import { userMessagesOf } from "./runHistory";
+
+/** A call of the chat's question card (or its result): what the user answered is not read. */
+function isQuestion(u: MessageUpdate): boolean {
+	const named = u as { call?: { name?: string }; result?: { call?: { name?: string } } };
+	return (
+		u.type === MessageUpdateType.Tool &&
+		(named.call?.name === ASK_USER_QUESTION_TOOL_NAME ||
+			named.result?.call?.name === ASK_USER_QUESTION_TOOL_NAME)
+	);
+}
 
 /**
  * The user messages on a conversation's current branch: the path from the root to its newest
@@ -18,7 +35,9 @@ import { userMessagesOf } from "./runHistory";
  * `leafId` is the chat's own turn (the message that called `agent_start` or `agent_send`): the path
  * goes on to the newest message that came after it, so a later "don't" is read. When it is absent,
  * or no longer in the conversation, the newest message is the leaf. `unread` is set when the user
- * wrote after that turn outside the path read (an edit of an earlier message, say).
+ * wrote after that turn outside the path read (an edit of an earlier message, say; with no known
+ * turn, anywhere outside it), attached a file that is not an image (a line says so), or the path
+ * holds a question card, whose answer is not read.
  */
 export async function branchMessagesOf(
 	userId: ObjectId,
@@ -36,6 +55,10 @@ export async function branchMessagesOf(
 				"messages.content": 1,
 				"messages.origin": 1,
 				"messages.createdAt": 1,
+				"messages.files.mime": 1,
+				"messages.updates.type": 1,
+				"messages.updates.call.name": 1,
+				"messages.updates.result.call.name": 1,
 			},
 		}
 	);
@@ -45,16 +68,43 @@ export async function branchMessagesOf(
 		turn < 0 ? all.at(-1) : (all.findLast((m) => m.ancestors?.includes(all[turn].id)) ?? all[turn]);
 	if (!conv || !leaf) return [];
 	const path = buildSubtree(conv as { messages: Message[]; rootMessageId?: string }, leaf.id);
-	const out: BranchMessages = userMessagesOf(path);
+	const files = path
+		.filter((m) => m.from === "user")
+		.map((m) => (m.files ?? []).filter((f) => isUnseenFile(f.mime ?? "")).length);
+	const out: BranchMessages = userMessagesOf(path).map((m, i) => ({
+		...m,
+		text: withAttachedLine(m.text, files[i]),
+	}));
 	const read = new Set(path.map((m) => m.id));
-	if (turn >= 0 && all.slice(turn + 1).some((m) => m.from === "user" && !read.has(m.id))) {
+	out.userIds = all.filter((m) => m.from === "user").map((m) => m.id);
+	if (
+		// `turn` is -1 with no known turn: then anything the user wrote off the path counts.
+		all.slice(turn + 1).some((m) => m.from === "user" && !read.has(m.id)) ||
+		files.some((n) => n > 0) ||
+		path.some((m) => m.updates?.some(isQuestion))
+	) {
 		out.unread = true;
 	}
 	return out;
 }
 
 export const realContextStore: ContextStore = {
-	origins: originsOf,
+	records: sessionOrigins,
+	newerUserWords: async (userId, { deviceId, sessionIds, records, chat }) => {
+		if (await hasUserRecordBesides(userId, deviceId, sessionIds, records)) return true;
+		if (!chat) return false;
+		const newer = await collections.conversations.findOne(
+			{
+				_id: chat.conversationId,
+				userId: await ownerFilterValue(userId),
+				messages: {
+					$elemMatch: { from: "user", origin: { $ne: "wake" }, id: { $nin: chat.userIds } },
+				},
+			},
+			{ projection: { _id: 1 } }
+		);
+		return !!newer;
+	},
 	chatOf: async (userId, deviceId, sessionId) => {
 		const row = await collections.agentSessionChats.findOne(
 			{ userId: await ownerFilterValue(userId), deviceId, sessionId },

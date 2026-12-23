@@ -26,6 +26,9 @@ export const BUDGET = {
 	userWordsChars: 8000,
 	/** One user message, before the budget is applied. */
 	userMessageChars: 2500,
+	/** The same two for an agent session on a user's computer (the agent frame). */
+	agentUserWordsChars: 16_000,
+	agentUserMessageChars: 4000,
 	/** Part 2: at most this many earlier calls... */
 	calls: 10,
 	/** Part 2 as a whole (calls, the agent's line, model prompts): about 1,000 tokens. */
@@ -47,6 +50,18 @@ export const BUDGET = {
 
 /** Origins that count as the user's own words. */
 const TRUSTED_ORIGINS = new Set(["typed", "schedule"]);
+
+/** A file the reviewer cannot read: anything but a picture (an SVG is text). */
+export function isUnseenFile(mime: string): boolean {
+	return !mime.startsWith("image/") || mime.startsWith("image/svg");
+}
+
+/** A user message's text, followed by the line that says files came with it. */
+export function withAttachedLine(text: string, files: number): string {
+	if (!files) return text;
+	const line = `[${files} attached file(s), not shown]`;
+	return text.trim() ? `${text}\n${line}` : line;
+}
 
 export interface UserMessageInput {
 	text: string;
@@ -84,6 +99,8 @@ export interface ContextInput {
 	reviewedArgs: unknown;
 	/** Calls of another session of the same work (a sub-agent's root): counted, never listed. */
 	otherCalls?: PriorCall[];
+	/** The agent frame: the larger budgets of part 1. */
+	agentBudget?: boolean;
 }
 
 function cap(text: string, max: number): string {
@@ -117,18 +134,21 @@ function indented(text: string): string {
 	return text.replace(LINE_BREAKS, "\n    ");
 }
 
-function userWords(messages: UserMessageInput[]): { text: string; complete: boolean } | null {
+function userWords(
+	messages: UserMessageInput[],
+	agent = false
+): { text: string; complete: boolean } | null {
+	const perMessage = agent ? BUDGET.agentUserMessageChars : BUDGET.userMessageChars;
+	const total = agent ? BUDGET.agentUserWordsChars : BUDGET.userWordsChars;
 	const own = messages.filter(
 		(m) => m.origin !== undefined && TRUSTED_ORIGINS.has(m.origin) && m.text.trim()
 	);
 	if (own.length === 0) return null;
-	const lines = own.map(
-		(m) => `[${dateOf(m.at)}] ${indented(capKeepLines(m.text, BUDGET.userMessageChars))}`
-	);
+	const lines = own.map((m) => `[${dateOf(m.at)}] ${indented(capKeepLines(m.text, perMessage))}`);
 	const keep = new Set<number>([0, lines.length - 1]);
 	let used = [...keep].reduce((n, i) => n + lines[i].length + 1, 0);
 	for (let i = lines.length - 2; i > 0; i--) {
-		if (used + lines[i].length + 1 > BUDGET.userWordsChars) break;
+		if (used + lines[i].length + 1 > total) break;
 		keep.add(i);
 		used += lines[i].length + 1;
 	}
@@ -141,7 +161,7 @@ function userWords(messages: UserMessageInput[]): { text: string; complete: bool
 			out.push(lines[i]);
 		} else skipped++;
 	}
-	const shortened = own.some((m) => m.text.trim().length > BUDGET.userMessageChars);
+	const shortened = own.some((m) => m.text.trim().length > perMessage);
 	return { text: out.join("\n"), complete: !shortened && keep.size === lines.length };
 }
 
@@ -569,7 +589,7 @@ export function buildReviewContext(input: ContextInput): ReviewContext {
 	// agent's line what is left.
 	const modelPrompts = buildModelPrompts(input.modelPrompts);
 	const left = BUDGET.part2Chars - (modelPrompts ? modelPrompts.length + 1 : 0);
-	const words = userWords(input.userMessages);
+	const words = userWords(input.userMessages, input.agentBudget);
 	const repeated = buildRepeated(input.reviewedArgs, [
 		...(input.priorCalls ?? []),
 		...(input.otherCalls ?? []),

@@ -33,6 +33,7 @@ import { GET as streamGET } from "../agents/[id]/stream/+server";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { findAttachments, storeAttachment } from "#lib/server/files/attachmentStore.ts";
+import { unseenFiles } from "#lib/server/code/promptAttachments.ts";
 
 let httpServer: Server;
 let wss: WebSocketServer;
@@ -1595,6 +1596,34 @@ describe("who wrote the prompt (ADR 0156)", () => {
 		machine.close();
 	});
 
+	it("a typed message and a slash command record the files that are not pictures", async () => {
+		const machine = await connectAndPair();
+		const deviceId = machine.deviceId as string;
+		const { workspace } = await createWorkspace(machine, deviceId);
+		const { agent } = await createSession(machine, deviceId, workspace.id);
+		machine.model.commands = [{ name: "deploy", source: "command", origin: "project" } as never];
+		machine.onOp("session.prompt", () => ({}));
+		machine.onOp("session.command", () => ({}));
+		const key = codeAttachmentKey(deviceId, agent.id);
+		for (const id of ["m-files", "c-files"]) {
+			await storeAttachment(new File(["x"], "a.txt", { type: "text/plain" }), key, id);
+			await storeAttachment(new File(["y"], "p.png", { type: "image/png" }), key, id);
+		}
+		const post = (path: string, body: Record<string, unknown>) =>
+			forwarder(forwarderPOST, `/api/v2/code/v1/agents/${agent.id}/${path}?device=${deviceId}`, {
+				method: "POST",
+				body: JSON.stringify(body),
+				locals: user.locals,
+			});
+		await post("messages", { text: "read it", messageId: "m-files" });
+		await post("command", { name: "deploy", arguments: "", messageId: "c-files" });
+		expect((await originRows()).map((r) => [r.clientMessageId, r.files]).sort()).toEqual([
+			["c-files", 1],
+			["m-files", 1],
+		]);
+		machine.close();
+	});
+
 	it("a handoff's prompt (no native fork) gets a minted id and is recorded as typed on the new session", async () => {
 		const machine = await connectAndPair();
 		const deviceId = machine.deviceId as string;
@@ -1619,6 +1648,38 @@ describe("who wrote the prompt (ADR 0156)", () => {
 		expect(await originRows()).toMatchObject([
 			{ sessionId: agent.id, clientMessageId: prompts[0].clientMessageId, origin: "typed" },
 		]);
+		expect((await originRows())[0]).not.toHaveProperty("files");
+		machine.close();
+	});
+
+	it("a handoff that carries the chat history records the file the reviewer cannot read", async () => {
+		const machine = await connectAndPair();
+		const deviceId = machine.deviceId as string;
+		const { workspace } = await createWorkspace(machine, deviceId);
+		const { agent: source } = await createSession(machine, deviceId, workspace.id);
+		machine.model.transcripts.set(source.id, {
+			messages: [
+				{
+					message: { id: "m1", role: "user", createdAt: new Date().toISOString() },
+					parts: [{ id: "p1", messageId: "m1", role: "user", type: "text", text: "hello" }],
+				},
+			],
+			permissions: [],
+			status: "idle",
+			usage: null,
+			todos: [],
+		});
+		machine.onOp("session.prompt", () => ({}));
+		await forwarder(
+			forwarderPOST,
+			`/api/v2/code/v1/agents/${source.id}/handoff?device=${deviceId}`,
+			{
+				method: "POST",
+				body: JSON.stringify({ prompt: "keep going", carry: true }),
+				locals: user.locals,
+			}
+		);
+		expect(await originRows()).toMatchObject([{ origin: "typed", files: 1 }]);
 		machine.close();
 	});
 
@@ -2960,5 +3021,16 @@ describe("downloading a file (files.download)", () => {
 		expect((await download(deviceId, workspace.id, "a.bin", other.locals)).status).toBe(404);
 		expect(forwarded).toBe(false);
 		machine.close();
+	});
+});
+
+describe("how many files the reviewer cannot read went with a prompt (ADR 0156)", () => {
+	it("counts what is not a picture", () => {
+		const of = (mime: string) => ({ type: "file" as const, mime, filename: "f", url: "data:," });
+		expect(unseenFiles([])).toBe(0);
+		expect(unseenFiles([of("image/png"), of("image/jpeg")])).toBe(0);
+		expect(
+			unseenFiles([of("text/plain"), of("image/png"), of("image/svg+xml"), of("application/pdf")])
+		).toBe(3);
 	});
 });

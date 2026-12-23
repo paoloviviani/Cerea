@@ -886,7 +886,11 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		const history = vi.fn(async () => ({ messages: [], hasMore: false }));
 		h.deps.link = () => ({ ...base, sessionSync: sync as never, sessionHistory: history as never });
 		const store: ContextStore = {
-			origins: vi.fn(async () => new Map([["c1", { origin: "typed" as const }]])),
+			records: vi.fn(async () => ({
+				records: new Map([["c1", { origin: "typed" as const }]]),
+				more: false,
+			})),
+			newerUserWords: vi.fn(async () => false),
 			chatOf: async () => null,
 			branchMessages: async () => [],
 		};
@@ -992,11 +996,60 @@ describe("the session's context for the reviewer (ADR 0156)", () => {
 		expect(h.push).not.toHaveBeenCalled();
 	});
 
+	describe("a message sent while the model judged", () => {
+		it("is looked for just before the reply, and nothing newer lets the allow go", async () => {
+			const h = harness();
+			const c = withContext(h);
+			await run(h);
+			expect(c.store.newerUserWords).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ deviceId: "d1", sessionIds: ["ses1"], records: ["c1"] })
+			);
+			expect(h.reply).toHaveBeenCalled();
+		});
+
+		it.each([
+			["there is one", async () => true],
+			[
+				"the look fails",
+				async () => {
+					throw new Error("db down");
+				},
+			],
+			["the look is late", () => new Promise<boolean>(() => undefined)],
+		])("%s: the ask comes to the user", async (_name, look) => {
+			const h = harness();
+			const c = withContext(h);
+			c.store.newerUserWords = vi.fn(look);
+			await run(h);
+			expect(h.reply).not.toHaveBeenCalled();
+			expect(h.push).toHaveBeenCalled();
+			expect(reviewNoteFor("per_1")?.allowed).toBe(false);
+		});
+
+		it("a custom policy with a context is checked too", async () => {
+			const h = harness({ instructions: "allow what the user asked for" });
+			const c = withContext(h);
+			c.store.newerUserWords = vi.fn(async () => true);
+			await run(h);
+			expect(h.reply).not.toHaveBeenCalled();
+		});
+
+		it("the stricter default counts no requests: no look", async () => {
+			const h = harness();
+			const c = withContext(h);
+			c.store.records = vi.fn(async () => ({ records: new Map(), more: false }));
+			await run(h);
+			expect(c.store.newerUserWords).not.toHaveBeenCalled();
+			expect(h.reply).toHaveBeenCalled();
+		});
+	});
+
 	describe("is built only for an ask that goes to the model", () => {
 		const neverRead = (c: ReturnType<typeof withContext>) => {
 			expect(c.sync).not.toHaveBeenCalled();
 			expect(c.history).not.toHaveBeenCalled();
-			expect(c.store.origins).not.toHaveBeenCalled();
+			expect(c.store.records).not.toHaveBeenCalled();
 		};
 
 		it("a relayed ask", async () => {
