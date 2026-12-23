@@ -323,7 +323,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/agents/[id]/usage`                                              | GET         | a session's metered usage          | 3     |
 | `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments        | 3     |
 | `/api/v2/code/attachments/[key]/[sha256]`                                     | GET         | download one                       | 3     |
-| `/api/v2/code/workspaces/[id]/files-events`                                   | GET, stream | changes to open files              | 3     |
+| `/api/v2/code/workspaces/[id]/files-events`                                   | GET, stream | changes to open files †            | 3     |
 | `/api/v2/code/v1/permissions/pending`                                         | GET         | approvals waiting                  | 3     |
 | `/api/v2/code/v1/profiles`                                                    | GET POST    | a computer's delegate profiles     | 3     |
 | `/api/v2/code/v1/providers`                                                   | GET         | providers on a computer            | 3     |
@@ -368,20 +368,20 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/v1/workspaces/[id=codeId]/agents`              | GET      | its sessions                 | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/archive`             | POST     | archive †                    | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/title`               | POST     | rename †                     | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files`               | GET      | list a folder                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/content`       | GET POST | read and save a file         | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/delete`        | POST     | delete                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/download`      | GET      | download a file              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/find`          | GET      | find by name                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/grep`          | GET      | search contents              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/raw`           | GET      | file bytes for a preview     | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/stat`          | GET      | one file's details           | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/status`        | GET      | changed files                | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/begin`  | POST     | start an upload              | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/chunk`  | POST     | send a piece                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/commit` | POST     | finish                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/abort`  | POST     | cancel                       | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/files/zip`           | GET      | download a folder            | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files`               | GET      | list a folder †              | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/content`       | GET POST | read and save a file †       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/delete`        | POST     | delete †                     | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/download`      | GET      | download a file †            | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/find`          | GET      | find by name †               | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/grep`          | GET      | search contents †            | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/raw`           | GET      | file bytes for a preview †   | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/stat`          | GET      | one file's details †         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/status`        | GET      | changed files †              | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/begin`  | POST     | start an upload †            | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/chunk`  | POST     | send a piece †               | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/commit` | POST     | finish †                     | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/upload/abort`  | POST     | cancel †                     | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/files/zip`           | GET      | download a folder †          | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/git/branch`          | POST     | switch or create a branch †  | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/git/branches`        | GET      | list branches †              | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/git/commit`          | POST     | commit †                     | 3     |

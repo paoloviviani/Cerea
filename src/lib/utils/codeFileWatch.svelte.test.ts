@@ -55,7 +55,9 @@ describe("the live-refresh stream", () => {
 		const onOpen = vi.fn();
 		const stop = start({ onChange, onOpen });
 		const [source] = FakeSource.all;
-		expect(source.url).toContain("/workspaces/ws/files-events?device=d&path=.&path=src");
+		expect(source.url).toContain(
+			"/api/v3/workspaces/files/events?computerId=d&workspaceId=ws&path=.&path=src"
+		);
 		source.emit("ready");
 		expect(onOpen).toHaveBeenCalledTimes(1);
 		source.emit("changed", JSON.stringify({ paths: ["a.ts"], overflow: false }));
