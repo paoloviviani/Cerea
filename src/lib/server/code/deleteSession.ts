@@ -8,6 +8,7 @@ import { logger } from "#lib/server/logger.ts";
 import { deleteSessionOrigins } from "#lib/server/code/messageOrigins.ts";
 import { deleteSessionReviewMarks } from "#lib/server/code/reviewMarks.ts";
 import {
+	isListingIncomplete,
 	isSessionAlreadyGone,
 	isUntracked,
 	lookUpSession,
@@ -118,6 +119,8 @@ export async function deleteCodeSessionForPanel(
 	try {
 		return await deleteCodeSession(link, device, sessionId);
 	} catch (err) {
+		// Nothing was sent to the engine: say the session was not deleted.
+		if (isListingIncomplete(err)) throw new OpError("backend", SESSION_NOT_KNOWN);
 		if (err instanceof OpError && err.details?.linkLost === true) {
 			throw new OpError(
 				"unavailable",

@@ -38,10 +38,12 @@ is `docs/adr/0106-chat-drives-agent-sessions.md` in the ai-stack repository, the
 - Whether a session is there is asked with `lookUpSession` (`code/sessionRemoval.ts`): galopin goes on
   tracking a deleted session, so "gone" arrives as the engine's own refusal; `not_found` means only
   that galopin does not track the id, so the sessions are listed again before it counts as gone. A listing
-  that is not whole (`complete: false`, or `unavailable` with `reason: listing_incomplete`) makes it unknown.
+  that is not whole (`complete: false`, `fromMemory: true` for an engine that cannot list, or `unavailable` with `reason: listing_incomplete`) makes it unknown.
 - "Deleted" is said only when the engine confirmed it: `session.delete` answers `{confirmed: true}`
   (PROTOCOL.md §6). An older galopin answers `{}`, which counts on opencode only; elsewhere the delete is
-  reported as unconfirmed and nothing Cerea holds is removed. galopin deletes on ACP engines with
+  reported as unconfirmed and the delete itself removes nothing Cerea holds (the sweep
+  of file copies, `agentSessionSweep.ts`, can still remove them after 7 days if the machine no longer
+  lists the session and `session.get` answers `not_found`). galopin deletes on ACP engines with
   `session/delete`, on Vibe with its `_session/delete` extension, and otherwise answers `unsupported`.
 - A saved default model is matched to a computer's list with `findOfferedModel` (`utils/activeModel.ts`).
 - Rules to keep: only the caller's own devices (any other id reads as not existing); the 7-day

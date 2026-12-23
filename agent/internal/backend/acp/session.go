@@ -259,6 +259,22 @@ func (r *registry) get(id string) (*sessionState, bool) {
 func (r *registry) getOrCreate(id, workspaceDir string) *sessionState {
 	r.sessionMu.Lock()
 	defer r.sessionMu.Unlock()
+	return r.getOrCreateLocked(id, workspaceDir)
+}
+
+// getOrCreateListed is getOrCreate for a session the agent listed: false for one
+// deleted through galopin, checked under the same lock so that a delete running
+// at the same time cannot bring it back.
+func (r *registry) getOrCreateListed(id, workspaceDir string) (*sessionState, bool) {
+	r.sessionMu.Lock()
+	defer r.sessionMu.Unlock()
+	if r.gone[id] {
+		return nil, false
+	}
+	return r.getOrCreateLocked(id, workspaceDir), true
+}
+
+func (r *registry) getOrCreateLocked(id, workspaceDir string) *sessionState {
 	if st, ok := r.sessions[id]; ok {
 		// A notification can arrive before session/new's answer (Vibe sends the
 		// command list first) and create the state with no workspace: the caller

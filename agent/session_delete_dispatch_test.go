@@ -134,7 +134,11 @@ func TestSessionListSaysWhenItIsNotWhole(t *testing.T) {
 	if res["complete"] != false || len(res["sessions"].([]backend.Session)) != 1 {
 		t.Errorf("one workspace failed: %v", res)
 	}
-	back.failing[live] = true
+	back.failing[second.Path], back.memory = false, true
+	if res, _ := list(); res["fromMemory"] != true || res["complete"] != nil {
+		t.Errorf("an engine that cannot list: %v", res)
+	}
+	back.failing[live], back.failing[second.Path] = true, true
 	if _, code := list(); code != "backend" {
 		t.Errorf("every workspace failed: %q", code)
 	}

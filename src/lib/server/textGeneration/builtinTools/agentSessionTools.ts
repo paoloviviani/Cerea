@@ -6,6 +6,7 @@ import { collections } from "#lib/server/database.ts";
 import { codeAgentsAccessFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { deleteCodeSession, isDeleteUnconfirmed } from "#lib/server/code/deleteSession.ts";
 import {
+	isListingIncomplete,
 	isSessionAlreadyGone,
 	isUntracked,
 	lookUpSession,
@@ -199,7 +200,7 @@ const offline = (device: CodeDevice) =>
 
 function opMessage(err: unknown, what: string): string {
 	if (err instanceof OpError) {
-		return err.code === "unavailable"
+		return err.code === "unavailable" && err.details?.linkLost === true
 			? `The computer went offline while ${what}.`
 			: `${what}: ${err.message}`;
 	}
@@ -293,7 +294,7 @@ async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 			if (!isMachineOnline(id)) return { id, name: device.name, state: "offline" as const };
 			const link = new MachineLink(id);
 			try {
-				const [{ workspaces }, { sessions, complete }] = await Promise.all([
+				const [{ workspaces }, { sessions, complete, fromMemory }] = await Promise.all([
 					link.workspaceList(),
 					link.sessionList(),
 				]);
@@ -302,7 +303,7 @@ async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 					name: device.name,
 					state: "online" as const,
 					workspaces: workspaces.map((w) => ({ id: w.id, name: w.name })),
-					...(complete === false
+					...(complete === false || fromMemory
 						? {
 								note: "Some sessions could not be listed: one missing here is not known to be gone.",
 							}
@@ -1231,6 +1232,13 @@ function deleteFailure(err: unknown, kept: string): { outcome: string; error: st
 		return {
 			outcome: "unconfirmed",
 			error: `${opMessage(err, "deleting the session")} Do not say it was deleted. Tell the user.`,
+		};
+	}
+	// galopin could not look the session up, so it sent the engine nothing.
+	if (isListingIncomplete(err)) {
+		return {
+			outcome: "failed",
+			error: `${kept}: the computer could not list all its sessions, so this one could not be checked. Tell the user, and try again later.`,
 		};
 	}
 	const code = err instanceof OpError ? err.code : undefined;

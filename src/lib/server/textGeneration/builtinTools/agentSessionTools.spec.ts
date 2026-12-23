@@ -250,6 +250,12 @@ describe("agent_sessions", () => {
 		).toEqual([]);
 	});
 
+	it("says when the list is only what the computer has seen since it started", async () => {
+		machine.onOp("session.list", () => ({ sessions: [], fromMemory: true }));
+		const out = parse(await run(AGENT_SESSIONS_TOOL_NAME, {}));
+		expect((out.machines as Array<{ note?: string }>)[0].note).toContain("not known to be gone");
+	});
+
 	it("says a machine that is away is offline", async () => {
 		await machine.close();
 		await waitOffline(deviceId);
@@ -1939,8 +1945,24 @@ describe("agent_delete", () => {
 		machine.onOp("session.delete", () => {
 			throw new OpError("unavailable", "the engine did not answer");
 		});
-		expect(errorOf(await del(session.id))).toContain("not known whether the session was deleted");
+		const error = errorOf(await del(session.id));
+		expect(error).toContain("not known whether the session was deleted");
+		expect(error).toContain("the engine did not answer");
+		expect(error).not.toContain("offline");
 		expect(await lastAudit()).toMatchObject({ outcome: "unknown" });
+	});
+
+	it("says NOT deleted when galopin could not look the session up to delete it", async () => {
+		const session = await started();
+		machine.onOp("session.delete", () => {
+			throw new OpError("unavailable", "not all listed", { reason: "listing_incomplete" });
+		});
+		const error = errorOf(await del(session.id));
+		expect(error).toContain("NOT deleted");
+		expect(error).toContain("could not be checked");
+		expect(error).not.toContain("offline");
+		expect(await rows()).toHaveLength(1);
+		expect(await lastAudit()).toMatchObject({ outcome: "failed" });
 	});
 
 	it("looks once more that it is idle, just before the delete", async () => {

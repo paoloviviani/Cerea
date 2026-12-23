@@ -73,10 +73,13 @@ func (b *Backend) ListSessionsComplete(ctx context.Context, workspaceDir string)
 			}
 			for _, sm := range asMaps(getSlice(m, "sessions")) {
 				id := getStr(sm, "sessionId", "id")
-				if id == "" || !sameDir(getStr(sm, "cwd"), workspaceDir) || b.reg.isGone(id) {
+				if id == "" || !sameDir(getStr(sm, "cwd"), workspaceDir) {
 					continue
 				}
-				st := b.reg.getOrCreate(id, workspaceDir)
+				st, ok := b.reg.getOrCreateListed(id, workspaceDir)
+				if !ok {
+					continue
+				}
 				st.mu.Lock()
 				if st.title == "" {
 					st.title = getStr(sm, "title")
@@ -283,15 +286,21 @@ func (b *Backend) deleteInAgent(ctx context.Context, sessionID string) error {
 		return nil
 	}
 	b.cfg.Logf("acp: %s %s: %v", method, sessionID, err)
+	var re *rpcError
+	answered := errors.As(err, &re) && !re.lost
+	// With the extension nothing was closed first, so an agent that does not know
+	// the method did nothing to the session.
+	if answered && re.Code == -32601 && b.cfg.DeleteExtension {
+		letGo = false
+	}
 	// The agent may hold the session no longer: the next prompt opens it again.
 	if st, ok := b.reg.get(sessionID); ok && letGo {
 		st.mu.Lock()
 		st.active = false
 		st.mu.Unlock()
 	}
-	var re *rpcError
 	switch {
-	case !errors.As(err, &re) || re.lost:
+	case !answered:
 		return backend.ErrDeleteNoAnswer
 	case re.Code == -32601:
 		return backend.ErrDeleteUnsupported

@@ -43,4 +43,13 @@ describe("deleteCodeSession", () => {
 			"not known whether the session was deleted"
 		);
 	});
+
+	it("tells the panel nothing was deleted when the session could not be looked up", async () => {
+		const unlisted = link(async () => {
+			throw new OpError("unavailable", "not all listed", { reason: "listing_incomplete" });
+		});
+		await expect(deleteCodeSessionForPanel(unlisted, device("opencode"), "s1")).rejects.toThrow(
+			"so it was not deleted"
+		);
+	});
 });

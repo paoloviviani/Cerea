@@ -618,6 +618,10 @@ func (mc *machine) opSessionList(ctx context.Context, args json.RawMessage) (any
 	if !complete {
 		res["complete"] = false
 	}
+	// Not complete:false, which Cerea reads as "try again": this never changes.
+	if mc.listsFromMemory() {
+		res["fromMemory"] = true
+	}
 	return res, nil
 }
 
@@ -630,13 +634,16 @@ func (mc *machine) listSessions(ctx context.Context, dir string) ([]backend.Sess
 	return sessions, err == nil, err
 }
 
+// listsFromMemory says the engine cannot list sessions (backend.MemoryLister).
+func (mc *machine) listsFromMemory() bool {
+	m, ok := mc.back.(backend.MemoryLister)
+	return ok && m.ListsFromMemory()
+}
+
 // listEverywhere lists every workspace, archived ones included, and tracks what it
 // finds. complete says an id missing from the answer is on none of them.
 func (mc *machine) listEverywhere(ctx context.Context) (ids map[string]bool, complete bool) {
-	ids, complete = map[string]bool{}, true
-	if m, ok := mc.back.(backend.MemoryLister); ok && m.ListsFromMemory() {
-		complete = false
-	}
+	ids, complete = map[string]bool{}, !mc.listsFromMemory()
 	for _, w := range mc.workspaces.List(true) {
 		sessions, whole, err := mc.listSessions(ctx, w.Path)
 		complete = complete && whole && err == nil

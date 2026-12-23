@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"galopin/internal/backend"
@@ -173,6 +176,50 @@ func TestDeleteSessionWithTheExtension(t *testing.T) {
 	// Never closed first: Vibe's delete needs the live session to know what it saved.
 	if len(fa.called("_session/delete")) != 1 || len(fa.called("session/close")) != 0 || len(fa.called("session/delete")) != 0 {
 		t.Fatalf("extension/close/delete = %d/%d/%d", len(fa.called("_session/delete")), len(fa.called("session/close")), len(fa.called("session/delete")))
+	}
+}
+
+func TestAnExtensionTheAgentDoesNotKnowLeavesTheSessionHeld(t *testing.T) {
+	b, fa := newTestBackendCfg(t, false, func(c *Config) { c.DeleteExtension = true })
+	fa.hook = answer("_session/delete", &rpcError{Code: -32601, Message: "Method not found"})
+	st := b.reg.getOrCreate("old", "/w")
+	st.mu.Lock()
+	st.active = true
+	st.mu.Unlock()
+	if err := b.DeleteSession(context.Background(), "/w", "old"); !errors.Is(err, backend.ErrDeleteUnsupported) {
+		t.Fatal(err)
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.active {
+		t.Fatal("nothing was done, so the agent still holds it")
+	}
+}
+
+// A delete running while a listing is read must not be undone by the listing.
+func TestAListingDoesNotBringBackASessionDeletedMeanwhile(t *testing.T) {
+	r := newRegistry()
+	for round := 0; round < 2000; round++ {
+		id := strconv.Itoa(round)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				for range 20 {
+					r.getOrCreateListed(id, "/w")
+				}
+			}()
+		}
+		close(start)
+		runtime.Gosched()
+		r.delete(id)
+		wg.Wait()
+		if _, ok := r.get(id); ok {
+			t.Fatalf("round %d: the deleted session is back", round)
+		}
 	}
 }
 

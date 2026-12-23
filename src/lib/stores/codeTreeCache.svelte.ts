@@ -100,11 +100,28 @@ async function readDeviceTree(deviceId: string): Promise<void> {
 		return;
 	}
 	const workspaces = reconcileById(prev.workspaces, fresh.workspaces);
-	const agents = reconcileById(prev.agents, fresh.agents);
+	const agents = reconcileById(
+		prev.agents,
+		fresh.partial ? withUnlisted(prev.agents, fresh) : fresh.agents
+	);
 	if (workspaces !== prev.workspaces) prev.workspaces = workspaces;
 	if (agents !== prev.agents) prev.agents = agents;
 	if (prev.off) prev.off = false;
 	if (!!prev.partial !== fresh.partial) prev.partial = fresh.partial;
+}
+
+/** A partial listing does not say a session is gone: keep the rows it left out,
+ * except those of a workspace that is itself no longer there. */
+function withUnlisted(
+	prev: CodeAgentSession[],
+	fresh: { workspaces: CodeWorkspace[]; agents: CodeAgentSession[] }
+): CodeAgentSession[] {
+	const listed = new Set(fresh.agents.map((a) => a.id));
+	const workspaces = new Set(fresh.workspaces.map((w) => w.id));
+	return [
+		...fresh.agents,
+		...prev.filter((a) => !listed.has(a.id) && workspaces.has(a.workspaceId)),
+	];
 }
 
 /** One interval for every mounted consumer (the nav tree, the Recent list, each

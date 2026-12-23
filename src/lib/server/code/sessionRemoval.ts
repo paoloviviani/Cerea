@@ -39,7 +39,7 @@ export async function lookUpSession(
 		try {
 			return { state: "there", session: (await wait(link.sessionGet({ sessionId }))).session };
 		} catch (err) {
-			if (cannotKnow(err)) return { state: "unknown", err };
+			if (isListingIncomplete(err)) return { state: "unknown", err };
 			if (!isSessionAlreadyGone(err)) return { state: "error", err };
 			return isUntracked(err) ? { state: "untracked", err } : { state: "gone" };
 		}
@@ -60,7 +60,7 @@ export async function lookUpSession(
 }
 
 /** galopin could not list its sessions whole, so it does not know whether this one is there. */
-const cannotKnow = (err: unknown): boolean =>
+export const isListingIncomplete = (err: unknown): boolean =>
 	err instanceof OpError && err.details?.reason === "listing_incomplete";
 
 /** The answer that says only that galopin does not track the id. */

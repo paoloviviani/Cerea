@@ -766,7 +766,7 @@ export class MachineLink {
 	}
 	sessionList(
 		args: { workspaceId?: string } = {}
-	): Promise<{ sessions: Session[]; complete?: boolean }> {
+	): Promise<{ sessions: Session[]; complete?: boolean; fromMemory?: boolean }> {
 		return this.call("session.list", args);
 	}
 	sessionGet(args: { sessionId: string }): Promise<{ session: Session }> {

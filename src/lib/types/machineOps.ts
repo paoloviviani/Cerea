@@ -117,8 +117,9 @@ export const OP_SCHEMAS: Record<OpName, OpSchemas> = {
 	},
 	"session.list": {
 		req: z.object({ workspaceId: str.optional() }),
-		// `complete: false`: a workspace's listing failed or was cut.
-		res: sessionsResult.extend({ complete: bool.optional() }),
+		// `complete: false`: a workspace's listing failed or was cut. `fromMemory`: the engine
+		// cannot list, so this is only what galopin has seen since it started.
+		res: sessionsResult.extend({ complete: bool.optional(), fromMemory: bool.optional() }),
 	},
 	"session.get": { req: sessionArgs, res: sessionResult },
 	"session.create": {

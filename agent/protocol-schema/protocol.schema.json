@@ -5483,6 +5483,9 @@
 				},
 				"complete": {
 					"type": "boolean"
+				},
+				"fromMemory": {
+					"type": "boolean"
 				}
 			},
 			"required": [
