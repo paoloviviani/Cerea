@@ -11,6 +11,7 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import superjson from "superjson";
+import { routeAgent, routeAgents, routeSubagents } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -39,58 +40,42 @@ const taskResult = {
 
 test.beforeEach(async ({ page }) => {
 	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-				},
-			}),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+		},
+	}));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ agents: [] }),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
 	// The roster, polled on turn boundaries: one completed subagent
 	// anchored at the Task tool call below.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/subagents?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				subagents: [
-					{
-						id: SUB,
-						parentAgentId: AGENT,
-						parentSubagentId: null,
-						provider: "opencode",
-						title: "explore",
-						description: "Explore the repo layout",
-						status: "completed",
-						createdAt: "2026-09-23T08:46:20.823Z",
-						updatedAt: "2026-09-23T08:46:58.240Z",
-						toolCallId: "call_task1",
-						cwd: "/repo",
-						subtitle: "explore · test-model · 1.0k tokens",
-					},
-				],
-			}),
-		})
-	);
+	await routeSubagents(page, AGENT, () => ({
+		subagents: [
+			{
+				id: SUB,
+				parentAgentId: AGENT,
+				parentSubagentId: null,
+				provider: "opencode",
+				title: "explore",
+				description: "Explore the repo layout",
+				status: "completed",
+				createdAt: "2026-09-23T08:46:20.823Z",
+				updatedAt: "2026-09-23T08:46:58.240Z",
+				toolCallId: "call_task1",
+				cwd: "/repo",
+			},
+		],
+	}));
 	// The subagent's own transcript, fetched on expansion.
 	await page.route(`**/api/v2/code/v1/agents/${AGENT}/subagents/${SUB}/timeline?*`, (route) =>
 		route.fulfill({
@@ -139,9 +124,8 @@ test("a spawned subagent anchors at its task call with an expandable transcript"
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 
 	// The roster pairs the Task call: the card carries the subagent's title
-	// and subtitle instead of the generic tool row.
+	// instead of the generic tool row.
 	await expect(page.getByText("explore", { exact: true }).first()).toBeVisible();
-	await expect(page.getByText(/1\.0k tokens/)).toBeVisible();
 
 	// Expanding fetches the subagent timeline once and folds it through the
 	// same consumer — the nested transcript reads like the parent's.

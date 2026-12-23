@@ -20,14 +20,12 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
+import { routeAgent, routeAgents, routeModels, routeModes } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const DEVICE2 = "srv_e2e_device_2";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 /** The sidebar defaults to the chat list; `CodeNavTree` only mounts once the
  * rail's own "Agents" switch is on — the same click a person makes, not a
@@ -65,39 +63,22 @@ function deviceRow(overrides: Record<string, unknown> = {}) {
  * Each scenario supplies its own `devices` route so it can vary
  * `credentialState`/`online`. */
 async function installBaseStubs(page: Page, agentEnrollmentExpired = false) {
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: AGENT_SNAPSHOT,
-				cwd: "/repo",
-				enrollmentExpired: agentEnrollmentExpired,
-			}),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({
+		agent: AGENT_SNAPSHOT,
+		cwd: "/repo",
+		enrollmentExpired: agentEnrollmentExpired,
+	}));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ modes: [{ id: "plan", label: "Plan" }] }),
-		})
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
-			}),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeModes(page, () => ({ modes: [{ id: "plan", label: "Plan" }] }));
+	await routeModels(page, () => ({
+		models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
+	}));
 	// A settled stream: the agent view mounts, folds the snapshot's turn
 	// state, and nothing more — no live turn is under test here.
 	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (route) =>
@@ -175,12 +156,7 @@ test.describe("live lists", () => {
 		await routeComputers(page, () => [deviceRow()]);
 
 		let revealed = false;
-		await page.route("**/api/v2/code/v1/agents?*", (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({ agents: revealed ? [AGENT_SNAPSHOT] : [] }),
-			})
-		);
+		await routeAgents(page, () => ({ agents: revealed ? [AGENT_SNAPSHOT] : [] }));
 
 		await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}`);
 		await openAgentsPanel(page);
@@ -211,9 +187,7 @@ test.describe("live lists", () => {
 				body: JSON.stringify({ items: [], nextCursor: null }),
 			})
 		);
-		await page.route("**/api/v2/code/v1/agents?*", (route) =>
-			route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-		);
+		await routeAgents(page, () => ({ agents: [] }));
 
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openAgentsPanel(page);

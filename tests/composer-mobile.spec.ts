@@ -19,13 +19,11 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Locator, Page } from "playwright/test";
-import superjson from "superjson";
+import { routeAgent, routeAgents, routeModels, routeModes, routeRules } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const BACKEND = {
 	id: "opencode",
@@ -56,72 +54,50 @@ async function installStubs(
 	await routeComputers(page, () => [
 		{ id: DEVICE, name: "e2e box", status: "paired", backends: [BACKEND] },
 	]);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-					modeId: "build",
-					modelId: "pystino/coder-large",
-					effort: "high",
-					permissionMode: options.permissionMode ?? "ask",
-				},
-				cwd: "/repo",
-			}),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+			modeId: "build",
+			modelId: "pystino/coder-large",
+			effort: "high",
+			permissionMode: options.permissionMode ?? "ask",
+		},
+		cwd: "/repo",
+	}));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				modes: [
-					{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
-					{ id: "build", label: "Build", description: "May edit files." },
-				],
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				models: [
-					{
-						id: "pystino/coder-large",
-						label: "Coder Large With A Rather Long Name",
-						isDefault: true,
-						efforts: ["low", "medium", "high"],
-					},
-				],
-			}),
-		})
-	);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/permission-rules?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				mode: options.permissionMode ?? "ask",
-				rules: [],
-				savedApprovals: [],
-				ceiling: options.ceiling ?? {},
-			}),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeModes(page, () => ({
+		modes: [
+			{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
+			{ id: "build", label: "Build", description: "May edit files." },
+		],
+	}));
+	await routeModels(page, () => ({
+		models: [
+			{
+				id: "pystino/coder-large",
+				label: "Coder Large With A Rather Long Name",
+				isDefault: true,
+				efforts: ["low", "medium", "high"],
+			},
+		],
+	}));
+	await routeRules(page, AGENT, () => ({
+		mode: options.permissionMode ?? "ask",
+		rules: [],
+		savedApprovals: [],
+		ceiling: options.ceiling ?? {},
+	}));
 
 	// No `max`: a raw token count, "20.2k" — the brief's own repro number.
 	const stream = [

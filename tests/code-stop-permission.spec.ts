@@ -31,6 +31,15 @@ import { routeComputers } from "./computersStub";
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
 import superjson from "superjson";
+import {
+	onSetting,
+	onStop,
+	routeAgent,
+	routeAgents,
+	routeModels,
+	routeModes,
+	routeRules,
+} from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -88,72 +97,38 @@ async function installStubs(
 	};
 
 	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ agent, cwd: agent.cwd }),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({ agent, cwd: agent.cwd as string }));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				modes: [
-					{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
-					{ id: "build", label: "Build", description: "May edit files." },
-				],
-			}),
-		})
-	);
-	await page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
-			}),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeModes(page, () => ({
+		modes: [
+			{ id: "plan", label: "Plan", description: "Proposes; asks before it writes." },
+			{ id: "build", label: "Build", description: "May edit files." },
+		],
+	}));
+	await routeModels(page, () => ({
+		models: [{ id: "pystino/coder-large", label: "Coder Large", isDefault: true }],
+	}));
 
 	// What the machine says is in force: the session's mode and its ceiling.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/permission-rules?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				mode: agent.permissionMode,
-				rules: [],
-				savedApprovals: [],
-				ceiling: options.ceiling ?? {},
-			}),
-		})
-	);
+	await routeRules(page, AGENT, () => ({
+		mode: agent.permissionMode,
+		rules: [],
+		savedApprovals: [],
+		ceiling: options.ceiling ?? {},
+	}));
 
 	// The selector's write: record the body, then answer as the machine would
 	// (and, once it has, report the new word in the snapshot a re-read gets).
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/permission-mode?*`, async (route) => {
-		const body = route.request().postDataJSON() as { mode: string };
-		modeBodies.push(body);
-		if (options.modeFails) {
-			await route.fulfill({
-				status: 400,
-				contentType: "application/json",
-				body: JSON.stringify({ message: "a subagent follows its root" }),
-			});
-			return;
-		}
-		agent.permissionMode = body.mode;
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true }),
-		});
+	await onSetting(page, AGENT, "permissions", ({ permissions }) => {
+		modeBodies.push({ mode: permissions as string });
+		if (options.modeFails) return { status: 400, detail: "a subagent follows its root" };
+		agent.permissionMode = permissions as string;
 	});
 
 	// The approval card: record the decision the daemon's own vocabulary
@@ -169,13 +144,7 @@ async function installStubs(
 
 	// The stop: record the body, answer ok. The turn's end travels on the
 	// stream, never on this response.
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/cancel?*`, async (route) => {
-		cancelBodies.push(route.request().postDataJSON());
-		await route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ ok: true }),
-		});
-	});
+	await onStop(page, AGENT, (body) => void cancelBodies.push(body));
 
 	// The transcript stream. A stubbed SSE endpoint cannot hold a response
 	// open, so the stub mimics the bridge's own replay contract instead —

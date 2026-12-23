@@ -8,55 +8,43 @@ import { routeComputers } from "./computersStub";
  * use.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
+import { routeAgent, routeAgents } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 const AGENT_TITLE = "e2e-restore-agent";
 
-const superjsonBody = (data: unknown) => superjson.stringify(data);
-
 test.beforeEach(async ({ page }) => {
 	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: AGENT_TITLE,
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-				},
-			}),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: AGENT_TITLE,
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+		},
+	}));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agents: [
-					{
-						id: AGENT,
-						title: AGENT_TITLE,
-						provider: "opencode",
-						state: "idle",
-						cwd: "/repo",
-						workspaceId: WS,
-					},
-				],
-			}),
-		})
-	);
+	await routeAgents(page, () => ({
+		agents: [
+			{
+				id: AGENT,
+				title: AGENT_TITLE,
+				provider: "opencode",
+				state: "idle",
+				cwd: "/repo",
+				workspaceId: WS,
+			},
+		],
+	}));
 
 	// An idle-turn snapshot: the agent screen mounts without needing a live
 	// stream for this spec, which only cares about the sidebar's own switch.

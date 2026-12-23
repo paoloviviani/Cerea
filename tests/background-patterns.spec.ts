@@ -14,7 +14,7 @@ import { test, expect, seedConversation, E2E_APP_BASE } from "./fixtures.ts";
 import type { Locator, Page } from "playwright/test";
 import type { Db } from "mongodb";
 import sharp from "sharp";
-import superjson from "superjson";
+import { routeAgent, routeAgents, routeSubagents } from "./agentsStub";
 
 const PATTERNS = ["glow", "bold", "starlight"] as const;
 const MODES = ["light", "dark"] as const;
@@ -53,25 +53,17 @@ async function filledAncestors(text: Locator): Promise<string[]> {
 }
 
 async function openAgentSession(page: Page) {
-	const json = (data: unknown) => ({
-		contentType: "application/json",
-		body: superjson.stringify(data),
-	});
 	await routeComputers(page, () => [{ id: "dev", name: "e2e box", status: "paired" }]);
-	await page.route("**/api/v2/code/v1/agents/agent1?*", (route) =>
-		route.fulfill(
-			json({
-				agent: {
-					id: "agent1",
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: "ws",
-				},
-			})
-		)
-	);
+	await routeAgent(page, "agent1", () => ({
+		agent: {
+			id: "agent1",
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: "ws",
+		},
+	}));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
@@ -81,10 +73,8 @@ async function openAgentSession(page: Page) {
 			}),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) => route.fulfill(json({ agents: [] })));
-	await page.route("**/api/v2/code/v1/agents/agent1/subagents?*", (route) =>
-		route.fulfill(json({ subagents: [] }))
-	);
+	await routeAgents(page, () => ({ agents: [] }));
+	await routeSubagents(page, "agent1", () => ({ subagents: [] }));
 	const call = { name: "bash", parameters: { command: "npm ci" } };
 	let sent = false;
 	await page.route("**/api/v2/code/agents/agent1/stream?*", (route) => {

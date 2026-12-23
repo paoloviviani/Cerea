@@ -16,8 +16,8 @@ import { routeComputers } from "./computersStub";
  */
 import { appendFileSync } from "node:fs";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
 import { test, expect, E2E_APP_BASE, stubCodeStatus } from "./fixtures";
+import { routeAgent, routeAgents, routeModels, routeModes } from "./agentsStub";
 
 const SECONDS = Number(process.env.ENERGY_SECONDS ?? 120);
 const OUT = process.env.ENERGY_OUT ?? "/var/tmp/energy-tmp/results.jsonl";
@@ -29,11 +29,6 @@ test.skip(process.env.ENERGY !== "1", "set ENERGY=1 to measure");
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-const json = (data: unknown) => ({
-	contentType: "application/json",
-	body: superjson.stringify(data),
-});
-
 const COUNTERS = `
 (() => {
 	const c = { timeout: 0, interval: 0, raf: 0 };
@@ -59,19 +54,16 @@ async function stubAgents(page: Page) {
 		modeId: "plan",
 		modelId: "pystino/coder-large",
 	};
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (r) =>
-		r.fulfill(json({ agent, cwd: "/repo" }))
-	);
+	await routeAgent(page, AGENT, () => ({ agent, cwd: "/repo" }));
 	await page.route("**/api/v3/workspaces?*", (r) =>
 		r.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (r) => r.fulfill(json({ agents: [agent] })));
-	await page.route("**/api/v2/code/v1/providers/**", (r) =>
-		r.fulfill(json({ modes: [], models: [] }))
-	);
+	await routeAgents(page, () => ({ agents: [agent] }));
+	await routeModes(page, () => ({ modes: [] }));
+	await routeModels(page, () => ({ models: [] }));
 	await page.route(`**/api/v2/code/agents/${AGENT}/stream?*`, (r) =>
 		r.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
 	);

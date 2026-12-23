@@ -14,7 +14,7 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Locator, Page } from "playwright/test";
-import superjson from "superjson";
+import { routeAgents } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS1 = "ws_e2e_one";
@@ -23,8 +23,6 @@ const AGENT = "agent_e2e_one";
 const WS1_NAME = "e2e-workspace-one";
 const WS2_NAME = "e2e-workspace-two";
 const AGENT_TITLE = "e2e-agent-one";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 async function stubCodePanel(page: Page) {
 	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
@@ -40,25 +38,20 @@ async function stubCodePanel(page: Page) {
 			}),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agents: [
-					{
-						id: AGENT,
-						title: AGENT_TITLE,
-						provider: "opencode",
-						state: "running",
-						cwd: "/repo/one",
-						workspaceId: WS1,
-						modeId: "plan",
-						modelId: "pystino/coder-large",
-					},
-				],
-			}),
-		})
-	);
+	await routeAgents(page, () => ({
+		agents: [
+			{
+				id: AGENT,
+				title: AGENT_TITLE,
+				provider: "opencode",
+				state: "running",
+				cwd: "/repo/one",
+				workspaceId: WS1,
+				modeId: "plan",
+				modelId: "pystino/coder-large",
+			},
+		],
+	}));
 }
 
 async function openAgentsPanel(page: Page) {

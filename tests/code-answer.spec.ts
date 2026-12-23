@@ -11,46 +11,34 @@ import { routeComputers } from "./computersStub";
  * fresh mount receives (seq 1: the idle agent's settled turn state).
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
+import { routeAgent, routeAgents } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 /** One SSE frame in the bridge's wire shape. */
 const frame = (payload: unknown) => `event: update\ndata: ${JSON.stringify(payload)}\n\n`;
 
 test.beforeEach(async ({ page }) => {
 	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired" }]);
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({
-				agent: {
-					id: AGENT,
-					title: "e2e agent",
-					provider: "opencode",
-					state: "idle",
-					cwd: "/repo",
-					workspaceId: WS,
-				},
-			}),
-		})
-	);
+	await routeAgent(page, AGENT, () => ({
+		agent: {
+			id: AGENT,
+			title: "e2e agent",
+			provider: "opencode",
+			state: "idle",
+			cwd: "/repo",
+			workspaceId: WS,
+		},
+	}));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({ items: [{ id: WS, name: "repo", path: "/repo" }], nextCursor: null }),
 		})
 	);
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: superjsonBody({ agents: [] }),
-		})
-	);
+	await routeAgents(page, () => ({ agents: [] }));
 
 	// The stream stub: the snapshot's settled turn state first (a fresh
 	// mount on an idle agent), then the live sequence the trace showed —

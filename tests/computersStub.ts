@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page } from "playwright/test";
 
 /** A computer's row as a spec writes it: only what its screens need to differ. */
 export interface DeviceStub {
@@ -45,7 +45,13 @@ function computer(row: DeviceStub) {
 				capabilities: row.machine?.capabilities ?? {},
 				policy: { ...policy, permissionCeiling: permission?.max ?? {} },
 				credential: row.credentialState ?? "ok",
-				web: { workspaceRoots: workspaceRoots ?? [] },
+				web: {
+					workspaceRoots: workspaceRoots ?? [],
+					agentRunMode: row.agentRunMode,
+					agentContainer: row.agentContainer,
+					agentUpgrade: row.agentUpgrade,
+					upgradedVersion: row.upgradedVersion,
+				},
 			},
 		},
 	};

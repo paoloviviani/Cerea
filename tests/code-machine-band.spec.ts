@@ -9,7 +9,6 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
 
 const CLOUD_ID = "a".repeat(24);
 const DEVICES = [
@@ -29,7 +28,7 @@ const WORKSPACES: Record<string, unknown[]> = {
 	"d-nas": [{ id: "w-n", name: "cloud_sync", path: "/srv/cloud_sync" }],
 	"d-lap": [{ id: "w-l", name: "Home - this deployment", path: "/home/me" }],
 };
-const AGENTS: Record<string, unknown[]> = {
+const AGENTS: Record<string, Array<Record<string, unknown>>> = {
 	"d-nas": [
 		{
 			id: "a1",
@@ -75,10 +74,6 @@ const ENV = {
 };
 
 async function stub(page: Page) {
-	const ok = (body: unknown) => ({
-		contentType: "application/json",
-		body: superjson.stringify(body),
-	});
 	await routeComputers(page, DEVICES);
 	await page.route("**/api/v3/workspaces?*", (r) => {
 		const d = new URL(r.request().url()).searchParams.get("computerId") ?? "";
@@ -87,9 +82,13 @@ async function stub(page: Page) {
 			body: JSON.stringify({ items: WORKSPACES[d] ?? [], nextCursor: null }),
 		});
 	});
-	await page.route("**/api/v2/code/v1/agents?*", (r) => {
-		const d = new URL(r.request().url()).searchParams.get("device") ?? "";
-		return r.fulfill(ok({ agents: AGENTS[d] ?? [] }));
+	await page.route("**/api/v3/agents?*", (r) => {
+		const d = new URL(r.request().url()).searchParams.get("computerId") ?? "";
+		const items = (AGENTS[d] ?? []).map((agent) => ({ ...agent, engineId: agent.provider }));
+		return r.fulfill({
+			contentType: "application/json",
+			body: JSON.stringify({ items, nextCursor: null, complete: true }),
+		});
 	});
 	const plain = (body: unknown) => ({
 		contentType: "application/json",

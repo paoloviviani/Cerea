@@ -8,13 +8,11 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import type { Page } from "playwright/test";
-import superjson from "superjson";
+import { routeAgents } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e_repo";
 const REPO_PATH = "/home/ubuntu/repo";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 /** The workspace rows the tree reads; tests mutate this between a create
  * call and the reload it triggers, the same pattern code-dialogs-mobile's
@@ -30,9 +28,7 @@ async function stubCodePanel(page: Page) {
 			body: JSON.stringify({ items: workspaceRows, nextCursor: null }),
 		});
 	});
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-	);
+	await routeAgents(page, () => ({ agents: [] }));
 }
 
 test.beforeEach(() => {

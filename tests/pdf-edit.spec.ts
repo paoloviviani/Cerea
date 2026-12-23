@@ -27,6 +27,7 @@ import {
 	setUpdates,
 } from "./fileCardSeed.ts";
 import { minimalPdf, type MinimalPdfExtras } from "../src/lib/utils/minimalPdf.ts";
+import { routeAgents } from "./agentsStub";
 
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
@@ -993,7 +994,7 @@ async function agentAsks(page: Page) {
 	await page.route("**/api/v2/code/v1/permissions/pending?*", (route) =>
 		answer({ permissions: pending, questions: [] })(route)
 	);
-	await page.route("**/api/v2/code/v1/agents?*", answer({ agents: [] }));
+	await routeAgents(page, () => ({ agents: [] }));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",

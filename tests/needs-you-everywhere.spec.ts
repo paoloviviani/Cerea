@@ -9,6 +9,7 @@ import { routeComputers } from "./computersStub";
  */
 import superjson from "superjson";
 import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { routeAgents } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -53,16 +54,9 @@ test("asks show on every page, and on the card of the chat that started the sess
 		if (at >= 0) pending.splice(at, 1);
 		return route.fulfill({ contentType: "application/json", body: body({ ok: true }) });
 	});
-	await page.route("**/api/v2/code/v1/agents?*", (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: body({
-				agents: [
-					{ id: MINE, workspaceId: WS, title: "chat-started", state: "idle", provider: "p" },
-				],
-			}),
-		})
-	);
+	await routeAgents(page, () => ({
+		agents: [{ id: MINE, workspaceId: WS, title: "chat-started", state: "idle", provider: "p" }],
+	}));
 	await page.route("**/api/v3/workspaces?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",

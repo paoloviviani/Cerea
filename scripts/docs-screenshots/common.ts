@@ -420,14 +420,19 @@ export async function openShop(page: Page, db: Db, session: TestSession) {
 export async function openWaiting(page: Page, url: string) {
 	// The model list is the one call that sometimes finds the fake machine gone while the rest of
 	// the page loads (the shared box's network flaps), so its answer is fixed here.
-	await page.route("**/api/v2/code/v1/providers/*/models*", (route) =>
+	await page.route("**/api/v3/agents/engines/models?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",
 			body: JSON.stringify({
-				json: {
-					models: [{ id: "pystino/qwen3-30b", label: "Qwen3 30B Instruct", isDefault: true }],
-					hidden: 0,
-				},
+				items: [
+					{
+						id: "pystino/qwen3-30b",
+						label: "Qwen3 30B Instruct",
+						isDefault: true,
+						efforts: [],
+					},
+				],
+				hidden: 0,
 			}),
 		})
 	);

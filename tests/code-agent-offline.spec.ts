@@ -16,7 +16,6 @@ const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
 
-
 async function openAgentsPanel(page: Page) {
 	await page.getByRole("button", { name: "Agents", exact: true }).click();
 }
@@ -42,9 +41,9 @@ test("@smoke an offline device's open agent shows a clean offline state and asks
 
 	const machineCalls: string[] = [];
 	for (const pattern of [
-		`**/api/v2/code/v1/agents/${AGENT}?*`,
+		"**/api/v3/agents/detail?*",
 		"**/api/v3/workspaces?*",
-		`**/api/v2/code/v1/agents/${AGENT}/subagents?*`,
+		"**/api/v3/agents/subagents?*",
 		`**/api/v2/code/agents/${AGENT}/stream?*`,
 	]) {
 		await page.route(pattern, (route) => {

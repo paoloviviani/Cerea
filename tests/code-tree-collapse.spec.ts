@@ -134,7 +134,7 @@ test.describe("collapsible devices and workspace groups", () => {
 			const url = req.url();
 			if (
 				url.includes(`/api/v3/workspaces?computerId=${deviceAId}`) ||
-				url.includes(`/api/v2/code/v1/agents?device=${deviceAId}`)
+				url.includes(`/api/v3/agents?computerId=${deviceAId}`)
 			) {
 				requestedDeviceASubtree.push(url);
 			}

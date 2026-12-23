@@ -12,6 +12,7 @@ import { routeComputers } from "./computersStub";
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
 import superjson from "superjson";
+import { onCompact, routeAgent, routeAgents, routeModels, routeModes } from "./agentsStub";
 
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
@@ -46,21 +47,16 @@ const BACKEND_NO_USAGE = {
 function routeCommon(page: import("playwright/test").Page, backends: unknown[]) {
 	return Promise.all([
 		routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired", backends }]),
-		page.route(`**/api/v2/code/v1/agents/${AGENT}?*`, (route) =>
-			route.fulfill({
-				contentType: "application/json",
-				body: superjsonBody({
-					agent: {
-						id: AGENT,
-						title: "e2e agent",
-						provider: "opencode",
-						state: "idle",
-						cwd: "/repo",
-						workspaceId: WS,
-					},
-				}),
-			})
-		),
+		routeAgent(page, AGENT, () => ({
+			agent: {
+				id: AGENT,
+				title: "e2e agent",
+				provider: "opencode",
+				state: "idle",
+				cwd: "/repo",
+				workspaceId: WS,
+			},
+		})),
 		page.route("**/api/v3/workspaces?*", (route) =>
 			route.fulfill({
 				contentType: "application/json",
@@ -70,15 +66,9 @@ function routeCommon(page: import("playwright/test").Page, backends: unknown[]) 
 				}),
 			})
 		),
-		page.route("**/api/v2/code/v1/agents?*", (route) =>
-			route.fulfill({ contentType: "application/json", body: superjsonBody({ agents: [] }) })
-		),
-		page.route("**/api/v2/code/v1/providers/opencode/modes?*", (route) =>
-			route.fulfill({ contentType: "application/json", body: superjsonBody({ modes: [] }) })
-		),
-		page.route("**/api/v2/code/v1/providers/opencode/models?*", (route) =>
-			route.fulfill({ contentType: "application/json", body: superjsonBody({ models: [] }) })
-		),
+		routeAgents(page, () => ({ agents: [] })),
+		routeModes(page, () => ({ modes: [] })),
+		routeModels(page, () => ({ models: [] })),
 	]);
 }
 
@@ -137,10 +127,7 @@ test("Compact now calls the forwarder's compact route and the popover reflects i
 	);
 
 	let compactCalls = 0;
-	await page.route(`**/api/v2/code/v1/agents/${AGENT}/compact?*`, async (route) => {
-		compactCalls += 1;
-		await route.fulfill({ contentType: "application/json", body: superjsonBody({ ok: true }) });
-	});
+	await onCompact(page, AGENT, () => void (compactCalls += 1));
 
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);
 
