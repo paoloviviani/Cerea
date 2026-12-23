@@ -81,7 +81,9 @@ function baseName(path: string): string {
 
 const SHELL_PIPE = /\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b/;
 const FETCH =
-	/\b(curl|wget|git\s+(clone|pull|fetch|push)|pip3?\s+install|npm\s+(i|install|ci)|pnpm\s+(i|install|add)|yarn\s+add|apt(-get)?\s+install|brew\s+install|cargo\s+install|go\s+get)\b|(?<![\w.-])(ssh|scp|sftp|rsync)(?=\s)/;
+	/\b(curl|wget|git\s+(clone|pull|fetch|push)|pip3?\s+install|npm\s+(i|install|ci)|pnpm\s+(i|install|add)|yarn\s+add|apt(-get)?\s+install|brew\s+install|cargo\s+install|go\s+get)\b/;
+/** In command position only: a file called `ssh` is not the program. */
+const REMOTE = /(^|[;&|\n"'(`]|\bsudo\s|\/)\s*(ssh|scp|sftp|rsync)(?=\s|$)/;
 const SECRET_PATH =
 	/(\.ssh\b|\.env\b|id_rsa|id_ed25519|\.aws\b|\.npmrc|\.netrc|credentials|\/etc\/shadow|\bsudo\b|\bprintenv\b)/;
 const DELETE = /(^|[;&|]\s*|\bsudo\s+)(rm|rmdir|unlink|shred)\s+/;
@@ -93,7 +95,7 @@ export function analyseCommand(command: string): { title: string; extra: RiskTag
 	const piped = SHELL_PIPE.test(command);
 	if (piped) extra.push("network", "runs");
 	if (DELETE.test(command)) extra.push("deletes");
-	if (FETCH.test(command)) extra.push("network");
+	if (FETCH.test(command) || REMOTE.test(command)) extra.push("network");
 	const read = readShellCommand(command);
 	if (read) extra.push(...read.tags);
 	let title = read?.title;

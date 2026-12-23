@@ -20,7 +20,10 @@ const MAX_LENGTH = 4000;
 const MAX_DEPTH = 4;
 /** Distinct things one sentence may say. */
 const MAX_ACTIONS = 3;
+/** A read may shorten a name in the middle beyond this. */
 const MAX_NAME = 48;
+/** Anything that changes, sends or runs shows a name whole, or not at all. */
+const MAX_WHOLE_NAME = 120;
 
 // ---------------------------------------------------------------------------
 // Tokenizer
@@ -43,6 +46,8 @@ interface Command {
 	words: Word[];
 	/** Files the output is redirected into. */
 	saves: Word[];
+	/** A file the input is redirected from. */
+	input?: Word;
 }
 
 interface Pipeline {
@@ -74,7 +79,7 @@ function tokenize(source: string): Pipeline[] | null {
 	/** An operator that still needs a command after it. */
 	let pending: "&&" | "||" | "|" | null = null;
 	/** A redirection waiting for its target. */
-	let redirect: { fd: string; kind: ">" | "<" | "&>" } | null = null;
+	let redirect: { fd: string; kind: ">" | "<" } | null = null;
 	let word: Word | null = null;
 	let started = false;
 	let i = 0;
@@ -89,10 +94,15 @@ function tokenize(source: string): Pipeline[] | null {
 			const { fd, kind } = redirect;
 			redirect = null;
 			if (done.text === "/dev/null") return true;
-			// Only plain output goes into a file we can name. Devices (and bash's
+			// Only plain input and output name a file. Devices (and bash's
 			// /dev/tcp network paths) are never that.
-			if (kind !== ">" || (fd !== "" && fd !== "1")) return false;
-			if (done.glob || /(^|\/)dev(\/|$)/.test(done.text)) return false;
+			if (done.glob || /(^|\/)(dev|proc)(\/|$)/.test(done.text)) return false;
+			if (kind === "<") {
+				if (command.input) return false;
+				command.input = done;
+				return true;
+			}
+			if (fd !== "" && fd !== "1") return false;
 			command.saves.push(done);
 			return true;
 		}
@@ -126,8 +136,9 @@ function tokenize(source: string): Pipeline[] | null {
 		const target = open();
 		if (match) {
 			// `~` and `.` only stand for a whole path segment: `$HOME.old` is not `~.old`.
-			const after = rest.slice(match[0].length).replace(/^["']/, "");
-			if (!/(^|[=:])$/.test(target.text) || !/^($|[/\s;|&<>:"'])/.test(after)) return false;
+			// A `:` after it is a modifier in zsh.
+			const after = rest.slice(match[0].length).replace(/^["']+/, "");
+			if (!/(^|[=:])$/.test(target.text) || !/^($|[/\s;|&<>])/.test(after)) return false;
 			target.text += (match[1] ?? match[2]) === "HOME" ? "~" : ".";
 			target.expanded = true;
 			i += match[0].length;
@@ -231,9 +242,11 @@ function tokenize(source: string): Pipeline[] | null {
 				pending = "&&";
 				i += 2;
 			} else if (next === ">") {
-				if (!endWord() || redirect) return null;
-				redirect = { fd: "", kind: "&>" };
-				i += source[i + 2] === ">" ? 3 : 2;
+				// dash reads `a &>f` as `a & >f`: only silencing, at the very end.
+				const silence = /^&>>?[ \t]*\/dev\/null(?=[ \t]*($|[\n;&]|\|\|))/.exec(source.slice(i));
+				if (!silence || !endWord() || redirect) return null;
+				started = true;
+				i += silence[0].length;
 			} else return null;
 		} else if (c === ">" || c === "<") {
 			let fd = "";
@@ -255,15 +268,36 @@ function tokenize(source: string): Pipeline[] | null {
 				redirect = { fd, kind: ">" };
 				i += next === ">" ? 2 : 1;
 			} else {
+				// zsh reads `<1-9>` as a pattern for numbers.
+				if (/^<\d*-\d*>/.test(source.slice(i))) return null;
 				if (next === "<" || next === ">" || next === "(" || next === "&") return null;
 				if (fd !== "" && fd !== "0") return null;
 				redirect = { fd, kind: "<" };
 				i += 1;
 			}
 		} else {
-			// `!` negates or recalls history; find takes it as a word of its own.
-			if (c === "!" && (word || !/^[ \t]?$/.test(next ?? "") || command.words.length === 0))
+			// `!` negates or recalls history; only find takes it, as a word of its own.
+			if (
+				c === "!" &&
+				(word ||
+					redirect ||
+					!/^[ \t]?$/.test(next ?? "") ||
+					!command.words.some((w) => /(^|\/)find$/.test(w.text)))
+			)
 				return null;
+			// Special to zsh (extended globbing) inside a word, but not to sh. A git
+			// revision (`HEAD~1`, `HEAD^`) is let through.
+			const inWord = word as Word | null;
+			if (c === "#" && inWord) return null;
+			if (
+				(c === "^" || (c === "~" && inWord)) &&
+				!(
+					/[A-Za-z0-9]$/.test(inWord?.text ?? "") &&
+					/^\d*($|[\s;|&]|\.\.)/.test(source.slice(i + 1))
+				)
+			)
+				return null;
+			if (c === "*" && next === "*") return null;
 			const target = open();
 			started = true;
 			if (target.text === "" && !target.quoted) {
@@ -288,27 +322,56 @@ function tokenize(source: string): Pipeline[] | null {
 // ---------------------------------------------------------------------------
 // Names
 
-/**
- * A file, host, package or script name as the sentence shows it, or null when
- * it could mislead: invisible or reordering characters, quotation marks, or a
- * variable that stays unfilled.
- */
-function show(name: string | Word): string | null {
+const currentFolder = () => m["chat.approval.do.current_folder"]();
+const homeFolder = () => m["chat.approval.do.home_folder"]();
+
+/** Nothing invisible or reordering, no quotation marks, no unfilled variable. */
+function readable(name: string | Word): string | null {
 	const word = typeof name === "string" ? null : name;
 	let value = typeof name === "string" ? name : name.text;
 	if (word?.literalTilde) value = `./${value}`;
 	if (!value) return null;
 	if (/(?! )[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\p{Quotation_Mark}`$]/u.test(value))
 		return null;
-	const chars = [...value];
-	const short = chars.length > MAX_NAME ? `…${chars.slice(1 - MAX_NAME).join("")}` : value;
-	return /^[\p{L}\p{M}\p{N}._~/@:+=,%*?[\]…-]+$/u.test(short) ? short : `"${short}"`;
+	return value;
 }
 
-function showAll(words: (Word | string)[]): string[] | null {
+const quote = (name: string) =>
+	/^[\p{L}\p{M}\p{N}._~/@:+=,%*?[\]…-]+$/u.test(name) ? name : `"${name}"`;
+
+/**
+ * A file, host, package or script name as the sentence shows it, whole, or
+ * null when it could mislead or is too long to show.
+ */
+function show(name: string | Word): string | null {
+	const value = readable(name);
+	if (value === null || [...value].length > MAX_WHOLE_NAME) return null;
+	return value === "." || value === "./" ? currentFolder() : quote(value);
+}
+
+/** A path with its middle left out: the first parts and the last one stay. */
+function shorten(value: string): string {
+	if ([...value].length <= MAX_NAME) return value;
+	const parts = value.replace(/\/+$/, "").split("/");
+	let out = value;
+	if (parts.length > 3) out = `${parts.slice(0, 2).join("/")}/…/${parts[parts.length - 1]}`;
+	const chars = [...out];
+	if (chars.length <= MAX_NAME) return out;
+	const half = (MAX_NAME - 2) >> 1;
+	return `${chars.slice(0, half + 1).join("")}…${chars.slice(-half).join("")}`;
+}
+
+/** A name that is only read may be shortened. */
+function showRead(name: string | Word): string | null {
+	const value = readable(name);
+	if (value === null) return null;
+	return value === "." || value === "./" ? currentFolder() : quote(shorten(value));
+}
+
+function showAll(words: (Word | string)[], one = show): string[] | null {
 	const out: string[] = [];
 	for (const word of words) {
-		const name = show(word);
+		const name = one(word);
 		if (name === null) return null;
 		out.push(name);
 	}
@@ -317,9 +380,17 @@ function showAll(words: (Word | string)[]): string[] | null {
 
 const MAX_LISTED = 4;
 
+/** Set while rendering a command that also changes, sends or runs something. */
+let everyName = false;
+
+/** Two shortened names that look alike may be two files. */
+const distinct = (names: string[]) =>
+	names.filter((name, i) => name.includes("…") || names.indexOf(name) === i);
+
 /** The first names, then how many more. Only for reading and listing files. */
 function list(names: string[]): string {
-	const unique = [...new Set(names)];
+	const unique = distinct(names);
+	if (everyName && unique.length > MAX_LISTED) throw new Unsayable();
 	const head = unique.slice(0, MAX_LISTED).join(", ");
 	return unique.length > MAX_LISTED
 		? head + m["chat.approval.title.and_more"]({ count: unique.length - MAX_LISTED })
@@ -331,13 +402,9 @@ class Unsayable extends Error {}
 
 /** Every name, for anything that changes, sends or runs them: none may be hidden. */
 function listAll(names: string[]): string {
-	if (new Set(names).size > MAX_LISTED) throw new Unsayable();
+	if (distinct(names).length > MAX_LISTED) throw new Unsayable();
 	return list(names);
 }
-
-/** A folder, with "." said in words. */
-const folders = (names: string[]) =>
-	list(names.map((n) => (n === "." ? m["chat.approval.do.current_folder"]() : n)));
 
 // ---------------------------------------------------------------------------
 // Actions
@@ -348,8 +415,8 @@ interface Place {
 }
 
 interface Action {
-	/** Reads and searches in a row are merged into one list of files. */
-	kind: "read" | "search" | "print" | "other";
+	/** Reads, searches and listings in a row are merged into one list of files. */
+	kind: "read" | "search" | "list" | "print" | "other";
 	text: () => string;
 	names: string[];
 	tags: RiskTag[];
@@ -369,7 +436,7 @@ function act(env: Env, text: () => string, tags: RiskTag[] = []): Action {
 	return { kind: "other", text, names: [], tags, places: env.places };
 }
 
-function reading(env: Env, kind: "read" | "search", names: string[]): Action[] {
+function reading(env: Env, kind: "read" | "search" | "list", names: string[]): Action[] {
 	if (names.length === 0) return [];
 	const text = () => "";
 	return [{ kind, text, names, tags: [], places: env.places }];
@@ -396,6 +463,12 @@ interface FlagSpec {
 	longVal?: string[];
 	/** Long flags whose value is optional and only attached with `=`. */
 	longOpt?: string[];
+	/** Short flags whose optional value is digits, and only attached. */
+	optional?: string;
+	/** Flags whose value must be a number. */
+	numeric?: string[];
+	/** Flags whose separate value may start with `-`. */
+	dashed?: string[];
 	/** `-20` is a count. */
 	count?: boolean;
 	/** Flags end at the first operand (wrappers). */
@@ -410,6 +483,12 @@ interface Parsed {
 function flagsOf(words: Word[], spec: FlagSpec): Parsed | null {
 	const flags: Parsed["flags"] = [];
 	const args: Word[] = [];
+	// A separate value that looks like a flag may be read as one, when the
+	// program takes the value as optional.
+	const separate = (name: string, value: Word | undefined): Word | null =>
+		!value || (/^-./.test(value.text) && !spec.dashed?.includes(name)) ? null : value;
+	const fits = (name: string, value: Word) =>
+		!spec.numeric?.includes(name) || /^\d+$/.test(value.text);
 	for (let i = 0; i < words.length; i += 1) {
 		const word = words[i];
 		const text = word.text;
@@ -428,8 +507,8 @@ function flagsOf(words: Word[], spec: FlagSpec): Parsed | null {
 			const name = eq < 0 ? text.slice(2) : text.slice(2, eq);
 			const value = eq < 0 ? undefined : { ...word, text: text.slice(eq + 1), tilde: false };
 			if (spec.longVal?.includes(name)) {
-				const taken = value ?? words[++i];
-				if (!taken) return null;
+				const taken = value ?? separate(name, words[++i]);
+				if (!taken || !fits(name, taken)) return null;
 				flags.push({ name, value: taken });
 			} else if (spec.longOpt?.includes(name)) flags.push({ name, value });
 			else if (spec.long?.includes(name) && !value) flags.push({ name });
@@ -439,10 +518,16 @@ function flagsOf(words: Word[], spec: FlagSpec): Parsed | null {
 		} else {
 			for (let j = 1; j < text.length; j += 1) {
 				const letter = text[j];
+				if (spec.optional?.includes(letter) && /^\d*$/.test(text.slice(j + 1))) {
+					flags.push({ name: letter });
+					break;
+				}
 				if (spec.val?.includes(letter)) {
 					const attached = text.slice(j + 1);
-					const taken = attached ? { ...word, text: attached, tilde: false } : words[++i];
-					if (!taken) return null;
+					const taken = attached
+						? { ...word, text: attached, tilde: false }
+						: separate(letter, words[++i]);
+					if (!taken || !fits(letter, taken)) return null;
 					flags.push({ name: letter, value: taken });
 					break;
 				}
@@ -471,7 +556,10 @@ function readsFiles(spec: FlagSpec): Reader {
 		if (!parsed) return null;
 		// `+cmd` is a command to less, and an old count to tail.
 		if (parsed.args.some((w) => w.text.startsWith("+"))) return null;
-		const names = showAll(parsed.args.filter((w) => w.text !== "-"));
+		const names = showAll(
+			parsed.args.filter((w) => w.text !== "-"),
+			showRead
+		);
 		return names && reading(env, "read", names);
 	};
 }
@@ -514,18 +602,26 @@ const grep: Reader = (rest, env) => {
 			"binary-files",
 		],
 		longOpt: ["color", "colour"],
+		dashed: ["e", "regexp"],
 		count: true,
 	});
 	if (!parsed) return null;
 	const given = has(parsed, "e", "regexp", "f", "file");
 	const operands = given ? parsed.args : parsed.args.slice(1);
 	if (!given && parsed.args.length === 0) return null;
-	const patternFiles = showAll(valuesOf(parsed, "f", "file").filter((w) => w.text !== "-"));
-	const names = showAll(operands.filter((w) => w.text !== "-"));
+	const patternFiles = showAll(
+		valuesOf(parsed, "f", "file").filter((w) => w.text !== "-"),
+		showRead
+	);
+	const names = showAll(
+		operands.filter((w) => w.text !== "-"),
+		showRead
+	);
 	if (!patternFiles || !names) return null;
 	const recursive = has(parsed, "r", "R", "recursive");
-	if (recursive && operands.length === 0) names.push(".");
-	const searched = recursive || names.some((n) => /^(\.\.?|~)$|\/"?$/.test(n));
+	if (recursive && operands.length === 0) names.push(currentFolder());
+	const searched =
+		recursive || names.some((n) => n === currentFolder() || /^(\.\.|~)$|\/"?$/.test(n));
 	return [
 		...reading(env, "read", patternFiles),
 		...reading(env, searched ? "search" : "read", names),
@@ -550,19 +646,20 @@ const rg: Reader = (rest, env) => {
 			"word-regexp",
 			"invert-match",
 		],
-		longVal: ["glob", "type", "type-not", "max-count", "context", "max-depth"],
-		longOpt: ["color"],
+		longVal: ["glob", "type", "type-not", "max-count", "context", "max-depth", "color"],
 	});
 	if (!parsed) return null;
 	const listing = has(parsed, "files");
 	const given = listing || has(parsed, "e");
 	if (!given && parsed.args.length === 0) return null;
 	const operands = given ? parsed.args : parsed.args.slice(1);
-	const names = showAll(operands.filter((w) => w.text !== "-"));
+	const names = showAll(
+		operands.filter((w) => w.text !== "-"),
+		showRead
+	);
 	if (!names) return null;
-	if (operands.length === 0 && (listing || !env.piped)) names.push(".");
-	if (listing) return [act(env, () => m["chat.approval.do.list"]({ names: folders(names) }))];
-	return reading(env, "search", names);
+	if (operands.length === 0 && (listing || !env.piped)) names.push(currentFolder());
+	return reading(env, listing ? "list" : "search", names);
 };
 
 const jq: Reader = (rest, env) => {
@@ -574,6 +671,8 @@ const jq: Reader = (rest, env) => {
 			i += 2;
 		} else words.push(rest[i]);
 	}
+	// After `--`, or with `--args`, operands stop being files.
+	if (words.some((w) => w.text === "--")) return null;
 	const parsed = flagsOf(words, {
 		bool: "rcnesSRMCj",
 		long: [
@@ -592,7 +691,10 @@ const jq: Reader = (rest, env) => {
 	const [program, ...files] = parsed.args;
 	// The environment and other files can be read from inside the program.
 	if (/\benv\b|\$ENV|\bimport\b|\binclude\b|modulemeta/.test(program.text)) return null;
-	const names = showAll(files.filter((w) => w.text !== "-"));
+	const names = showAll(
+		files.filter((w) => w.text !== "-"),
+		showRead
+	);
 	return names && reading(env, "read", names);
 };
 
@@ -600,10 +702,21 @@ const jq: Reader = (rest, env) => {
  * the like write files or run programs. */
 function harmlessSed(script: string): boolean {
 	let i = 0;
-	const delimited = (delimiter: string): boolean => {
+	/** In a pattern, a `[…]` holds the delimiter as an ordinary character for
+	 * some seds: it must close, with no delimiter or backslash inside. */
+	const bracket = (delimiter: string): boolean => {
+		const match = /^\[\^?\]?(\[:[a-z]+:\]|[^\][\\\n])*\]/.exec(script.slice(i));
+		if (!match || match[0].includes(delimiter)) return false;
+		i += match[0].length;
+		return true;
+	};
+	const delimited = (delimiter: string, pattern: boolean): boolean => {
 		for (; i < script.length; i += 1) {
 			if (script[i] === "\n") return false;
-			if (script[i] === "\\") i += 1;
+			if (pattern && script[i] === "[") {
+				if (!bracket(delimiter)) return false;
+				i -= 1;
+			} else if (script[i] === "\\") i += 1;
 			else if (script[i] === delimiter) {
 				i += 1;
 				return true;
@@ -619,7 +732,7 @@ function harmlessSed(script: string): boolean {
 		}
 		if (script[i] !== "/") return false;
 		i += 1;
-		return delimited("/");
+		return delimited("/", true);
 	};
 	while (i < script.length) {
 		if (/[\s;]/.test(script[i])) {
@@ -628,9 +741,9 @@ function harmlessSed(script: string): boolean {
 		}
 		if (script[i] === "s") {
 			const delimiter = script[i + 1];
-			if (!delimiter || /[A-Za-z0-9\\\s]/.test(delimiter)) return false;
+			if (!delimiter || /[A-Za-z0-9\\\s[\]]/.test(delimiter)) return false;
 			i += 2;
-			if (!delimited(delimiter) || !delimited(delimiter)) return false;
+			if (!delimited(delimiter, true) || !delimited(delimiter, false)) return false;
 			i += /^[gIip0-9]*/.exec(script.slice(i))?.[0].length ?? 0;
 		} else {
 			if (!address()) return false;
@@ -663,7 +776,10 @@ const sed: Reader = (rest, env) => {
 		files = files.slice(1);
 	}
 	if (!scripts.every((s) => harmlessSed(s.text))) return null;
-	const names = showAll(files.filter((w) => w.text !== "-"));
+	const names = showAll(
+		files.filter((w) => w.text !== "-"),
+		showRead
+	);
 	return names && reading(env, "read", names);
 };
 
@@ -674,7 +790,10 @@ const awk: Reader = (rest, env) => {
 	if (/[|>@]|system|getline|ENVIRON|SYMTAB|close|fflush|ARGV/.test(program.text)) return null;
 	// `name=value` operands set variables, and flags after the program are files.
 	if (files.some((w) => /^([A-Za-z_]\w*=|-.)/.test(w.text))) return null;
-	const names = showAll(files.filter((w) => w.text !== "-"));
+	const names = showAll(
+		files.filter((w) => w.text !== "-"),
+		showRead
+	);
 	return names && reading(env, "read", names);
 };
 
@@ -687,22 +806,47 @@ const uniq: Reader = (rest, env) => {
 	const parsed = flagsOf(rest, { bool: "cdui", val: "fsw" });
 	// A second operand is written to, and a pattern can become two.
 	if (!parsed || parsed.args.length > 1 || parsed.args.some((w) => w.glob)) return null;
-	const names = showAll(parsed.args.filter((w) => w.text !== "-"));
+	const names = showAll(
+		parsed.args.filter((w) => w.text !== "-"),
+		showRead
+	);
 	return names && reading(env, "read", names);
 };
 
 // ---------------------------------------------------------------------------
 // Listing and system information
 
+function listing(env: Env, operands: Word[]): Action[] | null {
+	const names = showAll(operands, showRead);
+	if (!names) return null;
+	if (names.length === 0) names.push(currentFolder());
+	return reading(env, "list", names);
+}
+
 function lists(spec: FlagSpec): Reader {
 	return (rest, env) => {
 		const parsed = flagsOf(rest, spec);
-		const names = parsed && showAll(parsed.args);
-		if (!names) return null;
-		if (names.length === 0) names.push(".");
-		return [act(env, () => m["chat.approval.do.list"]({ names: folders(names) }))];
+		return parsed && listing(env, parsed.args);
 	};
 }
+
+const ls: Reader = (rest, env) => {
+	const actions = lists({
+		bool: "aAlhRtrS1dFGinosXpcuU",
+		long: ["all", "almost-all", "human-readable", "recursive", "group-directories-first"],
+		longVal: ["sort", "time"],
+		longOpt: ["color"],
+	})(rest, env);
+	// Its operands may be files, not folders.
+	return (
+		actions &&
+		actions.map((a) =>
+			a.names.every((n) => n === currentFolder())
+				? a
+				: act(env, () => m["chat.approval.do.list_names"]({ names: list(a.names) }))
+		)
+	);
+};
 
 const find: Reader = (rest, env) => {
 	let i = 0;
@@ -715,10 +859,7 @@ const find: Reader = (rest, env) => {
 			if (++i >= rest.length) return null;
 		} else if (!/^(-not|!|-empty|-print|-o)$/.test(text)) return null;
 	}
-	const names = showAll(paths);
-	if (!names) return null;
-	if (names.length === 0) names.push(".");
-	return [act(env, () => m["chat.approval.do.list"]({ names: folders(names) }))];
+	return listing(env, paths);
 };
 
 const system = (env: Env) => [act(env, () => m["chat.approval.do.system"]())];
@@ -736,12 +877,15 @@ const environment = (env: Env) => [act(env, () => m["chat.approval.do.environmen
 // ---------------------------------------------------------------------------
 // Changing files
 
+type Sentence = (names: string) => string;
+
 /** mkdir and touch. */
-function creates(spec: FlagSpec, text: (names: string) => string): Reader {
+function creates(spec: FlagSpec, one: Sentence, several: Sentence): Reader {
 	return (rest, env) => {
 		const parsed = flagsOf(rest, spec);
 		const names = parsed && showAll(parsed.args);
-		if (!names?.length) return null;
+		if (!names?.length || names.includes(currentFolder())) return null;
+		const text = names.length > 1 ? several : one;
 		return [writing(env, () => text(listAll(names)))];
 	};
 }
@@ -752,12 +896,20 @@ function transfers(spec: FlagSpec, text: (from: string, to: string) => string): 
 		const names = parsed && showAll(parsed.args);
 		if (!names || names.length < 2) return null;
 		const to = names[names.length - 1];
-		return [writing(env, () => text(listAll(names.slice(0, -1)), to))];
+		const from = names.slice(0, -1);
+		return [writing(env, () => text(listAll(from), to))];
 	};
 }
 
-function deletes(env: Env, names: string[], folder: boolean): Action[] {
+function deletes(env: Env, words: Word[], folder: boolean, recursive: boolean): Action[] | null {
+	const shown = showAll(words);
+	if (!shown?.length) return null;
+	const names = shown.map((n) => (n === "~" || n === "~/" ? homeFolder() : n));
+	const whole = names.some((n) => n === currentFolder() || n === homeFolder());
+	// The folder one is in, or the home folder, only ever as a whole.
+	if (whole && (names.length > 1 || !recursive)) return null;
 	const text = () => {
+		if (whole) return m["chat.approval.do.delete_all"]({ name: names[0] });
 		if (names.length === 1)
 			return folder
 				? m["chat.approval.title.delete_folder"]({ name: names[0] })
@@ -771,17 +923,16 @@ function deletes(env: Env, names: string[], folder: boolean): Action[] {
 
 const rm: Reader = (rest, env) => {
 	const parsed = flagsOf(rest, { bool: "rRfvid", long: ["recursive", "force", "verbose", "dir"] });
-	const names = parsed && showAll(parsed.args);
-	if (!parsed || !names?.length) return null;
+	if (!parsed) return null;
+	const recursive = has(parsed, "r", "R", "recursive");
 	const folder =
-		has(parsed, "r", "R", "d", "recursive", "dir") || parsed.args.some((w) => w.text.endsWith("/"));
-	return deletes(env, names, folder);
+		recursive || has(parsed, "d", "dir") || parsed.args.some((w) => w.text.endsWith("/"));
+	return deletes(env, parsed.args, folder, recursive);
 };
 
 const rmdir: Reader = (rest, env) => {
 	const parsed = flagsOf(rest, { bool: "v" });
-	const names = parsed && showAll(parsed.args);
-	return names?.length ? deletes(env, names, true) : null;
+	return parsed && deletes(env, parsed.args, true, false);
 };
 
 const chmod: Reader = (rest, env) => {
@@ -796,6 +947,16 @@ const chmod: Reader = (rest, env) => {
 	const names = showAll(operands);
 	if (!names?.length) return null;
 	const recursive = has(parsed, "R", "recursive");
+	if (names.includes(currentFolder())) {
+		if (names.length > 1) return null;
+		return [
+			writing(env, () =>
+				recursive
+					? m["chat.approval.do.permissions_here_inside"]()
+					: m["chat.approval.do.permissions_here"]()
+			),
+		];
+	}
 	return [
 		writing(env, () =>
 			recursive
@@ -826,9 +987,18 @@ function networkAction(env: Env, text: () => string, extra: RiskTag[] = []): Act
 	return act(env, text, ["network", ...extra]);
 }
 
-function saved(env: Env, target: Word | "download"): Action | null {
-	if (target === "download")
-		return act(env, () => m["chat.approval.do.save_download"](), ["changes"]);
+/** The name a download is saved under: the last part of the address. */
+function downloaded(env: Env, url: string): Action | null {
+	const path = /^https?:\/\/[^/?#]+\/([^?#]*)$/.exec(url)?.[1];
+	const last = path?.split("/").pop() ?? "";
+	if (!/^[\p{L}\p{N}._+@=,%-]+$/u.test(last) || /^\.\.?$/.test(last)) return null;
+	const name = show(last);
+	return name === null
+		? null
+		: act(env, () => m["chat.approval.do.save_download"]({ name }), ["changes"]);
+}
+
+function saved(env: Env, target: Word): Action | null {
 	const name = /^\/dev\//.test(target.text) ? null : show(target);
 	return name === null ? null : act(env, () => m["chat.approval.do.save"]({ name }), ["changes"]);
 }
@@ -866,8 +1036,10 @@ const curl: Reader = (rest, env) => {
 		],
 	});
 	if (!parsed || parsed.args.length !== 1) return null;
-	const host = hostOf(parsed.args[0].text);
-	if (!host || show(host) === null) return null;
+	const url = parsed.args[0].text;
+	const host = hostOf(url);
+	// `{…}` and `[…]` make curl fetch several addresses.
+	if (!host || show(host) === null || /[{}[\]]/.test(url)) return null;
 
 	const files: Word[] = [];
 	const file = (from: Word, path: string): boolean => {
@@ -879,7 +1051,7 @@ const curl: Reader = (rest, env) => {
 	let sends = false;
 	const actions: (Action | null)[] = [];
 	for (const { name, value } of parsed.flags) {
-		if (name === "O" || name === "remote-name") actions.push(saved(env, "download"));
+		if (name === "O" || name === "remote-name") actions.push(downloaded(env, url));
 		if (!value) continue;
 		const text = value.text;
 		if (name === "H" || name === "header") {
@@ -887,9 +1059,12 @@ const curl: Reader = (rest, env) => {
 		} else if (name === "w" || name === "write-out") {
 			if (text.startsWith("@") || text.includes("%output")) return null;
 		} else if (name === "o" || name === "output") {
+			// `#1` is filled in from the address.
+			if (text.includes("#")) return null;
 			if (text !== "-" && text !== "/dev/null") actions.push(saved(env, value));
 		} else if (name === "X" || name === "request") {
-			if (text !== "GET" && text !== "HEAD") sends = true;
+			if (text === "POST") sends = true;
+			else if (text !== "GET" && text !== "HEAD") return null;
 		} else if (name === "T" || name === "upload-file") {
 			sends = true;
 			if (!file(value, text)) return null;
@@ -928,19 +1103,25 @@ const wget: Reader = (rest, env) => {
 	const words = rest.filter((w) => w.text !== "-nv");
 	const parsed = flagsOf(words, { bool: "q", val: "O", long: ["quiet", "no-verbose"] });
 	if (!parsed || parsed.args.length !== 1) return null;
-	const host = hostOf(parsed.args[0].text);
-	if (!host) return null;
+	const url = parsed.args[0].text;
+	const host = hostOf(url);
+	if (!host || show(host) === null || /[{}[\]]/.test(url)) return null;
 	const outputs = valuesOf(parsed, "O");
 	if (outputs.length > 1) return null;
 	const actions: (Action | null)[] = [
 		networkAction(env, () => m["chat.approval.do.fetch"]({ host })),
 	];
 	const output = outputs[0];
-	if (!output) actions.push(saved(env, "download"));
+	if (!output) actions.push(downloaded(env, url));
 	else if (output.text !== "-" && output.text !== "/dev/null") actions.push(saved(env, output));
 	if (actions.includes(null)) return null;
 	return (actions as Action[]).map((a) => ({ ...a, fetch: true }));
 };
+
+const copied = (from: string, to: string) =>
+	to === currentFolder()
+		? m["chat.approval.do.copy_here"]({ from })
+		: m["chat.approval.do.copy"]({ from, to });
 
 /** scp and rsync: which side is another computer, and what goes where. */
 function copies(env: Env, operands: Word[], tags: RiskTag[]): Action | null {
@@ -961,17 +1142,25 @@ function copies(env: Env, operands: Word[], tags: RiskTag[]): Action | null {
 	const sources = sides.slice(0, -1);
 	const hosts = [...new Set(sources.map((s) => s.host))];
 	if (hosts.length !== 1) return null;
-	const from = showAll(sources.map((s) => (s.host === null ? s.word : s.path || ".")));
-	const to = target.host === null ? show(target.word) : target.path ? show(target.path) : "";
+	// An empty path, or ".", on the other computer is the home folder there.
+	const atHome = (path: string) => path === "" || path === ".";
+	const from = showAll(
+		sources.map((s) => (s.host === null ? s.word : atHome(s.path) ? "~" : s.path))
+	);
+	const to =
+		target.host === null ? show(target.word) : atHome(target.path) ? "" : show(target.path);
 	const [fromHost] = hosts;
 	const remote = fromHost ?? target.host;
 	if (!from || to === null || (fromHost !== null && target.host !== null)) return null;
 	const host = remote === null ? null : show(remote);
 	if (remote !== null && host === null) return null;
-	const names = listAll(from);
 	const text = () => {
-		if (host === null) return m["chat.approval.do.copy"]({ from: names, to });
-		if (fromHost !== null) return m["chat.approval.do.copy_from_host"]({ from: names, host, to });
+		const names = listAll(from);
+		if (host === null) return copied(names, to);
+		if (fromHost !== null)
+			return to === currentFolder()
+				? m["chat.approval.do.copy_from_host_here"]({ from: names, host })
+				: m["chat.approval.do.copy_from_host"]({ from: names, host, to });
 		return to
 			? m["chat.approval.do.copy_to_path"]({ from: names, to, host })
 			: m["chat.approval.do.copy_to_host"]({ from: names, host });
@@ -1022,7 +1211,9 @@ function looks(spec: FlagSpec, operands = true): Reader {
 
 const HISTORY: FlagSpec = {
 	bool: "pwq",
-	val: "nU",
+	val: "n",
+	optional: "U",
+	numeric: ["n", "max-count"],
 	long: [
 		"oneline",
 		"stat",
@@ -1048,12 +1239,14 @@ const REMOTE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const BRANCH = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
 
 /** `[remote [branch]]` */
-function remoteOf(args: Word[]): { remote: string | null } | null {
+function remoteOf(args: Word[]): { remote: string | null; branch: string | null } | null {
 	if (args.length > 2) return null;
 	if (args[0] && !REMOTE_NAME.test(args[0].text)) return null;
 	if (args[1] && !BRANCH.test(args[1].text)) return null;
 	const remote = args[0] ? show(args[0]) : null;
-	return args[0] && remote === null ? null : { remote };
+	const branch = args[1] ? show(args[1]) : null;
+	if ((args[0] && remote === null) || (args[1] && branch === null)) return null;
+	return { remote, branch };
 }
 
 function cloneSource(url: string): string | null {
@@ -1061,7 +1254,8 @@ function cloneSource(url: string): string | null {
 		/^https?:\/\/([A-Za-z0-9.-]+(?::\d+)?)\/([A-Za-z0-9._~/-]+)$/.exec(url) ??
 		/^ssh:\/\/(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+(?::\d+)?)\/([A-Za-z0-9._~/-]+)$/.exec(url) ??
 		/^[A-Za-z0-9._-]+@([A-Za-z0-9][A-Za-z0-9.-]*):([A-Za-z0-9._~/-]+)$/.exec(url);
-	return match ? `${match[1]}/${match[2].replace(/^\//, "")}` : null;
+	// The host is always shown whole; only the path is shortened.
+	return match ? `${match[1]}/${shorten(match[2].replace(/^\//, ""))}` : null;
 }
 
 function branchAction(env: Env, name: Word | undefined, create: boolean): Action[] | null {
@@ -1098,11 +1292,25 @@ const GIT: Record<string, Reader> = {
 		longOpt: ["abbrev-ref", "short"],
 	}),
 	branch: looks({ bool: "arv", long: ["list", "all", "remotes", "show-current"] }, false),
-	remote: looks({ bool: "v", long: ["verbose"] }, false),
+	remote: (rest, env) => {
+		if (rest[0]?.text !== "get-url")
+			return looks({ bool: "v", long: ["verbose"] }, false)(rest, env);
+		return rest.length === 2 && REMOTE_NAME.test(rest[1].text) ? gitLook(env) : null;
+	},
+	tag: looks({ bool: "l", long: ["list"] }, false),
+	stash: (rest, env) => (rest.length === 1 && rest[0].text === "list" ? gitLook(env) : null),
 	add: (rest, env) => {
 		const parsed = flagsOf(rest, { bool: "Au", long: ["all", "update"] });
-		if (!parsed || !insideRepo(parsed.args)) return null;
-		return [act(env, () => m["chat.approval.do.git_stage"](), ["changes"])];
+		// `:/` and `:(…)` are pathspec magic, not names.
+		if (!parsed || !insideRepo(parsed.args) || parsed.args.some((w) => w.text.startsWith(":")))
+			return null;
+		const all =
+			parsed.args.some((w) => w.text === "." || w.text === "./") ||
+			(parsed.args.length === 0 && parsed.flags.length > 0);
+		if (all) return [act(env, () => m["chat.approval.do.git_stage"](), ["changes"])];
+		const names = showAll(parsed.args);
+		if (!names?.length) return null;
+		return [writing(env, () => m["chat.approval.do.git_stage_files"]({ names: listAll(names) }))];
 	},
 	commit: (rest, env) => {
 		const parsed = flagsOf(rest, { bool: "a", val: "m" });
@@ -1118,8 +1326,10 @@ const GIT: Record<string, Reader> = {
 		const to = parsed && remoteOf(parsed.args);
 		if (!parsed || !to) return null;
 		const force = has(parsed, "f", "force", "force-with-lease");
-		const { remote } = to;
+		const { remote, branch } = to;
 		const text = () => {
+			if (force && remote && branch)
+				return m["chat.approval.do.git_force_push_branch"]({ branch, remote });
 			if (force)
 				return remote
 					? m["chat.approval.do.git_force_push"]({ remote })
@@ -1161,11 +1371,12 @@ const GIT: Record<string, Reader> = {
 		});
 		if (!parsed || parsed.args.length < 1 || parsed.args.length > 2) return null;
 		const source = cloneSource(parsed.args[0].text);
-		const name = source && show(source);
+		// Quoted as any name; the length is already bounded by the shortening.
+		const name = source && source.length <= MAX_WHOLE_NAME && readable(source) && quote(source);
 		const into = parsed.args[1] ? show(parsed.args[1]) : "";
 		if (!name || into === null) return null;
 		const text = () =>
-			into
+			into && into !== currentFolder()
 				? m["chat.approval.do.git_clone_into"]({ name, into })
 				: m["chat.approval.do.git_clone"]({ name });
 		return [networkAction(env, text, ["changes"])];
@@ -1219,9 +1430,8 @@ function installs(env: Env, args: Word[], pattern: RegExp): Action[] | null {
 
 /** "Run X", and that it was given more than the name says. */
 function runs(env: Env, text: () => string, extra: boolean): Action[] {
-	return [
-		act(env, () => (extra ? m["chat.approval.do.with_options"]({ action: text() }) : text())),
-	];
+	const said = () => (extra ? m["chat.approval.do.with_options"]({ action: text() }) : text());
+	return [act(env, said, ["runs"])];
 }
 
 function scriptFile(env: Env, file: Word, extra: boolean): Action[] | null {
@@ -1231,7 +1441,15 @@ function scriptFile(env: Env, file: Word, extra: boolean): Action[] | null {
 
 const nodeManager: Reader = (rest, env) => {
 	const [sub, ...args] = rest;
+	// Flags npm itself would take change what runs, so only harmless ones pass.
+	const quiet = (words: Word[]) => {
+		const end = words.findIndex((w) => w.text === "--");
+		return words
+			.slice(0, end < 0 ? words.length : end)
+			.every((w) => !w.text.startsWith("-") || /^(--silent|-s|--if-present)$/.test(w.text));
+	};
 	switch (sub?.text) {
+		case "i":
 		case "install":
 		case "add":
 		case "ci": {
@@ -1254,10 +1472,11 @@ const nodeManager: Reader = (rest, env) => {
 			return installs(env, parsed.args, JS_PACKAGE);
 		}
 		case "test":
+			if (!quiet(args)) return null;
 			return runs(env, () => m["chat.approval.do.tests"](), args.length > 0);
 		case "run": {
 			const script = args[0];
-			if (!script || !/^[A-Za-z0-9][\w:.-]*$/.test(script.text)) return null;
+			if (!script || !/^[A-Za-z0-9][\w:.-]*$/.test(script.text) || !quiet(args)) return null;
 			const name = show(script.text);
 			if (name === null) return null;
 			return runs(env, () => m["chat.approval.do.run_project_script"]({ name }), args.length > 1);
@@ -1269,10 +1488,10 @@ const nodeManager: Reader = (rest, env) => {
 
 function tests(env: Env, names: string[]): Action[] {
 	const text = () =>
-		names.length
+		names.length && !(names.length === 1 && names[0] === currentFolder())
 			? m["chat.approval.do.tests_in"]({ names: listAll(names) })
 			: m["chat.approval.do.tests"]();
-	return [act(env, text)];
+	return [act(env, text, ["runs"])];
 }
 
 const pytest: Reader = (rest, env) => {
@@ -1282,6 +1501,16 @@ const pytest: Reader = (rest, env) => {
 };
 
 const npx: Reader = (rest, env) => {
+	if (rest[0]?.text === "tsc") {
+		if (rest.length !== 2 || rest[1].text !== "--noEmit") return null;
+		return [act(env, () => m["chat.approval.do.typecheck"](), ["runs"])];
+	}
+	if (rest[0]?.text === "eslint") {
+		const paths = rest.slice(1);
+		const names = paths.some((w) => w.text.startsWith("-")) ? null : showAll(paths);
+		if (!names?.length) return null;
+		return [act(env, () => m["chat.approval.do.eslint"]({ names: listAll(names) }), ["runs"])];
+	}
 	if (rest[0]?.text !== "vitest") return null;
 	const words = rest.slice(rest[1]?.text === "run" ? 2 : 1);
 	const parsed = flagsOf(words, { val: "t", long: ["run"] });
@@ -1318,10 +1547,14 @@ const make: Reader = (rest, env) => {
 		names.length
 			? m["chat.approval.do.make_target"]({ names: listAll(names) })
 			: m["chat.approval.do.make"]();
-	return [act(env, text)];
+	return [act(env, text, ["runs"])];
 };
 
-const inline = (env: Env) => [act(env, () => m["chat.approval.do.run_inline"]())];
+const inline = (env: Env) => [act(env, () => m["chat.approval.do.run_inline"](), ["runs"])];
+
+/** A file name, not a word the interpreter might take as a command of its own. */
+const scriptName = (word: Word) =>
+	!word.text.startsWith("-") && /\/|\.(js|mjs|cjs|ts|py)$/.test(word.text);
 
 function pip(rest: Word[], env: Env): Action[] | null {
 	if (rest[0]?.text !== "install") return null;
@@ -1356,14 +1589,14 @@ const python: Reader = (rest, env) => {
 		if (args[0]?.text === "pip") return pip(args.slice(1), env);
 		return null;
 	}
-	return first.text.startsWith("-") ? null : scriptFile(env, first, args.length > 0);
+	return scriptName(first) ? scriptFile(env, first, args.length > 0) : null;
 };
 
 const node: Reader = (rest, env) => {
 	const [first, ...args] = rest;
 	if (!first) return null;
 	if (first.text === "-e" || first.text === "-p") return args.length > 0 ? inline(env) : null;
-	return first.text.startsWith("-") ? null : scriptFile(env, first, args.length > 0);
+	return scriptName(first) ? scriptFile(env, first, args.length > 0) : null;
 };
 
 function systemPackages(env: Env, rest: Word[], spec: FlagSpec, pattern: RegExp) {
@@ -1451,7 +1684,8 @@ const systemctl: Reader = (rest, env) => {
 	const [verb, ...units] = parsed?.args ?? [];
 	if (verb?.text === "status") return showAll(units) && lookServices(env);
 	const names = showAll(units);
-	if (!names?.length) return null;
+	// One at a time: the sentences say "the service".
+	if (names?.length !== 1) return null;
 	const text =
 		verb?.text === "start"
 			? () => m["chat.approval.do.service_start"]({ names: listAll(names) })
@@ -1467,6 +1701,7 @@ const journalctl: Reader = (rest, env) => {
 	const parsed = flagsOf(rest, {
 		bool: "rxe",
 		val: "un",
+		numeric: ["n", "lines"],
 		long: ["no-pager", "user"],
 		longVal: ["unit", "lines", "since", "until"],
 	});
@@ -1509,12 +1744,8 @@ const READERS: Record<string, Reader> = {
 		bool: "clwmL",
 		long: ["lines", "words", "chars", "bytes", "max-line-length"],
 	}),
-	stat: readsFiles({
-		bool: "Lft",
-		val: "c",
-		long: ["dereference", "terse"],
-		longVal: ["format", "printf"],
-	}),
+	// Its flags differ too much between GNU and BSD to say what they do.
+	stat: readsFiles({}),
 	file: readsFiles({ bool: "biLzh", long: ["mime", "mime-type", "brief"] }),
 	nl: readsFiles({ bool: "p", val: "bnwsvi" }),
 	diff: readsFiles({
@@ -1549,12 +1780,7 @@ const READERS: Record<string, Reader> = {
 	tr,
 	sed,
 	awk,
-	ls: lists({
-		bool: "aAlhRtrS1dFGinosXpcuU",
-		long: ["all", "almost-all", "human-readable", "recursive", "group-directories-first"],
-		longVal: ["sort", "time"],
-		longOpt: ["color"],
-	}),
+	ls,
 	tree: lists({ bool: "adfhCn", val: "LI", long: ["gitignore", "prune"] }),
 	du: lists({
 		bool: "ahsckmx",
@@ -1584,20 +1810,33 @@ const READERS: Record<string, Reader> = {
 		return parsed?.args.every((w) => /^\w+$/.test(w.text)) ? environment(env) : null;
 	},
 	env: (rest, env) => (rest.length === 0 ? environment(env) : null),
+	command: (rest, env) =>
+		rest.length === 2 && rest[0].text === "-v" && /^[A-Za-z0-9._+-]+$/.test(rest[1].text)
+			? system(env)
+			: null,
+	realpath: informs({}, /^[^-]/),
+	basename: informs({}, /^[^-]/),
+	dirname: informs({}, /^[^-]/),
+	nproc: informs({}),
 	echo: (_rest, env) => [printing(env)],
 	// `printf -v` sets a variable.
 	printf: (rest, env) =>
 		rest.length > 0 && !/^-./.test(rest[0].text.replace(/^--$/, "")) ? [printing(env)] : null,
-	mkdir: creates({ bool: "pv", val: "m", long: ["parents", "verbose"] }, (names) =>
-		m["chat.approval.do.create_folder"]({ names })
+	mkdir: creates(
+		{ bool: "pv", val: "m", long: ["parents", "verbose"] },
+		(names) => m["chat.approval.do.create_folder"]({ names }),
+		(names) => m["chat.approval.do.create_folders"]({ names })
 	),
-	touch: creates({ bool: "amc" }, (names) => m["chat.approval.do.create_file"]({ names })),
-	cp: transfers(
-		{ bool: "rRfapvniu", long: ["recursive", "force", "verbose", "archive"] },
-		(from, to) => m["chat.approval.do.copy"]({ from, to })
+	touch: creates(
+		{ bool: "amc" },
+		(names) => m["chat.approval.do.create_file"]({ names }),
+		(names) => m["chat.approval.do.create_files"]({ names })
 	),
+	cp: transfers({ bool: "rRfapvniu", long: ["recursive", "force", "verbose", "archive"] }, copied),
 	mv: transfers({ bool: "fnviu", long: ["force", "verbose"] }, (from, to) =>
-		m["chat.approval.do.move"]({ from, to })
+		to === currentFolder()
+			? m["chat.approval.do.move_here"]({ from })
+			: m["chat.approval.do.move"]({ from, to })
 	),
 	rm,
 	rmdir,
@@ -1655,11 +1894,56 @@ const SYSTEM_DIRS = new Set([
 	"/opt/homebrew/bin",
 ]);
 
-/** The program's name, or null for a file that is run as a script. */
-function programName(word: Word): string | null {
-	const slash = word.text.lastIndexOf("/");
-	if (slash < 0) return word.text;
-	return SYSTEM_DIRS.has(word.text.slice(0, slash)) ? word.text.slice(slash + 1) : null;
+/** Programs that run code, or what they are given. */
+const INTERPRETERS = new Set(
+	"sh bash zsh python python3 node npx npm pnpm yarn pip pip3 make pytest go cargo git apt apt-get brew".split(
+		" "
+	)
+);
+
+/** Names a file elsewhere must not borrow: it would look like the real one. */
+const KNOWN = new Set([
+	...Object.keys(READERS),
+	...INTERPRETERS,
+	..."sudo timeout multipass docker podman ssh dash ksh fish csh tcsh perl ruby php deno bun lua pwsh unlink shred srm trash dd xargs env nohup nice busybox doas su eval source exec command test mkfs truncate kill pkill killall chown chgrp ln install shutdown reboot".split(
+		" "
+	),
+]);
+
+/**
+ * The program's name; null for a file that is run as a script; false for a
+ * file that borrows the name of a known program.
+ */
+function programName(word: Word): string | null | false {
+	const path = word.text.replace(/\/{2,}/g, "/");
+	const slash = path.lastIndexOf("/");
+	if (slash < 0) return path;
+	const base = path.slice(slash + 1);
+	if (SYSTEM_DIRS.has(path.slice(0, slash))) return base;
+	// A virtual environment of the project's, or one in the home folder.
+	if (
+		/(^|\/)\.?venv\/(.*\/)?bin\/(python|python3|pip|pytest)$/.test(path) &&
+		!word.glob &&
+		!path.split("/").includes("..") &&
+		!path.startsWith("/") &&
+		(word.literalTilde || !path.startsWith("~") || path.startsWith("~/"))
+	)
+		return base;
+	const name = base.toLowerCase();
+	return !name || KNOWN.has(name) || /^(python|pip|node|ruby|perl|php)[\d.]*$/.test(name)
+		? false
+		: null;
+}
+
+/** `/dev` and `/proc` hand a program its input, or someone's secrets. */
+function reachesDevices(word: Word): boolean {
+	const text = word.text.replace(/\/(\.?\/)+/g, "/");
+	if (text === "/dev/null") return false;
+	return (
+		/(^|[=@<]|^-[A-Za-z]+)(\/(\.\.\/)*|(\.\.\/)+)(dev|proc)(\/|$)/.test(text) ||
+		/^\/.*\/\.\.\/(dev|proc)(\/|$)/.test(text) ||
+		(word.glob && /^\/[^/]*[*?[]/.test(text))
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -1681,8 +1965,12 @@ function containerExec(env: Env, words: Word[], flags: FlagSpec): Action[] | nul
 	const [target, ...command] = parsed?.args ?? [];
 	if (!target || command.length === 0 || env.piped || !travels(command)) return null;
 	const name = HOST.test(target.text) ? show(target) : null;
-	return name === null ? null : readWords(command, enter(env, "container", name));
+	return name === null ? null : elsewhere(readWords(command, enter(env, "container", name)));
 }
+
+/** Going to another computer only to print nothing of note is not sayable. */
+const elsewhere = (actions: Action[] | null) =>
+	actions?.some((a) => a.kind !== "print") ? actions : null;
 
 function wrapper(program: string, rest: Word[], env: Env): Action[] | null | undefined {
 	if (SHELLS.has(program)) {
@@ -1711,6 +1999,9 @@ function wrapper(program: string, rest: Word[], env: Env): Action[] | null | und
 		}
 		case "multipass": {
 			const [verb, target, ...after] = rest;
+			const look = () => [act(env, () => m["chat.approval.do.machines_look"]())];
+			if (verb?.text === "list" && rest.length === 1) return look();
+			if (verb?.text === "info" && rest.length === 2 && HOST.test(target.text)) return look();
 			if (verb?.text !== "exec" || !target || env.piped || !HOST.test(target.text)) return null;
 			const separated = after[0]?.text === "--";
 			const command = separated ? after.slice(1) : after;
@@ -1718,7 +2009,7 @@ function wrapper(program: string, rest: Word[], env: Env): Action[] | null | und
 			if (!separated && command.some((w) => w.text.startsWith("-"))) return null;
 			const name = show(target);
 			if (name === null || command.length === 0 || !travels(command)) return null;
-			return readWords(command, enter(env, "vm", name));
+			return elsewhere(readWords(command, enter(env, "vm", name)));
 		}
 		case "docker":
 		case "podman": {
@@ -1736,7 +2027,9 @@ function wrapper(program: string, rest: Word[], env: Env): Action[] | null | und
 			if (command[0].text.startsWith("-") || !HOST.test(target.text)) return null;
 			const name = show(target);
 			if (name === null) return null;
-			const actions = readScript(command.map((w) => w.text).join(" "), enter(env, "host", name));
+			const actions = elsewhere(
+				readScript(command.map((w) => w.text).join(" "), enter(env, "host", name))
+			);
 			return actions && actions.map((a) => ({ ...a, tags: [...a.tags, "network" as const] }));
 		}
 		default:
@@ -1744,23 +2037,48 @@ function wrapper(program: string, rest: Word[], env: Env): Action[] | null | und
 	}
 }
 
+const VERSION_FLAGS: Record<string, string[]> = {
+	node: ["-v", "--version"],
+	npm: ["-v", "--version"],
+	// `python3 -v` starts the interpreter.
+	python3: ["-V", "--version"],
+	git: ["-v", "--version"],
+	go: ["--version"],
+	cargo: ["-V", "--version"],
+	docker: ["-v", "--version"],
+};
+
 /** One program and its arguments. */
 function readWords(words: Word[], env: Env): Action[] | null {
 	if (env.depth > MAX_DEPTH) return null;
 	const [first, ...rest] = words;
 	// An assignment before a command changes what the command does.
-	if (/^[A-Za-z_]\w*\+?=/.test(first.text)) return null;
+	if (/^[A-Za-z_]\w*\+?=/.test(first.text) || words.some(reachesDevices)) return null;
 	const program = programName(first);
-	if (program === null) return scriptFile(env, first, rest.length > 0);
+	if (program === false) return null;
+	if (program === null) return env.piped ? null : scriptFile(env, first, rest.length > 0);
 	if (first.glob) return null;
+	if (env.piped && INTERPRETERS.has(program)) return null;
+	const version = VERSION_FLAGS[program];
+	if (version && rest.length === 1 && version.includes(rest[0].text))
+		return [act(env, () => m["chat.approval.do.version"]({ name: program }))];
 	const wrapped = wrapper(program, rest, env);
 	if (wrapped !== undefined) return wrapped;
 	return Object.hasOwn(READERS, program) ? READERS[program](rest, env) : null;
 }
 
 function readCommandLine(command: Command, env: Env): Action[] | null {
-	const actions = readWords(command.words, env);
-	if (!actions) return null;
+	const { input } = command;
+	const own = readWords(command.words, input ? { ...env, piped: true } : env);
+	if (!own) return null;
+	let actions = own;
+	if (input) {
+		// `wc -l < f` reads f: only for programs that just look at their input.
+		const program = programName(command.words[0]);
+		const name = program && FILTERS.has(program) ? showRead(input) : null;
+		if (name === null) return null;
+		actions = [...reading(env, "read", [name]), ...own];
+	}
 	if (command.saves.length === 0) return actions;
 	const names = showAll(command.saves);
 	if (!names) return null;
@@ -1782,12 +2100,28 @@ function readPipeline(pipeline: Pipeline, env: Env): Action[] | null {
 			// What was downloaded may only be looked at, or saved by a redirection.
 			const program = programName(command.words[0]);
 			const extra = own.length - (command.saves.length > 0 ? 1 : 0);
-			if (program === null || !FILTERS.has(program) || extra > 0) return null;
+			if (!program || !FILTERS.has(program) || extra > 0) return null;
 		}
 		fetched ||= own.some((a) => a.fetch);
 		actions.push(...own);
 	}
 	return actions;
+}
+
+/** `test -f x` or `[ -f x ]`: it only asks whether a file is there. */
+function isCheck({ commands }: Pipeline): boolean {
+	const [command] = commands;
+	if (commands.length !== 1 || command.saves.length > 0 || command.input) return false;
+	const texts = command.words.map((w) => w.text);
+	if (texts[0] === "[") {
+		if (texts.pop() !== "]") return false;
+	} else if (texts[0] !== "test") return false;
+	return (
+		texts.length === 3 &&
+		/^-[fdesr]$/.test(texts[1]) &&
+		!texts[2].startsWith("-") &&
+		!command.words.some(reachesDevices)
+	);
 }
 
 function readScript(source: string, env: Env): Action[] | null {
@@ -1802,7 +2136,14 @@ function readScript(source: string, env: Env): Action[] | null {
 	if (head.commands.length === 1 && head.commands[0].words[0].text === "cd") {
 		const { words, saves } = head.commands[0];
 		const dir = words[1];
-		if (words.length !== 2 || saves.length > 0 || dir.glob || dir.text.startsWith("-")) return null;
+		if (
+			words.length !== 2 ||
+			saves.length > 0 ||
+			dir.glob ||
+			dir.text.startsWith("-") ||
+			reachesDevices(dir)
+		)
+			return null;
 		const name = show(dir);
 		pipelines = pipelines.slice(1);
 		if (name === null || pipelines.length === 0 || pipelines.some((p) => p.op !== "&&"))
@@ -1811,7 +2152,8 @@ function readScript(source: string, env: Env): Action[] | null {
 	}
 
 	const actions: Action[] = [];
-	for (const pipeline of pipelines) {
+	for (const [index, pipeline] of pipelines.entries()) {
+		if (isCheck(pipeline) && pipelines[index + 1]?.op === "&&") continue;
 		const own = readPipeline(pipeline, inner);
 		if (!own) return null;
 		actions.push(...own);
@@ -1842,7 +2184,43 @@ function placed(sentence: string, places: Place[]): string {
 	}, sentence);
 }
 
+/** The computers and containers among the places: where, not how. */
+const machines = (places: Place[]) =>
+	placeKey(places.filter((p) => p.kind === "vm" || p.kind === "container" || p.kind === "host"));
+
+/** One action's sentence, and the places still to be said after it. */
+function say(action: Action): [string, Place[]] {
+	const { kind, names, places } = action;
+	const here = names.length > 0 && names.every((n) => n === currentFolder());
+	if (kind === "read") return [m["chat.approval.do.read"]({ names: list(names) }), places];
+	if (kind !== "search" && kind !== "list") return [action.text(), places];
+	if (!here) {
+		const said = list(names);
+		return kind === "list"
+			? [m["chat.approval.do.list"]({ names: said }), places]
+			: [m["chat.approval.do.search"]({ names: said }), places];
+	}
+	// The folder has a name: say it rather than "the current folder".
+	const folder = places[places.length - 1];
+	if (folder?.kind === "folder") {
+		const { name } = folder;
+		return [
+			kind === "list"
+				? m["chat.approval.do.list_folder"]({ name })
+				: m["chat.approval.do.search_folder"]({ name }),
+			places.slice(0, -1),
+		];
+	}
+	return [
+		kind === "list" ? m["chat.approval.do.list_here"]() : m["chat.approval.do.search_here"](),
+		places,
+	];
+}
+
 function render(all: Action[]): string | null {
+	everyName = all.some((a) =>
+		a.tags.some((t) => t === "network" || t === "changes" || t === "deletes" || t === "runs")
+	);
 	const real = all.filter((a) => a.kind !== "print");
 	const actions: Action[] = [];
 	for (const action of real.length > 0 ? real : all) {
@@ -1859,19 +2237,21 @@ function render(all: Action[]): string | null {
 	if (actions.length === 0) return null;
 
 	const shared = actions.every((a) => placeKey(a.places) === placeKey(actions[0].places));
-	const sentences = [
-		...new Set(
-			actions.map((a) => {
-				const sentence =
-					a.kind === "read"
-						? m["chat.approval.do.read"]({ names: list(a.names) })
-						: a.kind === "search"
-							? m["chat.approval.do.search"]({ names: folders(a.names) })
-							: a.text();
-				return shared ? sentence : placed(sentence, a.places);
-			})
-		),
-	];
+	// Different places that are not different computers cannot be told apart.
+	const apart = new Set(actions.map((a) => machines(a.places))).size > 1;
+	if (!shared && !apart) return null;
+	const local = machines([]);
+	let after: Place[] = [];
+	const said = actions.map((a) => {
+		const [sentence, places] = say(a);
+		if (shared) {
+			after = places;
+			return sentence;
+		}
+		const whole = placed(sentence, places);
+		return machines(a.places) === local ? m["chat.approval.do.on_agent"]({ action: whole }) : whole;
+	});
+	const sentences = said.filter((x, i) => x.includes("…") || said.indexOf(x) === i);
 	if (sentences.length > MAX_ACTIONS) return null;
 	const joined = sentences.reduce((first, next) =>
 		m["chat.approval.do.then"]({
@@ -1879,7 +2259,7 @@ function render(all: Action[]): string | null {
 			next: next.charAt(0).toLocaleLowerCase() + next.slice(1),
 		})
 	);
-	return shared ? placed(joined, actions[0].places) : joined;
+	return placed(joined, after);
 }
 
 const TOP: Env = { places: [], depth: 0, piped: false };
@@ -1894,6 +2274,8 @@ export function readShellCommand(command: string): { title: string; tags: RiskTa
 	} catch (error) {
 		if (error instanceof Unsayable) return null;
 		throw error;
+	} finally {
+		everyName = false;
 	}
 	return title === null ? null : { title, tags: [...new Set(actions.flatMap((a) => a.tags))] };
 }
@@ -1912,6 +2294,7 @@ export function remoteScript(command: string): { admin: boolean } | null {
 	if (pipelines?.length !== 1 || pipelines[0].commands.length !== 2) return null;
 	const [source, shell] = pipelines[0].commands;
 	if (source.saves.length > 0 || shell.saves.length > 0) return null;
+	if (source.input || shell.input || source.words.some(reachesDevices)) return null;
 	const program = programName(source.words[0]);
 	if (program !== "curl" && program !== "wget") return null;
 	const fetched = (program === "curl" ? curl : wget)(source.words.slice(1), TOP);
