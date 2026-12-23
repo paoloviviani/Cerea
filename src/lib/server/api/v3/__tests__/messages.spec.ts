@@ -531,12 +531,20 @@ describe("GET a reply's events", () => {
 				.join("");
 		expect(text(frames.slice(0, at))).toBe("Old ");
 		expect(text(frames.slice(at))).toBe("new");
+	});
 
-		// A reply already over is all replay.
-		const again = await follow(c);
-		const after = again.slice(again.findIndex((frame) => frame.event === "caughtUp") + 1);
-		// Only what closes the reply is left.
-		expect(after.map((frame) => frame.event)).toEqual(["partEnd", "end"]);
+	it("says it just before the end of a reply already over, after all its text", async () => {
+		const c = await finished([token("All of it")]);
+		// What is stored says more than the log: it follows the parts read from the log.
+		await collections.conversations.updateOne(
+			{ _id: c.conv._id, "messages.id": "a" },
+			{ $set: { "messages.$.content": "Stored instead", "messages.$.materializedSeq": 1 } }
+		);
+		const events = (await follow(c)).map((frame) => frame.event);
+		expect(events.filter((event) => event === "caughtUp")).toHaveLength(1);
+		expect(events.indexOf("caughtUp")).toBe(events.length - 2);
+		expect(events.at(-1)).toBe("end");
+		expect(events.lastIndexOf("partDelta")).toBeGreaterThan(events.indexOf("partEnd"));
 	});
 
 	it("sends a heartbeat every couple of seconds while nothing happens", async () => {
@@ -556,6 +564,41 @@ describe("GET a reply's events", () => {
 		stop.abort();
 		await p.end();
 		expect(seen.split(": heartbeat").length).toBeGreaterThanOrEqual(3);
+	}, 20_000);
+
+	it("sends a heartbeat while what happens publishes nothing", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token('<artifact identifier="p" type="update"><old_str>'));
+		const stop = new AbortController();
+		const res = await getEvents(c.id, "a", c.headers, "", stop.signal);
+		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+		let writing = true;
+		// A replacement being written: logged all the time, published when it is complete.
+		const written = (async () => {
+			while (writing) await p.write(token("a"));
+		})();
+		let gap = 0;
+		let last = Date.now();
+		const until = last + 7_000;
+		let pending = reader.read();
+		while (Date.now() < until) {
+			const got = await Promise.race([
+				pending,
+				new Promise<undefined>((resolve) => setTimeout(resolve, 100)),
+			]);
+			gap = Math.max(gap, Date.now() - last);
+			if (!got) continue;
+			if (got.done) break;
+			last = Date.now();
+			pending = reader.read();
+		}
+		writing = false;
+		await written;
+		stop.abort();
+		await p.end();
+		// Every 2 seconds, with room for a busy machine.
+		expect(gap).toBeLessThan(3_500);
 	}, 20_000);
 
 	it("marks the chat read with its first page, unless asked not to", async () => {
