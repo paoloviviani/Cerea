@@ -310,11 +310,13 @@ describe("unions", () => {
 });
 
 describe("implied errors", () => {
-	it("documents 403 forbidden_origin for an entry with a body", () => {
-		const doc = build({ body: z.object({}) });
-		const responses = doc.paths["/api/v3/thing"]["post"]["responses"] as Json;
-		expect(responses["403"]["description"]).toContain("forbidden_origin");
-		expect(build({}).paths["/api/v3/thing"]["post"]["responses"]).not.toHaveProperty("403");
+	it("documents 403 forbidden_origin for every write", () => {
+		for (const doc of [build({ body: z.object({}) }), build({})]) {
+			const responses = doc.paths["/api/v3/thing"]["post"]["responses"] as Json;
+			expect(responses["403"]["description"]).toContain("forbidden_origin");
+		}
+		const read = build({ method: "GET" }).paths["/api/v3/thing"]["get"]["responses"];
+		expect(read).not.toHaveProperty("403");
 	});
 });
 

@@ -40,10 +40,15 @@
 	import TypeTile from "#lib/components/artifacts/TypeTile.svelte";
 	import LucideCodeXml from "~icons/lucide/code-xml";
 	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucidePanelRight from "~icons/lucide/panel-right";
+	import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+	import { getAgentSessionChat } from "#lib/utils/agentSessionChat.ts";
 
 	let { session }: { session: ChatAgentSession } = $props();
 
 	let live = $derived(page.data.codeAgentsEnabled === true && !codeReauth.required);
+	/** Set in the chat that holds the sessions: only there can one be followed beside it. */
+	const chat = getAgentSessionChat();
 	let device = $derived(codeDeviceList.devices.find((d) => d.id === session.deviceId));
 	let tree = $derived(codeTreeCache.trees[session.deviceId]);
 	/** The list has been read and this computer is not in it: removed or revoked. */
@@ -176,14 +181,31 @@
 		</span>
 	</span>
 	{#if live && !removed}
+		{#if chat && device}
+			<button
+				type="button"
+				class="flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-accent hover:bg-accent-subtle"
+				aria-label={m["chat.agent_session.follow_label"]({ title: session.title })}
+				data-testid="agent-session-row-follow"
+				onclick={() =>
+					sidePane.openAgentSession({
+						deviceId: session.deviceId,
+						workspaceId: session.workspaceId,
+						sessionId: session.sessionId,
+						title: session.title,
+					})}
+			>
+				<LucidePanelRight class="size-3.5" />
+				{m["chat.agent_session.follow"]()}
+			</button>
+		{/if}
 		<a
 			{href}
-			class="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-accent hover:bg-accent-subtle"
+			class="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink"
 			aria-label={m["chat.agent_session.open_label"]({ title: session.title })}
 			title={m["chat.agent_session.open_label"]({ title: session.title })}
 		>
 			<LucideExternalLink class="size-3.5" />
-			{m["chat.agent_session.open"]()}
 		</a>
 	{/if}
 	{#if live && !removed}

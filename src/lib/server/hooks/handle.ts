@@ -649,15 +649,14 @@ async function handleInContext(
 					...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
 				].includes(new URL(origin).host);
 
-			// tus's methods and headers need a preflight, which is never granted. An upload from
-			// another origin is refused here as well, so that the cookie alone never carries one.
+			// Under /api/v3 a write that names another origin is refused, whatever its body, and so is
+			// an upload's HEAD. An app's token is answered before this and may send any origin.
 			const origin = event.request.headers.get("origin");
-			if (
-				UPLOAD_ROUTES.has(event.route.id ?? "") &&
-				!["GET", "OPTIONS"].includes(event.request.method) &&
-				origin !== null &&
-				!isOwnOrigin(origin)
-			) {
+			const routeId = event.route.id ?? "";
+			const checksOrigin = UPLOAD_ROUTES.has(routeId)
+				? !["GET", "OPTIONS"].includes(event.request.method)
+				: routeId.startsWith("/api/v3/") && !isReadMethod(event.request.method);
+			if (checksOrigin && origin !== null && !isOwnOrigin(origin)) {
 				return errorResponse(403, "Requests from another origin are refused");
 			}
 

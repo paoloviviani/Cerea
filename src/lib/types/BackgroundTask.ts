@@ -55,6 +55,8 @@ export interface BackgroundTask extends Timestamps {
 	error?: string;
 	/** Tools a run was refused for want of the user's approval. */
 	blocked?: string[];
+	/** The names that were Cerea's own tools in every run so far: how the thread's calls are worded. */
+	builtins?: string[];
 	/** The sub-agent's own messages, without its system message. */
 	thread: ChatCompletionMessageParam[];
 	/** Runs so far: the first, then one per `task_send`. */

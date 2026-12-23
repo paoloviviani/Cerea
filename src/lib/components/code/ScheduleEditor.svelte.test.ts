@@ -267,6 +267,7 @@ describe("ScheduleEditor new workspace", () => {
 		await expect
 			.element(screen.getByLabelText("2. Workspace").getByRole("option", { name: "repo" }))
 			.toBeInTheDocument();
+		await screen.getByLabelText("1. Computer").selectOptions("d1");
 		await screen.getByLabelText("2. Workspace").selectOptions("__new__");
 		await screen.getByLabelText("Name", { exact: true }).fill("Fresh");
 		await screen.getByLabelText("Prompt", { exact: true }).fill("build it");
@@ -721,5 +722,25 @@ describe("ScheduleEditor for a chat", () => {
 				target: { mode: "dedicated", model: "m1", permissionMode: "ask" },
 			})
 		);
+	});
+});
+
+describe("ScheduleEditor new folder", () => {
+	it("offers where to start on focus and carries on inside a folder that leads there", async () => {
+		api.suggestWorkspaceDirectories.mockImplementation(async (_d: string, prefix: string) => ({
+			directories:
+				prefix === ""
+					? [{ path: "/home/me", name: "me", isGitRepo: false, leadsToRoot: true }]
+					: [{ path: "/home/me/x", name: "x", isGitRepo: false }],
+		}));
+		const { screen } = await mount();
+		await screen.getByLabelText("1. Computer").selectOptions("d1");
+		await screen.getByLabelText("2. Workspace").selectOptions("__new__");
+		const field = screen.getByRole("combobox", { name: "Directory on the computer" });
+		await field.click();
+		await screen.getByRole("option", { name: "/home/me leads to an allowed folder" }).click();
+		await expect.element(field).toHaveValue("/home/me/");
+		await screen.getByRole("option", { name: "/home/me/x" }).click();
+		await expect.element(field).toHaveValue("/home/me/x");
 	});
 });
