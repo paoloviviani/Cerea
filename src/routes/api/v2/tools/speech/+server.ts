@@ -21,7 +21,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	const model = url.searchParams.get("model")?.trim() ?? "";
 	if (!model) return refusal(400, "Choose a speech model first.");
 	try {
-		return json({ voices: await listSpeechVoices(locals.token, model) });
+		return json(await listSpeechVoices(locals.token, model));
 	} catch (err) {
 		const failure = gatewayFailure(err);
 		logger.warn({ err, model }, "speech_voices_failed");
@@ -33,7 +33,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	requireAuth(locals);
 	if (!locals.user || !locals.token) return refusal(401, "Sign in to use speech synthesis.");
 	const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-	if (!body) return refusal(400, "Send text, a voice and a speaking speed as JSON.");
+	if (!body) return refusal(400, "Send text and a speaking speed as JSON.");
 	const input = typeof body.input === "string" ? body.input : "";
 	const voice = typeof body.voice === "string" ? body.voice : "";
 	const speed = typeof body.speed === "number" ? body.speed : Number(body.speed);
@@ -59,9 +59,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			"content-type": result.contentType,
 			"content-disposition": `inline; filename="${result.filename}"`,
 			"content-length": String(result.audio.byteLength),
-			"x-speech-model": result.model,
-			"x-speech-voice": result.voice,
-			"x-speech-speed": String(result.speed),
+			"x-content-type-options": "nosniff",
 			"cache-control": "no-store",
 		},
 	});

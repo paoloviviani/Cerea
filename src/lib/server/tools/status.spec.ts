@@ -31,8 +31,8 @@ beforeEach(() => {
 	mocks.speech.mockResolvedValue({
 		available: true,
 		reachable: true,
-		models: ["kokoro"],
-		default: "kokoro",
+		models: ["speech-a"],
+		default: "speech-a",
 		maxCharacters: 10_000,
 	});
 });
@@ -43,8 +43,8 @@ describe("toolsStatus", () => {
 			speech: {
 				available: true,
 				reachable: true,
-				models: ["kokoro"],
-				default: "kokoro",
+				models: ["speech-a"],
+				default: "speech-a",
 				maxCharacters: 10_000,
 			},
 			transcription: {

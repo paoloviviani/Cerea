@@ -38,13 +38,19 @@ vi.mock("#lib/server/gatewayServer.ts", () => {
 vi.mock("#lib/server/logger.ts", () => ({ logger: { warn: vi.fn(), info: vi.fn() } }));
 
 import { GatewayCallFailed, GatewayTimeout } from "#lib/server/gatewayServer.ts";
-import { listSpeechVoices, probeSpeechModels, synthesizeSpeech, type SpeechFormat } from "./speech";
+import {
+	listSpeechVoices,
+	probeSpeechModels,
+	speechStatus,
+	synthesizeSpeech,
+	type SpeechFormat,
+} from "./speech";
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	state.speechModel = "";
 	state.gatewayUrl = "http://gw";
-	get.mockResolvedValue({ data: [{ id: "kokoro", kind: "speech" }] });
+	get.mockResolvedValue({ data: [{ id: "speech-a", kind: "speech" }] });
 	postBinary.mockResolvedValue({
 		bytes: new TextEncoder().encode("audio").buffer,
 		contentType: "audio/mpeg",
@@ -54,15 +60,37 @@ beforeEach(() => {
 describe("speech models and voices", () => {
 	it("lists only speech models and normalizes voice objects", async () => {
 		expect(await probeSpeechModels("tok")).toEqual({
-			models: ["kokoro"],
+			models: ["speech-a"],
 			reachable: true,
 			configured: true,
 		});
-		get.mockResolvedValueOnce({ voices: [{ id: "af_heart", name: "Heart" }, "am_michael"] });
-		expect(await listSpeechVoices("tok", "kokoro")).toEqual([
-			{ id: "af_heart", label: "Heart (af_heart)" },
-			{ id: "am_michael", label: "am_michael" },
-		]);
+		get.mockResolvedValueOnce({
+			voices: [{ id: "alto", name: "Alto" }, { id: "bass", name: null }, "tenor"],
+			default_voice: "bass",
+		});
+		expect(await listSpeechVoices("tok", "speech-a")).toEqual({
+			voices: [
+				{ id: "alto", label: "Alto (alto)" },
+				{ id: "bass", label: "bass" },
+				{ id: "tenor", label: "tenor" },
+			],
+			defaultVoice: "bass",
+		});
+	});
+
+	it("says no speech model is set up when the gateway is too old to know the kind", async () => {
+		state.speechModel = "configured";
+		get.mockRejectedValue(new GatewayCallFailed(400, "Unknown model kind"));
+		expect(await speechStatus("tok")).toMatchObject({
+			available: false,
+			reachable: true,
+			default: null,
+		});
+	});
+
+	it("still says the service is unreachable for other failures", async () => {
+		get.mockRejectedValue(new GatewayCallFailed(502, "down"));
+		expect(await speechStatus("tok")).toMatchObject({ available: false, reachable: false });
 	});
 });
 
@@ -70,9 +98,9 @@ describe("speech synthesis", () => {
 	it("sends text, voice, speed and format and returns the audio bytes", async () => {
 		const result = await synthesizeSpeech({
 			token: "tok",
-			model: "kokoro",
+			model: "speech-a",
 			input: "Hello",
-			voice: "af_heart",
+			voice: "alto",
 			speed: 1.5,
 			format: "mp3",
 		});
@@ -86,9 +114,9 @@ describe("speech synthesis", () => {
 			"tok",
 			"audio/speech",
 			{
-				model: "kokoro",
+				model: "speech-a",
 				input: "Hello",
-				voice: "af_heart",
+				voice: "alto",
 				speed: 1.5,
 				response_format: "mp3",
 			},
@@ -97,23 +125,58 @@ describe("speech synthesis", () => {
 	});
 
 	it.each([
-		{ input: " ", voice: "af_heart", speed: 1, format: "mp3" as SpeechFormat },
-		{ input: "Hello", voice: " ", speed: 1, format: "mp3" as SpeechFormat },
-		{ input: "Hello", voice: "af_heart", speed: 0, format: "mp3" as SpeechFormat },
-		{ input: "Hello", voice: "af_heart", speed: 5, format: "mp3" as SpeechFormat },
-		{ input: "Hello", voice: "af_heart", speed: 1, format: "docx" as SpeechFormat },
+		{ input: " ", voice: "alto", speed: 1, format: "mp3" as SpeechFormat },
+		{ input: "Hello", voice: "v".repeat(201), speed: 1, format: "mp3" as SpeechFormat },
+		{ input: "Hello", voice: "alto", speed: 0, format: "mp3" as SpeechFormat },
+		{ input: "Hello", voice: "alto", speed: 5, format: "mp3" as SpeechFormat },
+		{ input: "Hello", voice: "alto", speed: 1, format: "docx" as SpeechFormat },
 	])("refuses invalid input without calling the provider", async (options) => {
 		const result = await synthesizeSpeech({ token: "tok", ...options });
 		expect(result.ok).toBe(false);
 		expect(postBinary).not.toHaveBeenCalled();
 	});
 
+	it.each([undefined, "", "  "])("leaves out an absent voice (%j)", async (voice) => {
+		const result = await synthesizeSpeech({
+			token: "tok",
+			input: "Hello",
+			voice,
+			speed: 1,
+			format: "mp3",
+		});
+		expect(result.ok).toBe(true);
+		expect(postBinary.mock.calls[0][2]).not.toHaveProperty("voice");
+	});
+
+	it.each([
+		["audio/wav", "audio/wav"],
+		["Audio/MPEG; x=1, text/html", "audio/mpeg"],
+		["application/octet-stream", "application/octet-stream"],
+	])("serves %s as %s", async (sent, served) => {
+		postBinary.mockResolvedValueOnce({ bytes: new ArrayBuffer(1), contentType: sent });
+		const result = await synthesizeSpeech({ token: "tok", input: "Hi", speed: 1, format: "mp3" });
+		expect(result).toMatchObject({ ok: true, contentType: served });
+	});
+
+	it.each(["text/html", "application/json", "image/svg+xml", "audio/mpeg, text/html"])(
+		"refuses an upstream answer of type %s",
+		async (contentType) => {
+			postBinary.mockResolvedValueOnce({ bytes: new ArrayBuffer(1), contentType });
+			const result = await synthesizeSpeech({ token: "tok", input: "Hi", speed: 1, format: "mp3" });
+			expect(result).toMatchObject({
+				ok: false,
+				status: 502,
+				reason: expect.stringContaining("did not return audio"),
+			});
+		}
+	);
+
 	it("maps a timeout to a useful error", async () => {
 		postBinary.mockRejectedValueOnce(new GatewayTimeout(1000, 300_000));
 		const result = await synthesizeSpeech({
 			token: "tok",
 			input: "Hello",
-			voice: "af_heart",
+			voice: "alto",
 			speed: 1,
 			format: "mp3",
 		});
@@ -125,7 +188,7 @@ describe("speech synthesis", () => {
 		const result = await synthesizeSpeech({
 			token: "tok",
 			input: "Hello",
-			voice: "af_heart",
+			voice: "alto",
 			speed: 1,
 			format: "mp3",
 		});

@@ -33,14 +33,15 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("tools speech route", () => {
 	it("returns voices for the selected model", async () => {
-		voices.mockResolvedValue([{ id: "af_heart", label: "Heart" }]);
+		const answer = { voices: [{ id: "alto", label: "Alto" }], defaultVoice: null };
+		voices.mockResolvedValue(answer);
 		const response = await GET({
 			locals,
-			url: new URL("http://localhost/api/v2/tools/speech?model=kokoro"),
+			url: new URL("http://localhost/api/v2/tools/speech?model=speech-a"),
 		} as never);
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ voices: [{ id: "af_heart", label: "Heart" }] });
-		expect(voices).toHaveBeenCalledWith("tok", "kokoro");
+		expect(await response.json()).toEqual(answer);
+		expect(voices).toHaveBeenCalledWith("tok", "speech-a");
 	});
 
 	it("returns the synthesized file as bytes with playback and download headers", async () => {
@@ -49,17 +50,13 @@ describe("tools speech route", () => {
 			audio: new Uint8Array([1, 2, 3]).buffer,
 			contentType: "audio/mpeg",
 			filename: "speech.mp3",
-			model: "kokoro",
-			voice: "af_heart",
-			speed: 1.5,
-			format: "mp3",
 		});
 		const response = await POST({
 			locals,
 			request: request({
 				input: "Hello",
-				model: "kokoro",
-				voice: "af_heart",
+				model: "speech-a",
+				voice: "alto",
 				speed: 1.5,
 				response_format: "mp3",
 			}),
@@ -69,8 +66,28 @@ describe("tools speech route", () => {
 		expect(response.headers.get("content-type")).toBe("audio/mpeg");
 		expect(response.headers.get("content-disposition")).toContain("speech.mp3");
 		expect(synthesize).toHaveBeenCalledWith(
-			expect.objectContaining({ input: "Hello", voice: "af_heart", speed: 1.5 })
+			expect.objectContaining({ input: "Hello", voice: "alto", speed: 1.5 })
 		);
+	});
+
+	it("serves audio for names no header could carry, with nosniff", async () => {
+		synthesize.mockResolvedValue({
+			ok: true,
+			audio: new Uint8Array([1]).buffer,
+			contentType: "audio/mpeg",
+			filename: "speech.mp3",
+			model: "声\nmodel",
+			voice: "声\nvoice",
+			speed: 1,
+		});
+		const response = await POST({
+			locals,
+			request: request({ input: "Hello", speed: 1, response_format: "mp3" }),
+		} as never);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+		expect([...response.headers.keys()].filter((name) => name.startsWith("x-speech"))).toEqual([]);
+		expect(synthesize).toHaveBeenCalledWith(expect.objectContaining({ voice: "" }));
 	});
 
 	it("refuses an invalid JSON body", async () => {
