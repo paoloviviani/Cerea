@@ -172,7 +172,9 @@ function codeReauthPathFallback(): string {
 export class CodeApiError extends Error {
 	constructor(
 		message: string,
-		readonly status: number
+		readonly status: number,
+		/** The API's error code, where the answer had one. */
+		readonly code?: string
 	) {
 		super(message);
 		this.name = "CodeApiError";
@@ -319,7 +321,7 @@ async function computerCall(
 				: err.code === "computer_not_pending"
 					? "That device is not awaiting confirmation."
 					: errorSentence(err, "", (status) => `The request failed with status ${status}.`);
-		throw new CodeApiError(message, err.status);
+		throw new CodeApiError(message, err.status, err.code);
 	}
 }
 
@@ -417,14 +419,13 @@ export async function setAgentUse(id: string, value: boolean): Promise<{ agentUs
 
 /** Revoke a paired machine, or reject one still `pending` — the same
  * tombstoning action either way (spec §4): the row becomes `revoked` and a
- * reconnect with the same machine id is refused from then on. */
-export async function revokeDevice(id: string): Promise<{ revoked: boolean }> {
-	try {
-		await computerCall(`/computers?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-		return { revoked: true };
-	} catch (err) {
-		// A cloud environment's computer: the public API leaves it to go with its container.
-		if (!(err instanceof CodeApiError && err.status === 409)) throw err;
+ * reconnect with the same machine id is refused from then on. A cloud environment's
+ * computer keeps its own route: the public API leaves it to go with its container. */
+export async function revokeDevice(
+	id: string,
+	cloudEnvironmentId?: string
+): Promise<{ revoked: boolean }> {
+	if (cloudEnvironmentId) {
 		return unwrap(
 			await fetch(`${root()}/devices?id=${encodeURIComponent(id)}`, {
 				method: "DELETE",
@@ -432,6 +433,13 @@ export async function revokeDevice(id: string): Promise<{ revoked: boolean }> {
 			})
 		);
 	}
+	try {
+		await computerCall(`/computers?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+	} catch (err) {
+		// Removed already, from another tab or screen: what was asked for holds.
+		if (!(err instanceof CodeApiError && err.code === "not_found")) throw err;
+	}
+	return { revoked: true };
 }
 
 // -- live machine state, over its link, per paired device --------------------

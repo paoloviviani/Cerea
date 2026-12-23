@@ -174,7 +174,7 @@
 		busy = device.id;
 		failure = null;
 		try {
-			await revokeDevice(device.id);
+			await revokeDevice(device.id, device.cloudEnvironmentId);
 			dropCodeDevice(device.id);
 			void refreshCodeDevices();
 		} catch (err) {

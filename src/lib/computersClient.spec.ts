@@ -124,16 +124,22 @@ describe("the Agents panel's changes to a computer", () => {
 	});
 
 	it("removes a cloud environment's computer where it always was removed", async () => {
-		const sent = api((call) =>
-			call.url.startsWith("/api/v3")
-				? refusal(409, "conflict", "This is a cloud environment.")()
-				: Response.json({ revoked: true })
-		);
-		await revokeDevice("d1");
+		const sent = api(() => Response.json({ revoked: true }));
+		await revokeDevice("d1", "env1");
 		expect(sent.map((call) => `${call.method} ${call.url}`)).toEqual([
-			"DELETE /api/v3/computers?id=d1",
 			"DELETE /api/v2/code/devices?id=d1",
 		]);
+	});
+
+	it("takes a computer that is already removed as removed, and no other refusal", async () => {
+		const sent = api(refusal(404, "not_found", "No such computer."));
+		await expect(revokeDevice("d1")).resolves.toEqual({ revoked: true });
+		expect(sent).toHaveLength(1);
+		api(refusal(409, "conflict", "Refused."));
+		await expect(revokeDevice("d1")).rejects.toMatchObject({ status: 409 });
+		// A 404 that is not the API's says nothing about the computer.
+		api(() => new Response("<html>", { status: 404 }));
+		await expect(revokeDevice("d1")).rejects.toMatchObject({ status: 404 });
 	});
 });
 
@@ -155,7 +161,7 @@ const computer = (id: string, updatedAt: string, offered = true) => ({
 		browser: null,
 		browserDefault: false,
 		offered,
-		browserRetired: false,
+		browserReason: null,
 	},
 });
 
@@ -198,6 +204,46 @@ describe("the Connectors tab's calls", () => {
 		await expect(listLocalServerTools("local:d1:x")).rejects.toThrow("No such local connector.");
 	});
 
+	it("carries a server's description onto its card, and an old browser's reason", async () => {
+		const item = computer("a", "2026-02-01T00:00:00.000Z");
+		const server = {
+			id: "local:a:notes",
+			name: "notes",
+			transport: "stdio",
+			state: "ready",
+			description: "Notes on this computer.",
+			detail: null,
+			allowedTools: null,
+		};
+		api(() =>
+			Response.json({
+				items: [
+					{
+						...item,
+						connectors: {
+							...item.connectors,
+							servers: [server],
+							browser: "problem",
+							browserReason: "outdated",
+						},
+					},
+				],
+				nextCursor: null,
+			})
+		);
+		const [machine] = await listLocalMachines();
+		expect(machine.servers).toEqual([
+			{
+				id: "local:a:notes",
+				name: "notes",
+				transport: "stdio",
+				state: "ready",
+				description: "Notes on this computer.",
+			},
+		]);
+		expect(machine).toMatchObject({ browser: "problem", browserRetired: true });
+	});
+
 	it("approves, removes and signs in", async () => {
 		const sent = api(() => Response.json({ authorizeUrl: "https://provider.invalid/a" }));
 		await confirmLocalMachine("d1");
@@ -223,6 +269,13 @@ describe("the Connectors tab's calls", () => {
 			"computer_not_pending",
 			"x",
 			"That computer is not waiting for approval.",
+		],
+		[
+			"confirm a computer that is gone",
+			() => confirmLocalMachine("d1"),
+			"not_found",
+			"x",
+			"No such computer.",
 		],
 		[
 			"confirm, stale",
