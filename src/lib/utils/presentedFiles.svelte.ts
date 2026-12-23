@@ -82,6 +82,8 @@ export class PresentedFilesStore {
 	/** What Cerea kept of the shown files, by path (ADR 0150 item 3), and the computer's name. */
 	copies = $state<Record<string, AgentArtifact | undefined>>({});
 	machine = $state("");
+	/** The list of copies was read, or could not be: a file with none has none. */
+	copiesRead = $state(false);
 	/** A copy's text (and a page's preview) once read back from Cerea, by `copyKey`. */
 	texts = $state<Record<string, PresentedCopyText | undefined>>({});
 	/** A shown file the session could not keep, by path: the copy was past a cap. */
@@ -132,6 +134,7 @@ export class PresentedFilesStore {
 			},
 			() => undefined
 		);
+		void this.#copiesLoaded.then(() => (this.copiesRead = true));
 		return this.#copiesLoaded;
 	}
 
@@ -323,7 +326,11 @@ export class PresentedFilesStore {
 			paths.map((p) =>
 				this.#lookup(p, {
 					// A file already read stays read when it is shown again with other content.
-					text: ahead.has(p.path) || this.live[p.path]?.text !== undefined,
+					// One that could not be read is tried again, or the panel would say it is loading.
+					text:
+						ahead.has(p.path) ||
+						this.live[p.path]?.text !== undefined ||
+						this.live[p.path]?.state === "error",
 					// A page that was opened stays bundled when the file changes under it.
 					bundle: this.live[p.path]?.previewHtml !== undefined,
 					force: false,

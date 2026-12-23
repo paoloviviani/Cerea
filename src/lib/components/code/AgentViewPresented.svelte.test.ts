@@ -711,7 +711,10 @@ describe("a copy in Cerea of what the agent showed (ADR 0150 item 3)", () => {
 		await arrive(presentedFrames());
 		await press(screen.getByRole("button", { name: "Open file: Quarterly report" }));
 		await vi.waitFor(() => expect(cerea.served.length).toBeGreaterThan(0));
-		expect(cerea.posts).toEqual([]);
+		// Only this file: a copy an earlier test's view was still making can land here.
+		expect(
+			cerea.posts.filter((post) => (post as { path: string }).path === "out/report.html")
+		).toEqual([]);
 	});
 
 	it("opens a copied page with the computer offline, bundling the files kept with it", async () => {

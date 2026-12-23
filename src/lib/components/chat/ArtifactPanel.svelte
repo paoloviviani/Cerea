@@ -1139,6 +1139,11 @@
 	 * editor where it is when the copy it started from stops being the newest (it is the user's draft).
 	 */
 	let agentSession = $state<{ kind: "markdown" | "csv"; base: string } | null>(null);
+	/** A shown file with nothing to preview: a note takes the body's place, with none of its buttons. */
+	let presentedUnread = $derived(
+		(version?.presented?.state === "error" || version?.presented?.state === "offline") &&
+			!agentSession
+	);
 	let agentTableOn = $derived(canEditAgentTable || agentSession?.kind === "csv");
 	let gridRef = $state<ReturnType<typeof TableGrid>>();
 	function beginAgentSession(kind: "markdown" | "csv"): boolean {
@@ -1622,12 +1627,14 @@
 	<div class="relative min-h-0 flex-1 bg-surface">
 		<!-- A file the coding agent showed (/code): what the preview can't tell by itself -->
 		<!-- In place of a preview of nothing; never over an edit under way. -->
-		{#if version?.presented?.state === "error" && !agentSession}
+		{#if presentedUnread}
 			<p
 				class="absolute inset-0 z-10 bg-surface p-4 text-sm text-ink-muted"
 				data-testid="presented-unreadable"
 			>
-				{m["code.present.unreadable"]()}
+				{version?.presented?.state === "offline"
+					? m["code.present.offline"]()
+					: m["code.present.unreadable"]()}
 			</p>
 		{/if}
 		{#if version?.presented && effectiveTab === "preview" && (version.presented.state === "changed" || version.presented.notKept || version.presented.notLoaded?.length)}
@@ -1806,7 +1813,11 @@
 							></pre>
 					</div>
 					<!-- Floating so toggling them on/off never reflows the header tab switcher -->
-					<div class="absolute top-2 right-3 z-10 flex items-center gap-1">
+					<div
+						class="absolute top-2 right-3 z-10 flex items-center gap-1 {presentedUnread
+							? 'invisible'
+							: ''}"
+					>
 						{#if pythonCell && (page.data as { knowledgeEnabled?: boolean }).knowledgeEnabled !== false}
 							<ExecutionFiles />
 							<button

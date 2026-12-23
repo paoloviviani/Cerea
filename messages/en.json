@@ -1624,6 +1624,7 @@
 	"code.present.not_loaded_more": "This page refers to files that were not loaded: {files} and {count} more.",
 	"code.present.reading": "Reading the file…",
 	"code.present.unreadable": "This file could not be read.",
+	"code.present.offline": "The computer is offline, so this file cannot be read now.",
 	"code.present.unavailable": "This file is no longer on the computer.",
 	"code.present.author": "Agent on {computer}",
 	"code.present.not_kept": "No copy was kept, so this file opens from the computer.",

@@ -393,7 +393,12 @@
 			: null
 	);
 	let presentedRegistry = $derived(
-		buildPresentedRegistry(shownFiles, presentedStore?.live ?? {}, presentedStore?.kept)
+		buildPresentedRegistry(
+			shownFiles,
+			presentedStore?.live ?? {},
+			presentedStore?.kept,
+			deviceOffline && presentedStore?.copiesRead === true
+		)
 	);
 	/** Images, PDFs and Office files Cerea kept a copy of: the chat's file view opens them. */
 	let presentedFileRegistry = $derived(

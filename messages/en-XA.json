@@ -1695,6 +1695,7 @@
 	"code.present.not_loaded_more": "[Ťȟíś þáǧé ŕéƒéŕś ťó ƒíľéś ťȟáť ŵéŕé ńóť ľóáďéď: {files} áńď {count} ḿóŕé.]",
 	"code.present.reading": "[Ŕéáďíńǧ ťȟé ƒíľé…]",
 	"code.present.unreadable": "[Ťȟíś ƒíľé ćóúľď ńóť ƀé ŕéáď.]",
+	"code.present.offline": "[Ťȟé ćóḿþúťéŕ íś óƒƒľíńé, śó ťȟíś ƒíľé ćáńńóť ƀé ŕéáď ńóŵ.]",
 	"code.present.unavailable": "[Ťȟíś ƒíľé íś ńó ľóńǧéŕ óń ťȟé ćóḿþúťéŕ.]",
 	"code.present.author": "[Áǧéńť óń {computer}]",
 	"code.present.not_kept": "[Ńó ćóþý ŵáś ķéþť, śó ťȟíś ƒíľé óþéńś ƒŕóḿ ťȟé ćóḿþúťéŕ.]",

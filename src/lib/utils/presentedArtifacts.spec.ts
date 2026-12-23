@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	buildPresentedFileRegistry,
 	buildPresentedRegistry,
+	type PresentedLive,
 	copyKey,
 	presentedCardKey,
 	presentedIdentifier,
@@ -216,6 +217,29 @@ describe("the registry of what an agent showed", () => {
 		expect(
 			older.artifacts.get(presentedIdentifier("out/a.md"))?.versions[0].presented?.notKept
 		).toBeUndefined();
+	});
+});
+
+describe("a shown file with the computer offline", () => {
+	const version = (live: Record<string, PresentedLive>, offline: boolean) =>
+		buildPresentedRegistry([shown()], live, kept(undefined), offline).artifacts.get(
+			presentedIdentifier("out/a.md")
+		)?.versions[0];
+
+	it("says so when it was never read, rather than that it is being read", () => {
+		for (const live of [{}, { "out/a.md": { state: "ok" as const, revision: "r1" } }]) {
+			expect(version(live, true)).toMatchObject({
+				complete: true,
+				presented: { state: "offline" },
+			});
+		}
+		expect(version({ "out/a.md": { state: "ok", revision: "r1" } }, false)?.complete).toBe(false);
+	});
+
+	it("keeps what was read before", () => {
+		const read = version({ "out/a.md": { state: "ok", revision: "r1", text: "# A" } }, true);
+		expect(read?.content).toBe("# A");
+		expect(read?.presented?.state).not.toBe("offline");
 	});
 });
 

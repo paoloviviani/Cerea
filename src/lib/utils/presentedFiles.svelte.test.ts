@@ -125,6 +125,29 @@ describe("PresentedFilesStore", () => {
 		expect(store.live["n0.md"]).toMatchObject({ revision: "r2", text: "text" });
 	});
 
+	it("tries a file it could not read again when it is shown again", async () => {
+		const file = (revision: string): PresentedFile => ({
+			callId: revision,
+			path: "big.csv",
+			kind: "csv",
+			size: 50 << 20,
+			revision,
+		});
+		const entries: Record<string, Entry> = {
+			"big.csv": { type: "file", size: 50 << 20, revision: "r1" },
+		};
+		setup(entries, {}, "text");
+		const store = new PresentedFilesStore("d", "w");
+		await store.refresh(file("r1"));
+		expect(store.live["big.csv"]?.state).toBe("error");
+		entries["big.csv"].revision = "r2";
+		await store.sync([file("r1"), file("r2")]);
+		expect(store.live["big.csv"]).toMatchObject({ state: "error", revision: "r2" });
+		entries["big.csv"] = { type: "file", size: 4, revision: "r3" };
+		await store.sync([file("r1"), file("r2"), file("r3")]);
+		expect(store.live["big.csv"]).toMatchObject({ state: "ok", text: "text" });
+	});
+
 	it("counts a file shown again as one of the newest, whose text is read ahead", async () => {
 		const file = (path: string, callId: string): PresentedFile => ({
 			callId,
