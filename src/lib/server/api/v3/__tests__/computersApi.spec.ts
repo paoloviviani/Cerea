@@ -13,6 +13,7 @@ const flags = vi.hoisted(() => ({
 	agents: true,
 	local: true,
 	access: "ok" as "ok" | "not_granted",
+	login: true,
 }));
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/codeEnabled.ts")>()),
@@ -25,7 +26,9 @@ vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
 
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
-	loginEnabled: true,
+	get loginEnabled() {
+		return flags.login;
+	},
 }));
 vi.mock("#lib/server/gatewaySession.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/gatewaySession.ts")>()),
@@ -52,6 +55,8 @@ const localCallback =
 const { load: signedInLoad } = await import("../../../../../routes/mcp/signed-in/+page.server.ts");
 const { resetLocalListCache } = await import("#lib/server/mcp/local.ts");
 const { removeOwnedDevice } = await import("#lib/server/code/removeDevice.ts");
+const { localMachineViews } = await import("#lib/server/localConnectors.ts");
+const { listLocalMachines } = await import("#lib/localConnectorsApi.ts");
 const { OpError } = await import("#lib/types/machineProtocol.ts");
 const { APP_VERSION } = await import("#lib/utils/appVersion.ts");
 const { FakeMachine } = await import("../../../../../../tests/fake-machine");
@@ -90,7 +95,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	Object.assign(flags, { agents: true, local: true, access: "ok" });
+	Object.assign(flags, { agents: true, local: true, access: "ok", login: true });
 	({ owner, stranger } = await twoUsers());
 });
 
@@ -347,28 +352,44 @@ describe("another user, signed out and an administrator", () => {
 });
 
 describe("recent sign-in", () => {
-	it("is needed to confirm, upgrade, switch agents on and let the reviewer back", async () => {
+	it("is needed to confirm, upgrade and for every change, from an app and from the web", async () => {
 		const agent = await machine("agent", outdated());
 		const stale = await staleApp(owner);
 		for (const res of [
 			await call(confirm.POST, stale, { body: { id: agent.id } }),
 			await call(upgrade.POST, stale, { body: { id: agent.id } }),
-			await call(computers.PATCH, stale, { body: { id: agent.id, agents: true } }),
-			await call(computers.PATCH, stale, { body: { id: agent.id, neverReview: false } }),
 		]) {
 			expect(res.body.code).toBe("reauth_required");
 		}
 		expect((await row(agent.id))?.status).toBe("pending");
+
+		await post(confirm, agent.id);
+		// The web's cookie session, signed in as long ago.
+		await db().sessions.updateOne(
+			{ sessionId: owner.locals.sessionId },
+			{ $set: { authTime: new Date(Date.now() - 8 * 24 * 3_600_000) } }
+		);
+		for (const caller of [stale, owner]) {
+			for (const change of [
+				{ agents: false },
+				{ agents: true },
+				{ neverReview: true },
+				{ neverReview: false },
+			]) {
+				const res = await call(computers.PATCH, caller, { body: { id: agent.id, ...change } });
+				expect(res.body.code).toBe("reauth_required");
+			}
+		}
+		const kept = await row(agent.id);
+		expect(kept?.agentsOffAt).toBeUndefined();
+		expect(kept?.neverReview).toBeUndefined();
 	});
 
-	it("is not needed to switch off, keep the reviewer away or remove", async () => {
+	it("is not needed to read or remove", async () => {
 		const agent = await machine("agent");
 		await post(confirm, agent.id);
 		const stale = await staleApp(owner);
-		const off = await call(computers.PATCH, stale, {
-			body: { id: agent.id, agents: false, neverReview: true },
-		});
-		expect(off.status).toBe(200);
+		expect((await call(computers.GET, stale)).status).toBe(200);
 		expect((await call(computers.DELETE, stale, { query: `id=${agent.id}` })).status).toBe(204);
 	});
 });
@@ -768,5 +789,123 @@ describe("a computer's connector", () => {
 		const done = await callback(`resume=${resume}`, `${owner.cookie}; ${kept}`);
 		expect(done.headers.get("location")).toContain("mcp=connected");
 		expect(exchanged).toBe(1);
+	});
+});
+
+describe("what the web interface's screens draw and send", () => {
+	/** The browser's fetch, answered by the list route for a signed-in web session. */
+	const asTheWeb = (user: User) =>
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string) => {
+				const { search } = new URL(input, "http://localhost");
+				const res = await call(computers.GET, user, { query: search.slice(1) });
+				return Response.json(res.body, { status: res.status });
+			})
+		);
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("draws the same computers, in the same order, as the old Connectors list", async () => {
+		const only = await connectorsMachine("b files", [
+			{ name: "notes", transport: "stdio", state: "ready", allowedTools: ["read"] },
+			{ name: "crm", transport: "http", state: "needs-login", detail: "Sign in." },
+			{ name: "cerea-browser", transport: "stdio", state: "ready" },
+		]);
+		const agent = await machine("a agent", {
+			machine: { mode: "agent", capabilities: { mcp: true } },
+			mcp: { servers: [{ name: "db", transport: "stdio", state: "ready" }] as never },
+		});
+		expect((await post(confirm, agent.id)).status).toBe(200);
+		const off = await machine("c off", {
+			machine: { mode: "agent", capabilities: { mcp: true } },
+			mcp: { servers: [] },
+		});
+		expect((await post(confirm, off.id)).status).toBe(200);
+		expect((await patch({ id: off.id, agents: false })).status).toBe(200);
+		// Listed by neither screen's Connectors tab: an agent computer with no servers file.
+		const bare = await machine("d bare");
+		expect((await post(confirm, bare.id)).status).toBe(200);
+		// Read once while it is on, so its servers are kept.
+		await items();
+		only.m.close();
+		await settle();
+		for (const [index, id] of [off.id, only.id, agent.id].entries()) {
+			await db().codeDevices.updateOne(
+				{ _id: new ObjectId(id) },
+				{ $set: { updatedAt: new Date(Date.UTC(2026, 0, 10 - index)) } }
+			);
+		}
+
+		asTheWeb(owner);
+		const drawn = await listLocalMachines();
+		const before = await localMachineViews(owner.user._id, { codeAgents: true });
+		expect(drawn.map((c) => c.name)).toEqual(["c off", "b files", "a agent"]);
+		expect(drawn).toEqual(
+			// Not drawn by the tab.
+			before.map(({ pairedAt: _p, serversAt: _s, browserHeadless: _h, ...view }) => view)
+		);
+		expect(drawn[0]).toMatchObject({ canUseForAgents: true, mode: "connectors" });
+		expect(drawn[1]).toMatchObject({ online: false, browserRetired: true, browser: "offline" });
+	});
+
+	it("says which computers offer connectors, and when each last changed", async () => {
+		const bare = await machine("bare");
+		const [item] = await items();
+		expect(item.connectors).toMatchObject({ offered: false, browserReason: null });
+		expect(item.updatedAt).toBe((await row(bare.id))?.updatedAt.toISOString());
+	});
+
+	it("words a refusal to switch agents as the old route did", async () => {
+		const only = await connectorsMachine("files");
+		const browser = new ObjectId();
+		await db().codeDevices.insertOne({
+			_id: browser,
+			userId: owner.user._id,
+			machineId: "browser",
+			name: "browser",
+			status: "paired",
+			machine: { mode: "connectors", capabilities: { mcp: true, browserPipe: true } },
+			backends: [],
+			policy: {},
+			credentialState: "ok",
+			sub: "s",
+			iss: "i",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		expect((await patch({ id: only.id, agents: true })).body.detail).toBe(
+			"Coding agents were not switched off for that computer."
+		);
+		expect((await patch({ id: browser.toString(), agents: true })).body.detail).toBe(
+			"That is a browser; it does not run coding agents."
+		);
+	});
+
+	it("brings the web's sign-in back to the page it began on, and an app's to its own", async () => {
+		const { id, m } = await connectorsMachine("files", [
+			{ name: "crm", transport: "http", state: "needs-login" },
+		]);
+		const key = `local:${id}:crm`;
+		const next = () =>
+			db()
+				.localConnectorOauth.findOneAndDelete({ state: "machine-state" })
+				.then((pending) => pending?.next);
+		const body = { id: key, next: "/resources?tab=mcp" };
+		expect((await call(signInRoute.POST, owner, { body })).status).toBe(200);
+		expect(await next()).toBe("/resources?tab=mcp");
+		expect((await call(signInRoute.POST, await appOf(owner), { body })).status).toBe(200);
+		expect(await next()).toBe("/mcp/signed-in");
+		m.close();
+		await settle();
+		expect((await call(signInRoute.POST, owner, { body })).body).toMatchObject({
+			code: "computer_offline",
+			detail: "files is offline. Start galopin there first.",
+		});
+	});
+
+	it("says a login is required where the instance has none, as the old list did", async () => {
+		flags.login = false;
+		const res = await call(computers.GET, { cookie: "cerea-session=nobody" });
+		expect(res.body).toMatchObject({ code: "forbidden", detail: "Login required" });
 	});
 });

@@ -1,6 +1,6 @@
 /**
- * Adding, changing and signing in to connectors, for `/api/v2/mcp/connectors` (the web and the
- * admin screen) and `/api/v3/connectors` (apps). Who may do what is each caller's to decide before
+ * Adding, changing and signing in to connectors, for `/api/v2/mcp/connectors` (the admin screen)
+ * and `/api/v3/connectors` (apps and the web). Who may do what is each caller's to decide before
  * calling; what a request may ask of a connector is decided here, and refused as
  * `ConnectorRefusal`.
  */

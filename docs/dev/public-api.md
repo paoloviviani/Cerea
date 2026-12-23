@@ -84,8 +84,8 @@ it: an app has none, even when its user is an administrator.
 
 ## Connector settings and the choice of browser
 
-- **One implementation:** `server/mcp/manage.ts` serves the web's `/api/v2/mcp/connectors` and
-  `/api/v3/connectors`; it refuses with `ConnectorRefusal`, which each words its own way. The API
+- **One implementation:** `server/mcp/manage.ts` serves `/api/v3/connectors` (apps and the web's
+  Resources) and the old `/api/v2/mcp/connectors` (the admin screen); it refuses with `ConnectorRefusal`, which each words its own way. The API
   is never an administrator: a deployment's connector is read-only apart from the switch, the
   user's sign-in and their own key.
 - **Secrets are never answered**, header prefixes included. A personal connector's address is
@@ -123,7 +123,15 @@ it: an app has none, even when its user is an administrator.
   it: the `connector` event, or the `computer` event for a connector on a computer. A declined or
   failed one changes nothing and sends nothing: an app needs a time limit on its wait.
 - **No rate limit** is on adding, checking, signing in or saving a key, as in the web's routes.
-- **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the web's route.
+- **The browser** (`/api/v3/browser/*`) shares `browser/openRequest.ts` with the old route.
+- **The list for a settings screen:** `GET /connectors?include=detail` adds `detail` (what
+  `/connectors/detail` adds) or, for a computer's connector, `computer`. The web reads every page
+  and draws from it (`utils/connectorsApi.ts`).
+- **What only the web's cookie session gets** (no app token), so that its screens did not change:
+  `next` on sign-in (the page to come back to; the callback keeps only its path and query, and ignores a path
+  that resolves to `//host`), a
+  `PATCH` that moves a connector's address without restating its key or client, and its own
+  sentences for "nothing can be stored here" and for a sign-in that could not start.
 
 ## Computers
 
@@ -146,10 +154,19 @@ see:
   upgrade answers `upgrade_unavailable`, and a computer the user does not see is `not_found`;
   `computer_not_for_agents` is about the computer. Switching agents off also needs the user's `local_connectors`, or the computer
   would be left with nothing.
-- A recent sign-in is asked for what gives a computer or the reviewer more to do: confirm, upgrade,
-  `agents` on, `neverReview` off. The web's `/api/v2/code/` asks it of every call, unchanged.
+- A recent sign-in is asked for confirm, upgrade and every `PATCH` (`agents` and `neverReview`,
+  each way), from the web's cookie session too (ADR 0169 section 6). Reading and `DELETE` do not ask:
+  the old Connectors list and removal (`/api/v2/local-connectors`) asked for none. The web's
+  `/api/v2/code/` asks it of every call, unchanged.
 - **Confirming from an app** has no browser click behind it: it is as safe as the app's token, held
   to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
+- **The web interface** draws Resources > Connectors from this list (`localConnectorsApi.ts`):
+  the computers with `connectors.offered`, newest `updatedAt` first. Both its screens change a
+  computer here. The Agents panel still lists from `/api/v2/code/devices`, whose rows carry what an
+  agent session needs (backends, the machine's capabilities and policy, its credential), and a
+  cloud environment's computer is still removed there.
+- **What only the web's cookie session gets**: `next` on a computer's sign-in, as for any other
+  connector. An app's sign-in ends on `/mcp/signed-in`.
 - The `computer` event is not filtered by the two rights: the shared reader would have to ask the
   gateway with the token of whichever stream started it. It carries the id of the user's own
   computer and no more; what they may see is decided when they read the list. A

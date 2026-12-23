@@ -243,10 +243,10 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | Route                                     | Methods          | For                                            | Place                        |
 | ----------------------------------------- | ---------------- | ---------------------------------------------- | ---------------------------- |
 | `/api/v2/code/devices`                    | GET PATCH DELETE | paired computers: list, confirm, revoke        | 2                            |
-| `/api/v2/local-connectors`                | GET              | computers that serve connectors                | 2                            |
-| `/api/v2/local-connectors/machines/[id]`  | PATCH DELETE     | approve or revoke one                          | 2                            |
-| `/api/v2/local-connectors/tools`          | GET              | a local server's tools                         | 2                            |
-| `/api/v2/local-connectors/oauth/start`    | POST             | sign in to a local server                      | 2                            |
+| `/api/v2/local-connectors`                | GET              | computers that serve connectors †              | 2                            |
+| `/api/v2/local-connectors/machines/[id]`  | PATCH DELETE     | approve or revoke one †                        | 2                            |
+| `/api/v2/local-connectors/tools`          | GET              | a local server's tools †                       | 2                            |
+| `/api/v2/local-connectors/oauth/start`    | POST             | sign in to a local server †                    | 2                            |
 | `/api/v2/local-connectors/oauth/callback` | GET              | return from its authorization server           | outside: browser redirect    |
 | `/api/v2/local-connectors/own-machine`    | POST             | desktop app offers its computer                | outside: present desktop app |
 | `/api/mcp/servers`                        | GET              | the deployment's connectors                    | 2                            |
@@ -256,9 +256,9 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off †                 | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
 | `/mcp/signed-in`                          | load             | where an app's connector sign-in ends          | outside: browser redirect    |
-| `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
-| `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |
-| `/api/v2/browser/open`                    | POST             | open a page on a computer                      | 2                            |
+| `/api/v2/browser/computers`               | GET              | computers with a ready browser †               | 2                            |
+| `/api/v2/browser/default`                 | PUT              | default computer for browsing †                | 2                            |
+| `/api/v2/browser/open`                    | POST             | open a page on a computer †                    | 2                            |
 | `/api/v2/browser-extension/config`        | GET              | how the extension signs in                     | outside: browser extension   |
 
 ### Agents

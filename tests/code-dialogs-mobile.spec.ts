@@ -227,8 +227,8 @@ test.describe("the pair dialog's setup commands", () => {
 		// Confirm is the fresh human approval (review C2): the browser's own
 		// click, not anything the machine could have produced by itself.
 		const confirmActions: unknown[] = [];
-		await page.route("**/api/v2/code/devices?id=dev_new", async (route) => {
-			if (route.request().method() !== "PATCH") return route.fallback();
+		await page.route("**/api/v3/computers/confirm", async (route) => {
+			if (route.request().method() !== "POST") return route.fallback();
 			confirmActions.push(route.request().postDataJSON());
 			deviceRows = [
 				{
@@ -241,13 +241,13 @@ test.describe("the pair dialog's setup commands", () => {
 			];
 			return route.fulfill({
 				contentType: "application/json",
-				body: JSON.stringify({ confirmed: true }),
+				body: JSON.stringify({ id: "dev_new" }),
 			});
 		});
 
 		await dialog.getByRole("button", { name: "Confirm" }).click();
 		await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-		expect(confirmActions).toEqual([{ action: "confirm" }]);
+		expect(confirmActions).toEqual([{ id: "dev_new" }]);
 		expect(page.url()).toContain(`device=dev_new`);
 	});
 

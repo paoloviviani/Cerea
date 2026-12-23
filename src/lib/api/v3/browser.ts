@@ -14,6 +14,8 @@ const computer = z
 	})
 	.meta({ id: "BrowserComputer" });
 
+export type BrowserComputerItem = z.input<typeof computer>;
+
 const computerId = z.string().min(1).max(64);
 const conversationId = z.string().min(1).max(64);
 

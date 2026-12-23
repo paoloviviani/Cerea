@@ -15,7 +15,13 @@
 	saying how it went.
 -->
 <script lang="ts">
-	import { ConnectorNameTakenError } from "#lib/utils/connectorName.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
+	import {
+		connectorSentence,
+		isNameTaken,
+		scopeList,
+		type ConnectorUpdate,
+	} from "#lib/utils/connectorsApi.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonCard from "#lib/components/skeleton/SkeletonCard.svelte";
@@ -44,6 +50,7 @@
 	import ConnectorDetailSheet from "./ConnectorDetailSheet.svelte";
 	import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 	import {
+		addConnector,
 		connectors,
 		connectorsLoaded,
 		refreshConnectors,
@@ -137,24 +144,10 @@
 	const outcome = $derived(page.url.searchParams.get("mcp"));
 	const outcomeDetail = $derived(page.url.searchParams.get("mcpDetail"));
 
-	async function api<T>(
-		path: string,
-		init?: { method?: string; headers?: Record<string, string>; body?: string }
-	): Promise<T> {
-		const response = await fetch(`${base}/api/v2/mcp${path}`, init);
-		if (response.status === 409) throw new ConnectorNameTakenError();
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["mcp.connectors.error.generic"]({ status: response.status })
-			);
-		}
-		return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
-	}
-
-	function json(body: unknown, method = "POST") {
-		return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-	}
+	const update = (connector: McpConnectorView, changes: Omit<ConnectorUpdate, "id">) =>
+		apiV3("/connectors", { method: "PATCH", body: { id: connector.key, ...changes } });
+	const post = (path: string, connector: McpConnectorView) =>
+		apiV3(`/connectors/${path}`, { method: "POST", body: { id: connector.key } });
 
 	async function load() {
 		failure = null;
@@ -185,36 +178,31 @@
 		failure = null;
 		nameError = null;
 		try {
-			await api<McpConnectorView>(
-				"/connectors",
-				json({
-					name: name.trim(),
-					url: url.trim(),
-					authMode,
-					...(authMode === "token"
-						? {
-								token: token.trim(),
-								...(tokenHeader.trim()
-									? {
-											tokenHeader: tokenHeader.trim(),
-											// An `X-API-Key` takes the value bare; only
-											// `Authorization` conventionally wants a scheme.
-											tokenPrefix: /^authorization$/i.test(tokenHeader.trim()) ? "Bearer " : "",
-										}
-									: {}),
-							}
-						: {}),
-					...(authMode === "oauth_static"
-						? {
-								clientId: clientId.trim(),
-								...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
-							}
-						: {}),
-					...(authMode === "oauth_static" && scopesText.trim()
-						? { scopes: scopesText.trim() }
-						: {}),
-				})
-			);
+			await addConnector({
+				name: name.trim(),
+				url: url.trim(),
+				authMode,
+				...(authMode === "token"
+					? {
+							token: token.trim(),
+							...(tokenHeader.trim()
+								? {
+										tokenHeader: tokenHeader.trim(),
+										// An `X-API-Key` takes the value bare; only
+										// `Authorization` conventionally wants a scheme.
+										tokenPrefix: /^authorization$/i.test(tokenHeader.trim()) ? "Bearer " : "",
+									}
+								: {}),
+						}
+					: {}),
+				...(authMode === "oauth_static"
+					? {
+							clientId: clientId.trim(),
+							...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+							scopes: scopesText,
+						}
+					: {}),
+			});
 			name = "";
 			url = "";
 			token = "";
@@ -224,12 +212,11 @@
 			scopesText = "";
 			authMode = "auto";
 			adding = false;
-			await load();
 		} catch (err) {
-			if (err instanceof ConnectorNameTakenError) {
+			if (isNameTaken(err)) {
 				nameError = m["mcp.connectors.error.name_taken"]({ name: name.trim() });
 			} else {
-				failure = err instanceof Error ? err.message : m["mcp.connectors.error.add"]();
+				failure = connectorSentence(err, m["mcp.connectors.error.add"]());
 			}
 		} finally {
 			busy = false;
@@ -240,15 +227,15 @@
 		busy = true;
 		failure = null;
 		try {
-			const { authorizeUrl } = await api<{ authorizeUrl: string }>(
-				`/connectors/${connector.id}`,
-				json({ action: "authorize", next: page.url.pathname })
-			);
+			const { authorizeUrl } = await apiV3<{ authorizeUrl: string }>("/connectors/sign-in", {
+				method: "POST",
+				body: { id: connector.key, next: page.url.pathname },
+			});
 			// A full navigation, not a fetch: this is a consent screen on
 			// another origin and it has to be the browser that goes there.
 			window.location.href = authorizeUrl;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["mcp.connectors.error.sign_in_start"]();
+			failure = connectorSentence(err, m["mcp.connectors.error.sign_in_start"]());
 			busy = false;
 		}
 	}
@@ -303,43 +290,44 @@
 		failure = null;
 		nameError = null;
 		try {
-			await api(
-				`/connectors/${editing.id}`,
-				json({
-					action: "update",
-					name: editName.trim(),
-					url: editUrl.trim(),
-					...(editToken.trim()
+			const header = editTokenHeader.trim();
+			const key = editToken.trim();
+			await update(editing, {
+				name: editName.trim(),
+				// Only when changed, so that an address the contract would refuse stays as it is.
+				...(editUrl.trim() !== editing.url ? { url: editUrl.trim() } : {}),
+				...(clearEditToken
+					? { auth: { type: "none" } }
+					: key
 						? {
-								token: editToken.trim(),
-								...(editTokenHeader.trim()
-									? {
-											tokenHeader: editTokenHeader.trim(),
-											tokenPrefix: /^authorization$/i.test(editTokenHeader.trim()) ? "Bearer " : "",
-										}
-									: {}),
+								auth: {
+									type: "key",
+									key,
+									...(header
+										? {
+												header,
+												prefix: /^authorization$/i.test(header) ? "Bearer " : "",
+											}
+										: {}),
+								},
 							}
 						: {}),
-					...(clearEditToken ? { clearToken: true } : {}),
-					...(editAppsAllowed !== (editing.appsAllowed !== false)
-						? { appsAllowed: editAppsAllowed }
-						: {}),
-					// Always sent for a sign-in connector: empty clears them, and the
-					// server signs everybody out only when they changed.
-					// Only a change is sent: a changed value signs everyone out of this
-					// connector, and an untouched field must not look like one.
-					...(editing.auth === "oauth" && editScopes.trim() !== (editing.scopes ?? []).join("\n")
-						? { scopes: editScopes.trim() }
-						: {}),
-				})
-			);
+				...(editAppsAllowed !== (editing.appsAllowed !== false)
+					? { appsAllowed: editAppsAllowed }
+					: {}),
+				// Only a change is sent: a changed value signs everyone out of this
+				// connector, and an untouched field must not look like one. Empty clears.
+				...(editing.auth === "oauth" && editScopes.trim() !== (editing.scopes ?? []).join("\n")
+					? { scopes: scopeList(editScopes) }
+					: {}),
+			});
 			cancelEdit();
 			await load();
 		} catch (err) {
-			if (err instanceof ConnectorNameTakenError) {
+			if (isNameTaken(err)) {
 				nameError = m["mcp.connectors.error.name_taken"]({ name: editName.trim() });
 			} else {
-				failure = err instanceof Error ? err.message : m["mcp.connectors.error.save"]();
+				failure = connectorSentence(err, m["mcp.connectors.error.save"]());
 			}
 		} finally {
 			busy = false;
@@ -352,22 +340,22 @@
 		busy = true;
 		failure = null;
 		try {
-			await api(
-				`/connectors/${connector.id}`,
-				json({
-					action: "update",
+			const scopes = scopeList(rowScopes);
+			await update(connector, {
+				auth: {
+					type: "oauth_client",
 					clientId: rowClientId.trim(),
 					...(rowClientSecret.trim() ? { clientSecret: rowClientSecret.trim() } : {}),
-					...(rowScopes.trim() ? { scopes: rowScopes.trim() } : {}),
-				})
-			);
+				},
+				...(scopes.length ? { scopes } : {}),
+			});
 			rowClientId = "";
 			rowClientSecret = "";
 			rowScopes = "";
 			credentialsFor = null;
 			await load();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["mcp.connectors.error.save_details"]();
+			failure = connectorSentence(err, m["mcp.connectors.error.save_details"]());
 		} finally {
 			busy = false;
 		}
@@ -381,12 +369,15 @@
 		busyConnector = connector.id;
 		failure = null;
 		try {
-			await api(`/connectors/${connector.id}`, json({ action: "setKey", key: keyValue.trim() }));
+			await apiV3("/connectors/key", {
+				method: "PUT",
+				body: { id: connector.key, key: keyValue.trim() },
+			});
 			keyValue = "";
 			keyFor = null;
 			await load();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["mcp.connectors.key_save_failed"]();
+			failure = connectorSentence(err, m["mcp.connectors.key_save_failed"]());
 		} finally {
 			busy = false;
 			busyConnector = null;
@@ -403,10 +394,12 @@
 		busyConnector = connector.id;
 		failure = null;
 		try {
-			await api(`/connectors/${connector.id}`, json({ action }));
+			if (action === "reprobe") await post("check", connector);
+			else if (action === "disconnect") await post("sign-out", connector);
+			else await apiV3("/connectors/key", { method: "PUT", body: { id: connector.key } });
 			await load();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["mcp.connectors.error.act"]();
+			failure = connectorSentence(err, m["mcp.connectors.error.act"]());
 		} finally {
 			busy = false;
 			busyConnector = null;
@@ -417,10 +410,10 @@
 		if (!confirm(m["mcp.connectors.confirm_remove"]({ name: connector.name }))) return;
 		busy = true;
 		try {
-			await api(`/connectors/${connector.id}`, { method: "DELETE" });
+			await apiV3(`/connectors?id=${encodeURIComponent(connector.key)}`, { method: "DELETE" });
 			await load();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["mcp.connectors.error.remove"]();
+			failure = connectorSentence(err, m["mcp.connectors.error.remove"]());
 		} finally {
 			busy = false;
 		}

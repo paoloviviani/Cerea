@@ -11,6 +11,7 @@ import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, afterEach, vi } from "vitest";
 import { writable } from "svelte/store";
 import { connectors } from "#lib/stores/mcpConnectors.ts";
+import { connectorListing, LIST_URL } from "./connectorListing";
 
 // The client setup mocks `$app/*` but not `$env/dynamic/*`: the MCP store the
 // tab's manager reads pulls a deployment name off the environment at module
@@ -100,7 +101,7 @@ describe("the Resources panel", () => {
 	it("draws the On your machines section under Connectors only when LOCAL_CONNECTORS_ENABLED is on (ADR 0102)", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ machines: [], data: [] }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null, data: [] }))
 		);
 		const off = await mountWorkspace("?tab=mcp", { localConnectorsEnabled: false });
 		expect(off.baseElement.textContent).not.toContain("On your computers");
@@ -257,24 +258,22 @@ describe("the Resources panel", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/v2/mcp/connectors")) {
-					return Response.json({
-						data: [
-							{
-								id: "conn-a",
-								key: "connector:conn-a",
-								enabled: true,
-								name: "Notion",
-								url: "https://mcp.notion.com/mcp",
-								auth: "none",
-								scope: "user",
-								manageable: false,
-								connected: true,
-								canAuthorize: false,
-								updatedAt: new Date().toISOString(),
-							},
-						],
-					});
+				if (url.includes(LIST_URL)) {
+					return connectorListing([
+						{
+							id: "conn-a",
+							key: "connector:conn-a",
+							enabled: true,
+							name: "Notion",
+							url: "https://mcp.notion.com/mcp",
+							auth: "none",
+							scope: "user",
+							manageable: false,
+							connected: true,
+							canAuthorize: false,
+							updatedAt: new Date().toISOString(),
+						},
+					]);
 				}
 				if (url.includes("/api/mcp/servers")) return Response.json([]);
 				return Response.json({ data: [] });

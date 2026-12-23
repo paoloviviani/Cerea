@@ -41,7 +41,8 @@ export interface Caller {
 
 /** Who asks and what they may do: refused when they have neither right, as before the body is read. */
 export async function computersCaller(locals: App.Locals): Promise<Caller> {
-	if (!locals.user) throw new ApiProblem("unauthenticated", "Sign in to continue.");
+	// Reached only where the instance has no sign-in: signed out is refused before this.
+	if (!locals.user) throw new ApiProblem("forbidden", "Login required");
 	const rights = await computerRights(locals);
 	if (!anyRight(rights)) {
 		throw new ApiProblem("not_found", "Computers are not available here.");
@@ -118,6 +119,7 @@ async function item(device: CodeDevice, caller: Caller): Promise<ComputerItem> {
 		online,
 		lastSeenAt: device.lastSeenAt?.toISOString() ?? null,
 		createdAt: device.createdAt.toISOString(),
+		updatedAt: device.updatedAt.toISOString(),
 		...(agentsView && !isBrowser(device) ? { galopin: galopinOf(device, online) } : {}),
 		agents: {
 			used: machineMode(device.machine) !== "connectors",
@@ -137,6 +139,8 @@ async function item(device: CodeDevice, caller: Caller): Promise<ComputerItem> {
 			})),
 			browser: local?.browser ?? null,
 			browserDefault: local?.browserDefault === true,
+			offered: local !== null,
+			browserReason: local?.browserRetired ? "outdated" : null,
 		},
 	};
 }
@@ -169,7 +173,8 @@ const AGENT_USE_PROBLEMS: Record<AgentUseRefusal, () => Problem> = {
 	not_paired: () => problem("computer_not_confirmed", "That computer is not confirmed yet."),
 	cloud_environment: () =>
 		problem("conflict", "This is a cloud environment. It only runs coding agents."),
-	browser: () => problem("computer_not_for_agents", "That is a browser; it runs no coding agents."),
+	browser: () =>
+		problem("computer_not_for_agents", "That is a browser; it does not run coding agents."),
 	connectors_only: () =>
 		problem("computer_not_for_agents", "That computer only offers connectors, not coding agents."),
 	local_connectors_unavailable: () =>
@@ -178,7 +183,7 @@ const AGENT_USE_PROBLEMS: Record<AgentUseRefusal, () => Problem> = {
 			"Connectors are not available to you here, so there would be nothing left to use this computer for. Remove it instead."
 		),
 	not_switched_off: () =>
-		problem("computer_not_for_agents", "That computer only offers connectors, not coding agents."),
+		problem("computer_not_for_agents", "Coding agents were not switched off for that computer."),
 };
 
 const NO_AGENTS = "Coding agents are not available for your account.";

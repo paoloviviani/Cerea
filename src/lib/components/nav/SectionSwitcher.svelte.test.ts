@@ -38,7 +38,7 @@ beforeEach(async () => {
 	document.addEventListener("click", swallow, true);
 	vi.stubGlobal(
 		"fetch",
-		vi.fn(async () => Response.json({ data: [], machines: [] }))
+		vi.fn(async () => Response.json({ data: [], items: [], nextCursor: null }))
 	);
 	await page.viewport(390, 800);
 });
