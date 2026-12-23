@@ -200,11 +200,12 @@ func (pr Protected) CIHit(r Request) (string, bool) {
 	}
 	for _, pat := range r.Patterns {
 		abs := pr.abs(pat, r.Workspace)
-		rel, err := filepath.Rel(r.Workspace, abs)
+		// folded before Rel, so that the workspace matches however the path spells it
+		rel, err := filepath.Rel(pr.cmp(r.Workspace), pr.cmp(abs))
 		if err != nil || strings.HasPrefix(rel, "..") {
 			continue
 		}
-		name := pr.cmp(filepath.ToSlash(rel))
+		name := filepath.ToSlash(rel)
 		if hasGitSegment(name) {
 			return ".git/**", true
 		}
