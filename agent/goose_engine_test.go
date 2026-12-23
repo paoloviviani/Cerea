@@ -118,10 +118,6 @@ func TestGooseEngineConfigIsGaloppinsOwn(t *testing.T) {
 	}
 }
 
-// Only the models of galopin's custom provider are gateway models: the provider func
-// galopin wires into the ACP backend stamps them, and a model of any other provider
-// (one a session reports that galopin's provider file does not list) is left alone, so
-// the free-model gate refuses it.
 // goose must never swap a downloaded model catalogue in: the swap can deadlock its first
 // session/new. A file stands where the download is saved, also over an earlier run's cache.
 func TestGooseModelCatalogDownloadIsBlocked(t *testing.T) {
@@ -146,6 +142,10 @@ func TestGooseModelCatalogDownloadIsBlocked(t *testing.T) {
 	}
 }
 
+// Only the models of galopin's custom provider are gateway models: the provider func
+// galopin wires into the ACP backend stamps them, and a model of any other provider
+// (one a session reports that galopin's provider file does not list) is left alone, so
+// the free-model gate refuses it.
 func TestGooseModelProviderStampsOnlyCustomProviderModels(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

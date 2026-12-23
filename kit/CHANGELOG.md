@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A new goose session no longer hangs on rare occasions.** goose could stop answering when its first session was created right after it started, until galopin was restarted. Update galopin on computers that run goose. No other action needed on update.
+
 ## v0.97.0 — 2026-12-23
 
 Pins: Cerea `0.97.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.47.0`, other images unchanged.
