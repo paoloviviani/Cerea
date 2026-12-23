@@ -149,6 +149,8 @@ export class StickToBottomController {
 	/** Content activity stamps (see CONTENT_ACTIVITY_MS). */
 	private lastMutationAt = Number.NEGATIVE_INFINITY;
 	private lastResizeAt = Number.NEGATIVE_INFINITY;
+	/** The column is holding the view itself (see suspendNativeAnchoring). */
+	private anchoringSuspended = false;
 	private lastTouchY: number | null = null;
 	private lastTouchX: number | null = null;
 	/** Where the current touch started; a touch is a gesture once it has moved. */
@@ -318,7 +320,15 @@ export class StickToBottomController {
 	 * way.
 	 */
 	private applyOverflowAnchor() {
-		this.container.style.overflowAnchor = this.state.pinned ? "none" : "auto";
+		this.container.style.overflowAnchor =
+			this.state.pinned || this.anchoringSuspended ? "none" : "auto";
+	}
+
+	/** Off while the caller keeps the view in place itself, so that the same
+	 * growth is not compensated twice. */
+	suspendNativeAnchoring(suspended: boolean) {
+		this.anchoringSuspended = suspended;
+		this.applyOverflowAnchor();
 	}
 
 	// --- programmatic writes ------------------------------------------------------

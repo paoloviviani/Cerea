@@ -942,6 +942,7 @@
 		readOnly={isReadOnly}
 		showPlaceholder={showPendingPlaceholder}
 		conversationKey={page.params?.id}
+		drawNewestOnly
 		{onretry}
 		onchangeeffort={changeEffort}
 		{providerRecovery}
