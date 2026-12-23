@@ -25,6 +25,8 @@ const listDevices = vi.hoisted(() => vi.fn());
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
 	listDevices,
+	// Never answered: a test sets the attention count itself, which a read would overwrite.
+	listSchedules: () => new Promise(() => {}),
 }));
 
 /**
