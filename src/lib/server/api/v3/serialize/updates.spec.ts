@@ -22,6 +22,19 @@ describe("publishUpdate", () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
+	it("says which tool call is Cerea's own", async () => {
+		const update = {
+			type: MessageUpdateType.Tool,
+			subtype: "call",
+			uuid: "u1",
+			call: { name: "load_tools", parameters: {} },
+			builtin: true,
+		} as unknown as MessageUpdate;
+		expect(await publishUpdate(update, 0, {} as FileRefs)).toMatchObject({
+			tool: { builtin: true },
+		});
+	});
+
 	it("publishes nothing of a kind it has no schema for, to the web either", async () => {
 		for (const type of ["somethingNew", "constructor"]) {
 			const update = { type, note: "x" } as unknown as MessageUpdate;

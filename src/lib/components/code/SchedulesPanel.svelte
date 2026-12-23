@@ -238,10 +238,13 @@
 							</p>
 						</div>
 					</div>
-					<a href={address({ new: "1" })} class={s.PRIMARY} data-testid="new-schedule">
-						<LucidePlus class="size-4" />
-						{m["code.schedules.new"]()}
-					</a>
+					<!-- With nothing listed the empty state below offers it, once. -->
+					{#if shown.length > 0}
+						<a href={address({ new: "1" })} class={s.PRIMARY} data-testid="new-schedule">
+							<LucidePlus class="size-4" />
+							{m["code.schedules.new"]()}
+						</a>
+					{/if}
 				</div>
 
 				{#if failure}
@@ -261,7 +264,7 @@
 									? m["code.schedules.empty_detail"]()
 									: m["code.schedules.empty_detail_all"]()}
 						</p>
-						<a href={address({ new: "1" })} class={s.PRIMARY}>
+						<a href={address({ new: "1" })} class={s.PRIMARY} data-testid="new-schedule">
 							<LucidePlus class="size-4" />
 							{m["code.schedules.new"]()}
 						</a>
