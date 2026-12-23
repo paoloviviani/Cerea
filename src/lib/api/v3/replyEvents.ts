@@ -47,7 +47,9 @@ export const partSchema = z
 		edits: z
 			.array(edit)
 			.optional()
-			.describe("For an artifact update, the replacements to make, once the block has ended."),
+			.describe(
+				"For an artifact update, the replacements to make: while the block is still arriving, those completed so far."
+			),
 		deleted: z.boolean().optional().describe("The user deleted this version: no content."),
 		separate,
 	})
@@ -465,6 +467,9 @@ export const streamEvents = {
 	}),
 	partStart: z.object({ index: z.number().int(), part: partHeader }),
 	partDelta: z.object({ id: z.string(), text: z.string() }),
+	partEdit: z
+		.object({ id: z.string(), edit })
+		.describe("One more replacement of an artifact update, as soon as it is complete."),
 	partEnd: z.object({
 		id: z.string(),
 		complete: z.boolean(),

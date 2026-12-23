@@ -12,6 +12,7 @@ import {
 	buildOperation,
 	parseAttributes,
 	parseUpdatePairs,
+	updatePairReader,
 	type ArtifactKind,
 	type ArtifactUpdatePair,
 } from "#lib/utils/artifacts.ts";
@@ -24,7 +25,7 @@ export interface ReplyArtifact {
 	artifactType?: ArtifactKind;
 	title?: string;
 	language?: string;
-	/** An update's replacements, once its block has ended. */
+	/** An update's replacements: those completed so far, while its block is still arriving. */
 	edits?: ArtifactUpdatePair[];
 }
 
@@ -146,9 +147,14 @@ export class ReplyParser {
 	/** The open block: a create's content so far, or an update's whole text. */
 	private content = new ContentStart();
 	private inner: string[] = [];
+	private pairs = updatePairReader();
 	private current: ReplyPart | undefined;
-	/** Blank text waiting for something visible: a blank run alone makes no part. */
-	private blank = "";
+	/**
+	 * Blank text waiting for something visible: a blank run alone makes no part. The answer's waits
+	 * for the next text part, whatever comes between, so that words stay apart; a think block's
+	 * goes with the block.
+	 */
+	private blank = { text: "", reasoning: "" };
 	/** The open part of reasoning that arrives beside the text, not inside it. */
 	private aside: ReplyPart | undefined;
 
@@ -175,10 +181,23 @@ export class ReplyParser {
 		this.aside.text += text;
 	}
 
-	/** Something else happened here (a tool call, a question): text after it is a new part. */
+	/**
+	 * Something else happened here (a tool call, a question): text after it is a new part. A think
+	 * block left open ends here, unfinished, as the web interface draws it.
+	 */
 	break(): void {
 		this.endAside();
-		if (this.state !== "artifact") this.endCurrent(true);
+		if (this.state === "artifact") return;
+		const thinking = this.state === "think";
+		if (thinking) {
+			this.append("reasoning", this.thinkHold);
+			this.thinkHold = "";
+			this.state = "text";
+		} else {
+			// A tag does not go on across it: the web interface reads each side by itself.
+			this.flushTag();
+		}
+		this.endCurrent(!thinking);
 	}
 
 	/** No more text. `cut`: the reply was stopped or failed, so its open part is not complete. */
@@ -188,22 +207,25 @@ export class ReplyParser {
 			this.append("reasoning", this.thinkHold);
 			this.endCurrent(false);
 		} else {
-			// What is shown of a tag cut off here.
-			const emit = (piece: string) =>
-				this.state === "artifact" ? this.addContent(piece) : this.append("text", piece);
-			const { tag, previous } = this;
-			if (previous) emit(previous.before + written(previous));
-			if (tag) emit(tag.before + (tag.kind === "attrs" || hidden(tag) ? "" : written(tag)));
+			this.flushTag();
 			if (this.state === "artifact") {
-				emit(this.lineBreak);
+				this.emit(this.lineBreak);
 				this.endArtifact(false);
 			} else {
 				this.endCurrent(!cut);
 			}
 		}
-		this.tag = this.previous = undefined;
 		this.thinkHold = this.lineBreak = "";
 		this.state = "text";
+	}
+
+	/** What is shown of a tag cut off where the text stops. */
+	private flushTag(): void {
+		const { tag, previous } = this;
+		if (previous) this.emit(previous.before + written(previous));
+		if (tag) this.emit(tag.before + (tag.kind === "attrs" || hidden(tag) ? "" : written(tag)));
+		this.tag = this.previous = undefined;
+		this.attrs = [];
 	}
 
 	/** Reads from `at` in the answer's text; returns where to go on. */
@@ -352,6 +374,7 @@ export class ReplyParser {
 		this.newline = false;
 		this.content = new ContentStart();
 		this.inner = [];
+		this.pairs = updatePairReader();
 		const op = buildOperation(parseAttributes(raw), "", false);
 		const artifact: ReplyArtifact =
 			op.kind === "update"
@@ -438,8 +461,13 @@ export class ReplyParser {
 	private addContent(piece: string): void {
 		const part = this.current;
 		if (!piece || !part?.artifact) return;
-		if (part.artifact.operation === "update") this.inner.push(piece);
-		else part.text += this.content.push(piece);
+		if (part.artifact.operation !== "update") {
+			part.text += this.content.push(piece);
+			return;
+		}
+		this.inner.push(piece);
+		const done = this.pairs(piece);
+		if (done.length) (part.artifact.edits ??= []).push(...done);
 	}
 
 	private endArtifact(closed: boolean): void {
@@ -465,18 +493,18 @@ export class ReplyParser {
 		}
 		// Only the new piece is looked at: what already waits is blank.
 		if (!/\S/.test(text)) {
-			this.blank += text;
+			this.blank[kind] += text;
 			return;
 		}
-		this.current = { kind, text: this.blank + text, ended: false, complete: false };
-		this.blank = "";
+		this.current = { kind, text: this.blank[kind] + text, ended: false, complete: false };
+		this.blank[kind] = "";
 		this.parts.push(this.current);
 	}
 
 	private endCurrent(complete: boolean): void {
 		if (this.current) Object.assign(this.current, { ended: true, complete });
 		this.current = undefined;
-		this.blank = "";
+		this.blank.reasoning = "";
 	}
 
 	private endAside(complete = true): void {
