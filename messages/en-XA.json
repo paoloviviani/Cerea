@@ -953,6 +953,7 @@
 	"code.terminal.select_text": "[Śéľéćť ťéẋť]",
 	"code.terminal.select_hint_mac": "[Óþťíóń+ďŕáǧ śéľéćťś ŵȟíľé á þŕóǧŕáḿ úśéś ťȟé ḿóúśé]",
 	"code.terminal.select_hint": "[Śȟíƒť+ďŕáǧ śéľéćťś ŵȟíľé á þŕóǧŕáḿ úśéś ťȟé ḿóúśé]",
+	"code.terminal.cannot_connect_retrying": "[Ťȟé ťéŕḿíńáľ ćáń'ť ƀé ćóńńéćťéď ŕíǧȟť ńóŵ. Ťŕýíńǧ áǧáíń.]",
 	"code.terminal.could_not_connect": "[Ćóúľď ńóť ćóńńéćť.]",
 	"code.terminal.key.alt": "[Áľť]",
 	"code.terminal.key.ampersand": "[Áḿþéŕśáńď]",

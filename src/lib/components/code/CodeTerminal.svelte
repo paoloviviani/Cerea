@@ -50,6 +50,11 @@
 		"connecting"
 	);
 	let failure = $state<string | null>(null);
+	/** Connections in a row that ended without opening: they space out the retries. */
+	let failedAttempts = $state(0);
+	const RETRY_FIRST_MS = 1000;
+	const RETRY_MAX_MS = 30_000;
+	const ATTEMPTS_BEFORE_NOTICE = 3;
 	/** True while the viewport sits above the live bottom of the scrollback:
 	 * drives the jump-to-bottom button (a phone has no scroll wheel or keys to
 	 * get back down with). */
@@ -180,10 +185,12 @@
 		if (destroyed) return;
 		connectionState = "reconnecting";
 		if (reconnectTimer) return;
+		const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** failedAttempts);
+		failedAttempts += 1;
 		reconnectTimer = setTimeout(() => {
 			reconnectTimer = null;
 			void connect();
-		}, 1000);
+		}, delay);
 	}
 
 	async function connect(): Promise<void> {
@@ -206,6 +213,7 @@
 		socket.binaryType = "arraybuffer";
 		ws = socket;
 		socket.addEventListener("open", () => {
+			failedAttempts = 0;
 			connectionState = "open";
 		});
 		socket.addEventListener("close", (event) => {
@@ -1053,7 +1061,9 @@
 			class="flex items-center gap-1.5 border-b border-warn/30 bg-warn-subtle px-3 py-1 text-xs text-warn"
 		>
 			<LucideRefreshCw class="size-3.5 animate-spin" />
-			{m["code.terminal.reconnecting"]()}
+			{connectionState === "reconnecting" && failedAttempts >= ATTEMPTS_BEFORE_NOTICE
+				? m["code.terminal.cannot_connect_retrying"]()
+				: m["code.terminal.reconnecting"]()}
 		</div>
 	{/if}
 	{#if failure}

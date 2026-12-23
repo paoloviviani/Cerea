@@ -720,3 +720,64 @@ describe("CodeTerminal long-press selection on a phone", () => {
 		expect(handle(screen.baseElement, "start")).toBeNull();
 	});
 });
+
+/** A socket that opens and closes only when the test says so. */
+class ScriptedSocket {
+	static OPEN = 1;
+	static all: ScriptedSocket[] = [];
+	readyState = 0;
+	binaryType = "arraybuffer";
+	private listeners = new Map<string, (event: unknown) => void>();
+	constructor() {
+		ScriptedSocket.all.push(this);
+	}
+	addEventListener(type: string, listener: (event: unknown) => void): void {
+		this.listeners.set(type, listener);
+	}
+	emit(type: "open" | "close"): void {
+		this.listeners.get(type)?.({ code: 1006, reason: "" });
+	}
+	send(): void {}
+	close(): void {}
+}
+
+describe("CodeTerminal reconnecting", () => {
+	const NOTICE = "The terminal can't be connected right now. Trying again.";
+	const last = () => ScriptedSocket.all[ScriptedSocket.all.length - 1];
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	/** Closes the latest socket and checks the next one comes after exactly `ms`. */
+	async function closeAndExpectRetryAfter(ms: number): Promise<void> {
+		const count = ScriptedSocket.all.length;
+		last().emit("close");
+		await vi.advanceTimersByTimeAsync(ms - 1);
+		expect(ScriptedSocket.all.length).toBe(count);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(ScriptedSocket.all.length).toBe(count + 1);
+	}
+
+	it("backs off while connections close before opening, says so, and starts over", async () => {
+		ScriptedSocket.all = [];
+		vi.stubGlobal("WebSocket", ScriptedSocket);
+		const screen = await render(CodeTerminal, { deviceId: "d1", terminalId: "t1" });
+		await vi.waitFor(() => expect(ScriptedSocket.all.length).toBe(1));
+		const shown = () => screen.baseElement.textContent ?? "";
+		vi.useFakeTimers();
+
+		await closeAndExpectRetryAfter(1_000);
+		await closeAndExpectRetryAfter(2_000);
+		expect(shown()).not.toContain(NOTICE);
+		await closeAndExpectRetryAfter(4_000);
+		expect(shown()).toContain(NOTICE);
+		for (const ms of [8_000, 16_000, 30_000, 30_000]) await closeAndExpectRetryAfter(ms);
+
+		last().emit("open");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(shown()).not.toContain(NOTICE);
+		await closeAndExpectRetryAfter(1_000);
+		expect(shown()).not.toContain(NOTICE);
+	});
+});

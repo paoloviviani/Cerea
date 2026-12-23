@@ -918,6 +918,7 @@
 	"code.terminal.select_text": "Select text",
 	"code.terminal.select_hint_mac": "Option+drag selects while a program uses the mouse",
 	"code.terminal.select_hint": "Shift+drag selects while a program uses the mouse",
+	"code.terminal.cannot_connect_retrying": "The terminal can't be connected right now. Trying again.",
 	"code.terminal.could_not_connect": "Could not connect.",
 	"code.terminal.key.alt": "Alt",
 	"code.terminal.key.ampersand": "Ampersand",
