@@ -12,6 +12,8 @@
 /** Quiet heights end the hold; the second bounds it for a chat that never rests. */
 const QUIET_MS = 3000;
 const LIMIT_MS = 10_000;
+/** The gap between two messages and the padding a message ends with. */
+const TAIL_PX = 64;
 
 export interface ViewAnchor {
 	id: string;
@@ -19,6 +21,11 @@ export interface ViewAnchor {
 	 * the one at the top edge: growth inside the message above that edge is
 	 * compensated too. A part that is re-rendered away leaves the outer ones. */
 	points: { el: Element; at: number }[];
+	/** The message after it, when it starts in the upper half of the view: what
+	 * stays put when the message at the edge is rendered anew and its parts are
+	 * gone. `read`: only the tail of that message is left in view, so the next
+	 * one is what is being read in any case. */
+	next?: { id: string; at: number; read: boolean };
 }
 
 const viewTop = (container: HTMLElement) => container.getBoundingClientRect().top;
@@ -48,6 +55,19 @@ function firstVisibleMessage(content: HTMLElement, edge: number): HTMLElement | 
 	}
 	const all = content.querySelectorAll<HTMLElement>("[data-message-id]");
 	return all[all.length - 1] ?? null;
+}
+
+/** The message drawn after `message`, in its turn or the next one. */
+function messageAfter(content: HTMLElement, message: HTMLElement): HTMLElement | undefined {
+	let turn: Element = message;
+	while (turn.parentElement && turn.parentElement !== content) turn = turn.parentElement;
+	const inTurn = [...turn.querySelectorAll<HTMLElement>("[data-message-id]")];
+	return (
+		// Not one drawn inside it (a sub-agent's card has its own messages).
+		inTurn.slice(inTurn.indexOf(message) + 1).find((el) => !message.contains(el)) ??
+		turn.nextElementSibling?.querySelector<HTMLElement>("[data-message-id]") ??
+		undefined
+	);
 }
 
 /** A child of `el` that crosses or follows `edge` and moves with the page. */
@@ -80,19 +100,36 @@ export function pickAnchor(container: HTMLElement, content: HTMLElement): ViewAn
 		points.push({ el, at: contentTop(container, el) });
 		if (el.getBoundingClientRect().top >= edge) break;
 	}
-	return { id, points };
+	const anchor: ViewAnchor = { id, points };
+	if (points[0].at < container.scrollTop) {
+		const next = messageAfter(content, message);
+		const top = next ? next.getBoundingClientRect().top - viewTop(container) : Infinity;
+		if (next?.dataset.messageId && top < container.clientHeight / 2) {
+			anchor.next = {
+				id: next.dataset.messageId,
+				at: contentTop(container, next),
+				read: top < TAIL_PX,
+			};
+		}
+	}
+	return anchor;
 }
 
 /** How far layout has moved the anchor since it was picked, or null once its
  * message is gone. */
 export function anchorShift(container: HTMLElement, anchor: ViewAnchor): number | null {
-	for (let i = anchor.points.length - 1; i > 0; i--) {
-		const { el, at } = anchor.points[i];
-		if (el.isConnected && el.getClientRects().length > 0) return contentTop(container, el) - at;
+	// Messages are looked up by id: paging regroups turns and remakes nodes.
+	const find = (id: string) => container.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
+	const drawn = (el: Element) => el.isConnected && el.getClientRects().length > 0;
+	const { points, next } = anchor;
+	const following =
+		next && (next.read || !drawn(points[points.length - 1].el)) ? find(next.id) : null;
+	if (next && following) return contentTop(container, following) - next.at;
+	for (let i = points.length - 1; i > 0; i--) {
+		if (drawn(points[i].el)) return contentTop(container, points[i].el) - points[i].at;
 	}
-	// The message is looked up by id: paging regroups turns and remakes nodes.
-	const message = container.querySelector(`[data-message-id="${CSS.escape(anchor.id)}"]`);
-	return message ? contentTop(container, message) - anchor.points[0].at : null;
+	const message = find(anchor.id);
+	return message ? contentTop(container, message) - points[0].at : null;
 }
 
 /**

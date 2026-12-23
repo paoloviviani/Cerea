@@ -65,6 +65,7 @@
 <div style="display: flex; flex-direction: column; height: {height}px;">
 	<ChatMessageColumn
 		{messages}
+		onretry={() => {}}
 		onScrollNearTop={onNearTop}
 		{conversationKey}
 		{drawNewestOnly}

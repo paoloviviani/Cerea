@@ -593,6 +593,24 @@ describe("holding the view while older turns take their height", () => {
 	});
 
 	it.each([
+		["its text", 40],
+		["its bottom padding", 6],
+	])("holds what is below a message as its markdown lands, the top edge in %s", async (_, px) => {
+		const p = `k${px}`;
+		const { el, root } = await open(richChat(p, 60));
+		await reveal(el, root);
+		// A little into the newest of the messages just drawn, not rendered yet.
+		const straddling = node(root, `${p}a39`);
+		el.scrollTop += offset(el, straddling) + straddling.offsetHeight - px;
+		const below = node(root, `${p}u40`);
+		const before = offset(el, below);
+		const height = straddling.offsetHeight;
+		await rested(el);
+		expect(Math.abs(straddling.offsetHeight - height)).toBeGreaterThan(20);
+		expect(Math.abs(offset(el, below) - before)).toBeLessThan(2);
+	});
+
+	it.each([
 		["a branch switch", "switchBranch"],
 		["a regenerate", "setMessages"],
 	] as const)("keeps the message in view over %s onto a shorter path", async (_, how) => {
@@ -651,6 +669,22 @@ describe("holding the view while older turns take their height", () => {
 			expect(fromEnd()).toBeGreaterThan(Number(distance) - 2);
 		}
 	);
+
+	it("opens an edit where the message was, also while the view is held", async () => {
+		const { el, root } = await open(richChat("m", 60));
+		await reveal(el, root);
+		await rested(el);
+		el.scrollTop += offset(el, node(root, "mu40")) + 4;
+		await frames();
+		expect(el.style.overflowAnchor).toBe("none");
+		const before = offset(el, node(root, "mu40"));
+		const edit = node(root, "mu40").querySelector<HTMLElement>('[title="Edit"]');
+		if (!edit) throw new Error("no edit button");
+		edit.click();
+		await vi.waitFor(() => expect(node(root, "mu40").querySelector("textarea")).not.toBeNull());
+		await frames(5);
+		expect(Math.abs(offset(el, node(root, "mu40")) - before)).toBeLessThan(2);
+	});
 
 	it("does not drift over many small height changes above", async () => {
 		const { el, root } = await open(richChat("i", 60));

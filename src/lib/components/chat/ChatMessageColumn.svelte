@@ -470,6 +470,12 @@
 		return () => cancelAnimationFrame(frame);
 	});
 
+	// An edit form replaces its message: it opens where that was, and is not to
+	// be compensated for.
+	$effect(() => {
+		if (editMsdgId) untrack(() => endHold());
+	});
+
 	// The browser's find only sees what is mounted: draw the rest as it opens.
 	$effect(() => {
 		if (firstDrawn === 0) return;
