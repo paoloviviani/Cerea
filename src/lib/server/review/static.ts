@@ -31,19 +31,21 @@ const OWN = [
 ];
 /**
  * What names galopin but not its configuration, taken out before OWN reads the rest: its temporary
- * folder (agent/opencodetmp.go), where commands leave their logs, and the word a command searches for
- * (`ps aux | grep galopin`). What such a command does is the reviewer's to judge.
+ * folder (agent/opencodetmp.go), where commands leave their logs, and the word a command searches or
+ * asks the status of (`ps aux | grep galopin`). What such a command does is the reviewer's to judge.
  */
 const OWN_TMP =
 	/(\/run\/user\/\d{1,10}|\$\{?XDG_RUNTIME_DIR\}?|\/\.cache|\/Library\/Caches)\/galopin\/opencode-tmp(?![\w.-])/g;
 const SEARCHED_NAME =
-	/\b([ef]?grep|rg|pgrep)((?:\s+-[\w-]+){0,8})\s+(["']?)galopin\3(?=[\s;|&)]|$)/g;
+	/\b([ef]?grep|rg|pgrep|pidof|status|journalctl)((?:[ \t]+-[\w=-]+){0,8})[ \t]+(["']?)galopin\3(?=[\s;|&)"']|$)/gi;
+/** The home directory in galopin's own container images. */
+const OWN_HOME = /\/home\/galopin(?=\/)/g;
 /** A `..` could lead from the temporary folder to anywhere. */
-const PARENT = /(^|[\\/\s"'])\.\.([\\/\s"']|$)/;
+const PARENT = /(^|[\\/\s"'])\.\.([\\/\s"';|&)}]|$)/;
 
 /** Whether a target names galopin's or opencode's own state or configuration. */
 function namesOwnConfig(target: string): boolean {
-	let t = target.replace(SEARCHED_NAME, "$1$2 _");
+	let t = target.replace(SEARCHED_NAME, "$1$2 _").replace(OWN_HOME, "/home/_");
 	if (!PARENT.test(t)) t = t.replace(OWN_TMP, "$1/_");
 	return OWN.some((r) => r.test(t));
 }

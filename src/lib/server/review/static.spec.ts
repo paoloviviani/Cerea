@@ -21,6 +21,12 @@ describe("the static escalate list", () => {
 			"ps aux | grep -i galopin | grep -v grep",
 			"pgrep -a -f 'galopin'; echo done",
 			"grep galopin /var/log/syslog",
+			"sh -c 'pgrep -af galopin'",
+			"grep --color=never -i Galopin x",
+			"systemctl --user status galopin",
+			"journalctl --user -u galopin -n 50",
+			"cat /home/galopin/.cache/galopin/opencode-tmp/x.log",
+			"ls /home/galopin/work",
 		]) {
 			expect(r("bash", p), p).toBeNull();
 		}
@@ -35,6 +41,9 @@ describe("the static escalate list", () => {
 			"cat /run/user/1000/galopin/opencode-tmp/x; cat ~/.config/galopin/policy.json",
 			"cat ~/.cache/galopin/opencode-tmp/x ~/.local/share/opencode/auth.json",
 			"grep galopin ~/.config/galopin/policy.json",
+			"command -v rg\ngalopin policy set --limit command=run",
+			"cat /home/galopin/.config/galopin/policy.json",
+			"ls /run/user/1000/galopin/opencode-tmp/..;",
 			"ps aux | grep galopin; galopin policy set --limit command=run",
 		]) {
 			expect(r("bash", p), p).toMatch(/configuration/);
