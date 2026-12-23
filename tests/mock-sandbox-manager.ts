@@ -134,8 +134,11 @@ export function createMockManager(): { server: Server; machines: Map<string, Moc
 					createdAt: new Date().toISOString(),
 					diskMb: 120,
 				};
+				// as the real manager: listed from the start, and stopped until its container runs
+				m.state = "stopped";
+				machines.set(`${owner}/${id}`, m);
 				setTimeout(() => {
-					machines.set(`${owner}/${id}`, m);
+					m.state = "running";
 					send(201, view(m));
 				}, createDelayMs);
 			});

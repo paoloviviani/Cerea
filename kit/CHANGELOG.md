@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A new cloud environment no longer shows as "Stopped after 60 minutes idle" while it is being created.** Its card appeared twice, once as stopped with a Start button and once as "Creating". It is now one card that shows the progress. An environment that ends by itself before the idle time has passed says "Stopped", without blaming the idle timer. No action needed on update.
 - **Users can archive and delete helpers and background tasks.** Finished ones have a **⋯** menu in the **In this chat** panel. Archived ones move under **Archived** in the same panel and can be brought back. Deleting asks first and removes the stored transcript; the messages in the chat stay as they are, with any result the assistant already read or reported. No configuration to change.
 - **Labels in the "In this chat" panel no longer spill out of their tile.** The Italian labels of helpers and background tasks, and the English one of schedules, were too long and are now shorter words. No action needed on update.
 - **Sub-agents and background tasks now recover from two kinds of bad model reply, as the chat does.** A tool call cut off by the output limit is asked for again, and a call written as text instead of made is asked for once more. No action needed on update.

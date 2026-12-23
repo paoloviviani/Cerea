@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
 		calls: [] as { method: string; path: string; owner: string | null; body: unknown }[],
 		runsc: true,
 		failCreate: false,
+		/** Set, a create waits here; the machine is listed as stopped meanwhile, as the real manager does. */
+		holdCreate: undefined as Promise<void> | undefined,
 		/** The manager still holds the machine as being created: it refuses stop and delete itself. */
 		creating: false,
 		/** The delete call fails: with an error, or with the 404 of a manager still reading its machines. */
@@ -158,6 +160,10 @@ function stubManager() {
 			const own = [...state.manager.machines.keys()].filter((k) => k.startsWith(`${owner}/`));
 			if (state.manager.enforcePerUser && own.length >= state.manager.limit)
 				return json(429, { error: { code: "quota_user", message: "x" } });
+			if (state.manager.holdCreate) {
+				state.manager.machines.set(`${owner}/${id}`, { state: "stopped" });
+				await state.manager.holdCreate;
+			}
 			state.manager.machines.set(`${owner}/${id}`, { state: "running" });
 			return json(201, view(owner, id));
 		}
@@ -318,6 +324,7 @@ beforeEach(() => {
 	state.manager.calls.length = 0;
 	state.manager.runsc = true;
 	state.manager.failCreate = false;
+	state.manager.holdCreate = undefined;
 	state.manager.creating = false;
 	state.manager.reportCreating = false;
 	state.manager.failDelete = undefined;
@@ -916,6 +923,34 @@ describe("machines of an erased or merged account", () => {
 });
 
 describe("what a stopped environment says about who stopped it", () => {
+	it("an environment the manager is still making is on its way up, not stopped", async () => {
+		const p = await person();
+		const a = mine(p);
+		let release = () => {};
+		state.manager.holdCreate = new Promise<void>((r) => (release = r));
+		const creating = a.create();
+		try {
+			await vi.waitFor(() => expect(state.manager.machines.size).toBe(1));
+			const [env] = (await a.list()).data.environments;
+			expect(env).toMatchObject({
+				machine: { state: "stopped" },
+				state: "starting",
+				creating: true,
+				stopped: null,
+			});
+			// a create cut short (Cerea restarted meanwhile) does not stay "starting" for good
+			await pastCreation(env.id);
+			expect((await a.status(env.id)).data.environment).toMatchObject({
+				state: "stopped",
+				creating: false,
+			});
+		} finally {
+			release();
+			await creating;
+		}
+		expect((await a.list()).data.environments).toMatchObject([{ state: "starting" }]);
+	});
+
 	it("tells the user's Stop from the idle timer's, and a device row carries its environment id", async () => {
 		const p = await person();
 		const a = mine(p);
@@ -926,8 +961,17 @@ describe("what a stopped environment says about who stopped it", () => {
 			state: "stopped",
 			stopped: "user",
 		});
-		// the manager's idle reaper stopped B behind Cerea's back
+		// B's container ended minutes after its start: stopped, but not by the idle timer
 		state.manager.machines.set(`${p.user._id.toHexString()}/${idB}`, { state: "stopped" });
+		expect((await a.status(idB)).data.environment).toMatchObject({
+			state: "stopped",
+			stopped: null,
+		});
+		// the manager's idle reaper stopped B behind Cerea's back, an hour after its start
+		await collections.cloudEnvironments.updateOne(
+			{ _id: new ObjectId(idB) },
+			{ $set: { startedAt: new Date(Date.now() - 61 * 60_000) } }
+		);
 		const list = (await a.list()).data.environments;
 		expect(list.find((e: any) => e.id === idB)).toMatchObject({
 			state: "stopped",

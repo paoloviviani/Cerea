@@ -240,13 +240,18 @@ function viewOf(
 	const off = cloudEnvironmentsOffReason();
 	const adminOff = off !== null;
 	const online = device ? isMachineOnline(device._id.toHexString()) : false;
+	const sinceStart = Date.now() - (env.startedAt ?? env.createdAt).getTime();
+	// The manager lists a machine it is still making as stopped (it has no running container yet):
+	// a create it has not answered is on its way up. Bounded, so a create cut short by a restart
+	// of Cerea does not hide what the manager says for good.
+	const beingMade = env.status === "creating" && sinceStart < ENROLMENT_TTL_MS;
 	const state: EnvironmentView["state"] = adminOff
 		? env.status === "failed"
 			? "failed"
 			: "stopped"
 		: env.status === "failed"
 			? "failed"
-			: env.status === "stopped" || machine?.state === "stopped"
+			: env.status === "stopped" || (machine?.state === "stopped" && !beingMade)
 				? "stopped"
 				: // Ready only once connected and paired, and once the container that carried the one-time
 					// code has been replaced by one that does not (the manager does it within seconds).
@@ -260,19 +265,17 @@ function viewOf(
 		state,
 		// The same window the manager enforces (C235): a create or start is "creating" until it is
 		// ready, but only for as long as the one-time code lives, so a failed one can be deleted.
-		creating:
-			machine?.creating === true ||
-			(state === "starting" &&
-				Date.now() - (env.startedAt ?? env.createdAt).getTime() < ENROLMENT_TTL_MS),
+		creating: machine?.creating === true || (state === "starting" && sinceStart < ENROLMENT_TTL_MS),
 		note: off,
 		// The user's Stop is remembered as the row's status; a machine the manager reports stopped
-		// while Cerea last asked for it to run was stopped by the idle timer (or ended by itself).
+		// while Cerea last asked for it to run was stopped by the idle timer, unless it has not been
+		// up for that long: then it ended by itself, and nothing here knows why.
 		stopped:
 			state !== "stopped"
 				? null
 				: env.status === "stopped"
 					? "user"
-					: machine?.state === "stopped"
+					: machine?.state === "stopped" && sinceStart >= (machine.idle_stop_minutes ?? 0) * 60_000
 						? "idle"
 						: null,
 		deviceId: device ? device._id.toHexString() : null,

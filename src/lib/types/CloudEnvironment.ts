@@ -113,7 +113,7 @@ export interface EnvironmentView {
 	creating: boolean;
 	/** Why a stopped environment cannot be started now: the administrator turned the feature off, or the operator did. */
 	note: "admin_off" | "not_deployed" | null;
-	/** Who stopped it: the user (Stop), or the idle timer; null while it runs. */
+	/** Who stopped it: the user (Stop), or the idle timer; null while it runs, or when it ended by itself. */
 	stopped: "user" | "idle" | null;
 	deviceId: string | null;
 	machine: {

@@ -101,7 +101,10 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 		await expect(page.getByTestId("cloud-state")).not.toHaveText("Stopped", { timeout: 15_000 });
 		expect((await managerState()).machines[0].state).toBe("running");
 
-		// the idle timer stops it behind Cerea's back: the row says so
+		// the idle timer stops it behind Cerea's back, an hour after its start: the row says so
+		await db
+			.collection("cloudEnvironments")
+			.updateOne({ _id: first._id }, { $set: { startedAt: new Date(Date.now() - 61 * 60_000) } });
 		await control("idle", { owner: userId.toHexString(), id: firstId });
 		await expect(page.getByTestId("cloud-state")).toHaveText("Stopped after 60 minutes idle", {
 			timeout: 20_000,
@@ -187,6 +190,34 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 	} finally {
 		for (const f of fakes) f.close();
 	}
+});
+
+test("a new environment is one card that says it is being created, never a stopped one", async ({
+	page,
+	db,
+	session,
+}) => {
+	const userId = await seedUser(db, session.sessionId, SUB);
+	await seedGrant(db, userId);
+	// longer than the panel's poll (2.5 s), so it reads the environment while the manager makes it
+	await control("delay", { ms: 8_000 });
+	await openPanel(page);
+	await expect(createButton(page)).toBeEnabled({ timeout: 20_000 });
+	await createButton(page).click();
+	const card = page.getByTestId("cloud-card");
+	// the server's own row has taken over from the placeholder (which has no buttons)
+	await expect(card.getByRole("button", { name: "Stop", exact: true })).toBeVisible({
+		timeout: 7_000,
+	});
+	expect((await managerState()).machines[0].state).toBe("stopped"); // the create is still waiting
+	await expect(card).toHaveCount(1);
+	await expect(card.getByTestId("cloud-progress")).toHaveAttribute("data-step", "creating");
+	await expect(card.getByRole("button", { name: "Delete cloud environment" })).toBeDisabled();
+	await expect(page.getByTestId("cloud-state")).toHaveCount(0);
+	await expect(card.getByTestId("cloud-progress")).toHaveAttribute("data-step", "starting", {
+		timeout: 15_000,
+	});
+	await expect(card).toHaveCount(1);
 });
 
 test("deleting a machine row's environment removes the machine and keeps the other environment working", async ({
