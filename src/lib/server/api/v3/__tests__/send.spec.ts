@@ -799,39 +799,138 @@ describe("a send that lost its claim and then goes on", () => {
 		first.go();
 
 		expect((await first.answer).status).toBe(503);
-		expect((await conversation(id)).messages).toHaveLength(1);
-		for (const collection of RECORDS()) expect(await collection.countDocuments()).toBe(0);
+		await nothingStored(id);
 		expect(model.runs).toHaveLength(0);
 	});
 
-	it("removes what the first call stored while the one that took over was giving up", async () => {
-		const { id } = await chat();
-		const body = newSend();
+	/** Nothing of a send that failed, but the claim left for a repeat to take at once. */
+	async function nothingStored(id: string) {
+		expect((await conversation(id)).messages).toHaveLength(1);
+		const [claims, ...records] = RECORDS();
+		for (const collection of records) expect(await collection.countDocuments()).toBe(0);
+		expect(await claims.findOne({})).toMatchObject({ holder: "", state: "starting" });
+	}
+
+	/** Runs `act` once, just before the failing call lets its claim go, and `after` just after. */
+	function whenLetGo(act: () => Promise<void>, after = async () => {}) {
+		const claims = collections.messageSendClaims;
+		const update = claims.updateOne.bind(claims);
+		const spy = vi.spyOn(claims, "updateOne").mockImplementation(async (filter, change, o) => {
+			if ((change as { $set?: { holder?: string } }).$set?.holder !== "") {
+				return update(filter, change, o);
+			}
+			spy.mockImplementation(update);
+			await act();
+			const result = await update(filter, change, o);
+			await after();
+			return result;
+		});
+	}
+
+	/** A first call held before it stores, and the one that took over about to fail. */
+	async function takenOver(id: string, body: ReturnType<typeof newSend>) {
 		const held = pause();
 		const first = await held.next("storing", () => send(id, body));
 		await expireClaim();
 		vi.spyOn(collections.generationEvents, "insertMany").mockRejectedValueOnce(
 			new Error("no disk")
 		);
-		// The first call goes on just before the second frees the claim: after the second looked
+		return first;
+	}
+
+	it("removes what the first call stored while the one that took over was giving up", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const first = await takenOver(id, body);
+		// The first call goes on just before the second lets the claim go: after the second looked
 		// for messages, and while its claim still stands.
-		const free = collections.messageSendClaims.deleteOne.bind(collections.messageSendClaims);
 		const late: Awaited<ReturnType<typeof send>>[] = [];
-		vi.spyOn(collections.messageSendClaims, "deleteOne").mockImplementationOnce(async (filter) => {
+		whenLetGo(async () => {
 			first.go();
 			late.push(await first.answer);
-			return free(filter);
 		});
 
 		expect((await send(id, body)).status).toBe(500);
 
 		expect(late.map((answer) => answer.status)).toEqual([503]);
-		expect((await conversation(id)).messages).toHaveLength(1);
-		for (const collection of RECORDS()) expect(await collection.countDocuments()).toBe(0);
+		await nothingStored(id);
 		// Nothing is left in the way of a repeat.
 		expect((await send(id, body)).status).toBe(202);
 		await ended(body.replyId);
 		await onePair(id, body);
+	});
+
+	it("lets a repeat that comes before the second clean-up go on with those messages", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const first = await takenOver(id, body);
+		const repeat: Awaited<ReturnType<typeof send>>[] = [];
+		whenLetGo(
+			async () => {
+				first.go();
+				await first.answer;
+			},
+			async () => {
+				repeat.push(await send(id, body));
+			}
+		);
+
+		expect((await send(id, body)).status).toBe(500);
+
+		expect(repeat.map((answer) => answer.status)).toEqual([202]);
+		await ended(body.replyId);
+		await onePair(id, body);
+		expect(model.runs).toHaveLength(1);
+	});
+
+	it("recovers on a repeat when the second clean-up fails", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const first = await takenOver(id, body);
+		whenLetGo(async () => {
+			first.go();
+			await first.answer;
+			vi.spyOn(collections.conversations, "updateOne").mockRejectedValueOnce(new Error("no disk"));
+		});
+
+		expect((await send(id, body)).status).toBe(500);
+		expect((await conversation(id)).messages).toHaveLength(3);
+
+		const repeat = await send(id, body);
+		expect(repeat.status, JSON.stringify(repeat.body)).toBe(202);
+		await ended(body.replyId);
+		await onePair(id, body);
+		expect(model.runs).toHaveLength(1);
+	});
+
+	it("lets a repeat go on with messages stored after the claim was let go", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const first = await takenOver(id, body);
+		expect((await send(id, body)).status).toBe(500);
+		let stored: () => void = () => {};
+		let go: () => void = () => {};
+		const reached = new Promise<void>((resolve) => (stored = resolve));
+		const held = new Promise<void>((resolve) => (go = resolve));
+		sendHooks.reached = async (step) => {
+			if (step !== "stored") return;
+			sendHooks.reached = async () => {};
+			stored();
+			await held;
+		};
+		first.go();
+		await reached;
+
+		// The messages are there and no call holds them: the repeat takes them, not a 409.
+		const repeat = await send(id, body);
+		go();
+
+		expect(repeat.status, JSON.stringify(repeat.body)).toBe(202);
+		const late = await first.answer;
+		expect([late.status, late.body]).toEqual([202, repeat.body]);
+		await ended(body.replyId);
+		await onePair(id, body);
+		expect(model.runs).toHaveLength(1);
 	});
 
 	it.each(PAUSES)("leaves no record of a chat deleted after '%s'", async (step) => {

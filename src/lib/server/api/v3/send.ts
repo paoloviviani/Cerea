@@ -510,6 +510,10 @@ async function prepare(
  * Leaves nothing that would block a repeat; the claim goes last, since while it stays a repeat
  * takes over. False when this call no longer had the claim: it then removes only what no one else
  * will.
+ *
+ * With an earlier holder, which may only be slow and store its messages yet, the claim is not
+ * deleted but left without a holder: a repeat then knows those messages as its own and goes on
+ * with them, where without the claim it would be told that the ids are in use.
  */
 async function undo(
 	conversationId: ObjectId,
@@ -526,7 +530,10 @@ async function undo(
 			conversationId,
 			replyId: claim.replyId,
 		});
-		runs = progress.own.filter((id) => !current?.generationIds.includes(id));
+		// A claim without a holder has no one to leave them to.
+		runs = current?.holder
+			? progress.own.filter((id) => !current.generationIds.includes(id))
+			: progress.own;
 	}
 	const conv = await collections.conversations.findOne(
 		{ _id: conversationId },
@@ -542,16 +549,20 @@ async function undo(
 	};
 	await remove();
 	await progress.taken?.release();
-	if (held) {
-		const { deletedCount } = await collections.messageSendClaims.deleteOne({
-			_id: claim._id,
-			holder: claim.holder,
-		});
-		// Once more: an earlier holder that stored its messages after the first pass saw this
-		// claim and left them to it.
-		if (deletedCount) await remove();
+	if (!held) return false;
+	const mine = { _id: claim._id, holder: claim.holder };
+	if (claim.generationIds.every((id) => progress.own.includes(id))) {
+		await collections.messageSendClaims.deleteOne(mine);
+		return true;
 	}
-	return held;
+	const { matchedCount } = await collections.messageSendClaims.updateOne(mine, {
+		$set: { holder: "", leaseAt: new Date(0), state: "starting" },
+		$unset: { answer: "" },
+	});
+	// Once more: an earlier holder that stored its messages after the first pass saw this call
+	// holding the claim and left them to it.
+	if (matchedCount) await remove();
+	return true;
 }
 
 /** What a call that lost its claim answers: what the one that has it did, or come back. */

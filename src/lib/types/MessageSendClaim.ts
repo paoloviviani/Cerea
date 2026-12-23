@@ -21,7 +21,10 @@ export interface MessageSendClaim {
 	/** SHA-256 of the normalised input: a repeat must say the same. */
 	fingerprint: string;
 	state: "starting" | "started";
-	/** The call that is storing it, and when it last said so: an old lease is taken over. */
+	/**
+	 * The call that is storing it, and when it last said so: an old lease is taken over. Empty
+	 * once that call failed with an earlier holder still about: the next repeat takes it at once.
+	 */
 	holder: string;
 	leaseAt: Date;
 	/** The run ids this claim gave the reply: what tells its own messages from another's. */
