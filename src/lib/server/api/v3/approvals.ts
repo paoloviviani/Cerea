@@ -5,6 +5,7 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { m } from "#lib/paraglide/messages.js";
+import { LOCALE_COOKIE } from "#lib/i18n/locale.ts";
 import { resolveLocale } from "#lib/i18n/resolve.ts";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -23,6 +24,7 @@ import type { RequestEvent } from "@sveltejs/kit";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
 import { ownedConversationId } from "./owned.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 /** Turns that can be waiting on their user. A finished or failed one takes no answer. */
 const OPEN_TURNS = ["running", "awaiting_input", "waiting"] as const;
@@ -285,7 +287,8 @@ export function approvalView({ row, title: conversationTitle }: OpenAsk) {
 async function inUserLocale<T>(event: RequestEvent, fn: () => T): Promise<T> {
 	const locale = resolveLocale({
 		saved: await savedLocaleFor(event.locals),
-		cookie: undefined,
+		// The web's choice of language may be in its cookie alone.
+		cookie: isWebSession(event.locals) ? event.cookies.get(LOCALE_COOKIE) : undefined,
 		acceptLanguage: event.request.headers.get("accept-language"),
 		pseudo: pseudoLocaleEnabled(),
 	});

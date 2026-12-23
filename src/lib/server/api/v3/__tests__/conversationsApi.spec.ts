@@ -24,6 +24,7 @@ vi.mock("#lib/server/visibleModels.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/visibleModels.ts")>()),
 	isSelectableCatalogueId: async () => true,
 	modelsFor: async () => [],
+	askedModelsFor: async () => [],
 }));
 vi.mock("#lib/server/usageLimits.ts", () => ({ usageLimits: { conversations: 50 } }));
 vi.mock("#lib/server/textGeneration/title.ts", () => ({
@@ -366,7 +367,11 @@ describe("one conversation", () => {
 			updatedAt: new Date(),
 		});
 		const res = await call(one.GET, owner, { params: { id: _id.toString() } });
-		expect(res.body.reply).toEqual({ messageId: "a", status: "awaiting_input" });
+		expect(res.body.reply).toEqual({
+			messageId: "a",
+			status: "awaiting_input",
+			serverNow: expect.any(String),
+		});
 		expect(res.body.webSearch).toBe(true);
 		expect(res.body).not.toHaveProperty("messages");
 		const stored = await collections.conversations.findOne({ _id });

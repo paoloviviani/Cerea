@@ -36,6 +36,7 @@ const CONVERSATION = {
 			id: "m1",
 			from: "assistant",
 			content: "Hello Mario",
+			timezone: "Europe/Rome",
 			updates: [{ type: "stream", token: "Hello" }],
 			files: [
 				{
@@ -104,6 +105,7 @@ describe("data export", () => {
 		expect(text).not.toContain("Mario Rossi");
 		expect(text).not.toContain("<PERSON_1>");
 		expect(text).not.toContain('"values"');
+		expect(text).not.toContain("Europe/Rome");
 		// A withheld file is listed by name and reason, with no bytes in the zip.
 		expect(text).toContain("secret.pdf");
 		expect(text).toContain("withheld by privacy rule 'no-health' (pipeline 'strict')");

@@ -9,6 +9,7 @@ import {
 } from "#lib/server/files/conversationFiles.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message, MessageFile } from "#lib/types/Message.ts";
+import { webFile } from "./web.ts";
 
 interface Index {
 	byId: Map<string, ConversationFileVersion>;
@@ -64,7 +65,7 @@ export function conversationFileRefs(conversation: Pick<Conversation, "_id">) {
 		},
 
 		/** The files a message carries. */
-		async ofMessage(message: Message) {
+		async ofMessage(message: Message, { web = false }: { web?: boolean } = {}) {
 			if (!message.files?.length) return [];
 			const { byId, byContent } = await (index ??= read());
 			return messageAttachmentVersions(conversation._id.toString(), message).map(
@@ -74,7 +75,7 @@ export function conversationFileRefs(conversation: Pick<Conversation, "_id">) {
 					if (!version?.available && file.type === "hash") {
 						version = byContent.get(contentKey(file.name, file.value)) ?? version;
 					}
-					return published(file, version);
+					return { ...published(file, version), ...(web ? { web: webFile(file) } : {}) };
 				}
 			);
 		},
@@ -96,5 +97,9 @@ function published(file: MessageFile, version: ConversationFileVersion | undefin
 		pages: file.extracted?.pages || undefined,
 		durationSeconds: file.audio?.durationSeconds,
 		extractionError: file.extractionError?.kind,
+		extractionReason: file.extractionError?.reason,
+		readerModel: file.readerModel,
+		readerFallback: file.readerFallback,
+		language: file.audio?.language,
 	};
 }

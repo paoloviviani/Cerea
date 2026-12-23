@@ -26,3 +26,18 @@ export const outcomeFieldsSchema = z.object({
 });
 
 export type OutcomeFields = z.infer<typeof outcomeFieldsSchema>;
+
+/**
+ * A run's files that are already stored, which the web interface names by the sha256 it computed,
+ * whether or not the upload worked: the server marks which ones it really holds.
+ */
+export const fileRefsSchema = z
+	.array(
+		z.object({
+			name: z.string().min(1).max(512),
+			size: z.number().int().nonnegative(),
+			sha256: z.string().regex(/^[0-9a-f]{64}$/),
+			uploaded: z.boolean().optional(),
+		})
+	)
+	.max(200);

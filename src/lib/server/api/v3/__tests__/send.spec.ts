@@ -1271,7 +1271,7 @@ describe("waking a reply", () => {
 
 	it("ends the timer of a waiting reply, which goes on with its abilities", async () => {
 		const { id, _id } = await chat();
-		const body = newSend({ abilities: ["python"] });
+		const body = newSend({ abilities: ["python"], timezone: "Europe/Rome" });
 		await send(id, body);
 		await ended(body.replyId);
 		await collections.turnStates.updateOne(
@@ -1288,6 +1288,12 @@ describe("waking a reply", () => {
 		expect([res.status, res.body]).toEqual([200, {}]);
 		await vi.waitFor(() => expect(model.runs).toHaveLength(2));
 		expect(model.runs[1].clientAbilities).toEqual(["python"]);
+		expect(model.runs[1].locals?.timezone).toBe("Europe/Rome");
+		const listed = await call(messages.GET as RequestHandler, owner, {
+			params: { id },
+		});
+		expect(listed.status).toBe(200);
+		expect(JSON.stringify(listed.body)).not.toContain("Europe/Rome");
 		await ended(body.replyId);
 		await vi.waitFor(async () =>
 			expect((await collections.parkedCalls.findOne({}))?.status).toBe("resumed")

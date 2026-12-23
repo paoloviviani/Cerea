@@ -91,6 +91,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/messages/[messageId]/events`                 | GET, stream           | follow a reply                              | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/tool-updates`           | GET                   | one reply's tool results, whole             | 1     |
 | `/api/v3/conversations/[id]/code-runs/[executionId]`                     | POST                  | an app's answer to a code run               | 1     |
+| `/api/v3/conversations/[id]/code-runs/[executionId]/paused`              | POST                  | the app running code went away              | 1     |
 | `/api/v3/conversations/[id]/files`                                       | GET                   | a chat's files and versions                 | 1     |
 | `/api/v3/conversations/[id]/files/[fileId]`                              | GET                   | one file of a chat                          | 1     |
 | `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/content` | GET                   | a version's bytes or thumbnail              | 1     |
@@ -166,13 +167,13 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | -------------------------------------------------------- | ------------------------- | ------------------------------------------- | -------------------------- |
 | `/conversation`                                          | GET POST                  | create a chat (`GET` redirects) †           | 1                          |
 | `/conversation/[id]`                                     | POST PATCH DELETE, stream | send, retry, continue (the rest: †)         | 1                          |
-| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply                      | 1                          |
+| `/conversation/[id]/stream`                              | GET, stream               | follow a running reply †                    | 1                          |
 | `/conversation/[id]/stop-generating`                     | POST                      | stop a reply                                | 1                          |
 | `/conversation/[id]/wake`                                | POST                      | end a waiting turn's timer now              | 1                          |
-| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question            | 1                          |
+| `/conversation/[id]/elicitation`                         | POST                      | answer an approval or a question †          | 1                          |
 | `/conversation/[id]/message/[messageId]/prompt`          | GET                       | the prompt a reply was made from            | outside: debug information |
 | `/api/v2/conversations`                                  | GET DELETE                | list and search; delete all †               | 1                          |
-| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages (the rest: †)            | 1                          |
+| `/api/v2/conversations/[id]`                             | GET PATCH DELETE          | read with messages †                        | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]`         | DELETE                    | delete a message †                          | 1                          |
 | `/api/v2/conversations/[id]/message/[messageId]/cost`    | GET                       | what a reply cost †                         | 1                          |
 | `/api/v2/conversations/[id]/title`                       | POST                      | regenerate the title †                      | 1                          |
@@ -192,8 +193,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/conversation/[id]/withheld-download`                      | GET POST | owner's download of a withheld file | 1     |
 | `/api/fetch-url`                                            | GET      | fetch a URL as an attachment        | 1     |
 | `/api/transcribe`                                           | POST     | dictation                           | 1     |
-| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page      | 1     |
-| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden    | 1     |
+| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page †    | 1     |
+| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden †  | 1     |
 | `/conversation/[id]/code-execution/output`                  | GET POST | upload and list a run's files       | 1     |
 | `/conversation/[id]/code-execution/output/[sha256]`         | GET      | download a run's file               | 1     |
 | `/conversation/[id]/code-execution/run-files`               | POST     | attach a run's files to a message   | 1     |

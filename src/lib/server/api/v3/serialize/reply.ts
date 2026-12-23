@@ -19,16 +19,22 @@ import {
 	type MessageUpdate,
 } from "#lib/types/MessageUpdate.ts";
 import type { Message } from "#lib/types/Message.ts";
+import type { ArtifactUpdatePair } from "#lib/utils/artifacts.ts";
 import { ReplyParser, type ReplyPart } from "#lib/utils/replyParts.ts";
 import { updateId } from "./updates.ts";
 
 export interface PartFrame {
-	event: "partReset" | "partStart" | "partDelta" | "partEnd";
+	event: "partReset" | "partStart" | "partDelta" | "partEdit" | "partEnd";
 	data: Record<string, unknown>;
 }
 
 export function publishedPart(part: ReplyPart, index: number): Part {
-	const base = { id: `p${index}`, text: part.text, complete: part.ended && part.complete };
+	const base = {
+		id: `p${index}`,
+		text: part.text,
+		complete: part.ended && part.complete,
+		...(part.aside ? { separate: true } : {}),
+	};
 	return part.kind === "artifact" && part.artifact
 		? { type: "artifact", ...base, ...part.artifact }
 		: { type: part.kind === "reasoning" ? "reasoning" : "text", ...base };
@@ -37,7 +43,12 @@ export function publishedPart(part: ReplyPart, index: number): Part {
 const header = (part: ReplyPart, index: number) => {
 	const artifact = { ...part.artifact };
 	delete artifact.edits;
-	return { type: part.kind, id: `p${index}`, ...artifact };
+	return {
+		type: part.kind,
+		id: `p${index}`,
+		...(part.aside ? { separate: true } : {}),
+		...artifact,
+	};
 };
 
 /** The updates that stand between two pieces of text, so that text after one is a new part. */
@@ -64,6 +75,8 @@ function standsInText(update: MessageUpdate): boolean {
 interface Sent {
 	header: string;
 	text: string;
+	/** How many of an update's replacements were sent, and which. */
+	edits: ArtifactUpdatePair[];
 	ended: boolean;
 	complete: boolean;
 }
@@ -170,13 +183,23 @@ export class ReplyBuilder {
 			const id = `p${i}`;
 			let sent = this.sent[i];
 			if (!sent) {
-				sent = { header: JSON.stringify(header(part, i)), text: "", ended: false, complete: false };
+				sent = {
+					header: JSON.stringify(header(part, i)),
+					text: "",
+					edits: [],
+					ended: false,
+					complete: false,
+				};
 				this.sent[i] = sent;
 				out.push({ event: "partStart", data: { index: i, part: header(part, i) } });
 			}
 			if (part.text.length > sent.text.length) {
 				out.push({ event: "partDelta", data: { id, text: part.text.slice(sent.text.length) } });
 				sent.text = part.text;
+			}
+			for (const edit of part.artifact?.edits?.slice(sent.edits.length) ?? []) {
+				out.push({ event: "partEdit", data: { id, edit } });
+				sent.edits.push(edit);
 			}
 			if (part.ended && !sent.ended) {
 				const edits = part.artifact?.edits;
@@ -201,6 +224,10 @@ export class ReplyBuilder {
 				!part ||
 				sent.header !== JSON.stringify(header(part, i)) ||
 				!part.text.startsWith(sent.text) ||
+				sent.edits.some((edit, j) => {
+					const now = part.artifact?.edits?.[j];
+					return now?.old !== edit.old || now.new !== edit.new;
+				}) ||
 				(sent.ended && (!part.ended || part.text !== sent.text || part.complete !== sent.complete))
 			);
 		});

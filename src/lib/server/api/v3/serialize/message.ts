@@ -1,9 +1,8 @@
 /**
  * A stored message as published. Left out on purpose: `content` and `reasoning` (they are the
- * parts), stored file hashes and bytes, `generationId`, `materializedSeq` (published as
- * `eventNumber` while unfinished), `scheduledTurn`, `turnTagVersion`, `ancestors` (`parentId`),
- * the coding agent panel's `machineMessageId`, `command` and `sentBy`, the editing session of a
- * hand edit, and the values a redaction hid.
+ * parts), `ancestors` (`parentId`) and the editing session of a hand edit. Stored file hashes,
+ * `generationId`, `materializedSeq` (published as `eventNumber` while unfinished), the values a
+ * redaction hid and other internal records are for the web interface's session alone (`web.ts`).
  */
 import { messageSchema, type ApiMessage } from "#lib/api/v3/messages.ts";
 import type { Part, Update } from "#lib/api/v3/replyEvents.ts";
@@ -16,9 +15,18 @@ import { ReplyBuilder } from "./reply.ts";
 import type { ReplyStatus } from "./status.ts";
 import { tolerant } from "./tolerant.ts";
 import { publishUpdate } from "./updates.ts";
+import { webMessage } from "./web.ts";
 
-/** A version the user deleted keeps its place and loses its content, as the web shows it. */
-function withoutDeleted(parts: Part[], message: Message, pruned: ReadonlySet<string>): Part[] {
+/**
+ * A version the user deleted keeps its place and loses its content, as the web shows it. What it
+ * held goes into `taken`: later updates of the artifact are made from it.
+ */
+function withoutDeleted(
+	parts: Part[],
+	message: Message,
+	pruned: ReadonlySet<string>,
+	taken: Record<string, Pick<Part, "text" | "edits">>
+): Part[] {
 	if (pruned.size === 0) return parts;
 	const gone = new Set<string>();
 	let index = 0;
@@ -29,6 +37,7 @@ function withoutDeleted(parts: Part[], message: Message, pruned: ReadonlySet<str
 			(message.oneVersionPerTurn === true && gone.has(part.identifier ?? ""));
 		if (!deleted) return part;
 		gone.add(part.identifier ?? "");
+		taken[part.id] = { text: part.text, edits: part.edits };
 		const emptied = { ...part, text: "", deleted: true };
 		delete emptied.edits;
 		return emptied;
@@ -39,7 +48,7 @@ function withoutDeleted(parts: Part[], message: Message, pruned: ReadonlySet<str
  * A reply's updates, each with its place among the parts, and the builder that holds the parts.
  * Previews of calls still being written are not stored state.
  */
-export async function replyUpdates(message: Message, files: FileRefs, full = false) {
+export async function replyUpdates(message: Message, files: FileRefs, full = false, web = false) {
 	const marks: Array<{ update: MessageUpdate; afterPart: number }> = [];
 	const reply = ReplyBuilder.fromStored(message, (update, afterPart) => {
 		if (
@@ -51,7 +60,7 @@ export async function replyUpdates(message: Message, files: FileRefs, full = fal
 	});
 	const updates: Update[] = [];
 	for (const { update, afterPart } of marks) {
-		const published = await publishUpdate(update, afterPart, files, { full });
+		const published = await publishUpdate(update, afterPart, files, { full, web });
 		if (published) updates.push(published);
 	}
 	return { reply, updates };
@@ -65,6 +74,7 @@ export async function publishMessage({
 	eventNumber,
 	files,
 	pruned,
+	web = false,
 }: {
 	message: Message;
 	parentId: string | undefined;
@@ -75,15 +85,18 @@ export async function publishMessage({
 	eventNumber: number | undefined;
 	files: FileRefs;
 	pruned: ReadonlySet<string>;
+	/** For the web interface's session: add its `web` objects. */
+	web?: boolean;
 }): Promise<ApiMessage | undefined> {
 	let parts: Part[] = [];
 	let updates: Update[] = [];
+	const deleted: Record<string, Pick<Part, "text" | "edits">> = {};
 	if (message.from === "assistant") {
 		try {
-			const built = await replyUpdates(message, files);
+			const built = await replyUpdates(message, files, false, web);
 			if (eventNumber === undefined)
 				built.reply.finish(status === "stopped" || status === "failed");
-			parts = withoutDeleted(built.reply.parts, message, pruned);
+			parts = withoutDeleted(built.reply.parts, message, pruned, deleted);
 			updates = built.updates;
 		} catch (err) {
 			logger.warn({ err }, "api: a stored reply cannot be read");
@@ -99,7 +112,7 @@ export async function publishMessage({
 		const read = value ? new Date(value) : undefined;
 		return read && !Number.isNaN(read.getTime()) ? read.toISOString() : undefined;
 	};
-	const attached = await files.ofMessage(message).catch((err) => {
+	const attached = await files.ofMessage(message, { web }).catch((err) => {
 		logger.warn({ err }, "api: a message's files cannot be read");
 		return [];
 	});
@@ -134,6 +147,13 @@ export async function publishMessage({
 			beforeAssistant: edit.beforeAssistant,
 			at: date(edit.at),
 		})),
+		web: web
+			? webMessage(
+					message,
+					Object.keys(deleted).length ? deleted : undefined,
+					eventNumber !== undefined
+				)
+			: undefined,
 	};
 	return tolerant(messageSchema, published, "message");
 }
