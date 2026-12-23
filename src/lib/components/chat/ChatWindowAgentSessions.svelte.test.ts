@@ -12,6 +12,7 @@ import { clearPending } from "#lib/stores/codeNeedsYou.svelte.ts";
 import { clearCodePanelCache, codeTreeCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import NeedsYouShell from "#lib/components/code/NeedsYouShell.svelte";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { sessionChats } from "#lib/stores/codeSessionChats.svelte.ts";
 import { isAnsweredInPanel, refreshCodeAsks, watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import { resetAppResume } from "#lib/utils/appResume.ts";
@@ -584,6 +585,44 @@ describe("a chat's waiting sessions", () => {
 		await vi.waitFor(() => expect(line()?.textContent).toContain("Helper needs you"));
 		click(buttons(line() as HTMLElement, "Answer")[0]);
 		await vi.waitFor(() => expect(sidePane.showsAgentSession("d1", "kid")).toBe(true));
+	});
+
+	const spawn = (id: string, by: string) => ({
+		id,
+		workspaceId: "w1",
+		title: "Helper",
+		state: "waiting-permission",
+		provider: "p",
+		spawnedBy: { sessionId: by, title: "Mine" },
+	});
+
+	it("takes a spawned session's ask out of the app-wide bar while the chat is open", async () => {
+		const kid = spawn("kid", "a1");
+		fake.more = [kid];
+		fake.pending = [ask("kid", "p9", "Helper"), ask("other", "p2", "Someone else's")];
+		codeTreeCache.trees.d1 = { off: false, workspaces: [], agents: [kid as never] };
+		await shell();
+		await vi.waitFor(() => expect(appBar()).toContain("2 waiting for you"));
+		const chat = await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(line()?.textContent).toContain("Helper needs you"));
+		await vi.waitFor(() => expect(appBar()).toContain("1 waiting for you"));
+		await chat.unmount();
+		await vi.waitFor(() => expect(appBar()).toContain("2 waiting for you"));
+	});
+
+	it("leaves a spawned session to the nearest chat linked to where it came from", async () => {
+		// a1 (this chat) spawned a2, which another chat prompted; a2 spawned the one asking.
+		const agents = [{ ...spawn("a2", "a1"), state: "idle" }, spawn("kid", "a2")];
+		fake.more = agents;
+		fake.pending = [ask("kid", "p9", "Helper")];
+		codeTreeCache.trees.d1 = { off: false, workspaces: [], agents: agents as never };
+		sessionChats.links = { "d1:a2": "another-chat" };
+		await mount([sessionUpdate()]);
+		await vi.waitFor(() => expect(fake.lists).toBeGreaterThan(0));
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(line()).toBeUndefined();
+		sessionChats.links = {};
+		await vi.waitFor(() => expect(line()?.textContent).toContain("Helper needs you"));
 	});
 
 	it("drops a request to show a session the panel shows already, so closing it stays closed", async () => {

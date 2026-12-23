@@ -2,7 +2,8 @@
 	One thin line above the message box while sessions of this chat wait for the user: the
 	card that answers may be scrolled away, or in a long chat not drawn. Its button opens the
 	session in the side panel. The session already shown there is left out. A session that one of
-	the chat's sessions spawned counts as the chat's: it has no card here, so this line is its way.
+	the chat's sessions spawned counts as the chat's (the nearest linked one, as the sidebar files
+	it): it has no card here, so this line is its way, and the app-wide Needs-you bar leaves it out.
 -->
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
@@ -18,21 +19,29 @@
 	} from "#lib/stores/codeAsks.svelte.ts";
 	import { sidePane, type AgentSessionPaneRef } from "#lib/stores/sidePane.svelte.ts";
 	import { codeTreeCache } from "#lib/stores/codeTreeCache.svelte.ts";
-	import { spawnChain } from "#lib/utils/sessionMark.ts";
+	import { chatOfChain, spawnChain } from "#lib/utils/sessionMark.ts";
+	import { sessionChats } from "#lib/stores/codeSessionChats.svelte.ts";
+	import { claimSessions } from "#lib/stores/codeNeedsYou.svelte.ts";
 
 	/** The sessions this chat started or prompted. */
 	let { sessions }: { sessions: AgentSessionPaneRef[] } = $props();
 
 	/** The chat's sessions, and the sessions they spawned that are asking for something. */
-	let candidates = $derived.by(() => {
+	let spawnedAsking = $derived.by(() => {
 		const keyOf = (s: { deviceId: string; sessionId: string }) => `${s.deviceId}:${s.sessionId}`;
 		const mine = new Set(sessions.map(keyOf));
 		const spawned = new Map<string, AgentSessionPaneRef>();
 		for (const ask of codeAsks.items) {
 			const sessionId = ask.rootId ?? ask.sessionId;
 			const agents = codeTreeCache.trees[ask.deviceId]?.agents ?? [];
-			const [own, ...from] = spawnChain(ask.deviceId, sessionId, agents);
-			if (mine.has(own) || !from.some((key) => mine.has(key))) continue;
+			const chain = spawnChain(ask.deviceId, sessionId, agents);
+			const [own] = chain;
+			// A session this chat started or prompted is this chat's while no link says otherwise.
+			const chat = chatOfChain(
+				chain,
+				(key) => sessionChats.links[key] ?? (mine.has(key) ? page.params.id : undefined)
+			);
+			if (mine.has(own) || chat !== page.params.id) continue;
 			const session = agents.find((a) => a.id === sessionId);
 			spawned.set(own, {
 				deviceId: ask.deviceId,
@@ -41,7 +50,13 @@
 				title: session?.title || ask.sessionTitle,
 			});
 		}
-		return [...sessions, ...spawned.values()];
+		return [...spawned.values()];
+	});
+	let candidates = $derived([...sessions, ...spawnedAsking]);
+
+	// Offered here, so not in the app-wide bar too. The chat claims its own sessions itself.
+	$effect(() => {
+		if (spawnedAsking.length > 0) return claimSessions(spawnedAsking);
 	});
 
 	let waiting = $derived(
