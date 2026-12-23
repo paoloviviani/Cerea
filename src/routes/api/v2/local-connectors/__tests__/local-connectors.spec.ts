@@ -804,6 +804,19 @@ describe("signing in to a local http connector from the chat", () => {
 		);
 	});
 
+	it("does not send the browser to another server through dot segments", async () => {
+		const machine = connectorsMachine([crm]);
+		const deviceId = await pair(machine);
+		const { authorizeUrl } = await (await start(user, deviceId, "/.//host.invalid/x")).json();
+		const state = new URL(authorizeUrl).searchParams.get("state") as string;
+
+		const back = await callback(user, { state, code: "zcode-9q" });
+		const location = back.headers.get("location") as string;
+		expect(location.startsWith("//")).toBe(false);
+		expect(new URL(location, "http://x").host).toBe("x");
+		expect(new URL(location, "http://x").searchParams.get("mcp")).toBe("connected");
+	});
+
 	it("refuses a state started by another person, and leaves it for its owner", async () => {
 		const machine = connectorsMachine([crm]);
 		const deviceId = await pair(machine);

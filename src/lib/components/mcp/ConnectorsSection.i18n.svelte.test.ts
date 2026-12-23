@@ -10,6 +10,7 @@ import { connectors } from "#lib/stores/mcpConnectors.ts";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import { m } from "#lib/paraglide/messages.js";
 import { renderWithApp } from "../__tests__/renderWithApp";
+import { connectorListing, LIST_URL } from "../__tests__/connectorListing";
 import { unbracketedWords, useEnglish, usePseudoLocale } from "../__tests__/enXaManage";
 
 vi.mock("$env/dynamic/public", () => ({ env: { PUBLIC_APP_NAME: "chat-ui" } }));
@@ -52,8 +53,8 @@ describe("Connectors, in the pseudo-locale", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-				String(input).includes("/api/v2/mcp/connectors") && (init?.method ?? "GET") === "GET"
-					? Response.json({ data: LIST })
+				String(input).includes(LIST_URL) && (init?.method ?? "GET") === "GET"
+					? connectorListing(LIST)
 					: Response.json({})
 			)
 		);

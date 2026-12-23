@@ -3,6 +3,7 @@
  * at least one computer has its browser ready; it opens the dialog that tied the page to this chat.
  */
 import ChatInput from "./ChatInput.svelte";
+import { connectorListing } from "../__tests__/connectorListing";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writable } from "svelte/store";
@@ -26,11 +27,11 @@ beforeEach(() => {
 		"fetch",
 		vi.fn(async (url: string | URL) => {
 			const href = String(url);
-			if (href.includes("/api/v2/browser/computers")) {
+			if (href.includes("/api/v3/browser/computers")) {
 				computerCalls.push(href);
-				return Response.json({ computers });
+				return Response.json({ items: computers, nextCursor: null });
 			}
-			if (href.includes("/api/v2/mcp/connectors")) return Response.json({ data: [] });
+			if (href.includes("/api/v3/connectors")) return connectorListing([]);
 			if (href.includes("vector_stores")) return Response.json({ data: [] });
 			return new Response("{}", { status: 404 });
 		})

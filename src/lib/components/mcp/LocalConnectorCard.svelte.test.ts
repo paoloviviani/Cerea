@@ -48,14 +48,14 @@ function mount(connector: McpConnectorView) {
 const pill = (screen: Awaited<ReturnType<typeof mount>>) =>
 	screen.baseElement.querySelector('[data-testid="local-pill"]') as HTMLElement;
 
-/** The local tools route, answering by connector id. */
+/** A computer's connector detail, answering by connector id. */
 function stubTools(tools: (id: string) => Response = () => Response.json({ tools: [] })) {
 	const asked: string[] = [];
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.includes("/api/v2/local-connectors/tools")) {
+			if (url.includes("/api/v3/connectors/detail")) {
 				const id = new URL(url, "http://x").searchParams.get("id") ?? "";
 				asked.push(id);
 				return tools(id);
@@ -133,8 +133,8 @@ describe("LocalConnectorCard", () => {
 		const screen = await mount(localOf("crm", { state: "needs-login", transport: "http" }));
 		await screen.getByRole("button", { name: "Sign in" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
-		expect(seen[0].url).toContain("/api/v2/local-connectors/oauth/start");
-		expect(seen[0].body.connectorId).toBe("local:dev1:crm");
+		expect(seen[0].url).toContain("/api/v3/connectors/sign-in");
+		expect(seen[0].body.id).toBe("local:dev1:crm");
 		expect(typeof seen[0].body.next).toBe("string");
 		expect(window.location.hash).toBe("#local-signin");
 		window.location.hash = "";
@@ -144,7 +144,10 @@ describe("LocalConnectorCard", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () =>
-				Response.json({ message: "laptop is offline. Start galopin there first." }, { status: 409 })
+				Response.json(
+					{ code: "computer_offline", detail: "laptop is offline. Start galopin there first." },
+					{ status: 409 }
+				)
 			)
 		);
 		const screen = await mount(localOf("crm", { state: "needs-login", transport: "http" }));

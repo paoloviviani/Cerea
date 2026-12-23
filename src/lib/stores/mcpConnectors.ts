@@ -11,10 +11,10 @@ import { m } from "#lib/paraglide/messages.js";
  */
 
 import { writable, derived, get } from "svelte/store";
-import { base } from "#lib/utils/base.ts";
 import { apiV3 } from "#lib/utils/apiV3.ts";
 import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 import { browser } from "$app/env";
+import { createConnector, listConnectors, type NewConnector } from "#lib/utils/connectorsApi.ts";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 
@@ -35,9 +35,7 @@ let refreshGeneration = 0;
 export async function refreshConnectors(): Promise<void> {
 	const generation = ++refreshGeneration;
 	try {
-		const response = await fetch(`${base}/api/v2/mcp/connectors`);
-		if (!response.ok) throw new Error(`status ${response.status}`);
-		const { data } = (await response.json()) as { data: McpConnectorView[] };
+		const data = await listConnectors();
 		if (generation !== refreshGeneration) return;
 		connectors.set(data);
 		connectorsFailed.set(false);
@@ -195,28 +193,8 @@ function markMigrated() {
 	}
 }
 
-export interface NewConnector {
-	name: string;
-	url: string;
-	authMode?: "auto" | "none" | "token" | "oauth" | "oauth_static";
-	token?: string;
-	tokenHeader?: string;
-	tokenPrefix?: string;
-}
-
-export async function addConnector(input: NewConnector): Promise<McpConnectorView> {
-	const response = await fetch(`${base}/api/v2/mcp/connectors`, {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify(input),
-	});
-	if (!response.ok) {
-		const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-		throw new Error(
-			parsed?.message ?? m["chat.errors.request_failed"]({ status: response.status })
-		);
-	}
-	const created = (await response.json()) as McpConnectorView;
+export async function addConnector(input: NewConnector): Promise<{ name: string }> {
+	const created = await createConnector(input);
 	await refreshConnectors();
 	return created;
 }

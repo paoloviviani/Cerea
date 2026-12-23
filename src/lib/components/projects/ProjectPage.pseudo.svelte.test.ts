@@ -42,7 +42,7 @@ function stubApi() {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.endsWith("/api/v2/mcp/connectors")) return Response.json({ data: [] });
+			if (url.includes("/api/v3/connectors")) return Response.json({ items: [], nextCursor: null });
 			if (url.endsWith("/past-chats"))
 				return Response.json({
 					data: {

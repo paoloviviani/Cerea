@@ -24,6 +24,7 @@ import {
 	APP_STATE_PREFIX,
 	keepReturn,
 	resumePath,
+	returnUrl,
 	signedInPage,
 	takeReturn,
 } from "#lib/server/mcp/signedInPage.ts";
@@ -34,7 +35,7 @@ function back(
 	detail?: string,
 	connectorId?: string
 ): never {
-	const url = new URL(safeNext(next), "http://placeholder");
+	const url = returnUrl(safeNext(next));
 	url.searchParams.set("mcp", outcome);
 	if (detail) url.searchParams.set("mcpDetail", detail);
 	if (connectorId) url.searchParams.set("mcpConnector", connectorId);

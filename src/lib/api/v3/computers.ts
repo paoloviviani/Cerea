@@ -82,6 +82,16 @@ const connectors = z
 			.nullable()
 			.describe("Its browser, when it has one."),
 		browserDefault: z.boolean().describe("The user's default computer for browsing."),
+		offered: z
+			.boolean()
+			.describe(
+				"It is one of the computers that offer connectors, even while `servers` is empty. False when connectors on computers are off for the server."
+			),
+		browserReason: openEnum(["outdated"])
+			.nullable()
+			.describe(
+				"Why its browser cannot be used, when known, while `browser` is `problem` or `offline`. `outdated`: it is an old one that chats cannot use; `galopin browser setup` on the computer replaces it."
+			),
 	})
 	.meta({ id: "ComputerConnectors" });
 
@@ -104,6 +114,11 @@ const computer = z
 		online: z.boolean(),
 		lastSeenAt: z.string().nullable(),
 		createdAt: z.string(),
+		updatedAt: z
+			.string()
+			.describe(
+				"For ordering only: when the computer's record was last written, which every connection does. Not when something shown here changed: its connectors, its default browser and whether it is online can change without moving it."
+			),
 		galopin: galopin.optional().describe("Absent for a browser, and without coding agents."),
 		agents,
 		connectors,
@@ -126,7 +141,7 @@ export const listComputersEndpoint = defineEndpoint({
 		"The user's computers, by name. Not found only when coding agents are not available to the user and connectors on computers are off for the whole server. `me.features.localConnectors` says whether the user may use those connectors: it can be false, with `me.features.agents` false too, while this still answers, as the web interface lists them.",
 	recentSignIn: false,
 	query: z.object(pageQuery(50, 100)),
-	errors: ["not_found", "invalid_cursor"],
+	errors: ["forbidden", "not_found", "invalid_cursor"],
 	response: pageOf(computer),
 });
 
@@ -136,8 +151,8 @@ export const updateComputerEndpoint = defineEndpoint({
 	method: "PATCH",
 	path: "/api/v3/computers",
 	summary:
-		"Change one computer. Only the fields sent change. Turning `agents` on, or `neverReview` off, needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
-	recentSignIn: false,
+		"Change one computer. Only the fields sent change. Every change needs a sign-in from the last 7 days. `forbidden`: coding agents are not available to the user. `computer_not_for_agents`: this computer cannot run them.",
+	recentSignIn: true,
 	body: z.object({
 		id,
 		agents: z
@@ -151,7 +166,6 @@ export const updateComputerEndpoint = defineEndpoint({
 		"not_found",
 		"forbidden",
 		"conflict",
-		"reauth_required",
 		"computer_not_confirmed",
 		"computer_not_for_agents",
 		"connectors_unavailable",
@@ -169,7 +183,7 @@ export const removeComputerEndpoint = defineEndpoint({
 	recentSignIn: false,
 	query: ref,
 	status: 204,
-	errors: ["not_found", "conflict"],
+	errors: ["forbidden", "not_found", "conflict"],
 	response: z.undefined(),
 });
 
@@ -183,7 +197,7 @@ export const confirmComputerEndpoint = defineEndpoint({
 	recentSignIn: true,
 	body: ref,
 	maxBodyBytes: 4096,
-	errors: ["not_found", "computer_not_pending"],
+	errors: ["forbidden", "not_found", "computer_not_pending"],
 	response: computer,
 });
 
@@ -198,6 +212,7 @@ export const upgradeComputerEndpoint = defineEndpoint({
 	body: ref,
 	maxBodyBytes: 4096,
 	errors: [
+		"forbidden",
 		"not_found",
 		"computer_not_confirmed",
 		"computer_offline",
