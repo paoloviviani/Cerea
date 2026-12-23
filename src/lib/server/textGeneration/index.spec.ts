@@ -187,7 +187,47 @@ describe("textGeneration and a PDF the user edited (ADR 0168)", () => {
 		await collect(ctx);
 
 		expect(mocks.generate.mock.calls[0][2]).toContain("You have no tool here");
-		expect(mocks.generate.mock.calls[1][2]).toBeUndefined();
+		expect(mocks.generate.mock.calls[1][2]).not.toContain("You have no tool here");
+	});
+});
+
+describe("textGeneration without tools", () => {
+	/** Runs the real `generate` and returns the messages the endpoint would send. */
+	async function outgoing(model: Record<string, unknown>, flow: Parameters<typeof mcpFlow>[0]) {
+		const { generate } = await vi.importActual<typeof import("./generate")>("./generate");
+		const { prepareMessagesWithFiles } = await import("./utils/prepareFiles");
+		let sent: unknown;
+		const endpoint = async (params: Parameters<TextGenerationContext["endpoint"]>[0]) => {
+			sent = await prepareMessagesWithFiles(
+				params.messages,
+				async () => undefined as never,
+				false,
+				{
+					turnContext: params.turnContext,
+				}
+			);
+			return (async function* () {})();
+		};
+		mocks.generate.mockImplementation(generate);
+		mocks.runMcpFlow.mockImplementation(mcpFlow(flow));
+		const ctx = makeContext();
+		ctx.model = { ...ctx.model, parameters: {}, ...model } as never;
+		ctx.endpoint = endpoint as never;
+		ctx.promptedAt = new Date();
+		await collect(ctx);
+		return JSON.stringify(sent);
+	}
+
+	it("tells a model that cannot use tools, on the latest user message", async () => {
+		const sent = await outgoing({ supportsTools: false }, { result: "not_applicable" });
+		expect(sent).toContain("You have no tools to call in this turn");
+		expect(sent).toContain("please @csv-shaping this file");
+	});
+
+	it("says nothing to a tool-capable turn with no earlier tool calls", async () => {
+		const sent = await outgoing({ supportsTools: true }, { error: new Error("mcp server down") });
+		expect(sent).toContain("please @csv-shaping this file");
+		expect(sent).not.toContain("tools");
 	});
 });
 
