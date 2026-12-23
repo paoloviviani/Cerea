@@ -19,7 +19,7 @@ export interface CloudEnvironment {
 	/** The machine id galopin dials the link with; Cerea names it at mint time. */
 	machineId: string;
 	name: string;
-	/** What Cerea last asked of the manager; the live state is the manager's and the link's. */
+	/** What Cerea last asked of the manager (`creating` while a create or a start is in flight); the live state is the manager's and the link's. */
 	status: "creating" | "running" | "stopped" | "failed";
 	enrolment?: {
 		/** sha256 of the code. */

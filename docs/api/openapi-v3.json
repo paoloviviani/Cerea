@@ -966,6 +966,870 @@
 				}
 			}
 		},
+		"/api/v3/cloud-environments": {
+			"get": {
+				"operationId": "listCloudEnvironments",
+				"summary": "The user's cloud environments, and whether more can be made. It answers also when the feature is off. To follow a create or a start, call it again every few seconds: the event feed says nothing about environments, only that their computer went online or offline (`computer`).",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironments"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "createCloudEnvironment",
+				"summary": "Create a cloud environment. The answer can take several minutes. Meanwhile it is listed with `creating`; then `starting` until it is `ready`. If the connection is lost, list again before creating another.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"maxLength": 200,
+										"description": "1 to 60 characters."
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"operationId": "renameCloudEnvironment",
+				"summary": "Rename a cloud environment and its computer.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"environmentId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /cloud-environments`."
+									},
+									"name": {
+										"type": "string",
+										"maxLength": 200,
+										"description": "1 to 60 characters."
+									}
+								},
+								"required": [
+									"environmentId",
+									"name"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteCloudEnvironment",
+				"summary": "Delete a cloud environment with its files. Its computer can no longer be used. After an error, list again: it may show `failed`, and can be deleted again.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "environmentId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /cloud-environments`."
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/cloud-environments/start": {
+			"post": {
+				"operationId": "startCloudEnvironment",
+				"summary": "Start a stopped environment. The answer comes once it is asked to run; list again until it is `ready`. `conflict` while it is already being created or started, or when a delete did not finish: delete it again. `gone`: the host no longer has it, delete it.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"environmentId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /cloud-environments`."
+									}
+								},
+								"required": [
+									"environmentId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/cloud-environments/stop": {
+			"post": {
+				"operationId": "stopCloudEnvironment",
+				"summary": "Stop an environment. Its files are kept. `gone`: the host no longer has it, delete it.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"environmentId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /cloud-environments`."
+									}
+								},
+								"required": [
+									"environmentId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CloudEnvironment"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, cloud_environments_unavailable, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/computers": {
 			"get": {
 				"operationId": "listComputers",
@@ -9672,6 +10536,1335 @@
 				}
 			}
 		},
+		"/api/v3/schedules": {
+			"get": {
+				"operationId": "listSchedules",
+				"summary": "The user's schedules, oldest first. Those of coding agents are left out for a user without agents (`me.features.agentSchedules`).",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Schedule"
+											}
+										},
+										"maxSchedules": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "How many the user may have."
+										}
+									},
+									"required": [
+										"items",
+										"maxSchedules"
+									]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "createSchedule",
+				"summary": "Make a schedule. `conflict`: a chat one cannot be switched on until the user signs in again; `detail` says so. `not_found` also: scheduled actions are off, or coding agents are not for this user.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"description": "At most 80 characters."
+									},
+									"target": {
+										"$ref": "#/components/schemas/NewScheduleTarget"
+									},
+									"prompt": {
+										"type": "string",
+										"description": "What each run sends. At most 8000 characters."
+									},
+									"recurrence": {
+										"$ref": "#/components/schemas/ScheduleRecurrence"
+									},
+									"timezone": {
+										"description": "An IANA zone, such as `Europe/Rome`. UTC if left out.",
+										"type": "string"
+									},
+									"enabled": {
+										"description": "On if left out.",
+										"type": "boolean"
+									},
+									"maxOccurrences": {
+										"description": "Switch off after this many runs, from 1 to 100000; null for no limit.",
+										"type": [
+											"integer",
+											"null"
+										],
+										"minimum": 1,
+										"maximum": 100000
+									}
+								},
+								"required": [
+									"name",
+									"target",
+									"prompt",
+									"recurrence"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Schedule"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"operationId": "updateSchedule",
+				"summary": "Change a schedule: only the fields sent. `target` and `recurrence` are replaced whole, and `target.kind` cannot change. `conflict` as when making one.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"scheduleId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /schedules`."
+									},
+									"name": {
+										"type": "string",
+										"description": "At most 80 characters."
+									},
+									"target": {
+										"$ref": "#/components/schemas/NewScheduleTarget"
+									},
+									"prompt": {
+										"type": "string",
+										"description": "What each run sends. At most 8000 characters."
+									},
+									"recurrence": {
+										"$ref": "#/components/schemas/ScheduleRecurrence"
+									},
+									"timezone": {
+										"type": "string",
+										"description": "An IANA zone, such as `Europe/Rome`."
+									},
+									"enabled": {
+										"type": "boolean"
+									},
+									"maxOccurrences": {
+										"description": "Switch off after this many runs, from 1 to 100000; null for no limit.",
+										"type": [
+											"integer",
+											"null"
+										],
+										"minimum": 1,
+										"maximum": 100000
+									}
+								},
+								"required": [
+									"scheduleId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Schedule"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteSchedule",
+				"summary": "Delete a schedule.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "scheduleId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /schedules`."
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/access": {
+			"get": {
+				"operationId": "getScheduleAccess",
+				"summary": "Whether scheduled chats can run while the user is away.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"required": {
+											"type": "boolean",
+											"description": "This server needs access from the user for that."
+										},
+										"granted": {
+											"type": "boolean",
+											"description": "Signing in gave it."
+										},
+										"active": {
+											"type": "boolean",
+											"description": "Scheduled chats are using it now."
+										},
+										"chatSchedules": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "How many chat schedules there are."
+										}
+									},
+									"required": [
+										"required",
+										"granted",
+										"active",
+										"chatSchedules"
+									]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "stopScheduleAccess",
+				"summary": "Stop background access: every chat schedule switches off. For the web interface only: it signs out every connected app, so an app is answered `forbidden`.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"disabled": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "Schedules switched off."
+										}
+									},
+									"required": [
+										"disabled"
+									]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/detail": {
+			"get": {
+				"operationId": "getSchedule",
+				"summary": "One schedule.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "scheduleId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /schedules`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Schedule"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/preview": {
+			"post": {
+				"operationId": "previewSchedule",
+				"summary": "The next three run times of a timetable. Nothing is stored. A timetable that is refused is `invalid_request`, `detail` saying why.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"recurrence": {
+										"$ref": "#/components/schemas/ScheduleRecurrence"
+									},
+									"timezone": {
+										"type": "string",
+										"description": "An IANA zone, such as `Europe/Rome`."
+									}
+								},
+								"required": [
+									"recurrence",
+									"timezone"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"description": {
+											"type": "string",
+											"description": "The timetable in words."
+										},
+										"next": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										}
+									},
+									"required": [
+										"description",
+										"next"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/run": {
+			"post": {
+				"operationId": "runSchedule",
+				"summary": "Run it now; the timetable stays. The answer is the run, which may say it was skipped or failed. `conflict`: a run of it is already starting.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"scheduleId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "From `GET /schedules`."
+									}
+								},
+								"required": [
+									"scheduleId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ScheduleRun"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/schedules/runs": {
+			"get": {
+				"operationId": "listScheduleRuns",
+				"summary": "What a schedule did, newest first, the skipped and missed included.",
+				"tags": [
+					"schedules"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "scheduleId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "From `GET /schedules`."
+						}
+					},
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 50,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/ScheduleRun"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/settings": {
 			"get": {
 				"operationId": "getSettings",
@@ -11074,10 +13267,10 @@
 				}
 			}
 		},
-		"/api/v3/workspaces/files": {
+		"/api/v3/workspaces": {
 			"get": {
-				"operationId": "listWorkspaceFiles",
-				"summary": "The files and folders of a folder.",
+				"operationId": "listWorkspaces",
+				"summary": "The folders opened on a computer.",
 				"tags": [
 					"agents"
 				],
@@ -11100,1452 +13293,13 @@
 						}
 					},
 					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "path",
+						"name": "cursor",
 						"in": "query",
 						"required": false,
 						"schema": {
-							"description": "The folder; the workspace itself if left out.",
 							"type": "string",
 							"minLength": 1,
-							"maxLength": 4096
-						}
-					},
-					{
-						"name": "ignored",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"description": "`false` leaves out what git ignores.",
-							"type": "string",
-							"enum": [
-								"true",
-								"false"
-							]
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Success.",
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkspaceFolder"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v3/workspaces/files/content": {
-			"get": {
-				"operationId": "getWorkspaceFileContent",
-				"summary": "Read a window of a file, at most 1 MiB at a time.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "path",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 4096,
-							"description": "Relative to the workspace, with `/`. `\".\"` is the workspace itself."
-						}
-					},
-					{
-						"name": "offset",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"type": "integer",
-							"minimum": 0,
-							"maximum": 9007199254740991
-						}
-					},
-					{
-						"name": "length",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"description": "The most is 1 MiB.",
-							"type": "integer",
-							"minimum": 0,
-							"maximum": 9007199254740991
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Success.",
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkspaceFileContent"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			},
-			"put": {
-				"operationId": "saveWorkspaceFileContent",
-				"summary": "Save a file, up to 1 MiB. It is written only if it is still at `baseRevision`; otherwise `file_changed` gives the revision there is now, to save again against if the user wants to overwrite.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"requestBody": {
-					"required": true,
-					"content": {
-						"application/json": {
-							"schema": {
-								"type": "object",
-								"properties": {
-									"computerId": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 64,
-										"description": "The computer, from `GET /computers`."
-									},
-									"workspaceId": {
-										"type": "string",
-										"pattern": "^[A-Za-z0-9_.:~-]+$",
-										"description": "The workspace, from `GET /workspaces`."
-									},
-									"path": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 4096,
-										"description": "Relative to the workspace, with `/`. `\".\"` is the workspace itself."
-									},
-									"content": {
-										"type": "string",
-										"maxLength": 2097152
-									},
-									"encoding": {
-										"default": "utf-8",
-										"description": "Of `content`.",
-										"type": "string",
-										"enum": [
-											"utf-8",
-											"base64"
-										]
-									},
-									"baseRevision": {
-										"description": "The revision read, or null to create a file that must not exist yet.",
-										"type": [
-											"string",
-											"null"
-										],
-										"maxLength": 256
-									}
-								},
-								"required": [
-									"computerId",
-									"workspaceId",
-									"path",
-									"content",
-									"baseRevision"
-								]
-							}
-						}
-					}
-				},
-				"responses": {
-					"200": {
-						"description": "Success.",
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkspaceFileResult"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer, forbidden_origin.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, file_changed.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large, body_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"415": {
-						"description": "Codes: unsupported_media_type.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			},
-			"delete": {
-				"operationId": "deleteWorkspaceFile",
-				"summary": "Delete one file (not a folder), only if it is still at `baseRevision`.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "path",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 4096,
-							"description": "Relative to the workspace, with `/`. `\".\"` is the workspace itself."
-						}
-					},
-					{
-						"name": "baseRevision",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 256,
-							"description": "What the file was when read; opaque."
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"description": "Success."
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer, forbidden_origin.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, file_changed.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v3/workspaces/files/detail": {
-			"get": {
-				"operationId": "getWorkspaceFile",
-				"summary": "One file or folder: compare its `revision` to see whether it changed.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "path",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 4096,
-							"description": "Relative to the workspace, with `/`. `\".\"` is the workspace itself."
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Success.",
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkspaceFileResult"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v3/workspaces/files/download": {
-			"get": {
-				"operationId": "downloadWorkspaceFile",
-				"summary": "Download a file, or a folder as a zip, or show a picture.",
-				"description": "Bytes, streamed. `file` and `zip` are attachments; `file` says its length in `Content-Length`. The connection is broken off, short of the length, when the file changes on the computer or the computer is lost: discard what arrived. There are no ranges. `image` answers its `image/*` type, taken from the bytes, and `unsupported_file_type` for anything else.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "path",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 4096,
-							"description": "Relative to the workspace, with `/`. `\".\"` is the workspace itself."
-						}
-					},
-					{
-						"name": "as",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"default": "file",
-							"description": "`file`: any file, up to 500 MiB. `zip`: a folder, up to 2 GiB and 20000 files unpacked. `image`: a PNG, JPEG, GIF or WebP picture, up to 8 MiB, served inline.",
-							"type": "string",
-							"enum": [
-								"file",
-								"zip",
-								"image"
-							]
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Success.",
-						"headers": {
-							"Content-Disposition": {
-								"description": "`attachment` with the name, or `inline` for `as=image`.",
-								"schema": {
-									"type": "string"
-								}
-							},
-							"Content-Length": {
-								"description": "Of a file or a picture; a zip has none.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/octet-stream": {
-								"schema": {
-									"type": "string",
-									"format": "binary"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"415": {
-						"description": "Codes: unsupported_file_type.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v3/workspaces/files/events": {
-			"get": {
-				"operationId": "watchWorkspaceFiles",
-				"summary": "Server-sent events about changes under the folders named: `ready`, then `changed`. Name every folder shown (watching is not recursive) and reconnect with the new list when it changes. There is no history: list again after every `ready`. The server ends the stream after 30 minutes at most.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"x-events": {
-					"ready": {
-						"$ref": "#/components/schemas/Event_watchWorkspaceFiles_ready"
-					},
-					"changed": {
-						"$ref": "#/components/schemas/Event_watchWorkspaceFiles_changed"
-					}
-				},
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "path",
-						"in": "query",
-						"required": false,
-						"style": "form",
-						"explode": true,
-						"schema": {
-							"description": "Repeated (`path=a&path=b`), up to 64; a file stands for its folder. The workspace itself if left out.",
-							"maxItems": 64,
-							"type": "array",
-							"items": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 4096,
-								"description": "Relative to the workspace, with `/`. `\".\"` is the workspace itself."
-							}
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n- `ready`: `#/components/schemas/Event_watchWorkspaceFiles_ready`\n- `changed`: `#/components/schemas/Event_watchWorkspaceFiles_changed`",
-						"content": {
-							"text/event-stream": {
-								"schema": {
-									"type": "string"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"429": {
-						"description": "Codes: rate_limited.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v3/workspaces/files/search": {
-			"get": {
-				"operationId": "searchWorkspaceFiles",
-				"summary": "Find files by name, or lines in them.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "in",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"enum": [
-								"names",
-								"contents"
-							]
-						}
-					},
-					{
-						"name": "q",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 1000,
-							"description": "For names, letters in order (surrounding spaces ignored); for contents, text."
-						}
-					},
-					{
-						"name": "glob",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"description": "`contents` only: the files to look in, such as `*.go` or `src/**/*.ts`.",
-							"type": "string",
-							"maxLength": 256
-						}
-					},
-					{
-						"name": "regex",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"description": "`contents` only: `q` is an RE2 expression.",
-							"type": "string",
-							"enum": [
-								"true",
-								"false"
-							]
-						}
-					},
-					{
-						"name": "caseSensitive",
-						"in": "query",
-						"required": false,
-						"schema": {
-							"description": "`contents` only.",
-							"type": "string",
-							"enum": [
-								"true",
-								"false"
-							]
+							"maxLength": 2048
 						}
 					},
 					{
@@ -12553,10 +13307,10 @@
 						"in": "query",
 						"required": false,
 						"schema": {
-							"description": "Names: 50 unless given, at most 200. Contents: 200 unless given, at most 1000.",
+							"default": 100,
 							"type": "integer",
 							"minimum": 1,
-							"maximum": 1000
+							"maximum": 200
 						}
 					}
 				],
@@ -12566,7 +13320,26 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/WorkspaceFileSearch"
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Workspace"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
 								}
 							}
 						}
@@ -12688,178 +13461,10 @@
 						}
 					}
 				}
-			}
-		},
-		"/api/v3/workspaces/files/status": {
-			"get": {
-				"operationId": "getWorkspaceFileStatus",
-				"summary": "The changed files of a workspace, as git sees them.",
-				"tags": [
-					"agents"
-				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
-				"x-recent-sign-in": true,
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Success.",
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkspaceFileStatus"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
-						"headers": {
-							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
-								"schema": {
-									"type": "string"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Codes: refused_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Codes: file_too_large.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Codes: internal.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"502": {
-						"description": "Codes: upstream_error.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Codes: unavailable, gateway_unavailable.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"504": {
-						"description": "Codes: computer_did_not_answer.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/v3/workspaces/uploads": {
+			},
 			"post": {
-				"operationId": "startWorkspaceUpload",
-				"summary": "Start putting a file on the computer: then send its bytes in order with `PATCH` and finish with `POST /workspaces/uploads/finish`. Up to 200 MiB. An existing file answers `file_changed` (with its `revision`) unless `overwrite`. An upload idle for 10 minutes, or whose computer disconnects, is gone.",
+				"operationId": "openWorkspace",
+				"summary": "Open a folder (`path`), or make a git worktree of a workspace and open it (`worktree`): send exactly one. `refused_by_computer`: the computer will not open it, or git would not make the worktree; `detail` says why. After `computer_did_not_answer` it may still be running, or be done: list the workspaces before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -12882,44 +13487,47 @@
 										"maxLength": 64,
 										"description": "The computer, from `GET /computers`."
 									},
-									"workspaceId": {
-										"type": "string",
-										"pattern": "^[A-Za-z0-9_.:~-]+$",
-										"description": "The workspace, from `GET /workspaces`."
-									},
-									"dir": {
-										"default": ".",
-										"description": "The folder to put it in; `\".\"` is the workspace itself.",
-										"type": "string",
-										"maxLength": 4096
-									},
 									"path": {
+										"description": "An absolute path on the computer.",
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 4096,
-										"description": "The file's name under `dir`; may hold `/` when a folder is sent file by file."
+										"maxLength": 1024
 									},
-									"size": {
-										"type": "integer",
-										"minimum": 0,
-										"maximum": 9007199254740991,
-										"description": "In bytes."
+									"worktree": {
+										"type": "object",
+										"properties": {
+											"from": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 120,
+												"description": "The workspace of the repository."
+											},
+											"branch": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200,
+												"description": "The new branch, which also names the worktree's folder."
+											},
+											"base": {
+												"description": "What the branch starts from; the current commit.",
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											}
+										},
+										"required": [
+											"from",
+											"branch"
+										]
 									},
-									"overwrite": {
-										"default": false,
-										"type": "boolean"
-									},
-									"mkdirs": {
-										"default": false,
-										"description": "Make the folders that are missing.",
-										"type": "boolean"
+									"title": {
+										"description": "With `path` only: the name shown, the folder's when absent. A worktree is named after its branch.",
+										"type": "string",
+										"maxLength": 120
 									}
 								},
 								"required": [
-									"computerId",
-									"workspaceId",
-									"path",
-									"size"
+									"computerId"
 								]
 							}
 						}
@@ -12931,7 +13539,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/WorkspaceUploadStarted"
+									"$ref": "#/components/schemas/Workspace"
 								}
 							}
 						}
@@ -12985,7 +13593,7 @@
 						}
 					},
 					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, file_changed.",
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -13065,9 +13673,8 @@
 				}
 			},
 			"patch": {
-				"operationId": "sendWorkspaceUploadBytes",
-				"summary": "Send the next piece of an upload, at most 8 MiB.",
-				"description": "The body is the bytes themselves, so the ids are in the query. Send pieces one at a time, in order. A piece whose `offset` is not what the computer holds is not written and answers `conflict` with `details.received`: go on from there. That is also how to repeat a piece after a lost answer. More bytes than `size` ends the upload. An upload that is being finished, or is finished, takes no more and answers `conflict`.",
+				"operationId": "updateWorkspace",
+				"summary": "Rename a workspace. The folder on the computer keeps its name. After `computer_did_not_answer` it may still be running, or be done: list the workspaces before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -13077,70 +13684,46 @@
 					}
 				],
 				"x-recent-sign-in": true,
-				"parameters": [
-					{
-						"name": "computerId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 64,
-							"description": "The computer, from `GET /computers`."
-						}
-					},
-					{
-						"name": "workspaceId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"pattern": "^[A-Za-z0-9_.:~-]+$",
-							"description": "The workspace, from `GET /workspaces`."
-						}
-					},
-					{
-						"name": "uploadId",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 128,
-							"description": "From `POST /workspaces/uploads`."
-						}
-					},
-					{
-						"name": "offset",
-						"in": "query",
-						"required": true,
-						"schema": {
-							"type": "integer",
-							"minimum": 0,
-							"maximum": 9007199254740991,
-							"description": "The bytes already sent."
-						}
-					}
-				],
 				"requestBody": {
 					"required": true,
 					"content": {
-						"application/octet-stream": {
+						"application/json": {
 							"schema": {
-								"type": "string",
-								"format": "binary"
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The computer, from `GET /computers`."
+									},
+									"workspaceId": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9_.:~-]+$",
+										"description": "The workspace, from `GET /workspaces`."
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 120
+									}
+								},
+								"required": [
+									"computerId",
+									"workspaceId",
+									"name"
+								]
 							}
 						}
 					}
 				},
 				"responses": {
-					"204": {
+					"200": {
 						"description": "Success.",
-						"headers": {
-							"Upload-Offset": {
-								"description": "Bytes the computer holds.",
+						"content": {
+							"application/json": {
 								"schema": {
-									"type": "string"
+									"$ref": "#/components/schemas/Workspace"
 								}
 							}
 						}
@@ -13274,8 +13857,8 @@
 				}
 			},
 			"delete": {
-				"operationId": "cancelWorkspaceUpload",
-				"summary": "Drop an upload and its partial file. It never removes a file in place: once a finish has put it there, is doing so, or got `computer_did_not_answer` and so may have, this answers `conflict`.",
+				"operationId": "archiveWorkspace",
+				"summary": "Archive a workspace: it leaves the list, and its folder stays unless `removeWorktree` is true. Removing a worktree deletes the files git ignores in it (a `.env`, build output) without asking and without `force`: `worktree_has_changes` is only about changes and new files that git does not ignore. A worktree with submodules is not removed without `force`: git refuses, which arrives as `upstream_error` with its own words in `detail`; `force` also deletes the submodules' folders and the commits in them that were never pushed, so ask the user first. After `computer_did_not_answer` it may still be running, or be done: list the workspaces before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -13308,14 +13891,29 @@
 						}
 					},
 					{
-						"name": "uploadId",
+						"name": "removeWorktree",
 						"in": "query",
-						"required": true,
+						"required": false,
 						"schema": {
+							"description": "For a worktree: also delete its folder, with the files git ignores in it (such as `.env`), which are lost without a warning. The branch stays.",
 							"type": "string",
-							"minLength": 1,
-							"maxLength": 128,
-							"description": "From `POST /workspaces/uploads`."
+							"enum": [
+								"true",
+								"false"
+							]
+						}
+					},
+					{
+						"name": "force",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "With `removeWorktree`: delete it even with changes or new files that are not committed, which are lost. Without it that answers `worktree_has_changes`: ask the user first.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
 						}
 					}
 				],
@@ -13353,6 +13951,184 @@
 					},
 					"403": {
 						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, worktree_has_changes.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/workspaces/folders": {
+			"get": {
+				"operationId": "suggestWorkspaceFolders",
+				"summary": "Folders on a computer that start with what was typed, to choose one to open. At most 20, with no further pages: type more of the name to narrow them.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "prefix",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "The start of a path; `~` is the home folder, which is also what nothing lists. A trailing slash lists inside the folder.",
+							"type": "string",
+							"maxLength": 1024
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/WorkspaceFolder"
+											},
+											"description": "At most 20."
+										}
+									},
+									"required": [
+										"items"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -13442,10 +14218,340 @@
 				}
 			}
 		},
-		"/api/v3/workspaces/uploads/finish": {
+		"/api/v3/workspaces/git": {
+			"get": {
+				"operationId": "getGitStatus",
+				"summary": "The branch and the changed files. The workspace must be the top folder of a git repository (`invalid_request` otherwise, as for every git call).",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "workspaceId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The workspace, from `GET /workspaces`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GitStatus"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/workspaces/git/branches": {
+			"get": {
+				"operationId": "listGitBranches",
+				"summary": "The local branches.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "workspaceId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The workspace, from `GET /workspaces`."
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GitBranches"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
 			"post": {
-				"operationId": "finishWorkspaceUpload",
-				"summary": "Put the file in place, once every byte is sent: finishing early throws the upload away. Repeating it, even while the first call is still running, commits once and gives the same answer. A file that appeared or changed since the start is not replaced (`file_changed`; the upload is gone). After `computer_did_not_answer`, finish again; if that is `not_found`, look at the file.",
+				"operationId": "changeGitBranch",
+				"summary": "Make a branch from the current commit and switch to it, or switch to one. A switch that would overwrite changes is refused. After `computer_did_not_answer` it may still be running, or be done: read the status again before trying again.",
 				"tags": [
 					"agents"
 				],
@@ -13473,17 +14579,24 @@
 										"pattern": "^[A-Za-z0-9_.:~-]+$",
 										"description": "The workspace, from `GET /workspaces`."
 									},
-									"uploadId": {
+									"action": {
+										"type": "string",
+										"enum": [
+											"create",
+											"switch"
+										]
+									},
+									"name": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 128,
-										"description": "From `POST /workspaces/uploads`."
+										"maxLength": 255
 									}
 								},
 								"required": [
 									"computerId",
 									"workspaceId",
-									"uploadId"
+									"action",
+									"name"
 								]
 							}
 						}
@@ -13495,7 +14608,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/WorkspaceFileResult"
+									"$ref": "#/components/schemas/GitBranches"
 								}
 							}
 						}
@@ -13549,7 +14662,573 @@
 						}
 					},
 					"409": {
-						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, file_changed.",
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/workspaces/git/commit": {
+			"post": {
+				"operationId": "commitGit",
+				"summary": "Commit what is staged, as the git user of the computer; its hooks run, for up to 2 minutes. `commit_failed`: `details.output` is what they printed, `details.reason` is `failed` or `timeout`. After `computer_did_not_answer` it may still be running, or be done: read the status again before trying again.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The computer, from `GET /computers`."
+									},
+									"workspaceId": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9_.:~-]+$",
+										"description": "The workspace, from `GET /workspaces`."
+									},
+									"message": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 16384
+									}
+								},
+								"required": [
+									"computerId",
+									"workspaceId",
+									"message"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GitCommit"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer, commit_failed.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/workspaces/git/diff": {
+			"get": {
+				"operationId": "getGitDiff",
+				"summary": "Both sides of one changed file, as text. What happened to the file is in `GET /workspaces/git`: rely on that, not on `newFile` and `deleted`, which mean nothing when `binary` or `large` (both false) or when the status says `conflicted` (with `staged` false, `after` is the file with its conflict marks). The new path of a staged rename or copy reads as `newFile`. A path with no file on either side is `not_found`, but with `staged` true it answers 200 with `newFile` and `deleted` both true.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"parameters": [
+					{
+						"name": "computerId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The computer, from `GET /computers`."
+						}
+					},
+					{
+						"name": "workspaceId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9_.:~-]+$",
+							"description": "The workspace, from `GET /workspaces`."
+						}
+					},
+					{
+						"name": "path",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 4096,
+							"description": "A file, relative to the workspace, with `/` between folders."
+						}
+					},
+					{
+						"name": "staged",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "True for what is staged; the file as it is when absent.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GitDiff"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: computer_did_not_answer.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/workspaces/git/stage": {
+			"post": {
+				"operationId": "stageGitFiles",
+				"summary": "Stage files, or take them out of the next commit. Nothing on disk changes. Name files: a folder is refused with `invalid_request` (an older galopin takes everything in it). To unstage a renamed file, send its `path` and its `origPath`; to stage further changes to it, send `path` only. After `computer_did_not_answer` it may still be running, or be done: read the status again before trying again.",
+				"tags": [
+					"agents"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"computerId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The computer, from `GET /computers`."
+									},
+									"workspaceId": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9_.:~-]+$",
+										"description": "The workspace, from `GET /workspaces`."
+									},
+									"paths": {
+										"minItems": 1,
+										"maxItems": 2000,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 4096,
+											"description": "A file, relative to the workspace, with `/` between folders."
+										}
+									},
+									"staged": {
+										"type": "boolean",
+										"description": "True stages the files, false unstages them."
+									}
+								},
+								"required": [
+									"computerId",
+									"workspaceId",
+									"paths",
+									"staged"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"204": {
+						"description": "Success."
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: refused_by_computer, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: computer_not_confirmed, conflict, computer_offline, not_supported_by_computer.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -14298,6 +15977,265 @@
 					"headless",
 					"default",
 					"current"
+				]
+			},
+			"CloudEnvironment": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"slot": {
+						"description": "Its place among the user's environments (1, 2, ...), used in default names. Null for an old one.",
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"starting",
+							"ready",
+							"stopped",
+							"failed"
+						],
+						"description": "`starting`: made, not connected yet. `ready`: its computer is connected. The last known one when the host did not answer (`hostAvailable`). Known values: starting, ready, stopped, failed. More may be added."
+					},
+					"creating": {
+						"type": "boolean",
+						"description": "Still being made: stop and delete are refused with `conflict` until it ends."
+					},
+					"note": {
+						"description": "Why it cannot be started now.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"admin_off",
+							"not_deployed"
+						]
+					},
+					"stopped": {
+						"description": "Who stopped it: the user, or the idle timer. Null while it runs, or when it ended by itself.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"user",
+							"idle"
+						]
+					},
+					"computerId": {
+						"description": "Its computer in `GET /computers`, which is how its sessions and files are reached. Null until it has connected once.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"machine": {
+						"description": "What the server that hosts it says. Absent when it could not be asked.",
+						"$ref": "#/components/schemas/CloudEnvironmentMachine"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"error": {
+						"description": "What went wrong, when known.",
+						"type": [
+							"string",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"slot",
+					"state",
+					"creating",
+					"note",
+					"stopped",
+					"computerId",
+					"createdAt",
+					"error"
+				]
+			},
+			"CloudEnvironmentGatewayAccess": {
+				"type": "object",
+				"properties": {
+					"available": {
+						"type": "boolean"
+					},
+					"reason": {
+						"description": "`sign_in_again`: sign in to Cerea again before creating one.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"sign_in_again",
+							"no_gateway"
+						]
+					}
+				},
+				"required": [
+					"available",
+					"reason"
+				]
+			},
+			"CloudEnvironmentLimits": {
+				"type": "object",
+				"properties": {
+					"memoryMb": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"cpus": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"diskMb": {
+						"type": [
+							"number",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"memoryMb",
+					"cpus",
+					"diskMb"
+				]
+			},
+			"CloudEnvironmentMachine": {
+				"type": "object",
+				"properties": {
+					"state": {
+						"type": "string",
+						"x-extensible-enum": [
+							"running",
+							"stopped"
+						],
+						"description": "Whether its container runs. Known values: running, stopped. More may be added."
+					},
+					"diskMb": {
+						"description": "Disk its files use, in MB.",
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"limits": {
+						"$ref": "#/components/schemas/CloudEnvironmentLimits"
+					},
+					"idleStopMinutes": {
+						"description": "It is stopped after this many minutes without use.",
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"restartImage": {
+						"$ref": "#/components/schemas/CloudEnvironmentRestartImage"
+					}
+				},
+				"required": [
+					"state",
+					"diskMb",
+					"limits",
+					"idleStopMinutes",
+					"restartImage"
+				]
+			},
+			"CloudEnvironmentRestartImage": {
+				"type": "object",
+				"properties": {
+					"galopinVersion": {
+						"description": "The galopin a restart would run. Null when not known.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"differsFromRunning": {
+						"description": "A restart would update it. Null when not known.",
+						"type": [
+							"boolean",
+							"null"
+						]
+					}
+				},
+				"required": [
+					"galopinVersion",
+					"differsFromRunning"
+				]
+			},
+			"CloudEnvironments": {
+				"type": "object",
+				"properties": {
+					"enabled": {
+						"type": "boolean",
+						"description": "Environments can be created and started on this server."
+					},
+					"reason": {
+						"description": "Why not.",
+						"type": [
+							"string",
+							"null"
+						],
+						"x-extensible-enum": [
+							"not_deployed",
+							"admin_off"
+						]
+					},
+					"hostAvailable": {
+						"type": "boolean",
+						"description": "The server that hosts environments answered and is ready. When false, creating and starting fail for now."
+					},
+					"gatewayAccess": {
+						"description": "Whether an environment of this user would reach the models. Not available while `enabled` is false.",
+						"$ref": "#/components/schemas/CloudEnvironmentGatewayAccess"
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many the user may have."
+					},
+					"used": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "How many the user has."
+					},
+					"environments": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CloudEnvironment"
+						},
+						"description": "Oldest first. All of them: there are no pages."
+					}
+				},
+				"required": [
+					"enabled",
+					"reason",
+					"hostAvailable",
+					"gatewayAccess",
+					"limit",
+					"used",
+					"environments"
 				]
 			},
 			"CodeExecutionUpdate": {
@@ -16805,42 +18743,6 @@
 			"Event_streamMessageEvents_turnStats": {
 				"$ref": "#/components/schemas/Update"
 			},
-			"Event_watchWorkspaceFiles_changed": {
-				"type": "object",
-				"properties": {
-					"paths": {
-						"type": "array",
-						"items": {
-							"type": "string"
-						}
-					},
-					"overflow": {
-						"type": "boolean",
-						"description": "Too much changed to name: list again what is shown."
-					},
-					"pad": {
-						"type": "string",
-						"description": "Filler that hides the length of the event. Ignore it."
-					}
-				},
-				"required": [
-					"paths",
-					"overflow",
-					"pad"
-				]
-			},
-			"Event_watchWorkspaceFiles_ready": {
-				"type": "object",
-				"properties": {
-					"pad": {
-						"type": "string",
-						"description": "Filler that hides the length of the event. Ignore it."
-					}
-				},
-				"required": [
-					"pad"
-				]
-			},
 			"FileUpdate": {
 				"type": "object",
 				"properties": {
@@ -17001,6 +18903,194 @@
 				},
 				"required": [
 					"interrupted"
+				]
+			},
+			"GitBranch": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"current": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"name",
+					"current"
+				]
+			},
+			"GitBranches": {
+				"type": "object",
+				"properties": {
+					"current": {
+						"description": "Absent when no branch is checked out.",
+						"type": "string"
+					},
+					"detached": {
+						"type": "boolean"
+					},
+					"branches": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GitBranch"
+						},
+						"description": "The local branches, at most 500."
+					}
+				},
+				"required": [
+					"detached",
+					"branches"
+				]
+			},
+			"GitChange": {
+				"type": "object",
+				"properties": {
+					"path": {
+						"type": "string"
+					},
+					"origPath": {
+						"description": "Where a renamed or copied file was. To unstage a rename, send it too.",
+						"type": "string"
+					},
+					"staged": {
+						"type": "string",
+						"x-extensible-enum": [
+							"added",
+							"modified",
+							"deleted",
+							"renamed",
+							"copied",
+							"type_changed"
+						],
+						"description": "What the next commit holds. Absent when nothing. Known values: added, modified, deleted, renamed, copied, type_changed. More may be added."
+					},
+					"unstaged": {
+						"type": "string",
+						"x-extensible-enum": [
+							"added",
+							"modified",
+							"deleted",
+							"renamed",
+							"copied",
+							"type_changed",
+							"untracked"
+						],
+						"description": "What is changed and not staged. Absent when nothing. Known values: added, modified, deleted, renamed, copied, type_changed, untracked. More may be added."
+					},
+					"conflicted": {
+						"type": "boolean",
+						"description": "A merge left it unresolved; neither side is said."
+					}
+				},
+				"required": [
+					"path",
+					"conflicted"
+				]
+			},
+			"GitCommit": {
+				"type": "object",
+				"properties": {
+					"commit": {
+						"type": "string",
+						"description": "The new commit."
+					},
+					"summary": {
+						"type": "string",
+						"description": "The first line of its message."
+					},
+					"output": {
+						"description": "What the repository's hooks printed.",
+						"type": "string"
+					}
+				},
+				"required": [
+					"commit",
+					"summary"
+				]
+			},
+			"GitDiff": {
+				"type": "object",
+				"properties": {
+					"path": {
+						"type": "string"
+					},
+					"staged": {
+						"type": "boolean"
+					},
+					"comparedWith": {
+						"type": "string",
+						"x-extensible-enum": [
+							"index",
+							"head"
+						],
+						"description": "Staged: the current commit against what is staged. Otherwise: what is staged against the file."
+					},
+					"before": {
+						"type": "string",
+						"description": "Empty when there is nothing to compare from, and when `binary` or `large`."
+					},
+					"after": {
+						"type": "string",
+						"description": "Empty when there is nothing to compare with, and when `binary` or `large`."
+					},
+					"binary": {
+						"type": "boolean"
+					},
+					"newFile": {
+						"type": "boolean",
+						"description": "`before` found no file at this path, which does not say the file is new: see the summary of the call."
+					},
+					"deleted": {
+						"type": "boolean",
+						"description": "`after` found no file at this path, which does not say the file is deleted: see the summary of the call."
+					},
+					"large": {
+						"type": "boolean",
+						"description": "A side is over 1 MiB, so neither is sent, and `binary`, `newFile` and `deleted` are false whatever the file is."
+					}
+				},
+				"required": [
+					"path",
+					"staged",
+					"comparedWith",
+					"before",
+					"after",
+					"binary",
+					"newFile",
+					"deleted",
+					"large"
+				]
+			},
+			"GitStatus": {
+				"type": "object",
+				"properties": {
+					"branch": {
+						"description": "Absent when no branch is checked out.",
+						"type": "string"
+					},
+					"detached": {
+						"type": "boolean"
+					},
+					"head": {
+						"description": "The current commit; absent before the first one.",
+						"type": "string"
+					},
+					"changes": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GitChange"
+						}
+					},
+					"truncated": {
+						"type": "boolean",
+						"description": "There are more changes than are listed."
+					}
+				},
+				"required": [
+					"detached",
+					"changes",
+					"truncated"
 				]
 			},
 			"ListedConnector": {
@@ -17457,6 +19547,125 @@
 					"unlisted"
 				]
 			},
+			"NewScheduleAgentNames": {
+				"type": "object",
+				"properties": {
+					"workspace": {
+						"type": "string"
+					},
+					"agent": {
+						"type": "string"
+					}
+				}
+			},
+			"NewScheduleAgentTarget": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"sessionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"new",
+							"existing"
+						],
+						"description": "A new session each run, or `agentId`. One of: new, existing."
+					},
+					"agentId": {
+						"description": "With `existing`, and only then.",
+						"type": "string"
+					},
+					"modeId": {
+						"type": "string"
+					},
+					"modelId": {
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"deny",
+							"ask",
+							"allow"
+						],
+						"description": "`allow` is Auto: routed by the user's approval settings. One of: deny, ask, allow."
+					},
+					"names": {
+						"description": "Kept only when the computer is offline and cannot be asked.",
+						"$ref": "#/components/schemas/NewScheduleAgentNames"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"sessionMode",
+					"permissionMode"
+				]
+			},
+			"NewScheduleChatTarget": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"continue",
+							"new",
+							"dedicated"
+						],
+						"description": "`continue`: post into `conversationId`. `new`: a new chat each run. `dedicated`: one chat of its own for every run. One of: continue, new, dedicated."
+					},
+					"conversationId": {
+						"description": "With `continue`: the chat. Otherwise a chat to copy the model and project from.",
+						"type": "string"
+					},
+					"model": {
+						"description": "For new chats; needed without a `conversationId` to copy it from.",
+						"type": "string"
+					},
+					"projectId": {
+						"description": "For new chats.",
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ask",
+							"allow"
+						],
+						"description": "Tools that need approval are refused (`ask`), or run as the user's settings allow (`allow`). `allow` needs the user's `toolApprovalPolicy` to be `always-allow`. Left out: kept as it was, or that policy. One of: ask, allow."
+					}
+				},
+				"required": [
+					"mode"
+				]
+			},
+			"NewScheduleTarget": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"enum": [
+							"agent",
+							"chat"
+						],
+						"description": "A `chat`, or a coding `agent`: which of the two fields to fill."
+					},
+					"chat": {
+						"$ref": "#/components/schemas/NewScheduleChatTarget"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/NewScheduleAgentTarget"
+					}
+				},
+				"required": [
+					"kind"
+				],
+				"description": "What it runs. Fill the one field that `kind` names."
+			},
 			"OAuthError": {
 				"type": "object",
 				"properties": {
@@ -17697,11 +19906,13 @@
 							"refused_by_computer",
 							"file_changed",
 							"commit_failed",
+							"worktree_has_changes",
 							"computer_busy",
 							"computer_not_confirmed",
 							"computer_not_pending",
 							"computer_not_for_agents",
 							"connectors_unavailable",
+							"cloud_environments_unavailable",
 							"computer_up_to_date",
 							"upgrade_unavailable",
 							"upgrade_running",
@@ -17742,7 +19953,7 @@
 						}
 					},
 					"details": {
-						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`.",
+						"description": "More about some problems, by `code`; ignore keys you do not know. `file_changed`: `revision`, what is on the computer now, or null when the file is no longer there. `commit_failed`: `output`, what the hook printed, and `reason`, `failed` or `timeout`. `conflict` from cloud environments: `reason`, `environment_busy`, `delete_pending`, `sign_in_again` or `disk_full`. `unavailable` from them: `reason`, `capacity`, `host_unsafe` or `host_unavailable`.",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"
@@ -17895,6 +20106,493 @@
 				"required": [
 					"route",
 					"model"
+				]
+			},
+			"Schedule": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"target": {
+						"$ref": "#/components/schemas/ScheduleTarget"
+					},
+					"targetLabel": {
+						"type": "string",
+						"description": "Where it runs, in words to show."
+					},
+					"prompt": {
+						"type": "string"
+					},
+					"recurrence": {
+						"$ref": "#/components/schemas/ScheduleRecurrence"
+					},
+					"timezone": {
+						"type": "string",
+						"description": "An IANA zone, such as `Europe/Rome`."
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"disabledReason": {
+						"description": "Why the server switched it off, in words to show.",
+						"type": "string"
+					},
+					"accessIssue": {
+						"description": "Why an enabled schedule cannot run now, in words to show.",
+						"type": "string"
+					},
+					"nextRunAt": {
+						"description": "Null when it is off.",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"lastRunAt": {
+						"type": "string"
+					},
+					"lastStatus": {
+						"type": "string",
+						"x-extensible-enum": [
+							"sent",
+							"skipped-still-running",
+							"skipped-no-access",
+							"missed-offline",
+							"missed-downtime",
+							"failed"
+						],
+						"description": "Known values: sent, skipped-still-running, skipped-no-access, missed-offline, missed-downtime, failed. More may be added."
+					},
+					"maxOccurrences": {
+						"description": "It switches off after this many runs.",
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"firedCount": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Timetabled runs so far."
+					},
+					"createdBy": {
+						"description": "Only when an assistant made it.",
+						"$ref": "#/components/schemas/ScheduleCreatedBy"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"target",
+					"targetLabel",
+					"prompt",
+					"recurrence",
+					"timezone",
+					"enabled",
+					"nextRunAt",
+					"firedCount",
+					"createdAt",
+					"updatedAt"
+				]
+			},
+			"ScheduleAgentNames": {
+				"type": "object",
+				"properties": {
+					"computer": {
+						"type": "string"
+					},
+					"workspace": {
+						"type": "string"
+					},
+					"agent": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computer",
+					"workspace"
+				]
+			},
+			"ScheduleAgentTarget": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"sessionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"new",
+							"existing"
+						],
+						"description": "A new session each run, or `agentId`. Known values: new, existing. More may be added."
+					},
+					"agentId": {
+						"description": "With `existing`: the session.",
+						"type": "string"
+					},
+					"modeId": {
+						"type": "string"
+					},
+					"modelId": {
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"deny",
+							"ask",
+							"allow"
+						],
+						"description": "`allow` is Auto: routed by the user's approval settings. Known values: deny, ask, allow. More may be added."
+					},
+					"names": {
+						"description": "As last seen, to show while the computer is offline. May be empty.",
+						"$ref": "#/components/schemas/ScheduleAgentNames"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"sessionMode",
+					"permissionMode",
+					"names"
+				]
+			},
+			"ScheduleChatTarget": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"continue",
+							"new",
+							"dedicated"
+						],
+						"description": "`continue`: post into `conversationId`. `new`: a new chat each run. `dedicated`: one chat of its own for every run. Known values: continue, new, dedicated. More may be added."
+					},
+					"conversationId": {
+						"description": "With `continue`.",
+						"type": "string"
+					},
+					"dedicatedConversationId": {
+						"description": "With `dedicated`: its chat, once the first run has made it.",
+						"type": "string"
+					},
+					"model": {
+						"description": "Of the new chats.",
+						"type": "string"
+					},
+					"projectId": {
+						"description": "Of the new chats.",
+						"type": "string"
+					},
+					"permissionMode": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ask",
+							"allow"
+						],
+						"description": "Tools that need approval are refused (`ask`), or run as the user's settings allow (`allow`). Known values: ask, allow. More may be added."
+					}
+				},
+				"required": [
+					"mode",
+					"permissionMode"
+				]
+			},
+			"ScheduleCreatedBy": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"chat",
+							"agent"
+						],
+						"description": "Which of the fields of the same name says who. Known values: chat, agent. More may be added."
+					},
+					"chat": {
+						"$ref": "#/components/schemas/ScheduleCreatedByChat"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/ScheduleCreatedByAgent"
+					}
+				},
+				"required": [
+					"kind"
+				]
+			},
+			"ScheduleCreatedByAgent": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"agentId": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"agentId",
+					"title"
+				]
+			},
+			"ScheduleCreatedByChat": {
+				"type": "object",
+				"properties": {
+					"conversationId": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"conversationId",
+					"title"
+				]
+			},
+			"ScheduleRecurrence": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"x-extensible-enum": [
+							"hours",
+							"daily",
+							"weekdays",
+							"weekly",
+							"cron"
+						],
+						"description": "Which of the fields of the same name says when. Known values: hours, daily, weekdays, weekly, cron. More may be added."
+					},
+					"hours": {
+						"type": "object",
+						"properties": {
+							"every": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991,
+								"description": "Hours between runs, from 1 to 720."
+							}
+						},
+						"required": [
+							"every"
+						]
+					},
+					"daily": {
+						"type": "object",
+						"properties": {
+							"at": {
+								"type": "string",
+								"description": "HH:MM, 24-hour."
+							}
+						},
+						"required": [
+							"at"
+						]
+					},
+					"weekdays": {
+						"type": "object",
+						"properties": {
+							"at": {
+								"type": "string",
+								"description": "HH:MM, 24-hour. Monday to Friday."
+							}
+						},
+						"required": [
+							"at"
+						]
+					},
+					"weekly": {
+						"type": "object",
+						"properties": {
+							"day": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991,
+								"description": "0 is Sunday, 6 is Saturday."
+							},
+							"at": {
+								"type": "string",
+								"description": "HH:MM, 24-hour."
+							}
+						},
+						"required": [
+							"day",
+							"at"
+						]
+					},
+					"cron": {
+						"type": "object",
+						"properties": {
+							"expr": {
+								"type": "string",
+								"description": "Five fields: minute, hour, day, month, weekday. Runs 15 minutes apart or more."
+							}
+						},
+						"required": [
+							"expr"
+						]
+					}
+				},
+				"required": [
+					"type"
+				],
+				"description": "When it runs, in the schedule's timezone. Fill the one field that `type` names."
+			},
+			"ScheduleRun": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"scheduleId": {
+						"type": "string"
+					},
+					"scheduledFor": {
+						"type": "string",
+						"description": "When it was due."
+					},
+					"firedAt": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"sent",
+							"skipped-still-running",
+							"skipped-no-access",
+							"missed-offline",
+							"missed-downtime",
+							"failed"
+						],
+						"description": "Known values: sent, skipped-still-running, skipped-no-access, missed-offline, missed-downtime, failed. More may be added."
+					},
+					"trigger": {
+						"type": "string",
+						"x-extensible-enum": [
+							"schedule",
+							"manual"
+						],
+						"description": "Known values: schedule, manual. More may be added."
+					},
+					"detail": {
+						"description": "What happened, in words to show.",
+						"type": "string"
+					},
+					"result": {
+						"description": "Where the run's output is.",
+						"$ref": "#/components/schemas/ScheduleRunResult"
+					}
+				},
+				"required": [
+					"id",
+					"scheduleId",
+					"scheduledFor",
+					"firedAt",
+					"status",
+					"trigger"
+				]
+			},
+			"ScheduleRunAgent": {
+				"type": "object",
+				"properties": {
+					"computerId": {
+						"type": "string"
+					},
+					"workspaceId": {
+						"type": "string"
+					},
+					"agentId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"computerId",
+					"workspaceId",
+					"agentId"
+				]
+			},
+			"ScheduleRunChat": {
+				"type": "object",
+				"properties": {
+					"conversationId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"conversationId"
+				]
+			},
+			"ScheduleRunResult": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"chat",
+							"agent"
+						],
+						"description": "Which of the fields of the same name says where. Known values: chat, agent. More may be added."
+					},
+					"label": {
+						"description": "Its title.",
+						"type": "string"
+					},
+					"chat": {
+						"$ref": "#/components/schemas/ScheduleRunChat"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/ScheduleRunAgent"
+					}
+				},
+				"required": [
+					"kind"
+				]
+			},
+			"ScheduleTarget": {
+				"type": "object",
+				"properties": {
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"agent",
+							"chat"
+						],
+						"description": "Which of the fields of the same name says where. Known values: agent, chat. More may be added."
+					},
+					"chat": {
+						"$ref": "#/components/schemas/ScheduleChatTarget"
+					},
+					"agent": {
+						"$ref": "#/components/schemas/ScheduleAgentTarget"
+					}
+				},
+				"required": [
+					"kind"
 				]
 			},
 			"SendFile": {
@@ -19053,275 +21751,40 @@
 					"expiresAt"
 				]
 			},
-			"WorkspaceFileChange": {
+			"Workspace": {
 				"type": "object",
 				"properties": {
-					"path": {
+					"id": {
 						"type": "string"
 					},
-					"x": {
-						"type": "string",
-						"description": "git's porcelain letter for the index."
-					},
-					"y": {
-						"type": "string",
-						"description": "git's porcelain letter for the working tree."
-					},
-					"origPath": {
-						"description": "Before a rename.",
-						"type": "string"
-					}
-				},
-				"required": [
-					"path",
-					"x",
-					"y"
-				]
-			},
-			"WorkspaceFileContent": {
-				"type": "object",
-				"properties": {
-					"path": {
-						"type": "string"
-					},
-					"revision": {
-						"type": "string"
-					},
-					"size": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "Of the whole file, in bytes."
-					},
-					"offset": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991
-					},
-					"length": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "The bytes of this window: a text window ends on a whole character."
-					},
-					"eof": {
-						"type": "boolean"
-					},
-					"kind": {
-						"type": "string",
-						"x-extensible-enum": [
-							"text",
-							"binary",
-							"image"
-						],
-						"description": "Known values: text, binary, image. More may be added."
-					},
-					"mime": {
-						"type": "string"
-					},
-					"encoding": {
-						"type": "string",
-						"x-extensible-enum": [
-							"utf-8",
-							"base64",
-							"none"
-						],
-						"description": "Known values: utf-8, base64, none. More may be added."
-					},
-					"content": {
-						"description": "Absent for a binary file and for an image: get those from `/workspaces/files/download`.",
-						"type": "string"
-					}
-				},
-				"required": [
-					"path",
-					"revision",
-					"size",
-					"offset",
-					"length",
-					"eof",
-					"kind",
-					"mime",
-					"encoding"
-				]
-			},
-			"WorkspaceFileEntry": {
-				"type": "object",
-				"properties": {
 					"name": {
 						"type": "string"
 					},
 					"path": {
+						"type": "string",
+						"description": "The folder, on the computer."
+					},
+					"createdAt": {
 						"type": "string"
 					},
-					"type": {
-						"type": "string",
-						"x-extensible-enum": [
-							"file",
-							"dir",
-							"symlink",
-							"other"
-						],
-						"description": "Known values: file, dir, symlink, other. More may be added."
-					},
-					"size": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "In bytes."
-					},
-					"mtime": {
-						"type": "string",
-						"description": "When it was last changed (ISO 8601)."
-					},
-					"revision": {
-						"description": "Changes when the file does. Send it back as `baseRevision`.",
-						"type": "string"
-					},
-					"hidden": {
-						"type": "boolean"
-					},
-					"ignored": {
-						"type": "boolean",
-						"description": "Ignored by git."
-					},
-					"redacted": {
-						"type": "boolean",
-						"description": "Kept from Cerea by the computer's rules: it cannot be opened or changed."
-					},
-					"symlink": {
-						"type": "object",
-						"properties": {
-							"target": {
-								"type": "string"
-							},
-							"escapes": {
-								"type": "boolean",
-								"description": "Points outside the workspace: the computer will not follow it."
-							},
-							"dangling": {
-								"type": "boolean"
-							}
-						},
-						"required": [
-							"target",
-							"escapes",
-							"dangling"
-						]
-					}
-				},
-				"required": [
-					"name",
-					"path",
-					"type",
-					"size",
-					"mtime",
-					"hidden",
-					"ignored",
-					"redacted"
-				]
-			},
-			"WorkspaceFileMatch": {
-				"type": "object",
-				"properties": {
-					"path": {
-						"type": "string"
-					},
-					"line": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "From 1."
-					},
-					"column": {
-						"type": "integer",
-						"minimum": -9007199254740991,
-						"maximum": 9007199254740991,
-						"description": "From 1."
-					},
-					"text": {
-						"type": "string",
-						"description": "The line, cut at 512 characters."
-					}
-				},
-				"required": [
-					"path",
-					"line",
-					"column",
-					"text"
-				]
-			},
-			"WorkspaceFileResult": {
-				"type": "object",
-				"properties": {
-					"entry": {
-						"$ref": "#/components/schemas/WorkspaceFileEntry"
-					}
-				},
-				"required": [
-					"entry"
-				]
-			},
-			"WorkspaceFileSearch": {
-				"type": "object",
-				"properties": {
-					"paths": {
-						"description": "For `in=names`, the best match first.",
-						"type": "array",
-						"items": {
-							"type": "string"
-						}
-					},
-					"matches": {
-						"description": "For `in=contents`, one for each matching line, in path order.",
-						"type": "array",
-						"items": {
-							"$ref": "#/components/schemas/WorkspaceFileMatch"
-						}
-					},
-					"truncated": {
-						"type": "boolean"
-					},
-					"engine": {
-						"type": "string",
-						"x-extensible-enum": [
-							"git",
-							"walk",
-							"rg"
-						],
-						"description": "How the computer listed the files. Known values: git, walk, rg. More may be added."
-					}
-				},
-				"required": [
-					"truncated"
-				]
-			},
-			"WorkspaceFileStatus": {
-				"type": "object",
-				"properties": {
 					"isGitRepo": {
 						"type": "boolean"
 					},
+					"worktreeOf": {
+						"description": "For a git worktree: the workspace it was made from.",
+						"type": "string"
+					},
 					"branch": {
+						"description": "For a git worktree: the branch it was made on.",
 						"type": "string"
-					},
-					"head": {
-						"type": "string"
-					},
-					"entries": {
-						"type": "array",
-						"items": {
-							"$ref": "#/components/schemas/WorkspaceFileChange"
-						}
-					},
-					"truncated": {
-						"type": "boolean"
 					}
 				},
 				"required": [
-					"isGitRepo",
-					"entries",
-					"truncated"
+					"id",
+					"name",
+					"path",
+					"createdAt",
+					"isGitRepo"
 				]
 			},
 			"WorkspaceFolder": {
@@ -19330,33 +21793,17 @@
 					"path": {
 						"type": "string"
 					},
-					"entries": {
-						"type": "array",
-						"items": {
-							"$ref": "#/components/schemas/WorkspaceFileEntry"
-						},
-						"description": "Folders first."
+					"name": {
+						"type": "string"
 					},
-					"truncated": {
-						"type": "boolean",
-						"description": "The folder holds more than is listed."
+					"isGitRepo": {
+						"type": "boolean"
 					}
 				},
 				"required": [
 					"path",
-					"entries",
-					"truncated"
-				]
-			},
-			"WorkspaceUploadStarted": {
-				"type": "object",
-				"properties": {
-					"uploadId": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"uploadId"
+					"name",
+					"isGitRepo"
 				]
 			}
 		}

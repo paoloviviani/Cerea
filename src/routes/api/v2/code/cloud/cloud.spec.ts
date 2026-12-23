@@ -550,6 +550,7 @@ describe("the signed-in API: owner scoping", () => {
 		const a = mine(await person());
 		const id = (await a.create()).data.environment.id;
 		const first = codeSentToManager();
+		await pastCreation(id);
 		await a.stop(id);
 		await a.start(id);
 		const second = (
@@ -680,10 +681,11 @@ describe("the signed-in API: owner scoping", () => {
 			state: "stopped",
 		});
 		state.manager.calls.length = 0;
-		await a.start(row._id.toHexString());
-		const start = state.manager.calls.find((c) => c.path.endsWith("/start"));
-		const code = (start?.body as { enrolment: { code: string } }).enrolment.code;
-		expect((await enrol(code)).status).toBe(403);
+		const start = await a.start(row._id.toHexString());
+		expect([start.status, start.data.error.code]).toEqual([409, "delete_pending"]);
+		// no code was minted for it, and the manager was not asked
+		expect(state.manager.calls.filter((c) => c.path.endsWith("/start"))).toEqual([]);
+		expect((await collections.cloudEnvironments.findOne({}))?.enrolment).toBeUndefined();
 	});
 
 	it("a delete asked of a manager that is still reading its machines is finished later", async () => {
@@ -1054,12 +1056,12 @@ describe("what a stopped environment says about who stopped it", () => {
 				state: "starting",
 				creating: true,
 			});
-			// its container ended: it is not being made any more
+			// an ended container does not change that: Start would still answer "already starting"
 			const key = `${p.user._id.toHexString()}/${env.id}`;
 			state.manager.machines.set(key, { state: "stopped", exited: true });
 			expect((await a.status(env.id)).data.environment).toMatchObject({
-				state: "stopped",
-				creating: false,
+				state: "starting",
+				creating: true,
 				stopped: null,
 			});
 			state.manager.machines.set(key, { state: "stopped" });

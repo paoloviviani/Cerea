@@ -15,8 +15,8 @@
  * chat that was deleted is made again on the next run and does not switch the schedule off.
  *
  * **A run** is a turn of the pipeline a chat message goes through (`driveTurn`, `chatTurn.ts`):
- * rate limits, persistence, resumable log and all. Only the identity differs: the schedule's
- * own gateway key stands in for the session token, and `locals.scheduledRun` tells
+ * rate limits, persistence, resumable log and all. Only the identity differs: the user's
+ * background access stands in for the session token, and `locals.scheduledRun` tells
  * the pipeline nobody is watching, so the browser sandbox, questions and the
  * `schedule` tool are withheld and a tool that needs approval is refused (as a
  * sub-agent's is). The user message is the `[Scheduled run …]` header and the prompt.
@@ -87,7 +87,11 @@ export { chatRunConfig, conversationBusy };
 
 export { SIGN_IN_AGAIN };
 
-const label = z.string().trim().max(160);
+/** Cut, not refused: these are names of chats and folders, and a long one must not stop a schedule. */
+const label = z
+	.string()
+	.trim()
+	.transform((name) => [...name].slice(0, 160).join(""));
 
 const targetSchema = z.object({
 	mode: z.enum(["continue", "new", "dedicated"]),

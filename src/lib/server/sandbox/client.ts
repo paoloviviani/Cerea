@@ -297,17 +297,21 @@ export class SandboxClient {
 	}
 
 	/** Every hosted machine of the owner, in one call. */
-	async machines(owner: string): Promise<SandboxMachine[]> {
+	async machines(owner: string, o: { timeoutMs?: number } = {}): Promise<SandboxMachine[]> {
 		const res = await this.parsed(
-			await this.send("GET", "/v1/machines", { owner, timeoutMs: 30_000 }),
+			await this.send("GET", "/v1/machines", { owner, timeoutMs: o.timeoutMs ?? 30_000 }),
 			z.object({ machines: z.array(machineSchema) })
 		);
 		return res.machines;
 	}
 
-	async machine(owner: string, id: string): Promise<SandboxMachine> {
+	async machine(
+		owner: string,
+		id: string,
+		o: { timeoutMs?: number } = {}
+	): Promise<SandboxMachine> {
 		return this.parsed(
-			await this.send("GET", `/v1/machines/${id}`, { owner, timeoutMs: 30_000 }),
+			await this.send("GET", `/v1/machines/${id}`, { owner, timeoutMs: o.timeoutMs ?? 30_000 }),
 			machineSchema
 		);
 	}
