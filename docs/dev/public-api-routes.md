@@ -362,12 +362,12 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 | Route                                                        | Methods  | For                          | Place |
 | ------------------------------------------------------------ | -------- | ---------------------------- | ----- |
-| `/api/v2/code/v1/workspaces`                                 | GET POST | list, open                   | 3     |
-| `/api/v2/code/v1/workspaces/suggest`                         | GET      | folder suggestions           | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]`                     | GET      | read one                     | 3     |
+| `/api/v2/code/v1/workspaces`                                 | GET POST | list, open †                 | 3     |
+| `/api/v2/code/v1/workspaces/suggest`                         | GET      | folder suggestions †         | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]`                     | GET      | read one †                   | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/agents`              | GET      | its sessions                 | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/archive`             | POST     | archive                      | 3     |
-| `/api/v2/code/v1/workspaces/[id=codeId]/title`               | POST     | rename                       | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/archive`             | POST     | archive †                    | 3     |
+| `/api/v2/code/v1/workspaces/[id=codeId]/title`               | POST     | rename †                     | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/files`               | GET      | list a folder                | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/files/content`       | GET POST | read and save a file         | 3     |
 | `/api/v2/code/v1/workspaces/[id=codeId]/files/delete`        | POST     | delete                       | 3     |

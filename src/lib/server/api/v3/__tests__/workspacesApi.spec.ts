@@ -360,6 +360,8 @@ describe("workspaces", () => {
 			query: q({ computerId, workspaceId, removeWorktree: "true" }),
 		});
 		expect([refused.status, refused.body.code]).toEqual([409, "worktree_has_changes"]);
+		// git's own words, which the web's dialog shows.
+		expect(refused.body.details).toEqual({ output: DIRTY });
 
 		const old = await oldPost(
 			`/api/v2/code/v1/workspaces/${workspaceId}/archive?device=${computerId}`,

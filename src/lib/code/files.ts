@@ -9,6 +9,11 @@ import type {
 	FilesStatusResult,
 } from "#lib/types/machineProtocol.ts";
 import superjson from "superjson";
+import type { z } from "zod";
+import type {
+	listWorkspacesEndpoint,
+	suggestWorkspaceFoldersEndpoint,
+} from "#lib/api/v3/workspaces.ts";
 import {
 	filesContent,
 	filesDelete,
@@ -25,19 +30,25 @@ import {
 	filesUploadCommit,
 	filesWrite,
 	filesZip,
-	workspacesArchive,
-	workspacesCreate,
-	workspacesList,
-	workspacesSuggest,
-	workspacesTitle,
 } from "#lib/codeContract.ts";
 import { UPLOAD_CHUNK_BYTES } from "#lib/constants/transfer.ts";
 import type { CodeDirectory, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 import { CodeApiError, call, request, root, unwrap, urlFor } from "#lib/code/client.ts";
+import { codeError, codeV3, where } from "#lib/code/v3.ts";
+import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+
+type Page = z.output<typeof listWorkspacesEndpoint.response>;
 
 /** Working directories the daemon serves agents from. */
 export async function listWorkspaces(deviceId: string): Promise<{ workspaces: CodeWorkspace[] }> {
-	return call(workspacesList, { query: { device: deviceId } });
+	const workspaces: CodeWorkspace[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = await codeV3<Page>(`/workspaces?${where(deviceId, { limit: "200", cursor })}`);
+		workspaces.push(...page.items);
+		cursor = page.nextCursor ?? undefined;
+	} while (cursor);
+	return { workspaces };
 }
 
 /** Directory autocomplete for the "Add workspace" dialog's path field, as
@@ -46,7 +57,10 @@ export async function suggestWorkspaceDirectories(
 	deviceId: string,
 	prefix: string
 ): Promise<{ directories: CodeDirectory[] }> {
-	return call(workspacesSuggest, { query: { prefix, device: deviceId } });
+	const { items } = await codeV3<z.output<typeof suggestWorkspaceFoldersEndpoint.response>>(
+		`/workspaces/folders?${where(deviceId, { prefix })}`
+	);
+	return { directories: items };
 }
 
 /** A workspace backed by an existing directory on the daemon's machine, or
@@ -54,10 +68,15 @@ export async function suggestWorkspaceDirectories(
 export async function createWorkspace(
 	deviceId: string,
 	input:
-		| { path: string; title?: string }
-		| { worktree: { from: string; branch: string; base?: string }; title?: string }
+		{ path: string; title?: string } | { worktree: { from: string; branch: string; base?: string } }
 ): Promise<{ workspace: CodeWorkspace }> {
-	return call(workspacesCreate, { query: { device: deviceId }, body: input });
+	const workspace = await codeV3<CodeWorkspace>("/workspaces", {
+		method: "POST",
+		body: { computerId: deviceId, ...input },
+		badInput:
+			"Expected { path, title? } with an absolute path, or { worktree: { from, branch, base? }, title? }.",
+	});
+	return { workspace };
 }
 
 /** One directory of a workspace, read-only (the /code explorer, ADR 0090). */
@@ -319,11 +338,21 @@ export async function archiveWorkspace(
 	workspaceId: string,
 	options?: { removeWorktree?: boolean; force?: boolean }
 ): Promise<{ ok: boolean }> {
-	return call(workspacesArchive, {
-		params: { id: workspaceId },
-		query: { device: deviceId },
-		body: options ?? {},
+	const query = where(deviceId, {
+		workspaceId,
+		removeWorktree: options?.removeWorktree ? "true" : undefined,
+		force: options?.force ? "true" : undefined,
 	});
+	try {
+		await apiV3(`/workspaces?${query}`, { method: "DELETE" });
+	} catch (err) {
+		// git's own words for why it kept the worktree, not the API's note for an app's author.
+		if (err instanceof ApiV3Error && typeof err.details.output === "string") {
+			throw new CodeApiError(err.details.output, err.status, err.code);
+		}
+		throw codeError(err);
+	}
+	return { ok: true };
 }
 
 /** Rename a workspace: the daemon's setWorkspaceTitle, answering the title
@@ -333,9 +362,12 @@ export async function renameWorkspace(
 	workspaceId: string,
 	title: string | null
 ): Promise<{ title: string | null }> {
-	return call(workspacesTitle, {
-		params: { id: workspaceId },
-		query: { device: deviceId },
-		body: { title },
+	// No name to record: the daemon is not asked.
+	if (!title) return { title: null };
+	const workspace = await codeV3<CodeWorkspace>("/workspaces", {
+		method: "PATCH",
+		body: { computerId: deviceId, workspaceId, name: title },
+		badInput: "Expected { title: string | null }.",
 	});
+	return { title: workspace.name };
 }
