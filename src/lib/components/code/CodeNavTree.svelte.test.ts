@@ -697,7 +697,7 @@ describe("CodeNavTree session state", () => {
 	const row = (screen: Awaited<ReturnType<typeof mount>>, id: string) =>
 		screen.baseElement.querySelector(`a[title="Agent ${id}"]`) as HTMLElement;
 
-	it("draws running, needs-you and error as icons with words for a screen reader, and idle as nothing", async () => {
+	it("marks running and needs-you in words, error as an icon, and idle as nothing", async () => {
 		AGENTS.d1 = [
 			{ ...agent("a1", "w1"), state: "running" },
 			{ ...agent("a2", "w1"), state: "waiting-permission" },
@@ -711,7 +711,7 @@ describe("CodeNavTree session state", () => {
 		const state = (id: string) => row(screen, id).querySelector("[data-state]");
 		expect(state("a1")?.getAttribute("data-state")).toBe("running");
 		expect(state("a1")?.querySelector("svg")?.getAttribute("class")).toContain("animate-spin");
-		expect(state("a1")?.textContent?.trim()).toBe("Running");
+		expect(state("a1")?.textContent?.trim()).toBe("Working");
 		expect(state("a2")?.getAttribute("data-state")).toBe("needs-you");
 		expect(state("a2")?.className).toContain("text-warn");
 		expect(state("a2")?.textContent?.trim()).toBe("Needs you");
@@ -722,6 +722,22 @@ describe("CodeNavTree session state", () => {
 		expect(state("a5")).toBeNull();
 		// The old status dot is gone.
 		expect(row(screen, "a4").querySelector(".rounded-full")).toBeNull();
+		AGENTS.d1 = [agent("a1", "w1"), agent("a2", "w1")];
+	});
+
+	it("shows the mark instead of the age on a top-level row, and keeps icons on nested rows", async () => {
+		const updatedAt = new Date(Date.now() - 2 * 3600_000).toISOString();
+		AGENTS.d1 = [
+			{ ...agent("a1", "w1"), state: "running", updatedAt },
+			{ ...agent("a2", "w1"), parentId: "a1", state: "running", updatedAt },
+		];
+		go("");
+		const screen = await mount([device("d1")]);
+		await expect.element(screen.getByText("Agent a2")).toBeVisible();
+		expect(row(screen, "a1").querySelector('[data-testid="session-age"]')).toBeNull();
+		expect(row(screen, "a1").textContent).toContain("Working");
+		expect(row(screen, "a2").querySelector('[data-testid="session-age"]')).not.toBeNull();
+		expect(row(screen, "a2").querySelector("[data-state] .sr-only")).not.toBeNull();
 		AGENTS.d1 = [agent("a1", "w1"), agent("a2", "w1")];
 	});
 

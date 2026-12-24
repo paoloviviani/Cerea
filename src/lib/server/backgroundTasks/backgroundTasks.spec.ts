@@ -235,7 +235,40 @@ afterEach(async () => {
 	await abortRunsOf(rows.map((r) => r.conversationId));
 });
 
+describe("listTasks", () => {
+	it("lists the newest ones where there are more than it takes, oldest first", async () => {
+		const userId = new ObjectId();
+		const conversationId = new ObjectId();
+		await collections.backgroundTasks.insertMany(
+			Array.from({ length: 52 }, (_, i) => ({
+				_id: new ObjectId(),
+				userId,
+				conversationId,
+				title: `Task ${i}`,
+				task: "brief",
+				tools: [],
+				state: "done" as const,
+				thread: [],
+				runs: 1,
+				createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+				updatedAt: new Date(),
+			}))
+		);
+		const titles = (await listTasks(userId, conversationId)).map((task) => task.title);
+		expect(titles).toHaveLength(50);
+		expect(titles[0]).toBe("Task 2");
+		expect(titles.at(-1)).toBe("Task 51");
+	});
+});
+
 describe("task_start and the run", () => {
+	it("says that an empty list is about background tasks, not sub-agents", async () => {
+		const { list } = toolsFor({} as NestedAgentDeps);
+		expect(text(await list.execute({}, ctxFor(new ObjectId())))).toContain(
+			"sub-agents are listed by helpers"
+		);
+	});
+
 	it("returns at once, runs to the end, keeps the thread and wakes the chat", async () => {
 		const conversationId = await seedConversation();
 		const { openai } = scripted([

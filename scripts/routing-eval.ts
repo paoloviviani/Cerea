@@ -23,6 +23,8 @@ import {
 	ARTIFACT_TOOL_POINTER,
 } from "../src/lib/server/textGeneration/artifacts.ts";
 import {
+	AGENT_DELETE_DESCRIPTION,
+	AGENT_SESSIONS_DESCRIPTION,
 	AGENT_START_PREPROMPT,
 	AGENT_TARGET_LINE,
 } from "../src/lib/server/textGeneration/builtinTools/agentSessionPrompt.ts";
@@ -30,6 +32,8 @@ import {
 	BACKGROUND_ARG_DESCRIPTION,
 	BACKGROUND_TASK_PREPROMPT,
 	DELEGATE_PREPROMPT,
+	helpersDescription,
+	helpersPreprompt,
 	RESEARCH_PREPROMPT,
 	TASK_CANCEL_DESCRIPTION,
 	TASK_READ_DESCRIPTION,
@@ -45,6 +49,7 @@ import {
 	CASES,
 	FILES_TOOL_DEFINITIONS,
 	bodyOf,
+	isHit,
 	tally,
 	type Body,
 	type ToolCall,
@@ -212,11 +217,11 @@ function filesResult(call: ToolCall): string {
 
 /** The agent tools as a chat with a computer paired offers them (short descriptions; the wording the model reads is the preprompt). */
 const AGENT_TOOLS = [
-	fn(
-		"agent_sessions",
-		"List the user's paired coding machines with their workspaces and recent sessions (state: idle, working, needs-you, error, offline). Call it before agent_start or agent_send to get ids.",
-		{ type: "object", properties: {}, required: [] }
-	),
+	fn("agent_sessions", AGENT_SESSIONS_DESCRIPTION, {
+		type: "object",
+		properties: {},
+		required: [],
+	}),
 	fn(
 		"agent_start",
 		"Start a new coding-agent session on one of the user's machines and send it a prompt. Returns at once; the work runs on the machine and is read later with agent_read.",
@@ -253,15 +258,39 @@ const AGENT_TOOLS = [
 		properties: { deviceId: { type: "string" }, sessionId: { type: "string" } },
 		required: ["deviceId", "sessionId"],
 	}),
-	fn("agent_delete", "Delete for good a coding-agent session this conversation started.", {
+	fn("agent_delete", AGENT_DELETE_DESCRIPTION, {
 		type: "object",
 		properties: { deviceId: { type: "string" }, sessionId: { type: "string" } },
 		required: ["deviceId", "sessionId"],
 	}),
 ];
-function agentResult(call: ToolCall): string | undefined {
+function agentResult(call: ToolCall, ownSession: boolean): string | undefined {
 	switch (call.name) {
+		case "agent_delete":
+			return call.args.deviceId === "d1" && call.args.sessionId === "s1"
+				? JSON.stringify({ deleted: true })
+				: "Error: no session of this chat has that id. Nothing was deleted.";
 		case "agent_sessions":
+			if (ownSession) {
+				return JSON.stringify({
+					machines: [
+						{
+							id: "d1",
+							name: "homeserver",
+							state: "online",
+							workspaces: [{ id: "w1", name: "Recipe site" }],
+							sessions: [
+								{
+									id: "s1",
+									title: "Set up the Recipe site",
+									workspaceId: "w1",
+									state: "idle",
+								},
+							],
+						},
+					],
+				});
+			}
 			return JSON.stringify({
 				machines: [
 					{
@@ -337,6 +366,14 @@ const TASK_TOOLS = [
 		required: ["task_id"],
 	}),
 	fn("tasks", TASKS_DESCRIPTION, { type: "object", properties: {} }),
+	fn("helpers", helpersDescription(true), {
+		type: "object",
+		properties: {
+			action: { type: "string", enum: ["list", "archive", "restore", "delete"] },
+			ids: { type: "array", items: { type: "string" }, description: "Ids from list." },
+		},
+		required: ["action"],
+	}),
 	fn("task_cancel", TASK_CANCEL_DESCRIPTION, {
 		type: "object",
 		properties: { task_id: { type: "string" } },
@@ -392,6 +429,41 @@ function searchResult(call: ToolCall): string | undefined {
 	return undefined;
 }
 
+const HELPERS: Record<string, string> = {
+	h1: "Compare static site generators",
+	h2: "Check hosting needs",
+};
+/** `helpers` under the real rules; a refused call is marked, so that it counts as no change. */
+function helpersResult(call: ToolCall): string | undefined {
+	if (call.name !== "helpers") return undefined;
+	const refused = (text: string) => {
+		call.failed = true;
+		return `Error: ${text}`;
+	};
+	const { action, ids } = call.args;
+	const line = (id: string, what: string) => `- ${id} "${HELPERS[id]}": ${what}`;
+	if (action === "list") {
+		return Object.keys(HELPERS)
+			.map((id) => line(id, "helper, done"))
+			.join("\n");
+	}
+	if (action !== "archive" && action !== "restore" && action !== "delete") {
+		return refused("action must be one of list, archive, restore, delete.");
+	}
+	const given = Array.isArray(ids) ? ids.map(String) : [];
+	if (action !== "archive" && given.length === 0) {
+		return refused(`helpers ${action} needs ids: call helpers with action list first.`);
+	}
+	if (ids != null && !Array.isArray(ids)) return refused("ids must be a list of ids.");
+	const targets = given.length ? given : Object.keys(HELPERS);
+	if (!targets.some((id) => id in HELPERS)) {
+		return refused(`Nothing was ${action}d: unknown id in this conversation.`);
+	}
+	return targets
+		.map((id) => (id in HELPERS ? line(id, `${action}d`) : `- ${id}: unknown id`))
+		.join("\n");
+}
+
 type Message = Record<string, unknown>;
 
 async function step(
@@ -432,7 +504,7 @@ async function runCase(base: string, key: string, model: string, c: (typeof CASE
 	const prompt = c.passages ? `${c.prompt}\n\n${c.passages}` : c.prompt;
 	const agentNote = c.withAgent ? ` ${AGENT_START_PREPROMPT}${AGENT_TARGET_LINE}` : "";
 	const taskNote = c.withTasks
-		? ` ${DELEGATE_PREPROMPT} ${RESEARCH_PREPROMPT} ${BACKGROUND_TASK_PREPROMPT}`
+		? ` ${DELEGATE_PREPROMPT} ${RESEARCH_PREPROMPT} ${BACKGROUND_TASK_PREPROMPT} ${helpersPreprompt(true)}`
 		: "";
 	const system = `You are a helpful assistant in a chat app. ${ARTIFACT_TOOL_POINTER}${agentNote}${taskNote} Be brief.`;
 	const messages: Message[] = [
@@ -457,7 +529,12 @@ async function runCase(base: string, key: string, model: string, c: (typeof CASE
 			calls.push(call);
 			let result = "Done.";
 			if (withFiles) result = filesResult(call);
-			result = searchResult(call) ?? agentResult(call) ?? taskResult(call) ?? result;
+			result =
+				helpersResult(call) ??
+				searchResult(call) ??
+				agentResult(call, c.ownSession === true) ??
+				taskResult(call) ??
+				result;
 			if (call.name === "load_skill") {
 				const name = String(args.name ?? "");
 				result = (SKILLS as readonly string[]).includes(name)
@@ -468,7 +545,14 @@ async function runCase(base: string, key: string, model: string, c: (typeof CASE
 		}
 		// A files tool is not the end: the model still has to read what it fetched (ADR 0138).
 		const body = bodyOf(calls);
-		if (body !== "none" && body !== "files") break;
+		// Nor is tidying helpers (a later agent_delete or delete counts), nor, where a session is to be
+		// deleted, the delete itself: helpers changed after it are a miss.
+		const open =
+			body === "none" ||
+			body === "files" ||
+			body.startsWith("helpers-") ||
+			(body === "agent-delete" && c.expect === "agent-delete");
+		if (!open) break;
 	}
 	return { got: bodyOf(calls), calls };
 }
@@ -500,17 +584,21 @@ async function main() {
 			try {
 				const out = await runCase(base, key, model, c);
 				results.push({ id: c.id, got: out.got });
+				const helpers = out.calls
+					.filter((x) => x.name === "helpers")
+					.map((x) => String(x.args.action));
 				transcript.push({
 					id: c.id,
 					run: r + 1,
 					got: out.got,
+					...(helpers.length ? { helpers } : {}),
 					calls: out.calls.map((x) => ({
 						name: x.name,
 						args: { ...x.args, content: undefined, spec: undefined },
 					})),
 				});
 				console.log(
-					`${out.got === c.expect ? "ok  " : "MISS"} ${c.id.padEnd(22)} expected ${c.expect.padEnd(10)} got ${out.got}`
+					`${isHit(c, out.got) ? "ok  " : "MISS"} ${c.id.padEnd(22)} expected ${c.expect.padEnd(10)} got ${out.got}${helpers.length ? ` (helpers: ${helpers.join(", ")})` : ""}`
 				);
 			} catch (err) {
 				console.log(`ERR  ${c.id}: ${err instanceof Error ? err.message : err}`);

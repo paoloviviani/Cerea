@@ -11,9 +11,9 @@
  *    poll tick);
  *  - a device that finishes connecting *after* the tree is already mounted
  *    and polling;
- *  - switching the sidebar from Chats to Agents (a client-side mount, no
+ *  - opening the sidebar's Computers branch (a client-side mount, no
  *    navigation) when the device was already paired and populated before
- *    that switch.
+ *    that.
  *
  * All three exercise the same fix: `CodeNavTree`'s `$effect` that loads a
  * newly-loadable device's subtree immediately, and its per-device
@@ -24,7 +24,7 @@
 import { randomUUID } from "node:crypto";
 import superjson from "superjson";
 import type { Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE, E2E_APP_URL } from "./fixtures";
+import { test, expect, E2E_APP_BASE, E2E_APP_URL, openComputers } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
 const apiRoot = `${E2E_APP_URL}/api/v2/code`;
@@ -75,7 +75,9 @@ async function addSession(page: Page, deviceId: string, workspaceId: string): Pr
 	expect(res.ok()).toBe(true);
 }
 
-const firstAgentRow = (page: Page) => page.locator('a[href*="&agent="]').first();
+// Scoped to the tree: the sidebar's list links a standalone session too.
+const firstAgentRow = (page: Page) =>
+	page.getByTestId("device-rail").locator('a[href*="&agent="]').first();
 
 test.describe("the /code tree appears without a manual reload", () => {
 	test.skip(!opencodeAvailable(), "needs the opencode binary on PATH");
@@ -102,7 +104,7 @@ test.describe("the /code tree appears without a manual reload", () => {
 
 		// The tree mounts and starts polling before the machine exists at all.
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByRole("navigation").getByText("No paired computers")).toBeVisible();
 
 		machine = await startMachine({ sub });
@@ -117,7 +119,7 @@ test.describe("the /code tree appears without a manual reload", () => {
 		await expect(firstAgentRow(page)).toBeVisible({ timeout: 20_000 });
 	});
 
-	test("switching from Chats to Agents shows an already-populated device without a reload", async ({
+	test("opening Computers shows an already-populated device without a reload", async ({
 		page,
 		db,
 		session,
@@ -136,16 +138,16 @@ test.describe("the /code tree appears without a manual reload", () => {
 		await addSession(page, deviceId, workspaceId);
 
 		// The one navigation in this test: a fresh load of the chat home,
-		// where the sidebar starts on Chats (never mounts CodeNavTree yet) —
-		// confirmed by the agent row's absence before the switch below.
+		// where Computers is closed (CodeNavTree is not mounted yet) —
+		// confirmed by the tree row's absence before opening it below.
 		await page.goto(`${E2E_APP_BASE}/`);
-		await expect(page.getByTestId("sidebar-view-chats")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Expand Computers" })).toBeVisible();
 		await expect(firstAgentRow(page)).toHaveCount(0);
 
-		// A client-side switch, not a navigation: CodeNavTree mounts for the
+		// A client-side open, not a navigation: CodeNavTree mounts for the
 		// first time in this tab right here, with the device already paired,
 		// online and populated.
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(firstAgentRow(page)).toBeVisible({ timeout: 2_000 });
 	});
 
@@ -159,7 +161,7 @@ test.describe("the /code tree appears without a manual reload", () => {
 		machine = await startMachine({ sub });
 
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		const deviceId = await waitForDeviceStatus(page, machine.name, "pending");
 		await confirmDevice(page, deviceId);
 		const workspaceId = await addWorkspace(page, deviceId, machine.workspace);

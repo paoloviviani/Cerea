@@ -9,7 +9,14 @@
  */
 import { randomUUID } from "node:crypto";
 import { paneButton } from "./codePanes";
-import { test, expect, E2E_APP_BASE, E2E_APP_URL, MOCK_OIDC_ISSUER } from "./fixtures";
+import {
+	test,
+	expect,
+	E2E_APP_BASE,
+	E2E_APP_URL,
+	MOCK_OIDC_ISSUER,
+	openComputers,
+} from "./fixtures";
 import { seedUser } from "./machineHarness";
 import { FakeMachine } from "./fake-machine";
 import type { Page } from "playwright/test";
@@ -53,7 +60,7 @@ async function connectFakeMachine(
 
 async function pairAndOpenWorkspace(page: Page, name: string) {
 	await page.goto(`${E2E_APP_BASE}/code`);
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 	await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 	await page.getByRole("button", { name: "Confirm this computer" }).click();
 	await page.getByRole("button", { name: "Add a workspace to this computer" }).click();

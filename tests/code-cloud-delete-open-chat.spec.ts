@@ -5,7 +5,7 @@
  * controls still answer.
  */
 import type { Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { seedUser } from "./machineHarness";
 import type { FakeMachine } from "./fake-machine";
 import { SUB, connectEnvironment, control, seedGrant } from "./cloudHarness";
@@ -40,7 +40,7 @@ test("Stop then Delete with the environment's chat open leaves the page usable a
 	page.on("pageerror", (e) => errors.push(String(e)));
 	try {
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await page.getByTestId("cloud-create").first().click();
 		await expect(page.getByTestId("cloud-card")).toBeVisible();
 		await expect
@@ -63,7 +63,7 @@ test("Stop then Delete with the environment's chat open leaves the page usable a
 		await page.goto(
 			`${E2E_APP_BASE}/code?device=${device._id.toHexString()}&ws=ws-1&agent=agent-1`
 		);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByTestId("device-row")).toBeVisible({ timeout: 15_000 });
 
 		await page.getByRole("button", { name: "Computer settings" }).click();

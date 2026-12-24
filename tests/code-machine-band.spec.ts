@@ -6,7 +6,7 @@
  *
  * Set E2E_BAND_SHOTS=<dir> to also write the full-viewport screenshots the owner reviews.
  */
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Page } from "playwright/test";
 import superjson from "superjson";
 
@@ -115,7 +115,8 @@ async function open(page: Page) {
 	await page.goto(`${E2E_APP_BASE}/code?device=d-nas`);
 	// On a phone the panel is in the drawer; on a wider screen it is already beside the page.
 	if ((page.viewportSize()?.width ?? 0) < 768)
-		await page.getByRole("button", { name: "Open Agents panel" }).click();
+		await page.getByRole("button", { name: "Open Computers" }).click();
+	await openComputers(page);
 	await expect(page.locator('[data-testid="device-band"]:visible')).toHaveCount(3 + 1);
 }
 

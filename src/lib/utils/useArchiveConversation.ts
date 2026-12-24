@@ -15,6 +15,7 @@ import { m } from "#lib/paraglide/messages.js";
 import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 import { projectsChanged } from "#lib/stores/projectsRevision.ts";
+import { chatsChanged } from "#lib/stores/codeSessionChats.svelte.ts";
 
 export function useArchiveConversation() {
 	const convs = useConversationsStore();
@@ -24,6 +25,8 @@ export function useArchiveConversation() {
 	async function patch(id: string, archived: boolean): Promise<{ leftProject: boolean } | null> {
 		try {
 			const chat = await changeChat(id, { archived });
+			// An archived chat's sessions stand on their own; unarchived, they are its again.
+			chatsChanged();
 			return { leftProject: chat.leftProject === true };
 		} catch {
 			return null;

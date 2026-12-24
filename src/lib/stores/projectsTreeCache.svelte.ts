@@ -21,9 +21,8 @@ export const PROJECTS_CACHE_STALE_MS = 8_000;
 
 /**
  * The sidebar's Projects tree, kept for the browser session
- * (stale-while-revalidate). The branch unmounts whenever the Agents view is
- * shown, and its rows used to be component state, so every return to Chats
- * began on a "Loading..." row and filled in again. Memory only, per user:
+ * (stale-while-revalidate): as component state, the rows began on a
+ * "Loading..." row at every remount of the sidebar. Memory only, per user:
  * sign-out and an account switch drop it. Only the caller's own chats are ever
  * in it, because the endpoints it reads list nothing else.
  */

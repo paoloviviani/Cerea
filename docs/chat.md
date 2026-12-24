@@ -15,11 +15,17 @@ a chat title, reading a document, a search) is charged to you and your billing g
 
 ![A new chat: the logo and name above the composer, with the starter suggestions.](assets/screenshots/chat-new-chat.webp)
 
-The sidebar has the logo at the top (it goes home), then the **Chats | Recent | Agents** switch and
-a **New chat** button. **Agents** appears only where [coding agents](agent-machines.md) are on. In
-**Chats** there are two lists, **Projects** and **Chats**: click a name for the full page, and the
-arrow beside it to open or close the list. At the foot are **Tools**, **Resources** and your name.
+The sidebar has the logo at the top (it goes home) and a **New chat** button. Where
+[coding agents](agent-machines.md) are on, the arrow beside it also offers **New session**. Below
+are **Projects** and **Computers** (with agents): click a name for the full page, and the arrow
+beside it to open or close the list. Then comes one list of your chats and agent sessions, newest
+first, under date headings. At the foot are **Tools**, **Resources** and your name.
 
+- A chat in a project shows the project's name, and is in the project too.
+- A chat that started agent sessions shows **Needs you** or **Working**. Opening a chat marked
+  **Needs you** takes you to what the agent asks.
+- A session you started yourself has its own row, with its computer's name, for 30 days after it was
+  last active.
 - Click your name for a small usage summary, **Settings**, **Admin** (administrators), **Console**
   (where you may use it), the theme switch, **Reload** and **Sign out**.
 - Press Ctrl-K (⌘K on a Mac) to jump to a chat, project, agent session, schedule or settings page by
@@ -27,16 +33,9 @@ arrow beside it to open or close the list. At the foot are **Tools**, **Resource
 - A chat keeps the model it was started with.
 - [Projects](knowledge.md) group chats that share instructions and knowledge.
 
-### Recent
-
-**Recent** is one list, newest first, of what you worked in lately: chats, including chats in
-projects, and, where agents are on, agent sessions (with their computer and a green dot while it is
-connected). It holds what was active in the last **48 hours**, filled up to ten items with older
-ones. A chat counts from the last time you wrote in it or an answer finished.
-
 ### Find a chat
 
-The **Chats** page lists all your chats, newest first, with title, last use, model and project. Type
+The **Chats** page (**All chats** in the sidebar) lists all your chats, newest first, with title, last use, model and project. Type
 in the search box to narrow it.
 
 - Titles are searched as you type. What you and the assistant wrote is searched once you finish a
