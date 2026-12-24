@@ -17,6 +17,10 @@ test("an approval appears because of an event, sooner than the poll", async ({ p
 	let reads = 0;
 	// A stubbed route cannot stay open, so the page's own `fetch` answers the stream.
 	await page.addInitScript(() => {
+		// The test server speaks HTTP/1.1, over which the page opens no stream.
+		Object.defineProperty(PerformanceResourceTiming.prototype, "nextHopProtocol", {
+			get: () => "h2",
+		});
 		const real = window.fetch.bind(window);
 		const encoder = new TextEncoder();
 		window.fetch = async (input, init) => {

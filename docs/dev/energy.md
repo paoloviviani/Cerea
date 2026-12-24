@@ -17,7 +17,7 @@ request when nothing can have changed.
   about a minute while the tab's one event stream is healthy, except for a
   computer with an agent at work ([code-panel.md](code-panel.md)).
 - **The event stream has a standing cost.** Every visible window of a user with
-  coding agents switched on holds one `GET /api/v3/events`, on any page, also when nothing is
+  coding agents switched on, if it came over HTTP/2 or later, holds one `GET /api/v3/events`, on any page, also when nothing is
   happening. In the browser that is one open connection, a heartbeat comment
   after 15 s of quiet, and a reconnect every 10 minutes that reads the lists
   again. On the server each takes one of the user's 24 stream places, and each

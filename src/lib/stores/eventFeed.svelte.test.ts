@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { codeReauth, resetCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { resetAppResume } from "#lib/utils/appResume.ts";
-import { fakeEventFeed } from "./__tests__/fakeEventFeed.ts";
+import { cameOver, fakeEventFeed } from "./__tests__/fakeEventFeed.ts";
 import {
 	coalesced,
 	eventFeed,
@@ -58,6 +58,25 @@ describe("the one event stream", () => {
 		b();
 		await tick(120_000);
 		expect(server.open()).toBe(0);
+		expect(server.state.attempts).toBe(1);
+	});
+
+	it.each(["http/1.1", ""])("stays closed when the page came over %j", async (protocol) => {
+		cameOver(protocol);
+		listen();
+		await tick(120_000);
+		show(false);
+		show(true);
+		window.dispatchEvent(new Event("online"));
+		await tick(120_000);
+		expect(server.state.attempts).toBe(0);
+		expect(eventFeed.healthy).toBe(false);
+	});
+
+	it.each(["h2", "h3"])("opens when the page came over %s", async (protocol) => {
+		cameOver(protocol);
+		listen();
+		await tick();
 		expect(server.state.attempts).toBe(1);
 	});
 

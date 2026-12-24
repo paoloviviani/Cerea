@@ -215,7 +215,10 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   nothing on screen wants is not read; its tree is read at the next tick once something does. Events ask for a computer's
   tree at most every 2.5 s; asks are never held back. A network change (`online`) opens the stream
   anew, at most once per 3 s and without resetting the wait after failures.
-- **Connections.** Without HTTP/2 a browser allows about six per host, over all tabs. A healthy
+- **Connections.** Without HTTP/2 a browser allows six per host, over all windows, and two
+  windows that follow a reply would already leave none for a save. So the stream opens only when
+  the page came over HTTP/2 or later (`nextHopProtocol`); otherwise the polls keep their 8 s. A
+  proxy that speaks HTTP/1.1 to browsers, or a plain `http://` address, means no stream. A healthy
   stream replaces the two background tails of waiting sessions (`codeAsks`), so a tab holds no
   more long-lived connections than before when something waits, and hidden tabs drop it.
 - **The sidebar's Projects tree outlives the branch (stale-while-revalidate).**

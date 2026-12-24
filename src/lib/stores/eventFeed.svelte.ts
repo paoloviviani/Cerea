@@ -6,6 +6,9 @@
  * subscribers are told to read everything again (`resync`). `healthy` says that a snapshot with
  * agent sessions is in and the stream is being heard; whoever slows a poll down for the stream
  * must go back to its usual speed when it is not (`feedCovers`).
+ *
+ * Over HTTP/1.1 it stays closed and the polls do all the work: a browser then has six connections
+ * per host for all its windows, and two windows with a reply each would leave none for a save.
  */
 import { browser } from "$app/env";
 import { flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
@@ -53,6 +56,20 @@ export function feedCovers(readAt: number): boolean {
 	return eventFeed.healthy && Date.now() - readAt < FEED_SLOW_MS;
 }
 
+/** Whether requests share a connection (HTTP/2 and later). Unknown, as from a cached page, is no. */
+function sharesConnection(): boolean {
+	const entries = [
+		...performance.getEntriesByType("navigation"),
+		...performance.getEntriesByType("resource"),
+	] as PerformanceResourceTiming[];
+	const known = entries.find(
+		(entry) =>
+			entry.nextHopProtocol &&
+			(entry.entryType === "navigation" || entry.name.startsWith(`${location.origin}/`))
+	);
+	return !!known && /^h[23]/.test(known.nextHopProtocol);
+}
+
 interface Subscription {
 	listener: (event: FeedEvent) => void;
 	/** Hears the stream when someone else has it open; does not open it. */
@@ -80,7 +97,7 @@ function emit(event: FeedEvent) {
 }
 
 function open() {
-	if (connection || document.hidden) return;
+	if (connection || document.hidden || !sharesConnection()) return;
 	connection = new AbortController();
 	void follow(connection.signal);
 }

@@ -3,6 +3,15 @@ import { vi } from "vitest";
 
 const encoder = new TextEncoder();
 
+/** What the browser says of how the page came: the stream opens over HTTP/2 and later only. */
+export function cameOver(protocol: string) {
+	vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
+		type === "navigation"
+			? [{ entryType: type, name: location.href, nextHopProtocol: protocol } as never]
+			: []
+	);
+}
+
 /** `elsewhere` answers every other address. */
 export function fakeEventFeed(elsewhere?: (url: string) => Response) {
 	const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
@@ -31,6 +40,7 @@ export function fakeEventFeed(elsewhere?: (url: string) => Response) {
 		);
 	});
 	vi.stubGlobal("fetch", fetch);
+	cameOver("h2");
 	const write = (text: string) => streams.at(-1)?.enqueue(encoder.encode(text));
 	const send = (event: string, data: object = {}) =>
 		write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
