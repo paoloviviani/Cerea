@@ -85,8 +85,8 @@ itself, can archive but not delete, also after you approve something in it.
 
 ### What a helper did
 
-**Open transcript** on the card, or the **Helpers** list in the **In this chat** panel, shows in the
-side pane what it was asked, what it wrote and each tool call, with arguments and result. A failed or
+**Open transcript** on the card, or **Open** on its row in the **In this chat** panel (under
+**Helpers**, or **Completed** once it is done), shows in the side pane what it was asked, what it wrote and each tool call, with arguments and result. A failed or
 refused call shows why. It updates while the helper works. Recognised passwords and keys are hidden
 (not all may be), long results are shortened, and the transcript is kept as long as the chat, unless
 you [delete it](artifacts.md#archive-or-delete).
