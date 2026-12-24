@@ -57,8 +57,19 @@ function computer(row: DeviceStub) {
 	};
 }
 
+/**
+ * The server's event stream knows nothing of computers and lists stubbed in the page, so it says
+ * nothing when a spec changes them. Ending it at once leaves the page to its polls.
+ */
+export async function noEventStream(page: Page) {
+	await page.route("**/api/v3/events", (route) =>
+		route.fulfill({ contentType: "text/event-stream", body: "" })
+	);
+}
+
 /** Answers the panel's list of computers. */
 export async function routeComputers(page: Page, rows: DeviceStub[] | (() => DeviceStub[])) {
+	await noEventStream(page);
 	await page.route("**/api/v3/computers?*", (route) =>
 		route.fulfill({
 			contentType: "application/json",

@@ -8,6 +8,12 @@ import { codeEnrollment } from "#lib/stores/codeEnrollment.svelte.ts";
 import { onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { clearSessionChats } from "#lib/stores/codeSessionChats.svelte.ts";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
+import {
+	coalesced,
+	feedCovers,
+	subscribeFeed,
+	type FeedEvent,
+} from "#lib/stores/eventFeed.svelte.ts";
 
 /** One paired device's live subtree, read through the proxy. */
 export interface DeviceSubtree {
@@ -72,8 +78,11 @@ export function loadDeviceTree(deviceId: string, opts: { force?: boolean } = {})
 }
 
 const inflight = new Map<string, Promise<void>>();
+/** When each computer's last read began. */
+const lastReadAt = new Map<string, number>();
 
 async function readDeviceTree(deviceId: string): Promise<void> {
+	lastReadAt.set(deviceId, Date.now());
 	const seq = (seqs.get(deviceId) ?? 0) + 1;
 	seqs.set(deviceId, seq);
 	const gen = generation;
@@ -128,21 +137,60 @@ function withUnlisted(
 /** One interval for every mounted consumer (the sidebar, each
  * chat's agent cards): it asks each device that any of them still wants once
  * per tick, however many are mounted, stops with the last one, and — being a
- * `visibleInterval` — asks nothing while the tab is hidden. */
+ * `visibleInterval` — asks nothing while the tab is hidden. While the event
+ * stream is healthy a whole, answering device is read when the stream says so,
+ * and by the poll only about once a minute. */
 export const TREE_POLL_MS = CODE_CACHE_STALE_MS;
 const pollWanted = new Set<() => Iterable<string>>();
 let stopTreePoll: (() => void) | null = null;
+
+function wantedIds(): Set<string> {
+	const ids = new Set<string>();
+	for (const get of pollWanted) for (const id of get()) ids.add(id);
+	return ids;
+}
+
+/** A read for an event: one begun before it may not show what it announced. */
+const rereads = new Map<string, ReturnType<typeof coalesced>>();
+function rereadTree(deviceId: string): void {
+	let reread = rereads.get(deviceId);
+	if (!reread) {
+		reread = coalesced(async () => {
+			await inflight.get(deviceId);
+			await loadDeviceTree(deviceId);
+		});
+		rereads.set(deviceId, reread);
+	}
+	void reread.run();
+}
+
+function onFeed(event: FeedEvent) {
+	if (event.kind === "resync") {
+		for (const id of wantedIds()) rereadTree(id);
+	} else if (event.kind === "agent" || event.kind === "computer") {
+		if (wantedIds().has(event.computerId)) rereadTree(event.computerId);
+	}
+}
 
 export function useCodeTreePoll(wanted: () => Iterable<string>): () => void {
 	// A fresh entry per subscription, so two consumers with the same getter are two refs.
 	const entry = () => wanted();
 	pollWanted.add(entry);
 	if (!stopTreePoll) {
-		stopTreePoll = visibleInterval(() => {
-			const ids = new Set<string>();
-			for (const get of pollWanted) for (const id of get()) ids.add(id);
-			for (const id of ids) void loadDeviceTree(id);
+		const offFeed = subscribeFeed(onFeed);
+		const stopPoll = visibleInterval(() => {
+			for (const id of wantedIds()) {
+				const tree = codeTreeCache.trees[id];
+				const whole = tree && !tree.off && !tree.partial;
+				if (whole && feedCovers(lastReadAt.get(id) ?? 0)) continue;
+				void loadDeviceTree(id);
+			}
 		}, TREE_POLL_MS);
+		stopTreePoll = () => {
+			offFeed();
+			stopPoll();
+			rereads.clear();
+		};
 	}
 	return () => {
 		pollWanted.delete(entry);

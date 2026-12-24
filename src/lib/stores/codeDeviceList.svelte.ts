@@ -3,13 +3,20 @@ import { reconcileById } from "#lib/utils/reconcileById.ts";
 import { onAppResume } from "#lib/utils/appResume.ts";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 import { codeReauth, onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import {
+	coalesced,
+	feedCovers,
+	subscribeFeed,
+	type FeedEvent,
+} from "#lib/stores/eventFeed.svelte.ts";
 
 /**
  * The one shared poll of paired machines. `CodeNavTree` (the tree, every
  * mutation) and `CodePanel` (the empty-state / pending-approval branches)
  * are siblings that both need this list; before this store existed each
  * polled it separately every 8s (X4) — one interval, ref-counted across
- * however many consumers are mounted, replaces both.
+ * however many consumers are mounted, replaces both. While the event stream is
+ * healthy it says when the list changed, and the poll asks about once a minute.
  */
 export const codeDeviceList = $state<{
 	devices: CodeDeviceView[];
@@ -108,6 +115,13 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 	}
 }
 
+const reread = coalesced(() => refreshCodeDevices());
+let offFeed: (() => void) | null = null;
+
+function onFeed(event: FeedEvent) {
+	if (event.kind === "resync" || event.kind === "computer") void reread.run();
+}
+
 /** Call from `onMount`; call the returned function from its cleanup. The
  * interval runs while at least one consumer is mounted, and stops with the
  * last one — never zero, never more than one. `fast` keeps the full rate
@@ -117,11 +131,14 @@ export function useCodeDevicePoll(opts: { fast?: boolean } = {}): () => void {
 	if (opts.fast) fastRefs += 1;
 	if (refCount === 1) {
 		void refreshCodeDevices({ ifStale: true });
+		offFeed = subscribeFeed(onFeed);
 		// A hidden tab asks nothing (`visibleInterval` stops, and re-reads on
 		// return). With no machine paired nothing can change on its own (pairing
 		// and removing both re-read at once), so that case asks every fourth tick.
 		let emptyTicks = 0;
 		stopPoll = visibleInterval(() => {
+			// What the list says beyond the stream's news (last seen, credentials) waits.
+			if (feedCovers(codeDeviceList.fetchedAt)) return;
 			if (codeDeviceList.devices.length === 0 && !codeReauth.required && fastRefs === 0) {
 				emptyTicks += 1;
 				if (emptyTicks % EMPTY_POLL_EVERY !== 0) return;
@@ -145,6 +162,8 @@ export function useCodeDevicePoll(opts: { fast?: boolean } = {}): () => void {
 			stopPoll = null;
 			stopResume?.();
 			stopResume = null;
+			offFeed?.();
+			offFeed = null;
 		}
 	};
 }

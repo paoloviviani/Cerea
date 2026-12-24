@@ -1,4 +1,5 @@
 import type { Page, Route } from "playwright/test";
+import { noEventStream } from "./computersStub";
 
 // The panel's calls about agents, answered from rows written as the panel reads them. A spec gives
 // what a screen shows; the shape `/api/v3` sends is made here.
@@ -50,6 +51,7 @@ async function read(page: Page, path: string, agentId: string | null, body: Answ
 }
 
 export async function routeAgents(page: Page, body: Answer<{ agents: Row[] }>) {
+	await noEventStream(page);
 	await read(page, "", null, () => ({
 		items: body().agents.map(session),
 		nextCursor: null,
@@ -187,6 +189,7 @@ export async function routeApprovals(
 	pending: Answer<Row[]>,
 	answered: (body: Row) => void = () => {}
 ) {
+	await noEventStream(page);
 	await page.route("**/api/v3/agents/approvals*", (route) => {
 		if (route.request().method() === "POST") {
 			answered(route.request().postDataJSON() as Row);

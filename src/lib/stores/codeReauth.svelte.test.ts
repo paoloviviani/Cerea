@@ -357,13 +357,18 @@ describe("what the machines told us is dropped", () => {
 	});
 
 	it("re-reads the list the moment the app comes back", async () => {
-		const fetchSpy = vi.fn(async () => Response.json({ items: [], nextCursor: null }));
+		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) =>
+			Response.json({ items: [], nextCursor: null })
+		);
 		vi.stubGlobal("fetch", fetchSpy);
+		/** The list reads: the poll also opens the event stream. */
+		const reads = () =>
+			fetchSpy.mock.calls.filter(([url]) => String(url).includes("/computers")).length;
 		const stop = useCodeDevicePoll();
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+		await vi.waitFor(() => expect(reads()).toBe(1));
 		resetAppResume();
 		window.dispatchEvent(new Event("online"));
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+		await vi.waitFor(() => expect(reads()).toBe(2));
 		stop();
 	});
 });

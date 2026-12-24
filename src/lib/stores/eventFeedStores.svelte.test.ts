@@ -1,0 +1,268 @@
+/** What the lists of coding agents do with the event stream, and without it. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { codeAsks, useCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+import { codeDeviceList, useCodeDevicePoll } from "#lib/stores/codeDeviceList.svelte.ts";
+import {
+	codeTreeCache,
+	dropCachedTree,
+	useCodeTreePoll,
+} from "#lib/stores/codeTreeCache.svelte.ts";
+import { watchScheduleAttention } from "#lib/stores/scheduleAttention.svelte.ts";
+import { subscribeFeed } from "#lib/stores/eventFeed.svelte.ts";
+import { fakeEventFeed } from "./__tests__/fakeEventFeed.ts";
+
+const fake = vi.hoisted(() => ({
+	/** Each read of a computer's asks, by computer. */
+	reads: [] as string[],
+	/** Asks by computer. */
+	asks: {} as Record<string, string[]>,
+	/** How long a computer takes; `Infinity` answers only when cut off. */
+	slowMs: {} as Record<string, number>,
+	cut: [] as string[],
+	trees: [] as string[],
+	lists: 0,
+	schedules: 0,
+	open: new Set<string>(),
+}));
+
+vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
+	listPendingApprovals: async (deviceId: string, { signal }: { signal: AbortSignal }) => {
+		fake.reads.push(deviceId);
+		const asks = fake.asks[deviceId] ?? [];
+		const ms = fake.slowMs[deviceId] ?? 0;
+		if (ms) {
+			await new Promise<void>((resolve, reject) => {
+				if (ms !== Infinity) setTimeout(resolve, ms);
+				signal.addEventListener("abort", () => {
+					fake.cut.push(deviceId);
+					reject(new DOMException("aborted", "AbortError"));
+				});
+			});
+		}
+		return {
+			permissions: asks.map((id) => ({
+				sessionId: id,
+				sessionTitle: id,
+				workspaceId: "w1",
+				request: { id: `perm-${id}`, tool: "bash", patterns: [], always: [] },
+			})),
+			questions: [],
+		};
+	},
+	listWorkspaces: async () => ({ workspaces: [] }),
+	listAgents: async (deviceId: string) => {
+		fake.trees.push(deviceId);
+		return { agents: [] };
+	},
+	listDevices: async () => {
+		fake.lists += 1;
+		return { devices: [box("a"), box("b")] };
+	},
+	listSchedules: async () => {
+		fake.schedules += 1;
+		return { schedules: [] };
+	},
+}));
+
+vi.mock("#lib/codeAgentStream.ts", () => ({
+	async *codeAgentStream(_device: string, session: string, signal: AbortSignal) {
+		fake.open.add(session);
+		await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+		fake.open.delete(session);
+		yield* [];
+	},
+}));
+
+const box = (id: string) => ({ id, name: id, status: "paired", online: true }) as never;
+
+let server: ReturnType<typeof fakeEventFeed>;
+const releases: (() => void)[] = [];
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+/** The stream is up, with what each computer is at. */
+const connect = async (running: string[] = []) => {
+	await tick();
+	server.snapshot(running.map((computerId) => ({ computerId, agentId: "s", state: "running" })));
+	await tick();
+};
+/** Keeps the stream alive over `ms`. */
+const pass = async (ms: number) => {
+	for (let left = ms; left > 0; left -= 8000) {
+		await tick(Math.min(left, 8000));
+		server.heartbeat();
+		await tick();
+	}
+};
+const readsOf = (id: string) => fake.reads.filter((read) => read === id).length;
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	server = fakeEventFeed();
+	Object.assign(fake, { reads: [], asks: {}, slowMs: {}, cut: [], trees: [] });
+	fake.lists = 0;
+	fake.schedules = 0;
+	fake.open.clear();
+	codeDeviceList.devices = [box("a"), box("b")];
+});
+
+afterEach(() => {
+	releases.splice(0).forEach((release) => release());
+	codeDeviceList.devices = [];
+	dropCachedTree("a");
+	dropCachedTree("b");
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
+
+describe("the waiting approvals", () => {
+	it("read the one computer an approval event names", async () => {
+		releases.push(useCodeAsks());
+		await connect();
+		fake.reads = [];
+		fake.asks.b = ["s1"];
+		server.send("agent_approval", { computerId: "b", agentId: "s1", id: "p", state: "open" });
+		await tick();
+		expect(fake.reads).toEqual(["b"]);
+		expect(codeAsks.items.map((item) => item.deviceId)).toEqual(["b"]);
+	});
+
+	it("read a burst of events twice at most: once, and once for what came meanwhile", async () => {
+		releases.push(useCodeAsks());
+		await connect();
+		fake.reads = [];
+		fake.slowMs.a = 500;
+		for (let i = 0; i < 6; i++) {
+			server.send("agent_approval", { computerId: "a", agentId: "s", id: `${i}`, state: "open" });
+		}
+		await tick(5000);
+		expect(fake.reads).toEqual(["a", "a"]);
+	});
+
+	it("show one computer's ask while another is still being read", async () => {
+		fake.slowMs.a = 30_000;
+		fake.asks.a = ["slow"];
+		fake.asks.b = ["quick"];
+		releases.push(useCodeAsks());
+		await tick();
+		expect(codeAsks.loaded).toBe(true);
+		expect(codeAsks.items.map((item) => item.sessionId)).toEqual(["quick"]);
+		await tick(30_000);
+		expect(codeAsks.items.map((item) => item.sessionId)).toEqual(["slow", "quick"]);
+	});
+
+	it("abort a read that hangs, keep what was listed and read again", async () => {
+		fake.asks.a = ["s1"];
+		releases.push(useCodeAsks());
+		await tick();
+		fake.slowMs.a = Infinity;
+		await tick(8000);
+		const before = readsOf("a");
+		await tick(39_000);
+		expect(fake.cut).toEqual([]);
+		expect(readsOf("a")).toBe(before);
+		await tick(2000);
+		expect(fake.cut).toEqual(["a"]);
+		expect(codeAsks.items).toHaveLength(1);
+		await tick(8000);
+		expect(readsOf("a")).toBe(before + 1);
+	});
+
+	it("are polled slowly for an idle computer, and at the usual speed for one at work", async () => {
+		releases.push(useCodeAsks());
+		await connect(["b"]);
+		fake.reads = [];
+		await pass(56_000);
+		expect(readsOf("a")).toBe(0);
+		expect(readsOf("b")).toBe(7);
+		await pass(16_000);
+		expect(readsOf("a")).toBe(1);
+	});
+
+	it("are polled at the usual speed once the stream is lost", async () => {
+		releases.push(useCodeAsks());
+		await connect();
+		server.state.refuse = { status: 502 };
+		server.end();
+		await tick();
+		fake.reads = [];
+		await tick(32_000);
+		expect(readsOf("a")).toBe(4);
+		expect(readsOf("b")).toBe(4);
+	});
+
+	it("follow no session's own stream while the event stream is healthy", async () => {
+		fake.asks.a = ["s1", "s2", "s3"];
+		releases.push(useCodeAsks());
+		await tick();
+		expect(fake.open.size).toBe(2);
+		await connect();
+		expect(fake.open.size).toBe(0);
+		server.state.refuse = { status: 502 };
+		server.end();
+		await tick();
+		expect(fake.open.size).toBe(2);
+	});
+});
+
+describe("the session tree", () => {
+	beforeEach(async () => {
+		releases.push(useCodeTreePoll(() => ["a", "b"]));
+		await connect();
+		fake.trees = [];
+	});
+
+	it("reads the one computer an event names, and once more for a burst", async () => {
+		server.send("agent", { computerId: "b", agentId: "s", state: "running" });
+		await tick();
+		expect(fake.trees).toEqual(["b"]);
+		fake.trees = [];
+		for (let i = 0; i < 5; i++) server.send("computer", { computerId: "a" });
+		server.send("agent", { computerId: "other", agentId: "s", state: "idle" });
+		await tick();
+		expect(fake.trees.length).toBeLessThanOrEqual(2);
+		expect(new Set(fake.trees)).toEqual(new Set(["a"]));
+	});
+
+	it("is polled about once a minute with the stream, every 8 s without", async () => {
+		await pass(56_000);
+		expect(fake.trees).toEqual([]);
+		await pass(16_000);
+		expect(fake.trees.sort()).toEqual(["a", "b"]);
+		server.state.refuse = { status: 502 };
+		server.end();
+		await tick();
+		fake.trees = [];
+		await tick(16_000);
+		expect(fake.trees).toHaveLength(4);
+		expect(codeTreeCache.trees.a.off).toBe(false);
+	});
+});
+
+describe("the computer list", () => {
+	it("is read on a computer event, and about once a minute besides", async () => {
+		releases.push(useCodeDevicePoll());
+		await connect();
+		fake.lists = 0;
+		server.send("computer", { computerId: "a" });
+		await tick();
+		expect(fake.lists).toBe(1);
+		await pass(48_000);
+		expect(fake.lists).toBe(1);
+		await pass(24_000);
+		expect(fake.lists).toBe(2);
+	});
+});
+
+describe("the schedules badge", () => {
+	it("opens no stream of its own, and reads on a run another one hears", async () => {
+		releases.push(watchScheduleAttention());
+		await tick();
+		expect(server.state.attempts).toBe(0);
+		releases.push(subscribeFeed(() => {}));
+		await connect();
+		fake.schedules = 0;
+		server.send("schedule_run", { scheduleId: "x", status: "failed", at: "now" });
+		await tick();
+		expect(fake.schedules).toBe(1);
+	});
+});

@@ -5,6 +5,7 @@ import NeedsYouInbox from "./NeedsYouInbox.svelte";
 import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { livePage } from "./codeNavPage.svelte";
+import { fakeEventFeed } from "#lib/stores/__tests__/fakeEventFeed.ts";
 import { flushSync } from "svelte";
 
 vi.mock("$app/state", async () => {
@@ -642,5 +643,36 @@ describe("NeedsYouInbox, browse approvals (ADR 0116)", () => {
 		expect(inbox()?.textContent).toContain("1");
 		await screen.getByRole("button", { name: "Deny" }).click();
 		await vi.waitFor(() => expect(posts[0]?.body).toMatchObject({ action: "decline" }));
+	});
+});
+
+describe("NeedsYouInbox browse approvals and the event stream", () => {
+	const snapshot = async (server: ReturnType<typeof fakeEventFeed>) => {
+		await vi.waitFor(() => expect(server.open()).toBe(1));
+		server.snapshot();
+	};
+
+	it("are read when an approval event says so, and about once a minute besides", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+		try {
+			let reads = 0;
+			const server = fakeEventFeed(() => {
+				reads += 1;
+				return Response.json({ approvals: [] });
+			});
+			await mount();
+			await snapshot(server);
+			// The first read, and the one after the snapshot.
+			await vi.waitFor(() => expect(reads).toBe(2));
+			server.send("approval", { id: "e1", conversationId: "c1", state: "open" });
+			await vi.waitFor(() => expect(reads).toBe(3));
+			vi.advanceTimersByTime(56_000);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(reads).toBe(3);
+			vi.advanceTimersByTime(8000);
+			await vi.waitFor(() => expect(reads).toBe(4));
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
