@@ -48,6 +48,7 @@
 	import LucideX from "~icons/lucide/x";
 	import {
 		createShare,
+		fileShareIds,
 		listShares,
 		revokeShare,
 		updateShare,
@@ -61,12 +62,14 @@
 		 * A file an agent showed and Cerea kept a copy of (ADR 0150 item 3): its registry entry and
 		 * the version shown. The link is made to that version of the copy, by the same route.
 		 */
-		agent?: { fileId: string; sha256: string };
+		agent?: { fileId: string; versionId: string };
 		artifact: SharedArtifact;
 		onclose?: () => void;
 	}
 
 	let { conversationId, agent, artifact, onclose }: Props = $props();
+
+	const audienceOf = (link: ShareLink) => (link.audience === "anyone" ? "anyone" : "signed_in");
 
 	const artifactId = $derived(
 		agent ? agent.fileId : artifact.kind === "text" ? artifact.identifier : artifact.name
@@ -109,7 +112,7 @@
 						(agent ? link.source === "agent" : link.conversationId === conversationId) &&
 						link.artifactId === artifactId
 				) ?? null;
-			if (existing) audience = existing.audience;
+			if (existing) audience = audienceOf(existing);
 		} catch {
 			failure = m["share.dialog.error"]();
 		} finally {
@@ -133,31 +136,29 @@
 	const create = () =>
 		run(async () => {
 			const common = { audience, expiryDays: expiry };
-			const made = await createShare(
-				agent
-					? {
-							...common,
-							kind: "agent",
-							fileId: agent.fileId,
-							sha256: agent.sha256,
-							type: artifact.kind === "text" ? artifact.type : "file",
-						}
-					: artifact.kind === "text"
-						? {
-								...common,
-								conversationId,
-								kind: "text",
-								identifier: artifact.identifier,
-								version: artifact.version,
-							}
-						: {
-								...common,
-								conversationId,
-								kind: "file",
-								name: artifact.name,
-								sha256: artifact.sha256,
-							}
-			);
+			let body: Parameters<typeof createShare>[0];
+			if (agent) {
+				body = {
+					...common,
+					kind: "agent",
+					artifactId: agent.fileId,
+					versionId: agent.versionId,
+					type: artifact.kind === "text" ? artifact.type : "file",
+				};
+			} else if (artifact.kind === "text") {
+				body = {
+					...common,
+					conversationId: conversationId ?? "",
+					kind: "artifact",
+					identifier: artifact.identifier,
+					version: artifact.version,
+				};
+			} else {
+				const ids = await fileShareIds(conversationId ?? "", artifact.name, artifact.sha256);
+				if (!ids) throw new Error(m["share.dialog.error"]());
+				body = { ...common, conversationId: conversationId ?? "", kind: "file", ...ids };
+			}
+			const made = await createShare(body);
 			existing = made.share;
 			url = made.url;
 		});

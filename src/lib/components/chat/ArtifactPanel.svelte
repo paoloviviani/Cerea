@@ -139,14 +139,14 @@
 		 */
 		deleteOlder?: (identifier: string) => Promise<{ deleted: number; keptShared: number }>;
 		/**
-		 * Share link… for a file an agent showed (ADR 0150 item 3): the registry entry and digest of
+		 * Share link… for a file an agent showed (ADR 0150 item 3): the registry entry and id of
 		 * the version open (1-based), or undefined when Cerea holds no copy of that version (the
 		 * file as it is on the computer now). Its presence is what offers the button there.
 		 */
 		agentShare?: (
 			identifier: string,
 			version: number
-		) => { fileId: string; sha256: string; latest: number } | undefined;
+		) => { fileId: string; versionId: string; latest: number } | undefined;
 		/**
 		 * Editing a file an agent showed and writing it back to the computer (ADR 0150 item 4): the
 		 * Markdown editor and the table grid of the chat, saving through the agent view. Its presence

@@ -7,6 +7,8 @@ import { base } from "#lib/utils/base.ts";
  */
 
 export interface AgentArtifactVersion {
+	/** Names this version, as a public link does (`agentVersionId`). */
+	id?: string;
 	sha256: string;
 	size: number;
 	mime: string;

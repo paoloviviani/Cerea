@@ -426,12 +426,12 @@
 	function presentedAgentShare(
 		identifier: string,
 		version: number
-	): { fileId: string; sha256: string; latest: number } | undefined {
+	): { fileId: string; versionId: string; latest: number } | undefined {
 		const path = identifier.startsWith("show:") ? identifier.slice(5) : identifier;
 		const copy = presentedStore?.copies[path];
 		const held = copy?.versions[version - 1];
-		return copy && held
-			? { fileId: copy.id, sha256: held.sha256, latest: copy.versions.length }
+		return copy && held?.id
+			? { fileId: copy.id, versionId: held.id, latest: copy.versions.length }
 			: undefined;
 	}
 	/** "Delete older versions" of a shown file's copies. */
