@@ -107,6 +107,7 @@ async function pairFor(owner: Awaited<ReturnType<typeof createTestUser>>): Promi
 	});
 	expect(res.status).toBe(200);
 	await m.waitForPaired();
+	await m.settled();
 	m.model.workspaces.push({
 		id: "ws1",
 		name: "repo",

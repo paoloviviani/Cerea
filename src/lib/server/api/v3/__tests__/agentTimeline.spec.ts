@@ -1315,15 +1315,21 @@ describe("a revert", () => {
 		const off = onReverted(s.deviceId, s.agentId, rung);
 		const revertIt = () =>
 			link.sessionRevert({ sessionId: s.agentId, messageId: "u1" }).catch(() => undefined);
-		const answers = (code?: "invalid" | "unsupported" | "backend") =>
+		const answers = (code?: "invalid" | "unsupported" | "not_found" | "forbidden" | "backend") =>
 			s.machine.onOp("session.revert", () => {
 				if (code) throw new OpError(code, "no");
 				return {};
 			});
-		for (const code of ["invalid", "unsupported"] as const) {
+		for (const code of ["invalid", "unsupported", "not_found", "forbidden"] as const) {
 			answers(code);
 			await revertIt();
 		}
+		// Never sent: there is no such connection.
+		const elsewhere = onReverted("0".repeat(24), s.agentId, rung);
+		await new MachineLink("0".repeat(24))
+			.sessionRevert({ sessionId: s.agentId, messageId: "u1" })
+			.catch(() => undefined);
+		elsewhere();
 		expect(rung).toHaveBeenCalledTimes(0);
 		answers("backend");
 		await revertIt();

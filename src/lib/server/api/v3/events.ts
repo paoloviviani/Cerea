@@ -2,8 +2,8 @@
  * The one stream of everything that happens to a user (ADR 0169, section 8): ids and states, no
  * text. Each source reads its own records, so the stream is right whether or not a doorbell
  * arrived (ADR 0160): doorbells only make it look sooner. All the streams of one user in this
- * process share one reader, so another open stream costs no query. Agent sessions (step 3) are one
- * more source here: a field of the snapshot and an event kind of their own.
+ * process share one reader, so another open stream costs no query. Agent sessions are not records:
+ * they are read from what the links of the user's computers have said (`code/agentFeed.ts`).
  *
  * The reader outlives the request that made it, whose token it must therefore never send to the
  * gateway: a source reads records and decides nothing that would need to ask.
@@ -16,11 +16,13 @@ import { keysOfUser, ownerFilterValue } from "#lib/server/identity/personKey.ts"
 import { sseResponse, type SseWriter } from "#lib/server/sse.ts";
 import { getBus, pollInterval } from "#lib/server/bus/index.ts";
 import {
+	agentsChannel,
 	chatsChannel,
 	computersChannel,
 	connectorsChannel,
 	liveChannelsFor,
 } from "#lib/server/bus/channels.ts";
+import { agentFeedLeft, agentFeedOf } from "#lib/server/code/agentFeed.ts";
 import { ownedComputers } from "#lib/server/code/computers.ts";
 import { isMachineOnline } from "#lib/server/code/machines.ts";
 import { upgradeRunView } from "#lib/galopinUpgrade.ts";
@@ -33,7 +35,7 @@ import {
 } from "#lib/server/mcp/deploymentModes.ts";
 import { signInIsFor } from "#lib/server/mcp/signInRow.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
-import { authTimeFresh } from "#lib/server/code/stepUp.ts";
+import { authTimeFresh, freshUntil } from "#lib/server/code/stepUp.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { openAsks } from "./approvals.ts";
 import { onAccessEnded, takeStreamSlot } from "./streams.ts";
@@ -236,6 +238,47 @@ function tasks(locals: App.Locals) {
 			[...known]
 				.filter(([, task]) => ACTIVE_TASK.includes(task.state))
 				.map(([id, { conversationId, state }]) => ({ id, conversationId, state })),
+	};
+}
+
+/** What agents do, on the user's own computers: shown to a recent sign-in only. */
+function agentSessions(locals: App.Locals) {
+	let known: ReturnType<typeof agentFeedOf> | undefined;
+	return {
+		read(): Event[] {
+			if (!locals.user) return [];
+			const now = agentFeedOf(keysOfUser(locals.user).map(String));
+			const before = known;
+			known = now;
+			if (!before) return [];
+			const events: Event[] = [];
+			const send = (event: string, data: object) => events.push({ event, data, fresh: true });
+			for (const [key, ask] of before.asks) {
+				if (!now.asks.has(key)) send("agent_approval", { ...ask, state: "closed" });
+			}
+			for (const [key, ask] of now.asks) {
+				if (!before.asks.has(key)) send("agent_approval", { ...ask, state: "open" });
+			}
+			for (const [key, was] of before.agents) {
+				if (now.agents.has(key)) continue;
+				const { computerId, agentId } = was;
+				send("agent", { computerId, agentId, state: agentFeedLeft(was) });
+			}
+			for (const [key, { computerId, agentId, state }] of now.agents) {
+				if (before.agents.get(key)?.state !== state) {
+					send("agent", { computerId, agentId, state });
+				}
+			}
+			return events;
+		},
+		snapshot: () => ({
+			agents: [...(known?.agents.values() ?? [])].map(({ computerId, agentId, state }) => ({
+				computerId,
+				agentId,
+				state,
+			})),
+			agentApprovals: [...(known?.asks.values() ?? [])],
+		}),
 	};
 }
 
@@ -458,6 +501,8 @@ interface Subscriber {
 	/** Gets events once it has had its snapshot. */
 	ready: boolean;
 	fresh(): boolean;
+	/** When the sign-in stops being recent. */
+	freshUntil(): Date | undefined;
 	send(event: string, data: unknown): void;
 	close(): void;
 }
@@ -473,6 +518,7 @@ class UserFeed {
 	private readonly connectors;
 	private connectorsChanged = false;
 	private connectorsReadAt = 0;
+	private readonly agents;
 	private readonly computers;
 	private computersChanged = false;
 	private computersReadAt = 0;
@@ -501,6 +547,7 @@ class UserFeed {
 		this.schedules = scheduleRuns(locals, () => [...this.subscribers].some((s) => s.fresh()));
 		this.conversations = conversationList(locals);
 		this.connectors = connectorList(locals);
+		this.agents = agentSessions(locals);
 		this.computers = computerList(locals, computerHoldMs, () => {
 			this.computersChanged = true;
 			this.ring(false);
@@ -526,6 +573,7 @@ class UserFeed {
 					this.ring(false);
 				})
 			),
+			...owners.map((o) => bus.subscribe(agentsChannel(o), () => this.ring(false))),
 			...[...new Set([...owners.flatMap(liveChannelsFor), chats])].map((channel) =>
 				bus.subscribe(channel, () => this.ring())
 			),
@@ -596,6 +644,8 @@ class UserFeed {
 
 	/** `live`: whether replies, approvals, tasks and schedule runs are read too. */
 	private async pass(live: boolean) {
+		// From memory, so before anything that waits: a slow database does not hold it back.
+		this.emit(this.agents.read());
 		let ended: Event[] = [];
 		if (live) {
 			const [reply, ...others] = await Promise.all(
@@ -637,19 +687,31 @@ class UserFeed {
 	/** Sends the snapshot, then every change, until the returned function is called. */
 	join(subscriber: Subscriber): () => void {
 		this.subscribers.add(subscriber);
+		let stale: ReturnType<typeof setTimeout> | undefined;
 		void this.current().then(
 			() => {
 				if (!this.subscribers.has(subscriber)) return;
 				subscriber.ready = true;
+				const recent = subscriber.fresh();
 				subscriber.send("snapshot", {
 					replies: this.replies.snapshot(),
 					approvals: this.approvals.snapshot(),
 					tasks: this.tasks.snapshot(),
+					...(recent ? this.agents.snapshot() : {}),
 				});
+				const until = subscriber.freshUntil();
+				if (recent && until) {
+					stale = setTimeout(
+						() => subscriber.send("reauth_required", { code: "reauth_required" }),
+						until.getTime() - Date.now() + 1
+					);
+					stale.unref?.();
+				}
 			},
 			() => subscriber.close()
 		);
 		return () => {
+			clearTimeout(stale);
 			this.subscribers.delete(subscriber);
 			if (this.subscribers.size === 0) this.dispose();
 		};
@@ -681,6 +743,7 @@ function follow(locals: App.Locals, sse: SseWriter, timings: EventTimings) {
 		feed.join({
 			ready: false,
 			fresh: () => authTimeFresh(locals.authTime),
+			freshUntil: () => locals.authTime && freshUntil(locals.authTime),
 			send: (event, data) => sse.send(event, data),
 			close: () => sse.close(),
 		})

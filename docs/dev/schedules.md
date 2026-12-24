@@ -120,8 +120,12 @@ caller's own, paired. Things that bite:
   session's own copy: IdPs rotate refresh tokens, so every holder would go stale). Everything
   that needs an access token (a browser session in `auth.ts` `findUser`, a scheduled run)
   calls `accessTokenFor`, which serialises per person with a DB lock, writes the rotated token
-  guarded on the one it replaced, and caches the access token. Any OAuth error response from the token
-  endpoint (or a changed subject) drops the grant and switches the person's chat schedules off;
+  guarded on the one it replaced, and caches the access token. Only a refusal ends a sign-in or a grant:
+  `invalid_grant`, or a 500 `server_error` (a revoked chain); and a changed subject drops the grant. The
+  chat schedules stay on and skip until a new login. With no verdict on an expired session, `/login*` and
+  `/logout` (with `/healthcheck` and `/.well-known/`) are served with no user and everything else answers
+  503, a page load with a link to `/login`, cookie and session kept; a copy of a token stops being used a
+  minute before its end, or half of the time left when received if less (`tokenUseEnd`);
   logout keeps it; erase and merge drop it (IdP revocation best effort); the settings "Stop"
   (`/api/v2/user/schedule-grant`) and deleting the last chat schedule only clear `scheduleUse`, because the
   grant is the sessions' refresh credential (dropping it would sign everyone out within the hour);

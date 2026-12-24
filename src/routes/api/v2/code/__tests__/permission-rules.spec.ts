@@ -111,6 +111,7 @@ async function connectAndPair(options: FakeMachineOptions = {}): Promise<FakeMac
 	});
 	expect(res.status).toBe(200);
 	await machine.waitForPaired();
+	await machine.settled();
 	return machine;
 }
 

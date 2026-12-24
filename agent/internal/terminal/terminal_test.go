@@ -468,3 +468,75 @@ func TestViewerOvertakenByRingResumesAfterAck(t *testing.T) {
 	ack(CreditWindow, 2*CreditWindow)
 	ack(lastEnd(), 3*CreditWindow)
 }
+
+// One viewer's frames leave in offset order whoever flushes, and neither
+// Detach, Attach nor Close waits for a send that is under way.
+func TestOneViewersFramesLeaveInOrder(t *testing.T) {
+	var mu sync.Mutex
+	var offsets []uint64
+	sending, release := make(chan struct{}), make(chan struct{})
+	term, fp := newFakeTerminal(func(_, _ string, offset uint64, _ []byte) {
+		if offset == 0 {
+			close(sending)
+			<-release
+		}
+		mu.Lock()
+		offsets = append(offsets, offset)
+		mu.Unlock()
+	})
+	defer func() { _ = fp.Close() }()
+
+	term.Attach("v1", int64Ptr(0))
+	go term.ingest([]byte("one"))
+	<-sending
+	second := make(chan struct{})
+	go func() {
+		term.ingest([]byte("two"))
+		close(second)
+	}()
+	select {
+	case <-second:
+		t.Error("the second frame was sent while the first was still on its way")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	<-second
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(offsets) == 2
+	}, 2*time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if offsets[0] != 0 || offsets[1] != 3 {
+		t.Fatalf("frames left in the order %v, want [0 3]", offsets)
+	}
+}
+
+func TestNothingElseWaitsForASend(t *testing.T) {
+	sending, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	term, fp := newFakeTerminal(func(_, _ string, _ uint64, _ []byte) {
+		once.Do(func() { close(sending) })
+		<-release
+	})
+	defer func() { _ = fp.Close() }()
+
+	term.Attach("v1", int64Ptr(0))
+	go term.ingest([]byte("one"))
+	<-sending
+	done := make(chan struct{})
+	go func() {
+		term.Attach("v1", int64Ptr(0))
+		term.ViewerCount()
+		_ = term.Detach("v1")
+		term.Close(true)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("a call waited for the send")
+	}
+	close(release)
+}

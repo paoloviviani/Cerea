@@ -93,6 +93,27 @@ func (r *coordRig) toCaller() []coordPrompt {
 	return out
 }
 
+// A delegate whose process restarted mid-turn did not finish: its partial text
+// is not a result.
+func TestADelegateCutShortByARestartIsReportedAsFailed(t *testing.T) {
+	r := reportRig(t)
+	child := r.spawn(map[string]any{})
+	r.status(child, backend.StatusBusy)
+	r.say(child, "assistant", "Half a thought", t0)
+	r.mc.mat.WithdrawPending()
+	for len(r.mc.mat.Events()) > 0 {
+		r.mc.agentTools.observe(<-r.mc.mat.Events())
+	}
+	got := r.toCaller()
+	if len(got) != 1 {
+		t.Fatalf("prompts to the spawner = %d, want 1", len(got))
+	}
+	text := got[0].prompt.Text
+	if !strings.Contains(text, "failed: "+backend.ProcessRestartedMessage) || strings.Contains(text, "Half a thought") {
+		t.Errorf("report text = %q", text)
+	}
+}
+
 func TestDelegateReportsItsFinalMessage(t *testing.T) {
 	r := reportRig(t)
 	child := r.spawn(map[string]any{})

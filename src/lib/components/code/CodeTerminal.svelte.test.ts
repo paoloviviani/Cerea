@@ -787,6 +787,32 @@ describe("CodeTerminal reconnecting", () => {
 		expect(shown()).not.toContain(NOTICE);
 	});
 
+	it.each([
+		["the browser is online again", () => window.dispatchEvent(new Event("online"))],
+		["the tab is shown again", () => document.dispatchEvent(new Event("visibilitychange"))],
+	])("reconnects at once when %s, and starts the delay over", async (_, happens) => {
+		ScriptedSocket.all = [];
+		vi.stubGlobal("WebSocket", ScriptedSocket);
+		await render(CodeTerminal, { deviceId: "d1", terminalId: "t1" });
+		await vi.waitFor(() => expect(ScriptedSocket.all.length).toBe(1));
+		vi.useFakeTimers();
+		for (const ms of [1_000, 2_000, 4_000]) await closeAndExpectRetryAfter(ms);
+
+		// Nothing is waiting: nothing to hurry.
+		happens();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(ScriptedSocket.all.length).toBe(4);
+
+		last().emit("close");
+		happens();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(ScriptedSocket.all.length).toBe(5);
+		// The wait that was running is gone.
+		await vi.advanceTimersByTimeAsync(8_000);
+		expect(ScriptedSocket.all.length).toBe(5);
+		await closeAndExpectRetryAfter(1_000);
+	});
+
 	it("backs off too while connections open and drop at once, until one lasts", async () => {
 		ScriptedSocket.all = [];
 		vi.stubGlobal("WebSocket", ScriptedSocket);

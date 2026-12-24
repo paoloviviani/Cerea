@@ -2,6 +2,7 @@ import { saveGrant } from "#lib/server/schedules/grants.ts";
 import { findLoginUser, IssuerMismatchError, normalizeIssuer } from "#lib/server/loginIdentity.ts";
 import {
 	getCoupledCookieHash,
+	forgetSessionTokens,
 	refreshSessionCookie,
 	tokenSetToSessionOauth,
 } from "#lib/server/auth.ts";
@@ -248,6 +249,7 @@ export async function updateUser(params: {
 	}
 
 	locals.sessionId = sessionId;
+	await forgetSessionTokens(previousSessionId);
 
 	// Get cookie hash if coupling is enabled
 	const coupledCookieHash = await getCoupledCookieHash(cookies);

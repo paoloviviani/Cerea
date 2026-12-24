@@ -186,6 +186,38 @@ describe("a scheduled run", () => {
 		expect(notify).toHaveBeenCalledOnce();
 	});
 
+	it("tells a run cut short by a restart as failed, sub-agents ended first", async () => {
+		const sessionEnded = vi.fn(async () => true);
+		const error = {
+			kind: "error",
+			code: "process_restarted",
+			message: "The agent process restarted before this turn ended.",
+		} as NormalizedEvent;
+		const run = (sessionId: string, event: NormalizedEvent) =>
+			observeMachineEvent(me, "dev1", envelope(event, sessionId, "s1"), {
+				...deps,
+				sessionEnded,
+			});
+		const restart = () => {
+			run("s1", status("busy"));
+			run("kid", status("busy"));
+			for (const id of ["kid", "s1"]) {
+				run(id, error);
+				run(id, status("idle"));
+			}
+		};
+
+		afterScheduleRun(sent(), deps);
+		restart();
+		expect(notify).toHaveBeenCalledOnce();
+		expect(firstCall()[2].title).toBe("Scheduled run failed");
+
+		// Not a scheduled run: the chat that started it is told it failed.
+		restart();
+		await vi.waitFor(() => expect(sessionEnded).toHaveBeenCalledWith(me, "dev1", "s1", "failed"));
+		expect(sessionEnded).toHaveBeenCalledOnce();
+	});
+
 	it("tells a failed turn as a failed run", () => {
 		afterScheduleRun(sent(), deps);
 		observeMachineEvent(me, "dev1", envelope(status("busy")), deps);

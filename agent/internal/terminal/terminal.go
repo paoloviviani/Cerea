@@ -139,6 +139,10 @@ type viewer struct {
 	sentUpTo uint64
 	// skipped are the ranges between acked and sentUpTo that were never sent.
 	skipped []span
+	// send keeps this channel's frames in offset order: held from taking a
+	// frame out of the ring until onOutput returns. Taken before Terminal.mu,
+	// never while holding it, and Terminal.mu is not held during onOutput.
+	send *sync.Mutex
 }
 
 type span struct{ from, to uint64 }
@@ -390,10 +394,17 @@ func (t *Terminal) ingest(chunk []byte) {
 }
 
 // flushViewer sends as much ring content to v as its credit allows, chunked
-// to MaxOutputFrame, starting from wherever v last left off.
+// to MaxOutputFrame, starting from wherever v last left off. It stops once v
+// is detached or replaced. onOutput must not call Ack for the same channel.
 func (t *Terminal) flushViewer(v *viewer) {
+	v.send.Lock()
+	defer v.send.Unlock()
 	for {
 		t.mu.Lock()
+		if t.viewers[v.channel] != v {
+			t.mu.Unlock()
+			return
+		}
 		// Read under mu, which ingest holds to write: the start cannot move before the Read.
 		ringStart, ringTotal := t.ring.Bounds()
 		if v.sentUpTo < uint64(ringStart) {
@@ -448,9 +459,15 @@ func (t *Terminal) Attach(channel string, from *int64) (effectiveFrom int64, res
 	if from == nil || requested < ringStart {
 		reset = true
 	}
-	t.viewers[channel] = &viewer{channel: channel, acked: uint64(effectiveFrom), sentUpTo: uint64(effectiveFrom)}
+	// A channel attaching again keeps its send lock, so that a frame still on
+	// its way goes out before the new ones.
+	send := &sync.Mutex{}
+	if old, ok := t.viewers[channel]; ok {
+		send = old.send
+	}
+	v := &viewer{channel: channel, acked: uint64(effectiveFrom), sentUpTo: uint64(effectiveFrom), send: send}
+	t.viewers[channel] = v
 	t.lastViewerAt = time.Now()
-	v := t.viewers[channel]
 	if reset {
 		prelude = t.mode.Prelude()
 	}

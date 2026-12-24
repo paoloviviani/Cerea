@@ -19,7 +19,13 @@
 import { base } from "#lib/utils/base.ts";
 import { collections } from "#lib/server/database.ts";
 import { redirect } from "@sveltejs/kit";
-import { BACKGROUND_COOKIE, sameSite, secure, getOIDCLogoutUrl } from "#lib/server/auth.ts";
+import {
+	BACKGROUND_COOKIE,
+	forgetSessionTokens,
+	sameSite,
+	secure,
+	getOIDCLogoutUrl,
+} from "#lib/server/auth.ts";
 import { cookiesToClear } from "#lib/server/oidcLogout.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 
@@ -30,6 +36,7 @@ export async function POST({ locals, cookies, url }) {
 	const idToken = session?.oauth?.idToken;
 
 	await collections.sessions.deleteOne({ sessionId: locals.sessionId });
+	await forgetSessionTokens(locals.sessionId);
 
 	cookies.delete(appConfig.COOKIE_NAME, {
 		path: "/",

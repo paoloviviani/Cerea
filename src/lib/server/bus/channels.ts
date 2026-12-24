@@ -92,3 +92,12 @@ export function ringComputers(userId: { toString(): string }) {
 export function ringConnectors(userId: { toString(): string }) {
 	getBus().publish(connectorsChannel({ userId }));
 }
+
+/** The doorbell of what agents do on one user's computers (`code/agentFeed.ts`). */
+export function agentsChannel(owner: LiveOwner): string {
+	return `agents:${liveChannel(owner)}`;
+}
+
+export function ringAgents(userId: { toString(): string }) {
+	getBus().publish(agentsChannel({ userId }));
+}

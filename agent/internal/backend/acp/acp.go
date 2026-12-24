@@ -435,11 +435,13 @@ func (b *Backend) serveConn(ctx context.Context, stdout io.Reader, stdin io.Writ
 		return err
 	}
 
+	// A new connection is a new agent process: what the old one asked is gone.
+	// Said before the connection is published, so that no prompt sent on it can
+	// be ended as one of the old process's.
+	b.processStarted()
 	b.mu.Lock()
 	b.conn = conn
 	b.mu.Unlock()
-	// A new connection is a new agent process: what the old one asked is gone.
-	b.processStarted()
 
 	b.readyOnce.Do(func() { close(b.ready) })
 

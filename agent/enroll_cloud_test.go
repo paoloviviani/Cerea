@@ -278,7 +278,7 @@ func TestCloudEnrollNeedsACodeAndRefusesToReplaceAnEnrolment(t *testing.T) {
 func TestActivityTouchIgnoresReadsAndThrottles(t *testing.T) {
 	dir := t.TempDir()
 	a := newActivityTouch(dir)
-	for _, op := range []string{"session.list", "workspace.list", "machine.upgrade", "files.read", "session.get", "mcp.list"} {
+	for _, op := range []string{"session.list", "workspace.list", "machine.upgrade", "files.read", "session.get", "mcp.list", "permissions.pending"} {
 		if opIsActivity(op) {
 			t.Errorf("%s counted as activity", op)
 		}

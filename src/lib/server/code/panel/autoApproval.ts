@@ -110,9 +110,8 @@ async function store(userId: ObjectId, settings: () => Promise<Settings>): Promi
 		return input;
 	});
 	// The new rows reach the user's sessions that are on Auto now (best effort, never fails the save).
-	// One resend of a user's at a time, so that an older one never arrives after a newer one; its
-	// own queue, so that no save waits on a computer while holding the other.
-	await serializedFor(`review-resend:${userId.toHexString()}`, () => resendAutoMap(userId));
+	// Outside the queue above, so that no save waits on a computer while holding it.
+	await resendAutoMap(userId);
 	// Who and what changed, never the text.
 	logger.info(
 		{

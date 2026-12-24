@@ -75,6 +75,7 @@ export async function machineOf(
 	const { deviceId } = await machine.hello();
 	const row = await collections.codeDevices.findOne({ _id: new ObjectId(deviceId) });
 	if (row?.status === "pending") await confirmPendingDevice(row);
+	if (options.machine?.mode !== "connectors") await machine.settled();
 	return { machine, deviceId };
 }
 
