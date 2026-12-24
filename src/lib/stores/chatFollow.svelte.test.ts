@@ -128,14 +128,20 @@ describe("following chats changed elsewhere", () => {
 		expect(convs.list.map((c) => c.id)).toEqual(["b", "a"]);
 	});
 
-	it("leaves the list to the app's own read when it comes back", async () => {
+	/** Back from hidden with a change waiting, and no `resync` yet. */
+	async function comeBack(own: () => Promise<unknown>) {
 		change("a", "renamed");
-		setHidden(true);
 		await settle(50);
-		readingEverything(Promise.resolve());
+		setHidden(true);
+		readingEverything(own());
 		setHidden(false);
 		await vi.waitFor(() => expect(feed.open()).toBe(1));
-		feed.snapshot();
+	}
+
+	it("leaves a change heard before the app's own read to that read", async () => {
+		const release = holdChats();
+		await comeBack(() => Promise.resolve());
+		release();
 		await settle(1500);
 		expect(reads).toEqual([]);
 		// Heard after that: read.
@@ -144,9 +150,40 @@ describe("following chats changed elsewhere", () => {
 	});
 
 	it("reads after all when the app's own read failed", async () => {
-		readingEverything(Promise.reject(new Error("offline")));
+		const release = holdChats();
+		await comeBack(() => Promise.reject(new Error("offline")));
+		release();
+		await vi.waitFor(() => expect(reads).toHaveLength(1), { timeout: 2000 });
+	});
+
+	it.each([
+		["has answered", () => Promise.resolve()],
+		["never answers", () => new Promise(() => {})],
+	])("reads after a resync when the app's own read %s", async (_, own) => {
+		readingEverything(own());
 		feed.snapshot();
 		await vi.waitFor(() => expect(reads).toHaveLength(1), { timeout: 2000 });
+	});
+
+	it("does not keep a new event waiting behind a retry", async () => {
+		let asked = 0;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				asked += 1;
+				return Response.json({}, { status: 500 });
+			})
+		);
+		vi.useFakeTimers();
+		change("b", "renamed");
+		// Two failures: the next try is four seconds off.
+		await vi.advanceTimersByTimeAsync(1000);
+		await vi.advanceTimersByTimeAsync(2500);
+		expect(asked).toBe(2);
+		change("a", "renamed");
+		await vi.advanceTimersByTimeAsync(1100);
+		expect(asked).toBe(3);
+		vi.useRealTimers();
 	});
 
 	it.each([

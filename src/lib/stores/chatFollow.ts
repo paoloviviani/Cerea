@@ -39,6 +39,8 @@ type Reader = (changes: ChatChanges) => Promise<boolean | "failed">;
 const readers = new Set<Reader>();
 let waiting: ChatChanges | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** The pending round is a retry's longer wait. */
+let backingOff = false;
 let reading = false;
 let readAt = 0;
 let holds = 0;
@@ -86,6 +88,7 @@ function schedule(delay = Math.max(0, readAt + GAP_MS - Date.now())) {
 
 async function flush() {
 	timer = undefined;
+	backingOff = false;
 	const batch = waiting;
 	if (!batch || holds > 0 || document.hidden) return;
 	waiting = null;
@@ -108,14 +111,17 @@ async function flush() {
 	failures = failed ? failures + 1 : 0;
 	// Given up: the next change or reconnection starts over.
 	if (failures > RETRIES) failures = 0;
+	// Events heard meanwhile are newer than the batch put back.
+	const newer = waiting as ChatChanges | null;
 	if (again || retry) {
-		// Events heard meanwhile are newer than the batch put back.
-		const newer = waiting as ChatChanges | null;
 		waiting = null;
 		add(batch);
 		if (newer) add(newer);
 	}
-	schedule(retry ? RETRY_MS * 2 ** (failures - 1) : undefined);
+	if (retry && !newer) {
+		schedule(RETRY_MS * 2 ** (failures - 1));
+		backingOff = timer !== undefined;
+	} else schedule();
 }
 
 function onFeed(event: FeedEvent) {
@@ -127,6 +133,12 @@ function onFeed(event: FeedEvent) {
 			changedAt: Date.now(),
 		});
 	} else return;
+	// Something new does not wait out a retry's back-off.
+	if (backingOff) {
+		clearTimeout(timer);
+		timer = undefined;
+		backingOff = false;
+	}
 	schedule();
 }
 
@@ -183,13 +195,19 @@ async function followSidebar(
 			projects ||= filed || !listed || !!listed.projectId;
 		}
 	}
-	// Coming back to the app: what was heard before its own read began is in that read.
+	// Coming back to the app: what was heard before its own read began is in that read. A reset
+	// says nothing of when what was missed happened, so it is always read here.
 	const covering = readingAll;
-	if (read && covering && Date.now() - covering.at < COVERS_MS && changedAt < covering.at) {
+	if (
+		!reset &&
+		read &&
+		covering &&
+		Date.now() - covering.at < COVERS_MS &&
+		changedAt < covering.at
+	) {
 		if (await covering.ok) {
 			read = false;
 			for (const id of renamed) convs.forgetTitle(id);
-			if (reset && readingAll === covering) readingAll = undefined;
 		}
 	}
 	let failed = false;
@@ -223,6 +241,7 @@ export function followChats(convs: Conversations): () => void {
 		if (document.hidden) {
 			clearTimeout(timer);
 			timer = undefined;
+			backingOff = false;
 		} else schedule(GAP_MS);
 	};
 	document.addEventListener("visibilitychange", onVisibility);
@@ -233,6 +252,7 @@ export function followChats(convs: Conversations): () => void {
 		clearTimeout(timer);
 		timer = undefined;
 		waiting = null;
+		backingOff = false;
 		readAt = 0;
 		failures = 0;
 		readingAll = undefined;
