@@ -218,7 +218,7 @@
 			await compactAgent(deviceId, agentId);
 			onchanged?.();
 		} catch (err) {
-			if (err instanceof CodeApiError && err.status === 404) {
+			if (err instanceof CodeApiError && err.code === "not_supported_by_computer") {
 				compactUnsupported = true;
 			} else {
 				compactFailure = err instanceof Error ? err.message : m["code.context.compact_refused"]();

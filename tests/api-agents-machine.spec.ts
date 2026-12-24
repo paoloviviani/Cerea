@@ -409,7 +409,7 @@ test("an app runs a coding session on a real computer", async ({ browser, mockOp
 	await session.answered("Wrote the file.");
 
 	// ── A dropped stream ─────────────────────────────────────────────────────
-	await say(long(100));
+	await say(long(300));
 	await api("POST", "/agents/messages", { ...of, text: "talk" });
 	await expect.poll(() => session.text()).toContain("tok10 ");
 	await session.close();
@@ -418,8 +418,8 @@ test("an app runs a coding session on a real computer", async ({ browser, mockOp
 		.toContain("tok30 ");
 	await session.open();
 	expect(session.resets, "the resume sends only what was missed").toBe(0);
-	await session.answered("tok99 ");
-	expect(session.text()).toContain(long(100).content?.join("").trim());
+	await session.answered("tok299 ");
+	expect(session.text()).toContain(long(300).content?.join("").trim());
 	await session.matchesTheTranscript();
 
 	// ── Rename ───────────────────────────────────────────────────────────────
