@@ -13095,6 +13095,1135 @@
 				}
 			}
 		},
+		"/api/v3/conversations/{id}/documents/editor": {
+			"post": {
+				"operationId": "signalDocumentEditor",
+				"summary": "Says an editor of a text document is open, has stopped for the assistant, or closed.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"identifier": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The document's identifier."
+									},
+									"key": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+										"description": "Chosen by the client: one for each editing session."
+									},
+									"action": {
+										"type": "string",
+										"enum": [
+											"beat",
+											"ack",
+											"close"
+										],
+										"description": "`beat` every few seconds; `ack` once stopped for the assistant."
+									}
+								},
+								"required": [
+									"identifier",
+									"key",
+									"action"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"locked": {
+											"type": "boolean",
+											"description": "The assistant holds the document: stop editing."
+										},
+										"messageId": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"locked"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/documents/export": {
+			"get": {
+				"operationId": "exportDocument",
+				"summary": "A Markdown document as a Word or PDF file.",
+				"description": "`documentWord` and `documentPdf` in `/me` say which can be made.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "identifier",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64,
+							"description": "The document's identifier."
+						}
+					},
+					{
+						"name": "version",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "The newest when absent.",
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 9007199254740991
+						}
+					},
+					{
+						"name": "format",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"docx",
+								"pdf"
+							]
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/octet-stream": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/documents/files": {
+			"post": {
+				"operationId": "createDocumentFile",
+				"summary": "Makes a Word file of a document and puts it in the chat.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"identifier": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The document's identifier."
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									},
+									"messageId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128,
+										"description": "The answer that holds the document."
+									}
+								},
+								"required": [
+									"identifier",
+									"version",
+									"messageId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"name": {
+											"type": "string"
+										},
+										"record": {
+											"$ref": "#/components/schemas/FileListing"
+										}
+									},
+									"required": [
+										"name",
+										"record"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/documents/pictures": {
+			"post": {
+				"operationId": "createDocumentPicture",
+				"summary": "Adds an uploaded picture to a chat's documents.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"uploadId": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"uploadId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"ref": {
+											"type": "string",
+											"description": "What the Markdown holds: `cerea-file:<sha256>`."
+										},
+										"sha256": {
+											"type": "string"
+										},
+										"mime": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"ref",
+										"sha256",
+										"mime"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type, unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/documents/pictures/{sha256}": {
+			"get": {
+				"operationId": "getDocumentPicture",
+				"summary": "The picture a document's `cerea-file:` reference names.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "sha256",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/octet-stream": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: file_withheld.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/documents/versions": {
+			"post": {
+				"operationId": "createDocumentVersion",
+				"summary": "Saves a hand edit of a Markdown or table document.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"identifier": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64,
+										"description": "The document's identifier."
+									},
+									"key": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+										"description": "Chosen by the client: one for each editing session."
+									},
+									"messageId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128,
+										"description": "The answer the edited version belongs to."
+									},
+									"baseVersion": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									},
+									"content": {
+										"type": "string"
+									},
+									"beforeAssistant": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"identifier",
+									"key",
+									"messageId",
+									"baseVersion",
+									"content"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"version": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991
+										},
+										"unchanged": {
+											"type": "boolean"
+										},
+										"edit": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string"
+												},
+												"identifier": {
+													"type": "string"
+												},
+												"content": {
+													"type": "string"
+												},
+												"at": {
+													"type": "string",
+													"description": "ISO 8601."
+												},
+												"session": {
+													"type": "string"
+												},
+												"beforeAssistant": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"id",
+												"identifier",
+												"content",
+												"at"
+											]
+										}
+									},
+									"required": [
+										"version",
+										"unchanged",
+										"edit"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type, unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/conversations/{id}/files": {
 			"get": {
 				"operationId": "listConversationFiles",
@@ -13330,6 +14459,256 @@
 					},
 					"404": {
 						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/files/{fileId}/versions": {
+			"post": {
+				"operationId": "createFileVersion",
+				"summary": "Saves a new version of a file of a chat, from an upload.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "fileId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"uploadId": {
+										"type": "string",
+										"description": "A finished upload (`purpose` `message`)."
+									},
+									"baseVersionId": {
+										"type": "string",
+										"description": "The version the new bytes started from."
+									},
+									"baseContentKey": {
+										"type": "string",
+										"pattern": "^[0-9a-f]{64}$",
+										"description": "That version's `contentKey`, as read."
+									},
+									"leafId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128,
+										"description": "The last message of the branch shown."
+									},
+									"requestId": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9-]{8,64}$",
+										"description": "Chosen by the client. Sent again, it answers the same and saves nothing."
+									}
+								},
+								"required": [
+									"uploadId",
+									"baseVersionId",
+									"baseContentKey",
+									"leafId",
+									"requestId"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"fileId": {
+											"type": "string"
+										},
+										"version": {
+											"$ref": "#/components/schemas/FileVersion"
+										},
+										"unchanged": {
+											"type": "boolean",
+											"description": "The bytes are those of a version the file has: nothing was saved."
+										},
+										"supersededVersionId": {
+											"description": "A newer version this save does not contain. Both are kept.",
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"record": {
+											"$ref": "#/components/schemas/FileListing"
+										}
+									},
+									"required": [
+										"fileId",
+										"version",
+										"unchanged",
+										"supersededVersionId"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: file_withheld, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: file_locked, conflict, id_in_use, limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type, unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -13626,6 +15005,204 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/files/{fileId}/versions/{versionId}/preview": {
+			"get": {
+				"operationId": "getFileVersionPreview",
+				"summary": "A Word, Excel or PowerPoint version as a PDF.",
+				"description": "`unavailable` when the server draws no previews (`serverPreviews` in `/me`).",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "fileId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "versionId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "leafId",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"maxLength": 64
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: file_withheld.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "Codes: gone.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: upstream_timeout.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -14833,6 +16410,597 @@
 					},
 					"409": {
 						"description": "Codes: no_longer_waiting.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/office-editor": {
+			"post": {
+				"operationId": "openOfficeEditor",
+				"summary": "The signed configuration that opens a file in the Office editor.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 512
+									},
+									"contentKey": {
+										"type": "string",
+										"pattern": "^[0-9a-f]{64}$",
+										"description": "The version to open."
+									},
+									"messageId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128,
+										"description": "The message that holds that version."
+									},
+									"mode": {
+										"type": "string",
+										"enum": [
+											"edit",
+											"view"
+										]
+									},
+									"mobile": {
+										"default": false,
+										"type": "boolean"
+									},
+									"lang": {
+										"default": "en",
+										"type": "string",
+										"enum": [
+											"en",
+											"it"
+										]
+									},
+									"dark": {
+										"default": false,
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"name",
+									"contentKey",
+									"messageId",
+									"mode"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"apiUrl": {
+											"type": "string",
+											"description": "The editor's script: load it in a web view."
+										},
+										"config": {
+											"type": "object",
+											"propertyNames": {
+												"type": "string"
+											},
+											"additionalProperties": {},
+											"description": "What `new DocsAPI.DocEditor(element, config)` takes, signed. It opens this version of this file only; keep it out of logs."
+										},
+										"mode": {
+											"type": "string",
+											"x-extensible-enum": [
+												"edit",
+												"view"
+											],
+											"description": "`view` when this version cannot be edited now. Known values: edit, view. More may be added."
+										},
+										"sessionContentKey": {
+											"type": "string",
+											"description": "Send it to the status of this session."
+										},
+										"assistantWorking": {
+											"type": "boolean"
+										},
+										"keptBoth": {
+											"type": "boolean"
+										},
+										"turnBusy": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"apiUrl",
+										"config",
+										"mode",
+										"sessionContentKey",
+										"assistantWorking",
+										"keptBoth"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: file_withheld, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type, unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/office-editor/status": {
+			"get": {
+				"operationId": "getOfficeEditorStatus",
+				"summary": "Whether an open Office editor is still current. Poll it while one is open.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "name",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 512
+						}
+					},
+					{
+						"name": "sessionContentKey",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{64}$"
+						}
+					},
+					{
+						"name": "shownContentKey",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "The version shown beside the editor.",
+							"type": "string",
+							"pattern": "^[0-9a-f]{64}$"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"own": {
+											"type": "boolean",
+											"description": "False: something else wrote a newer version. Open it again."
+										},
+										"shownOwn": {
+											"type": "boolean"
+										},
+										"assistantWorking": {
+											"type": "boolean",
+											"description": "Open the file again, which gives a reading session until the reply ends."
+										},
+										"latest": {
+											"type": [
+												"object",
+												"null"
+											],
+											"properties": {
+												"contentKey": {
+													"type": "string"
+												},
+												"size": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": [
+												"contentKey",
+												"size"
+											]
+										},
+										"updates": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/FileListing"
+											},
+											"description": "The session's saved versions, oldest first."
+										},
+										"sideKept": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											},
+											"description": "Content keys of typing kept beside a newer version."
+										}
+									},
+									"required": [
+										"own",
+										"shownOwn",
+										"assistantWorking",
+										"latest",
+										"updates",
+										"sideKept"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/office-editor/versions": {
+			"post": {
+				"operationId": "saveOfficeEditorVersion",
+				"summary": "Keeps what the Office editor holds now as a version.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 512
+									},
+									"label": {
+										"description": "A name for the version.",
+										"type": "string",
+										"maxLength": 120
+									}
+								},
+								"required": [
+									"name"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"result": {
+											"type": "string",
+											"x-extensible-enum": [
+												"saved",
+												"unchanged"
+											],
+											"description": "Known values: saved, unchanged. More may be added."
+										}
+									},
+									"required": [
+										"result"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type, unsupported_media_type.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -17090,6 +19258,175 @@
 					},
 					"404": {
 						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/diagrams": {
+			"post": {
+				"operationId": "createDiagram",
+				"summary": "A Mermaid diagram as a picture.",
+				"description": "`serverDiagrams` in `/me`. Light theme. `invalid_request` when the source cannot be drawn. One at a time for each user. An SVG can refer to outside resources: show it only as an image, in a view with no network access.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"source": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 20000
+									},
+									"format": {
+										"default": "png",
+										"type": "string",
+										"enum": [
+											"png",
+											"svg"
+										]
+									}
+								},
+								"required": [
+									"source"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`, with a name.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"image/*": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -27938,6 +30275,838 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/slides/logo": {
+			"get": {
+				"operationId": "getSlideLogo",
+				"summary": "The organisation's logo for slides.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "If-None-Match",
+						"in": "header",
+						"required": false,
+						"description": "The `ETag` of a copy held.",
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`, with a name.",
+								"schema": {
+									"type": "string"
+								}
+							},
+							"ETag": {
+								"description": "Names the picture.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"image/*": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"304": {
+						"description": "The copy held is still good.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`, with a name.",
+								"schema": {
+									"type": "string"
+								}
+							},
+							"ETag": {
+								"description": "Names the picture.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/slides/pdf": {
+			"post": {
+				"operationId": "createSlidesPdf",
+				"summary": "A deck as a PDF.",
+				"description": "`slidesPdf` in `/me`.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"content": {
+										"type": "string",
+										"minLength": 1,
+										"description": "The deck's source."
+									},
+									"logo": {
+										"description": "A `data:` address of an image.",
+										"type": "string"
+									},
+									"notes": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"content"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`, with a name.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: upstream_timeout.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/slides/pptx": {
+			"post": {
+				"operationId": "createSlidesPptx",
+				"summary": "A Markdown deck as a PowerPoint file.",
+				"description": "`slidesPptx` in `/me`.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"content": {
+										"type": "string",
+										"minLength": 1,
+										"description": "The deck's source."
+									}
+								},
+								"required": [
+									"content"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`, with a name.",
+								"schema": {
+									"type": "string"
+								}
+							},
+							"X-Export-Dropped": {
+								"description": "How many parts were left out.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/vnd.openxmlformats-officedocument.presentationml.presentation": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: upstream_timeout.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/slides/pptx/check": {
+			"post": {
+				"operationId": "checkSlidesPptx",
+				"summary": "Which slides of a deck come out simpler in PowerPoint.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"content": {
+										"type": "string",
+										"minLength": 1,
+										"description": "The deck's source."
+									}
+								},
+								"required": [
+									"content"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"custom": {
+											"type": "array",
+											"items": {
+												"type": "integer",
+												"minimum": -9007199254740991,
+												"maximum": 9007199254740991
+											},
+											"description": "Slide numbers."
+										}
+									},
+									"required": [
+										"custom"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/tables/xlsx": {
+			"post": {
+				"operationId": "createTableXlsx",
+				"summary": "A CSV table as an Excel file.",
+				"description": "`tableXlsx` in `/me`.",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"content": {
+										"type": "string",
+										"minLength": 1
+									},
+									"title": {
+										"type": "string",
+										"maxLength": 200
+									}
+								},
+								"required": [
+									"content"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`, with a name.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large, body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Codes: rate_limited.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: upstream_timeout.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -42053,6 +45222,51 @@
 					"maxBytes"
 				]
 			},
+			"FileListing": {
+				"type": "object",
+				"properties": {
+					"messageId": {
+						"type": "string",
+						"description": "The answer the files are listed on."
+					},
+					"runKey": {
+						"type": "string"
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"size": {
+									"type": "integer",
+									"minimum": -9007199254740991,
+									"maximum": 9007199254740991
+								},
+								"sha256": {
+									"type": "string",
+									"description": "The version's content key."
+								},
+								"uploaded": {
+									"type": "boolean"
+								}
+							},
+							"required": [
+								"name",
+								"size",
+								"sha256"
+							]
+						}
+					}
+				},
+				"required": [
+					"messageId",
+					"runKey",
+					"files"
+				]
+			},
 			"FileUpdate": {
 				"type": "object",
 				"properties": {
@@ -43626,6 +46840,7 @@
 							"not_supported_by_computer",
 							"refused_by_computer",
 							"file_changed",
+							"file_locked",
 							"commit_failed",
 							"worktree_has_changes",
 							"computer_busy",

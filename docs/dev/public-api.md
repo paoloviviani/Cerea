@@ -403,3 +403,4 @@ Breaking changes are warnings while the status is `preview` and fail the build o
 A tag without the file is skipped. The script leaves the clone it runs in as it was.
 
 `scripts/release/api-assets.sh` attaches the file to each release (`release.sh` runs it).
+Documents, previews and new versions of files: [public-api-files.md](public-api-files.md).

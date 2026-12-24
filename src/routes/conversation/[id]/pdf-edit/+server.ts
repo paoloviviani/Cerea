@@ -10,6 +10,7 @@ import {
 	PDF_TOO_LARGE_MESSAGE,
 	baseName,
 	commitPdfSave,
+	oneSaveAtATime,
 	pdfAttachmentStatus,
 } from "#lib/server/pdfEditor/save.ts";
 
@@ -50,9 +51,6 @@ const isPdfName = (name: string) =>
 	!/[\\\u0000-\u001f\u007f]/.test(name) &&
 	name.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
-/** Who has a save in flight: one at a time each, so one person cannot hold every check and body. */
-const saving = new Set<string>();
-
 /** The conversation, when it is the caller's own; otherwise the request fails. */
 async function ownConversation(id: string, locals: App.Locals): Promise<ObjectId> {
 	if (!locals.user && !locals.sessionId) error(401, "Unauthorized");
@@ -91,16 +89,11 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
  */
 export const POST: RequestHandler = async ({ params, locals, request }) => {
 	const conversationId = await ownConversation(params.id, locals);
-	const owner = locals.user ? `user:${locals.user._id}` : `session:${locals.sessionId}`;
-	if (saving.has(owner)) {
-		return answer(429, PDF_SAVE_RUNNING_MESSAGE, PDF_SAVE_RUNNING_REASON);
-	}
-	saving.add(owner);
-	try {
-		return await save(conversationId, locals, request);
-	} finally {
-		saving.delete(owner);
-	}
+	return oneSaveAtATime<Response>(
+		locals,
+		() => save(conversationId, locals, request),
+		() => answer(429, PDF_SAVE_RUNNING_MESSAGE, PDF_SAVE_RUNNING_REASON)
+	);
 };
 
 async function save(conversationId: ObjectId, locals: App.Locals, request: Request) {

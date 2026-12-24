@@ -1,3 +1,4 @@
+import { APP_EDIT_TOOL } from "./appEditTool";
 import { PDF_EDITOR_TOOL } from "./pdfEditorTool";
 import type { Message } from "#lib/types/Message.ts";
 import { followsOneVersionPerTurn, versionWriteFor, type VersionAuthor } from "./turnVersions";
@@ -68,6 +69,7 @@ function isUserRunKey(runKey: string | undefined): boolean {
 		!!runKey &&
 		(isCodeRunKey(runKey) ||
 			runKey.startsWith("office_editor:") ||
+			runKey.startsWith(`${APP_EDIT_TOOL}:`) ||
 			runKey.startsWith(`${PDF_EDITOR_TOOL}:`))
 	);
 }

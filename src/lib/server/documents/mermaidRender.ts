@@ -32,9 +32,12 @@ const MAX_CONCURRENT = 2;
 const PAGE_URL = "https://diagram.invalid/";
 
 export type DiagramPicture =
-	{ ok: true; png: Buffer; width: number; height: number } | { ok: false; error: string };
+	| { ok: true; png: Buffer; width: number; height: number; svg?: string }
+	| { ok: false; error: string };
 
 export class DiagramRendererUnavailable extends Error {}
+/** As many diagrams as the renderer takes at once are being drawn. */
+export class DiagramRendererBusy extends DiagramRendererUnavailable {}
 
 let active = 0;
 
@@ -77,7 +80,12 @@ window.drawAll = async function (sources, setup) {
 			el.removeAttribute("style");
 			el.setAttribute("width", String(Math.ceil(w)));
 			el.setAttribute("height", String(Math.ceil(h)));
-			results.push({ ok: true, width: Math.ceil(w), height: Math.ceil(h) });
+			results.push({
+				ok: true,
+				width: Math.ceil(w),
+				height: Math.ceil(h),
+				svg: new XMLSerializer().serializeToString(el),
+			});
 		} catch (err) {
 			const text = (err && err.message) || String(err || "");
 			const line = text.split("\\n").map((s) => s.trim()).filter(Boolean)[0] || "";
@@ -126,7 +134,7 @@ export async function renderDiagramPictures(
 ): Promise<DiagramPicture[]> {
 	if (sources.length === 0) return [];
 	const timeoutMs = options.timeoutMs ?? DIAGRAM_TIMEOUT_MS;
-	if (active >= MAX_CONCURRENT) throw new DiagramRendererUnavailable("The renderer is busy");
+	if (active >= MAX_CONCURRENT) throw new DiagramRendererBusy("The renderer is busy");
 	active++;
 	let browser: Browser | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -175,6 +183,7 @@ export async function renderDiagramPictures(
 						png,
 						width: Number(item.width) + 24,
 						height: Number(item.height) + 24,
+						svg: String(item.svg ?? ""),
 					});
 				} else {
 					out.push({ ok: false, error: String(item.error ?? "") });
