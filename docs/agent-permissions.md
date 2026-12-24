@@ -43,7 +43,7 @@ New sessions start on **Ask**. To start on another step, set **Begin in** under
 | A command or call that would send a secret off the computer | Refused     | Asks     | Row[^6]               | Runs  |
 | Edit `.git` or CI configuration with the editing tools      | Refused     | Asks     | Asks                  | Runs  |
 | Start, message or read other sessions                       | Refused[^4] | Asks[^4] | Row                   | Runs  |
-| Connector and other tools                                   | Refused     | Asks     | Row                   | Runs  |
+| Connector, plugin and other tools                           | Refused     | Asks     | Row                   | Runs  |
 | The agent repeating the same action                         | Refused     | Asks     | Asks                  | Runs  |
 
 [^1]: Plan files under `.opencode/plans/` can be written.
@@ -299,6 +299,9 @@ not a permission: it does not stop the agent reading them.
 A card offers **Deny**, **Allow once** and, where it can be remembered, **Always allow (this
 session)**. A refusal never ends the turn: the agent is told and carries on. Use **Stop** to end it.
 
+A card's tags say what the action touches, such as **Changes files**, **Internet**, **Deletes** or
+**Secrets**.
+
 For a shell command, the card says in words what it does, such as "Read notes.txt in the virtual
 machine sandbox". Cerea works this out from the command itself, never from what the agent says about
 it. **Show details** holds the exact command. When Cerea cannot describe all of it, the card says
@@ -307,8 +310,8 @@ what the command asks for, not what a script, test or program it starts goes on 
 
 **Always allow** adds an exception for this session only, limited to what the card shows: an edit to
 that file, that exact command (never a broad form such as `git *`), or reading an outside folder. For
-some other tools it covers the whole tool: read the card. A card that
-deletes, uses the network or touches secrets asks you to confirm. It is not offered when there is
+some other tools it covers the whole tool: read the card. On a card tagged
+**Deletes**, **Internet** or **Secrets**, it also asks **Always allow this?** first. It is not offered when there is
 nothing exact to remember, for a secret's value, for calls to connectors, other sessions or other
 computers, or for a repeating agent. An edit to `.git` or CI files asks every time, and a
 command with a redirect, substitution or background job is not covered by an exception. On Plan,
@@ -341,8 +344,9 @@ Start a new session.
 - **Commands that write `.git` or CI files.** The card above is for the editing tools. On Auto with
   commands set to Runs, a command can write them.
 - **Timing.** The check happens before the command runs; a link swapped in between is not seen.
-- **Tools that ask nothing.** An ACP agent asks only as far as its own settings go, and a custom tool
-  you installed in the engine's own configuration may run without asking.
+- **Tools that ask nothing.** An ACP agent asks only as far as its own settings go. With opencode,
+  tools added by plugins and connectors follow your step too, but a plugin's own code runs as you and
+  is not checked.
 - **`--deny web` while commands may run** does little: a command can fetch.
 - **The terminal** has no checks at all ([Terminal](agents-panel.md#terminal)).
 

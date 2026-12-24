@@ -229,7 +229,7 @@ export function createHelpersTool(params: {
 			if (action === "delete" && params.unattended) {
 				return {
 					error:
-						"helpers delete works only when the user is there to ask, and nobody is in this run. Nothing was deleted; archive is possible.",
+						"helpers delete works only when the user is there to ask, and they did not start this run. Nothing was deleted; archive is possible.",
 				};
 			}
 			const ids = Array.isArray(args.ids)

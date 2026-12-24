@@ -90,6 +90,31 @@ describe("authorization request", () => {
 		expect(url.searchParams.get("code_challenge_method")).toBe("S256");
 	});
 
+	it("asks Entra ID for a refresh token without asking for consent again, and sends no resource", async () => {
+		const issuer = "https://login.microsoftonline.com/organizations";
+		const scopes = ["offline_access", "api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask"];
+		const url = await authorizeUrl(
+			connector({
+				scopes,
+				oauth: {
+					issuer: `${issuer}/v2.0`,
+					authorizationEndpoint: `${issuer}/oauth2/v2.0/authorize`,
+					tokenEndpoint: `${issuer}/oauth2/v2.0/token`,
+					resource: "https://mcp.example.com/mcp",
+					supportsS256: true,
+				},
+			})
+		);
+		expect(url.searchParams.get("scope")).toBe(scopes.join(" "));
+		expect(url.searchParams.has("prompt")).toBe(false);
+		expect(url.searchParams.has("resource")).toBe(false);
+	});
+
+	it("asks any other server for consent when it asks for offline access", async () => {
+		const url = await authorizeUrl(connector({ scopes: ["offline_access"] }));
+		expect(url.searchParams.get("prompt")).toBe("consent");
+	});
+
 	it("registers dynamically with the connector's scopes", async () => {
 		fetchMock.mockImplementation(() =>
 			Promise.resolve(

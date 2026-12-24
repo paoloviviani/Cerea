@@ -257,6 +257,11 @@ export function getEnabledBuiltinTools(params: {
 	 * (the browser sandbox, questions) and the `schedule` tool are left out.
 	 */
 	unattended?: boolean;
+	/**
+	 * The user did not send this turn: nothing is deleted (`helpers`, `agent_delete`). Also set
+	 * on a resumed scheduled or woken turn, which is not `unattended`. `unattended` implies it.
+	 */
+	noDeletes?: boolean;
 	/** What the client that asked can run; absent means unknown (`runsPython`). */
 	clientAbilities?: readonly string[];
 	/**
@@ -275,6 +280,7 @@ export function getEnabledBuiltinTools(params: {
 	};
 }): BuiltinTool[] {
 	const tools: BuiltinTool[] = [];
+	const noDeletes = params.unattended || params.noDeletes;
 
 	const artifactsMode = artifactsModeForTurn({
 		artifactsOverride: params.artifactsOverride,
@@ -497,7 +503,7 @@ export function getEnabledBuiltinTools(params: {
 		tools.push(
 			createHelpersTool({
 				tasks: params.backgroundTasks === true,
-				unattended: params.unattended,
+				unattended: noDeletes,
 			})
 		);
 	}
@@ -509,7 +515,12 @@ export function getEnabledBuiltinTools(params: {
 	}
 
 	if (params.agentSessions && params.toolsEnabled) {
-		tools.push(...createAgentSessionBuiltins({ access: params.agentSessions.access }));
+		tools.push(
+			...createAgentSessionBuiltins({
+				access: params.agentSessions.access,
+				unattended: noDeletes,
+			})
+		);
 	}
 
 	// External tools carry the guard sentence in their description (untrusted.ts).

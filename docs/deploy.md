@@ -75,6 +75,8 @@ The kit's proxy handles these. If you put your own in front:
   answers. The web interface uses it for chats, attachments, settings, connectors, computers,
   schedules, cloud environments and coding agents.
 - Do not buffer `text/event-stream` answers on any other path either.
+- Speak HTTPS with HTTP/2 or later to browsers. Over HTTP/1.1 the web interface opens no live event
+  stream, so lists of sessions and approvals update more slowly.
 - For native apps, also pass `/chat/app-sign-in` and `/chat/mcp/signed-in`, and the `Authorization`
   and `Last-Event-ID` headers.
 - Pass `/chat/api/v2/browser-extension/config` and `/chat/api/v2/code/browser`, with WebSocket
@@ -84,6 +86,8 @@ The kit's proxy handles these. If you put your own in front:
 - Pass the terminals' WebSockets, `/chat/api/v2/code/terminal` and `/chat/api/v3/terminals/connect`,
   with WebSocket upgrades.
 - Pass `/chat/api/v2/runs/` and `/chat/api/v2/transfer/`, with `POST`, `HEAD`, `PATCH` and `Range`.
+- For computers, pass their WebSocket `/chat/api/v2/code/machine`, with upgrades, and the galopin
+  downloads under `/chat/galopin/`.
 
 Drop `/chat` from these paths if you serve the app at the root.
 

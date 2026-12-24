@@ -239,6 +239,19 @@ const MOVED_SECTIONS = {
 		"for-operators": "chat-admin/#knowledge",
 		"wide-embedding-models": "chat-admin/#wide-embedding-models",
 	},
+	"connectors-google-workspace": {
+		"add-the-mcp-servers-in-cerea": "connectors-google-workspace/#add-the-connectors-in-cerea",
+		"one-server-for-all-of-google-workspace-taylorwilsdongoogle_workspace_mcp":
+			"connectors-google-workspace/#one-server-for-all-of-google-workspace",
+		setup: "connectors-google-workspace/#set-up-google",
+	},
+	"connectors-microsoft": {
+		"every-cerea-user-signs-in-as-themselves-host-it":
+			"connectors-microsoft/#hosted-for-several-users",
+		"one-user-on-your-own-computer-a-local-connector": "connectors-microsoft/#on-your-own-computer",
+		"work-and-school-microsofts-hosted-servers":
+			"connectors-microsoft/#work-iq-microsofts-own-server",
+	},
 	"local-connectors": {
 		"a-browser-as-a-local-connector": "browser-use/#a-separate-browser-with-galopin",
 		"apps-from-local-connectors": "local-connectors/#lifecycle-and-limits",

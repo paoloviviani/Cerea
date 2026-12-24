@@ -23,6 +23,11 @@ The assistant can also **open a page** you pasted or a search found, and read it
 internal network addresses are refused. Some sites stay empty without JavaScript; whether Cerea has a
 browser to read those depends on your deployment.
 
+It can **get pictures** too. Ask for a page with its photos, for example "make a Word document of this
+recipe, with the pictures": each picture it fetches appears in the chat as a file, and it can put it in a
+Word, Excel, PowerPoint or PDF file. You may be asked to allow the addresses it picked from the page;
+**Allow for this chat** covers the rest. SVG drawings are not saved as pictures.
+
 ## Location
 
 **Settings → Application settings → Location** lets the assistant use where you are, for weather, local time and
@@ -75,7 +80,7 @@ answer and steps. **Stop** ends the message and every helper with it.
 You can also ask the chat to tidy up: it can archive, restore or delete its helpers and background
 tasks, with the same effect as [in the panel](artifacts.md#archive-or-delete). It asks for no
 confirmation first, and a delete cannot be undone. A scheduled run, or a turn the chat starts by
-itself, can archive but not delete.
+itself, can archive but not delete, also after you approve something in it.
 
 ### What a helper did
 
@@ -161,14 +166,20 @@ MP3 or WAV file to play or download, charged to you. If the model lists no voice
 leave **Voice** empty for the default one. The audio is not kept: download it before you leave the
 page. It needs a speech model, and a Pystino version with speech support.
 
+## Steps in an answer
+
+What the assistant does shows as short lines in plain words, such as **Searched the web**. Open one
+for what went in, what came back and the tool's own name. Connector tools are shown under their own
+names.
+
 ## Turn details
 
 The small **i** under an answer shows the model, input, output and reasoning tokens, time to the first
 token, speed, cost and total time. In an answer with helpers, the token counts include theirs, and a
 **Helpers** row shows their share. Time to first token and speed are the chat model's only.
 
-The **cost** may appear a moment after the answer ends. It covers the answer's model calls, helpers and
-generated images, but not the chat title, coding agent work or your own-key models. "—" means it is not
+The **cost** may appear a moment after the answer ends. It covers the answer's model calls, helpers,
+[summaries of a long chat](chat.md#long-chats) and generated images, but not the chat title, coding agent work or your own-key models. "—" means it is not
 available.
 
 The **i** turns yellow or red when [redaction](chat.md#redaction) acted on the turn.

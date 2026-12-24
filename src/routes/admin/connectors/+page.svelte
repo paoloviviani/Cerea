@@ -437,7 +437,8 @@
 	}
 
 	/**
-	 * Check one connector. A shared-key or open one lists its tools again with its own key;
+	 * Check one connector. A shared-key one lists its tools again with its own key; an open one is
+	 * also asked whether it wants a sign-in now;
 	 * an OAuth one is asked again how it signs people in (`reprobe`), which is what repairs a
 	 * connector whose address changed or whose provider moved.
 	 */

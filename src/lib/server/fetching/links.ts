@@ -38,7 +38,7 @@ const BOILERPLATE_TEXT =
 	/^(skip to .*|log ?in|sign ?(in|up)|subscribe|register|menu|search|privacy( policy)?|terms( of (use|service))?|cookies?( settings| policy)?|contact( us)?|about( us)?|help|accessibility|advertise|careers|rss|home|read more|more|share|close)$/i;
 
 /** The absolute http(s) address of an href, without its fragment, or null. */
-function resolve(href: string, base: string): string | null {
+export function resolveAddress(href: string, base: string): string | null {
 	const raw = href.trim();
 	if (!raw || raw.startsWith("#")) return null;
 	if (/^(javascript|mailto|tel|data|sms|blob|about):/i.test(raw)) return null;
@@ -57,26 +57,54 @@ function isChrome(el: Element): boolean {
 	return name.trim() !== "" && CHROME_NAME.test(name);
 }
 
+/** Text from a page fit to stand on one line of a list: no invisible or reordering characters. */
+export function lineOfText(raw: string): string {
+	return sanitizeText(raw.replace(INVISIBLE, "")).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * A parsed page without its navigation, furniture and hidden parts, the element that holds its
+ * content, and the address its relative ones are resolved against. Null when it is too large.
+ */
+export function parseContent(
+	html: string,
+	baseUrl: string
+): { document: Document; root: ParentNode; base: string } | null {
+	if (!html || html.length > MAX_HTML_CHARS) return null;
+	const { document } = parseHTML(html);
+	// A page's <base href> is where its relative links point.
+	const baseHref = document.querySelector("base[href]")?.getAttribute("href");
+	const base = (baseHref && resolveAddress(baseHref, baseUrl)) || baseUrl;
+	for (const el of [...document.querySelectorAll(CHROME_SELECTOR)]) el.remove();
+	// A theme names its layout on the elements around the content (`<body class="sidebar-right">`):
+	// the page itself and what holds its <main> are never furniture, whatever they are called. An
+	// <article> says less, as a sidebar has them too.
+	const kept = new Set<unknown>([document.documentElement, document.body]);
+	let holder: Element | null = document.querySelector("main, [role=main]");
+	for (; holder; holder = holder.parentElement) kept.add(holder);
+	for (const el of [...document.querySelectorAll("[class], [id]")]) {
+		if (isChrome(el) && !kept.has(el)) el.remove();
+	}
+	return {
+		document: document as unknown as Document,
+		root: document.querySelector("main, article, [role=main]") ?? document,
+		base,
+	};
+}
+
 /** The page's main links in document order: link text and absolute URL, at most `MAX_LINKS`. */
 export function extractMainLinks(html: string, baseUrl: string): PageLink[] {
-	if (!html || html.length > MAX_HTML_CHARS) return [];
 	try {
-		const { document } = parseHTML(html);
-		// A page's <base href> is where its relative links point.
-		const baseHref = document.querySelector("base[href]")?.getAttribute("href");
-		const base = (baseHref && resolve(baseHref, baseUrl)) || baseUrl;
-		for (const el of [...document.querySelectorAll(CHROME_SELECTOR)]) el.remove();
-		for (const el of [...document.querySelectorAll("[class], [id]")]) {
-			if (isChrome(el)) el.remove();
-		}
-		const root = document.querySelector("main, article, [role=main]") ?? document;
+		const parsed = parseContent(html, baseUrl);
+		if (!parsed) return [];
+		const { document, root, base } = parsed;
 		const collect = (scope: ParentNode): PageLink[] => {
 			const seen = new Set<string>();
 			const links: PageLink[] = [];
 			for (const a of scope.querySelectorAll("a[href]")) {
-				const url = resolve(a.getAttribute("href") ?? "", base);
+				const url = resolveAddress(a.getAttribute("href") ?? "", base);
 				if (!url || url.length > MAX_URL_CHARS || seen.has(url)) continue;
-				const text = sanitizeText((a.textContent ?? "").replace(INVISIBLE, "")).trim();
+				const text = lineOfText(a.textContent ?? "");
 				// Text that is itself an address can pass a different one off as the destination.
 				if (text.length < 2 || text.includes("://") || BOILERPLATE_TEXT.test(text)) continue;
 				seen.add(url);

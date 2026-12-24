@@ -61,7 +61,8 @@ declare global {
 			};
 			/**
 			 * Set on a resumed scheduled or woken turn: its token refresh asks the grant as background
-			 * use. Nothing else reads it; approvals follow `scheduledRun`, which a resume does not set.
+			 * use, and it deletes no helper or agent session. Approvals follow `scheduledRun`, which a
+			 * resume does not set.
 			 */
 			forSchedule?: true;
 			/** The MCP servers this turn runs with (`mcpLocalsFor`). */
