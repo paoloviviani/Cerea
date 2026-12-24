@@ -7,6 +7,7 @@ import {
 	agentFeedOf,
 	agentFeedSession,
 	closeAgentFeed,
+	DOUBT_GAP_MS,
 	MAX_ASKING,
 	MAX_PER_OWNER,
 	MAX_TITLES,
@@ -406,6 +407,38 @@ describe("the agent feed's table", () => {
 		answer({ sessions: [session("a")] });
 		await settle();
 		expect(ids()).toEqual([]);
+	});
+
+	it("spaces the askings a removed session's events cause, and asks what failed along", async () => {
+		let asksFail = true;
+		const computer = link(
+			async () => ({ sessions: [] }),
+			async () => {
+				if (asksFail) throw new OpError("unavailable", "no");
+				return { permissions: [], questions: [] };
+			}
+		);
+		openAgentFeed("d1", "me", computer);
+		await settle();
+		agentFeedForget("d1", "gone");
+		const asked = () => vi.mocked(computer.sessionList).mock.calls.length;
+		const asks = () => vi.mocked(computer.permissionsPending).mock.calls.length;
+		const [before, asksBefore] = [asked(), asks()];
+		asksFail = false;
+		for (let i = 0; i < 100; i++) {
+			agentFeedSession("d1", { id: "gone", title: `t${i}` });
+			await vi.advanceTimersByTimeAsync(100);
+		}
+		// Ten seconds of events: at once, then once per gap.
+		expect(asked() - before).toBeGreaterThanOrEqual(2);
+		expect(asked() - before).toBeLessThanOrEqual(10_000 / DOUBT_GAP_MS + 1);
+		expect(asks()).toBeGreaterThan(asksBefore);
+
+		const last = asked();
+		agentFeedSession("d1", { id: "gone", title: "late" });
+		closeAgentFeed("d1");
+		await vi.advanceTimersByTimeAsync(DOUBT_GAP_MS * 2);
+		expect(asked()).toBe(last);
 	});
 
 	it("asks again after an answer that could not be taken in", async () => {

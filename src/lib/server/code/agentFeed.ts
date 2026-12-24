@@ -31,6 +31,8 @@ const RETRY_MS = [5_000, 30_000, 120_000];
 /** A computer drops events when its buffer is full, so what is held is asked for again. */
 export const REFRESH_MS = 180_000;
 const JITTER = 0.2;
+/** The least time between two askings that a removed session's events cause. */
+export const DOUBT_GAP_MS = 5_000;
 
 type Link = Pick<MachineLink, "sessionList" | "permissionsPending">;
 type Question = "sessions" | "asks";
@@ -91,6 +93,9 @@ interface Computer {
 	/** Gives back its place among those being asked. Set while it has one. */
 	release?: () => void;
 	timer?: ReturnType<typeof setTimeout>;
+	/** When it was last asked because a removed session was heard of, and the next time, if waiting. */
+	doubtedAt: number;
+	doubtTimer?: ReturnType<typeof setTimeout>;
 }
 
 const computers = new Map<string, Computer>();
@@ -219,7 +224,7 @@ export function agentFeedSession(
 	// create or rename of a deleted session. Only the computer can tell which.
 	if (c.removed.has(session.id)) {
 		doubt(c, session.id, root, true);
-		return request(c, ["sessions"]);
+		return askInDoubt(c);
 	}
 	if (noteTitle(c, session.id, root, session.title, session.workspaceId)) announce(c, root);
 }
@@ -391,6 +396,20 @@ export function agentFeedNewWorkspace(deviceId: string): void {
 	if (c) request(c, ["sessions"]);
 }
 
+/** Asks for the sessions now, or once the gap since the last such asking is over. */
+function askInDoubt(c: Computer) {
+	if (c.doubtTimer) return;
+	const ask = () => {
+		c.doubtTimer = undefined;
+		c.doubtedAt = Date.now();
+		request(c, ["sessions"]);
+	};
+	const wait = c.doubtedAt + DOUBT_GAP_MS - Date.now();
+	if (wait <= 0) return ask();
+	c.doubtTimer = setTimeout(ask, wait);
+	c.doubtTimer.unref?.();
+}
+
 /** Asks again later: what failed, else everything while there is anything to be wrong about. */
 function schedule(c: Computer) {
 	if (c.timer || c.release || queue.has(c)) return;
@@ -410,7 +429,8 @@ function schedule(c: Computer) {
 }
 
 function request(c: Computer, questions: Question[]) {
-	for (const q of questions) if (!c.unsupported.has(q)) c.wants.add(q);
+	// What failed goes along: its own retry is put off by this one.
+	for (const q of [...questions, ...c.failed]) if (!c.unsupported.has(q)) c.wants.add(q);
 	// One already being asked is asked again when it has answered.
 	if (!c.wants.size || c.release) return;
 	clearTimeout(c.timer);
@@ -536,6 +556,7 @@ export function openAgentFeed(deviceId: string, owner: ObjectId | string, link: 
 		unsupported: new Set(),
 		answeredAt: { sessions: 0, asks: 0 },
 		attempt: 0,
+		doubtedAt: 0,
 	};
 	computers.set(deviceId, c);
 	request(c, QUESTIONS);
@@ -546,6 +567,7 @@ export function closeAgentFeed(deviceId: string): void {
 	const c = computers.get(deviceId);
 	if (!c) return;
 	clearTimeout(c.timer);
+	clearTimeout(c.doubtTimer);
 	computers.delete(deviceId);
 	queue.delete(c);
 	c.release?.();
