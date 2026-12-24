@@ -31,6 +31,8 @@ interface EndpointBase {
 	path: `/api/v3/${string}`;
 	area: Area;
 	summary: string;
+	/** What the summary cannot hold: rules a client must follow. */
+	description?: string;
 	params?: z.ZodObject;
 	query?: z.ZodObject;
 	body?: z.ZodType;

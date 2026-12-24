@@ -77,6 +77,17 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/me`                                                             | GET                   | user, version, limits, features             | 0     |
 | `/api/v3/openapi.json`                                                   | GET                   | the contract                                | 0     |
 | `/api/v3/[...path]`                                                      | any                   | unknown v3 paths                            | 0     |
+| `/api/v3/artifacts`                                                      | GET                   | artifacts of chats and agents               | 0     |
+| `/api/v3/conversations/[id]/artifacts/content`                           | GET                   | download a text artifact                    | 0     |
+| `/api/v3/conversations/[id]/artifacts/older-versions`                    | DELETE                | delete older versions                       | 0     |
+| `/api/v3/agents/artifacts`                                               | GET POST              | copies of an agent's files                  | 0     |
+| `/api/v3/agents/artifacts/[id]/versions/[versionId]/content`             | GET                   | download one version                        | 0     |
+| `/api/v3/agents/artifacts/[id]/versions`                                 | POST                  | write an edit back to the computer          | 0     |
+| `/api/v3/agents/artifacts/[id]/older-versions`                           | DELETE                | delete older versions                       | 0     |
+| `/api/v3/conversations/[id]/mcp-apps/[appId]/content`                    | GET                   | an MCP app's page                           | 0     |
+| `/api/v3/conversations/[id]/mcp-apps/calls`                              | POST                  | tool call from an MCP app                   | 0     |
+| `/api/v3/conversations/[id]/mcp-apps/reports`                            | POST                  | report that an app page failed              | 0     |
+| `/api/v3/trackio`                                                        | GET                   | is an experiment dashboard up               | 0     |
 | `/api/v3/conversations/[id]/messages`                                    | GET POST              | a chat's messages; send, edit, retry        | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/stop`                   | POST                  | stop one reply                              | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/wake`                   | POST                  | end a waiting reply's timer now             | 1     |

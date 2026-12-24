@@ -14,6 +14,8 @@ export interface SlidingWindow {
 export interface SlidingWindowLimit {
 	/** Records an event when every window has room; says whether it was allowed. */
 	allowed(key: string, now?: number): boolean;
+	/** Milliseconds until one more event would fit every window; 0 when it would now. */
+	waitMs(key: string, now?: number): number;
 	/** Forgets the longest-quiet keys whose newest event is already outside every window. */
 	prune(now?: number): void;
 	reset(): void;
@@ -56,6 +58,17 @@ export function createSlidingWindowLimit(
 			recent.push(now);
 			keep(key, recent);
 			return true;
+		},
+		waitMs(key, now = Date.now()) {
+			const times = events.get(key) ?? [];
+			return Math.max(
+				0,
+				...windows.map((w) => {
+					const recent = times.filter((at) => now - at < w.windowMs);
+					// Room opens when enough of the oldest have left the window.
+					return recent.length < w.max ? 0 : recent[recent.length - w.max] + w.windowMs - now;
+				})
+			);
 		},
 		prune,
 		reset() {

@@ -24,6 +24,11 @@ export function pageCallAllowed(key: string, now = Date.now()): boolean {
 	return calls.allowed(key, now);
 }
 
+/** How long until a call under this key would be allowed. */
+export function pageCallWaitMs(key: string, now = Date.now()): number {
+	return calls.waitMs(key, now);
+}
+
 export function resetPageCallLimit(): void {
 	calls.reset();
 }

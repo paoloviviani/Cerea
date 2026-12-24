@@ -19,17 +19,9 @@ import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { recordCodeAudit } from "#lib/server/code/audit.ts";
-import { codeFileWriteEnabled, codeFilesEnabled } from "#lib/server/codeEnabled.ts";
 import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
-import { MachineLink } from "#lib/server/code/machines.ts";
-import { getFile } from "#lib/server/transfer/fileRegistry.ts";
-import {
-	saveAgentEdit,
-	toAgentArtifactDto,
-	type EditRefusal,
-} from "#lib/server/transfer/agentArtifacts.ts";
-import { fileSaveBlock } from "#lib/utils/codeFiles.ts";
+import { ownedAgentCopy, writeAgentEdit } from "#lib/server/code/panel/artifacts.ts";
+import { toAgentArtifactDto, type EditRefusal } from "#lib/server/transfer/agentArtifacts.ts";
 import { AGENT_COPY_TEXT_MAX } from "#lib/utils/agentCopy.ts";
 
 const bodySchema = z.object({
@@ -67,46 +59,16 @@ export const POST: RequestHandler = async (event) => {
 	if (!parsed.success) error(400, "Expected the edited file.");
 	const body = parsed.data;
 
-	const fileId = new ObjectId(params.id);
-	const file = await getFile(locals.user._id, fileId);
-	if (!file || file.scope.kind !== "agentSession") error(404, "No such artifact.");
-	const deviceId = file.scope.deviceId;
+	const file = await ownedAgentCopy(locals.user._id, new ObjectId(params.id));
+	if (!file) error(404, "No such artifact.");
 	// The caller's own paired machine, the one the file was copied from.
-	const device = await getPairedDevice(locals, deviceId);
-	const workspaceId = file.provenance.kind === "machine" ? file.provenance.workspaceId : "";
-	const audit = (outcome: string, bytes?: number) =>
-		recordCodeAudit(event, {
-			action: "files.write",
-			deviceId,
-			workspaceId,
-			path: file.path,
-			outcome,
-			...(bytes !== undefined ? { bytes } : {}),
-		});
-	// The same three gates as the explorer's editor: the deployment's switch, galopin implementing
-	// the write, and the machine's own policy (galopin checks its policy again on its side).
-	if (
-		!codeFilesEnabled() ||
-		!codeFileWriteEnabled() ||
-		device.policy?.files === "off" ||
-		fileSaveBlock(true, device) !== null
-	) {
-		await recordCodeAudit(event, { action: "files.write.refused", deviceId, workspaceId });
+	const device = await getPairedDevice(locals, file.scope.deviceId);
+	const outcome = await writeAgentEdit(event, locals.user._id, device, file, body);
+	if (outcome.saved) return json({ saved: true, artifact: toAgentArtifactDto(outcome.file) });
+	if ("gate" in outcome) {
 		return json({ saved: false, reason: "disabled" satisfies EditRefusal }, { status: 403 });
 	}
-	const outcome = await saveAgentEdit(new MachineLink(deviceId), {
-		userId: locals.user._id,
-		fileId,
-		baseSha256: body.baseSha256,
-		content: body.content,
-		session: body.session,
-	});
-	if (outcome.saved) {
-		await audit("ok", outcome.version.size);
-		return json({ saved: true, artifact: toAgentArtifactDto(outcome.file) });
-	}
 	if (outcome.reason === "unchanged") return json({ saved: false, reason: "unchanged" });
-	await audit(outcome.reason);
 	return json(
 		{
 			saved: false,

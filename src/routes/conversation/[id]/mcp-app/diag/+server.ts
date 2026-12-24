@@ -1,32 +1,10 @@
 import type { RequestHandler } from "./$types";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
-import { logger } from "#lib/server/logger.ts";
-import { MCP_APP_FILE_TOOL } from "#lib/server/execution/deliverables.ts";
-import {
-	DIAG_KINDS,
-	reduceSource,
-	reportAllowed,
-	pruneReports,
-} from "#lib/server/mcp/apps/diagReport.ts";
+import { pageReportSchema, reportPageErrors } from "#lib/server/mcp/apps/cardRoutes.ts";
 import { requireSameOriginJson } from "#lib/server/mcp/apps/sameOrigin.ts";
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
-import { z } from "zod";
-
-const bodySchema = z.object({
-	connector: z.string().min(1).max(200),
-	uri: z.string().max(300).startsWith("ui://"),
-	errors: z
-		.array(
-			z.object({
-				kind: z.enum(DIAG_KINDS),
-				source: z.string().max(300).optional(),
-			})
-		)
-		.min(1)
-		.max(5),
-});
 
 /**
  * That an MCP App card's page failed, sent once per card, so an administrator tailing the logs can tell
@@ -46,30 +24,11 @@ export const POST: RequestHandler = async ({ params, locals, request, url }) => 
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");
-	const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+	const parsed = pageReportSchema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Invalid report");
-
-	const held = await collections.codeExecutionOutputs.findOne({
-		conversationId,
-		tool: MCP_APP_FILE_TOOL,
-		appConnector: parsed.data.connector,
-		appUri: parsed.data.uri,
-	});
-	if (!held) error(403, "No such page in this conversation");
-
 	const who = locals.user?._id?.toString() ?? locals.sessionId ?? "";
-	const now = Date.now();
-	if (reportAllowed(`c|${params.id}`, now) && reportAllowed(`u|${who}`, now)) {
-		logger.warn(
-			{
-				connector: parsed.data.connector,
-				uri: parsed.data.uri,
-				count: parsed.data.errors.length,
-				errors: parsed.data.errors.map((e) => ({ kind: e.kind, source: reduceSource(e.source) })),
-			},
-			"[mcp-app] the page reported errors"
-		);
+	if (!(await reportPageErrors(conversationId, who, parsed.data))) {
+		error(403, "No such page in this conversation");
 	}
-	pruneReports(now);
 	return new Response(null, { status: 204 });
 };
