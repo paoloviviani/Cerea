@@ -1,16 +1,15 @@
 /**
  * Talking to the coding-agent panel from a page, through this app's own endpoints.
  *
- * Computers, workspaces, files, git, terminals and schedules go to `/api/v3`; agents and their
- * sessions still go to `/api/v2/code/<path>`. Pairing rows are brokered by Cerea
+ * The calls go to `/api/v3`; only a cloud environment's computer is still removed at
+ * `/api/v2/code/devices`. Pairing rows are brokered by Cerea
  * itself (per-user Mongo records); live agent state is forwarded to the
  * paired machine over the socket it dialled out on (spec §8). Either way
  * the browser holds no secret — putting one on the page would make every
  * extension a machine client.
  *
- * Responses from these endpoints use the superjson wire format (Dates stay
- * Dates); errors carry the server's own message, written for whoever caused
- * them, and are not replaced with a generic "request failed".
+ * Errors carry the server's own message, written for whoever caused them, and
+ * are not replaced with a generic "request failed".
  */
 
 // The functions live by area under `code/`; everything a page needs is still imported from here.
