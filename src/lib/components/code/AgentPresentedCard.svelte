@@ -70,7 +70,7 @@
 				file={{ path: presented.path, size: presented.size }}
 				autoExpand={presented.kind === "image" && isInlineRasterImage(presented.path)}
 				sha256={copied?.sha256}
-				downloadUrl={copy && copied ? agentVersionUrl(copy.id, copied.sha256) : undefined}
+				downloadUrl={copy && copied ? agentVersionUrl(copy.id, copied.id) : undefined}
 				loadBytes={() => store.bytes(presented.path)}
 				unavailable={gone && !copied ? m["code.present.unavailable"]() : undefined}
 				onopen={store.copyable(presented) ? openFile : undefined}

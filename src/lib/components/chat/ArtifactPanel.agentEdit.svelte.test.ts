@@ -51,7 +51,7 @@ function hooks(over: Partial<AgentEditHooks> = {}): AgentEditHooks {
 	return {
 		canEdit: () => "csv",
 		editNote: () => null,
-		baseSha: () => "sha-v1",
+		baseVersion: () => "sha-v1",
 		// the digest the next save of the session is based on: the one the write made
 		save: vi.fn(async () => "sha-saved"),
 		reload: vi.fn(async () => undefined),
@@ -200,7 +200,7 @@ describe("Edit on a file an agent showed", () => {
 		let newest = "sha-v1";
 		const written: string[] = [];
 		const agent = hooks({
-			baseSha: () => newest,
+			baseVersion: () => newest,
 			save: vi.fn(async (_id, _content, _session, base) => {
 				if (base !== newest) throw new AgentEditRefused("conflict");
 				written.push(base);

@@ -23,6 +23,7 @@ import { canCreateFormat, isDocumentsConfigured } from "#lib/server/documents/cl
 import { isDiagramRendererConfigured } from "#lib/server/documents/mermaidRender.ts";
 import { editorLooksUp } from "#lib/server/euroOffice/health.ts";
 import { featureFlagsFor } from "#lib/server/featureFlags.ts";
+import { logger } from "#lib/server/logger.ts";
 import { MAX_UPLOAD_BYTES } from "#lib/server/knowledge/service.ts";
 import { appsMode } from "#lib/server/mcp/appsMode.ts";
 import { isGotenbergEnabled } from "#lib/server/office/gotenberg.ts";
@@ -44,38 +45,56 @@ export function apiLimits() {
 	};
 }
 
+/** One part that cannot be read is off, and takes none of the others with it. */
+async function part<T>(name: string, read: () => T | Promise<T>, otherwise: T): Promise<T> {
+	try {
+		return await read();
+	} catch (err) {
+		logger.warn({ err, part: name }, "me_feature_unreadable");
+		return otherwise;
+	}
+}
+
 export async function apiFeatures(locals: App.Locals): Promise<Record<string, boolean>> {
-	const [flags, webSearch, localConnectors] = await Promise.all([
-		featureFlagsFor(locals),
+	const [flags, webSearch, localConnectors, slidesPdf, slidesPptx, tableXlsx] = await Promise.all([
+		// Each of its reads is guarded, so that one failing turns off only its own flag.
+		featureFlagsFor(locals, part),
 		locals.token
 			? resolveWebSearchFor(locals.token).then(
 					(r) => r.available === true,
 					() => false
 				)
 			: false,
-		localConnectorsEnabled() ? localConnectorsAccessFor(locals).then((a) => a === "ok") : false,
+		part(
+			"local_connectors",
+			async () => localConnectorsEnabled() && (await localConnectorsAccessFor(locals)) === "ok",
+			false
+		),
+		part("slides_pdf", slidesPdfAvailable, false),
+		part("slides_pptx", () => canCreateFormat("pptx"), false),
+		part("table_xlsx", () => canCreateFormat("xlsx"), false),
 	]);
-	const agents = flags.codeAgentsEnabled;
+	const agents = flags.codeAgentsEnabled === true;
 	return {
-		transcription: flags.transcriptionEnabled,
-		liveTranscription: flags.transcriptionLive,
+		transcription: flags.transcriptionEnabled === true,
+		liveTranscription: flags.transcriptionLive === true,
 		// The administrator allows the device's own dictation.
-		deviceDictation: flags.dictationBrowser,
-		audioAttachments: flags.audioAttachments,
-		imageGeneration: flags.imageGeneration,
+		deviceDictation: flags.dictationBrowser === true,
+		audioAttachments: flags.audioAttachments === true,
+		imageGeneration: flags.imageGeneration === true,
 		webSearch,
-		knowledge: flags.knowledgeEnabled,
-		memory: flags.memoryEnabled,
-		delegation: flags.delegationEnabled,
-		artifactSharing: flags.artifactSharingEnabled,
-		usage: flags.usageEnabled,
+		knowledge: flags.knowledgeEnabled === true,
+		memory: flags.memoryEnabled === true,
+		delegation: flags.delegationEnabled === true,
+		artifactSharing: flags.artifactSharingEnabled === true,
+		usage: flags.usageEnabled === true,
 		backgroundTasks: backgroundTasksEnabled(),
 		// `always-allow` lets a reviewer decide instead of allowing every call.
 		toolApprovalAuto: flags.chatSecondOption === "auto",
 		// The model can run code at all; `serverPython` says where.
 		codeExecution: executionBackend().kind !== "off",
 		// The model is told that Python blocks in its reply are run by the client.
-		runnableCodeBlocks: flags.codeFencesRun,
+		runnableCodeBlocks: flags.codeFencesRun === true,
 		schedules: Boolean(locals.user) && schedulesEnabled(),
 		localConnectors,
 		browser: browserEnabled(),
@@ -94,9 +113,9 @@ export async function apiFeatures(locals: App.Locals): Promise<Record<string, bo
 		// The server draws Mermaid diagrams as pictures.
 		serverDiagrams: isDiagramRendererConfigured(),
 		// What the server can make of a deck, a table or a document.
-		slidesPdf: await slidesPdfAvailable(),
-		slidesPptx: await canCreateFormat("pptx"),
-		tableXlsx: await canCreateFormat("xlsx"),
+		slidesPdf,
+		slidesPptx,
+		tableXlsx,
 		documentWord: isDocumentsConfigured(),
 		documentPdf: isGotenbergEnabled() || isDocumentsConfigured(),
 	};

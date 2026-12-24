@@ -61,7 +61,7 @@ export function ringLive(owner: LiveOwner = {}): void {
 	getBus().publish(liveChannel(owner));
 }
 
-/** The doorbell of one owner's conversation list: made, renamed, archived or deleted. */
+/** The doorbell of one owner's conversation list: made, renamed, moved, archived or deleted. */
 export function chatsChannel(owner: LiveOwner): string {
 	return `chats:${liveChannel(owner)}`;
 }
@@ -71,6 +71,11 @@ export function ringChats(locals: { user?: { _id: { toString(): string } }; sess
 	getBus().publish(
 		chatsChannel(locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId })
 	);
+}
+
+/** As `ringChats`, for the owner a stored row names, which may be someone other than the caller. */
+export function ringChatsOfRow(row: { userId?: { toString(): string }; sessionId?: string }) {
+	getBus().publish(chatsChannel(row));
 }
 
 /** The doorbell of one user's connectors: added, changed, removed, signed in to or switched. */

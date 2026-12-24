@@ -8,8 +8,8 @@
 	step of it would lose their place.
 
 	The gateway owns all of this (ADR 0062): files, extraction, embedding, the
-	vector store and the sharing. Everything here is a call through
-	`/api/v2/gateway`, which attaches the session's token server-side.
+	vector store and the sharing. Everything here is a call to `/api/v3`, which
+	uses the session's token server-side.
 -->
 <script lang="ts">
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
@@ -22,17 +22,18 @@
 	import { formatNumber } from "#lib/i18n/format.ts";
 	import FileDrop from "#lib/components/FileDrop.svelte";
 	import { KNOWLEDGE_ACCEPT } from "#lib/constants/mime.ts";
-	import {
-		GatewayError,
-		gwDelete,
-		gwGet,
-		gwPost,
-		gwUpload,
-		type BillableGroup,
-		type KnowledgeDocument,
-		type KnowledgeStatus,
-		type VectorStore,
-	} from "#lib/gateway.ts";
+	import type { z } from "zod";
+	import type {
+		getKnowledgeBaseEndpoint,
+		getKnowledgeDocumentTextEndpoint,
+		getKnowledgeStatusEndpoint,
+		listKnowledgeDocumentsEndpoint,
+	} from "#lib/api/v3/knowledge.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
+	import { accountSentence } from "#lib/utils/accountSentence.ts";
+	import { removeUploads, uploadAttachment, uploadsSent } from "#lib/utils/apiUpload.ts";
+	import { randomUUID } from "#lib/utils/randomUuid.ts";
 	import LucidePlus from "~icons/lucide/plus";
 	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import RowMenu from "#lib/components/nav/RowMenu.svelte";
@@ -58,6 +59,63 @@
 	let { initialId }: Props = $props();
 
 	type View = "list" | "create" | "detail";
+
+	type KnowledgeBase = z.output<typeof getKnowledgeBaseEndpoint.response>;
+	type KnowledgeDocument = z.output<
+		typeof listKnowledgeDocumentsEndpoint.response
+	>["items"][number];
+	type KnowledgeStatus = z.output<typeof getKnowledgeStatusEndpoint.response> & {
+		/** The document readers this user may choose among. */
+		readerIds: string[];
+	};
+
+	const sentence = (err: unknown, fallback: string) =>
+		err instanceof ApiV3Error
+			? accountSentence(err, fallback, () => m["app.login_required"]())
+			: fallback;
+
+	const one = (id: string) => `/knowledge-bases/${encodeURIComponent(id)}`;
+	const documentPath = (id: string, documentId: string) =>
+		`${one(id)}/documents/${encodeURIComponent(documentId)}`;
+
+	const listStores = () => apiV3All<KnowledgeBase>("/knowledge-bases", 500);
+	const listDocuments = (id: string) => apiV3All<KnowledgeDocument>(`${one(id)}/documents`, 500);
+
+	/**
+	 * The document readers, read when the screen opens: the gateway is not asked at every poll,
+	 * only until it has answered once.
+	 */
+	let readerIds: string[] = [];
+	let readersRead = false;
+	async function readReaders(): Promise<void> {
+		try {
+			const readers = await apiV3All<{ id: string }>("/document-readers", 200);
+			readerIds = readers.map((reader) => reader.id);
+			readersRead = true;
+		} catch {
+			// What was read before stays offered; with nothing, only the default.
+		}
+	}
+
+	async function getStatus(): Promise<KnowledgeStatus> {
+		const state =
+			await apiV3<z.output<typeof getKnowledgeStatusEndpoint.response>>("/knowledge-bases/status");
+		return { ...state, readerIds };
+	}
+
+	/** Uploaded first, then named: an upload no document takes is given up. */
+	async function addDocument(storeId: string, file: File) {
+		const signal = new AbortController().signal;
+		const uploadId = await uploadAttachment(file, signal, randomUUID(), "knowledge");
+		try {
+			// No title: the filename stands in, which is what somebody recognises in a citation.
+			await apiV3(`${one(storeId)}/documents`, { method: "POST", body: { uploadId } });
+		} catch (err) {
+			removeUploads([uploadId]);
+			throw err;
+		}
+		uploadsSent([uploadId]);
+	}
 	// Read once: `initialId` is the address somebody arrived on. A `$derived`
 	// here would drag them back to the detail view every time they navigated
 	// to the list inside the dialog.
@@ -65,11 +123,11 @@
 
 	// Everything the person can reach, memory bases included; the screen uses
 	// `knowledgeBases` and `memoryBases`, never this directly.
-	let allStores = $state<VectorStore[]>([]);
+	let allStores = $state<KnowledgeBase[]>([]);
 	// A project's past-chat index is not one of the person's knowledge bases:
 	// listed apart, read-only, below.
-	const stores = $derived(allStores.filter((store) => !store.memory_of));
-	const memoryStores = $derived(allStores.filter((store) => store.memory_of));
+	const stores = $derived(allStores.filter((store) => !store.project));
+	const memoryStores = $derived(allStores.filter((store) => store.project));
 	let status = $state<KnowledgeStatus | null>(null);
 	// The embedder chosen on the create form: "" is the deployment's default.
 	let embeddingChoice = $state("");
@@ -83,9 +141,11 @@
 	const detailSk = delayedLoading(() => detailLoading);
 	let failure = $state<string | null>(null);
 
-	const indexed = $derived(stores.reduce((total, store) => total + store.file_counts.completed, 0));
+	const indexed = $derived(
+		stores.reduce((total, store) => total + store.documentCounts.completed, 0)
+	);
 	const working = $derived(
-		stores.reduce((total, store) => total + store.file_counts.in_progress, 0)
+		stores.reduce((total, store) => total + store.documentCounts.inProgress, 0)
 	);
 
 	// The list's own failure belongs to the list view: with a base opened beside it (a deep link) a
@@ -93,15 +153,11 @@
 	async function load() {
 		if (view === "list") failure = null;
 		try {
-			const [listed, state] = await Promise.all([
-				gwGet<{ data: VectorStore[] }>("vector_stores"),
-				gwGet<KnowledgeStatus>("vector_stores/status"),
-			]);
-			allStores = listed.data;
-			status = state;
+			const [listed, state] = await Promise.all([listStores(), getStatus(), readReaders()]);
+			allStores = listed;
+			status = { ...state, readerIds };
 		} catch (err) {
-			if (view === "list")
-				failure = err instanceof GatewayError ? err.message : m["knowledge.manager.unreachable"]();
+			if (view === "list") failure = sentence(err, m["knowledge.manager.unreachable"]());
 		} finally {
 			loading = false;
 		}
@@ -118,21 +174,21 @@
 		return load();
 	});
 
-	function tone(store: VectorStore): { tone: s.PillTone; label: string } {
-		if (store.file_counts.failed > 0)
+	function tone(store: KnowledgeBase): { tone: s.PillTone; label: string } {
+		if (store.documentCounts.failed > 0)
 			return {
 				tone: "bad",
-				label: m["knowledge.manager.tone.failed"]({ count: store.file_counts.failed }),
+				label: m["knowledge.manager.tone.failed"]({ count: store.documentCounts.failed }),
 			};
-		if (store.file_counts.in_progress > 0)
+		if (store.documentCounts.inProgress > 0)
 			return {
 				tone: "busy",
-				label: m["knowledge.manager.tone.indexing"]({ count: store.file_counts.in_progress }),
+				label: m["knowledge.manager.tone.indexing"]({ count: store.documentCounts.inProgress }),
 			};
-		if (store.file_counts.completed > 0)
+		if (store.documentCounts.completed > 0)
 			return {
 				tone: "good",
-				label: m["knowledge.manager.tone.ready"]({ count: store.file_counts.completed }),
+				label: m["knowledge.manager.tone.ready"]({ count: store.documentCounts.completed }),
 			};
 		return { tone: "neutral", label: m["knowledge.manager.tone.empty"]() };
 	}
@@ -164,8 +220,8 @@
 
 	// With no deployment default there is nothing to follow: a model is required.
 	$effect(() => {
-		const first = status?.embedding_models?.[0];
-		if (status && !status.embedding_model && !embeddingChoice && first) embeddingChoice = first;
+		const first = status?.embeddingModelIds[0];
+		if (status && !status.embeddingModelId && !embeddingChoice && first) embeddingChoice = first;
 	});
 
 	async function create(event: SubmitEvent) {
@@ -175,17 +231,20 @@
 		failure = null;
 		rejected = [];
 
-		let store: VectorStore;
+		let store: KnowledgeBase;
 		try {
 			progress = m["knowledge.manager.progress.creating"]();
-			store = await gwPost<VectorStore>("vector_stores", {
-				name: name.trim(),
-				description: description.trim(),
-				...(embeddingChoice ? { embedding_model: embeddingChoice } : {}),
-				...(readerChoice ? { reader_model: readerChoice } : {}),
+			store = await apiV3<KnowledgeBase>("/knowledge-bases", {
+				method: "POST",
+				body: {
+					name: name.trim(),
+					description: description.trim(),
+					...(embeddingChoice ? { embeddingModelId: embeddingChoice } : {}),
+					...(readerChoice ? { documentReaderId: readerChoice } : {}),
+				},
 			});
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.create_failed"]();
+			failure = sentence(err, m["knowledge.manager.create_failed"]());
 			busy = false;
 			progress = null;
 			return;
@@ -199,19 +258,13 @@
 				name: file.name,
 			});
 			try {
-				const stored = await gwUpload<{ id: string }>("files", file);
-				// No title: the gateway falls back to the filename, which is the
-				// name somebody recognises in a citation.
-				await gwPost(`vector_stores/${store.id}/files`, { file_id: stored.id });
+				await addDocument(store.id, file);
 			} catch (err) {
 				rejected = [
 					...rejected,
 					m["knowledge.manager.rejected.file"]({
 						name: file.name,
-						reason:
-							err instanceof GatewayError
-								? err.message
-								: m["knowledge.manager.rejected.upload_failed"](),
+						reason: sentence(err, m["knowledge.manager.rejected.upload_failed"]()),
 					}),
 				];
 			}
@@ -220,21 +273,21 @@
 		if (note.trim()) {
 			progress = m["knowledge.manager.progress.adding_note"]();
 			try {
-				await gwPost(`vector_stores/${store.id}/text`, {
-					text: note.trim(),
-					// The first line. A note still needs a title to be findable in
-					// a list and nameable in a citation; asking for one was
-					// busywork on the way to the thing somebody wanted.
-					title: note.trim().split("\n")[0].slice(0, 80),
+				await apiV3(`${one(store.id)}/documents/text`, {
+					method: "POST",
+					body: {
+						text: note.trim(),
+						// The first line. A note still needs a title to be findable in
+						// a list and nameable in a citation; asking for one was
+						// busywork on the way to the thing somebody wanted.
+						title: note.trim().split("\n")[0].slice(0, 80),
+					},
 				});
 			} catch (err) {
 				rejected = [
 					...rejected,
 					m["knowledge.manager.rejected.note"]({
-						reason:
-							err instanceof GatewayError
-								? err.message
-								: m["knowledge.manager.rejected.note_failed"](),
+						reason: sentence(err, m["knowledge.manager.rejected.note_failed"]()),
 					}),
 				];
 			}
@@ -255,7 +308,7 @@
 
 	// ---- one base -----------------------------------------------------------
 
-	let current = $state<VectorStore | null>(null);
+	let current = $state<KnowledgeBase | null>(null);
 	let documents = $state<KnowledgeDocument[]>([]);
 	// A reindex answers when every document is done, so the list is polled
 	// meanwhile: pending, then ready or failed, document by document.
@@ -265,11 +318,7 @@
 	 * Whether anything is still being indexed.
 	 *
 	 * "Not finished and not failed" rather than a list of the in-progress
-	 * names, and the finished words are both spellings the pipeline has used:
-	 * this app's own rows say `ready`, while the OpenAI-shaped surface this
-	 * UI once read said `completed`. A predicate enumerating only one of them
-	 * kept polling a finished document forever — which is exactly what
-	 * happened, invisibly, until a base held an indexed document.
+	 * names: a status this screen does not know yet is still polled.
 	 */
 	const indexing = $derived(
 		reindexing ||
@@ -288,18 +337,19 @@
 	async function pollOnce() {
 		try {
 			const [listed, state] = await Promise.all([
-				gwGet<{ data: VectorStore[] }>("vector_stores"),
-				gwGet<KnowledgeStatus>("vector_stores/status"),
+				listStores(),
+				getStatus(),
+				readersRead ? undefined : readReaders(),
 			]);
-			allStores = listed.data;
-			status = state;
+			allStores = listed;
+			status = { ...state, readerIds };
 			if (current) {
 				const [base, docs] = await Promise.all([
-					gwGet<VectorStore>(`vector_stores/${current.id}`),
-					gwGet<{ data: KnowledgeDocument[] }>(`vector_stores/${current.id}/files`),
+					apiV3<KnowledgeBase>(one(current.id)),
+					listDocuments(current.id),
 				]);
 				current = base;
-				documents = docs.data;
+				documents = docs;
 			}
 		} catch {
 			// Swallowed on purpose. A poll is unasked-for, so a failed one must
@@ -343,7 +393,8 @@
 			clearTimeout(timer);
 		};
 	});
-	let groups = $state<BillableGroup[]>([]);
+	/** The groups the user may share with, by name. */
+	let groups = $state<{ id: string }[]>([]);
 	let shareWith = $state("");
 	let shareKind = $state<"user" | "group">("user");
 	let notice = $state<string | null>(null);
@@ -355,21 +406,18 @@
 		view = "detail";
 		if (current?.id !== id) detailLoading = true;
 		try {
-			const [base, docs] = await Promise.all([
-				gwGet<VectorStore>(`vector_stores/${id}`),
-				gwGet<{ data: KnowledgeDocument[] }>(`vector_stores/${id}/files`),
-			]);
+			const [base, docs] = await Promise.all([apiV3<KnowledgeBase>(one(id)), listDocuments(id)]);
 			current = base;
-			documents = docs.data;
+			documents = docs;
 			if (groups.length === 0) {
 				try {
-					groups = (await gwGet<{ data: BillableGroup[] }>("billing/groups")).data;
+					groups = await apiV3All<{ id: string }>("/billing-accounts", 200);
 				} catch {
 					/* a convenience: the group field falls back to free text */
 				}
 			}
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.open_failed"]();
+			failure = sentence(err, m["knowledge.manager.open_failed"]());
 		} finally {
 			detailLoading = false;
 		}
@@ -391,7 +439,7 @@
 	const olderModel = $derived(current?.stale === true);
 	const anyFailed = $derived(
 		documents.some((document) => document.status === "failed") ||
-			(current?.file_counts.failed ?? 0) > 0
+			(current?.documentCounts.failed ?? 0) > 0
 	);
 	// The owner is offered Reindex up front when it would help, and in the ⋯
 	// menu otherwise. Only the owner may run it (the server says so too).
@@ -410,16 +458,12 @@
 				name: file.name,
 			});
 			try {
-				const stored = await gwUpload<{ id: string }>("files", file);
-				await gwPost(`vector_stores/${current.id}/files`, { file_id: stored.id });
+				await addDocument(current.id, file);
 			} catch (err) {
 				failed.push(
 					m["knowledge.manager.rejected.file"]({
 						name: file.name,
-						reason:
-							err instanceof GatewayError
-								? err.message
-								: m["knowledge.manager.rejected.upload_failed"](),
+						reason: sentence(err, m["knowledge.manager.rejected.upload_failed"]()),
 					})
 				);
 			}
@@ -437,14 +481,14 @@
 		busy = true;
 		failure = null;
 		try {
-			await gwPost(`vector_stores/${current.id}/text`, {
-				text: note.trim(),
-				title: note.trim().split("\n")[0].slice(0, 80),
+			await apiV3(`${one(current.id)}/documents/text`, {
+				method: "POST",
+				body: { text: note.trim(), title: note.trim().split("\n")[0].slice(0, 80) },
 			});
 			note = "";
 			await openDetail(current.id);
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.add_failed"]();
+			failure = sentence(err, m["knowledge.manager.add_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -454,10 +498,10 @@
 		if (!current) return;
 		busy = true;
 		try {
-			await gwDelete(`vector_stores/${current.id}/files/${id}`);
+			await apiV3(documentPath(current.id, id), { method: "DELETE" });
 			await openDetail(current.id);
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.remove_failed"]();
+			failure = sentence(err, m["knowledge.manager.remove_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -471,13 +515,7 @@
 	// it goes through a plain anchor rather than the JSON helpers: the browser
 	// carries the session and handles the disposition itself.
 
-	interface DocumentPreview {
-		id: string;
-		title: string;
-		filename: string | null;
-		text: string;
-		chars: number;
-	}
+	type DocumentPreview = z.output<typeof getKnowledgeDocumentTextEndpoint.response>;
 
 	let preview = $state<DocumentPreview | null>(null);
 	let previewBusy = $state(false);
@@ -494,9 +532,9 @@
 		previewBusy = true;
 		failure = null;
 		try {
-			preview = await gwGet<DocumentPreview>(`vector_stores/${current.id}/files/${id}/preview`);
+			preview = await apiV3<DocumentPreview>(`${documentPath(current.id, id)}/text`);
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.preview_failed"]();
+			failure = sentence(err, m["knowledge.manager.preview_failed"]());
 		} finally {
 			previewBusy = false;
 		}
@@ -509,7 +547,7 @@
 	function downloadDocument(document: KnowledgeDocument) {
 		if (!current) return;
 		const link = window.document.createElement("a");
-		link.href = `${appBase}/api/v2/gateway/vector_stores/${current.id}/files/${document.id}/download`;
+		link.href = `${appBase}/api/v3${documentPath(current.id, document.id)}/content`;
 		link.download = document.filename || document.title || m["knowledge.manager.document"]();
 		link.rel = "noopener";
 		window.document.body.appendChild(link);
@@ -528,13 +566,13 @@
 		failure = null;
 		reindexing = true;
 		try {
-			await gwPost(
-				`vector_stores/${id}/reindex`,
-				embeddingModel === undefined ? undefined : { embedding_model: embeddingModel }
-			);
+			await apiV3(`${one(id)}/reindex`, {
+				method: "POST",
+				body: embeddingModel === undefined ? {} : { embeddingModelId: embeddingModel },
+			});
 			notice = null;
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.update_failed"]();
+			failure = sentence(err, m["knowledge.manager.update_failed"]());
 		} finally {
 			reindexing = false;
 		}
@@ -552,13 +590,14 @@
 		busy = true;
 		failure = null;
 		try {
-			const saved = await gwPost<VectorStore>(`vector_stores/${current.id}`, {
-				reader_model: choice,
+			const saved = await apiV3<KnowledgeBase>(one(current.id), {
+				method: "PATCH",
+				body: { documentReaderId: choice },
 			});
-			current = { ...current, reader_model: saved.reader_model ?? null };
+			current = { ...current, documentReaderId: saved.documentReaderId };
 			notice = m["knowledge.reader.base_saved"]();
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.reader.save_failed"]();
+			failure = sentence(err, m["knowledge.reader.save_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -570,7 +609,7 @@
 
 	function startReread(document: KnowledgeDocument) {
 		rereading = document.id;
-		rereadChoice = current?.reader_model ?? "";
+		rereadChoice = current?.documentReaderId ?? "";
 	}
 
 	async function rereadDocument(id: string) {
@@ -578,13 +617,14 @@
 		busy = true;
 		failure = null;
 		try {
-			await gwPost(`vector_stores/${current.id}/files/${id}/reread`, {
-				reader_model: rereadChoice,
+			await apiV3(`${documentPath(current.id, id)}/reread`, {
+				method: "POST",
+				body: { documentReaderId: rereadChoice },
 			});
 			rereading = null;
 			await openDetail(current.id);
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.reader.reread_failed"]();
+			failure = sentence(err, m["knowledge.reader.reread_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -595,10 +635,10 @@
 		busy = true;
 		failure = null;
 		try {
-			await gwPost(`vector_stores/${current.id}/files/${id}/retry`);
+			await apiV3(`${documentPath(current.id, id)}/retry`, { method: "POST" });
 			await openDetail(current.id);
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.retry_failed"]();
+			failure = sentence(err, m["knowledge.manager.retry_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -611,16 +651,14 @@
 		failure = null;
 		notice = null;
 		try {
-			await gwPost(`vector_stores/${current.id}/shares`, {
-				principal_kind: shareKind,
-				...(shareKind === "user"
-					? { principal_email: shareWith.trim() }
-					: { group_name: shareWith.trim() }),
+			await apiV3(`${one(current.id)}/shares`, {
+				method: "POST",
+				body: { kind: shareKind, principal: shareWith.trim() },
 			});
 			shareWith = "";
 			notice = m["knowledge.manager.shared_notice"]();
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.share_failed"]();
+			failure = sentence(err, m["knowledge.manager.share_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -631,10 +669,10 @@
 		if (!confirm(m["knowledge.manager.delete_confirm"]({ name: current.name }))) return;
 		busy = true;
 		try {
-			await gwDelete(`vector_stores/${current.id}`);
+			await apiV3(one(current.id), { method: "DELETE" });
 			backToList();
 		} catch (err) {
-			failure = err instanceof GatewayError ? err.message : m["knowledge.manager.delete_failed"]();
+			failure = sentence(err, m["knowledge.manager.delete_failed"]());
 			busy = false;
 		}
 	}
@@ -646,15 +684,11 @@
 	} as const;
 
 	function docTone(document: KnowledgeDocument): { tone: s.PillTone; label: string } {
-		// Both finished spellings, for the same reason `indexing` lists both:
-		// the rows say `ready`, the surface this replaced said `completed`,
-		// and only the failed state is spelled one way.
 		switch (document.status) {
 			case "ready":
-			case "completed":
 				return {
 					tone: "good",
-					label: m["knowledge.manager.doc.passages"]({ count: document.chunk_count }),
+					label: m["knowledge.manager.doc.passages"]({ count: document.chunkCount }),
 				};
 			case "failed":
 				return { tone: "bad", label: m["knowledge.manager.doc.failed"]() };
@@ -778,7 +812,7 @@
 								<button
 									type="button"
 									onclick={() => openDetail(store.id)}
-									class="{s.card(store.file_counts.completed > 0)} text-left"
+									class="{s.card(store.documentCounts.completed > 0)} text-left"
 								>
 									<div class={s.CARD_BODY}>
 										<div class="mb-3 min-w-0">
@@ -788,7 +822,9 @@
 											</div>
 											<p class={s.CARD_SUBTITLE}>
 												{store.description ||
-													m["knowledge.manager.card.documents"]({ count: store.file_counts.total })}
+													m["knowledge.manager.card.documents"]({
+														count: store.documentCounts.total,
+													})}
 											</p>
 										</div>
 										<div class="flex flex-wrap items-center gap-2">
@@ -826,11 +862,8 @@
 						<ul class="mt-2 space-y-1">
 							{#each memoryStores as store (store.id)}
 								<li class="flex flex-wrap items-center justify-between gap-2">
-									<span class="min-w-0 truncate">{store.memory_of?.project_name}</span>
-									<a
-										href="{appBase}/projects/{store.memory_of?.project_id}"
-										class="text-xs text-accent"
-									>
+									<span class="min-w-0 truncate">{store.project?.name}</span>
+									<a href="{appBase}/projects/{store.project?.id}" class="text-xs text-accent">
 										{m["knowledge.manager.memory.open"]()}
 									</a>
 								</li>
@@ -878,17 +911,17 @@
 
 				<EmbeddingModelPicker
 					id="kb-embedder"
-					models={status?.embedding_models ?? []}
-					defaultModel={status?.embedding_model ?? null}
+					models={status?.embeddingModelIds ?? []}
+					defaultModel={status?.embeddingModelId ?? null}
 					bind:value={embeddingChoice}
-					required={!status?.embedding_model}
+					required={!status?.embeddingModelId}
 					disabled={busy}
 				/>
 
 				<DocumentReaderPicker
 					id="kb-reader"
-					models={status?.reader_models ?? []}
-					defaultReader={status?.reader_default ?? null}
+					models={status?.readerIds ?? []}
+					defaultReader={status?.defaultDocumentReaderId ?? null}
 					bind:value={readerChoice}
 					disabled={busy}
 				/>
@@ -897,7 +930,7 @@
 					<span class={s.LABEL}>{m["knowledge.manager.form.documents"]()}</span>
 					<FileDrop
 						bind:files={pending}
-						maxBytes={status?.max_upload_bytes}
+						maxBytes={status?.maxDocumentBytes}
 						disabled={busy}
 						accept={KNOWLEDGE_ACCEPT}
 					/>
@@ -945,20 +978,22 @@
 			<!-- inside the delay: nothing yet -->
 		{:else if current}
 			<div class={s.STACK}>
-				<div class="{s.STRIP} {current.file_counts.completed > 0 ? s.STRIP_ACTIVE : s.STRIP_IDLE}">
+				<div
+					class="{s.STRIP} {current.documentCounts.completed > 0 ? s.STRIP_ACTIVE : s.STRIP_IDLE}"
+				>
 					<div class="flex items-center gap-3">
-						<div class={s.STRIP_TILE} class:grayscale={current.file_counts.completed === 0}>
+						<div class={s.STRIP_TILE} class:grayscale={current.documentCounts.completed === 0}>
 							<LucideLibrary class="size-5 text-accent" />
 						</div>
 						<div>
 							<p class={s.STRIP_HEADLINE}>
-								{m["knowledge.manager.detail.count"]({ count: current.file_counts.total })}
+								{m["knowledge.manager.detail.count"]({ count: current.documentCounts.total })}
 							</p>
 							<p class={s.STRIP_DETAIL}>
-								{m["knowledge.manager.detail.ready"]({ count: current.file_counts.completed })}
-								{#if current.file_counts.in_progress > 0}
+								{m["knowledge.manager.detail.ready"]({ count: current.documentCounts.completed })}
+								{#if current.documentCounts.inProgress > 0}
 									{m["knowledge.manager.detail.in_progress"]({
-										count: current.file_counts.in_progress,
+										count: current.documentCounts.inProgress,
 									})}
 								{/if}
 								{#if !current.owned}{m["knowledge.manager.detail.shared_as"]({
@@ -1025,7 +1060,7 @@
 						<h3 class={s.SECTION_TITLE}>{m["knowledge.manager.add.title"]()}</h3>
 						<FileDrop
 							bind:files={pending}
-							maxBytes={status?.max_upload_bytes}
+							maxBytes={status?.maxDocumentBytes}
 							disabled={busy}
 							accept={KNOWLEDGE_ACCEPT}
 						/>
@@ -1098,13 +1133,13 @@
 														{document.error}
 													</span>
 												{/if}
-												{#if document.reader_fallback && document.reader_model}
+												{#if document.readerFallback && document.documentReaderId}
 													<span class="text-xs text-warn" data-testid="reader-fallback">
-														{m["knowledge.reader.fallback"]({ name: document.reader_model })}
+														{m["knowledge.reader.fallback"]({ name: document.documentReaderId })}
 													</span>
-												{:else if document.reader_model && document.status !== "failed"}
+												{:else if document.documentReaderId && document.status !== "failed"}
 													<span class="text-xs text-ink-muted" data-testid="reader-used">
-														{m["knowledge.reader.read_with"]({ name: document.reader_model })}
+														{m["knowledge.reader.read_with"]({ name: document.documentReaderId })}
 													</span>
 												{/if}
 											</div>
@@ -1124,7 +1159,7 @@
 												<LucideEye class="size-3" />
 												{m["knowledge.manager.docs.open"]()}
 											</button>
-											{#if document.file_id}
+											{#if document.hasFile}
 												<button
 													onclick={() => downloadDocument(document)}
 													class={s.CARD_ACTION}
@@ -1155,7 +1190,7 @@
 													{m["knowledge.manager.docs.retry"]()}
 												</button>
 											{/if}
-											{#if canEdit && document.file_id && (document.status === "ready" || document.status === "completed" || document.status === "failed")}
+											{#if canEdit && document.hasFile && (document.status === "ready" || document.status === "failed")}
 												<button
 													onclick={() => startReread(document)}
 													disabled={busy}
@@ -1191,8 +1226,8 @@
 											<div class="min-w-0 flex-1 basis-56">
 												<DocumentReaderPicker
 													id="kb-reread-{document.id}"
-													models={status?.reader_models ?? []}
-													defaultReader={status?.reader_default ?? null}
+													models={status?.readerIds ?? []}
+													defaultReader={status?.defaultDocumentReaderId ?? null}
 													bind:value={rereadChoice}
 													disabled={busy}
 													label={m["knowledge.reader.reread_pick"]({
@@ -1279,7 +1314,7 @@
 									<select id="kb-share-who" class={s.SELECT_NATIVE} bind:value={shareWith}>
 										<option value="">{m["knowledge.manager.share.choose"]()}</option>
 										{#each groups as group (group.id)}
-											<option value={group.name}>{group.name}</option>
+											<option value={group.id}>{group.id}</option>
 										{/each}
 									</select>
 								{:else}
@@ -1314,10 +1349,10 @@
 					<div class="space-y-4 border-t border-line p-4">
 						<EmbeddingModelPicker
 							id="kb-embedder-current"
-							models={status?.embedding_models ?? []}
-							defaultModel={status?.embedding_model ?? null}
-							value={current.embedding_chosen ? (current.embedding_model ?? "") : ""}
-							current={current.embedding_model}
+							models={status?.embeddingModelIds ?? []}
+							defaultModel={status?.embeddingModelId ?? null}
+							value={current.embeddingModelChosen ? (current.embeddingModelId ?? "") : ""}
+							current={current.embeddingModelId}
 							readonly={!current.owned}
 							disabled={busy}
 							confirmCount={documents.length}
@@ -1326,9 +1361,9 @@
 
 						<DocumentReaderPicker
 							id="kb-reader-current"
-							models={status?.reader_models ?? []}
-							defaultReader={status?.reader_default ?? null}
-							value={current.reader_model ?? ""}
+							models={status?.readerIds ?? []}
+							defaultReader={status?.defaultDocumentReaderId ?? null}
+							value={current.documentReaderId ?? ""}
 							readonly={!canEdit}
 							disabled={busy}
 							hint={m["knowledge.reader.base_hint"]()}

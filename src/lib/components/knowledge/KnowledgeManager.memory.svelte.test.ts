@@ -10,8 +10,9 @@ const base = (id: string, name: string, extra: object = {}) => ({
 	description: "",
 	owned: true,
 	role: "owner",
-	embedding_model: "embed-1",
-	file_counts: { total: 2, completed: 2, in_progress: 0, failed: 0 },
+	embeddingModelId: "embed-1",
+	documentCounts: { total: 2, completed: 2, inProgress: 0, failed: 0 },
+	project: null,
 	...extra,
 });
 
@@ -20,10 +21,16 @@ function stub(data: object[]) {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.endsWith("/vector_stores/status"))
-				return Response.json({ ready: true, max_upload_bytes: 1_000_000 });
-			if (url.endsWith("/vector_stores")) return Response.json({ data });
-			if (url.includes("billing/groups")) return Response.json({ data: [] });
+			if (url.endsWith("/knowledge-bases/status"))
+				return Response.json({ ready: true, embeddingModelIds: [], maxDocumentBytes: 1_000_000 });
+			// One to a page: the screen shows every page.
+			if (url.includes("/knowledge-bases?")) {
+				const from = Number(new URL(url, "http://x").searchParams.get("cursor") ?? 0);
+				const nextCursor = from + 1 < data.length ? String(from + 1) : null;
+				return Response.json({ items: data.slice(from, from + 1), nextCursor });
+			}
+			if (url.includes("/document-readers") || url.includes("/billing-accounts"))
+				return Response.json({ items: [], nextCursor: null });
 			throw new Error(`unexpected fetch: ${url}`);
 		})
 	);
@@ -39,7 +46,7 @@ describe("Knowledge page and project search indexes", () => {
 		stub([
 			base("a".repeat(24), "Team handbook"),
 			base("b".repeat(24), "Chats of Grants", {
-				memory_of: { project_id: "p1", project_name: "Grants" },
+				project: { id: "p1", name: "Grants" },
 			}),
 		]);
 		await renderWithApp(KnowledgeManager, {});

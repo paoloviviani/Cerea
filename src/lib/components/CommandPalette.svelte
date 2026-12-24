@@ -12,6 +12,7 @@
 	except to close this one, which is the Modal's own Escape.
 -->
 <script lang="ts">
+	import { listProjects } from "#lib/utils/projectsApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
@@ -220,11 +221,7 @@
 	async function load() {
 		if (signedIn && !projectsTreeCache.loaded) {
 			try {
-				const res = await fetch(`${base}/api/v2/projects`);
-				if (res.ok) {
-					const body = (await res.json()) as { data?: { id: string; name: string }[] };
-					fetchedProjects = body.data ?? [];
-				}
+				fetchedProjects = await listProjects();
 			} catch {
 				// No projects in the list; everything else still works.
 			}

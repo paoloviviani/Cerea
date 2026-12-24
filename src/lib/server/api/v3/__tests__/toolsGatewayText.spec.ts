@@ -76,10 +76,19 @@ afterEach(async () => {
 	await cleanupTestData();
 });
 
-async function refusal(path: "extractions" | "transcripts", bytes: Buffer, name: string) {
-	const { app } = await testCaller();
+async function refusal(
+	path: "extractions" | "transcripts",
+	bytes: Buffer,
+	name: string,
+	who: "app" | "web" = "app"
+) {
+	const caller = await testCaller();
+	// The web session's gateway credential, which the test's cookie alone does not carry.
+	const asWeb: typeof caller.web = (handler, path, options) =>
+		caller.web(handler, path, { ...options, locals: { ...caller.locals, token: "web-token" } });
+	const call = who === "web" ? asWeb : caller.app;
 	const b64 = (value: string) => Buffer.from(value).toString("base64");
-	const created = await app(uploads.POST, "/api/v3/uploads", {
+	const created = await call(uploads.POST, "/api/v3/uploads", {
 		method: "POST",
 		headers: {
 			"tus-resumable": "1.0.0",
@@ -88,7 +97,7 @@ async function refusal(path: "extractions" | "transcripts", bytes: Buffer, name:
 		},
 	});
 	const id = created.headers.get("location")?.split("/").at(-1) as string;
-	await app(upload.PATCH, `/api/v3/uploads/${id}`, {
+	await call(upload.PATCH, `/api/v3/uploads/${id}`, {
 		method: "PATCH",
 		params: { id },
 		headers: {
@@ -100,7 +109,7 @@ async function refusal(path: "extractions" | "transcripts", bytes: Buffer, name:
 		body: new Blob([new Uint8Array(bytes)]),
 	});
 	const route = path === "extractions" ? extractions.POST : transcripts.POST;
-	const res = await app(route, `/api/v3/tools/${path}`, {
+	const res = await call(route, `/api/v3/tools/${path}`, {
 		method: "POST",
 		body: { uploadId: id },
 	});
@@ -118,5 +127,10 @@ describe("/api/v3/tools refusals", () => {
 		expect(asked).toHaveLength(1);
 		expect(body).toContain('"code":"upstream_error"');
 		expect(body).not.toContain(WORDS);
+	});
+
+	it("quotes it to the web interface's own session, as the old routes did", async () => {
+		const body = await refusal("transcripts", WAV, "a.wav", "web");
+		expect(body).toContain(WORDS);
 	});
 });

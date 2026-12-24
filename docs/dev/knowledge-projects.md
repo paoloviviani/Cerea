@@ -5,10 +5,11 @@ vectors, sharing and reindexing live in this application — Mongo for the
 things a person names, and a chat-owned Postgres (`CHAT_PG_URL`, pgvector) for
 the passages and vectors. The gateway kept only the two inference services the
 pipeline consumes: `POST /v1/embeddings` (catalogue-managed, metered to the
-acting user's token) and `POST /v1/ocr` for reading documents. The browser's
-paths did not move — `/api/v2/gateway/vector_stores/…` and `/files` are
-served in-process by `src/lib/server/knowledge/`, behind the same forwarder
-and its allowlist; only the handling is local now. Projects are **ours**
+acting user's token) and `POST /v1/ocr` for reading documents. The web
+interface calls `/api/v3/knowledge-bases` (`public-api-knowledge.md`); the older
+`/api/v2/gateway/vector_stores/…` and `/files` paths are still served
+in-process by `src/lib/server/knowledge/`, behind the forwarder and its
+allowlist. Projects are **ours**
 because a project groups _conversations_, and those live in Mongo.
 
 Document reader choice (C97): the admin sets only the default
@@ -241,8 +242,8 @@ one only once the new one is in, carries a member's pin over when it fits, and l
 one cannot be read or, being unsearchable, would take the place of a searchable one. It touches only an
 assistant-written file the person may remove. No approval card, as for notes: the write is a transcript card
 (`MemoryCard`, the `file_added` / `file_replaced` actions of the memory update, with `scope: "knowledge_base"`,
-`knowledgeBaseId`/`knowledgeBaseName` and `source`) with Remove (`DELETE /documents/<id>` for a project,
-`DELETE /api/v2/gateway/vector_stores/<id>/files/<doc>` for a base). Iterative search over the space (grep, outline,
+`knowledgeBaseId`/`knowledgeBaseName` and `source`) with Remove (`DELETE /api/v3/projects/<id>/files/<doc>` for a project,
+`DELETE /api/v3/knowledge-bases/<id>/documents/<doc>` for a base). Iterative search over the space (grep, outline,
 read a whole file) is deferred by the ADR's amendment and not built here.
 
 **Migration** (`projectFilesMigration.ts`, the `projectFilesIntoSpace` routine at

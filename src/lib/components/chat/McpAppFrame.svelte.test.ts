@@ -73,6 +73,16 @@ function stubFetch(handler?: (url: string, init?: RequestInit) => Response | Pro
 	return calls;
 }
 
+/** A refusal of the server, as `/api/v3` words one. */
+const refused = (status: number, code: string, detail: string) =>
+	new Response(JSON.stringify({ code, status, detail }), {
+		status,
+		headers: { "content-type": "application/problem+json" },
+	});
+const answered = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const needsApproval = () =>
+	answered({ status: "approval_required", approval: { id: APPROVAL_ID } });
+
 const settle = async (check: () => boolean, ms = 4000) => {
 	const start = Date.now();
 	while (!check()) {
@@ -309,22 +319,11 @@ describe("McpAppFrame", () => {
 	it("asks the user before a page's tool call runs, and says it is the page asking", async () => {
 		let attempts = 0;
 		const calls = stubFetch((url) => {
-			if (!url.endsWith("/mcp-app/call")) return new Response(PAGE, { status: 200 });
+			if (!url.endsWith("/mcp-apps/calls")) return new Response(PAGE, { status: 200 });
 			attempts += 1;
 			return attempts === 1
-				? new Response(
-						JSON.stringify({
-							ok: false,
-							code: "approval_required",
-							message: "approval",
-							approval: { id: APPROVAL_ID },
-						}),
-						{ status: 409 }
-					)
-				: new Response(
-						JSON.stringify({ ok: true, result: { content: [{ type: "text", text: "done" }] } }),
-						{ status: 200 }
-					);
+				? needsApproval()
+				: answered({ status: "done", result: { content: [{ type: "text", text: "done" }] } });
 		});
 		const { view, iframe } = await mounted();
 
@@ -339,8 +338,8 @@ describe("McpAppFrame", () => {
 		const card = view.baseElement.querySelector("[data-testid='mcp-app-approval']") as HTMLElement;
 		expect(card.textContent).toContain("The view from Maps wants to call refresh.");
 		// Nothing ran yet: the one call so far was refused for want of approval.
-		expect(calls.filter((c) => c.url.endsWith("/mcp-app/call"))).toHaveLength(1);
-		expect(calls.find((c) => c.url.endsWith("/mcp-app/call"))?.body).toMatchObject({
+		expect(calls.filter((c) => c.url.endsWith("/mcp-apps/calls"))).toHaveLength(1);
+		expect(calls.find((c) => c.url.endsWith("/mcp-apps/calls"))?.body).toMatchObject({
 			connector: "connector:abc",
 			tool: "refresh",
 		});
@@ -352,12 +351,12 @@ describe("McpAppFrame", () => {
 		expect(allow.disabled).toBe(true);
 		allow.click();
 		await new Promise((r) => setTimeout(r, 50));
-		expect(calls.filter((c) => c.url.endsWith("/mcp-app/call"))).toHaveLength(1);
+		expect(calls.filter((c) => c.url.endsWith("/mcp-apps/calls"))).toHaveLength(1);
 		await settle(() => !allow.disabled);
 		allow.click();
 		await settle(() => probes.some((p) => p.id === 9 && "result" in p));
 
-		const retried = calls.filter((c) => c.url.endsWith("/mcp-app/call"))[1];
+		const retried = calls.filter((c) => c.url.endsWith("/mcp-apps/calls"))[1];
 		expect(retried.body).toMatchObject({
 			approval: { id: APPROVAL_ID, choice: "once" },
 			tool: "refresh",
@@ -366,16 +365,7 @@ describe("McpAppFrame", () => {
 
 	it("gives the page an error when the user denies the call", async () => {
 		const calls = stubFetch((url) =>
-			url.endsWith("/mcp-app/call")
-				? new Response(
-						JSON.stringify({
-							ok: false,
-							code: "approval_required",
-							approval: { id: APPROVAL_ID },
-						}),
-						{ status: 409 }
-					)
-				: new Response(PAGE, { status: 200 })
+			url.endsWith("/mcp-apps/calls") ? needsApproval() : new Response(PAGE, { status: 200 })
 		);
 		const { view, iframe } = await mounted();
 
@@ -396,28 +386,19 @@ describe("McpAppFrame", () => {
 		const answer = probes.find((p) => p.id === 11) as { result: { isError?: boolean } };
 		expect(answer.result.isError).toBe(true);
 		// The denial is told to the server too, so its one waiting slot is freed.
-		await settle(() => calls.filter((c) => c.url.endsWith("/mcp-app/call")).length === 2);
-		expect(calls.filter((c) => c.url.endsWith("/mcp-app/call"))[1].body).toMatchObject({
+		await settle(() => calls.filter((c) => c.url.endsWith("/mcp-apps/calls")).length === 2);
+		expect(calls.filter((c) => c.url.endsWith("/mcp-apps/calls"))[1].body).toMatchObject({
 			approval: { id: APPROVAL_ID, choice: "deny" },
 		});
 	});
 
 	it("queues calls that need approval: one card at a time, each in its turn, and refuses past three waiting", async () => {
 		stubFetch((url, init) =>
-			url.endsWith("/mcp-app/call")
+			url.endsWith("/mcp-apps/calls")
 				? // A denial is answered as the server answers it; only the first ask needs approval.
 					JSON.parse(String(init?.body)).approval
-					? new Response(JSON.stringify({ ok: false, code: "denied", message: "denied" }), {
-							status: 403,
-						})
-					: new Response(
-							JSON.stringify({
-								ok: false,
-								code: "approval_required",
-								approval: { id: APPROVAL_ID },
-							}),
-							{ status: 409 }
-						)
+					? answered({ status: "denied" })
+					: needsApproval()
 				: new Response(PAGE, { status: 200 })
 		);
 		const { view, iframe } = await mounted();
@@ -454,6 +435,56 @@ describe("McpAppFrame", () => {
 		expect(probes.some((p) => p.id === 21 && "result" in p)).toBe(false);
 		deny().click();
 		await settle(() => card() !== null && !(card()?.textContent ?? "").includes("+"));
+	});
+
+	it("tries a call again while another card holds the server's one waiting slot", async () => {
+		let attempts = 0;
+		const calls = stubFetch((url) => {
+			if (!url.endsWith("/mcp-apps/calls")) return new Response(PAGE, { status: 200 });
+			attempts += 1;
+			return attempts === 1
+				? refused(409, "limit_reached", "Another question is open in this chat.")
+				: answered({ status: "done", result: { content: [{ type: "text", text: "done" }] } });
+		});
+		const { iframe } = await mounted();
+		pageSends(iframe, {
+			jsonrpc: "2.0",
+			id: 30,
+			method: "tools/call",
+			params: { name: "refresh", arguments: {} },
+		});
+		await settle(() => probes.some((p) => p.id === 30 && "result" in p));
+		expect(calls.filter((c) => c.url.endsWith("/mcp-apps/calls"))).toHaveLength(2);
+		expect(probes.find((p) => p.id === 30)).toMatchObject({
+			result: { content: [{ type: "text", text: "done" }] },
+		});
+	});
+
+	it("gives the page the server's own words for a refusal, and plain ones for anything else", async () => {
+		let attempts = 0;
+		stubFetch((url) => {
+			if (!url.endsWith("/mcp-apps/calls")) return new Response(PAGE, { status: 200 });
+			attempts += 1;
+			return attempts === 1
+				? refused(502, "upstream_error", "The connector took too long.")
+				: new Response("<html>proxy</html>", { status: 502 });
+		});
+		const { iframe } = await mounted();
+		for (const [id, text] of [
+			[31, "The connector took too long."],
+			[32, "The call failed."],
+		] as const) {
+			pageSends(iframe, {
+				jsonrpc: "2.0",
+				id,
+				method: "tools/call",
+				params: { name: "refresh", arguments: {} },
+			});
+			await settle(() => probes.some((p) => p.id === id && "result" in p));
+			expect(probes.find((p) => p.id === id)).toMatchObject({
+				result: { isError: true, content: [{ type: "text", text }] },
+			});
+		}
 	});
 
 	it("starts a card far below the screen only when it comes near, and keeps it running after", async () => {
@@ -585,8 +616,8 @@ describe("McpAppFrame", () => {
 				"connect-src blocked https://x.example/p?secret=1",
 				"https://x.example/a.js?q=2"
 			);
-			await settle(() => calls.some((c) => c.url.endsWith("/mcp-app/diag")), 6000);
-			const body = calls.find((c) => c.url.endsWith("/mcp-app/diag"))?.body as {
+			await settle(() => calls.some((c) => c.url.endsWith("/mcp-apps/reports")), 6000);
+			const body = calls.find((c) => c.url.endsWith("/mcp-apps/reports"))?.body as {
 				connector: string;
 				uri: string;
 				errors: Array<Record<string, unknown>>;
@@ -606,7 +637,7 @@ describe("McpAppFrame", () => {
 				params: { level: "error", data: "private text" },
 			});
 			await new Promise((r) => setTimeout(r, 2200));
-			expect(calls.some((c) => c.url.endsWith("/mcp-app/diag"))).toBe(false);
+			expect(calls.some((c) => c.url.endsWith("/mcp-apps/reports"))).toBe(false);
 		});
 	});
 

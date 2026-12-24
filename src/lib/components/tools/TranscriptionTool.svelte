@@ -3,7 +3,7 @@
 
 	Each run is kept as an entry of the user's history ("Recent", `ToolRecent.svelte`) until they
 	delete it, like a chat's attachments; an entry can be opened and run again without uploading.
-	Calls `POST /api/v2/tools/transcribe`, which is the chat's `transcribe` helper as the user:
+	Calls `POST /api/v3/tools/transcripts`, which is the chat's `transcribe` helper as the user:
 	billed, routed and access-checked like any call. Hidden behind an explanation when no model is
 	set up; a model picker appears when the user may use more than one. The gateway returns text,
 	not timed segments, so only .txt is offered (no .srt/.vtt).
@@ -24,7 +24,7 @@
 			default: string | null;
 			maxBytes: number;
 		};
-		history: { runs: ToolRunView[]; hasMore: boolean };
+		history: { runs: ToolRunView[]; nextCursor: string | null };
 	}
 
 	interface Transcript {
@@ -132,7 +132,7 @@
 			tool="transcription"
 			{history}
 			{restore}
-			endpoint="transcribe"
+			endpoint="transcripts"
 			accept={ACCEPT}
 			maxBytes={status.maxBytes}
 			submitLabel={m["tools.transcription.submit"]()}

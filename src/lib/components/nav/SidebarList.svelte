@@ -17,7 +17,7 @@
 	import TreeLeaf from "./TreeLeaf.svelte";
 	import SessionMark from "./SessionMark.svelte";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import { listProjects } from "#lib/utils/projectsApi.ts";
 	import type { ConversationGroup } from "#lib/utils/conversationGroups.ts";
 	import { buildSidebarList, type SidebarRow } from "#lib/utils/sidebarList.ts";
 	import { agentDisplayTitle } from "#lib/utils/codeAgentTitle.ts";
@@ -119,9 +119,7 @@
 	async function loadProjects() {
 		const read = ++projectsRead;
 		try {
-			const response = await fetch(`${base}/api/v2/projects`);
-			if (!response.ok || read !== projectsRead) return;
-			const found = ((await response.json()) as { data: ProjectView[] }).data;
+			const found = await listProjects();
 			if (read !== projectsRead) return;
 			const merged = reconcileById(projectsTreeCache.projects, found);
 			if (merged !== projectsTreeCache.projects) projectsTreeCache.projects = merged;

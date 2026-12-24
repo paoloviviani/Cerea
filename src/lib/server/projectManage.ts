@@ -5,7 +5,7 @@
 
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
-import { ringChats } from "#lib/server/bus/channels.ts";
+import { ringChats, ringChatsOfRow } from "#lib/server/bus/channels.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
 import { collections } from "#lib/server/database.ts";
 import { hasOwnerKey, ownerKeysFor, writeOwnerKey } from "#lib/server/identity/personKey.ts";
@@ -97,7 +97,11 @@ export async function deleteProject(
 	// pointing at deleted things.
 	const rows = await collections.conversations
 		.find({ projectId: project._id })
-		.project<{ _id: Conversation["_id"]; userId?: Conversation["userId"] }>({ _id: 1, userId: 1 })
+		.project<Pick<Conversation, "_id" | "userId" | "sessionId">>({
+			_id: 1,
+			userId: 1,
+			sessionId: 1,
+		})
 		.toArray();
 	// Only the owner's own chats are the owner's to delete. A member's chat in a
 	// shared project is theirs: it is detached and goes back to their list.
@@ -118,6 +122,7 @@ export async function deleteProject(
 			{ _id: { $in: detachIds } },
 			{ $unset: { projectId: "" } }
 		);
+		for (const row of rows) if (!owned.has(String(row._id))) ringChatsOfRow(row);
 		// A chat no longer in the project must stop surfacing in its retrieval
 		// (`conversationStorage.ts`'s note on moving a conversation out).
 		for (const conversationId of detachIds) {

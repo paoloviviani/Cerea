@@ -9,10 +9,10 @@
 	 */
 	import { m } from "#lib/paraglide/messages.js";
 	import Modal from "#lib/components/Modal.svelte";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import type { Project } from "#lib/utils/projectsApi.ts";
 
 	interface Props {
-		project: Pick<ProjectView, "name" | "hasMemory" | "conversationCount" | "shares">;
+		project: Pick<Project, "name" | "hasSearchSpace" | "conversationCount" | "shared">;
 		onclose?: () => void;
 		ondelete: (keepChats: boolean) => Promise<void>;
 	}
@@ -25,8 +25,8 @@
 
 	// A shared project's count includes other members' chats, which are not
 	// deleted: say no number rather than a wrong one.
-	const count = $derived(project.shares.length === 0 ? project.conversationCount : undefined);
-	const shared = $derived(project.shares.length > 0);
+	const count = $derived(project.shared ? undefined : project.conversationCount);
+	const shared = $derived(project.shared);
 
 	function close() {
 		if (!busy) onclose?.();
@@ -81,7 +81,7 @@
 				{/if}
 				<li>{m["projects.delete.notes"]()}</li>
 				<li>{m["projects.delete.files"]()}</li>
-				{#if project.hasMemory}
+				{#if project.hasSearchSpace}
 					<li>{m["projects.delete.memory"]()}</li>
 				{/if}
 			</ul>

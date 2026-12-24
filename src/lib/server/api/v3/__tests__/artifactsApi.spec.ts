@@ -187,6 +187,14 @@ const items = async (as: As, query?: Record<string, string>) => {
 };
 
 describe("the artifacts list", () => {
+	it("gives a produced file's digest to the web session alone", async () => {
+		const me = await caller();
+		await chatWithArtifacts(me);
+		const fileOf = async (as: As) => (await items(as)).items.find((item) => item.kind === "file");
+		expect((await fileOf(me.web))?.web).toEqual({ sha256: sha("v2") });
+		expect((await fileOf(me.app))?.web).toBeUndefined();
+	});
+
 	it("lists the user's own, with ids the files endpoints answer to", async () => {
 		const me = await caller();
 		const id = await chatWithArtifacts(me);
@@ -436,6 +444,15 @@ describe("an agent's copies", () => {
 		]);
 	});
 
+	it("adds a version's digest for the web session alone", async () => {
+		const { me } = await owns();
+		await collections.sessions.updateMany({}, { $set: { authTime: new Date() } });
+		const first = async (as: As) =>
+			(await (await go(as, "GET", COPIES, { query: session })).json()).items[0].versions[0];
+		expect((await first(me.web)).web.sha256).toMatch(/^[0-9a-f]{64}$/);
+		expect(await first(me.app)).not.toHaveProperty("web");
+	});
+
 	it("asks for a recent sign-in", async () => {
 		const { me, id } = await owns();
 		const stale = await signIn(me.user._id, {
@@ -676,6 +693,43 @@ const CALLS = "/conversations/[id]/mcp-apps/calls";
 const REPORTS = "/conversations/[id]/mcp-apps/reports";
 
 describe("MCP apps", () => {
+	it("takes the web session's calls and reports from this site's own pages only", async () => {
+		const { me, params, connector } = await chatWithApp();
+		for (const [route, body] of [
+			[CALLS, { connector, tool: "show", arguments: {} }],
+			[REPORTS, { connector, uri: "ui://x", errors: [{ kind: "error" }] }],
+		] as const) {
+			for (const origin of ["https://elsewhere.example.test", "null"]) {
+				const res = await go(me.web, "POST", route, { params, body, headers: { origin } });
+				expect(await code(res)).toBe("forbidden_origin");
+			}
+			// Stricter than the API's other writes, as these two were: an origin has to be named.
+			const bare = await go(me.signedOut, "POST", route, {
+				params,
+				body,
+				headers: { cookie: me.cookie },
+			});
+			expect(bare.status).toBe(403);
+			expect(await code(bare)).toBe("forbidden");
+		}
+		expect(world.gate).not.toHaveBeenCalled();
+	});
+
+	it("tells the web page a refusal in the gate's words, and an app in the API's", async () => {
+		const { me, params, connector } = await chatWithApp();
+		world.gate.mockResolvedValue({
+			ok: false,
+			status: 502,
+			code: "failed",
+			message: "The connector took too long.",
+		});
+		const body = { connector, tool: "show", arguments: {} };
+		const detail = async (as: As) =>
+			(await (await go(as, "POST", CALLS, { params, body })).json()).detail;
+		expect(await detail(me.web)).toBe("The connector took too long.");
+		expect(await detail(me.app)).toBe("The call failed.");
+	});
+
 	it("tells an app a result has a page, and the rules to hold it to", async () => {
 		const { me, params, connector, appId } = await chatWithApp();
 

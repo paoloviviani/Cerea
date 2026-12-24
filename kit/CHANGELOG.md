@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Chat titles are written by a model the user can use.** Automatic titles, a chosen title model and `TASK_MODEL` could pick a model the user was not granted, and the chat kept its first words as its title. Now the title model the administrator chose writes the titles for every user who can use it, whatever the chat runs on; other users get a title from another model they can use. No action needed on update.
+- **Open windows now follow chats changed elsewhere.** A chat renamed, moved, archived or deleted in another window or on another device shows so without a reload. Over HTTP/2, every signed-in window holds one event connection to the server. No action needed on update.
 
 ## v0.98.0 — 2026-12-24
 

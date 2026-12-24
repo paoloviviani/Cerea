@@ -191,7 +191,7 @@ describe("PresentedFilesStore", () => {
 		store.copies["n.md"] = {
 			id: "f1",
 			path: "n.md",
-			versions: [{ sha256, callId: "c" }],
+			versions: [{ sha256, id: "v1", callId: "c", files: [] }],
 		} as unknown as AgentArtifact;
 		const fetched = vi.fn(async () => new Response("down", { status: 502 }));
 		vi.stubGlobal("fetch", fetched);
@@ -202,6 +202,10 @@ describe("PresentedFilesStore", () => {
 		expect(Object.values(store.texts)[0]).toEqual({ text: "# back" });
 		await store.readCopy(note, sha256);
 		expect(fetched).toHaveBeenCalledTimes(2);
+		// the address names the version by its id, never by its digest
+		expect(String((fetched.mock.calls[0] as unknown[])[0])).toContain(
+			"/api/v3/agents/artifacts/f1/versions/v1/content"
+		);
 	});
 
 	function cerea(artifacts: unknown[] = [], prune?: unknown, postStatus = 200) {
@@ -209,31 +213,34 @@ describe("PresentedFilesStore", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (url: string, init?: RequestInit) => {
-				if (init?.method === "POST" && url.endsWith("/prune")) return Response.json(prune);
+				if (init?.method === "DELETE") return Response.json(prune);
 				if (init?.method === "POST") {
 					posts.push(JSON.parse(String(init.body)));
 					await new Promise((r) => setTimeout(r, 5));
 					if (postStatus !== 200) return new Response("no", { status: postStatus });
 					return Response.json({ copied: false, reason: "unavailable" });
 				}
-				return Response.json({ machine: "Box", artifacts });
+				return Response.json({ computerName: "Box", items: artifacts, nextCursor: null });
 			})
 		);
 		return { posts };
 	}
 	const version = (sha: string, over: Record<string, unknown> = {}) => ({
+		id: `v-${sha[0]}`,
 		sha256: sha,
 		size: 1,
-		mime: "text/html",
+		type: "text/html",
 		author: "agent" as const,
-		at: "2026-12-20T10:00:00Z",
+		createdAt: "2026-12-20T10:00:00Z",
 		changedSinceShown: false,
+		callIds: [],
+		files: [],
 		...over,
 	});
 
 	it("keeps exactly the versions the server kept after 'delete older versions'", async () => {
 		const [a, b, c] = ["a", "b", "c"].map((x) => x.repeat(64));
-		cerea([], { deleted: 1, keptShared: 1, kept: [a, c] });
+		cerea([], { deleted: 1, keptShared: 1, keptVersionIds: ["v-a", "v-c"] });
 		const store = new PresentedFilesStore("d", "w", "s");
 		store.copies["index.html"] = {
 			id: "f1",
@@ -300,11 +307,14 @@ describe("PresentedFilesStore.readCopy: a text that is not UTF-8", () => {
 			path: "t.csv",
 			versions: [
 				{
+					id: "v1",
 					sha256: sha,
 					size: 8,
-					mime: "text/csv",
+					type: "text/csv",
 					author: "agent",
-					at: "2026-12-21T10:00:00.000Z",
+					createdAt: "2026-12-21T10:00:00.000Z",
+					callIds: [],
+					files: [],
 					revision: "r1",
 					changedSinceShown: false,
 				},
@@ -333,18 +343,34 @@ describe("PresentedFilesStore.readCopy: a text that is not UTF-8", () => {
 
 describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 	const version = (sha256: string, author: "agent" | "user", revision: string) => ({
+		id: `v-${sha256[0]}`,
 		sha256,
 		size: 4,
-		mime: "text/markdown",
+		type: "text/markdown",
 		author,
-		at: "2026-12-21T10:00:00.000Z",
+		createdAt: "2026-12-21T10:00:00.000Z",
 		revision,
 		changedSinceShown: false,
+		callIds: [],
+		files: [],
 	});
 	const kept = (...versions: ReturnType<typeof version>[]): AgentArtifact => ({
 		id: "f1",
 		path: "notes.md",
 		versions,
+	});
+	/** The list as the server sends it: the digest is in what only the web page gets. */
+	const wire = (artifact: AgentArtifact) => ({
+		...artifact,
+		versions: artifact.versions.map(({ sha256, ...v }) => ({ ...v, web: { sha256 } })),
+	});
+	const refusal = (status: number, code: string) => ({
+		type: `urn:cerea:error:${code}`,
+		title: code,
+		detail: code,
+		status,
+		code,
+		requestId: "r",
 	});
 	const answer = (status: number, body: unknown) =>
 		vi.stubGlobal(
@@ -357,13 +383,15 @@ describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 		store.copies["notes.md"] = kept(version("a".repeat(64), "agent", "r1"));
 		answer(200, {
 			saved: true,
-			artifact: kept(version("a".repeat(64), "agent", "r1"), version("b".repeat(64), "user", "r2")),
+			artifact: wire(
+				kept(version("a".repeat(64), "agent", "r1"), version("b".repeat(64), "user", "r2"))
+			),
 		});
-		const next = await store.saveEdit("notes.md", "# new", "sess", "a".repeat(64));
-		expect(next).toBe("b".repeat(64));
+		const next = await store.saveEdit("notes.md", "# new", "sess", "v-a");
+		expect(next).toBe("v-b");
 		const sent = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
-		expect(sent).toEqual({ baseSha256: "a".repeat(64), content: "# new", session: "sess" });
-		expect(vi.mocked(fetch).mock.calls[0][0]).toContain("/api/v2/code/artifacts/f1/edit");
+		expect(sent).toEqual({ baseVersionId: "v-a", content: "# new", editSession: "sess" });
+		expect(vi.mocked(fetch).mock.calls[0][0]).toContain("/api/v3/agents/artifacts/f1/versions");
 		expect(store.copies["notes.md"]?.versions.map((v) => v.author)).toEqual(["agent", "user"]);
 		// the saved text is the new version's, and the computer's file is that text at its new revision:
 		// no second "current file" is offered after the copies
@@ -375,13 +403,11 @@ describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 		const store = new PresentedFilesStore("d", "w", "s");
 		const before = kept(version("a".repeat(64), "agent", "r1"));
 		store.copies["notes.md"] = before;
-		answer(409, { saved: false, reason: "conflict", revision: "r9" });
-		await expect(store.saveEdit("notes.md", "# new", "sess", "a".repeat(64))).rejects.toMatchObject(
-			{
-				name: "AgentEditRefused",
-				reason: "conflict",
-			}
-		);
+		answer(409, refusal(409, "file_changed"));
+		await expect(store.saveEdit("notes.md", "# new", "sess", "v-a")).rejects.toMatchObject({
+			name: "AgentEditRefused",
+			reason: "conflict",
+		});
 		expect(store.copies["notes.md"]).toEqual(before);
 		expect(store.live["notes.md"]).toBeUndefined();
 	});
@@ -389,19 +415,19 @@ describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 	it("says offline plainly, and an unknown answer is a failure, never a success", async () => {
 		const store = new PresentedFilesStore("d", "w", "s");
 		store.copies["notes.md"] = kept(version("a".repeat(64), "agent", "r1"));
-		answer(503, { saved: false, reason: "offline" });
-		await expect(store.saveEdit("notes.md", "x", "s", "a".repeat(64))).rejects.toMatchObject({
+		answer(503, refusal(503, "computer_offline"));
+		await expect(store.saveEdit("notes.md", "x", "s", "v-a")).rejects.toMatchObject({
 			reason: "offline",
 		});
 		answer(500, { message: "boom" });
-		await expect(store.saveEdit("notes.md", "x", "s", "a".repeat(64))).rejects.toMatchObject({
+		await expect(store.saveEdit("notes.md", "x", "s", "v-a")).rejects.toMatchObject({
 			reason: "failed",
 		});
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () => Promise.reject(new TypeError("network")))
 		);
-		await expect(store.saveEdit("notes.md", "x", "s", "a".repeat(64))).rejects.toBeInstanceOf(
+		await expect(store.saveEdit("notes.md", "x", "s", "v-a")).rejects.toBeInstanceOf(
 			AgentEditRefused
 		);
 	});
@@ -413,24 +439,46 @@ describe("PresentedFilesStore.saveEdit (ADR 0150 item 4)", () => {
 			version("a".repeat(64), "agent", "r1"),
 			version("c".repeat(64), "agent", "r2")
 		);
-		answer(409, { saved: false, reason: "conflict", revision: "r2" });
-		await expect(store.saveEdit("notes.md", "# new", "sess", "a".repeat(64))).rejects.toMatchObject(
-			{ reason: "conflict" }
-		);
+		answer(409, refusal(409, "file_changed"));
+		await expect(store.saveEdit("notes.md", "# new", "sess", "v-a")).rejects.toMatchObject({
+			reason: "conflict",
+		});
 		const sent = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
-		expect(sent.baseSha256).toBe("a".repeat(64));
+		expect(sent.baseVersionId).toBe("v-a");
 	});
 
 	it("answers the base it was given when nothing changed", async () => {
 		const store = new PresentedFilesStore("d", "w", "s");
 		store.copies["notes.md"] = kept(version("a".repeat(64), "agent", "r1"));
-		answer(200, { saved: false, reason: "unchanged" });
-		expect(await store.saveEdit("notes.md", "# same", "sess", "a".repeat(64))).toBe("a".repeat(64));
+		answer(200, { saved: false });
+		expect(await store.saveEdit("notes.md", "# same", "sess", "v-a")).toBe("v-a");
+	});
+
+	it("reads each other refusal of the server as the panel's own reason", async () => {
+		const store = new PresentedFilesStore("d", "w", "s");
+		store.copies["notes.md"] = kept(version("a".repeat(64), "agent", "r1"));
+		for (const [body, reason] of [
+			[refusal(403, "forbidden"), "secret"],
+			[refusal(413, "file_too_large"), "too_large"],
+			[refusal(409, "limit_reached"), "cap"],
+			[refusal(422, "unsupported_file_type"), "unsupported"],
+			[refusal(403, "refused_by_computer"), "disabled"],
+			[refusal(409, "not_supported_by_computer"), "disabled"],
+			[{ ...refusal(404, "not_found"), details: { reason: "saving_off" } }, "disabled"],
+			[refusal(404, "not_found"), "failed"],
+		] as const) {
+			answer(body.status, body);
+			await expect(store.saveEdit("notes.md", "x", "s", "v-a")).rejects.toMatchObject({ reason });
+		}
+		answer(200, { saved: true, revision: "r2" });
+		await expect(store.saveEdit("notes.md", "x", "s", "v-a")).rejects.toMatchObject({
+			reason: "not_recorded",
+		});
 	});
 
 	it("has nothing to edit without a copy", async () => {
 		const store = new PresentedFilesStore("d", "w", "s");
-		await expect(store.saveEdit("notes.md", "x", "s", "a".repeat(64))).rejects.toMatchObject({
+		await expect(store.saveEdit("notes.md", "x", "s", "v-a")).rejects.toMatchObject({
 			reason: "unsupported",
 		});
 	});

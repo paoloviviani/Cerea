@@ -42,6 +42,7 @@ export async function runTranscription(input: {
 	newId?: ObjectId;
 	language?: string;
 	model?: string;
+	signal?: AbortSignal;
 }): Promise<RunOutcome> {
 	const { userId, token, source } = input;
 	const { run, bytes, name } = source;
@@ -85,6 +86,7 @@ export async function runTranscription(input: {
 		...(language ? { language } : {}),
 		...(resolved ? { model: resolved } : {}),
 		billHeaders: input.billHeaders,
+		signal: input.signal,
 	});
 	if (!heard.ok) {
 		logger.info({ kind: heard.kind, status: heard.status }, "tools_transcribe_failed");

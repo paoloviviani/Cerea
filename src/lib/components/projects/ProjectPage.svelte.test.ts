@@ -14,7 +14,7 @@ import { renderWithApp, appNavigation } from "#lib/components/__tests__/renderWi
 import { connectors, connectorsLoaded } from "#lib/stores/mcpConnectors.ts";
 import type { McpConnectorView } from "#lib/types/McpConnector.ts";
 import { connectorListing, LIST_URL } from "#lib/components/__tests__/connectorListing.ts";
-import type { ProjectView } from "#lib/types/Project.ts";
+import type { ProjectDetail as ProjectView } from "#lib/utils/projectsApi.ts";
 
 vi.mock("$env/dynamic/public", () => ({
 	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
@@ -48,10 +48,20 @@ function projectView(overrides: Partial<ProjectView> = {}): ProjectView {
 		instructions: "",
 		knowledgeBaseIds: [],
 		indexPastChats: false,
-		hasMemory: false,
+		hasSearchSpace: false,
 		retrievalLimit: 6,
-		owned: true,
-		shares: [],
+		role: "owner",
+		shared: false,
+		members: [],
+		permissions: {
+			change: true,
+			delete: true,
+			share: true,
+			removeAnyConversation: true,
+			addFiles: true,
+			addNotes: true,
+			reindex: true,
+		},
 		conversationCount: 0,
 		othersCount: 0,
 		updatedAt: new Date().toISOString(),
@@ -60,14 +70,14 @@ function projectView(overrides: Partial<ProjectView> = {}): ProjectView {
 }
 
 const STORES = [
-	{ id: "a".repeat(24), name: "Call texts", file_counts: { completed: 3 }, owned: true },
-	{ id: "b".repeat(24), name: "Past proposals", file_counts: { completed: 9 }, owned: false },
+	{ id: "a".repeat(24), name: "Call texts", documentCounts: { completed: 3 }, owned: true },
+	{ id: "b".repeat(24), name: "Past proposals", documentCounts: { completed: 9 }, owned: false },
 	{
 		id: "d".repeat(24),
 		name: "Chats of Annual report",
-		file_counts: { completed: 5 },
+		documentCounts: { completed: 5 },
 		owned: true,
-		memory_of: { project_id: "proj-2", project_name: "Annual report" },
+		project: { id: "proj-2", name: "Annual report" },
 	},
 ];
 
@@ -116,32 +126,41 @@ function stubApi(
 			if (url.includes(LIST_URL) && method === "GET") {
 				return connectorListing(options.connectors ?? [CONN_ON(), CONN_OFF()]);
 			}
-			if (url.includes("/api/v2/gateway/vector_stores") && method === "GET") {
-				return Response.json({ data: STORES });
+			if (url.includes("/api/v3/knowledge-bases") && method === "GET") {
+				return Response.json({ items: STORES, nextCursor: null });
 			}
-			if (url.endsWith("/api/v2/projects/past-chats-models") && method === "GET") {
+			if (url.endsWith("/api/v3/projects/past-chats-models") && method === "GET") {
 				return Response.json({
-					data: { models: ["default-embed", "other-embed"], defaultModel: "default-embed" },
+					embeddingModelIds: ["default-embed", "other-embed"],
+					defaultEmbeddingModelId: "default-embed",
 				});
 			}
-			if (url.includes("/api/v2/gateway/billing/groups")) return Response.json({ data: [] });
-			if (/\/projects\/[^/]+\/documents$/.test(url) && method === "GET") {
+			if (url.includes("/api/v3/billing-accounts"))
+				return Response.json({ items: [], nextCursor: null });
+			if (/\/projects\/[^/]+\/files\?limit=200$/.test(url) && method === "GET") {
 				return Response.json({
-					data: { documents: [], usedChars: 0, count: 0, maxFiles: 200, maxFileMb: 20 },
+					items: [],
+					nextCursor: null,
+					usedChars: 0,
+					count: 0,
+					maxFiles: 200,
+					maxFileBytes: 20 * 1024 * 1024,
 				});
 			}
-			if (/\/projects\/[^/]+\/memory$/.test(url) && method === "GET") {
-				return Response.json({ data: { notes: [] } });
+			if (/\/projects\/[^/]+\/memory\?limit=100$/.test(url) && method === "GET") {
+				return Response.json({ items: [], nextCursor: null });
 			}
-			if (/\/projects\/[^/]+\/conversations$/.test(url) && method === "GET") {
+			if (/\/projects\/[^/]+\/conversations\?limit=200$/.test(url) && method === "GET") {
 				return Response.json({
-					data: options.chats ?? [],
+					items: options.chats ?? [],
+					nextCursor: null,
 					othersCount: options.othersCount ?? 0,
 				});
 			}
-			if (url.endsWith("/api/v2/projects") && method === "GET") {
+			if (url.includes("/api/v3/projects?") && method === "GET") {
 				return Response.json({
-					data: [projectView(), projectView({ id: "proj-2", name: "Annual report" })],
+					items: [projectView(), projectView({ id: "proj-2", name: "Annual report" })],
+					nextCursor: null,
 				});
 			}
 			if (url.endsWith("/api/v3/conversations") && method === "POST") {
@@ -163,16 +182,16 @@ function stubApi(
 				seen.push({ method, url, body });
 				return new Response(null, { status: 204 });
 			}
-			if (url.endsWith("/api/v2/projects") && method === "POST") {
+			if (url.endsWith("/api/v3/projects") && method === "POST") {
 				seen.push({ method, url, body });
 				return Response.json(projectView({ ...(body as object), id: "proj-new" }), {
 					status: 201,
 				});
 			}
-			if (/\/api\/v2\/projects\/[^/]+$/.test(url) && method === "GET") {
+			if (/\/api\/v3\/projects\/[^/]+$/.test(url) && method === "GET") {
 				return current ? Response.json(current) : new Response("nope", { status: 404 });
 			}
-			if (/\/api\/v2\/projects\/[^/]+$/.test(url) && method === "PATCH") {
+			if (/\/api\/v3\/projects\/[^/]+$/.test(url) && method === "PATCH") {
 				seen.push({ method, url, body });
 				current = projectView({ ...(current ?? {}), ...(body as object) });
 				return Response.json(current);
@@ -282,10 +301,10 @@ describe("ProjectPage tabs", () => {
 		const asked: string[] = [];
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			if (url.includes("/api/v2/artifacts")) {
+			if (url.includes("/api/v3/artifacts")) {
 				asked.push(url);
 				return Response.json({
-					data: [
+					items: [
 						{
 							kind: "file",
 							name: "budget.xlsx",
@@ -295,19 +314,19 @@ describe("ProjectPage tabs", () => {
 							versionCount: 2,
 							conversationId: "c1",
 							conversationTitle: "Budget questions",
-							at: "2026-01-01T00:00:00Z",
-							sha256: "f".repeat(64),
+							updatedAt: "2026-01-01T00:00:00Z",
+							web: { sha256: "f".repeat(64) },
 							size: 2048,
 						},
 					],
-					hasMore: false,
+					nextCursor: null,
 				});
 			}
 			return original(input, init);
 		});
 		await mountExisting(false, "artifacts");
 		await waitForText("budget.xlsx");
-		expect(asked[0]).toContain("project=proj-1");
+		expect(asked[0]).toContain("projectId=proj-1");
 		expect(document.body.querySelector('[data-testid="artifacts-list"]')).not.toBeNull();
 		expect(document.body.querySelector('[data-testid="project-others-count"]')).toBeNull();
 		const tabs = [...document.body.querySelectorAll('nav[aria-label="Project sections"] a')];
@@ -354,7 +373,7 @@ describe("ProjectPage tabs", () => {
 		await vi.waitFor(() => expect(seen.length).toBe(1));
 		expect(seen[0].body).toMatchObject({
 			indexPastChats: true,
-			pastChatsEmbeddingModel: "other-embed",
+			pastChatsEmbeddingModelId: "other-embed",
 		});
 	});
 
@@ -437,7 +456,7 @@ describe("ProjectPage sections", () => {
 	});
 
 	it("a shared project is read-only for its settings", async () => {
-		stubApi({ project: projectView({ owned: false }), chats: CHATS });
+		stubApi({ project: projectView({ role: "member" }), chats: CHATS });
 		await mountExisting(false, "settings");
 		await waitForText("Project files (0)");
 		expect((document.body.querySelector("#project-name") as HTMLInputElement).disabled).toBe(true);
@@ -447,7 +466,7 @@ describe("ProjectPage sections", () => {
 	});
 
 	it("a shared project lists only the viewer's chats, with a muted line for the others'", async () => {
-		stubApi({ project: projectView({ owned: false }), chats: CHATS, othersCount: 3 });
+		stubApi({ project: projectView({ role: "member" }), chats: CHATS, othersCount: 3 });
 		await mountExisting();
 		await waitForText("Budget questions");
 		expect(byLabel("Actions for Budget questions")).not.toBeNull();
@@ -457,7 +476,7 @@ describe("ProjectPage sections", () => {
 	});
 
 	it("says 'chat' for one other member's chat and shows no line at zero", async () => {
-		stubApi({ project: projectView({ owned: false }), chats: CHATS, othersCount: 1 });
+		stubApi({ project: projectView({ role: "member" }), chats: CHATS, othersCount: 1 });
 		await mountExisting();
 		await waitForText("Budget questions");
 		expect(
@@ -497,6 +516,101 @@ describe("ProjectPage knowledge bases, after creation", () => {
 		byLabel("Unlink Call texts")?.click();
 		await vi.waitFor(() => expect(seen).toHaveLength(2));
 		expect(seen[1].body).toEqual({ knowledgeBaseIds: [] });
+	});
+
+	/** The share and whatever is read after it answered as given; the rest as usual. */
+	async function shareWith(answer: () => Response, after: () => Response) {
+		stubApi({ project: projectView() });
+		const usual = globalThis.fetch;
+		let shared = false;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			if (url.endsWith("/members") && init?.method === "POST") {
+				shared = true;
+				return answer();
+			}
+			if (shared && /\/api\/v3\/projects\/[^/]+$/.test(url)) return after();
+			return usual(url, init);
+		});
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		await typeInto("#project-share-who", "colleague@example.org");
+		(
+			document.body.querySelector("#project-share-who")?.closest("form") as HTMLFormElement
+		).requestSubmit();
+	}
+
+	it("shows a new member from the share's own answer when the refresh fails", async () => {
+		await shareWith(
+			() => Response.json({ kind: "user", principal: "colleague@example.org" }, { status: 201 }),
+			() => new Response("", { status: 502 })
+		);
+		await waitForText("Added.");
+		expect(text()).toContain("colleague@example.org");
+		expect(text()).not.toContain("Something went wrong");
+	});
+
+	it("says what to give when the share is refused as off the contract", async () => {
+		await shareWith(
+			() =>
+				Response.json(
+					{
+						code: "invalid_request",
+						detail: "The request does not match the contract.",
+						fields: ["body.principal"],
+					},
+					{ status: 400 }
+				),
+			() => Response.json(projectView())
+		);
+		await waitForText("Give either an email address or a group name.");
+		expect(text()).not.toContain("contract");
+	});
+
+	it("names the limit of instructions that are too long", async () => {
+		stubApi({ project: projectView() });
+		const usual = globalThis.fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+			init?.method === "PATCH"
+				? Response.json(
+						{
+							code: "invalid_request",
+							detail: "The request does not match the contract.",
+							fields: ["body.instructions"],
+						},
+						{ status: 400 }
+					)
+				: usual(url, init)
+		);
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		await typeInto("#project-instructions", "Too long");
+		(document.body.querySelector("#project-form") as HTMLFormElement).requestSubmit();
+		await waitForText("The instructions can be at most 20000 characters.");
+	});
+
+	it("offers the groups the user may bill to share with, by name", async () => {
+		stubApi({ project: projectView() });
+		const list = globalThis.fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+			url.includes("/api/v3/billing-accounts")
+				? Response.json({
+						items: [{ id: "research", name: "The research group", isDefault: true, current: true }],
+						nextCursor: null,
+					})
+				: list(url, init)
+		);
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		const kind = document.body.querySelector("#project-share-kind") as HTMLSelectElement;
+		kind.value = "group";
+		kind.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => {
+			const options = [...document.body.querySelectorAll("select#project-share-who option")];
+			expect(options.map((o) => [(o as HTMLOptionElement).value, o.textContent])).toContainEqual([
+				"research",
+				"research",
+			]);
+		});
 	});
 
 	it("never offers a project's own space as a base to link", async () => {
@@ -795,5 +909,45 @@ describe("ProjectPage defaults for new chats", () => {
 		expect(getComputedStyle(holder).position).toBe("sticky");
 		expect(bar.getBoundingClientRect().width).toBeLessThan(holder.getBoundingClientRect().width);
 		expect(getComputedStyle(bar).borderRadius).not.toBe("0px");
+	});
+
+	it("shares with an address, shows the member, and removes it", async () => {
+		stubApi({ project: projectView() });
+		const rest = globalThis.fetch;
+		const calls: string[] = [];
+		let members: { kind: "user"; principal: string }[] = [];
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			const method = init?.method ?? "GET";
+			if (url.includes("/projects/proj-1/members")) {
+				calls.push(`${method} ${url} ${init?.body ?? ""}`);
+				members = method === "POST" ? [{ kind: "user", principal: "ana@example.org" }] : [];
+				return method === "POST"
+					? Response.json(members[0], { status: 201 })
+					: Response.json(projectView({ members }));
+			}
+			if (url.endsWith("/api/v3/projects/proj-1") && method === "GET") {
+				return Response.json(projectView({ members }));
+			}
+			return rest(input, init);
+		});
+		await mountExisting(false, "settings");
+		await waitForText("Passages per reply");
+		const field = await vi.waitFor(() => {
+			const el = document.querySelector('input[placeholder="colleague@example.org"]');
+			expect(el).not.toBeNull();
+			return el as HTMLInputElement;
+		});
+		field.value = "ana@example.org";
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		await vi.waitFor(() => expect(button("Share")?.disabled).toBe(false));
+		button("Share")?.click();
+		await waitForText("ana@example.org");
+		button("Remove")?.click();
+		await vi.waitFor(() => expect(text()).not.toContain("ana@example.org"));
+		expect(calls).toEqual([
+			'POST /api/v3/projects/proj-1/members {"kind":"user","principal":"ana@example.org"}',
+			"DELETE /api/v3/projects/proj-1/members?kind=user&principal=ana%40example.org ",
+		]);
 	});
 });

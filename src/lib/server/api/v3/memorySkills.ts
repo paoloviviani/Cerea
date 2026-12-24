@@ -19,6 +19,7 @@ import type { Memory } from "#lib/types/Memory.ts";
 import type { Skill } from "#lib/types/Skill.ts";
 import type { User } from "#lib/types/User.ts";
 import { ApiProblem } from "./problem.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 /** Both belong to a user, never to a session without one. */
 export function userOf(locals: App.Locals): User {
@@ -90,10 +91,10 @@ export function skillFile(skill: Skill, path: string) {
 	return file;
 }
 
-/** A parser's own words stay out of the answer. */
+/** A parser's own words stay out of an app's answer; the web interface shows them. */
 const PARSER_REASONS = ["frontmatter is not valid YAML", "not a valid zip archive"];
 
-export async function skillWrite<T>(work: () => Promise<T>): Promise<T> {
+export async function skillWrite<T>(locals: App.Locals, work: () => Promise<T>): Promise<T> {
 	try {
 		return await work();
 	} catch (err) {
@@ -106,7 +107,9 @@ export async function skillWrite<T>(work: () => Promise<T>): Promise<T> {
 			if (err.message === "skill not found") {
 				throw new ApiProblem("not_found", "No such skill.");
 			}
-			const parsed = PARSER_REASONS.find((reason) => err.message.startsWith(reason));
+			const parsed = isWebSession(locals)
+				? undefined
+				: PARSER_REASONS.find((reason) => err.message.startsWith(reason));
 			throw new ApiProblem("invalid_request", parsed ?? err.message);
 		}
 		throw err;

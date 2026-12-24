@@ -208,3 +208,20 @@ describe("extractDocumentForUser", () => {
 		expect(mocks.resolved.mock.calls[0][0].readerModel).toBe("mistral-ocr");
 	});
 });
+
+describe("a read the caller gives up", () => {
+	const input = () => ({ token: "t", bytes: pdf(), name: "a.pdf" });
+
+	it("hands the signal to the reader's call", async () => {
+		const { signal } = new AbortController();
+		await extractDocumentForUser({ ...input(), signal });
+		expect(mocks.extract.mock.calls[0][0].signal).toBe(signal);
+	});
+
+	it("reads nothing when already given up", async () => {
+		const signal = AbortSignal.abort();
+		await expect(extractDocumentForUser({ ...input(), signal })).rejects.toBe(signal.reason);
+		expect(mocks.resolved).not.toHaveBeenCalled();
+		expect(mocks.extract).not.toHaveBeenCalled();
+	});
+});

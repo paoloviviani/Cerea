@@ -51,6 +51,8 @@ export interface TranscribeFileInput {
 	cacheConversationId?: string;
 	/** A cap below the gateway's. */
 	maxBytes?: number;
+	/** Aborted when the caller gives the run up: the call to the model ends, and this throws. */
+	signal?: AbortSignal;
 }
 
 export type FileTranscription =
@@ -99,11 +101,12 @@ export async function classifyMedia(
 /**
  * One transcript for one file, as the user. Every failure comes back as `{ ok: false }` with a
  * sentence meant for the user (and the model): a missing credential, no model, an unsupported
- * type, too large, the gateway or provider failing, silence.
+ * type, too large, the gateway or provider failing, silence. Only an aborted `signal` throws.
  */
 export async function transcribeFileForUser(
 	input: TranscribeFileInput
 ): Promise<FileTranscription> {
+	input.signal?.throwIfAborted();
 	const bytes = input.bytes instanceof Uint8Array ? input.bytes : new Uint8Array(input.bytes);
 	const cap = Math.min(input.maxBytes ?? MAX_AUDIO_ATTACHMENT_BYTES, MAX_AUDIO_ATTACHMENT_BYTES);
 	if (!input.token) {
@@ -156,6 +159,7 @@ export async function transcribeFileForUser(
 		billHeaders: input.billHeaders,
 		language,
 		maxBytes: cap,
+		signal: input.signal,
 	});
 	if (!heard.ok) return heard;
 	if (!heard.text) {

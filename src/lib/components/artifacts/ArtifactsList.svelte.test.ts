@@ -22,8 +22,10 @@ const FILE = {
 	versionCount: 3,
 	conversationId: "c1",
 	conversationTitle: "Quarterly report",
-	at: "2026-11-01T10:00:00Z",
-	sha256: "a".repeat(64),
+	updatedAt: "2026-11-01T10:00:00Z",
+	fileId: "file1",
+	versionId: "ver1",
+	web: { sha256: "a".repeat(64) },
 	size: 2048,
 };
 const TEXT = {
@@ -35,12 +37,12 @@ const TEXT = {
 	versionCount: 1,
 	conversationId: "c2",
 	conversationTitle: "Website",
-	at: "2026-10-01T10:00:00Z",
+	updatedAt: "2026-10-01T10:00:00Z",
 };
 
 const text = () => document.body.textContent ?? "";
 
-function stub(respond: (url: URL) => { data: unknown[]; hasMore?: boolean } | Response) {
+function stub(respond: (url: URL) => { items: unknown[]; nextCursor?: string } | Response) {
 	const asked: URL[] = [];
 	vi.stubGlobal(
 		"fetch",
@@ -48,7 +50,9 @@ function stub(respond: (url: URL) => { data: unknown[]; hasMore?: boolean } | Re
 			const url = new URL(String(input), "http://localhost");
 			asked.push(url);
 			const result = respond(url);
-			return result instanceof Response ? result : Response.json({ hasMore: false, ...result });
+			return result instanceof Response
+				? result
+				: Response.json({ items: result.items, nextCursor: result.nextCursor ?? null });
 		})
 	);
 	return asked;
@@ -61,11 +65,12 @@ afterEach(() => {
 
 describe("ArtifactsList", () => {
 	it("shows name, kind, version, count and source chat, with open and download links", async () => {
-		const asked = stub(() => ({ data: [FILE, TEXT] }));
+		const asked = stub(() => ({ items: [FILE, TEXT] }));
 		await renderWithApp(ArtifactsList, { project: "p1" } as never);
 		await vi.waitFor(() => expect(text()).toContain("report.docx"));
 
-		expect(asked[0].searchParams.get("project")).toBe("p1");
+		expect(asked[0].pathname).toBe("/api/v3/artifacts");
+		expect(asked[0].searchParams.get("projectId")).toBe("p1");
 		expect(text()).toContain("Word");
 		expect(text()).toContain("v3");
 		expect(text()).toContain("3 versions");
@@ -91,7 +96,7 @@ describe("ArtifactsList", () => {
 			'a[aria-label="Download Landing page"]'
 		) as HTMLAnchorElement;
 		expect(textDownload.getAttribute("href")).toBe(
-			"/api/v2/artifacts/download?conversation=c2&identifier=landing%20page"
+			"/api/v3/conversations/c2/artifacts/content?identifier=landing%20page"
 		);
 	});
 
@@ -103,21 +108,19 @@ describe("ArtifactsList", () => {
 			type: "text/html",
 			version: 2,
 			versionCount: 2,
-			conversationId: "",
-			conversationTitle: "",
-			at: "2026-12-20T10:00:00Z",
-			sha256: "b".repeat(64),
+			updatedAt: "2026-12-20T10:00:00Z",
+			versionId: "e".repeat(64),
 			size: 2048,
 			agent: {
-				fileId: "f1",
-				deviceId: "d1",
+				artifactId: "f1",
+				computerId: "d1",
 				workspaceId: "w1",
 				sessionId: "s1",
-				machine: "Studio",
+				computerName: "Studio",
 				sessionTitle: "Fix the build",
 			},
 		};
-		const asked = stub(() => ({ data: [agentRow] }));
+		const asked = stub(() => ({ items: [agentRow] }));
 		await renderWithApp(ArtifactsList, { project: "none" } as never);
 		await vi.waitFor(() => expect(text()).toContain("report.html"));
 		expect(text()).toContain("Agent on Studio: Fix the build");
@@ -130,13 +133,15 @@ describe("ArtifactsList", () => {
 			'a[aria-label="Download report.html"]'
 		) as HTMLAnchorElement;
 		// the copy is Cerea's: it downloads with the computer offline
-		expect(download.getAttribute("href")).toBe(`/api/v2/code/artifacts/f1/${"b".repeat(64)}`);
+		expect(download.getAttribute("href")).toBe(
+			`/api/v3/agents/artifacts/f1/versions/${"e".repeat(64)}/content`
+		);
 
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				asked.push(new URL(String(input), "http://localhost"));
-				return Response.json({ deleted: 1, keptShared: 1, kept: ["b".repeat(64)] });
+				return Response.json({ deleted: 1, keptShared: 1, keptVersionIds: ["e".repeat(64)] });
 			})
 		);
 		const menu = document.body.querySelector('button[aria-label*="report.html"]') as HTMLElement;
@@ -151,7 +156,9 @@ describe("ArtifactsList", () => {
 		) as HTMLElement;
 		confirm.click();
 		await vi.waitFor(() =>
-			expect(asked.some((u) => u.pathname === "/api/v2/code/artifacts/f1/prune")).toBe(true)
+			expect(asked.some((u) => u.pathname === "/api/v3/agents/artifacts/f1/older-versions")).toBe(
+				true
+			)
 		);
 		await vi.waitFor(() =>
 			expect(document.body.querySelector('[data-testid="artifacts-prune-note"]')).not.toBeNull()
@@ -163,7 +170,7 @@ describe("ArtifactsList", () => {
 	});
 
 	it("marks each row with an icon for its type, decorative because the type is also in words", async () => {
-		stub(() => ({ data: [FILE, TEXT] }));
+		stub(() => ({ items: [FILE, TEXT] }));
 		await renderWithApp(ArtifactsList, { project: "none" });
 		await vi.waitFor(() =>
 			expect(document.querySelectorAll("[data-testid=artifacts-row]").length).toBe(2)
@@ -182,17 +189,17 @@ describe("ArtifactsList", () => {
 	});
 
 	it("asks for the chats outside projects with project=none, and says when there are none", async () => {
-		const asked = stub(() => ({ data: [] }));
+		const asked = stub(() => ({ items: [] }));
 		await renderWithApp(ArtifactsList, { project: "none" } as never);
 		await vi.waitFor(() =>
 			expect(document.body.querySelector('[data-testid="artifacts-empty"]')).not.toBeNull()
 		);
-		expect(asked[0].searchParams.get("project")).toBe("none");
+		expect(asked[0].searchParams.get("projectId")).toBe("none");
 		expect(text()).toContain("No artifacts yet");
 	});
 
 	it("filters by name on the server, and offers to show all when nothing matches", async () => {
-		const asked = stub((url) => ({ data: url.searchParams.get("q") ? [] : [FILE] }));
+		const asked = stub((url) => ({ items: url.searchParams.get("q") ? [] : [FILE] }));
 		await renderWithApp(ArtifactsList, { project: "none" } as never);
 		await vi.waitFor(() => expect(text()).toContain("report.docx"));
 
@@ -221,9 +228,10 @@ describe("ArtifactsList", () => {
 			identifier: `file-${i}.csv`,
 		}));
 		const asked = stub((url) =>
-			url.searchParams.get("p") === "0"
-				? { data: many, hasMore: true }
-				: { data: [{ ...FILE, name: "last.csv", identifier: "last.csv" }] }
+			url.searchParams.get("cursor")
+				? // the first row again, as when it moved to the top between two pages
+					{ items: [many[0], { ...FILE, name: "last.csv", identifier: "last.csv" }] }
+				: { items: many, nextCursor: "next" }
 		);
 		await renderWithApp(ArtifactsList, { project: "none" } as never);
 		await vi.waitFor(() => expect(text()).toContain("file-29.csv"));
@@ -233,7 +241,7 @@ describe("ArtifactsList", () => {
 				?.nextElementSibling as HTMLElement
 		).scrollIntoView();
 		await vi.waitFor(() => expect(text()).toContain("last.csv"), { timeout: 4000 });
-		expect(asked.map((u) => u.searchParams.get("p"))).toContain("1");
+		expect(asked.map((u) => u.searchParams.get("cursor"))).toContain("next");
 		expect(document.body.querySelectorAll('[data-testid="artifacts-row"]')).toHaveLength(31);
 	});
 
@@ -254,11 +262,11 @@ describe("ArtifactsList: Delete older versions", () => {
 			vi.stubGlobal(
 				"fetch",
 				vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-					if (init?.method === "POST") {
-						posts.push([String(input), JSON.parse(String(init.body))]);
-						return Response.json({ deleted: 2, keptShared: 1, freedFiles: 0, pruned: [] });
+					if (init?.method === "DELETE") {
+						posts.push(String(input));
+						return Response.json({ deleted: 2, keptShared: 1, freedFiles: 0 });
 					}
-					return Response.json({ data: [FILE, TEXT], hasMore: false });
+					return Response.json({ items: [FILE, TEXT], nextCursor: null });
 				})
 			);
 			await renderWithApp(ArtifactsList, { project } as never);
@@ -286,7 +294,7 @@ describe("ArtifactsList: Delete older versions", () => {
 				).toContain("2 versions deleted; 1 kept because they are shared.")
 			);
 			expect(posts).toEqual([
-				["/api/v2/artifacts/versions", { conversationId: "c1", identifier: "report.docx" }],
+				"/api/v3/conversations/c1/artifacts/older-versions?identifier=report.docx",
 			]);
 			expect(text()).toContain("2 versions");
 			await vi.waitFor(() =>
@@ -299,9 +307,9 @@ describe("ArtifactsList: Delete older versions", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (_i: RequestInfo | URL, init?: RequestInit) =>
-				init?.method === "POST"
+				init?.method === "DELETE"
 					? new Response("no", { status: 500 })
-					: Response.json({ data: [FILE], hasMore: false })
+					: Response.json({ items: [FILE], nextCursor: null })
 			)
 		);
 		await renderWithApp(ArtifactsList, { project: "p1" } as never);

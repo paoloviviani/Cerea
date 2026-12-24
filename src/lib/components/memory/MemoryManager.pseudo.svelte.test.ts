@@ -33,13 +33,11 @@ describe("Memory, in the pseudo-locale", () => {
 			"fetch",
 			vi.fn(async () =>
 				Response.json({
-					data: {
-						enabled: true,
-						memories: [
-							fact("a".repeat(24), "Likes tea", "user"),
-							fact("b".repeat(24), "Lives in Turin", "model"),
-						],
-					},
+					items: [
+						fact("a".repeat(24), "Likes tea", "user"),
+						fact("b".repeat(24), "Lives in Turin", "model"),
+					],
+					nextCursor: null,
 				})
 			)
 		);
@@ -60,7 +58,7 @@ describe("Memory, in the pseudo-locale", () => {
 		usePseudoLocale();
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ data: { enabled: true, memories: [] } }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null }))
 		);
 		await renderWithApp(MemoryManager, {}, {
 			context: new Map<unknown, unknown>([["settings", writable({ memoryEnabled: true })]]),

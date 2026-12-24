@@ -9,7 +9,8 @@
 		serializeCsv,
 	} from "#lib/utils/csv.ts";
 	import { escapeHTML } from "#lib/utils/markedLight.ts";
-	import { base } from "#lib/utils/base.ts";
+	import { apiV3Response } from "#lib/utils/apiV3.ts";
+	import { meAnswer } from "#lib/utils/meAnswer.ts";
 	import { AgentEditRefused, agentEditMessage } from "#lib/utils/agentEdit.ts";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
 
@@ -219,9 +220,8 @@
 	let xlsxBusy = $state(false);
 	let xlsxFailed = $state(false);
 	onMount(() => {
-		fetch(`${base}/api/v2/table/xlsx`)
-			.then((r) => (r.ok ? r.json() : { available: false }))
-			.then((d: { available?: boolean }) => (xlsxAvailable = d.available === true))
+		meAnswer()
+			.then(({ features }) => (xlsxAvailable = features.tableXlsx === true))
 			.catch(() => (xlsxAvailable = false));
 	});
 
@@ -232,10 +232,10 @@
 		try {
 			// What is on screen goes, including cells typed but not yet saved
 			const csv = editing ? draftCsv : content;
-			const res = await fetch(`${base}/api/v2/table/xlsx`, {
+			const res = await apiV3Response("/tables/xlsx", {
 				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ content: csv, title }),
+				// The workbook's title is at most 200 characters.
+				body: { content: csv, title: title.slice(0, 200) },
 			});
 			if (!res.ok) throw new Error(String(res.status));
 			const blob = await res.blob();

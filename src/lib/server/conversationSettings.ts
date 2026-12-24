@@ -2,6 +2,7 @@ import type { ReasoningEffort as Effort } from "#lib/utils/reasoningEfforts.ts";
 import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
 import type { Filter, UpdateResult } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { ringChatsOfRow } from "#lib/server/bus/channels.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { baseModelIdFor, conversationOwnerFilter } from "#lib/server/customModels.ts";
 import { isCustomModelId } from "#lib/utils/customModelId.ts";
@@ -171,7 +172,7 @@ export async function saveGeneratedTitle(
 	convId: Conversation["_id"],
 	conv: Pick<Conversation, "title" | "titleSource" | "titleAttempts"> | undefined
 ): Promise<UpdateResult> {
-	return collections.conversations.updateOne(
+	const saved = await collections.conversations.updateOne(
 		{ _id: convId, titleSource: { $ne: "user" } },
 		{
 			$set: {
@@ -182,4 +183,13 @@ export async function saveGeneratedTitle(
 			},
 		}
 	);
+	if (saved.modifiedCount) {
+		const row = await collections.conversations.findOne(
+			{ _id: convId },
+			{ projection: { userId: 1, sessionId: 1 } }
+		);
+		// The owner's other windows show the title without waiting for the reply to end.
+		if (row) ringChatsOfRow(row);
+	}
+	return saved;
 }

@@ -19,7 +19,7 @@ export const POST = apiRoute(
 				tokenOf(locals),
 				body.documentReaderId
 			);
-			return toKnowledgeDocument(document);
+			return toKnowledgeDocument(locals, document);
 		}, locals),
 	{ before: requireKnowledge }
 );

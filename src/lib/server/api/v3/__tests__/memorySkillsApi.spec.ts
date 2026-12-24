@@ -250,6 +250,14 @@ describe("skills", () => {
 		expect(zip.body.detail).toBe("not a valid zip archive");
 	});
 
+	it("shows the web interface the parser's reason", async () => {
+		const bad = await ask(owner.web, skills.POST, "/api/v3/skills", {
+			method: "POST",
+			body: { content: "---\nname: [\n---\nx" },
+		});
+		expect(bad.body.detail).toMatch(/^frontmatter is not valid YAML.{5,}/s);
+	});
+
 	it("imports a zip and reads and removes its files", async () => {
 		const made = await imported();
 		expect(made.status).toBe(201);

@@ -23,7 +23,7 @@ export const PATCH = apiRoute(updateSkillEndpoint, async ({ locals, params, body
 	const user = userOf(locals);
 	const skill = await ownSkill(user, params.id);
 	if (body.content === undefined && body.enabled === undefined) return toSkill(skill);
-	return toSkill(await skillWrite(() => updateSkill(user._id, skill._id, body)));
+	return toSkill(await skillWrite(locals, () => updateSkill(user._id, skill._id, body)));
 });
 
 export const DELETE = apiRoute(deleteSkillEndpoint, async ({ locals, params }) => {

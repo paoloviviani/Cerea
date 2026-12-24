@@ -139,14 +139,14 @@
 		 */
 		deleteOlder?: (identifier: string) => Promise<{ deleted: number; keptShared: number }>;
 		/**
-		 * Share link… for a file an agent showed (ADR 0150 item 3): the registry entry and digest of
+		 * Share link… for a file an agent showed (ADR 0150 item 3): the registry entry and id of
 		 * the version open (1-based), or undefined when Cerea holds no copy of that version (the
 		 * file as it is on the computer now). Its presence is what offers the button there.
 		 */
 		agentShare?: (
 			identifier: string,
 			version: number
-		) => { fileId: string; sha256: string; latest: number } | undefined;
+		) => { fileId: string; versionId: string; latest: number } | undefined;
 		/**
 		 * Editing a file an agent showed and writing it back to the computer (ADR 0150 item 4): the
 		 * Markdown editor and the table grid of the chat, saving through the agent view. Its presence
@@ -948,7 +948,7 @@
 
 	/** The organisation logo, from its own small endpoint rather than the page data. */
 	function loadOrgLogo(): Promise<string | undefined> {
-		return cachedLogo("org", () => imageDataUrl(`${base}/api/v2/slides/logo`));
+		return cachedLogo("org", () => imageDataUrl(`${base}/api/v3/slides/logo`));
 	}
 
 	function download() {
@@ -1135,7 +1135,7 @@
 	 * The editing session of a file an agent showed, from the moment its editor or grid opens to the
 	 * moment it closes. `base` is the copy the edit is of, taken then and never again: a copy that
 	 * arrives while the user types is a conflict at the write, not a base to overwrite. After each save
-	 * it is the digest that save answered, for the session's next one. The session also keeps the
+	 * it is the version that save answered, for the session's next one. The session also keeps the
 	 * editor where it is when the copy it started from stops being the newest (it is the user's draft).
 	 */
 	let agentSession = $state<{ kind: "markdown" | "csv"; base: string } | null>(null);
@@ -1148,7 +1148,7 @@
 	let gridRef = $state<ReturnType<typeof TableGrid>>();
 	function beginAgentSession(kind: "markdown" | "csv"): boolean {
 		if (!agentEdit || !version) return false;
-		const base = agentEdit.baseSha(version.identifier, displayVersionNumber);
+		const base = agentEdit.baseVersion(version.identifier, displayVersionNumber);
 		if (!base) return false;
 		agentSession = { kind, base };
 		return true;

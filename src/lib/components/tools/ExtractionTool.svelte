@@ -4,7 +4,7 @@
 
 	Each run is kept as an entry of the user's history ("Recent", `ToolRecent.svelte`) until they
 	delete it, like a chat's attachments; an entry can be opened and read again without uploading.
-	Calls `POST /api/v2/tools/extract`, the chat's extraction path as the user (reader resolution,
+	Calls `POST /api/v3/tools/extractions`, the chat's extraction path as the user (reader resolution,
 	privacy routing and metering as for an upload). A page range applies to PDFs; a reader that
 	cannot select pages reads the whole document and the result says so. Behind an explanation when
 	no reader is set up; a reader picker appears when the user may use more than one.
@@ -25,7 +25,7 @@
 			pdfOnly: boolean;
 			maxBytes: number;
 		};
-		history: { runs: ToolRunView[]; hasMore: boolean };
+		history: { runs: ToolRunView[]; nextCursor: string | null };
 	}
 
 	interface Extracted {
@@ -81,7 +81,7 @@
 			tool="extraction"
 			{history}
 			{restore}
-			endpoint="extract"
+			endpoint="extractions"
 			{accept}
 			maxBytes={status.maxBytes}
 			submitLabel={m["tools.extraction.submit"]()}
@@ -90,7 +90,7 @@
 				{ ext: ".md", type: "text/markdown" },
 				{ ext: ".txt", type: "text/plain" },
 			]}
-			values={() => ({ pages, reader })}
+			values={() => ({ pages, documentReaderId: reader })}
 		>
 			{#snippet fields({ file, run, busy })}
 				<div class="grid gap-4 sm:grid-cols-2">

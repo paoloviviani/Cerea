@@ -1,8 +1,9 @@
 /** The web interface's calls to the public API (ADR 0169, docs/dev/public-api.md). */
-import type { ErrorCode, Problem } from "#lib/api/v3/problem.ts";
+import { CONTRACT_MISMATCH, type ErrorCode, type Problem } from "#lib/api/v3/problem.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { base } from "#lib/utils/base.ts";
 
-/** A refused call. `message` is the server's own sentence, fit to show. */
+/** A refused call. `message` is fit to show: the server's sentence, or the interface's own. */
 export class ApiV3Error extends Error {
 	readonly status: number;
 	/** Undefined when something other than Cerea answered, such as a proxy. */
@@ -11,9 +12,14 @@ export class ApiV3Error extends Error {
 	readonly fields: string[];
 	/** More about the refusal, for the codes that document it, such as `file_changed`'s `revision`. */
 	readonly details: Record<string, unknown>;
+	/** The request was off the contract: a screen that knows the field says which. */
+	readonly mismatch: boolean;
 
 	constructor(status: number, problem: Partial<Problem> | null, fallback: string) {
-		super(problem?.detail || fallback || `status ${status}`);
+		const mismatch = problem?.detail === CONTRACT_MISMATCH;
+		// That sentence is for an app's author.
+		super(mismatch ? m["app.not_saved"]() : problem?.detail || fallback || `status ${status}`);
+		this.mismatch = mismatch;
 		this.name = "ApiV3Error";
 		this.status = status;
 		this.code = problem?.code as ErrorCode | undefined;
@@ -38,8 +44,16 @@ export interface ApiV3Options {
 
 /** `path` begins after `/api/v3`, its ids already encoded. Resolves with the body, if there is one. */
 export async function apiV3<T = void>(path: string, options: ApiV3Options = {}): Promise<T> {
+	const response = await apiV3Response(path, options);
+	const text = await response.text();
+	if (!response.ok) throw new ApiV3Error(response.status, parsed(text), response.statusText);
+	return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** The answer as it came, refused or not: for bytes, and for callers that read it themselves. */
+export function apiV3Response(path: string, options: ApiV3Options = {}): Promise<Response> {
 	const { method = "GET", body, signal, origin = "" } = options;
-	const response = await (options.fetch ?? fetch)(`${origin}${base}/api/v3${path}`, {
+	return (options.fetch ?? fetch)(`${origin}${base}/api/v3${path}`, {
 		method,
 		...(body === undefined
 			? options.headers
@@ -52,9 +66,6 @@ export async function apiV3<T = void>(path: string, options: ApiV3Options = {}):
 		...(options.keepalive ? { keepalive: true } : {}),
 		...(signal ? { signal } : {}),
 	});
-	const text = await response.text();
-	if (!response.ok) throw new ApiV3Error(response.status, parsed(text), response.statusText);
-	return (text ? JSON.parse(text) : undefined) as T;
 }
 
 function parsed(text: string): Partial<Problem> | null {

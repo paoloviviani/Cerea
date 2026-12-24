@@ -1,7 +1,14 @@
 /** What only `/api/v3/tools` needs: the file from an upload or the history, and its refusals. */
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
-import { claimToolResult, getToolRun, readToolRunResult, toView } from "#lib/server/tools/runs.ts";
+import { z } from "zod";
+import {
+	claimToolResult,
+	getToolRun,
+	listToolRuns,
+	readToolRunResult,
+	toView,
+} from "#lib/server/tools/runs.ts";
 import {
 	GONE_ENTRY,
 	storedSource,
@@ -12,13 +19,19 @@ import { takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
 import type { ToolRunItem } from "#lib/api/v3/tools.ts";
 import type { ToolRun, ToolRunKind, ToolRunView } from "#lib/types/ToolRun.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
+import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { ApiProblem } from "./problem.ts";
 
 /** Extractions and transcriptions of one user at once: each holds its whole file in memory. */
 const MAX_RUNS_AT_ONCE = 3;
 const running = new Map<string, number>();
 
-async function counted<T>(userId: ObjectId, work: () => Promise<T>): Promise<T> {
+/** `work` ends by itself when the caller's signal aborts, so the place is held exactly as long. */
+async function counted<T>(
+	userId: ObjectId,
+	signal: AbortSignal | undefined,
+	work: () => Promise<T>
+): Promise<T> {
 	const user = userId.toString();
 	const count = running.get(user) ?? 0;
 	if (count >= MAX_RUNS_AT_ONCE) {
@@ -28,12 +41,21 @@ async function counted<T>(userId: ObjectId, work: () => Promise<T>): Promise<T> 
 	}
 	running.set(user, count + 1);
 	try {
+		// Nothing of the file is read for a run already given up.
+		signal?.throwIfAborted();
 		return await work();
 	} finally {
 		const left = (running.get(user) ?? 1) - 1;
 		if (left) running.set(user, left);
 		else running.delete(user);
 	}
+}
+
+/** An aborted run has nobody to answer: it is not an unexpected error. */
+function givenUp(err: unknown, signal: AbortSignal | undefined): unknown {
+	return signal?.aborted && err === signal.reason
+		? new ApiProblem("conflict", "The request was given up.")
+		: err;
 }
 
 /** The uploads each tool takes: a message's, and for a transcript a recording. */
@@ -58,10 +80,29 @@ export function upstreamCode(status: number, kind: string): ErrorCode {
 	return "upstream_error";
 }
 
-function refusalOf(outcome: Extract<RunOutcome, { ok: false }>): ApiProblem {
+const position = z.object({ before: z.string().regex(/^[0-9a-f]{24}$/) });
+
+/** A page of the history: the list route's, and the web's first one, whose cursor the route takes. */
+export async function toolRunPage(
+	userId: ObjectId,
+	tool: ToolRunKind,
+	query: { cursor?: string; limit?: number } = {}
+) {
+	const list = `tool-runs:${tool}`;
+	const before = query.cursor ? decodeCursor(list, position, query.cursor).before : undefined;
+	const { runs, hasMore } = await listToolRuns(userId, tool, { before, limit: query.limit });
+	const last = runs.at(-1);
+	return {
+		runs,
+		nextCursor: hasMore && last ? encodeCursor(list, position, { before: last.id }) : null,
+	};
+}
+
+/** `web`: the web interface's own session, which is shown what the gateway said. */
+function refusalOf(outcome: Extract<RunOutcome, { ok: false }>, web: boolean): ApiProblem {
 	const { status, error, kind, field, gatewayText, withheld } = outcome;
 	if (field) return new ApiProblem("invalid_request", error, { fields: [`body.${field}`] });
-	const detail = gatewayText ? UPSTREAM_FAILED : error;
+	const detail = gatewayText && !web ? UPSTREAM_FAILED : error;
 	if (withheld) return new ApiProblem("file_withheld", detail);
 	return new ApiProblem(upstreamCode(status, kind), detail);
 }
@@ -87,9 +128,15 @@ export async function runTool(
 	userId: ObjectId,
 	tool: ToolRunKind,
 	named: { uploadId?: string; runId?: string },
+	web: boolean,
 	maxBytes: number,
 	resultKeyOf: () => Promise<string | null>,
-	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>
+	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>,
+	/**
+	 * The signal `run` was given, when the caller gives the run up by aborting it: the place and the
+	 * claim are freed once the work has ended.
+	 */
+	signal?: AbortSignal
 ) {
 	const { uploadId, runId } = named;
 	if (Boolean(uploadId) === Boolean(runId)) {
@@ -99,7 +146,7 @@ export async function runTool(
 	}
 	const answer = async (source: ToolSource, newId?: ObjectId) => {
 		const outcome = await run(source, newId);
-		if (!outcome.ok) throw refusalOf(outcome);
+		if (!outcome.ok) throw refusalOf(outcome, web);
 		const {
 			filename,
 			mime,
@@ -135,8 +182,10 @@ export async function runTool(
 				const stored = await storedSource(userId, earlier, tool);
 				return stored ? { value: await answer(stored) } : undefined;
 			};
-			const done = made ? await read() : await counted(userId, read);
+			const done = made ? await read() : await counted(userId, signal, read);
 			if (done) return done.value;
+		} catch (err) {
+			throw givenUp(err, signal);
 		} finally {
 			await free?.();
 		}
@@ -157,7 +206,7 @@ export async function runTool(
 	);
 	try {
 		const [file] = taken.files;
-		const value = await counted(userId, async () =>
+		const value = await counted(userId, signal, async () =>
 			answer({ run: null, bytes: await file.read(), name: file.name }, new ObjectId(earlier))
 		);
 		// Nothing kept: the upload stays, to be sent again.
@@ -165,6 +214,6 @@ export async function runTool(
 		return value;
 	} catch (err) {
 		await taken.release();
-		throw err;
+		throw givenUp(err, signal);
 	}
 }
