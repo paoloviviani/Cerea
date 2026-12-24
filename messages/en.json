@@ -1349,6 +1349,8 @@
 	"chat.entries.busy": "It is still working. Try again when it has finished.",
 	"chat.entries.archive_failed": "The list could not be changed. Try again.",
 	"chat.entries.delete_failed": "It could not be deleted. Try again.",
+	"chat.rail.go_to": "Go to: {question}",
+	"chat.rail.label": "Your messages",
 	"chat.title_length": "Title must be a string between 1 and 100 characters",
 	"chat.transcript.deleted": "The full transcript was deleted. These are the steps and the answer.",
 	"chat.transcript.deleted_label": "Transcript deleted",

@@ -1404,6 +1404,8 @@
 	"chat.entries.busy": "[Íť íś śťíľľ ŵóŕķíńǧ. Ťŕý áǧáíń ŵȟéń íť ȟáś ƒíńíśȟéď.]",
 	"chat.entries.archive_failed": "[Ťȟé ľíśť ćóúľď ńóť ƀé ćȟáńǧéď. Ťŕý áǧáíń.]",
 	"chat.entries.delete_failed": "[Íť ćóúľď ńóť ƀé ďéľéťéď. Ťŕý áǧáíń.]",
+	"chat.rail.go_to": "[Ǧó ťó: {question}]",
+	"chat.rail.label": "[Ýóúŕ ḿéśśáǧéś]",
 	"chat.title_length": "[Ťíťľé ḿúśť ƀé á śťŕíńǧ ƀéťŵééń 1 áńď 100 ćȟáŕáćťéŕś]",
 	"chat.transcript.deleted": "[Ťȟé ƒúľľ ťŕáńśćŕíþť ŵáś ďéľéťéď. Ťȟéśé áŕé ťȟé śťéþś áńď ťȟé áńśŵéŕ.]",
 	"chat.transcript.deleted_label": "[Ťŕáńśćŕíþť ďéľéťéď]",
