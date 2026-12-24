@@ -46,8 +46,12 @@ galopin writes its own `opencode.json` for the gateway, so your
 your gateway's models are offered, unless you add `--allow-free-models` or
 `--allow-opencode-provider`.
 
-opencode's own automations are off in galopin's sessions: Cerea's schedules do
-that job.
+Every agent and tool follows the session's [permission step](agent-permissions.md),
+including custom agents and tools added by plugins. If galopin cannot confirm
+that for a folder, it sends nothing and says so; its log says why.
+
+opencode's own automations are off in galopin's sessions: Cerea's
+[schedules](schedules.md) do that job.
 
 ### A repository's own setup
 

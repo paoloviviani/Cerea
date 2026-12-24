@@ -47,8 +47,8 @@ browser](browser-use.md). To remove galopin, see [Installing and running galopin
 
 ## Stop using a computer for agents
 
-A computer that also runs coding agents can keep only its connectors: under **Computers** in the sidebar, open the
-computer's menu and choose **Stop using for agents**. Running sessions and terminals stop, or, if the computer is
+Where you may use local connectors, a computer that also runs coding agents can keep only its connectors: under
+**Computers** in the sidebar, open the computer's menu and choose **Stop using for agents**. Running sessions and terminals stop, or, if the computer is
 offline, stop when it next connects. Its schedules are switched off, and the computer shows as
 **Connectors only**. Its sessions are not deleted. To turn agents on again, press **Use for agents**
 on its card in **Resources → Connectors**; schedules stay off until you switch them on.
