@@ -128,8 +128,12 @@ the All chats page in step. A deleted or archived chat is taken out without a re
 reads the top of the list again (at most 100 rows) and, when a project is touched, the folders.
 Rows paged in below what is read are kept as they are: the event names only the chat and the kind of
 change, so a rename or a move of a chat below the 100th row shows on the next load (deleted and
-archived ones are taken out at any depth). On the Archived tab, sorted by archiving, the read
-replaces the list. A failed read is tried again three times, further apart each time. When the app
+archived ones are taken out at any depth). A reset (the stream may have missed something) reads the
+same top of the list, so rows below the 100th keep their old state, deleted and archived ones
+included, until the list is opened again. On the Archived tab, sorted by archiving, the read
+replaces the list. A failed read is tried again three times, further apart each time; a
+new event or reconnection tries sooner, without using one of the three, and after the third what was
+to be read waits for the next one. When the app
 comes back and reads everything, that read stands in for this one. At most one round a second, none while the page is hidden and none while a
 row is being renamed; a `snapshot` counts as one round. A deleted chat open in the window keeps its
 page. As for everything the web hears here, a page served over HTTP/1.1 opens no stream and sees
