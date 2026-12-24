@@ -53,12 +53,13 @@ Under **Administration → Connectors** for everyone, or **Resources → Connect
 
 If something fails:
 
-| Message                                | What to check                                                                                                                                                                                                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AADSTS50011`                          | The redirect URI in Entra is not exactly Cerea's callback address.                                                                                                                                                              |
-| `AADSTS50194`                          | The app is registered for one organization only. Make it multitenant.                                                                                                                                                           |
-| "Need admin approval"                  | Admin consent is missing: see step 3 above.                                                                                                                                                                                     |
-| Signed in, but reading data is refused | Add Microsoft's [`WorkIQ.Read`](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions) permission in Entra, with consent, and `api://workiq.svc.cloud.microsoft/WorkIQ.Read` to **Scopes**. |
+| Message                                             | What to check                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AADSTS50011`                                       | The redirect URI in Entra is not exactly Cerea's callback address.                                                                                                                                                              |
+| `AADSTS50194`                                       | The app is registered for one organization only. Make it multitenant.                                                                                                                                                           |
+| "Need admin approval"                               | Admin consent is missing: see step 3 above.                                                                                                                                                                                     |
+| Signed in, but reading data is refused              | Add Microsoft's [`WorkIQ.Read`](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions) permission in Entra, with consent, and `api://workiq.svc.cloud.microsoft/WorkIQ.Read` to **Scopes**. |
+| Changes are refused although the policy allows them | The same with the permission `WorkIQ.Act`.                                                                                                                                                                                      |
 
 !!! info "The separate mail, calendar and Teams servers"
 
@@ -73,10 +74,10 @@ If something fails:
 
 ### On your own computer
 
-Run it as a [local connector](local-connectors.md), so the sign-in stays on your computer. Sign in once, with the link and code it prints:
+Run it as a [local connector](local-connectors.md), so the sign-in stays on your computer. Sign in once, with the link and code it prints. Use the same options here as in `mcp.json` below, because they decide which permissions it asks for:
 
 ```sh
-MS365_MCP_TENANT_ID=consumers npx -y @softeria/ms-365-mcp-server --login
+MS365_MCP_TENANT_ID=consumers npx -y @softeria/ms-365-mcp-server --preset mail,calendar,files --login
 ```
 
 Then, in galopin's `mcp.json`:
@@ -94,7 +95,7 @@ Then, in galopin's `mcp.json`:
 }
 ```
 
-`consumers` is for a personal account; without it, the sign-in ends after about an hour. For a work or school account, leave it out and add `--org-mode` to both. If your organization refuses the built-in app, register your own in Entra and set `MS365_MCP_CLIENT_ID` and `MS365_MCP_TENANT_ID` under `env`.
+`consumers` is for a personal account; without it, the sign-in ends after about an hour. For a work or school account, leave it out and add `--org-mode` to both. If your organization refuses the built-in app, register your own in Entra and turn on **Allow public client flows** for it, and set `MS365_MCP_CLIENT_ID` and `MS365_MCP_TENANT_ID` both for the sign-in command and under `env`.
 
 ### Hosted, for several users
 

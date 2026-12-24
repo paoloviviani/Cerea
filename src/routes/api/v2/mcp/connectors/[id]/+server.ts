@@ -15,6 +15,7 @@ import {
 	checkOrRefuse,
 	editConnector,
 	removeConnector,
+	reprobeAndList,
 	reprobeConnector,
 	requireOwnKey,
 	setOrCheckOwnKey,
@@ -169,7 +170,11 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		// The health check the old server list had, moved server-side — which
 		// is what makes it work at all here: the credential is sealed in the
 		// database, so a browser-side check could never have used it.
-		await refusalAsError(checkOrRefuse(connector, user._id, parsed.data.testKey));
+		await refusalAsError(
+			connector.auth === "none"
+				? reprobeAndList(connector, user._id)
+				: checkOrRefuse(connector, user._id, parsed.data.testKey)
+		);
 		return respond();
 	}
 

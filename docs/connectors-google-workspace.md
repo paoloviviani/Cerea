@@ -203,7 +203,7 @@ Treat mail, documents and messages as untrusted: they can contain text written t
 
 | Symptom                                         | What to check                                                                                                                     |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Cerea says that no sign-in is needed            | Update Cerea, then use **Check** on the connector, or **Re-check** under **Administration → Connectors**.                         |
+| Cerea says that no sign-in is needed            | Update Cerea, then use **Check** on the connector.                                                                                |
 | `redirect_uri_mismatch`                         | The redirect URI in Google's client must be exactly the callback address shown in Cerea's form.                                   |
 | Tools are listed, but calls say `invalid token` | Select **Use this client for an AI-powered agent** on the OAuth client. If an existing client doesn't offer it, create a new one. |
 | **Sign in** is disabled                         | The connector has no client ID and secret yet.                                                                                    |

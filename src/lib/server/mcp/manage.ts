@@ -501,6 +501,19 @@ export async function reprobeConnector(
 	ringConnectors(userId);
 }
 
+/**
+ * Asks how the server signs users in, then lists what can be listed now. The check for a
+ * connector with no sign-in: a list alone would hide that the server wants one, since some
+ * list their tools to anybody.
+ */
+export async function reprobeAndList(connector: McpConnector, userId: ObjectId): Promise<void> {
+	await reprobeConnector(connector, userId);
+	// With a key, asking again was the listing.
+	if (connector.auth === "token" || connector.auth === "user-key") return;
+	const probed = await collections.mcpConnectors.findOne({ _id: connector._id });
+	if (probed && !probed.lastError) await checkConnectorTools(probed, userId);
+}
+
 /** What the server lists with no credential while nobody holds a sign-in, or nothing. */
 async function toolsWithoutSignIn(connector: McpConnector) {
 	const held = await collections.mcpTokens.countDocuments(

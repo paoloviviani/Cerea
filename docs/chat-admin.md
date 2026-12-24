@@ -139,7 +139,8 @@ here** or **All connectors** (default). Each connector also has **Allow apps fro
   connector is not used in their chats. You see only how many added one. Removing the connector removes
   every key. This mode cannot be set in `MCP_SERVERS`.
 
-**Check** lists the connector's tools (with a **Test key** you can type once). For connectors users
+**Check** lists the connector's tools (with a **Test key** you can type once), and asks a connector
+without a sign-in whether it needs one now. For connectors users
 sign in to, **Re-check** asks again how they sign in and **Add app details** takes a client ID and
 secret from providers that do not register apps themselves. Changing such a connector's address signs
 everybody out of it. Do not put a key in the address.
