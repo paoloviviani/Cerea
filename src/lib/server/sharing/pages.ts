@@ -97,7 +97,7 @@ function shell(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
 <title>${escapeHTML(title)}</title><style>${PAGE_CSS}</style></head>
-<body><div class="band" role="note">${escapeHTML(band)}</div>${body}${
+<body>${band ? `<div class="band" role="note">${escapeHTML(band)}</div>` : ""}${body}${
 		opts.script ? `<script nonce="${nonce}">${opts.script}</script>` : ""
 	}</body></html>`;
 	return { html, csp };
@@ -249,6 +249,17 @@ export function unavailablePage(locale: string): { html: string; csp: string } {
 	return shell(m["share.public.unavailable_title"](), m["share.public.unavailable_band"](), body, {
 		locale,
 	});
+}
+
+/** For a signed-in browser whose sign-in cannot be checked: signing in again is the way on. */
+export function signInUncheckedPage(
+	loginPath: string,
+	locale: string
+): { html: string; csp: string } {
+	const heading = m["error.sign_in_unchecked.title"]();
+	const body = `<main><h1 class="title">${escapeHTML(heading)}</h1><p>${escapeHTML(m["error.sign_in_unchecked.text"]())}</p>
+<p><a class="btn" href="${escapeHTML(loginPath)}">${escapeHTML(m["error.sign_in_unchecked.link"]())}</a></p></main>`;
+	return shell(heading, "", body, { locale });
 }
 
 /** A download's content type: a short allowlist of types browsers will not run, else bytes. */

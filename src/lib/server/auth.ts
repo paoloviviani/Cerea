@@ -26,7 +26,7 @@ import {
 } from "openid-client";
 import { fillLogoutTemplate } from "#lib/server/oidcLogout.ts";
 import type { RequestEvent } from "@sveltejs/kit";
-import { addHours, addWeeks, differenceInMinutes, subMinutes } from "date-fns";
+import { addHours, addWeeks, differenceInMinutes } from "date-fns";
 import {
 	OIDC_REQUEST_TIMEOUT_MS,
 	discoverViaInternal,
@@ -46,7 +46,7 @@ import type { User } from "#lib/types/User.ts";
 import type { Session } from "#lib/types/Session.ts";
 import { base } from "#lib/utils/base.ts";
 import { isDBLocked } from "#lib/migrations/lock.ts";
-import { retried, RefreshLocks } from "#lib/server/refreshLock.ts";
+import { retried, RefreshLocks, tokenUseEnd } from "#lib/server/refreshLock.ts";
 import { open, seal, sealingAvailable } from "#lib/server/mcp/secretBox.ts";
 import { Semaphores } from "#lib/types/Semaphore.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -281,11 +281,13 @@ async function refreshSessionViaGrant(
 			// A request does not wait long for another refresh in flight.
 			lockWaitMs: grants.SESSION_LOCK_WAIT_MS,
 		});
-		if (access.value === current.token.value) return undefined;
-		return {
-			...current,
-			token: { value: access.value, expiresAt: subMinutes(access.expiresAt, 1) },
-		};
+		// The same token is nothing new only while the session's own copy has time.
+		if (access.value === current.token.value && current.token.expiresAt.getTime() > Date.now()) {
+			return undefined;
+		}
+		const expiresAt = tokenUseEnd(access.expiresAt);
+		if (expiresAt.getTime() <= Date.now()) throw new NoVerdictError();
+		return { ...current, token: { value: access.value, expiresAt } };
 	} catch (err) {
 		if (err instanceof grants.GrantMissingError) return undefined;
 		if (err instanceof grants.GrantRefusedError) return "refused";
@@ -407,10 +409,19 @@ export async function findUser(
 		if (viaGrant === "refused") return { user: null, invalidateSession: true };
 		if (viaGrant) {
 			// The grant holds the token: a session row that cannot be written asks it again next time.
-			await collections.sessions
-				.updateOne({ sessionId }, { $set: { oauth: viaGrant, updatedAt: new Date() } })
-				.catch((err) => logger.warn({ err }, "Could not store the session's token"));
-			session.oauth = viaGrant;
+			// Over the token read above only: a sign-in may have given the session a newer one since.
+			const written = await collections.sessions
+				.updateOne(
+					{ sessionId, "oauth.token.value": session.oauth.token.value },
+					{ $set: { oauth: viaGrant, updatedAt: new Date() } }
+				)
+				.catch((err) => {
+					logger.warn({ err }, "Could not store the session's token");
+					return undefined;
+				});
+			const newer =
+				written?.matchedCount === 0 ? await collections.sessions.findOne({ sessionId }) : null;
+			session.oauth = newer?.oauth ?? viaGrant;
 		}
 	}
 
@@ -553,7 +564,7 @@ export function tokenSetToSessionOauth(tokenSet: TokenSet): Session["oauth"] {
 		token: {
 			value: tokenSet.access_token,
 			expiresAt: tokenSet.expires_at
-				? subMinutes(new Date(tokenSet.expires_at * 1000), 1)
+				? tokenUseEnd(new Date(tokenSet.expires_at * 1000))
 				: addWeeks(new Date(), 2),
 		},
 		refreshToken: tokenSet.refresh_token || undefined,

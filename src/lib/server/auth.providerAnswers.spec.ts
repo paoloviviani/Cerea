@@ -2,7 +2,7 @@
  * What each answer of the identity provider does to a sign-in and to a background grant. The real
  * openid-client reads the answers; only `fetch` is faked.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addMinutes, subMinutes } from "date-fns";
 import { ObjectId } from "mongodb";
 
@@ -36,6 +36,8 @@ const { accessTokenFor, dropGrant, hasGrant, saveGrant } =
 const { open, seal } = await import("#lib/server/mcp/secretBox.ts");
 const { testRequest } = await import("#lib/server/__tests__/testRequest.ts");
 const { sha256 } = await import("#lib/utils/sha256.ts");
+// `collections` is set once the database is.
+await database.ready;
 const { collections } = database;
 
 const METADATA = {
@@ -66,9 +68,6 @@ let discovery: Answer = () => Response.json(METADATA);
 const sent: string[] = [];
 const revoked: string[] = [];
 
-beforeAll(async () => {
-	await database.ready;
-});
 beforeEach(() => {
 	answer = tokens();
 	discovery = () => Response.json(METADATA);
@@ -182,9 +181,20 @@ describe("a session's own refresh token", () => {
 	});
 
 	it("never passes a token that has already run out as signed in", async () => {
-		answer = tokens({ expires_in: 30 });
+		answer = tokens({ expires_in: 0 });
 		await session(past());
 		await expect(find()).rejects.toMatchObject({ name: "NoVerdictError" });
+	});
+
+	it.each([60, 30])("stays signed in on tokens that last %i seconds", async (seconds) => {
+		answer = tokens({ expires_in: seconds });
+		await session(past());
+		for (let request = 0; request < 3; request++) {
+			expect(await find()).toMatchObject({
+				invalidateSession: false,
+				oauth: { token: { value: "new" } },
+			});
+		}
 	});
 
 	it("gives a request that loses the lock the newer token kept here", async () => {
@@ -262,6 +272,27 @@ describe("a request whose expired sign-in gets no verdict", () => {
 		expect(await stored()).toMatchObject({ token: { value: "old" } });
 	});
 
+	it.each(["/healthcheck", "/.well-known/oauth-cimd"])("reaches %s", async (path) => {
+		await expired();
+		const response = await request(path, path);
+		expect(await response.text()).toBe("reached");
+	});
+
+	it("gives a browser loading a page a way to sign in", async () => {
+		await expired();
+		const response = await testRequest(async () => new Response("reached"), {
+			path: "/settings",
+			routeId: "/settings" as never,
+			headers: { cookie: `sid=${secret}`, accept: "text/html", "accept-language": "it" },
+		});
+		expect(response.status).toBe(503);
+		expect(response.headers.get("retry-after")).toBe("30");
+		expect(response.headers.get("content-type")).toContain("text/html");
+		const html = await response.text();
+		expect(html).toContain('href="/login"');
+		expect(html).toContain("Accedi");
+	});
+
 	it("is answered 503 elsewhere, in the public API's format there", async () => {
 		await expired();
 		const page = await request("/settings", "/settings");
@@ -273,6 +304,45 @@ describe("a request whose expired sign-in gets no verdict", () => {
 		expect(api.headers.get("retry-after")).toBe("30");
 		expect(api.headers.get("content-type")).toContain("application/problem+json");
 		expect(await api.json()).toMatchObject({ code: "unavailable" });
+	});
+});
+
+describe("a refresh that a sign-in overtakes", () => {
+	/** Browser A's session, refreshed through the grant. */
+	async function browserA() {
+		const userId = await grant();
+		await session(soon(), { refreshToken: undefined }, userId);
+		return userId;
+	}
+
+	it("ends on the token of the sign-in made meanwhile on another browser", async () => {
+		const userId = await browserA();
+		// The sign-in gives up waiting for the refresh's lock and writes without it.
+		answer = async () => {
+			await login(userId, "newer", "login-b");
+			return tokens()();
+		};
+		expect(await find()).toMatchObject({
+			invalidateSession: false,
+			oauth: { token: { value: "login-b" } },
+		});
+		expect(await stored()).toMatchObject({ token: { value: "login-b" } });
+		expect(await token(userId)).toBe("newer");
+		expect(revoked.sort()).toEqual(["refresh", "rotated"]);
+		expect(await locks()).toBe(0);
+	}, 15_000);
+
+	it("does not write over a session token that changed since it was read", async () => {
+		await browserA();
+		answer = async () => {
+			await collections.sessions.updateOne(
+				{ sessionId: id },
+				{ $set: { "oauth.token": { value: "theirs", expiresAt: addMinutes(new Date(), 60) } } }
+			);
+			return tokens()();
+		};
+		expect((await find()).oauth?.token.value).toBe("theirs");
+		expect(await stored()).toMatchObject({ token: { value: "theirs" } });
 	});
 });
 

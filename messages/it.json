@@ -3171,6 +3171,9 @@
 	"error.not_found.chat_link": "Vai alla chat",
 	"error.not_found.text": "A questo indirizzo non c'è niente.",
 	"error.not_found.title": "Pagina non trovata",
+	"error.sign_in_unchecked.link": "Accedi",
+	"error.sign_in_unchecked.text": "In questo momento non è possibile verificare il tuo accesso. Riprova tra poco.",
+	"error.sign_in_unchecked.title": "Accesso non verificato",
 	"knowledge.manager.add.files": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

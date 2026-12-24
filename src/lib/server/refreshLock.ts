@@ -30,6 +30,15 @@ export async function retried<T>(op: () => Promise<T>): Promise<T> {
 	}
 }
 
+/**
+ * Until when a copy of an access token is used: a minute short of its end, or half of the time left
+ * when it is received if that is less, so a short-lived token does not count as run out at once.
+ */
+export function tokenUseEnd(endsAt: Date, receivedMs = Date.now()): Date {
+	const margin = Math.max(0, Math.min(60_000, (endsAt.getTime() - receivedMs) / 2));
+	return new Date(endsAt.getTime() - margin);
+}
+
 export interface RefreshLock<T> {
 	/** Tokens not stored yet. Set on the provider's answer, cleared once the database has it. */
 	unstored?: T;
