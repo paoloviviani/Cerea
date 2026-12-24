@@ -80,8 +80,8 @@ A chat that started sessions has **no rows for them**: its own row carries a mar
 "Working" (`utils/sessionMark.ts`, the one rule used by chat rows, session rows and the tree). Needs
 you means the session or a subagent under it waits for an answer; a computer that is offline gives no
 mark. A session spawned by a chat's session (`session_spawn`) belongs to that chat too: the sidebar
-follows `spawnedBy` on the same computer (`spawnChain`) up to a linked session, and the line above
-the message box offers its ask. Opening a chat from a "Needs you" row opens the waiting session,
+follows `parentId`, else `spawnedBy` on the same computer (`spawnChain`), up to the nearest linked
+session, and the line above the message box offers its ask. Opening a chat from a "Needs you" row opens the waiting session,
 once (`stores/revealAsk.svelte.ts`); a user who scrolls or presses anything first is left alone, as
 is one whose side panel shows that session already.
 
