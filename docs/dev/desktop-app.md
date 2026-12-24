@@ -31,8 +31,7 @@ XDG autostart entry). Not in v1: the embedded terminal (see "Not in v1"). The me
 **The Mac connector (`galopin-tray`) is retired** (owner, 2026-11-29; ADR 0124). The desktop app is
 the only desktop runtime: pairing, browser, connectors, keep-running and start-at-login are all in
 it. Pairing and the browser connector entry are galopin's own state, so a Mac that had the
-connector keeps its pairing; run `galopin browser setup --connect-file ...` once if the browser was
-set up through the connector.
+connector keeps its pairing; the app registers its browser again at start if the entry is not its own.
 
 ### First run: choose the server
 
@@ -302,11 +301,11 @@ give**, each with a check or a cross and its one action, from facts the main pro
   row with this computer's host name (the list has no machine id; the match is by name).
 - **Browser**: the embedded one, set up with pairing (`ensureAppBrowser`: after `galopin:pair`, and
   once per start for a paired profile). A check only when `mcp.json`'s `cerea-playwright` entry has
-  `--connect-file` equal to this profile's endpoint file (`browserOwner`). Any other `cerea-playwright`
-  entry is a standalone browser: shown as not the app's, and replaced only after a dialog naming it (a
-  "no" is remembered until the user presses **Use this app's browser**). The retired `cerea-browser`
-  entry (ADR 0144), the app's own or a standalone one, is replaced at every start with no question
-  (`mcpSummary` reports it `retired`; `galopin browser setup` moves the computer over). The setup is
+  `--connect-file` equal to this profile's endpoint file (`browserOwner`). An entry with another
+  profile's or install's connect file is shown as not this app's, and replaced only after a dialog (a
+  "no" is remembered until the user presses **Use this app's browser**). Anything else, a browser an
+  older galopin ran by itself included, counts as none: the app registers its own with no question
+  (galopin runs no browser of its own and removes such an entry at start).
   The app needs the galopin it ships (there is no `--engine` flag).
 - **Folders**: `galopin files list --json` / `add` / `remove` / `set`, each with the profile's
   `--creds`, through the validated `files:*` channels. The folder picker is opened by the main
