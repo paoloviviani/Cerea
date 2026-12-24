@@ -128,14 +128,27 @@ function toItems(
 	];
 }
 
+/** The read under way, and when it began. */
+let reading: { seq: number; since: number } | null = null;
+/** A slow computer's answer is waited for this long before the next poll replaces the read. */
+const READ_MS = 40_000;
+
+/** A poll: a read under way goes on, or a computer slower than the poll would never be heard. */
+function pollCodeAsks(): void {
+	if (reading && Date.now() - reading.since < READ_MS) return;
+	void refreshCodeAsks();
+}
+
 export async function refreshCodeAsks(): Promise<void> {
 	// A hidden tab asks nothing; the visibility handler re-reads on return.
 	if (!browser || document.hidden || users === 0) return;
 	const seq = ++fetchSeq;
+	reading = { seq, since: Date.now() };
 	const devices = untrack(eligibleDevices);
 	const settled = await Promise.allSettled(
 		devices.map(async (d) => ({ device: d, pending: await listPendingApprovals(d.id) }))
 	);
+	if (reading?.seq === seq) reading = null;
 	if (seq !== fetchSeq) return;
 	for (const [key, at] of answered) if (at < seq) answered.delete(key);
 	const next: CodeAsk[] = [];
@@ -356,7 +369,7 @@ export function useCodeAsks(): () => void {
 			// A hidden tab holds no streams.
 			document.addEventListener("visibilitychange", syncTails);
 			// Stops while the tab is hidden; re-reads the moment it is shown again.
-			const stopPoll = visibleInterval(() => void refreshCodeAsks(), POLL_MS);
+			const stopPoll = visibleInterval(pollCodeAsks, POLL_MS);
 			return () => {
 				document.removeEventListener("visibilitychange", syncTails);
 				stopPoll();
@@ -372,6 +385,7 @@ export function useCodeAsks(): () => void {
 		stopAll?.();
 		stopAll = null;
 		fetchSeq += 1;
+		reading = null;
 		for (const abort of tails.values()) abort.abort();
 		tails.clear();
 		answered.clear();

@@ -6,22 +6,27 @@ const fake = vi.hoisted(() => ({
 	pending: [] as string[],
 	/** The computer could not list everything. */
 	partial: false,
+	/** How long the computer takes to answer. */
+	slowMs: 0,
 	/** The streams open now, by session, and whether each was marked background. */
 	open: new Map<string, boolean>(),
 }));
 
 vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
-	listPendingApprovals: async () => ({
-		permissions: fake.pending.map((id) => ({
-			sessionId: id,
-			sessionTitle: id,
-			workspaceId: "w1",
-			request: { id: `perm-${id}`, tool: "bash", patterns: [], always: [] },
-		})),
-		questions: [],
-		...(fake.partial ? { complete: false } : {}),
-	}),
+	listPendingApprovals: async () => {
+		if (fake.slowMs) await new Promise((resolve) => setTimeout(resolve, fake.slowMs));
+		return {
+			permissions: fake.pending.map((id) => ({
+				sessionId: id,
+				sessionTitle: id,
+				workspaceId: "w1",
+				request: { id: `perm-${id}`, tool: "bash", patterns: [], always: [] },
+			})),
+			questions: [],
+			...(fake.partial ? { complete: false } : {}),
+		};
+	},
 }));
 
 vi.mock("#lib/codeAgentStream.ts", () => ({
@@ -94,6 +99,22 @@ describe("the streams of waiting sessions", () => {
 		await vi.waitFor(() => expect([...fake.open.keys()].sort()).toEqual(["s1", "s2"]));
 		end();
 		await reading;
+	});
+});
+
+describe("a computer slower than the poll", () => {
+	it("is still heard: a poll does not replace the read under way", async () => {
+		release();
+		vi.useFakeTimers();
+		try {
+			fake.slowMs = 20_000;
+			release = useCodeAsks();
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(codeAsks.items).toHaveLength(10);
+		} finally {
+			fake.slowMs = 0;
+			vi.useRealTimers();
+		}
 	});
 });
 
