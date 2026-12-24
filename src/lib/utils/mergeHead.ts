@@ -12,15 +12,27 @@ export const headLimit = (listed: number) => Math.min(100, Math.max(30, listed))
 
 const at = (row: Listed) => (row.lastActivityAt ?? row.updatedAt).getTime();
 
+interface Archived {
+	id: { toString(): string } | string;
+	archivedAt?: Date;
+}
+
+/** The Archived list's order: by archiving, then by id. */
+export function archivedEarlier(row: Archived, last: Archived): boolean {
+	const [a, b] = [row.archivedAt?.getTime() ?? 0, last.archivedAt?.getTime() ?? 0];
+	return a < b || (a === b && String(row.id) < String(last.id));
+}
+
 /**
  * A fresh read of the top of a list, newest first, folded into the listed rows: unchanged rows
- * keep their objects, and rows older than all that was read (paged in earlier) stay, with the
- * cursor that followed them.
+ * keep their objects, and rows below all that was read (paged in earlier) stay, with the
+ * cursor that followed them. `below` is the list's order, by activity unless given.
  */
 export function mergeHead<T extends Listed>(
 	listed: T[],
 	cursor: string | null | undefined,
-	head: { chats: T[]; nextCursor: string | null }
+	head: { chats: T[]; nextCursor: string | null },
+	isBelow: (row: T, last: T) => boolean = (row, last) => at(row) < at(last)
 ): { rows: T[]; nextCursor: string | null } {
 	const known = new Map(listed.map((row) => [String(row.id), row]));
 	const fresh = head.chats.map((row) => {
@@ -33,7 +45,7 @@ export function mergeHead<T extends Listed>(
 	const last = fresh.at(-1);
 	const below =
 		head.nextCursor !== null && last
-			? listed.filter((row) => !read.has(String(row.id)) && at(row) < at(last))
+			? listed.filter((row) => !read.has(String(row.id)) && isBelow(row, last))
 			: [];
 	const rows = reconcileById(
 		listed as (T & { id: string })[],

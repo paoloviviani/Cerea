@@ -53,7 +53,7 @@
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 	import { chatDeleted, chatsDeleted } from "#lib/stores/chatSync.ts";
 	import { chatsHeld, mayBeLate, onChatChanges, type ChatChanges } from "#lib/stores/chatFollow.ts";
-	import { headLimit, mergeHead } from "#lib/utils/mergeHead.ts";
+	import { headLimit, archivedEarlier, mergeHead } from "#lib/utils/mergeHead.ts";
 	import { reconcileById } from "#lib/utils/reconcileById.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
@@ -67,6 +67,8 @@
 		updatedAt: Date;
 		/** When the user last talked in it; the list shows this, not `updatedAt`. */
 		lastActivityAt?: Date;
+		/** When it was archived: the order of the Archived list. */
+		archivedAt?: Date;
 		projectId?: string;
 		/** Set when the chat was found by what was said in it. */
 		snippet?: { text: string; spans: [number, number][]; from: "user" | "assistant" };
@@ -340,21 +342,22 @@
 		}
 		if (mine !== generation) return true;
 		if (rows !== before || loading || chatsHeld()) return false;
-		// The Archived tab is in the order of archiving, and a search in its own: the fresh
-		// head replaces the list, as it cannot be folded in by activity.
-		const merged =
-			searching || archivedTab
-				? {
-						rows: reconcileById(
-							rows as (ChatRow & { id: string })[],
-							result.chats as (ChatRow & { id: string })[]
-						) as ChatRow[],
-						nextCursor: result.nextCursor,
-					}
-				: mergeHead<ChatRow>(rows, cursor, {
-						chats: result.chats,
-						nextCursor: result.nextCursor,
-					});
+		// A search is in an order of its own: the fresh read replaces it. The other lists keep
+		// what was paged in below it, each by its own order.
+		const merged = searching
+			? {
+					rows: reconcileById(
+						rows as (ChatRow & { id: string })[],
+						result.chats as (ChatRow & { id: string })[]
+					) as ChatRow[],
+					nextCursor: result.nextCursor,
+				}
+			: mergeHead<ChatRow>(
+					rows,
+					cursor,
+					{ chats: result.chats, nextCursor: result.nextCursor },
+					archivedTab ? archivedEarlier : undefined
+				);
 		if (merged.rows !== rows) rows = merged.rows;
 		cursor = merged.nextCursor;
 		hasMore = cursor !== null;

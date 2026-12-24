@@ -78,6 +78,7 @@ function listed(chat: Summary): ListedChat {
 		model: chat.model || undefined,
 		updatedAt: new Date(chat.updatedAt),
 		lastActivityAt: new Date(chat.lastActivityAt),
+		...(chat.archivedAt ? { archivedAt: new Date(chat.archivedAt) } : {}),
 		...(chat.projectId ? { projectId: chat.projectId } : {}),
 		...(chat.titleByUser ? { titleByUser: true as const } : {}),
 		...(chat.unread ? { unread: true as const } : {}),

@@ -325,16 +325,16 @@ describe("ChatsList following changes made elsewhere", () => {
 	});
 
 	it("replaces the Archived tab, sorted by archiving, with the fresh read", async () => {
-		const archived = (id: string, title: string, minute: number) => ({
+		const archived = (id: string, title: string, minute: number, archivedMinute: number) => ({
 			id,
 			title,
 			updatedAt: new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString(),
-			archivedAt: new Date().toISOString(),
+			archivedAt: new Date(Date.UTC(2026, 0, 2, 12, archivedMinute)).toISOString(),
 		});
-		// The row talked in longest ago was archived first: it comes last, and is then unarchived.
+		// The row talked in longest ago was archived last: it comes first, and is then unarchived.
 		let body = chatListBody(
-			[archived("a1", "Recent talk", 9), archived("a2", "Old talk", 1)],
-			"after-a2"
+			[archived("a2", "Old talk", 1, 5), archived("a1", "Recent talk", 9, 3)],
+			"after-a1"
 		);
 		const feed = fakeEventFeed((url) =>
 			url.includes("/api/v3/projects")
@@ -345,11 +345,56 @@ describe("ChatsList following changes made elsewhere", () => {
 		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=archived" } });
 		await vi.waitFor(() => expect(text()).toContain("Old talk"));
 		await vi.waitFor(() => expect(feed.open()).toBe(1));
-		body = chatListBody([archived("a1", "Recent talk", 9)], "after-a1");
+		body = chatListBody([archived("a1", "Recent talk", 9, 3)], "after-a1");
 		feed.snapshot();
 		await vi.waitFor(() => expect(text()).not.toContain("Old talk"), { timeout: 3000 });
 		stop();
 	});
+
+	it("keeps the archived rows paged in below the fresh read, and those ticked", async () => {
+		const all = Array.from({ length: 250 }, (_, i) => ({
+			id: `z${String(999 - i)}`,
+			title: `Archived ${i}.`,
+			updatedAt: new Date(Date.UTC(2026, 0, 1)).toISOString(),
+			// Two to a time, so that the id decides between them.
+			archivedAt: new Date(Date.UTC(2026, 0, 2) - Math.floor((i + 1) / 2) * 1000).toISOString(),
+		}));
+		let reads = 0;
+		const feed = fakeEventFeed((url) => {
+			if (url.includes("/api/v3/projects")) return Response.json({ items: [], nextCursor: null });
+			const params = new URL(url, location.origin).searchParams;
+			const from = Number(params.get("cursor") ?? 0);
+			if (params.get("limit") && params.get("archived")) reads += 1;
+			const to = from + (params.get("limit") ? 100 : 50);
+			return Response.json(chatListBody(all.slice(from, to), to < all.length ? String(to) : null));
+		});
+		const stop = followChats(newConversationsStore());
+		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=archived" } });
+		// Each time the end of the list is in view, the next page is asked for.
+		await vi.waitFor(
+			() => {
+				document.body.querySelector("ul")?.lastElementChild?.scrollIntoView();
+				expect(text()).toContain("Archived 249.");
+			},
+			{ timeout: 10_000, interval: 300 }
+		);
+		await vi.waitFor(() => expect(feed.open()).toBe(1));
+		(document.body.querySelector('[data-testid="chats-select"]') as HTMLElement).click();
+		const checks = () => [
+			...document.body.querySelectorAll<HTMLInputElement>('[data-testid="chats-row-check"]'),
+		];
+		await vi.waitFor(() => expect(checks()).toHaveLength(250));
+		for (const at of [0, 99, 100, 249]) checks()[at].click();
+		await vi.waitFor(() => expect(text()).toContain("4 selected"));
+
+		all[0] = { ...all[0], title: "Archived, renamed." };
+		feed.snapshot();
+		await vi.waitFor(() => expect(text()).toContain("Archived, renamed."), { timeout: 3000 });
+		expect(reads).toBe(1);
+		expect(checks()).toHaveLength(250);
+		expect(text()).toContain("4 selected");
+		stop();
+	}, 20_000);
 
 	it("takes out a deleted chat and reads the others again", async () => {
 		let rows = ROWS;
