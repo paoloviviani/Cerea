@@ -65,7 +65,13 @@ export type FileTranscription =
 			/** True when the transcript came from the cache: nothing was sent or billed. */
 			cached: boolean;
 	  }
-	| { ok: false; kind: ExtractionFailureKind; reason: string; status: number };
+	| {
+			ok: false;
+			kind: ExtractionFailureKind;
+			reason: string;
+			status: number;
+			gatewayText?: boolean;
+	  };
 
 function fail(
 	kind: ExtractionFailureKind,

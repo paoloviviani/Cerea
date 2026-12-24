@@ -481,6 +481,8 @@ export interface ExtractionFailure {
 	withheld?: WithheldByPrivacy;
 	/** The reader refused the `pages` selection by name (`pages_not_supported`). */
 	pagesNotSupported?: boolean;
+	/** `reason` quotes the gateway or provider, which only the web interface may show. */
+	gatewayText?: boolean;
 }
 
 /**
@@ -1037,6 +1039,7 @@ async function extractViaGateway(options: {
 		// like nothing works at all.
 		let reason: string = INDEX_SENTENCES.readerUnreachable;
 		let kind: ExtractionFailureKind = "unreachable";
+		let gatewayText = false;
 		const withheld = privacyRefusal(err);
 		if (withheld) {
 			logger.warn(
@@ -1054,6 +1057,7 @@ async function extractViaGateway(options: {
 		if (err instanceof GatewayCallFailed) {
 			if (status === 422) {
 				reason = err.message;
+				gatewayText = true;
 				kind = "refused";
 			} else if (status === 403) {
 				// Restricted to a group this caller is not in. The gateway's own
@@ -1066,6 +1070,7 @@ async function extractViaGateway(options: {
 			else {
 				// Any other refusal (400, 415…) is the reader's own word on this file.
 				reason = err.message || reason;
+				gatewayText = true;
 				kind = "refused";
 			}
 		}
@@ -1083,6 +1088,7 @@ async function extractViaGateway(options: {
 			kind,
 			status,
 			reason,
+			...(gatewayText ? { gatewayText } : {}),
 			...(pages?.length && err instanceof GatewayCallFailed && err.code === "pages_not_supported"
 				? { pagesNotSupported: true }
 				: {}),
@@ -1205,6 +1211,7 @@ async function extractDocumentDirect(options: {
 				response.status === 429 || response.status >= 500 ? ("unreachable" as const) : "refused",
 			status: response.status,
 			reason: detail ?? fallback,
+			...(detail ? { gatewayText: true } : {}),
 		};
 	}
 
