@@ -19,6 +19,7 @@ import {
 	latestVersionOf,
 	recordedUpdateFor,
 } from "./store";
+import { APP_EDIT_TOOL } from "#lib/utils/appEditTool.ts";
 import { documentKey } from "./tokens";
 
 export interface OpenRequest {
@@ -108,6 +109,7 @@ export async function openEditor(
 			sha: openSha,
 			mid: messageId,
 			...(user ? { uid: user._id.toString() } : {}),
+			...(locals.appSignIn ? { asid: locals.appSignIn.id } : {}),
 		},
 		mode,
 		mobile,
@@ -124,7 +126,12 @@ export async function openEditor(
 		// assistant's reads and of "Save a version" are asked of exactly these.
 		const liveNow = await getLive(conversationId, name);
 		await addSession(conversationId, name, {
-			key: documentKey({ cid: conversationId.toString(), name, sha: openSha }),
+			key: documentKey({
+				cid: conversationId.toString(),
+				name,
+				sha: openSha,
+				asid: locals.appSignIn?.id,
+			}),
 			baseSha: liveNow?.baseSha ?? newest ?? sha256,
 		});
 	}
@@ -153,9 +160,11 @@ export async function editorStatus(
 	conversationId: ObjectId,
 	name: string,
 	sha: string,
-	shown: string
+	shown: string,
+	/** The app's sign-in, when an app's session is asked about. */
+	asid?: string
 ) {
-	const sessionKey = documentKey({ cid: conversationId.toString(), name, sha });
+	const sessionKey = documentKey({ cid: conversationId.toString(), name, sha, asid });
 	const latest = await latestVersionOf(conversationId, name);
 	// The editor is current while the working copy is what it opened on or what it wrote last; a
 	// newer snapshot that does not come from it (the assistant, a restore) makes it stale.
@@ -179,7 +188,8 @@ export async function editorStatus(
 					name,
 					sha256: { $ne: sha },
 					...(typeof baseRow?.version === "number" ? { version: { $gt: baseRow.version } } : {}),
-					$or: [{ tool: EDITOR_TOOL }, { editorSession: sessionKey }],
+					// An app's saves too: the panel lists them and shows the newest.
+					$or: [{ tool: { $in: [EDITOR_TOOL, APP_EDIT_TOOL] } }, { editorSession: sessionKey }],
 				},
 				{ projection: { sha256: 1 } }
 			)

@@ -942,3 +942,96 @@ describe("a new version, when something comes between", () => {
 	);
 });
 
+describe("an app's Office session", () => {
+	const URL_OK = "https://office.test/ds/cache/files/out.docx";
+
+	async function opened() {
+		const { user, conv, params, save, versions } = await chat(
+			"a.docx",
+			makeOffice("docx", "first"),
+			DOCX
+		);
+		const body = {
+			name: "a.docx",
+			contentKey: sha256(makeOffice("docx", "first")),
+			messageId: "m1",
+			mode: "edit",
+		};
+		const at = { params: { id: params.id }, body };
+		const answer = await (await call(user, "POST", "conversations/[id]/office-editor", at)).json();
+		const { config } = answer;
+		const commands: Array<{ c: string }> = [];
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			if (!url.endsWith("/command")) {
+				return new Response(new Uint8Array(makeOffice("docx", "typed")));
+			}
+			commands.push(JSON.parse(String(init?.body)));
+			return Response.json({ error: 0 });
+		});
+		const secret = ENV.CHAT_EURO_OFFICE_JWT_SECRET;
+		const report = async () =>
+			handleDocumentServerCallback({
+				token: config.editorConfig.callbackUrl.split("/").at(-1),
+				body: JSON.stringify({
+					token: await signJwt(
+						{ key: config.document.key, status: 6, forcesavetype: 1, url: URL_OK },
+						secret,
+						{ expiresInSeconds: 60 }
+					),
+				}),
+				authorization: null,
+				address: "10.0.0.1",
+			});
+		const read = async () => {
+			const token = config.document.url.split("/").at(-1);
+			const signed = await signJwt({ payload: { url: config.document.url } }, secret, {
+				expiresInSeconds: 60,
+			});
+			return testRequest(fileRoute.GET, {
+				path: `/euro-office/file/${token}`,
+				routeId: "/euro-office/file/[token]" as never,
+				params: { token },
+				headers: { authorization: `Bearer ${signed}` },
+			});
+		};
+		const end = async () => {
+			const signInRow = await collections.appSignIns.findOne({});
+			if (!signInRow) throw new Error("no sign-in");
+			await endAppSignIn(signInRow._id, "removed_by_user");
+		};
+		return { user, conv, params, answer, commands, report, read, end, save, versions };
+	}
+
+	it("reads and saves while the sign-in stands", async () => {
+		const { report, read, versions } = await opened();
+
+		expect((await read()).status).toBe(200);
+		expect((await report()).status).toBe(200);
+		expect(await versions()).toHaveLength(2);
+	});
+
+	it("is refused and closed once the sign-in has ended", async () => {
+		const { conv, commands, report, read, end, versions } = await opened();
+		await end();
+
+		expect((await read()).status).toBe(404);
+		expect(await report()).toEqual({ status: 403, body: { error: 1 } });
+		expect(await versions()).toHaveLength(1);
+		expect(commands).toMatchObject([{ c: "drop" }]);
+		const live = await collections.liveDocuments.findOne({ conversationId: conv._id });
+		expect(live?.sessions).toEqual([]);
+	});
+
+	it("lists an app's saved version for an open editor", async () => {
+		const { user, params, answer, save } = await opened();
+		await save(makeOffice("docx", "from the app"));
+
+		const status = await call(user, "GET", "conversations/[id]/office-editor/status", {
+			params: { id: params.id },
+			query: { name: "a.docx", sessionContentKey: answer.sessionContentKey },
+		});
+
+		expect((await status.json()).updates).toMatchObject([{ files: [{ name: "a.docx" }] }]);
+	});
+});
+

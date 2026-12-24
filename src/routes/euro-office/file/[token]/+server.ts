@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import { euroOfficeConfig } from "#lib/server/euroOffice/config.ts";
 import { bearerOf, isDownloadRequestFor, verifyJwt } from "#lib/server/euroOffice/jwt.ts";
 import { callerAllowed, linkAllowed } from "#lib/server/euroOffice/rateLimit.ts";
-import { readLink } from "#lib/server/euroOffice/tokens.ts";
+import { linkSignInStands, readLink } from "#lib/server/euroOffice/tokens.ts";
 import { officeMime, readVersionBytes } from "#lib/server/euroOffice/store.ts";
 
 /**
@@ -30,6 +30,7 @@ export const GET: RequestHandler = async ({ params, request, getClientAddress })
 	if (!isDownloadRequestFor(claims, params.token)) error(404, "Not found");
 	const scope = await readLink("eo-file", params.token);
 	if (!scope || !ObjectId.isValid(scope.cid)) error(404, "Not found");
+	if (!(await linkSignInStands(scope))) error(404, "Not found");
 	if (!linkAllowed(scope.cid, scope.name)) error(429, "Too many requests");
 	const file = await readVersionBytes(new ObjectId(scope.cid), scope.sha);
 	if (!file) error(404, "Not found");

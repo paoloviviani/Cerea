@@ -10,7 +10,8 @@ export const GET = apiRoute(getOfficeEditorStatusEndpoint, async ({ locals, para
 		conversationId,
 		name,
 		sessionContentKey,
-		shownContentKey ?? sessionContentKey
+		shownContentKey ?? sessionContentKey,
+		locals.appSignIn?.id
 	);
 	return {
 		...status,
