@@ -260,7 +260,7 @@
 													>{m["projects.manager.past_chats"]()}</span
 												>
 											{/if}
-											{#if !project.role === "owner"}
+											{#if project.role !== "owner"}
 												<span class="{s.PILL} {s.PILL_TONES.neutral}"
 													>{m["projects.manager.shared_with_you"]()}</span
 												>

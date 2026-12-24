@@ -53,6 +53,11 @@ describe("Projects list selection", () => {
 		);
 		await renderWithApp(ProjectsManager, {} as never);
 		await vi.waitFor(() => expect(text()).toContain("Alpha"));
+		// Only the project that is not the user's own says it was shared.
+		const badged = [...document.body.querySelectorAll('a[href*="/projects/p"]')].filter((card) =>
+			card.textContent?.includes("shared with you")
+		);
+		expect(badged.map((card) => card.getAttribute("href")?.split("/").pop())).toEqual(["p3"]);
 		byTestId("projects-select").click();
 		await vi.waitFor(() =>
 			expect(document.body.querySelectorAll('[data-testid="projects-row-check"]')).toHaveLength(2)

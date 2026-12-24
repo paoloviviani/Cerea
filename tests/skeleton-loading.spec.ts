@@ -231,7 +231,7 @@ for (const vp of VIEWPORTS) {
 		}) => {
 			const userId = await installUserSession(db, session.sessionId);
 			await seedProjects(db, userId, ["Alpha", "Bravo", "Charlie", "Delta"]);
-			await delay(page, /\/api\/v2\/projects$/, 1500);
+			await delay(page, /\/api\/v3\/projects\?/, 1500);
 			await page.goto(`${E2E_APP_BASE}/projects`, { waitUntil: "domcontentloaded" });
 
 			const region = page.locator("[data-region=projects]");
@@ -265,18 +265,19 @@ for (const vp of VIEWPORTS) {
 				instructions: "",
 				knowledgeBaseIds: [],
 				indexPastChats: false,
-				hasMemory: false,
-				retrievalLimit: 6,
-				owned: true,
-				shares: [],
+				hasSearchSpace: false,
+				role: "owner",
+				shared: false,
 				conversationCount: 0,
-				othersCount: 0,
 				updatedAt: now,
 			});
 			await answerInPage(page, [
 				[
-					"/api/v2/projects$",
-					{ data: [project("a".repeat(24), "Alpha"), project("b".repeat(24), "Bravo")] },
+					"/api/v3/projects\\?",
+					{
+						items: [project("a".repeat(24), "Alpha"), project("b".repeat(24), "Bravo")],
+						nextCursor: null,
+					},
 				],
 			]);
 			await page.goto(`${E2E_APP_BASE}/projects`);
@@ -300,7 +301,7 @@ for (const vp of VIEWPORTS) {
 			}
 			await page.goto(`${E2E_APP_BASE}/`);
 			// Only the project names arrive late: the rows must wait for them.
-			await delay(page, /\/api\/v2\/projects$/, 1500);
+			await delay(page, /\/api\/v3\/projects\?/, 1500);
 			await page.goto(`${E2E_APP_BASE}/chats`, { waitUntil: "domcontentloaded" });
 
 			await expect(page.locator("[data-region=chats]")).toBeVisible();
@@ -327,7 +328,7 @@ for (const vp of VIEWPORTS) {
 					});
 				}
 				await page.goto(`${E2E_APP_BASE}/`);
-				await page.route(/\/api\/v2\/projects$/, async (route) => {
+				await page.route(/\/api\/v3\/projects\?/, async (route) => {
 					if (mode === "fails") return route.abort();
 					if (mode === "hangs") return new Promise(() => {});
 					await new Promise((resolve) => setTimeout(resolve, 3500));
