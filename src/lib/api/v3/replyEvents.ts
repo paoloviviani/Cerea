@@ -146,6 +146,12 @@ const mcpApp = z
 				baseUris: z.array(z.string()).describe("Origins its `base` may name."),
 			})
 			.describe("Everything else is blocked. All empty: no network at all."),
+		input: z
+			.record(z.string(), z.unknown())
+			.optional()
+			.describe(
+				"The call's arguments as sent: give the page these as its tool input. Absent where they were not kept; then use `parameters`."
+			),
 		permissions: z
 			.array(z.string())
 			.describe(

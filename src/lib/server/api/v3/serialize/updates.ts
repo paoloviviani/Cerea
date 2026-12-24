@@ -14,14 +14,17 @@ import type { z } from "zod";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { buildMcpAppCsp, sanitizeAppCsp, type McpAppSnapshot } from "#lib/utils/mcpApp.ts";
 import { logger } from "#lib/server/logger.ts";
+import { getRequestContext } from "#lib/server/requestContext.ts";
 import {
 	MessageCodeExecutionUpdateType,
 	MessageElicitationUpdateType,
 	MessageReasoningUpdateType,
+	MessageToolUpdateType,
 	MessageUpdateStatus,
 	MessageUpdateType,
 	type MessageUpdate,
 } from "#lib/types/MessageUpdate.ts";
+import type { Message } from "#lib/types/Message.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
 import { cut, lastSteps, withoutBytes, type Leaving } from "./bounded.ts";
@@ -98,16 +101,24 @@ export const BOUNDED_KINDS: ReadonlySet<string> = new Set<UpdateKind>([
 
 interface Given {
 	call?: { parameters?: unknown };
-	result?: { call?: { parameters?: unknown }; outputs?: unknown; message?: unknown };
+	result?: {
+		call?: { parameters?: unknown };
+		outputs?: unknown;
+		message?: unknown;
+		app?: { input?: unknown };
+	};
 	request?: { toolApproval?: { args?: unknown } };
 }
 
 /** What a tool is called with, which the user may be asked to approve. */
 const argumentsOf = ({ call, result, request }: Given) =>
 	new Set(
-		[call?.parameters, result?.call?.parameters, request?.toolApproval?.args].filter(
-			(value) => value && typeof value === "object"
-		)
+		[
+			call?.parameters,
+			result?.call?.parameters,
+			result?.app?.input,
+			request?.toolApproval?.args,
+		].filter((value) => value && typeof value === "object")
 	);
 
 /** Cuts what is long, and says so; `leftOut` is what was already taken out of a text. */
@@ -134,6 +145,9 @@ function bounded(kind: UpdateKind, payload: Payload, leftOut: boolean): Payload 
 				...(out.result.call ? { call: call(out.result.call) } : {}),
 				outputs: short(out.result.outputs),
 				message: short(out.result.message),
+				...(out.result.app
+					? { app: { ...out.result.app, input: short(out.result.app.input) } }
+					: {}),
 			};
 		}
 		out.message = short(out.message);
@@ -159,9 +173,55 @@ function bounded(kind: UpdateKind, payload: Payload, leftOut: boolean): Payload 
 	return truncated ? { ...out, truncated: true } : out;
 }
 
+/**
+ * The arguments of a reply's calls as they were sent, by call: what a page is given as its input.
+ * `parameters` is a shorter form of them.
+ */
+export type CallArguments = Map<string, string>;
+
+/** The same for stored updates, which may not be what their type says. */
+export function callArguments(updates: Message["updates"]): CallArguments {
+	const calls: CallArguments = new Map();
+	for (const update of Array.isArray(updates) ? updates : []) noteCall(calls, update);
+	return calls;
+}
+
+export function noteCall(calls: CallArguments, update: MessageUpdate): void {
+	if (
+		update?.type === MessageUpdateType.Tool &&
+		update.subtype === MessageToolUpdateType.Call &&
+		update.argumentsRaw
+	) {
+		calls.set(update.uuid, update.argumentsRaw);
+	}
+}
+
+function parsedArguments(raw: string | undefined): Record<string, unknown> | undefined {
+	if (!raw) return undefined;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Where Cerea is served, which a page's rules never name. */
+function ownOriginsNow(): string[] {
+	try {
+		if (appConfig.PUBLIC_ORIGIN) return [new URL(appConfig.PUBLIC_ORIGIN).origin];
+	} catch {
+		// Not an address: the request's own origin stands in.
+	}
+	const origin = getRequestContext()?.origin;
+	return origin ? [origin] : [];
+}
+
 /** The stored reference to a page, with the rules made from it now, as the web's frame makes them. */
-function publishedApp(app: McpAppSnapshot) {
-	const ownOrigins = appConfig.PUBLIC_ORIGIN ? [appConfig.PUBLIC_ORIGIN] : [];
+function publishedApp(app: McpAppSnapshot, input: Record<string, unknown> | undefined) {
+	const ownOrigins = ownOriginsNow();
 	const { csp } = sanitizeAppCsp(app.csp ?? {}, { ownOrigins });
 	return {
 		id: app.sha256,
@@ -177,6 +237,7 @@ function publishedApp(app: McpAppSnapshot) {
 			frames: csp.frameDomains ?? [],
 			baseUris: csp.baseUriDomains ?? [],
 		},
+		input,
 		permissions: [],
 		contentSecurityPolicy: buildMcpAppCsp(csp, { ownOrigins }),
 	};
@@ -186,7 +247,7 @@ async function publish(
 	update: MessageUpdate,
 	afterPart: number,
 	files: FileRefs,
-	{ full, web }: { full: boolean; web: boolean }
+	{ full, web, calls }: { full: boolean; web: boolean; calls: CallArguments }
 ): Promise<Update | null> {
 	let source: object = update;
 	if (update.type === MessageUpdateType.Title) {
@@ -209,7 +270,10 @@ async function publish(
 	const required = subtypes ? subtypes[subtype ?? ""] : [];
 	const stored = withoutNulls(rest) as Payload & Given;
 	const result = stored.result as { app?: McpAppSnapshot } | undefined;
-	if (result?.app) stored.result = { ...result, app: publishedApp(result.app) } as Given["result"];
+	if (result?.app) {
+		const input = parsedArguments(calls.get(updateId(update)));
+		stored.result = { ...result, app: publishedApp(result.app, input) } as Given["result"];
+	}
 	const leaving: Leaving = { files, whole: full, keep: argumentsOf(stored) };
 	const payload =
 		schema && required
@@ -262,14 +326,20 @@ function withoutRepeated(kind: UpdateKind, payload: Payload, web: Payload): Payl
 /**
  * Null for what is not published: keep-alives, text (it is parts), unknown kinds and what cannot
  * be read. `full` leaves long values whole, and bytes that no file of the chat holds. `web` adds
- * what only the web interface's session gets (`web.ts`).
+ * what only the web interface's session gets (`web.ts`). `calls` holds the arguments of the reply's
+ * calls (`noteCall`), and is given each call published here.
  */
 export async function publishUpdate(
 	update: MessageUpdate,
 	afterPart: number,
 	files: FileRefs,
-	{ full = false, web = false }: { full?: boolean; web?: boolean } = {}
+	{
+		full = false,
+		web = false,
+		calls = new Map(),
+	}: { full?: boolean; web?: boolean; calls?: CallArguments } = {}
 ): Promise<Update | null> {
+	noteCall(calls, update);
 	if (update.type === MessageUpdateType.Stream) return null;
 	if (
 		update.type === MessageUpdateType.Reasoning &&
@@ -281,7 +351,7 @@ export async function publishUpdate(
 		return null;
 	}
 	try {
-		return await publish(update, afterPart, files, { full, web });
+		return await publish(update, afterPart, files, { full, web, calls });
 	} catch (err) {
 		logger.warn({ type: update.type, err }, "api: a stored update cannot be published");
 		return null;

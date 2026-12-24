@@ -14,7 +14,7 @@ import type { FileRefs } from "./files.ts";
 import { ReplyBuilder } from "./reply.ts";
 import type { ReplyStatus } from "./status.ts";
 import { tolerant } from "./tolerant.ts";
-import { publishUpdate } from "./updates.ts";
+import { callArguments, publishUpdate } from "./updates.ts";
 import { webMessage } from "./web.ts";
 
 /**
@@ -59,11 +59,12 @@ export async function replyUpdates(message: Message, files: FileRefs, full = fal
 		}
 	});
 	const updates: Update[] = [];
+	const calls = callArguments(message.updates);
 	for (const { update, afterPart } of marks) {
-		const published = await publishUpdate(update, afterPart, files, { full, web });
+		const published = await publishUpdate(update, afterPart, files, { full, web, calls });
 		if (published) updates.push(published);
 	}
-	return { reply, updates };
+	return { reply, updates, calls };
 }
 
 export async function publishMessage({

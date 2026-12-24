@@ -6,7 +6,12 @@ import { conversationFileRefs, type FileRefs } from "#lib/server/api/v3/serializ
 import { replyUpdates } from "#lib/server/api/v3/serialize/message.ts";
 import type { ReplyBuilder } from "#lib/server/api/v3/serialize/reply.ts";
 import { usableMessage } from "#lib/server/api/v3/serialize/tolerant.ts";
-import { BOUNDED_KINDS, publishUpdate } from "#lib/server/api/v3/serialize/updates.ts";
+import {
+	BOUNDED_KINDS,
+	noteCall,
+	publishUpdate,
+	type CallArguments,
+} from "#lib/server/api/v3/serialize/updates.ts";
 import { collections } from "#lib/server/database.ts";
 import { withRunFiles } from "#lib/server/execution/runFiles.ts";
 import { turnEventsAfter } from "#lib/server/generation/turnLog.ts";
@@ -28,7 +33,8 @@ async function addLogged(
 	conversationId: ObjectId,
 	messageId: string,
 	after: number,
-	files: FileRefs
+	files: FileRefs,
+	calls: CallArguments
 ): Promise<void> {
 	let producer: string | undefined;
 	for (;;) {
@@ -38,10 +44,11 @@ async function addLogged(
 			// Only the places of the updates are wanted here, so no final answer is merged.
 			if (generationId !== producer) reply.startedAt((producer = generationId), undefined);
 			reply.apply(event, generationId);
+			noteCall(calls, event);
 			const progress =
 				event.type === MessageUpdateType.Tool && event.subtype === MessageToolUpdateType.Progress;
 			if (progress || !BOUNDED_KINDS.has(event.type)) continue;
-			const update = await publishUpdate(event, reply.partCount, files, { full: true });
+			const update = await publishUpdate(event, reply.partCount, files, { full: true, calls });
 			if (!update) continue;
 			const at = updates.findLastIndex(sameAs(update));
 			if (at === -1) updates.push(update);
@@ -64,9 +71,9 @@ export const GET = apiRoute(messageToolUpdatesEndpoint, async ({ locals, params 
 
 	const [message] = await withRunFiles(conversationId, [usableMessage(stored)]);
 	const files = conversationFileRefs({ _id: conversationId });
-	const { reply, updates } = await replyUpdates(message, files, true);
+	const { reply, updates, calls } = await replyUpdates(message, files, true);
 	const after = message.materializedSeq ?? 0;
-	await addLogged(updates, reply, conversationId, message.id, after, files);
+	await addLogged(updates, reply, conversationId, message.id, after, files, calls);
 	return { updates: updates.filter((update) => BOUNDED_KINDS.has(update.type)) };
 });
 
