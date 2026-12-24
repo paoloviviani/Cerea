@@ -212,12 +212,14 @@ async function* runMcpFlowInner({
 	);
 	// Pictures listed by the pages this conversation read, in this turn or an earlier one.
 	const listedPictures = new Set<string>();
+	const notPictures = new Set<string>();
 	try {
-		const listed = await listedPicturesOf({ conversationId: conv._id, userId: identityUser?._id });
-		for (const url of listed) {
+		const known = await listedPicturesOf({ conversationId: conv._id, userId: identityUser?._id });
+		for (const url of known.listed) {
 			const canonical = canonicalUrl(url);
 			if (canonical) listedPictures.add(canonical);
 		}
+		for (const url of known.notPictures) notPictures.add(url);
 	} catch (err) {
 		// Only spares a question: without it the user is asked.
 		logger.warn({ err: String(err) }, "web_fetch_listed_pictures_failed");
@@ -451,6 +453,7 @@ async function* runMcpFlowInner({
 		}),
 		allowedFetchUrls,
 		listedPictures,
+		notPictures,
 		webFetchCache: { userId: identityUser?._id as import("mongodb").ObjectId | undefined },
 		playwrightReachable,
 		toolApprovalPolicy,

@@ -230,7 +230,7 @@ const FIXED_BUILTINS = [
 
 vi.mock("#lib/server/webFetchCache.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/server/webFetchCache.ts")>()),
-	listedPicturesOf: async () => mocks.listed,
+	listedPicturesOf: async () => ({ listed: mocks.listed, notPictures: [] }),
 }));
 
 vi.mock("../builtinTools", async (importOriginal) => {

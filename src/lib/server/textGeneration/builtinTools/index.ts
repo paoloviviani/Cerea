@@ -106,6 +106,8 @@ export function getEnabledBuiltinTools(params: {
 	allowedFetchUrls?: Set<string>;
 	/** Pictures listed by pages this conversation read: `web_fetch` gets those without asking. */
 	listedPictures?: Set<string>;
+	/** Those that gave something else, in this turn or an earlier one. */
+	notPictures?: Set<string>;
 	/** The global tool-approval policy (ADR 0075). Absent means `manual`. */
 	toolApprovalPolicy?: "always-allow" | "manual";
 	/**
@@ -411,6 +413,7 @@ export function getEnabledBuiltinTools(params: {
 				approvedTools: params.approvedTools,
 				autoReview: params.autoReview,
 				listedPictures: params.listedPictures,
+				notPictures: params.notPictures,
 				token: params.token,
 				renderAvailable: rendererConfigured() && params.playwrightReachable === true,
 				persist: params.webFetchCache

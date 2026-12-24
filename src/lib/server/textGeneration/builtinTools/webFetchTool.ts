@@ -80,6 +80,10 @@ export function gateFailureMessage(
 	);
 }
 
+/** The same for a sub-agent, which cannot ask the user about it. */
+export const NOT_A_PICTURE_SUB_AGENT_MESSAGE =
+	"This address was listed as a picture but did not give one, so what it gave is withheld. Go on without it.";
+
 /** What the model reads when a page listed as a picture something that is not one. */
 export const NOT_A_PICTURE_MESSAGE =
 	"This address was listed as a picture but did not give one, so what it gave is withheld. " +
@@ -395,6 +399,8 @@ export interface WebFetchApprovalParams {
 	 * asking, as pictures only. Shared with the gate, and grown as pages are read.
 	 */
 	listedPictures?: Set<string>;
+	/** Listed as pictures, found to be something else, in this turn or before: never cleared again. */
+	notPictures?: Set<string>;
 	/** The turn's user token, for extracting documents as this user. */
 	token?: string;
 }
@@ -523,8 +529,8 @@ export function createWebFetchBuiltin(
 	// Pages read before a pause: their text is gone, but reading them again is not a new page.
 	const readBefore = new Set(subRun?.state?.read);
 	const failures = new Map<string, RememberedFailure>(subRun?.state?.failures);
-	// Listed as pictures, found to be something else: a page read again does not clear them again.
-	const notPictures = new Set<string>();
+	// One set for the chat and its sub-agents.
+	const notPictures = (params.notPictures ??= new Set<string>());
 	// One fetch of an address at a time, so identical parallel calls share its outcome.
 	const inFlight = new Map<string, Promise<unknown>>();
 	const renderAvailable = params.renderAvailable === true;
@@ -592,6 +598,8 @@ export function createWebFetchBuiltin(
 				permanent: failure === "permanent",
 			});
 		}
+		// Its second call would be refused, not asked about.
+		if (notAPicture && subRun) return { error: NOT_A_PICTURE_SUB_AGENT_MESSAGE };
 		return file ? { ...result, extraUpdates: [fetchedPictureUpdate(file)] } : result;
 	};
 

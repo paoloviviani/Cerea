@@ -91,6 +91,18 @@ describe("ToolApprovalCard, reading the web", () => {
 		await expect.element(screen.getByText("Allow for this chat")).toBeVisible();
 	});
 
+	it("does not promise a picture where the address turned out to give something else", async () => {
+		const ask = request("web_fetch", { url: "https://a.test/x.jpg" });
+		if (ask.toolApproval) ask.toolApproval.notAPicture = true;
+		const screen = await render(ToolApprovalCard, { conversationId: "c1", request: ask });
+		await expect
+			.element(screen.getByTestId("approval-title"))
+			.toMatchTextContent("Read a page on a.test");
+		await expect
+			.element(screen.getByTestId("web-approval-reason"))
+			.toMatchTextContent("it is something else");
+	});
+
 	it("keeps those words on the settled row", async () => {
 		const screen = await render(ToolApprovalCard, {
 			conversationId: "c1",

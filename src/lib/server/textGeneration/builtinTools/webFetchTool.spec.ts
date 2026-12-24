@@ -179,16 +179,19 @@ describe("web_fetch builtin", () => {
 		});
 
 		it("keeps it from a sub-agent on Auto, whose calls nobody checks", async () => {
-			const tool = createWebFetchBuiltin({
+			const main = createWebFetchBuiltin({
 				allowedUrls: new Set(),
 				listedPictures: new Set([photo]),
 				toolApprovalPolicy: "always-allow",
 				autoReview: true,
-			}).forSubAgent?.(undefined, { used: 0 });
-			if (!tool) throw new Error("no sub-agent instance");
+			});
+			const tool = main.forSubAgent?.(undefined, { used: 0 });
+			const next = main.forSubAgent?.(undefined, { used: 0 });
+			if (!tool || !next) throw new Error("no sub-agent instance");
 			fetchPage.mockImplementation(async (url: string) => htmlAt(url, "<p>text</p>"));
-			expect((await run(tool, photo)).error).toBe(NOT_A_PICTURE_MESSAGE);
+			expect((await run(tool, photo)).error).toContain("Go on without it");
 			expect((await run(tool, photo)).error).toContain("was not approved");
+			expect((await run(next, photo)).error).toContain("was not approved");
 			expect(fetchPage).toHaveBeenCalledTimes(1);
 		});
 

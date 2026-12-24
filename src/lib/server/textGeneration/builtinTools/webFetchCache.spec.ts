@@ -97,10 +97,10 @@ describe("pictures listed by the pages a chat read", () => {
 
 	it("are kept for later turns of that chat and its owner only", async () => {
 		await read('<img src="https://cdn.example.test/dough.jpg">');
-		expect(await listedPicturesOf(conv)).toEqual(["https://cdn.example.test/dough.jpg"]);
-		expect(await listedPicturesOf({ ...conv, userId: new ObjectId() })).toEqual([]);
-		expect(await listedPicturesOf({ conversationId: conv.conversationId })).toEqual([]);
-		expect(await listedPicturesOf(newScope())).toEqual([]);
+		expect((await listedPicturesOf(conv)).listed).toEqual(["https://cdn.example.test/dough.jpg"]);
+		expect((await listedPicturesOf({ ...conv, userId: new ObjectId() })).listed).toEqual([]);
+		expect((await listedPicturesOf({ conversationId: conv.conversationId })).listed).toEqual([]);
+		expect((await listedPicturesOf(newScope())).listed).toEqual([]);
 		// The stored page says them too, for the turn that reads it again.
 		const again = await performFetch(page, { cache: new Map(), persist: conv });
 		expect(fetchPage).toHaveBeenCalledTimes(1);
@@ -122,16 +122,24 @@ describe("pictures listed by the pages a chat read", () => {
 			listedPictures: new Set([photo]),
 			persist: conv,
 		}).execute({ url: photo }, {} as never);
-		expect(await listedPicturesOf(conv)).toEqual(["https://cdn.example.test/b.jpg"]);
+		expect((await listedPicturesOf(conv)).listed).toEqual(["https://cdn.example.test/b.jpg"]);
 		expect(await knownNotAPicture(conv.conversationId, photo)).toBe(true);
 		expect(await knownNotAPicture(new ObjectId(), photo)).toBe(false);
+
+		// The page is stored again, listing it again.
+		await setAge(conv, 60 * 60_000);
+		await read(`<img src="${photo}"><img src="https://cdn.example.test/c.jpg">`);
+		expect(await listedPicturesOf(conv)).toEqual({
+			listed: ["https://cdn.example.test/c.jpg"],
+			notPictures: [photo],
+		});
 	});
 
 	it("go when the page no longer lists them", async () => {
 		await read('<img src="https://cdn.example.test/dough.jpg">');
 		await setAge(conv, 60 * 60_000);
 		await read("");
-		expect(await listedPicturesOf(conv)).toEqual([]);
+		expect((await listedPicturesOf(conv)).listed).toEqual([]);
 	});
 });
 

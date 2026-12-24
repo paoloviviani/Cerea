@@ -82,18 +82,30 @@ export async function getCachedFetch(
 	return findOwnedRow(collections.webFetchCache, scope.userId, rest);
 }
 
-/** The picture addresses listed by the pages this conversation (and owner) has read and still keeps. */
-export async function listedPicturesOf(scope: CacheScope, now = new Date()): Promise<string[]> {
-	if (cacheDays() === 0) return [];
+/**
+ * The picture addresses listed by the pages this conversation (and owner) has read and still keeps,
+ * and those of them that gave something else, which no other listing clears again.
+ */
+export async function listedPicturesOf(
+	scope: CacheScope,
+	now = new Date()
+): Promise<{ listed: string[]; notPictures: string[] }> {
+	if (cacheDays() === 0) return { listed: [], notPictures: [] };
 	const rows = await collections.webFetchCache
 		.find({
 			conversationId: scope.conversationId,
 			userId: scope.userId ? await ownerFilterValue(scope.userId) : { $exists: false },
 			expiresAt: { $gt: now },
 		})
-		.project<Pick<WebFetchCacheEntry, "pictures">>({ _id: 0, pictures: 1 })
+		.project<Pick<WebFetchCacheEntry, "pictures" | "notPictures">>({
+			_id: 0,
+			pictures: 1,
+			notPictures: 1,
+		})
 		.toArray();
-	return rows.flatMap((row) => row.pictures ?? []);
+	const notPictures = new Set(rows.flatMap((row) => row.notPictures ?? []));
+	const listed = rows.flatMap((row) => row.pictures ?? []).filter((url) => !notPictures.has(url));
+	return { listed, notPictures: [...notPictures] };
 }
 
 /** A listed address gave something else: it is asked about from now on, also in later turns. */
