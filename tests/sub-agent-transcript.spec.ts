@@ -93,6 +93,7 @@ test.describe("sub-agent transcript", () => {
 		await expect(pane.getByTestId("transcript-arguments")).toContainText("example.test/sky");
 
 		await pane.getByRole("button", { name: "Back to the list" }).click();
+		await panel(page).getByRole("button", { name: "Completed (1)" }).click();
 		await expect(panel(page).getByTestId("subagent-row-state")).toHaveText("Done");
 	});
 
@@ -197,9 +198,9 @@ test.describe("sub-agent transcript", () => {
 		await expect(pane).toBeVisible();
 
 		await page.goBack();
-		await expect(page.getByTestId("subagent-row")).toContainText("Many pages");
+		await expect(panel(page).getByRole("button", { name: "Completed (1)" })).toBeVisible();
 		await page.goBack();
-		await expect(page.getByTestId("subagent-row")).toHaveCount(0);
+		await expect(panel(page)).toHaveCount(0);
 		await expect(page.getByTestId("subagent-card")).toBeVisible();
 	});
 });

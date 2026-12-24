@@ -53,6 +53,10 @@ export interface WaitingMessage extends Timestamps {
 	holder?: string;
 	leaseUntil?: Date;
 	attempts?: number;
+	/** Stop was pressed while it was `sending`. */
+	stopped?: boolean;
+	/** While `held`: why its send was refused. */
+	refusal?: { code: string; detail?: string };
 	/** When it became `sent` or `withdrawn`: such a row is removed 30 days later. */
 	doneAt?: Date;
 }

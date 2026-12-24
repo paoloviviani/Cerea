@@ -20,6 +20,7 @@ import {
 } from "#lib/utils/apiSend.ts";
 import { removeUploads, uploadsSent } from "#lib/utils/apiUpload.ts";
 import { base } from "#lib/utils/base.ts";
+import { m } from "#lib/paraglide/messages.js";
 
 type Stored = z.output<typeof waitingMessageSchema>;
 export type WaitingContent = z.output<typeof withdrawWaitingMessageEndpoint.response>;
@@ -48,6 +49,9 @@ export interface WaitingHost {
 	/** The messages of the chat on screen. */
 	messages: () => { id: string; from: string; content: string; ancestors?: string[] }[];
 	giveBack: (chat: string, returned: Returned) => void;
+	/** Keeps a text the server does not have yet in the chat's draft, and takes it out again. */
+	keep: (chat: string, text: string) => void;
+	unkeep: (chat: string, text: string) => void;
 	/** Loads the chat again, to show a turn that was started; false when now is no time for it. */
 	reload: (chat: string) => Promise<boolean>;
 	failed: (sentence: string) => void;
@@ -55,6 +59,8 @@ export interface WaitingHost {
 
 /** How often the list is read while something waits. */
 export const waitingPoll = { ms: 1500 };
+/** How long a tab that did not press Stop leaves held messages to the one that did. */
+export const waitingHold = { ms: 1500 };
 
 const path = (chat: string) => `/conversations/${encodeURIComponent(chat)}/waiting-messages`;
 
@@ -64,61 +70,154 @@ async function uploadedFile(upload: WaitingContent["uploads"][number]): Promise<
 	return new File([await response.blob()], upload.name, { type: upload.type });
 }
 
+/** A message on its way to the server. */
+interface Adding extends WaitingItem {
+	chat: string;
+	/** Stands for a "Stop and send", which is not queued behind anything. */
+	placeholder?: boolean;
+	/** Its text is in the chat's draft. */
+	kept?: boolean;
+}
+
+/** Why a message was not sent, in the user's language where there is a sentence for it. */
+function refusalSentence({ code, detail }: NonNullable<Stored["refusal"]>): string {
+	if (code === "model_gone") return m["chats.model_gone"]();
+	if (code === "rate_limited") return m["app.errors.rate_limited"]();
+	if (code === "unauthenticated") return m["app.signed_out"]();
+	return detail ?? m["app.errors.default"]();
+}
+
 export class WaitingMessages {
 	#host: WaitingHost;
-	/** What the server holds, and the chat it was read for. */
-	#chat = $state("");
-	#stored = $state<Stored[]>([]);
+	/** What the server holds, by chat. */
+	#stored = $state<Record<string, Stored[]>>({});
 	/** Messages on their way to the server. */
-	#adding = $state<(WaitingItem & { chat: string })[]>([]);
+	#adding = $state<Adding[]>([]);
 	/** The files of the messages this page stored, to give back without fetching them. */
 	#files = new Map<string, File[]>();
 	/** Bumped by every change made here, so that an older reading is not applied over it. */
 	#version = 0;
 	#reading: Promise<void> | undefined;
 	#again = false;
-	/** Messages go to the server in the order they were written. */
-	#queue: Promise<unknown> = Promise.resolve();
+	/** The chat asked for last: what one more reading is of. */
+	#wanted = "";
+	/** A chat's messages go to the server in the order they were written. */
+	#queues = new Map<string, Promise<unknown>>();
+	/** Chats where this tab pressed Stop: their held messages come back here first. */
+	#stopped = new Set<string>();
+	/** Chats that were deleted: nothing more is read. */
+	#gone = new Set<string>();
+	/** The oldest held message of a chat, and since when this tab has seen it held. */
+	#heldSince = new Map<string, { id: string; at: number }>();
 
 	constructor(host: WaitingHost) {
 		this.#host = host;
 	}
 
+	/** The server's rows of `chat` that are not yet in the thread. */
+	#unsent(chat: string): Stored[] {
+		let rows = (this.#stored[chat] ?? []).filter((row) => row.state !== "held");
+		for (const message of this.#host.messages()) {
+			if (!rows.length) break;
+			const byId = rows.filter((row) => row.sentMessageId !== message.id);
+			if (byId.length < rows.length) rows = byId;
+			else if (message.from === "user" && message.ancestors?.at(-1) === rows[0].waitsFor) {
+				// The oldest ones go as one message, their texts joined: only the whole of it hides them.
+				const texts: string[] = [];
+				const end = rows.findIndex((row) => {
+					if (!row.text) return false;
+					texts.push(row.text);
+					return texts.join("\n\n") === message.content;
+				});
+				if (end >= 0) rows = rows.slice(end + 1);
+			}
+		}
+		return rows;
+	}
+
 	/** The lines to show above the box of `chat`. */
 	items(chat: string): WaitingItem[] {
-		const messages = this.#host.messages();
-		const sent = (row: Stored) =>
-			messages.some(
-				(message) =>
-					message.id === row.sentMessageId ||
-					(message.from === "user" &&
-						message.ancestors?.at(-1) === row.waitsFor &&
-						message.content.includes(row.text ?? ""))
-			);
-		const stored = (this.#chat === chat ? this.#stored : [])
-			.filter((row) => row.state !== "held" && !sent(row))
-			.map((row) => ({
-				id: row.id,
-				text: row.text ?? "",
-				files: row.uploads.length + row.files.length,
-				busy: row.state === "sending",
-			}));
-		const adding = this.#adding.filter(
-			(item) => item.chat === chat && !stored.some((row) => row.id === item.id)
-		);
+		const stored = this.#unsent(chat).map((row) => ({
+			id: row.id,
+			text: row.text ?? "",
+			files: row.uploads.length + row.files.length,
+			busy: row.state === "sending",
+		}));
+		const adding = this.#adding
+			.filter((item) => item.chat === chat && !stored.some((row) => row.id === item.id))
+			.map(({ id, text, files, busy }) => ({ id, text, files, busy }));
 		return [...stored, ...adding];
+	}
+
+	/** Whether a message is still on its way into the chat, so that the next one goes behind it. */
+	expects(chat: string): boolean {
+		if (this.#stopped.has(chat)) return false;
+		return (
+			this.#unsent(chat).length > 0 ||
+			this.#adding.some((item) => item.chat === chat && !item.placeholder)
+		);
 	}
 
 	/** Whether the server holds something for `chat`, so that it is worth reading again. */
 	has(chat: string): boolean {
-		return this.#chat === chat && this.#stored.length > 0;
+		return (this.#stored[chat]?.length ?? 0) > 0;
+	}
+
+	/** This tab presses Stop: what it holds back comes to this box. */
+	stopping(chat: string): void {
+		this.#stopped.add(chat);
+	}
+
+	/** The user is leaving or reloading: what the server does not have yet goes in the draft. */
+	keepUnsent(chat: string): void {
+		// Newest first: each is put ahead of the one before.
+		for (const item of [...this.#adding].reverse()) {
+			if (item.chat !== chat || item.kept || !item.text) continue;
+			item.kept = true;
+			this.#host.keep(chat, item.text);
+		}
+	}
+
+	#unkeep(id: string): void {
+		const item = this.#adding.find((entry) => entry.id === id);
+		if (!item?.kept) return;
+		item.kept = false;
+		this.#host.unkeep(item.chat, item.text);
+	}
+
+	#remove(id: string): void {
+		this.#adding = this.#adding.filter((item) => item.id !== id);
 	}
 
 	/** Shows a message as on its way; the answer takes it away. */
 	placeholder(chat: string, text: string, files: number): () => void {
 		const id = v4();
-		this.#adding = [...this.#adding, { id, chat, text, files, busy: true }];
-		return () => (this.#adding = this.#adding.filter((item) => item.id !== id));
+		this.#adding = [...this.#adding, { id, chat, text, files, busy: true, placeholder: true }];
+		return () => {
+			this.#unkeep(id);
+			this.#remove(id);
+		};
+	}
+
+	/** The chat was deleted, and its messages with it: their text goes back in the box. */
+	abandon(chat: string): void {
+		this.#gone.add(chat);
+		const rows = this.#unsent(chat);
+		this.#stored = { ...this.#stored, [chat]: [] };
+		if (!rows.length) return;
+		const files = rows.flatMap((row) => this.#files.get(row.id) ?? []);
+		this.#host.giveBack(chat, {
+			text: rows.flatMap((row) => row.text ?? []).join("\n\n"),
+			files,
+			dictated: rows.some((row) => row.dictated),
+			lostFiles: rows.some(
+				(row) => row.files.length > 0 || (row.uploads.length > 0 && !this.#files.has(row.id))
+			),
+		});
+	}
+
+	#setRows(chat: string, rows: Stored[]): void {
+		this.#stored = { ...this.#stored, [chat]: rows };
 	}
 
 	/**
@@ -135,11 +234,15 @@ export class WaitingMessages {
 	): Promise<void> {
 		const { text, files, dictated, waitsFor, ...context } = message;
 		const messageId = v4();
+		this.#stopped.delete(chat);
 		this.#adding = [
 			...this.#adding,
 			{ id: messageId, chat, text, files: files.length, busy: true },
 		];
-		const giveBack = () => this.#host.giveBack(chat, { text, files, dictated, lostFiles: false });
+		const giveBack = () => {
+			this.#unkeep(messageId);
+			this.#host.giveBack(chat, { text, files, dictated, lostFiles: false });
+		};
 		const store = async () => {
 			let uploads: string[] = [];
 			try {
@@ -147,6 +250,8 @@ export class WaitingMessages {
 				if (files.length) {
 					uploads = await uploadAttachments(files, new AbortController().signal);
 				}
+				// Once posted, the server may be using them: only its refusal gives them back.
+				uploadsSent(uploads);
 				const row = await this.#post(chat, {
 					messageId,
 					waitsFor,
@@ -155,22 +260,24 @@ export class WaitingMessages {
 					...(dictated ? { dictated: true } : {}),
 					...context,
 				});
-				uploadsSent(uploads);
+				this.#unkeep(messageId);
 				this.#files.set(messageId, files);
 				this.#version++;
-				if (this.#chat !== chat) this.#stored = [];
-				this.#chat = chat;
-				this.#stored = [...this.#stored.filter((r) => r.id !== row.id), row];
+				this.#setRows(chat, [...(this.#stored[chat] ?? []).filter((r) => r.id !== row.id), row]);
 			} catch (err) {
 				if (sendRefused(err)) removeUploads(uploads);
 				this.#host.failed(sendRefusalSentence(err));
 				giveBack();
 			} finally {
-				this.#adding = this.#adding.filter((item) => item.id !== messageId);
+				this.#remove(messageId);
 			}
 		};
-		const done = this.#queue.then(store).then(() => this.refresh(chat));
-		this.#queue = done.catch(() => {});
+		const queue = this.#queues.get(chat) ?? Promise.resolve();
+		const done = queue.then(store).then(() => this.refresh(chat));
+		this.#queues.set(
+			chat,
+			done.catch(() => {})
+		);
 		return done;
 	}
 
@@ -194,7 +301,10 @@ export class WaitingMessages {
 				method: "DELETE",
 			});
 			this.#version++;
-			this.#stored = this.#stored.filter((row) => row.id !== id);
+			this.#setRows(
+				chat,
+				(this.#stored[chat] ?? []).filter((row) => row.id !== id)
+			);
 			return content;
 		} catch (err) {
 			if (!(err instanceof ApiV3Error && err.status === 404)) {
@@ -247,6 +357,8 @@ export class WaitingMessages {
 
 	/** Reads the chat's list again; calls while one reading runs make one more after it. */
 	refresh(chat: string): Promise<void> {
+		if (this.#gone.has(chat) || !this.#host.showing(chat)) return Promise.resolve();
+		this.#wanted = chat;
 		if (this.#reading) {
 			this.#again = true;
 			return this.#reading.then(() => this.#reading);
@@ -255,14 +367,13 @@ export class WaitingMessages {
 			this.#reading = undefined;
 			if (this.#again) {
 				this.#again = false;
-				void this.refresh(chat);
+				void this.refresh(this.#wanted);
 			}
 		});
 		return this.#reading;
 	}
 
 	async #read(chat: string): Promise<void> {
-		if (!this.#host.showing(chat)) return;
 		const version = this.#version;
 		let items: Stored[];
 		try {
@@ -272,20 +383,49 @@ export class WaitingMessages {
 			return; // the next reading tries again
 		}
 		if (version !== this.#version || !this.#host.showing(chat)) return;
-		const before = this.#chat === chat ? this.#stored : [];
 		// One that is gone was sent: its turn is loaded before its line goes, so neither flickers
 		// nor shows twice.
-		const gone = before.filter((row) => !items.some((item) => item.id === row.id));
+		const gone = (this.#stored[chat] ?? []).filter(
+			(row) => !items.some((item) => item.id === row.id)
+		);
 		if (gone.length && !(await this.#host.reload(chat))) return;
-		if (version !== this.#version) return;
-		this.#chat = chat;
-		this.#stored = items;
-		// Held ones are not sent by themselves: they go back in the box, in whichever tab wins.
-		const held: WaitingContent[] = [];
-		for (const row of items.filter((item) => item.state === "held")) {
-			const content = await this.#withdraw(chat, row.id);
-			if (content) held.push(content);
+		// The load may have found the chat deleted.
+		if (version !== this.#version || this.#gone.has(chat)) return;
+		this.#setRows(chat, items);
+		await this.#takeHeld(chat, items);
+	}
+
+	/**
+	 * Held messages are not sent by themselves: they go back in the box, all in one tab. That is
+	 * the one that pressed Stop, else whichever visible one first takes the oldest.
+	 */
+	async #takeHeld(chat: string, items: Stored[]): Promise<void> {
+		const held = items.filter((item) => item.state === "held");
+		if (!held.length) {
+			this.#heldSince.delete(chat);
+			if (!items.length) this.#stopped.delete(chat);
+			return;
 		}
-		if (held.length) await this.#return(chat, held);
+		if (document.visibilityState === "hidden") return;
+		if (!this.#stopped.has(chat)) {
+			const seen = this.#heldSince.get(chat);
+			if (seen?.id !== held[0].id) {
+				this.#heldSince.set(chat, { id: held[0].id, at: Date.now() });
+				return;
+			}
+			if (Date.now() - seen.at < waitingHold.ms) return;
+		}
+		const taken: WaitingContent[] = [];
+		for (const row of held) {
+			const content = await this.#withdraw(chat, row.id);
+			// Another tab has the oldest: it takes the others too.
+			if (!content && !taken.length) return;
+			if (content) taken.push(content);
+		}
+		this.#heldSince.delete(chat);
+		this.#stopped.delete(chat);
+		const refusal = held.find((row) => row.refusal)?.refusal;
+		if (refusal) this.#host.failed(refusalSentence(refusal));
+		await this.#return(chat, taken);
 	}
 }

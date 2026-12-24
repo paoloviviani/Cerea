@@ -86,7 +86,6 @@ it waits above the box and is sent even if you close the page meanwhile.
   there, your message follows it, and a new reply carries on with the work, taking your message into
   account. A long step, such as a helper or a timer, has to end first.
 - While the assistant is only writing, your message is sent when the reply ends.
-
 - The pencil takes a waiting message back into the box, to change it. The cross drops it.
 - Several waiting messages are sent together, as one. A chat holds at most 10.
 - **Stop and send**, under the arrow beside **Send**, ends the reply and sends your message at once.

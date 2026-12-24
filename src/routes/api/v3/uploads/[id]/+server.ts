@@ -88,10 +88,14 @@ export const DELETE = apiRoute(deleteUploadEndpoint, async ({ event, locals, par
 	const owner = ownerOf(locals);
 	const row = await findUpload(owner, params.id);
 	if (!(await removeUpload(row))) {
-		const { claim } = (await findUpload(owner, params.id)).userUpload;
+		const { claim, keptFor } = (await findUpload(owner, params.id)).userUpload;
 		throw new ApiProblem(
 			"conflict",
-			claim?.sentAt ? "This upload was already sent." : "This upload is being sent."
+			claim?.sentAt
+				? "This upload was already sent."
+				: keptFor
+					? "A waiting message holds this upload."
+					: "This upload is being sent."
 		);
 	}
 	return new Response(null, { status: 204, headers: tusHeaders() });

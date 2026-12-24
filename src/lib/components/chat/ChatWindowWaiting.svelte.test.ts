@@ -64,7 +64,11 @@ async function mount(props: Record<string, unknown>, width = 1280) {
 	await browserPage.viewport(width, 800);
 	return renderWithApp(
 		ChatWindow,
-		{ messages: [], models: [model], currentModel: model, conversationTitle: "T", ...props },
+		// Not spread: a bound prop is a getter and a setter.
+		Object.defineProperties(
+			{ messages: [], models: [model], currentModel: model, conversationTitle: "T" },
+			Object.getOwnPropertyDescriptors(props)
+		),
 		{
 			page: { route: { id: "/conversation/[id]" }, params: { id: "conv-waiting" }, data: {} },
 			context: new Map<unknown, unknown>([
@@ -109,6 +113,23 @@ describe("the chat composer while a reply runs", () => {
 		await type("typed");
 		await userEvent.keyboard("{Enter}");
 		expect(onqueue).toHaveBeenCalledWith("typed", undefined);
+	});
+
+	it("keeps the text a callback puts back", async () => {
+		const state = $state({ draft: "" });
+		await mount({
+			loading: true,
+			get draft() {
+				return state.draft;
+			},
+			set draft(value: string) {
+				state.draft = value;
+			},
+			onqueue: (text: string) => (state.draft = text),
+		});
+		await type("not taken");
+		await userEvent.keyboard("{Enter}");
+		await expect.poll(() => box().value).toBe("not taken");
 	});
 
 	it("offers Stop and send", async () => {

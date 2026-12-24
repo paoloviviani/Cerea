@@ -33,12 +33,18 @@ export const freeClaim = (now = new Date()) => ({
 
 /**
  * The row, its staged chunks, and its bytes unless something else of the owner names them. False,
- * and nothing removed, when a message took it or is taking it: that is part of the delete itself.
+ * and nothing removed, when a message took it, is taking it or waits with it: that is part of
+ * the delete itself. `evenWaiting`: also one a message waits with.
  */
-export async function removeUpload(row: TransferTicket, only: object = {}): Promise<boolean> {
+export async function removeUpload(
+	row: TransferTicket,
+	only: object = {},
+	{ evenWaiting = false } = {}
+): Promise<boolean> {
+	const notKept = evenWaiting ? {} : { "userUpload.keptFor": { $exists: false } };
 	const removed = await collections.transferTickets.findOneAndDelete({
 		_id: row._id,
-		$and: [freeClaim(), only],
+		$and: [freeClaim(), only, notKept],
 	});
 	if (!removed) return false;
 	await collections.transferChunks.deleteMany({ uploadId: removed._id });
@@ -51,5 +57,5 @@ export async function endUploadsOfSignIn(signInId: ObjectId): Promise<void> {
 	const rows = await collections.transferTickets
 		.find({ "userUpload.appSignInId": signInId.toString(), ...freeClaim() })
 		.toArray();
-	for (const row of rows) await removeUpload(row);
+	for (const row of rows) await removeUpload(row, {}, { evenWaiting: true });
 }

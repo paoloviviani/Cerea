@@ -36,6 +36,10 @@ export const waitingMessageSchema = z
 			.optional()
 			.describe("While `sending`: the id its user message will have."),
 		replyId: z.string().optional().describe("While `sending`: the id of the reply to it."),
+		refusal: z
+			.object({ code: z.string(), detail: z.string().optional() })
+			.optional()
+			.describe("While `held` after a refused send: the problem it was refused with."),
 	})
 	.meta({ id: "WaitingMessage" });
 

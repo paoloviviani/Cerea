@@ -491,9 +491,12 @@
 	function deliver(to: Props["onmessage"]) {
 		tap();
 		lastSentDictated = dictated;
-		to?.(draft, dictated ? { dictated: true } : undefined);
+		const text = draft;
+		const opts = dictated ? { dictated: true } : undefined;
+		// Emptied first: a callback that cannot take the message puts it back.
 		draft = "";
 		dictated = false;
+		to?.(text, opts);
 	}
 
 	function handleStopAndSend() {

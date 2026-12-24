@@ -19,10 +19,11 @@ import { APP_SESSION_PREFIX, isAppSessionId } from "#lib/server/appSignIn/sessio
 import { runSignIn } from "#lib/server/appSignIn/runSignIn.ts";
 import { userIdOfOwner, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { releaseKeptUploads } from "#lib/server/uploads/userUploads.ts";
-import { replyStatus, isUnfinished } from "#lib/server/api/v3/serialize/status.ts";
+import { liveReplies, replyStatus, isUnfinished } from "#lib/server/api/v3/serialize/status.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { usageLimits } from "#lib/server/usageLimits.ts";
 import { MAX_OPEN_UPLOADS, MAX_WEB_FILES } from "#lib/api/v3/uploads.ts";
+import { MAX_MESSAGE_ATTACHMENTS_BYTES } from "#lib/constants/mime.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { MAX_WAITING_MESSAGES, type WaitingMessage } from "#lib/types/WaitingMessage.ts";
@@ -39,9 +40,12 @@ const CLAIM: JobFields = { until: "leaseUntil", owner: "holder", attempts: "atte
 /** A message that is still there for its user. */
 const OPEN = { $in: ["waiting", "sending", "held"] as WaitingMessage["state"][] };
 
-/** A request of the sender's that just ran or added: its identity is used as it is. */
+/**
+ * What a caller of `deliver` knows of the sender. `locals` only from the request that has just
+ * added the message: a run's own locals may hold a token that expired while it ran.
+ */
 export interface WaitingSender {
-	locals: App.Locals;
+	locals?: App.Locals;
 	ip?: string;
 }
 
@@ -116,7 +120,7 @@ const tooMany = () =>
  * already over. The caller has checked that the chat is the sender's.
  */
 export async function addWaitingMessage(
-	sender: WaitingSender,
+	sender: WaitingSender & { locals: App.Locals },
 	conversationId: ObjectId,
 	input: NewWaitingMessage
 ): Promise<WaitingMessage> {
@@ -184,6 +188,8 @@ const forgotten = {
 	leader: "",
 	holder: "",
 	leaseUntil: "",
+	stopped: "",
+	refusal: "",
 } as const;
 
 /**
@@ -213,24 +219,36 @@ export async function withdrawWaitingMessage(
 }
 
 /**
- * The reply was stopped, or its send refused: what waits for it is not sent by itself. `replyId`
- * absent: everything waiting in the chat.
+ * The reply was stopped: what waits for it is not sent by itself. A batch already on its way is
+ * marked, so that it is held, or the reply it gets is stopped (`send`). `replyId` absent:
+ * everything waiting in the chat.
  */
 export async function holdWaitingMessages(
 	conversationId: ObjectId,
 	replyId?: string
 ): Promise<void> {
-	const filter = {
+	const waiting = {
 		conversationId,
 		state: "waiting" as const,
 		...(replyId ? { waitsFor: replyId } : {}),
 	};
-	const rows = await collections.waitingMessages.find(filter).toArray();
-	if (!rows.length) return;
-	await collections.waitingMessages.updateMany(filter, {
-		$set: { state: "held", updatedAt: new Date() },
+	const sending = {
+		conversationId,
+		state: "sending" as const,
+		...(replyId ? { $or: [{ waitsFor: replyId }, { parentId: replyId }] } : {}),
+	};
+	const first = await collections.waitingMessages.findOne({
+		conversationId,
+		state: { $in: ["waiting", "sending"] },
 	});
-	await ring(rows[0]);
+	if (!first) return;
+	const now = new Date();
+	// Waiting first: one that starts to be sent between the two is then marked by the second.
+	const held = await collections.waitingMessages.updateMany(waiting, {
+		$set: { state: "held", updatedAt: now },
+	});
+	await collections.waitingMessages.updateMany(sending, { $set: { stopped: true } });
+	if (held.modifiedCount) await ring(first);
 }
 
 async function drop(rows: WaitingMessage[]): Promise<void> {
@@ -335,21 +353,33 @@ function together(rows: WaitingMessage[]): WaitingMessage[] {
 	const maxText = usageLimits?.messageLength || Infinity;
 	const batch: WaitingMessage[] = [];
 	let files = 0;
+	let bytes = 0;
 	let text = 0;
 	for (const row of rows) {
 		if (row.sessionId !== first.sessionId) break;
 		files += row.uploads.length + row.files.length;
+		bytes += row.uploads.reduce((sum, upload) => sum + upload.size, 0);
 		text += (row.text?.length ?? 0) + (row.text && text ? 2 : 0);
-		if (batch.length && (files > maxFiles || text > maxText)) break;
+		const over = files > maxFiles || bytes > MAX_MESSAGE_ATTACHMENTS_BYTES || text > maxText;
+		if (batch.length && over) break;
 		batch.push(row);
 	}
 	return batch;
 }
 
-/** Claims the next batch of a chat that is ready, with the ids it will be sent with. */
-async function claimBatch(conversationId: ObjectId): Promise<WaitingMessage[] | null> {
+/**
+ * The next batch of a chat that is ready, and the reply it follows. `claimed`: the row this call
+ * already holds, counted as waiting.
+ */
+async function plan(
+	conversationId: ObjectId,
+	claimed?: ObjectId
+): Promise<{ batch: WaitingMessage[]; parentId: string } | null> {
 	const rows = await collections.waitingMessages
-		.find({ conversationId, state: "waiting" })
+		.find({
+			conversationId,
+			$or: [{ state: "waiting" }, ...(claimed ? [{ _id: claimed }] : [])],
+		})
 		.sort({ createdAt: 1, _id: 1 })
 		.toArray();
 	if (!rows.length) return null;
@@ -359,6 +389,7 @@ async function claimBatch(conversationId: ObjectId): Promise<WaitingMessage[] | 
 			projection: {
 				"messages.id": 1,
 				"messages.from": 1,
+				"messages.ancestors": 1,
 				"messages.children": 1,
 				"messages.interrupted": 1,
 				"messages.updates": 1,
@@ -371,6 +402,7 @@ async function claimBatch(conversationId: ObjectId): Promise<WaitingMessage[] | 
 	}
 	const messages = new Map(conv.messages.map((message) => [message.id, message]));
 	const statuses = new Map<string, ReturnType<typeof replyStatus>>();
+	let live: ReturnType<typeof liveReplies> | undefined;
 	const ready: WaitingMessage[] = [];
 	const gone: WaitingMessage[] = [];
 	const ended: WaitingMessage[] = [];
@@ -386,6 +418,11 @@ async function claimBatch(conversationId: ObjectId): Promise<WaitingMessage[] | 
 		const is = await status;
 		if (is === "stopped" || is === "failed") ended.push(row);
 		else if (!isUnfinished(is) && (parentId ?? reply.id) === reply.id) {
+			// An app's send is refused under a reply that is still live, however far up.
+			if (isAppSessionId(row.sessionId)) {
+				const running = await (live ??= liveReplies(conversationId));
+				if ([...(reply.ancestors ?? []), reply.id].some((id) => running.has(id))) break;
+			}
 			parentId = reply.id;
 			ready.push(row);
 		} else if (ready.length) break;
@@ -398,23 +435,47 @@ async function claimBatch(conversationId: ObjectId): Promise<WaitingMessage[] | 
 		);
 		await ring(ended[0]);
 	}
-	if (!ready.length || !parentId) return null;
+	return ready.length && parentId ? { batch: together(ready), parentId } : null;
+}
 
-	const batch = together(ready);
+const UNSENT = {
+	messageId: "",
+	replyId: "",
+	parentId: "",
+	leader: "",
+	holder: "",
+	leaseUntil: "",
+	attempts: "",
+	stopped: "",
+} as const;
+
+/** Back to waiting, for the next pass to look at again. */
+async function requeue(filter: Parameters<typeof collections.waitingMessages.updateMany>[0]) {
+	await collections.waitingMessages.updateMany(filter, {
+		$set: { state: "waiting", updatedAt: new Date() },
+		$unset: UNSENT,
+	});
+}
+
+/** Claims the next batch of a chat that is ready, with the ids it will be sent with. */
+async function claimBatch(conversationId: ObjectId): Promise<WaitingMessage[] | null> {
+	const found = await plan(conversationId);
+	if (!found) return null;
+	await waitingHooks.planned();
+	const leader = found.batch[0]._id;
 	const now = new Date();
 	const sending = {
 		state: "sending" as const,
 		messageId: randomUUID(),
 		replyId: randomUUID(),
-		parentId,
 		holder: randomUUID(),
 		leaseUntil: new Date(now.getTime() + waitingConfig.leaseMs),
 		updatedAt: now,
 	};
 	try {
 		const { modifiedCount } = await collections.waitingMessages.updateOne(
-			{ _id: batch[0]._id, state: "waiting" },
-			{ $set: { ...sending, leader: true, attempts: 1 } }
+			{ _id: leader, state: "waiting" },
+			{ $set: { ...sending, parentId: found.parentId, leader: true, attempts: 1 } }
 		);
 		// Withdrawn or held meanwhile: the next pass looks again.
 		if (!modifiedCount) return null;
@@ -423,11 +484,56 @@ async function claimBatch(conversationId: ObjectId): Promise<WaitingMessage[] | 
 		if ((err as { code?: number }).code === 11000) return null;
 		throw err;
 	}
+	// Looked at again now that no other call can send here: one that has just finished may have
+	// moved what these follow.
+	const again = await plan(conversationId, leader);
+	if (!again?.batch[0]._id.equals(leader)) {
+		await requeue({ _id: leader, state: "sending", holder: sending.holder });
+		return null;
+	}
+	const { parentId } = again;
+	await collections.waitingMessages.updateOne({ _id: leader }, { $set: { parentId } });
 	await collections.waitingMessages.updateMany(
-		{ _id: { $in: batch.slice(1).map((row) => row._id) }, state: "waiting" },
-		{ $set: sending }
+		{ _id: { $in: again.batch.slice(1).map((row) => row._id) }, state: "waiting" },
+		{ $set: { ...sending, parentId } }
 	);
 	return batchOf(conversationId, sending.replyId);
+}
+
+/**
+ * Rows left `sending` with no row that leads them, which nothing else would look at again: sent
+ * when their message is in the chat, waiting again otherwise.
+ */
+async function recoverLeaderless(conversationId: ObjectId): Promise<void> {
+	const rows = await collections.waitingMessages
+		.find({
+			conversationId,
+			state: "sending",
+			leader: { $exists: false },
+			...lease.expired(CLAIM, new Date()),
+		})
+		.toArray();
+	for (const row of rows) {
+		const led = await collections.waitingMessages.countDocuments(
+			{ conversationId, replyId: row.replyId, state: "sending", leader: true },
+			{ limit: 1 }
+		);
+		if (led) continue;
+		const sent = await collections.conversations.countDocuments(
+			{ _id: conversationId, "messages.id": row.messageId },
+			{ limit: 1 }
+		);
+		if (!sent) await requeue({ _id: row._id, state: "sending" });
+		else {
+			const now = new Date();
+			await collections.waitingMessages.updateOne(
+				{ _id: row._id, state: "sending" },
+				{ $set: { state: "sent", doneAt: now, updatedAt: now }, $unset: forgotten }
+			);
+			await release([row]);
+		}
+		await ring(row);
+	}
 }
 
 const batchOf = (conversationId: ObjectId, replyId: string) =>
@@ -459,19 +565,34 @@ async function claimStale(conversationId: ObjectId): Promise<WaitingMessage[] | 
 	return batchOf(conversationId, leader.replyId);
 }
 
-/** For specs: called between choosing the ids and sending, so that one can die there. */
+/**
+ * For specs: `planned` between choosing a batch and claiming it, `claimed` between choosing the
+ * ids and sending, so that one can die there.
+ */
 export const waitingHooks = {
+	planned: async (): Promise<void> => {},
 	claimed: async (): Promise<void> => {},
 };
 
-async function holdBatch(rows: WaitingMessage[]): Promise<void> {
-	await collections.waitingMessages.updateMany(
-		{ _id: { $in: rows.map((row) => row._id) }, state: "sending" },
-		{
-			$set: { state: "held", updatedAt: new Date() },
-			$unset: { messageId: "", replyId: "", parentId: "", leader: "", holder: "", leaseUntil: "" },
-		}
-	);
+/** The rows of a batch this call still holds, the leader last: none is left without one. */
+function held(rows: WaitingMessage[]) {
+	const leader = rows.find((row) => row.leader) ?? rows[0];
+	const mine = { state: "sending" as const, holder: leader.holder };
+	return {
+		leader,
+		followers: { _id: { $in: rows.filter((r) => r !== leader).map((r) => r._id) }, ...mine },
+		lead: { _id: leader._id, ...mine },
+	};
+}
+
+async function holdBatch(rows: WaitingMessage[], refusal?: WaitingMessage["refusal"]) {
+	const { followers, lead } = held(rows);
+	const update = {
+		$set: { state: "held" as const, updatedAt: new Date(), ...(refusal ? { refusal } : {}) },
+		$unset: UNSENT,
+	};
+	await collections.waitingMessages.updateMany(followers, update);
+	await collections.waitingMessages.updateOne(lead, update);
 	await ring(rows[0]);
 }
 
@@ -486,7 +607,7 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 	const { conversationId, messageId, replyId, parentId, holder } = leader;
 	if ((leader.attempts ?? 0) > waitingConfig.maxAttempts) return holdBatch(rows);
 	const identity = await senderIdentity(last, sender);
-	if (identity === "none") return holdBatch(rows);
+	if (identity === "none") return holdBatch(rows, { code: "unauthenticated" });
 	// Stays `sending`: the sweeper takes it again once the lease runs out.
 	if (identity === "later") return;
 
@@ -503,6 +624,12 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 		)
 	);
 	try {
+		// Stopped since it was chosen.
+		const stopped = await collections.waitingMessages.countDocuments(
+			{ _id: leader._id, stopped: true },
+			{ limit: 1 }
+		);
+		if (stopped) return await holdBatch(rows);
 		const uploads = rows.flatMap((row) => row.uploads.map((upload) => upload.id));
 		const files = rows.flatMap((row) => row.files);
 		const text = rows.flatMap((row) => row.text ?? []).join("\n\n");
@@ -531,19 +658,35 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 			logger.warn({ err, conversationId: conversationId.toString() }, "waiting_send_failed");
 			return;
 		}
-		const code = (err as ApiProblem).code;
+		const { code, message: detail } = err as ApiProblem;
 		// The reply it follows, or the one it made, was deleted.
 		if (code === "gone" || code === "message_not_found") return drop(rows);
+		// A reply above it came back to life: it waits for that one too.
+		if (code === "reply_running") {
+			const { followers, lead } = held(rows);
+			await requeue(followers);
+			await requeue(lead);
+			return;
+		}
 		logger.info({ conversationId: conversationId.toString(), code }, "waiting_send_refused: held");
-		return holdBatch(rows);
+		return holdBatch(rows, { code, detail });
 	} finally {
 		stopBeat();
 	}
 	const now = new Date();
-	await collections.waitingMessages.updateMany(
-		{ _id: { $in: rows.map((row) => row._id) }, state: "sending" },
-		{ $set: { state: "sent", doneAt: now, updatedAt: now }, $unset: forgotten }
-	);
+	const sent = {
+		$set: { state: "sent" as const, doneAt: now, updatedAt: now },
+		$unset: forgotten,
+	};
+	const { followers, lead } = held(rows);
+	await collections.waitingMessages.updateMany(followers, sent);
+	const before = await collections.waitingMessages.findOneAndUpdate(lead, sent, {
+		returnDocument: "before",
+	});
+	// Taken over meanwhile: the call that has it says it was sent.
+	if (!before) return;
+	// Stop came while it was on its way: the reply it got is stopped too.
+	if (before.stopped) await stopSent(conversationId, replyId as string);
 	// The others wait for the reply this one got.
 	await collections.waitingMessages.updateMany(
 		{ conversationId, state: "waiting", waitsFor: parentId },
@@ -553,12 +696,21 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 	await ring(leader);
 }
 
+async function stopSent(conversationId: ObjectId, replyId: string): Promise<void> {
+	const conv = await collections.conversations.findOne({ _id: conversationId });
+	const reply = conv?.messages.find((message) => message.id === replyId);
+	if (!reply) return;
+	const { stopReply } = await import("#lib/server/generation/stopReply.ts");
+	await stopReply(conversationId, reply);
+}
+
 /**
  * Sends what is ready to be sent in a chat: nothing while the reply is running, parked or waiting,
  * and one batch at a time however many call it. Never throws.
  */
 export async function deliver(conversationId: ObjectId, sender?: WaitingSender): Promise<void> {
 	try {
+		await recoverLeaderless(conversationId);
 		const stale = await claimStale(conversationId);
 		if (stale === "busy") return;
 		const rows = stale ?? (await claimBatch(conversationId));
@@ -573,10 +725,7 @@ export async function deliver(conversationId: ObjectId, sender?: WaitingSender):
 /** What nobody delivered: a restart, or a reply that ended where no run called. */
 export async function sweepWaitingMessages(): Promise<void> {
 	const ids = await collections.waitingMessages.distinct("conversationId", {
-		$or: [
-			{ state: "waiting" },
-			{ state: "sending", leader: true, ...lease.expired(CLAIM, new Date()) },
-		],
+		$or: [{ state: "waiting" }, { state: "sending", ...lease.expired(CLAIM, new Date()) }],
 	});
 	for (const id of ids) await deliver(id);
 }

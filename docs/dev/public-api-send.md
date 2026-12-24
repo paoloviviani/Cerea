@@ -143,7 +143,8 @@ named in `waitsFor` ends, whether or not the sender is still there (ADR 0172,
 - **When it goes.** When that reply ends, never while it runs or waits on a timer, an approval, a
   question or code; at once if it has ended. A message that waited behind another follows the reply
   that one got. It goes as an ordinary send with `parentId` that reply, so the user's model, spend and
-  limits are checked then.
+  limits are checked then. An app's message also waits while any reply above that one is live, as
+  its send would be refused (`reply_running`).
 - **Steering.** A message that waits for a reply working with tools ends that reply when its current
   round of calls is done. An app sees nothing new: the reply ends `done` (never `stopped` or
   `failed`), with the text and tool results it had and possibly no text at all, then the message is
@@ -151,16 +152,26 @@ named in `waitsFor` ends, whether or not the sender is still there (ADR 0172,
   only writing, goes to its end first; a parked one ends once it is resumed. The model is told with
   that message that it came while it was working. The mark on the reply (`madeWay`) is not published.
 - **Merging.** Consecutive messages of one session go as one, texts joined by a blank line. Another
-  session's go in the turn after.
+  session's go in the turn after, as does what would not fit one message (files, their total size,
+  text).
 - **Who it runs as.** The sender, never the run it waited for: after a scheduled or woken run it is
-  still a typed message, under the chat's approvals. It takes the sender's sign-in while there is one,
-  and the background grant otherwise. No token is stored with it.
+  still a typed message, under the chat's approvals. Only a delivery made by the request that added it
+  uses that request's token; any later one takes a current one from the sender's sign-in while there
+  is one, and from the background grant otherwise. No token is stored with it.
 - **States.** `waiting`; `sending` (with `sentMessageId` and `replyId`, chosen and stored before the
   send, so a restart repeats it with the same ids; it can no longer be withdrawn, `conflict`);
-  `held`: the reply was stopped (either stop) or failed, or the send was refused. A held message is
-  never sent by itself: withdraw it and give it back to the user.
+  `held`: the reply was stopped (either stop, also one that reaches a reply as it ends) or failed, or
+  the send was refused, then with `refusal` (`code`, `detail`). A held message is never sent by
+  itself: withdraw it and give it back to the user. A Stop that comes while it is `sending` holds it,
+  or stops the reply it gets.
 - **Following.** `waiting_messages` on `GET /events` ([public-api-feed.md](public-api-feed.md)).
 - **Removal.** Deleting the chat, or the reply a message waits for, deletes the message.
+- **One batch per chat** is sent at a time (the unique index on its leader). The batch is read again
+  once claimed, and only its holder marks it sent or held. Rows left `sending` with no leader are
+  settled by the sweeper.
+- **The web page** takes held messages back into the box in one tab: the one that pressed Stop, else
+  a visible one that gets the oldest first. A message not yet stored is kept in the chat's draft when
+  the user leaves or reloads.
 
 ## Waking
 
