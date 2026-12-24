@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **The assistant can put pictures in native documents.** Asked for a picture in a document, it can place one that is already in the chat: attached, generated, made by code or fetched. Word and PDF exports keep it, within the same limits as before (20 pictures and 20 MB per document). No action needed on update.
 - **Some JPEG pictures no longer make a Word file fail.** A JPEG written without the usual header, as some cameras and programs do, stopped the whole document. A picture that Word cannot take is now named in the message. No action needed on update.
 - **The assistant can fetch pictures.** Given the address of a picture (PNG, JPEG, GIF, WebP or AVIF, up to 10 MB), it saves it as a file of the chat, which it can put in a Word, PowerPoint or Excel document. A page it reads now also lists the addresses of its main pictures. The approvals and blocked addresses are those of any page. No action needed on update.
 - **Scheduled runs and turns the chat starts by itself can no longer delete coding-agent sessions or helpers**, also after you approve something in them. Ask in the chat, or delete the session under Computers. No action needed on update.

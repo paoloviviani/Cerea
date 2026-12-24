@@ -5,14 +5,11 @@ import {
 	UnsupportedAttachmentError,
 	writeAttachment,
 } from "#lib/server/files/uploadFile.ts";
-import { fileRef } from "#lib/utils/documentFiles.ts";
+import { PICTURE_MIMES, fileRef } from "#lib/utils/documentFiles.ts";
 import { error, json } from "@sveltejs/kit";
 import { fileTypeFromBuffer } from "file-type";
 import { ObjectId } from "mongodb";
 import type { RequestHandler } from "./$types";
-
-/** What can be placed in a document: pictures a browser and the exports both show. */
-const PICTURES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /**
  * A picture added in the document editor (insert, paste, drop): stored as a file of the chat, the
@@ -34,7 +31,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!(file instanceof File) || file.size === 0) error(400, "No picture provided");
 	// What the bytes are decides, not what the browser said.
 	const sniffed = (await fileTypeFromBuffer(new Uint8Array(await file.arrayBuffer())))?.mime;
-	if (!sniffed || !PICTURES.has(sniffed)) error(415, "Only pictures can be added here.");
+	if (!sniffed || !PICTURE_MIMES.has(sniffed)) error(415, "Only pictures can be added here.");
 	try {
 		const stored = await writeAttachment(
 			new File([file], file.name || "picture", { type: sniffed }),
