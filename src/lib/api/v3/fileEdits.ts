@@ -408,7 +408,9 @@ export const createDiagramEndpoint = defineEndpoint({
 	...bytes,
 	raw: {
 		description:
-			"`serverDiagrams` in `/me`. Light theme. `invalid_request` when the source cannot be drawn.",
+			"`serverDiagrams` in `/me`. Light theme. `invalid_request` when the source cannot be drawn. " +
+			"One at a time for each user. An SVG can refer to outside resources: show it only as an " +
+			"image, in a view with no network access.",
 		...attachment("image/*"),
 	},
 	errors: ["invalid_request", "rate_limited", "unavailable"],

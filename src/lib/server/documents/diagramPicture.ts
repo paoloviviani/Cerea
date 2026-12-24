@@ -7,10 +7,23 @@ import {
 	renderDiagramPictures,
 } from "./mermaidRender";
 
-export async function diagramPicture(source: string, format: "png" | "svg"): Promise<Response> {
+/** Who has a diagram being drawn: one at a time each, so one user cannot hold the renderer. */
+const drawing = new Set<string>();
+
+export async function diagramPicture(
+	locals: App.Locals,
+	source: string,
+	format: "png" | "svg"
+): Promise<Response> {
 	const unavailable = () => new ApiProblem("unavailable", "Diagrams cannot be drawn here.");
 	if (!isDiagramRendererConfigured()) throw unavailable();
-	const [picture] = await renderDiagramPictures([source]).catch((err) => {
+	const owner = locals.user ? `user:${locals.user._id}` : `session:${locals.sessionId}`;
+	if (drawing.has(owner)) {
+		throw new ApiProblem("rate_limited", "Another diagram of yours is being drawn. Wait a moment.");
+	}
+	drawing.add(owner);
+	const drawn = renderDiagramPictures([source]).finally(() => drawing.delete(owner));
+	const [picture] = await drawn.catch((err) => {
 		if (err instanceof DiagramRendererBusy) {
 			throw new ApiProblem("rate_limited", "Other diagrams are being drawn. Try again shortly.");
 		}

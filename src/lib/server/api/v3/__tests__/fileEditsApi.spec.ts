@@ -1035,3 +1035,27 @@ describe("an app's Office session", () => {
 	});
 });
 
+describe("diagrams", () => {
+	it("draws one at a time for each user", async () => {
+		const user = await makeUser();
+		const other = await makeUser();
+		let open = () => {};
+		hooks.diagramGate = new Promise<void>((resolve) => (open = resolve));
+		const draw = (as: User) => call(as, "POST", "diagrams", { body: { source: "graph TD" } });
+
+		const answers = [draw(user), draw(user), draw(other)];
+		const second = await Promise.race([answers[0], answers[1]]);
+		expect((await second.json()).code).toBe("rate_limited");
+		open();
+
+		const statuses = (await Promise.all(answers)).map((r) => r.status);
+		expect(statuses.sort()).toEqual([200, 200, 429]);
+		expect((await draw(user)).status).toBe(200);
+	});
+
+	it("says how an SVG is to be shown", async () => {
+		const { createDiagramEndpoint } = await import("#lib/api/v3/fileEdits.ts");
+
+		expect(createDiagramEndpoint.raw?.description).toContain("no network access");
+	});
+});
