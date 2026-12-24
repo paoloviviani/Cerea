@@ -64,7 +64,14 @@ function computer(view: LocalMachineView) {
 		lastSeenAt: view.lastSeenAt ?? null,
 		createdAt: view.createdAt,
 		updatedAt: view.createdAt,
-		agents: { used: view.mode === "agent", switchable: view.canUseForAgents === true },
+		agents: {
+			used: view.mode === "agent",
+			switchable: view.canUseForAgents === true,
+			// Only computers with this are in the Agents list.
+			...(view.mode === "agent"
+				? { detail: { engines: [], capabilities: [], policy: {}, credential: "ok" } }
+				: {}),
+		},
 		connectors: {
 			servers: view.servers,
 			browser: view.browser ?? null,
