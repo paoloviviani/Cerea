@@ -36,9 +36,9 @@ export interface AppEditsTurn {
 	contextLength?: number;
 	/**
 	 * Set where code runs in a server sandbox: the files staged there, as `stagedKey`. Code reads no
-	 * other file of the chat.
+	 * other file of the chat. Asked only when a note has to say whether code can read a file.
 	 */
-	staged?: ReadonlySet<string>;
+	staged?: () => Promise<ReadonlySet<string>>;
 }
 
 const stagedKey = (name: string, sha256: string) => `${name}\u0000${sha256}`;
@@ -49,13 +49,37 @@ export async function appEditsTurn(
 ): Promise<AppEditsTurn> {
 	const { contextLength } = turn;
 	if (!turn.serverSandbox) return { contextLength };
-	const files = await attachmentsToStage(conversationId, turn.messageId);
-	const staged = files.map((f) => stagedKey(f.name, f.identity.slice(f.identity.indexOf(":") + 1)));
-	return { contextLength, staged: new Set(staged) };
+	let staged: Promise<ReadonlySet<string>> | undefined;
+	const read = async () => {
+		const files = await attachmentsToStage(conversationId, turn.messageId);
+		return new Set(
+			files.map((f) => stagedKey(f.name, f.identity.slice(f.identity.indexOf(":") + 1)))
+		);
+	};
+	return { contextLength, staged: () => (staged ??= read()) };
+}
+
+/**
+ * Whether code of this turn finds this version at the file's path. When what is staged cannot be
+ * read, the path is named all the same.
+ */
+async function inCodeFor(turn: AppEditsTurn, name: string, sha256: string): Promise<boolean> {
+	if (!turn.staged) return true;
+	try {
+		return (await turn.staged()).has(stagedKey(name, sha256));
+	} catch (err) {
+		logger.warn({ err }, "app_edit_staged_files_not_read");
+		return true;
+	}
 }
 
 /** How this turn reads the file's present content, or null when nothing here does. */
-function readerOf(name: string, mime: string, tools: ReadonlySet<string> | null, inCode: boolean) {
+async function readerOf(
+	name: string,
+	mime: string,
+	tools: ReadonlySet<string> | null,
+	inCode: () => Promise<boolean>
+) {
 	if (officeExtension(name)) {
 		const tool = OFFICE_READERS.find((t) => tools?.has(t));
 		return tool ? `with ${tool}` : null;
@@ -64,7 +88,7 @@ function readerOf(name: string, mime: string, tools: ReadonlySet<string> | null,
 	if (mime.startsWith("image/")) {
 		return tools?.has("view_image") ? `with view_image, as ${path}` : null;
 	}
-	return inCode && tools?.has("execute_code") ? `in code, at ${path}` : null;
+	return tools?.has("execute_code") && (await inCode()) ? `in code, at ${path}` : null;
 }
 
 /** The text of a small text file, or null for anything else. */
@@ -168,8 +192,9 @@ export async function pendingAppEditsNote(
 			);
 			continue;
 		}
-		const inCode = !turn.staged || turn.staged.has(stagedKey(row.name, row.sha256));
-		const reader = readerOf(row.name, row.mime, tools, inCode);
+		const reader = await readerOf(row.name, row.mime, tools, () =>
+			inCodeFor(turn, row.name, row.sha256)
+		);
 		if (reader) {
 			parts.push(
 				`The user saved a new version of ${file} in their own app, and you have not read it. ` +

@@ -83,6 +83,8 @@ export interface CodeExecutionOutput {
 		/** What the save was answered with; absent when it stopped before knowing. */
 		supersededVersionId?: string | null;
 	}>;
+	/** An earlier version of this name, or this one, is one an app saved (`APP_SAVED_NAME`). */
+	appSavedName?: true;
 	/** The model was told it has no tool to read this save (`pendingPdfEditsNote`). */
 	modelToldUnreadable?: boolean;
 	/** The assistant has read this version; a user's save the assistant has not read is news to it. */
