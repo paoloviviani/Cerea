@@ -7,6 +7,19 @@ vi.mock("#lib/server/auth.ts", async (original) => ({
 	loginEnabled: true,
 }));
 
+/** The lifetime each stream was opened with. */
+const lifetimes: number[] = [];
+vi.mock("#lib/server/sse.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/sse.ts")>();
+	return {
+		...real,
+		sseResponse: (...args: Parameters<typeof real.sseResponse>) => {
+			lifetimes.push(args[2].lifetimeMs);
+			return real.sseResponse(...args);
+		},
+	};
+});
+
 const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
@@ -56,6 +69,20 @@ describe("the stream's lifetime", () => {
 		expect(streamLifetimeMs(() => 0)).toBe(10 * 60_000);
 		expect(streamLifetimeMs(() => 0.5)).toBe(9 * 60_000);
 		expect(streamLifetimeMs(() => 1)).toBe(8 * 60_000);
+	});
+
+	it("is what each stream is opened with", async () => {
+		const { owner } = await twoUsers();
+		for (const [random, minutes] of [
+			[0, 10],
+			[0.5, 9],
+		]) {
+			const stop = new AbortController();
+			const request = new Request("http://localhost/api/v3/events", { signal: stop.signal });
+			eventStream(request, owner.locals, { random: () => random });
+			stop.abort();
+			expect(lifetimes.at(-1)).toBe(minutes * 60_000);
+		}
 	});
 });
 
