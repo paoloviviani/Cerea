@@ -306,30 +306,30 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Chat files and code in the browser
 
-| Route                                                       | Methods  | For                                 | Place |
-| ----------------------------------------------------------- | -------- | ----------------------------------- | ----- |
-| `/conversation/[id]/output/[sha256]`                        | GET      | download a file, or its thumbnail   | 1     |
-| `/conversation/[id]/withheld-download`                      | GET POST | owner's download of a withheld file | 1     |
-| `/api/fetch-url`                                            | GET      | fetch a URL as an attachment        | 1     |
-| `/api/transcribe`                                           | POST     | dictation                           | 1     |
-| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page †    | 1     |
-| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden †  | 1     |
-| `/conversation/[id]/code-execution/output`                  | GET POST | upload and list a run's files       | 1     |
-| `/conversation/[id]/code-execution/output/[sha256]`         | GET      | download a run's file               | 1     |
-| `/conversation/[id]/code-execution/run-files`               | POST     | attach a run's files to a message   | 1     |
-| `/conversation/[id]/output/[sha256]/preview`                | GET      | PDF preview of an attachment        | 4     |
-| `/conversation/[id]/code-execution/output/[sha256]/preview` | GET      | PDF preview of a run's file         | 4     |
-| `/conversation/[id]/artifact-edit`                          | POST     | edit a document by hand             | 4     |
-| `/conversation/[id]/artifact-edit/image`                    | POST     | add a picture to a document         | 4     |
-| `/conversation/[id]/artifact-export`                        | GET POST | Word or PDF of a document           | 4     |
-| `/conversation/[id]/pdf-edit`                               | GET POST | save an edited PDF as a new version | 4     |
-| `/conversation/[id]/euro-office`                            | POST     | configuration for the Office editor | 4     |
-| `/conversation/[id]/euro-office/snapshot`                   | POST     | save a named version                | 4     |
-| `/conversation/[id]/euro-office/status`                     | GET      | is the open editor current          | 4     |
-| `/conversation/[id]/mcp-app/[sha256]`                       | GET      | an MCP app's stored page            | 4     |
-| `/conversation/[id]/mcp-app/call`                           | POST     | tool call from an MCP app           | 4     |
-| `/conversation/[id]/mcp-app/diag`                           | POST     | report that an app page failed      | 4     |
-| `/api/v2/trackio/status`                                    | GET      | is an experiment dashboard up       | 4     |
+| Route                                                       | Methods  | For                                   | Place |
+| ----------------------------------------------------------- | -------- | ------------------------------------- | ----- |
+| `/conversation/[id]/output/[sha256]`                        | GET      | download a file, or its thumbnail     | 1     |
+| `/conversation/[id]/withheld-download`                      | GET POST | owner's download of a withheld file   | 1     |
+| `/api/fetch-url`                                            | GET      | fetch a URL as an attachment          | 1     |
+| `/api/transcribe`                                           | POST     | dictation                             | 1     |
+| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page †      | 1     |
+| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden †    | 1     |
+| `/conversation/[id]/code-execution/output`                  | GET POST | upload and list a run's files         | 1     |
+| `/conversation/[id]/code-execution/output/[sha256]`         | GET      | download a run's file                 | 1     |
+| `/conversation/[id]/code-execution/run-files`               | POST     | attach a run's files to a message     | 1     |
+| `/conversation/[id]/output/[sha256]/preview`                | GET      | PDF preview of an attachment †        | 4     |
+| `/conversation/[id]/code-execution/output/[sha256]/preview` | GET      | PDF preview of a run's file †         | 4     |
+| `/conversation/[id]/artifact-edit`                          | POST     | edit a document by hand †             | 4     |
+| `/conversation/[id]/artifact-edit/image`                    | POST     | add a picture to a document †         | 4     |
+| `/conversation/[id]/artifact-export`                        | GET POST | Word or PDF of a document †           | 4     |
+| `/conversation/[id]/pdf-edit`                               | GET POST | save an edited PDF as a new version   | 4     |
+| `/conversation/[id]/euro-office`                            | POST     | configuration for the Office editor † | 4     |
+| `/conversation/[id]/euro-office/snapshot`                   | POST     | save a named version †                | 4     |
+| `/conversation/[id]/euro-office/status`                     | GET      | is the open editor current †          | 4     |
+| `/conversation/[id]/mcp-app/[sha256]`                       | GET      | an MCP app's stored page              | 4     |
+| `/conversation/[id]/mcp-app/call`                           | POST     | tool call from an MCP app             | 4     |
+| `/conversation/[id]/mcp-app/diag`                           | POST     | report that an app page failed        | 4     |
+| `/api/v2/trackio/status`                                    | GET      | is an experiment dashboard up         | 4     |
 
 ### Artifacts and sharing
 
@@ -344,11 +344,11 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                           |
 | `/api/v2/shares`                       | GET POST     | the user's public links            | 4                           |
 | `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link            | 4                           |
-| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo      | 4                           |
-| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF                      | 4                           |
-| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint               | 4                           |
+| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo †    | 4                           |
+| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF †                    | 4                           |
+| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint †             | 4                           |
 | `/api/v2/slides/print`                 | POST         | slides as a printable page         | outside: browser print page |
-| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel                   | 4                           |
+| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel †                 | 4                           |
 | `/s/[token]`                           | GET          | public link's page                 | outside: public share page  |
 | `/s/[token]/doc`                       | GET          | the shared artifact's document     | outside: public share page  |
 | `/s/[token]/file/[...name]`            | GET          | download the shared file           | outside: public share page  |
