@@ -15,8 +15,9 @@ import { createPushQueue } from "#lib/utils/pushQueue.ts";
  * says `reset` when it cannot.
  */
 
-export function agentStreamUrl(deviceId: string, agentId: string): string {
-	return `${base}/api/v3/agents/events?${where(deviceId, { agentId })}`;
+export function agentStreamUrl(deviceId: string, agentId: string, background = false): string {
+	const query = where(deviceId, { agentId, ...(background ? { background: "true" } : {}) });
+	return `${base}/api/v3/agents/events?${query}`;
 }
 
 /** Consecutive refused connects before the stream gives up and ends; the person can reopen it. */
@@ -35,7 +36,9 @@ const FLUSH_MS = 48;
 export async function* codeAgentStream(
 	deviceId: string,
 	agentId: string,
-	signal: AbortSignal
+	signal: AbortSignal,
+	/** Followed for its asks only, with nothing of it on screen. */
+	{ background = false }: { background?: boolean } = {}
 ): AsyncGenerator<AgentStreamUpdate> {
 	const queue = createPushQueue<AgentStreamUpdate>();
 	const timeline = new AgentTimeline();
@@ -143,7 +146,7 @@ export async function* codeAgentStream(
 			let refused: Response | undefined;
 			try {
 				silence();
-				const response = await fetch(agentStreamUrl(deviceId, agentId), {
+				const response = await fetch(agentStreamUrl(deviceId, agentId, background), {
 					headers: {
 						accept: "text/event-stream",
 						...(lastEventId ? { "last-event-id": lastEventId } : {}),

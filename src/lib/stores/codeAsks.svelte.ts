@@ -48,6 +48,8 @@ export type CodeQuestionAsk = CodeAskBase & {
 export type CodeAsk = CodePermissionAsk | CodeQuestionAsk;
 
 const POLL_MS = 8000;
+/** A user has a limited number of streams: the other waiting sessions rely on the poll. */
+const MAX_TAILS = 2;
 
 export const codeAsks = $state<{
 	items: CodeAsk[];
@@ -65,7 +67,7 @@ export function isAskOf(ask: CodeAsk, deviceId: string, sessionId: string): bool
 let users = 0;
 let stopAll: (() => void) | null = null;
 let fetchSeq = 0;
-/** One tail stream per waiting session (`device:session` → its abort). */
+/** The tail streams of waiting sessions (`device:session` → its abort). */
 const tails = new Map<string, AbortController>();
 /** Sessions another surface already streams (the side panel): no second tail for them. */
 const streamedElsewhere = new SvelteMap<string, number>();
@@ -182,14 +184,21 @@ export function dismissCodeAsk(key: string) {
 	syncTails();
 }
 
+/** An ask answered here: the list is read again at once. The read starts first, so that the
+ * dismissal also covers what it may still list. */
+function settle(key: string) {
+	void refreshCodeAsks();
+	dismissCodeAsk(key);
+}
+
 /**
- * Tail each waiting session's own stream: a replied/resolved frame for a listed ask
- * dismisses it the moment it is answered anywhere, and a `reset` (the computer's process
- * restarted) re-reads rather than trusting stale ids.
+ * Tail a waiting session's own stream, for a few of them while the tab is shown: a
+ * replied/resolved frame for a listed ask dismisses it the moment it is answered anywhere, and a
+ * `reset` (the computer's process restarted) re-reads rather than trusting stale ids.
  */
 function syncTails() {
 	const wanted = new Map<string, CodeAsk>();
-	for (const item of untrack(() => codeAsks.items)) {
+	for (const item of document.hidden ? [] : untrack(() => codeAsks.items)) {
 		const streamed = [item.sessionId, item.rootId].some(
 			(id) => id && untrack(() => streamedElsewhere.has(`${item.deviceId}:${id}`))
 		);
@@ -203,6 +212,7 @@ function syncTails() {
 		}
 	}
 	for (const [tailKey, item] of wanted) {
+		if (tails.size >= MAX_TAILS) break;
 		if (tails.has(tailKey)) continue;
 		const abort = new AbortController();
 		tails.set(tailKey, abort);
@@ -233,7 +243,9 @@ function noteFrame(deviceId: string, sessionId: string, update: AgentStreamUpdat
 
 async function tailSession(deviceId: string, sessionId: string, signal: AbortSignal) {
 	try {
-		for await (const update of codeAgentStream(deviceId, sessionId, signal)) {
+		for await (const update of codeAgentStream(deviceId, sessionId, signal, {
+			background: true,
+		})) {
 			if (signal.aborted) return;
 			if (update.type === "reset") {
 				// Followed again if the re-read still lists its ask.
@@ -324,8 +336,14 @@ export function useCodeAsks(): () => void {
 				void eligible;
 				untrack(() => void refreshCodeAsks());
 			});
+			// A hidden tab holds no streams.
+			document.addEventListener("visibilitychange", syncTails);
 			// Stops while the tab is hidden; re-reads the moment it is shown again.
-			return visibleInterval(() => void refreshCodeAsks(), POLL_MS);
+			const stopPoll = visibleInterval(() => void refreshCodeAsks(), POLL_MS);
+			return () => {
+				document.removeEventListener("visibilitychange", syncTails);
+				stopPoll();
+			};
 		});
 	}
 	let released = false;
@@ -380,7 +398,7 @@ export async function answerCodePermission(
 			decision,
 			...rest
 		);
-		dismissCodeAsk(item.key);
+		settle(item.key);
 		return { ok: true };
 	} catch (err) {
 		const outcome = replyOutcome(err, m["code.inbox.could_not_answer"]());
@@ -417,7 +435,7 @@ export async function answerCodeQuestion(
 			answers,
 			...rest
 		);
-		dismissCodeAsk(item.key);
+		settle(item.key);
 		return { ok: true };
 	} catch (err) {
 		rereadIfChanged(err);

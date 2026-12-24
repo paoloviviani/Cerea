@@ -12,6 +12,7 @@ import { permissionToElicitation } from "#lib/utils/codeInboxCards.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import type { PlanStep } from "#lib/types/Plan.ts";
 import { AgentTimeline } from "#lib/code/agentTimeline.ts";
+import { isAnsweredInPanel } from "#lib/stores/codeAsks.svelte.ts";
 import {
 	clearTranscripts,
 	getTranscript,
@@ -633,6 +634,15 @@ describe("AgentView background banner", () => {
 		await expect
 			.element(screen.getByText("A subagent is still running in the background."))
 			.not.toBeInTheDocument();
+	});
+});
+
+describe("AgentView stream", () => {
+	it("is the one the waiting cards listen on, also outside a chat", async () => {
+		await browserPage.viewport(1200, 800);
+		await mount();
+		await arrive([]);
+		await vi.waitFor(() => expect(isAnsweredInPanel("d1", "a1")).toBe(true));
 	});
 });
 

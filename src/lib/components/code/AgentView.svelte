@@ -983,8 +983,8 @@
 			(async () => {
 				try {
 					const stream = codeAgentStream(deviceId, agentId, abort.signal);
-					// Beside a chat, its answers clear the chat's cards at once.
-					const updates = embedded ? watchCodeAsks(deviceId, agentId, stream) : stream;
+					// Its answers clear the cards at once, and no second stream follows the session.
+					const updates = watchCodeAsks(deviceId, agentId, stream);
 					await consumeAgentUpdates(updates, target, {
 						isAborted: () => abort.signal.aborted,
 						onAbort: () => abort.abort(),

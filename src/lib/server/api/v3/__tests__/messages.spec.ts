@@ -769,6 +769,16 @@ describe("GET a reply's events", () => {
 		expect(() => takeStreamSlot(app)).toThrow(/Too many streams/);
 		apps.forEach((release) => release());
 	});
+
+	it("counts what the web follows out of sight apart from what is open", async () => {
+		const c = await finished();
+		// Five tabs, ten sessions waiting: each tab follows two of them beside what it shows.
+		const behind = Array.from({ length: 10 }, () => takeStreamSlot(c.locals, true));
+		const shown = Array.from({ length: 5 }, () => takeStreamSlot(c.locals));
+		expect(() => takeStreamSlot(c.locals, true)).toThrow(/Too many streams/);
+		for (let i = shown.length; i < 24; i++) shown.push(takeStreamSlot(c.locals));
+		[...behind, ...shown].forEach((release) => release());
+	});
 });
 
 const grant = (id: ObjectId) =>

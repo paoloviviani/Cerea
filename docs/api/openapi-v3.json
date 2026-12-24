@@ -3650,6 +3650,19 @@
 							"pattern": "^[A-Za-z0-9_.:~-]+$",
 							"description": "The session, from `GET /agents`, or a sub-agent's from `GET /agents/subagents`."
 						}
+					},
+					{
+						"name": "background",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "For the web's signed-in session, ignored from others: a stream nobody reads on screen. It counts apart, so that it never refuses one that is.",
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
+						}
 					}
 				],
 				"responses": {

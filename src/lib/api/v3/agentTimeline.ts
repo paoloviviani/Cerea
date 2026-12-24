@@ -210,7 +210,16 @@ export const agentEventsEndpoint = defineEndpoint({
 	path: "/api/v3/agents/events",
 	summary:
 		"Follow a session as server-sent events. On connect again send `Last-Event-ID`: the last `id` you got, as it is; most events have none. It answers what you missed, or `reset` and the newest messages. Events before `ready` rebuild what you hold; show it then. While there is nothing to send, a comment line `: heartbeat` comes every 2 seconds or sooner; after 15 seconds without a byte, connect again. A connection closes after 30 minutes, and when the computer connects again. Data may carry a `pad` field: ignore it.",
-	query: z.object({ computerId, agentId }),
+	query: z.object({
+		computerId,
+		agentId,
+		background: z
+			.enum(["true", "false"])
+			.optional()
+			.describe(
+				"For the web's signed-in session, ignored from others: a stream nobody reads on screen. It counts apart, so that it never refuses one that is."
+			),
+	}),
 	response: z.undefined(),
 	errors: [...COMPUTER_CALL_ERRORS, "rate_limited"],
 	events: agentStreamEvents,

@@ -159,7 +159,8 @@ A connection lasts at most 5 minutes. It sends a `: heartbeat` comment within 2 
 byte, also while what is logged publishes nothing (a long replacement being written), and each time
 a look at the log finds nothing new. A client may take 15 seconds without a byte for a dead
 connection. An app's stream closes when its sign-in ends or its access to the user's account is lost. One user may
-hold 24 streams open, one app sign-in 8 (`429 rate_limited`), counted per server process.
+hold 24 streams open, one app sign-in 8 (`429 rate_limited`), counted per server process. The
+web's background streams of agent sessions count apart.
 
 ### Drafts
 
