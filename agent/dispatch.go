@@ -205,6 +205,22 @@ func backendErr(err error) *link.OpError {
 	return opErrf("backend", "%v", err)
 }
 
+// trackNewSession is trackSession for a session the engine has just created,
+// whose id may be a deleted session's: one that vanished outside galopin still
+// has its delegate and turn records, which go as for a user's delete.
+func (mc *machine) trackNewSession(w workspaces.Workspace, s backend.Session) {
+	if at := mc.agentTools; at != nil {
+		rs := at.reports
+		rs.mu.Lock()
+		rec := rs.Delegates[s.ID]
+		rs.mu.Unlock()
+		at.forgetDeleted(s.ID, rec)
+		mc.turns().Forget(s.ID)
+	}
+	mc.mat.TrackNew(w.Path, s)
+	mc.trackSession(w, s)
+}
+
 // trackSession records sessionID's workspace both in the materializer
 // (which needs the directory) and here (which needs the registry's own
 // opaque workspace id, since a Backend only ever knows a directory).
@@ -344,7 +360,7 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 	case "session.rename":
 		return mc.opSessionRename(ctx, args)
 	case "session.archive", "session.delete":
-		return mc.opSessionDelete(ctx, args)
+		return mc.opUserSessionDelete(ctx, args)
 	case "session.setMode":
 		return mc.opSessionSetMode(ctx, args)
 	case "session.setModel":
@@ -714,7 +730,7 @@ func (mc *machine) opSessionCreate(ctx context.Context, args json.RawMessage) (a
 	if err != nil {
 		return nil, backendErr(err)
 	}
-	mc.trackSession(w, s)
+	mc.trackNewSession(w, s)
 	mc.auditProjectConfig(w, s.ID)
 	return map[string]any{"session": mc.enrich(s, w.ID)}, nil
 }
@@ -816,7 +832,7 @@ func (mc *machine) opSessionFork(ctx context.Context, args json.RawMessage) (any
 		return nil, backendErr(err)
 	}
 	if w, ok := mc.workspaces.Get(workspaceID); ok {
-		mc.trackSession(w, s)
+		mc.trackNewSession(w, s)
 	}
 	return map[string]any{"session": mc.enrich(s, workspaceID)}, nil
 }
@@ -884,6 +900,28 @@ func (mc *machine) opSessionDelete(ctx context.Context, args json.RawMessage) (a
 	// confirmed tells Cerea the engine said so: an older galopin answered {}
 	// even when nothing was deleted.
 	return map[string]any{"confirmed": true}, nil
+}
+
+// opUserSessionDelete is a user's delete or archive: opSessionDelete, then the
+// delegate and report records of the id go, as the next session may get it.
+// (session_cleanup calls opSessionDelete and forgets them itself.)
+func (mc *machine) opUserSessionDelete(ctx context.Context, args json.RawMessage) (any, *link.OpError) {
+	var a struct {
+		SessionID string `json:"sessionId"`
+	}
+	at := mc.agentTools
+	if at == nil || json.Unmarshal(args, &a) != nil {
+		return mc.opSessionDelete(ctx, args)
+	}
+	// Held first: the turn the delete ends must not be reported as a result.
+	rec := at.holdReport(a.SessionID)
+	res, operr := mc.opSessionDelete(ctx, args)
+	if operr != nil {
+		at.releaseReport(a.SessionID, rec)
+		return nil, operr
+	}
+	at.forgetDeleted(a.SessionID, rec)
+	return res, nil
 }
 
 func (mc *machine) opSessionSetMode(ctx context.Context, args json.RawMessage) (any, *link.OpError) {

@@ -663,3 +663,38 @@ func TestGooseEngineDeletedSessionsStayDeleted(t *testing.T) {
 		t.Errorf("after the second restart: %v", got)
 	}
 }
+
+// goose numbers a new session after the newest one left, so deleting that one gives
+// its id to the next; it must work like any other new session.
+func TestGooseEngineANewSessionUnderADeletedIDWorks(t *testing.T) {
+	r := newGooseRig(t)
+	ctx := context.Background()
+	before, err := r.b.Models(ctx, r.work)
+	if err != nil || len(before) != 1 || before[0].ID != "mock-model" || before[0].ProviderID == "" {
+		t.Fatalf("models before any session = %+v, %v", before, err)
+	}
+	first, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.turn(first.ID, "say hello", backend.DecisionOnce)
+	if err := r.b.DeleteSession(ctx, r.work, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID {
+		t.Logf("goose gave a new id (%s after %s)", second.ID, first.ID)
+	}
+	if second.ModeID != "approve" || second.ModelID != "mock-model" {
+		t.Errorf("new session: mode %q, model %q", second.ModeID, second.ModelID)
+	}
+	if tr, err := r.b.Transcript(ctx, r.work, second.ID); err != nil || len(tr.Messages) != 0 {
+		t.Errorf("a new session's transcript = %+v, %v", tr.Messages, err)
+	}
+	if _, reply := r.turn(second.ID, "say hello again", backend.DecisionOnce); reply == "" {
+		t.Error("the prompt did not reach the model")
+	}
+}

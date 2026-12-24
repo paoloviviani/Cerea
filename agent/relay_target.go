@@ -449,7 +449,7 @@ func (at *agentTools) coordSpawn(ctx context.Context, a coordArgs) (any, *link.O
 	if err != nil {
 		return nil, at.coordRefuse(op, a, "backend", "%v", err)
 	}
-	at.mc.trackSession(w, child)
+	at.mc.trackNewSession(w, child)
 	at.mc.auditProjectConfig(w, child.ID)
 	// The new session starts on Ask: whatever word the sender had, and none of
 	// its exceptions (the local spawn copies them; a remote one must not, so

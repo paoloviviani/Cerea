@@ -389,7 +389,12 @@ describe("LocalConnectors", () => {
 		});
 		let gone = false;
 		stubApi(
-			() => (gone ? [] : [machine({ id: "m2", name: "coder", mode: "agent" })]),
+			// The shared list is dropped from first and then read again: both leave the other computer.
+			() => [
+				gone
+					? machine({ id: "other", mode: "agent" })
+					: machine({ id: "m2", name: "coder", mode: "agent" }),
+			],
 			seen,
 			(call) => {
 				if (call.method === "DELETE") gone = true;
@@ -399,7 +404,7 @@ describe("LocalConnectors", () => {
 		codeDeviceList.devices = [{ id: "m2" }, { id: "other" }] as typeof codeDeviceList.devices;
 		const screen = await mount({ codeAgentsEnabled: true });
 		await expect
-			.element(screen.getByRole("link", { name: "Manage in Agents" }))
+			.element(screen.getByRole("link", { name: "Manage under Computers" }))
 			.toHaveAttribute("href", expect.stringMatching(/\/code$/));
 		await screen.getByRole("button", { name: "Remove computer" }).click();
 		await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -477,7 +482,7 @@ describe("LocalConnectors", () => {
 		stubApi(() => [machine({ id: "m1", name: "cloud", mode: "agent", cloud: true })]);
 		const screen = await mount({ codeAgentsEnabled: true });
 		await expect
-			.element(screen.getByRole("link", { name: "Manage in Agents" }))
+			.element(screen.getByRole("link", { name: "Manage under Computers" }))
 			.toBeInTheDocument();
 		expect(screen.baseElement.querySelector('[data-testid="local-machine-revoke"]')).toBeNull();
 	});

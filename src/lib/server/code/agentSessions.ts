@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { forgetEarlierSession } from "#lib/server/code/reusedSessionId.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
 import {
 	recordPromptOrigin,
@@ -217,6 +218,7 @@ export async function createOrReuseSession(
 		modeId: input.modeId ?? "plan",
 		...(input.modelId ? { modelId: input.modelId } : {}),
 	});
+	await forgetEarlierSession(input.owner.userId, input.owner.deviceId, session.id);
 	await recordSessionCreated({ ...input.owner, sessionId: session.id });
 	return session;
 }

@@ -512,7 +512,7 @@ large scan delays other Docling uploads, not the stack.
 ### Cloud environments (their own switch, off by default)
 
 A user's own hosted galopin with opencode and a headless browser, in a gVisor container
-(ADR 0130). They appear in the Agents panel as one more computer, with the same approvals and Plan / Ask / Allow.
+(ADR 0130). They appear under **Computers** in the sidebar as one more computer, with the same approvals and Plan / Ask / Allow.
 Their switch, manager address and token are their own (ADR 0134), independent of `--sandbox` (code execution):
 `CLOUD_ENVIRONMENTS` in `.env`, set with `./configure`.
 

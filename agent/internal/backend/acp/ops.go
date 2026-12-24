@@ -168,6 +168,28 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 		}
 		return backend.Session{}, fmt.Errorf("acp: session/new: response carried no sessionId")
 	}
+	if b.startClean(id) {
+		// An id given out again. goose 1.63 keeps an id it closed
+		// closed: session/new answers, and every prompt is then refused with "Session
+		// not found" until the session is loaded.
+		b.infoMu.Lock()
+		canLoad := b.agentCaps.loadSession
+		b.infoMu.Unlock()
+		if canLoad {
+			newParams["sessionId"] = id
+			loaded, err := b.callOpen(callCtx, conn, "session/load", workspaceDir, newParams)
+			if err != nil {
+				if ep != nil {
+					ep.Revoke()
+				}
+				return backend.Session{}, fmt.Errorf("acp: session/load: %w", err)
+			}
+			m = map[string]any{}
+			if err := json.Unmarshal(loaded, &m); err != nil {
+				return backend.Session{}, fmt.Errorf("acp: session/load: parsing response: %w", err)
+			}
+		}
+	}
 	cfg := parseSessionConfig(m, b.cfg.ModelProvider)
 	curMode, curModel := cfg.modeID, cfg.modelID
 	curMode = b.assertMode(ctx, id, curMode)
@@ -198,6 +220,32 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 		}
 	}
 	return b.GetSession(ctx, workspaceDir, id)
+}
+
+// startClean is for an id the engine has just given to a new session: when it
+// was another's, nothing of that one stays under it. It says whether it was.
+func (b *Backend) startClean(id string) bool {
+	old, _ := b.reg.get(id)
+	if !b.reg.revive(id) {
+		return false
+	}
+	gone := []string{id}
+	if old != nil {
+		old.mu.Lock()
+		ep, kids := old.mcp, slices.Clone(old.children)
+		old.mu.Unlock()
+		if ep != nil {
+			ep.Revoke()
+		}
+		for _, k := range kids {
+			b.reg.delete(k)
+		}
+		gone = append(gone, kids...)
+	}
+	b.att.Forget(id)
+	b.sels.forget(gone...)
+	b.diffs.Forget(id)
+	return true
 }
 
 // RenameSession is best effort: ACP has no rename/set-title method, so the
@@ -240,6 +288,7 @@ func (b *Backend) DeleteSession(ctx context.Context, workspaceDir, sessionID str
 		b.reg.delete(k)
 	}
 	b.att.Forget(sessionID)
+	b.sels.forget(append(kids, sessionID)...)
 	b.diffs.Forget(sessionID)
 	return nil
 }
@@ -338,9 +387,9 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 	if err != nil {
 		return err
 	}
-	st, ok := b.reg.get(sessionID)
-	if !ok {
-		st = b.reg.getOrCreate(sessionID, workspaceDir)
+	st, ok := b.reg.getOrCreateListed(sessionID, workspaceDir)
+	if !ok { // deleted: reading or prompting it must not bring it back
+		return fmt.Errorf("acp: unknown session %q", sessionID)
 	}
 
 	// A session found by session/list, or one the agent forgot in a restart,
@@ -448,9 +497,14 @@ func (b *Backend) prompt(ctx context.Context, workspaceDir, sessionID string, pr
 
 func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionState, respCh <-chan rpcMessage) {
 	msg := <-respCh
+	st.mu.Lock()
+	deleted := st.deleted
+	st.mu.Unlock()
+	if cur, ok := b.reg.get(sessionID); deleted && ok && cur != st {
+		return // the id is a new session's by now: the old turn's end is not its
+	}
 	// The turn is over: per-call snapshots of edits that never finished go.
 	b.diffs.EndTurn(sessionID)
-
 	st.mu.Lock()
 	st.busy = false
 	finished := b.finishChildrenLocked(st)
@@ -795,6 +849,9 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 // the connection's reader sees before the load response, so by the time the
 // call returns the registry holds all of it (PROTOCOL.md §7's no-gap guarantee).
 func (b *Backend) Transcript(ctx context.Context, workspaceDir, sessionID string) (backend.Transcript, error) {
+	if b.reg.isGone(sessionID) { // deleted: reading it must not bring it back
+		return backend.Transcript{}, fmt.Errorf("acp: unknown session %q", sessionID)
+	}
 	st, ok := b.reg.get(sessionID)
 	if ok {
 		st.mu.Lock()
@@ -802,7 +859,9 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir, sessionID string
 		st.mu.Unlock()
 	}
 	if !ok {
-		st = b.reg.getOrCreate(sessionID, workspaceDir)
+		if st, ok = b.reg.getOrCreateListed(sessionID, workspaceDir); !ok {
+			return backend.Transcript{}, fmt.Errorf("acp: unknown session %q", sessionID)
+		}
 		if err := b.openSession(ctx, workspaceDir, st, true); err != nil {
 			return backend.Transcript{}, err
 		}

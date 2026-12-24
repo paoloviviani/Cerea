@@ -441,7 +441,7 @@ export interface GalopinInfo {
 	working: boolean;
 	/** Whether the account may use coding agents (read from the server; unknown when it cannot be). */
 	codeAgents: "allowed" | "not-allowed" | "unknown";
-	/** An agent computer: waiting for confirmation in Agents, confirmed there, or not known. */
+	/** An agent computer: waiting for confirmation under Computers, confirmed there, or not known. */
 	confirmation: "pending" | "confirmed" | "unknown";
 	/** The name this computer registers under. */
 	computerName: string;

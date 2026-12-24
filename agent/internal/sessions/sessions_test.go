@@ -21,6 +21,7 @@ type fakeBackend struct {
 	// afterTranscriptRead runs once the transcript has been read and before it is
 	// returned: what a turn does while the backend answers the fetch.
 	afterTranscriptRead func()
+	transcriptCalls     int
 }
 
 type replyCall struct {
@@ -74,6 +75,7 @@ func (f *fakeBackend) Models(context.Context, string) ([]backend.Model, error) {
 	panic("not used by these tests")
 }
 func (f *fakeBackend) Transcript(_ context.Context, _ string, sessionID string) (backend.Transcript, error) {
+	f.transcriptCalls++
 	tr := f.transcripts[sessionID]
 	if f.afterTranscriptRead != nil {
 		f.afterTranscriptRead()
