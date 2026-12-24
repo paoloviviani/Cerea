@@ -233,11 +233,17 @@ async function storeDeliverableOnce(
 			{ _id: rowId },
 			{
 				$set: { ...(withheld ? { withheld } : {}), ...(appSave ? { latestAt: new Date() } : {}) },
-				// The user came back to it: it is theirs now, and no reply may rewrite it.
+				// The user came back to it: it is theirs now, no reply may rewrite it, it is no side
+				// version, and the assistant has not been told of this.
 				...(appSave
 					? {
 							$push: { appSaves: { $each: [appSave], $slice: -APP_SAVES_KEPT } },
-							$unset: { turnMessageId: "" },
+							$unset: {
+								turnMessageId: "",
+								sideVersion: "",
+								modelSeen: "",
+								modelToldUnreadable: "",
+							},
 						}
 					: {}),
 			}
@@ -877,7 +883,8 @@ export async function markCurrentVersion(
 ): Promise<void> {
 	await collections.codeExecutionOutputs.updateOne(
 		{ conversationId, name, sha256 },
-		{ $set: { latestAt: new Date() } }
+		// Made current, it is no longer kept beside another.
+		{ $set: { latestAt: new Date() }, $unset: { sideVersion: "" } }
 	);
 }
 
