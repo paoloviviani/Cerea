@@ -15,7 +15,7 @@
  * test are the ones a row's buttons call.
  */
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import { env } from "$env/dynamic/private";
 import { collections, ready } from "#lib/server/database.ts";
@@ -27,6 +27,11 @@ import { startMockMcp, type MockMcp } from "../../../../../tests/mock-mcp";
 import { createTestUser, cleanupTestData, type TestUser } from "./testHelpers";
 
 import { POST } from "../../../../routes/api/v2/mcp/connectors/[id]/+server";
+
+vi.mock("#lib/server/mcp/discovery.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/mcp/discovery.ts")>();
+	return { ...real, probe: vi.fn(real.probe) };
+});
 
 const TOKEN = "right-token";
 
@@ -198,6 +203,52 @@ describe("a probe that is answered without a challenge", () => {
 		await open.close();
 		expect(view.auth).toBe("oauth");
 		expect(view.lastError).toBeFalsy();
+	});
+});
+
+describe("checking a connector stored as one without a sign-in", () => {
+	it("takes up the sign-in the server turns out to want", async () => {
+		vi.mocked(probe).mockResolvedValueOnce({
+			auth: "oauth",
+			oauth: {
+				issuer: "https://issuer.test",
+				authorizationEndpoint: "https://issuer.test/authorize",
+				tokenEndpoint: "https://issuer.test/token",
+				resource: mock.url,
+				supportsS256: true,
+			},
+		});
+		const id = await seed({ auth: "none" });
+		const view = await act(id, { action: "check" });
+		expect(view.auth).toBe("oauth");
+		expect(view.lastError).toBeFalsy();
+	});
+
+	it("keeps the error when the sign-in details could not be read", async () => {
+		vi.mocked(probe).mockResolvedValueOnce({ auth: "unknown", reason: "could not be read" });
+		const id = await seed({ auth: "none" });
+		const view = await act(id, { action: "check" });
+		expect(view.auth).toBe("none");
+		expect(view.lastError).toContain("could not be read");
+	});
+
+	it("still lists the tools of a server that refuses only the bare probe", async () => {
+		const open = await startMockMcp(0);
+		vi.mocked(probe).mockResolvedValueOnce({ auth: "unknown", reason: "no resource metadata" });
+		const id = await seed({ auth: "none", url: open.url });
+		const view = await act(id, { action: "check" });
+		await open.close();
+		expect(view.lastError).toBeFalsy();
+		expect(toolNames(view)).toContain("echo");
+	});
+
+	it("lists the tools of a server that needs none", async () => {
+		const open = await startMockMcp(0);
+		const id = await seed({ auth: "none", url: open.url });
+		const view = await act(id, { action: "check" });
+		await open.close();
+		expect(view.auth).toBe("none");
+		expect(toolNames(view)).toContain("echo");
 	});
 });
 

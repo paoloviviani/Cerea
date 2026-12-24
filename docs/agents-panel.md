@@ -34,7 +34,7 @@ beside it; the sidebar remembers your choice. It lists your computers, each with
 not hold up the others.
 
 - **Add workspace** takes the full path of a folder on the computer. A computer set up with
-  workspace folders refuses anything outside them.
+  workspace folders accepts only folders inside them: the dialog names them and suggests the way there.
 - **New worktree…** on a git workspace makes a second checkout on a new branch. Archiving that
   workspace can also remove the worktree (refused if it has uncommitted changes).
 - A workspace screen shows its folder, a **New session** button, its sessions, and **Terminal** and
@@ -105,7 +105,7 @@ Approvals and questions from all your sessions appear in one **Needs you** list,
 is. Answering anywhere clears it everywhere.
 
 - At the top of the Agents page.
-- As a bar at the top of every other page, collapsed ("2 need you"), only while something waits.
+- As a bar at the top of every other page, collapsed ("2 waiting for you"), only while something waits.
 - In a chat that started or prompted those sessions, on the session's card, with one line above the
   message box while something waits.
 - In the sidebar, as **Needs you** on that chat's row, on the session's own row if no chat started
@@ -351,11 +351,12 @@ computer's engine cannot delete sessions, refuses, or does not answer, the panel
 with an older galopin on an engine other than opencode cannot confirm a delete: the panel says the session may
 come back, and updating galopin there fixes it.
 
-**Remove computer** and it is refused from then on; to pair it again, run `enroll` again, which makes
+After **Remove computer** the computer is refused; to pair it again, run `enroll` again, which makes
 a new computer. Cerea also asks where you sign in to end that computer's sign-in, also when it is off.
 Whether and when that ends it depends on that provider (one without a revocation endpoint is not asked),
-so if the computer is lost, end the sign-in there too. **Stop using for agents** instead keeps it for its
-[connectors](local-connectors.md#stop-using-a-computer-for-agents) only, and can be turned back. A computer marked **access revoked** (a disabled account or sessions ended
+so if the computer is lost, end the sign-in there too. Where you may use local connectors, **Stop using for agents**
+instead keeps it for its [connectors](local-connectors.md#stop-using-a-computer-for-agents) only, and
+can be turned back. A computer marked **access revoked** (a disabled account or sessions ended
 since it enrolled) stays listed with the command to enroll again until you remove it.
 
 A computer that lost the coding-agent right, or a required group, is not revoked: it stays paired and
