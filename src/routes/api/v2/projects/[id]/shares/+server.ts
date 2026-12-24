@@ -21,7 +21,7 @@
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
-import { collections } from "#lib/server/database.ts";
+import { addProjectShare, removeProjectShare } from "#lib/server/projectManage.ts";
 import { projectAccess, projectView, viewerPrincipals } from "#lib/server/projects.ts";
 import type { ProjectShare } from "#lib/types/Project.ts";
 
@@ -60,20 +60,8 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 			? { kind: "user", email: parsed.data.email.toLowerCase(), createdAt: new Date() }
 			: { kind: "group", name: parsed.data.name, createdAt: new Date() };
 
-	const principal = share.kind === "user" ? share.email : share.name;
-	const already = access.project.shares.some(
-		(existing) =>
-			existing.kind === share.kind &&
-			(existing.kind === "user" ? existing.email : existing.name) === principal
-	);
-	if (!already) {
-		await collections.projects.updateOne(
-			{ _id: access.project._id },
-			{ $push: { shares: share }, $set: { updatedAt: new Date() } }
-		);
-		access.project.shares.push(share);
-	}
-	return json(await projectView(access, access.project.userId));
+	const project = await addProjectShare(access.project, share);
+	return json(await projectView({ project, owned: true }, project.userId));
 };
 
 export const DELETE: RequestHandler = async ({ locals, params, url }) => {
@@ -83,22 +71,6 @@ export const DELETE: RequestHandler = async ({ locals, params, url }) => {
 	if ((kind !== "user" && kind !== "group") || !principal) {
 		error(400, "Say which share to remove: kind and principal.");
 	}
-	// Written as a branch rather than one object with a computed `kind`, because
-	// the two share shapes are a discriminated union: a single object widens
-	// `kind` to `string`, which the driver's filter type rejects.
-	//
-	// `$pull` matches the identifying fields rather than the whole element:
-	// `createdAt` is part of the stored object and the client does not have it,
-	// so matching on the whole thing would silently remove nothing.
-	const pull =
-		kind === "user"
-			? { shares: { kind: "user" as const, email: principal.toLowerCase() } }
-			: { shares: { kind: "group" as const, name: principal } };
-	await collections.projects.updateOne(
-		{ _id: access.project._id },
-		{ $pull: pull, $set: { updatedAt: new Date() } }
-	);
-	const updated = await collections.projects.findOne({ _id: access.project._id });
-	if (!updated) error(404, "No such project.");
+	const updated = await removeProjectShare(access.project, kind, principal);
 	return json(await projectView({ project: updated, owned: true }, updated.userId));
 };

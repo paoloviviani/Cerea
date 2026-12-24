@@ -8,9 +8,7 @@
  * from another project is a 404 here.
  */
 
-import { hasOwnerKey, ownerKeysFor } from "#lib/server/identity/personKey.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
-import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { memoryEnabled } from "#lib/server/memoryEnabled.ts";
 import {
@@ -20,7 +18,7 @@ import {
 	updateProjectMemory,
 	PROJECT_MEMORY_TEXT_MAX_CHARS,
 } from "#lib/server/memory/service.ts";
-import { collections } from "#lib/server/database.ts";
+import { requireManageableNote } from "#lib/server/projectNotes.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
 
 const patch = z.object({
@@ -35,37 +33,16 @@ async function memberProject(locals: App.Locals, id: string | undefined) {
 	return { project: access.project, user: locals.user, owned: access.owned };
 }
 
-const NOT_YOURS =
-	"Only the person who wrote a note, or the project's owner, can change or remove it.";
-
-/** 404 for a note that is not this project's, 403 for one the caller may not touch. */
-async function requireManageable(
-	project: { _id: ObjectId },
-	id: ObjectId,
-	user: { _id: ObjectId },
-	owned: boolean
-): Promise<void> {
-	const note = await collections.projectMemories.findOne({ _id: id, projectId: project._id });
-	if (!note) error(404, "No such note.");
-	if (!owned && !hasOwnerKey(await ownerKeysFor(user._id), note.authorUserId))
-		error(403, NOT_YOURS);
-}
-
-function noteId(params: { noteId?: string }): ObjectId {
-	if (!params.noteId || !ObjectId.isValid(params.noteId)) error(404, "No such note.");
-	return new ObjectId(params.noteId);
-}
-
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	if (!memoryEnabled()) error(404, "Memory is not turned on here.");
 	const { project, user, owned } = await memberProject(locals, params.id);
-	await requireManageable(project, noteId(params), user, owned);
+	const id = await requireManageableNote(project, params.noteId, user, owned);
 	const parsed = patch.safeParse(await request.json());
 	if (!parsed.success) {
 		error(400, parsed.error.issues[0]?.message ?? "That change is not valid.");
 	}
 	try {
-		const updated = await updateProjectMemory(project._id, noteId(params), parsed.data.text);
+		const updated = await updateProjectMemory(project._id, id, parsed.data.text);
 		const view = (await projectMemoryViews(project._id, user._id, owned)).find(
 			(note) => note.id === updated._id.toString()
 		);
@@ -85,7 +62,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
  */
 export const DELETE: RequestHandler = async ({ locals, params }) => {
 	const { project, user, owned } = await memberProject(locals, params.id);
-	await requireManageable(project, noteId(params), user, owned);
-	if (!(await deleteProjectMemory(project._id, noteId(params)))) error(404, "No such note.");
+	const id = await requireManageableNote(project, params.noteId, user, owned);
+	if (!(await deleteProjectMemory(project._id, id))) error(404, "No such note.");
 	return new Response(null, { status: 204 });
 };

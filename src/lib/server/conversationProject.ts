@@ -30,6 +30,8 @@ import { logger } from "#lib/server/logger.ts";
 import { deleteDerived } from "#lib/server/knowledge/deleteDerived.ts";
 import { indexConversation, requireProjectAccess } from "#lib/server/projects.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
+import type { Project } from "#lib/types/Project.ts";
+import type { User } from "#lib/types/User.ts";
 
 /** Clear `projectId` and drop the transcript from the project's memory. */
 export async function detachConversation(conversationId: Conversation["_id"]): Promise<void> {
@@ -37,6 +39,33 @@ export async function detachConversation(conversationId: Conversation["_id"]): P
 	await deleteDerived({ conversationId }).catch((err) =>
 		logger.warn({ err, conversationId }, "project_detach_transcript_cleanup_failed")
 	);
+}
+
+/** The user's own chats in a project. Archived chats are in no project; one moved in by hand stays out of sight. */
+export function ownProjectChats(projectId: ObjectId, user: User) {
+	return { projectId, userId: ownerMatch(keysOfUser(user)), archivedAt: null };
+}
+
+/**
+ * "Remove from project": the chat's author, or the project's owner, who may tidy a shared
+ * workspace. The caller has checked that the user can see the project.
+ */
+export async function removeFromProject(
+	{ project, owned, user }: { project: Project; owned: boolean; user: User },
+	conversationId: string | undefined
+): Promise<void> {
+	if (!conversationId || !ObjectId.isValid(conversationId)) {
+		error(404, "No such conversation in this project.");
+	}
+	const conversation = await collections.conversations.findOne(
+		{ _id: new ObjectId(conversationId), projectId: project._id },
+		{ projection: { userId: 1 } }
+	);
+	if (!conversation) error(404, "No such conversation in this project.");
+	if (!isKeyOfUser(conversation.userId, user) && !owned) {
+		error(403, "Only the person who started a chat, or the project's owner, can remove it.");
+	}
+	await detachConversation(conversation._id);
 }
 
 export interface MoveResult {
