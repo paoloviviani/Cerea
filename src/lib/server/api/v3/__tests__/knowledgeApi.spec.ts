@@ -276,6 +276,7 @@ describe("knowledge bases", () => {
 			embeddingModelId: "org/embed",
 			embeddingModelIds: ["org/embed"],
 			maxDocumentBytes: service.MAX_UPLOAD_BYTES,
+			defaultDocumentReaderId: "org/reader",
 		});
 	});
 

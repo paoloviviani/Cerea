@@ -123,6 +123,10 @@ export const getKnowledgeStatusEndpoint = defineEndpoint({
 		embeddingModelId: z.string().nullable().describe("The server's default, when it has one."),
 		embeddingModelIds: z.array(z.string()).describe("Those this user may choose."),
 		maxDocumentBytes: z.number().int(),
+		defaultDocumentReaderId: z
+			.string()
+			.nullable()
+			.describe("What reads a file where no reader is chosen. Null: nothing can."),
 	}),
 });
 

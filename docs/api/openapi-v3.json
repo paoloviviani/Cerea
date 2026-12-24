@@ -22132,6 +22132,13 @@
 											"type": "integer",
 											"minimum": -9007199254740991,
 											"maximum": 9007199254740991
+										},
+										"defaultDocumentReaderId": {
+											"description": "What reads a file where no reader is chosen. Null: nothing can.",
+											"type": [
+												"string",
+												"null"
+											]
 										}
 									},
 									"required": [
@@ -22139,7 +22146,8 @@
 										"detail",
 										"embeddingModelId",
 										"embeddingModelIds",
-										"maxDocumentBytes"
+										"maxDocumentBytes",
+										"defaultDocumentReaderId"
 									]
 								}
 							}

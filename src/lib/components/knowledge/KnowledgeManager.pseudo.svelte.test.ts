@@ -18,8 +18,9 @@ const STORE = {
 	description: "How we work",
 	owned: true,
 	role: "owner",
-	embedding_model: "embed-1",
-	file_counts: { total: 2, completed: 1, in_progress: 1, failed: 0 },
+	embeddingModelId: "embed-1",
+	documentCounts: { total: 2, completed: 1, inProgress: 1, failed: 0 },
+	project: null,
 };
 
 function stub() {
@@ -27,31 +28,31 @@ function stub() {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.endsWith("/vector_stores/status"))
-				return Response.json({ ready: true, max_upload_bytes: 1_000_000 });
-			if (url.endsWith(`/vector_stores/${ID}/files`))
-				return Response.json({
-					data: [
-						{
-							id: "d1",
-							title: "policy.pdf",
-							filename: "policy.pdf",
-							status: "ready",
-							chunk_count: 4,
-							file_id: "f1",
-						},
-						{
-							id: "d2",
-							title: "draft.docx",
-							filename: "draft.docx",
-							status: "extracting",
-							chunk_count: 0,
-						},
-					],
-				});
-			if (url.endsWith(`/vector_stores/${ID}`)) return Response.json(STORE);
-			if (url.endsWith("/vector_stores")) return Response.json({ data: [STORE] });
-			if (url.includes("billing/groups")) return Response.json({ data: [] });
+			const page = (items: unknown[]) => Response.json({ items, nextCursor: null });
+			if (url.endsWith("/knowledge-bases/status"))
+				return Response.json({ ready: true, embeddingModelIds: [], maxDocumentBytes: 1_000_000 });
+			if (url.includes(`/knowledge-bases/${ID}/documents?`))
+				return page([
+					{
+						id: "d1",
+						title: "policy.pdf",
+						filename: "policy.pdf",
+						status: "ready",
+						chunkCount: 4,
+						hasFile: true,
+					},
+					{
+						id: "d2",
+						title: "draft.docx",
+						filename: "draft.docx",
+						status: "extracting",
+						chunkCount: 0,
+						hasFile: false,
+					},
+				]);
+			if (url.endsWith(`/knowledge-bases/${ID}`)) return Response.json(STORE);
+			if (url.includes("/knowledge-bases?")) return page([STORE]);
+			if (url.includes("/document-readers") || url.includes("/billing-accounts")) return page([]);
 			throw new Error(`unexpected fetch: ${url}`);
 		})
 	);
