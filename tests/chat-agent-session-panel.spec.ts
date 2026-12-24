@@ -95,6 +95,8 @@ for (const { name, viewport } of [
 		// The permission step and its shield sit on one row, whole, in the narrow column.
 		await expect(pane.getByTestId("permission-mode")).toBeVisible();
 		await expect(pane.getByTestId("permission-details")).toBeVisible();
+		// Until the models are read a third pill stands in the row, which then may wrap.
+		await expect(pane.getByText("Model: ")).toBeVisible();
 		// Measured in one go: the row still moves up when the model's line arrives below it.
 		const row = await pane.evaluate((el) => {
 			const box = (selector: string) => el.querySelector(selector)?.getBoundingClientRect();
