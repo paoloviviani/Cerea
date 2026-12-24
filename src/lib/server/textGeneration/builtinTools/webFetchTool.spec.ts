@@ -178,7 +178,7 @@ describe("web_fetch builtin", () => {
 			expect((await run(tool, other)).resultText).toContain("text");
 		});
 
-		it("keeps it from a sub-agent on Auto, whose calls nobody checks", async () => {
+		it("keeps it from a sub-agent for the rest of its run", async () => {
 			const main = createWebFetchBuiltin({
 				allowedUrls: new Set(),
 				listedPictures: new Set([photo]),

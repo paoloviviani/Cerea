@@ -635,7 +635,7 @@ export function createWebFetchBuiltin(
 				pictureOnly =
 					(params.listedPictures?.has(requested) ?? false) &&
 					!(params.autoReview ? granted : cleared);
-				// On Auto a sub-agent's own calls have no gate, so what was withheld from it stays so.
+				// What was withheld from a sub-agent stays withheld.
 				const withheld =
 					subRun !== undefined && params.autoReview && !granted && notPictures.has(requested);
 				if ((!cleared && !pictureOnly) || withheld) {

@@ -43,8 +43,9 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
   other query, no slash toggled.
 - That clears a picture only, read with one plain request (`directOnly`: no browser, no second spelling).
   Anything else the address gives is withheld (`pictureOnly`), the address leaves the set and the stored
-  page (`notPictures`), and from then on it asks, with a card that says it is not a picture. A sub-agent on
-  Auto has no gate and is refused it. Where the address redirected to is not cleared either.
+  page (`notPictures`), and it asks while the page is kept, with a card that says it is not a picture. A
+  sub-agent is refused it. A redirect is followed like any fetch's; its target is not cleared for a fetch
+  of its own.
 - The approval card names the site, shows the whole address and says why it asks (`approvalSummary.ts`,
   `webReadSummary`). "Picture" there is a guess from the address's ending.
 - `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never `<body>`
