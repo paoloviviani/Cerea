@@ -969,12 +969,12 @@
 		showPlaceholder={showPendingPlaceholder}
 		conversationKey={page.params?.id}
 		drawNewestOnly
-		rail
 		{onretry}
 		onchangeeffort={changeEffort}
 		{providerRecovery}
 		{onshowAlternateMsg}
 		centerIntroWhenEmpty
+		rail
 		bind:this={column}
 	>
 		{#snippet afterMessage(message)}
