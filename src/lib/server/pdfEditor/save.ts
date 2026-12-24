@@ -69,6 +69,25 @@ const BASE_MISSING = () =>
 
 export const PDF_BUSY_MESSAGE = "Too many PDFs are being saved. Try again in a moment.";
 
+/** Who has a save in flight: one at a time each, so one person cannot hold every check and body. */
+const saving = new Set<string>();
+
+/** Runs `save` unless `locals`' user has one running; then answers `refuse()`. */
+export async function oneSaveAtATime<T>(
+	locals: App.Locals,
+	save: () => Promise<T>,
+	refuse: () => T
+): Promise<T> {
+	const owner = locals.user ? `user:${locals.user._id}` : `session:${locals.sessionId}`;
+	if (saving.has(owner)) return refuse();
+	saving.add(owner);
+	try {
+		return await save();
+	} finally {
+		saving.delete(owner);
+	}
+}
+
 /** The same user's second save while the first is still running. */
 export const PDF_SAVE_RUNNING_MESSAGE =
 	"Another save of yours is still running. Wait a moment, then try again.";
@@ -210,7 +229,7 @@ async function withheldBytes(conversationId: ObjectId, sha256: string): Promise<
  * `branch` and the messages that follow `tip` while there is only one way to go: where the
  * conversation forks, which of the answers the user would be looking at cannot be told.
  */
-async function withLineBelow(
+export async function withLineBelow(
 	conversationId: ObjectId,
 	tip: string,
 	branch: Branch | undefined
