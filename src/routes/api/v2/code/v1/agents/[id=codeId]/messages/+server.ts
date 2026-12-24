@@ -10,6 +10,7 @@ export const POST = codeRoute(agentsMessages, async (ctx) => {
 	await promptSession(ctx.link, ctx.deviceId, ctx.device, sessionId, {
 		text: body.text,
 		messageId: body.messageId,
+		pasted: body.pasted,
 		// Files the composer uploaded under this message id travel with the prompt. With no
 		// messageId there can be none: the browser uploads under the id it then sends.
 		attachments: async () =>

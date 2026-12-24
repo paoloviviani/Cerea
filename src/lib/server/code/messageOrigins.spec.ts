@@ -6,9 +6,26 @@ import {
 	copySessionOrigins,
 	deleteSessionOrigins,
 	lastChatOf,
-	originsOf,
+	SESSION_ORIGINS_LIMIT,
+	sessionOrigins,
 	recordPromptOrigin,
+	recordSessionCreated,
+	markWithdrawn,
 } from "./messageOrigins";
+
+/** The records among `ids`, without the send's time: what the specs below compare. */
+const originsOf = async (u: ObjectId, deviceId: string, sessionId: string, ids: string[]) => {
+	const { records } = await sessionOrigins(u, deviceId, sessionId);
+	return new Map(
+		ids.flatMap((id) => {
+			const found = records.get(id);
+			if (!found) return [];
+			const rest = { ...found };
+			delete rest.at;
+			return [[id, rest]];
+		})
+	);
+};
 
 let user: ObjectId;
 const where = (sessionId = "s1", deviceId = "d1") => ({ userId: user, deviceId, sessionId });
@@ -165,5 +182,72 @@ describe("prompt origins (ADR 0156)", () => {
 		expect(await collections.codeMessageOrigins.countDocuments({ userId: target })).toBe(1);
 		await entry?.erase(target, { conversationIds: [] });
 		expect(await collections.codeMessageOrigins.countDocuments({ userId: target })).toBe(0);
+	});
+});
+
+describe("every record of a session", () => {
+	it("is read whole, with the file count and the send's time, up to the limit", async () => {
+		const where = { userId: user, deviceId: "d1", sessionId: "all" };
+		await recordPromptOrigin(where, "m1", { origin: "typed", files: 2 });
+		await recordPromptOrigin(where, "m2", { origin: "command", files: 0 });
+		const got = await sessionOrigins(user, "d1", "all");
+		expect(got.more).toBe(false);
+		expect(got.records.get("m1")).toMatchObject({ origin: "typed", files: 2 });
+		expect(got.records.get("m1")?.at).toBeInstanceOf(Date);
+		expect(got.records.get("m2")).not.toHaveProperty("files");
+
+		await collections.codeMessageOrigins.insertMany(
+			Array.from({ length: SESSION_ORIGINS_LIMIT - 1 }, (_, i) => ({
+				_id: new ObjectId(),
+				userId: user,
+				deviceId: "d1",
+				sessionId: "all",
+				clientMessageId: `n${i}`,
+				origin: "typed" as const,
+				at: new Date(),
+			}))
+		);
+		const past = await sessionOrigins(user, "d1", "all");
+		expect(past.more).toBe(true);
+		expect(past.records.size).toBe(SESSION_ORIGINS_LIMIT);
+		await collections.codeMessageOrigins.deleteMany({ sessionId: "all" });
+	});
+});
+
+describe("what a prompt carried, and what never reached the agent", () => {
+	it("keeps what the composer saw, and drops it when the id is sent again", async () => {
+		user = new ObjectId();
+		await recordPromptOrigin(where(), "m1", { origin: "typed", pasted: false, pictures: 2 });
+		expect((await originsOf(user, "d1", "s1", ["m1"])).get("m1")).toEqual({
+			origin: "typed",
+			pasted: false,
+			pictures: 2,
+		});
+		await markWithdrawn(where(), "m1");
+		expect((await originsOf(user, "d1", "s1", ["m1"])).get("m1")?.withdrawn).toBe(true);
+		await recordPromptOrigin(where(), "m1", { origin: "typed" });
+		expect((await originsOf(user, "d1", "s1", ["m1"])).get("m1")).toEqual({ origin: "typed" });
+	});
+
+	it("never creates a record by marking one", async () => {
+		user = new ObjectId();
+		await markWithdrawn(where(), "nobody");
+		expect(await collections.codeMessageOrigins.countDocuments({ userId: user })).toBe(0);
+	});
+
+	it("says Cerea created a session, which is no prompt and does not go to a fork", async () => {
+		user = new ObjectId();
+		expect((await sessionOrigins(user, "d1", "s1")).created).toBe(false);
+		await recordSessionCreated(where());
+		await recordPromptOrigin(where(), "m1", { origin: "typed" });
+		const got = await sessionOrigins(user, "d1", "s1");
+		expect(got.created).toBe(true);
+		expect([...got.records.keys()]).toEqual(["m1"]);
+		await copySessionOrigins(user, "d1", "s1", "fork");
+		const fork = await sessionOrigins(user, "d1", "fork");
+		expect(fork.created).toBe(false);
+		expect([...fork.records.keys()]).toEqual(["m1"]);
+		await deleteSessionOrigins(user, "d1", "s1");
+		expect((await sessionOrigins(user, "d1", "s1")).created).toBe(false);
 	});
 });

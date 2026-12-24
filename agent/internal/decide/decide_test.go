@@ -470,3 +470,11 @@ func TestCIHitFoldsCaseWhereTheFilesystemDoes(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedKeysAreNotReadAsMCPTools(t *testing.T) {
+	for _, key := range NamedKeys {
+		if cat, _ := Classify(Policy{}, Request{Key: key}); cat == MCP {
+			t.Errorf("%s reads as an MCP tool", key)
+		}
+	}
+}

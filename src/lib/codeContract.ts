@@ -407,6 +407,8 @@ const gitPathsBody = z.object({
 });
 
 const messageId = z.string().trim().min(1).max(128).optional();
+/** Whether the composer saw pasted or quoted text (ADR 0156); absent from clients that do not track it. */
+const pasted = z.boolean().optional();
 
 const entry = machine<FileEntry>();
 const noStoreResult = machine<Record<string, never>>();
@@ -963,7 +965,7 @@ export const agentsMessages = endpoint({
 	method: "POST",
 	template: `${A}/messages`,
 	params: agentParams,
-	body: z.object({ text: z.string().trim().min(1).max(16_000), messageId }),
+	body: z.object({ text: z.string().trim().min(1).max(16_000), messageId, pasted }),
 	bodyError: "Expected { text }.",
 	response: ok,
 });
@@ -984,6 +986,7 @@ export const agentsCommand = endpoint({
 		arguments: z.string().max(16_000),
 		messageId,
 		templateHash: z.string().trim().min(1).max(128).optional(),
+		pasted,
 	}),
 	bodyError: "Expected { name, arguments, messageId?, templateHash? }.",
 	response: ok,
@@ -1002,6 +1005,7 @@ export const agentsHandoff = endpoint({
 		carry: z.boolean(),
 		uptoMessageId: z.string().trim().min(1).max(128).optional(),
 		native: z.boolean().optional(),
+		pasted,
 	}),
 	bodyError:
 		"Expected { prompt, carry, targetDevice?, workspaceId?, modeId?, modelId?, uptoMessageId? }.",

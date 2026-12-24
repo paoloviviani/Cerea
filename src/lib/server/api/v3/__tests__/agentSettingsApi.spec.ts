@@ -2,6 +2,7 @@
  * The settings of agents in `/api/v3`: who gets through, that a change does what the code panel's
  * does, and that the review log shows only the user's own computers.
  */
+import { INSTRUCTIONS_MAX } from "#lib/types/AgentReview.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted(() => ({ access: true }));
@@ -293,7 +294,7 @@ describe("auto-approval", () => {
 			{ perClass: { loop: "run" } },
 			{ perClass: { secrets: "run" } },
 			{ perClass: { edit: "rules" } },
-			{ instructions: "x".repeat(2001) },
+			{ instructions: "x".repeat(INSTRUCTIONS_MAX + 1) },
 		]) {
 			expect([bad, ...code(await api(auto.PATCH, bad, token))]).toEqual([
 				bad,

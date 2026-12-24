@@ -307,6 +307,9 @@ export const deleteAgentEndpoint = defineEndpoint({
 
 // -- messages and turns -------------------------------------------------------------------------
 
+const PASTED =
+	"Whether the text holds words the user pasted or quoted; leave it out when your app does not track that. The reviewer of Auto mode takes only the user's own words as a request.";
+
 export const sendAgentMessageEndpoint = defineEndpoint({
 	...common,
 	name: "sendAgentMessage",
@@ -328,6 +331,7 @@ export const sendAgentMessageEndpoint = defineEndpoint({
 			})
 			.optional(),
 		messageId: messageId.optional().describe("Your id for this message; made for you when absent."),
+		pasted: agentsMessages.body.shape.pasted.describe(PASTED),
 		uploads: z
 			.array(z.string())
 			.max(MAX_WEB_FILES)
@@ -421,6 +425,7 @@ export const handOffAgentEndpoint = defineEndpoint({
 		native: agentsHandoff.body.shape.native.describe(
 			"Copy the session itself instead, where the engine can and computer and folder stay the same."
 		),
+		pasted: agentsHandoff.body.shape.pasted.describe(PASTED),
 	}),
 	errors: COMPUTER_CALL_ERRORS,
 	response: z.object({ computerId: z.string(), agent: agentSchema }),

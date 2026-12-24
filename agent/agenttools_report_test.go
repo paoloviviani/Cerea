@@ -413,12 +413,16 @@ func quiesceReports(t *testing.T, at *agentTools, spawner string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		at.reports.flushMu.Lock()
 		at.reports.mu.Lock()
 		n := len(at.reports.Queue[spawner])
+		one := at.reports.flushing[spawner]
 		at.reports.mu.Unlock()
-		at.reports.flushMu.Unlock()
 		if n == 0 {
+			// wait out a delivery still finishing
+			if one != nil {
+				one.Lock()
+				one.Unlock()
+			}
 			return
 		}
 		if time.Now().After(deadline) {

@@ -1,12 +1,17 @@
 /**
  * The sections of the Tools page. Each is its own address (`/tools/<key>`), so deep links, the back
  * button and a long-press behave as on the Resources tabs. Schedules leads (it is the most used) and
- * hides when scheduled actions are switched off; the two standalone tools always show, and say on
+ * hides when scheduled actions are switched off; the three standalone tools always show, and say on
  * their own page when nothing backs them.
  */
-export type ToolsSection = "schedules" | "extraction" | "transcription";
+export type ToolsSection = "schedules" | "extraction" | "transcription" | "speech";
 
-export const TOOLS_SECTIONS: readonly ToolsSection[] = ["schedules", "extraction", "transcription"];
+export const TOOLS_SECTIONS: readonly ToolsSection[] = [
+	"schedules",
+	"extraction",
+	"transcription",
+	"speech",
+];
 
 export interface ToolsFlags {
 	chatSchedulesEnabled?: boolean;

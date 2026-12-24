@@ -8,6 +8,7 @@ import { ObjectId } from "mongodb";
 import { WebSocketServer } from "ws";
 import type { RequestHandler } from "@sveltejs/kit";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionOrigins } from "#lib/server/code/messageOrigins.ts";
 
 const flags = vi.hoisted(() => ({ access: true }));
 const extract = vi.hoisted(() => vi.fn());
@@ -498,6 +499,7 @@ describe("messages and turns", () => {
 			agentId: sessionId,
 			text: "read it",
 			messageId: "app-1",
+			pasted: false,
 			uploads: [id],
 		});
 		expect([res.status, res.body]).toEqual([202, { messageId: "app-1" }]);
@@ -508,7 +510,7 @@ describe("messages and turns", () => {
 		]);
 		expect(await stateOf(id)).toBe("used");
 		const origin = await db().codeMessageOrigins.findOne({ clientMessageId: "app-1" });
-		expect(origin).toMatchObject({ origin: "typed", deviceId, sessionId });
+		expect(origin).toMatchObject({ origin: "typed", deviceId, sessionId, pasted: false, files: 1 });
 		expect(origin?.appSignInId).toEqual(expect.any(String));
 	});
 
@@ -743,6 +745,40 @@ describe("messages and turns", () => {
 			throw new OpError("unsupported", "No compaction.");
 		});
 		expect((await api(compact.POST, input)).body.code).toBe("not_supported_by_computer");
+	});
+
+	it("records what the reviewer needs: who made the session, pasted text, what never arrived", async () => {
+		const { m, deviceId } = await machine();
+		for (const op of ["session.dequeue", "session.command"]) m.onOp(op, () => ({}));
+		m.model.commands = [{ name: "init", source: "command", hints: [] }];
+		const made = await api(agents.POST, { computerId: deviceId, workspaceId: "ws1" });
+		const input = { computerId: deviceId, agentId: made.body.agent.id };
+		const records = async (sessionId: string) =>
+			(await sessionOrigins(owner.user._id, deviceId, sessionId)).records;
+
+		await api(messages.POST, { ...input, text: "x", messageId: "m1", pasted: true });
+		await api(messages.POST, { ...input, text: "y", messageId: "m2" });
+		await api(messages.DELETE, { ...input, messageId: "m2" });
+		m.onOp("session.command", () => {
+			throw new OpError("forbidden", "no");
+		});
+		const command = { name: "init", arguments: "" };
+		await api(messages.POST, { ...input, command, messageId: "m3", pasted: false });
+		const all = await sessionOrigins(owner.user._id, deviceId, input.agentId);
+		expect(all.created).toBe(true);
+		expect(all.records.get("m1")).toMatchObject({ origin: "typed", pasted: true });
+		expect(all.records.get("m1")).not.toHaveProperty("withdrawn");
+		expect(all.records.get("m2")).toMatchObject({ origin: "typed", withdrawn: true });
+		expect(all.records.get("m2")).not.toHaveProperty("pasted");
+		expect(all.records.get("m3")).toMatchObject({
+			origin: "command",
+			pasted: false,
+			withdrawn: true,
+		});
+
+		const next = await api(handoff.POST, { ...input, prompt: "go", carry: false, pasted: true });
+		const [first] = (await records(next.body.agent.id)).values();
+		expect(first).toMatchObject({ origin: "typed", pasted: true });
 	});
 
 	it("hands off in the source's mode unless told", async () => {

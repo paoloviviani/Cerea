@@ -669,6 +669,9 @@ func (b *Backend) RunCommand(ctx context.Context, workspaceDir, sessionID string
 	}
 	_ = agent
 	b.prepareSession(ctx, workspaceDir, sessionID)
+	if err := b.confirmFloor(ctx, workspaceDir, sessionID); err != nil {
+		return err
+	}
 	messageID := mintMessageID()
 	if run.ClientMessageID != "" {
 		b.recordExactClientMessageID(messageID, run.ClientMessageID)

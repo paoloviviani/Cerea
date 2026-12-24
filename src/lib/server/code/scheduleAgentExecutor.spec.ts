@@ -543,7 +543,10 @@ describe("the run header", () => {
 describe("who wrote the prompt (ADR 0156)", () => {
 	const sentId = () =>
 		(ops("session.prompt").at(-1)?.args as { clientMessageId: string }).clientMessageId;
-	const recorded = () => collections.codeMessageOrigins.find({ userId: person.user._id }).toArray();
+	const recorded = () =>
+		collections.codeMessageOrigins
+			.find({ userId: person.user._id, origin: { $ne: "created" } })
+			.toArray();
 
 	it("records `schedule` for a prompt a person wrote, under the id the machine got, and never the text", async () => {
 		const row = await createSchedule(
@@ -566,6 +569,13 @@ describe("who wrote the prompt (ADR 0156)", () => {
 			origin: "schedule",
 		});
 		expect(JSON.stringify(rows[0])).not.toContain("secret plan");
+		expect(
+			await collections.codeMessageOrigins.countDocuments({
+				userId: person.user._id,
+				sessionId: rows[0].sessionId,
+				origin: "created",
+			})
+		).toBe(1);
 	});
 
 	it("reads a row with no stamp as an agent's: an agent may have rewritten it", async () => {
