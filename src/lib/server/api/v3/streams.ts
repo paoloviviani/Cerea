@@ -7,7 +7,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { onAppSignInEnded } from "#lib/server/appSignIn/ended.ts";
-import { grantGenerationOf } from "#lib/server/schedules/grants.ts";
+import { grantStands } from "#lib/server/appSignIn/grantStands.ts";
 import { ApiProblem } from "./problem.ts";
 
 export const MAX_STREAMS_PER_USER = 24;
@@ -66,10 +66,7 @@ export function onAccessEnded(
 			{ _id: new ObjectId(signInId) },
 			{ projection: { boundUntil: 1, grantGeneration: 1 } }
 		);
-		// A bounded sign-in was made without a grant.
-		if (!signIn || signIn.boundUntil) return;
-		const grant = await grantGenerationOf(userId);
-		if (!grant || grant.generation !== signIn.grantGeneration) end();
+		if (signIn && !(await grantStands(signIn, userId))) end();
 	};
 	const timer = setInterval(
 		() => void check().catch((err) => logger.warn({ err }, "stream_grant_check_failed")),

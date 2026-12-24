@@ -200,6 +200,12 @@ export async function streamReply(
 		started = true;
 		sendParts(reply.restart());
 	};
+	let caughtUp = false;
+	const sayCaughtUp = () => {
+		if (caughtUp) return;
+		caughtUp = true;
+		send("caughtUp", {});
+	};
 
 	await tailTurn(sse, conversationId, message.id, from, {
 		async event({ seq, event, generationId, createdAt }) {
@@ -231,12 +237,16 @@ export async function streamReply(
 		batch: flush,
 		caughtUp(seq) {
 			if (seq >= after) start();
+			// The first time the log has been read to its end: a client can tell old from new. Of a
+			// reply already over, more old text may follow, so that one says it last.
+			if (started && alive) sayCaughtUp();
 			// A reply whose turn is over has nothing being written.
 			if (started && alive) drafts.open();
 		},
 		async end() {
 			drafts.stop();
 			start();
+			if (alive) sayCaughtUp();
 			const now = await storedReply(conversationId, message.id);
 			if (!now) return;
 			const status = await replyStatus(conversationId, now);
@@ -249,6 +259,7 @@ export async function streamReply(
 				rest.finish(cut);
 				sendParts(reply.framesToward(rest));
 			}
+			sayCaughtUp();
 			send("end", { status: cut ? status : "done" });
 		},
 	});

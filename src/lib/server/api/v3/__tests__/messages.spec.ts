@@ -295,7 +295,7 @@ function client(initial: { parts?: Json[]; updates?: Json[] } = {}) {
 				Object.assign(part(), { complete: body.complete });
 				if (body.edits) part().edits = body.edits;
 			} else if (event === "end") state.status = body.status as string;
-			else if (event !== "events_expired") upsert(body);
+			else if (event !== "events_expired" && event !== "caughtUp") upsert(body);
 			if (id !== undefined) state.lastId = id;
 		},
 		result: () => ({
@@ -511,6 +511,109 @@ describe("a turn that ends or begins while the messages are read", () => {
 });
 
 describe("GET a reply's events", () => {
+	it("says once, with no number, where the replay ends", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token("Old "));
+		const following = follow(c);
+		// Written after the stream has read the log to its end.
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		await p.write(token("new"));
+		await p.end();
+		const frames = await following;
+		const at = frames.findIndex((frame) => frame.event === "caughtUp");
+		expect(frames.filter((frame) => frame.event === "caughtUp")).toHaveLength(1);
+		expect(frames[at].id).toBeUndefined();
+		const text = (some: Frame[]) =>
+			some
+				.filter((frame) => frame.event === "partDelta")
+				.map((frame) => frame.data.text)
+				.join("");
+		expect(text(frames.slice(0, at))).toBe("Old ");
+		expect(text(frames.slice(at))).toBe("new");
+	});
+
+	it("says it just before the end of a reply already over, after all its text", async () => {
+		const c = await finished([token("All of it")]);
+		// What is stored says more than the log: it follows the parts read from the log.
+		await collections.conversations.updateOne(
+			{ _id: c.conv._id, "messages.id": "a" },
+			{ $set: { "messages.$.content": "Stored instead", "messages.$.materializedSeq": 1 } }
+		);
+		const events = (await follow(c)).map((frame) => frame.event);
+		expect(events.filter((event) => event === "caughtUp")).toHaveLength(1);
+		expect(events.indexOf("caughtUp")).toBe(events.length - 2);
+		expect(events.at(-1)).toBe("end");
+		expect(events.lastIndexOf("partDelta")).toBeGreaterThan(events.indexOf("partEnd"));
+	});
+
+	it("sends a heartbeat every couple of seconds while nothing happens", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token("Waiting"));
+		const stop = new AbortController();
+		const res = await getEvents(c.id, "a", c.headers, "", stop.signal);
+		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+		let seen = "";
+		const deadline = Date.now() + 8_000;
+		while (seen.split(": heartbeat").length < 3 && Date.now() < deadline) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			seen += new TextDecoder().decode(value);
+		}
+		stop.abort();
+		await p.end();
+		expect(seen.split(": heartbeat").length).toBeGreaterThanOrEqual(3);
+	}, 20_000);
+
+	it("sends a heartbeat while what happens publishes nothing", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token('<artifact identifier="p" type="update"><old_str>'));
+		const stop = new AbortController();
+		const res = await getEvents(c.id, "a", c.headers, "", stop.signal);
+		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+		let writing = true;
+		// A replacement being written: logged all the time, published when it is complete.
+		const written = (async () => {
+			while (writing) await p.write(token("a"));
+		})();
+		let gap = 0;
+		let last = Date.now();
+		const until = last + 7_000;
+		let pending = reader.read();
+		while (Date.now() < until) {
+			const got = await Promise.race([
+				pending,
+				new Promise<undefined>((resolve) => setTimeout(resolve, 100)),
+			]);
+			gap = Math.max(gap, Date.now() - last);
+			if (!got) continue;
+			if (got.done) break;
+			last = Date.now();
+			pending = reader.read();
+		}
+		writing = false;
+		await written;
+		stop.abort();
+		await p.end();
+		// Every 2 seconds, with room for a busy machine.
+		expect(gap).toBeLessThan(3_500);
+	}, 20_000);
+
+	it("marks the chat read with its first page, unless asked not to", async () => {
+		const c = await chat();
+		const unread = () =>
+			collections.conversations.countDocuments({ _id: c.conv._id, scheduledUnread: true });
+		await collections.conversations.updateOne(
+			{ _id: c.conv._id },
+			{ $set: { scheduledUnread: true } }
+		);
+		await listed(c, "?markRead=false");
+		expect(await unread()).toBe(1);
+		await listed(c);
+		expect(await unread()).toBe(0);
+	});
 	it("gives an artifact update's replacements as each is completed", async () => {
 		const c = await finished([
 			token('<artifact identifier="p" type="update"><old_str>a</old_str><new_str>b</new_str>'),

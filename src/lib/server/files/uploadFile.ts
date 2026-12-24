@@ -88,6 +88,8 @@ export interface UploadOptions {
  */
 export interface AttachmentTag {
 	messageId: string;
+	/** Which send stored it, so that a refused one can remove its own copies and no others. */
+	take?: string;
 }
 
 /**
@@ -279,6 +281,7 @@ export async function writeAttachmentBytes(
 		...(tag
 			? {
 					messageId: tag.messageId,
+					...(tag.take ? { take: tag.take } : {}),
 					sha,
 					name: file.name,
 					declaredMime: file.type,
@@ -318,6 +321,7 @@ export async function writeAttachmentBytes(
 		...(tag
 			? {
 					messageId: tag.messageId,
+					...(tag.take ? { take: tag.take } : {}),
 					sha: textSha,
 					extractedFrom: sha,
 					pages: extracted.pages,

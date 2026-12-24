@@ -340,6 +340,7 @@ export function liveReply(message: Pick<Message, "content" | "reasoning">) {
 				return [{ type, ...(data[type] as Fields) } as unknown as MessageUpdate];
 			}
 			case "end":
+			case "caughtUp":
 			case "events_expired":
 				return [];
 			default:
@@ -353,7 +354,9 @@ export function liveReply(message: Pick<Message, "content" | "reasoning">) {
 			const part = name.startsWith("part");
 			// What is not a part comes after all the parts before it.
 			const before =
-				part || name === "events_expired" ? [] : [...reasoning(), ...text(name !== "draft")];
+				part || name === "events_expired" || name === "caughtUp"
+					? []
+					: [...reasoning(), ...text(name !== "draft")];
 			const own = read(name, data as Fields);
 			const after = part && seq !== undefined ? [...reasoning(), ...text(true)] : [];
 			const updates: LiveUpdate[] = [...before, ...own, ...after].map((update) => ({ update }));

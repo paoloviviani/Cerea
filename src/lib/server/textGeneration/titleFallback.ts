@@ -1,4 +1,5 @@
 /** The longest a fallback title gets, in words. */
+import { safeSlice } from "#lib/utils/cutText.ts";
 export const FALLBACK_MAX_WORDS = 6;
 
 /** The longest a fallback title gets, in characters (text without spaces, e.g. CJK, has no words to count). */
@@ -120,7 +121,8 @@ export function fallbackTitle(prompt: string): string {
 	if (out.length > FALLBACK_MAX_CHARS) {
 		// Cut at a word boundary when there is one, else mid-word (no spaces, e.g. CJK).
 		out =
-			out.slice(0, FALLBACK_MAX_CHARS).replace(/\s\S*$/u, "") || out.slice(0, FALLBACK_MAX_CHARS);
+			safeSlice(out, 0, FALLBACK_MAX_CHARS).replace(/\s\S*$/u, "") ||
+			safeSlice(out, 0, FALLBACK_MAX_CHARS);
 	}
 	return `${out}…`;
 }

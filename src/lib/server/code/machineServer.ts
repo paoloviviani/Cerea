@@ -37,6 +37,7 @@ import {
 } from "#lib/server/code/machineAuth.ts";
 import { acceptMachineConnection } from "#lib/server/code/machines.ts";
 import { handleTerminalUpgrade } from "#lib/server/code/terminalServer.ts";
+import { TERMINAL_CONNECT_PATH } from "#lib/api/v3/terminalSocket.ts";
 import { handleLiveTranscriptionUpgrade } from "#lib/server/liveTranscriptionProxy.ts";
 import { LIVE_TRANSCRIBE_PATH } from "#lib/types/liveTranscription.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -267,8 +268,8 @@ function handleBrowserUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer
  * `server.js`/the dev plugin forward every upgrade on the raw `http.Server`
  * to whatever single function is registered here — there is one seam, not
  * one per endpoint — so this dispatches by pathname between the machine
- * link (`MACHINE_PATH`), the browser terminal socket (`TERMINAL_PATH`,
- * `terminalServer.ts`) and live dictation (`LIVE_TRANSCRIBE_PATH`,
+ * link (`MACHINE_PATH`), the terminal socket (`TERMINAL_PATH` and
+ * `TERMINAL_CONNECT_PATH`, `terminalServer.ts`) and live dictation (`LIVE_TRANSCRIBE_PATH`,
  * `liveTranscriptionProxy.ts`) rather than either module registering its own.
  */
 export function registerMachineUpgrade(): void {
@@ -297,7 +298,9 @@ async function dispatchUpgrade(
 	socket: Duplex,
 	head: Buffer
 ): Promise<void> {
-	if (pathname === `${base}${TERMINAL_PATH}`) return handleTerminalUpgrade(req, socket, head);
+	if (pathname === `${base}${TERMINAL_PATH}` || pathname === `${base}${TERMINAL_CONNECT_PATH}`) {
+		return handleTerminalUpgrade(req, socket, head);
+	}
 	if (pathname === `${base}${BROWSER_PATH}`) return handleBrowserUpgrade(req, socket, head);
 	if (pathname === `${base}${LIVE_TRANSCRIBE_PATH}`) {
 		return handleLiveTranscriptionUpgrade(req, socket, head);

@@ -239,6 +239,20 @@ describe("apiRoute", () => {
 	});
 });
 
+describe("text of an answer", () => {
+	it("holds no half of a surrogate pair, which strict readers refuse", async () => {
+		const halves = apiRoute(entry, () => ({
+			id: "abc",
+			at: AT,
+			limit: 1,
+			items: [{ name: "cut \ud83d" }],
+		}));
+		const { text, json } = await call(halves);
+		expect(text).not.toContain("\\ud");
+		expect(json.items[0].name).toBe("cut \uFFFD");
+	});
+});
+
 describe("apiRoute's body limit", () => {
 	const limited = defineEndpoint({ ...entry, name: "limited", maxBodyBytes: 1000 });
 

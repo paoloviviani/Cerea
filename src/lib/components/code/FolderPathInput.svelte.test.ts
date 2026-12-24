@@ -132,7 +132,11 @@ describe("FolderPathInput", () => {
 		const { screen, field } = await mount();
 		await field.click();
 		await expect.element(screen.getByRole("listbox")).toBeVisible();
-		await userEvent.keyboard("/{Escape}");
+		// Both in one go: a slow machine takes longer between two pressed keys than the field waits.
+		const input = field.element() as HTMLInputElement;
+		input.value += "/";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 		await settle();
 		expect(api.suggestWorkspaceDirectories).toHaveBeenCalledTimes(1);
 		await expect.element(screen.getByRole("listbox")).not.toBeInTheDocument();

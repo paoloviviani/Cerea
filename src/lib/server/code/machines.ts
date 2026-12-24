@@ -97,6 +97,7 @@ import {
 } from "#lib/server/code/machineCalls.ts";
 import { codeAgentsEnabled, localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { ringComputers } from "#lib/server/bus/channels.ts";
+import { ringReverted } from "#lib/server/code/reverted.ts";
 import { every } from "#lib/server/jobs/index.ts";
 import { stopAgentWork, type StopOp } from "#lib/server/code/stopAgentWork.ts";
 
@@ -599,11 +600,41 @@ export function connectorsMachineMayCall(op: OpName): boolean {
 	return CONNECTORS_MACHINE_OPS.has(op);
 }
 
-function sendRequest<TResult>(state: ConnectionState, op: OpName, args: unknown): Promise<TResult> {
+/** How long past its deadline a request's answer is still looked for. */
+const LATE_ANSWER_MS = 30_000;
+
+/** Calls `cb` once: when the answer to `id` arrives after all, else after `LATE_ANSWER_MS`. */
+function awaitLate(state: ConnectionState, id: string, cb: () => void): void {
+	const done = () => {
+		clearTimeout(timer);
+		state.pending.delete(id);
+		cb();
+	};
+	const timer = setTimeout(done, LATE_ANSWER_MS);
+	timer.unref?.();
+	state.pending.set(id, {
+		resolve: done,
+		reject: (err) => {
+			// A link that closed cannot tell any more: the computer may still be at it.
+			if (err instanceof OpError && err.details?.linkLost) setTimeout(cb, LATE_ANSWER_MS).unref?.();
+			else done();
+		},
+		timer,
+	});
+}
+
+function sendRequest<TResult>(
+	state: ConnectionState,
+	op: OpName,
+	args: unknown,
+	/** After a deadline that passed: the computer may still carry the request out. */
+	onLate?: () => void
+): Promise<TResult> {
 	return new Promise((resolve, reject) => {
 		const id = randomUUID();
 		const timer = setTimeout(() => {
 			state.pending.delete(id);
+			if (onLate) awaitLate(state, id, onLate);
 			reject(
 				new OpError("unavailable", `Timed out waiting for ${op} to answer.`, { linkLost: true })
 			);
@@ -665,7 +696,7 @@ export class MachineLink {
 		return autoClassesForMachine(this.deviceId, map) ?? map;
 	}
 
-	private call<TResult>(op: OpName, args: unknown): Promise<TResult> {
+	private call<TResult>(op: OpName, args: unknown, onLate?: () => void): Promise<TResult> {
 		const state = registry.get(this.deviceId);
 		if (!state) {
 			return Promise.reject(notConnected("This machine is not connected."));
@@ -689,7 +720,7 @@ export class MachineLink {
 				new OpError("forbidden", "That computer only offers connectors, not coding agents.")
 			);
 		}
-		return sendRequest<TResult>(state, op, args);
+		return sendRequest<TResult>(state, op, args, onLate);
 	}
 
 	/** This machine's live connection when it is a browser extension. */
@@ -1161,13 +1192,30 @@ export class MachineLink {
 	}): Promise<{ session: Session }> {
 		return this.call("session.setEffort", args);
 	}
+	/** A request that rewrites a session's history: whatever the answer, unless it was refused
+	 * outright, a partial or unanswered one may have rewritten it, so open streams read again. */
+	private async rewrite(
+		op: "session.revert" | "session.unrevert",
+		args: { sessionId: string; messageId?: string }
+	): Promise<Record<string, never>> {
+		const ring = () => ringReverted(this.deviceId, args.sessionId);
+		let refused = false;
+		try {
+			return await this.call<Record<string, never>>(op, args, ring);
+		} catch (err) {
+			refused = err instanceof OpError && (err.code === "invalid" || err.code === "unsupported");
+			throw err;
+		} finally {
+			if (!refused) ring();
+		}
+	}
 	/** Roll back to just before a user message (capability `revert`). */
 	sessionRevert(args: { sessionId: string; messageId: string }): Promise<Record<string, never>> {
-		return this.call("session.revert", args);
+		return this.rewrite("session.revert", args);
 	}
 	/** Undo the last rollback, before any new prompt. */
 	sessionUnrevert(args: { sessionId: string }): Promise<Record<string, never>> {
-		return this.call("session.unrevert", args);
+		return this.rewrite("session.unrevert", args);
 	}
 	sessionCompact(args: { sessionId: string }): Promise<Record<string, never>> {
 		return this.call("session.compact", args);

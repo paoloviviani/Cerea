@@ -18,6 +18,7 @@
 
 import { onExit } from "#lib/server/exitHandler.ts";
 import { logger } from "#lib/server/logger.ts";
+import { wellFormedJson } from "#lib/server/wellFormedJson.ts";
 
 export interface SseFrame {
 	/** `event:` name. Omitted, the client sees the default `message` event. */
@@ -32,6 +33,8 @@ export interface SseFrame {
 	 * it today.
 	 */
 	raw?: boolean;
+	/** Write half a surrogate pair standing alone as U+FFFD (`wellFormedJson.ts`). */
+	wellFormed?: boolean;
 }
 
 /** An SSE field value may not hold a line break: it would end the field. */
@@ -45,12 +48,13 @@ function oneLine(value: string): string {
  * which never holds a raw line break; only `raw: true` sends a string as given,
  * one `data:` line per line of it.
  */
-export function sseFrame({ event, id, data, raw }: SseFrame): string {
+export function sseFrame({ event, id, data, raw, wellFormed }: SseFrame): string {
 	let out = "";
 	if (id !== undefined) out += `id: ${oneLine(String(id))}\n`;
 	if (event !== undefined) out += `event: ${oneLine(event)}\n`;
 	if (data !== undefined) {
-		const text = raw === true && typeof data === "string" ? data : (JSON.stringify(data) ?? "null");
+		let text = raw === true && typeof data === "string" ? data : (JSON.stringify(data) ?? "null");
+		if (wellFormed) text = wellFormedJson(text);
 		for (const line of text.split(/\r\n|\r|\n/)) out += `data: ${line}\n`;
 	}
 	return `${out}\n`;
@@ -72,6 +76,11 @@ export interface SseOptions {
 	 * own heartbeats (`sse.heartbeat()`).
 	 */
 	idleHeartbeat?: { afterMs: number; checkEveryMs?: number };
+	/**
+	 * `send` writes strings that strict JSON readers take. Not for a stream whose reader joins the
+	 * pieces of a text cut between a pair's halves, which this would replace.
+	 */
+	wellFormed?: boolean;
 	/** Close when `run` settles. Default true; false for a listener-driven stream. */
 	closeOnReturn?: boolean;
 }
@@ -198,7 +207,8 @@ export function sseResponse(
 					if (writer.behind) drained.add(fn);
 					else queueMicrotask(fn);
 				},
-				send: (event, data, id) => write(() => sseFrame({ event, data: data ?? null, id })),
+				send: (event, data, id) =>
+					write(() => sseFrame({ event, data: data ?? null, id, wellFormed: options.wellFormed })),
 				sendFrame: (frame) => write(() => sseFrame(frame)),
 				comment: (text) => write(() => sseComment(text)),
 				heartbeat: () => write(() => sseComment("heartbeat")),

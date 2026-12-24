@@ -2,12 +2,13 @@ import { redactSecrets } from "./nestedAgentCallLog";
 import { WEB_SEARCH_TOOL_NAME } from "./gatewaySearchTool";
 import { WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { WEB_FETCH_STRUCTURED_TOOL_NAME } from "./webFetchStructuredTool";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** How a sub-agent's calls are named, for its card and its transcript. */
 
 export const singleLine = (text: string, max: number): string => {
 	const one = text.replace(/\s+/g, " ").trim();
-	return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+	return one.length > max ? `${safeSlice(one, 0, max - 1)}…` : one;
 };
 
 export function parseJson(raw: string): Record<string, unknown> {

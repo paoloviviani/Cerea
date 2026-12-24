@@ -108,6 +108,7 @@ async function item(device: CodeDevice, caller: Caller, detail = false): Promise
 	return {
 		id,
 		name: device.name,
+		machineId: device.machineId,
 		kind: device.cloudEnvironmentId
 			? "cloud_environment"
 			: isBrowser(device)

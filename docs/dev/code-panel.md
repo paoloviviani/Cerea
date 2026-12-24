@@ -116,7 +116,8 @@ running `galopin`, and `docs/agent-engines.md` the engines; what matters when ch
   anything beyond one backend's sessions are deliberately absent; read the
   header of `src/lib/server/code/panel/route.ts` before adding anything.
 - **The SSE bridge is cursored on the machine's own `epoch`/`seq`**
-  (`agents/[id]/stream/+server.ts`), not an invented replay counter — an
+  (`server/code/timelineBridge.ts`, which `agents/[id]/stream` and `/api/v3/agents/events` both
+  use: [public-api-agent-timeline.md](public-api-agent-timeline.md)), not an invented replay counter — an
   epoch change (the machine's process restarted) sends a `reset` frame down
   the _same_ update channel `consumeAgentUpdates.ts` already parses, and the
   connection's listeners migrate across a machine reconnect
@@ -135,7 +136,7 @@ running `galopin`, and `docs/agent-engines.md` the engines; what matters when ch
 - **A long session arrives as its newest page, and older pages load on
   scroll.** When the machine advertises `historyPaging`, the bridge asks
   `session.sync` for only the newest 40 messages (`SNAPSHOT_PAGE_LIMIT` in
-  `agents/[id]/stream/+server.ts`) and sends `{type:"historyMeta", hasMore,
+  `server/code/timelineBridge.ts`) and sends `{type:"historyMeta", hasMore,
 before?}` ahead of `historyDone`; without the capability (an older galopin,
   or an ACP backend) the snapshot is whole and no frame is sent, so nothing
   pages. `AgentView.svelte` keeps `historyHasMore`/`historyBefore` from it and,

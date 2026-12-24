@@ -122,7 +122,9 @@ export const webOnly = z
 const truncated = z
 	.boolean()
 	.optional()
-	.describe("Long values here are cut or left out. The message's `tool-updates` has them whole.");
+	.describe(
+		"Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`."
+	);
 
 /** What an update of each kind carries, under the field named as its `type`. */
 export const payloadSchemas = {
@@ -484,6 +486,11 @@ export const streamEvents = {
 		typeof updateSchema
 	>),
 	draft: draftSchema,
+	caughtUp: z
+		.object({})
+		.describe(
+			"Once per connection, with no number: what had happened when you connected has all been sent. What follows is new. For a reply already over when you connected it comes just before `end`. `draft` events are not part of this: the first ones come after it."
+		),
 	end: z.object({ status: openEnum(["done", "stopped", "failed"]) }),
 	events_expired: z.object({}),
 };
@@ -510,7 +517,7 @@ export const messageEventsEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. A `draft` event has no number and is not replayed: keep the latest of each until what it previews arrives. Data may carry a `pad` field: ignore it.",
+		"Follow a reply as server-sent events, from a number: `Last-Event-ID`, or `after` (the message's `eventNumber`). The first events rebuild its parts from the start. A `draft` event has no number and is not replayed: keep the latest of each until what it previews arrives. `caughtUp` ends the replay (drafts apart: the first come after it). While there is nothing to send, a comment line `: heartbeat` comes every 2 seconds or sooner; after 15 seconds without a byte, connect again. Data may carry a `pad` field: ignore it.",
 	params: z.object({ id: z.string(), messageId: z.string() }),
 	query: z.object({ after: z.coerce.number().int().min(0).optional() }),
 	response: z.undefined(),

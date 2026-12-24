@@ -35,6 +35,7 @@ import {
 	TASK_START_DESCRIPTION,
 	TASKS_DESCRIPTION,
 } from "./backgroundTaskPrompt";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /**
  * The chat's background tasks (ADR 0143): sub-agents that outlive the turn.
@@ -60,7 +61,8 @@ export const TASK_TOOL_NAMES: ReadonlySet<string> = new Set([
 const RESULT_CHARS = 14_000;
 const MAX_LISTED = 25;
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+const clip = (text: string, max: number) =>
+	text.length > max ? `${safeSlice(text, 0, max)}…` : text;
 
 export const STATE_WORDS: Record<BackgroundTask["state"], string> = {
 	running: "working",

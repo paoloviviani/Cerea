@@ -7,6 +7,7 @@
 
 import { parseDocument } from "htmlparser2";
 import { readablePageText } from "./readable";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export const MAX_FEED_ITEMS = 100;
 const SUMMARY_CHARS = 200;
@@ -48,7 +49,7 @@ function linkOf(node: XmlNode): string {
 }
 
 function clip(text: string, max: number): string {
-	return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+	return text.length > max ? `${safeSlice(text, 0, max - 1).trimEnd()}…` : text;
 }
 
 /**

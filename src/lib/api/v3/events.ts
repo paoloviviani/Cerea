@@ -59,7 +59,7 @@ export const getEventsEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"Server-sent events: a `snapshot`, then changes. No history: after a reconnect, read the new snapshot. The server closes the stream from time to time; reconnect. Ignore kinds you do not know.",
+		"Server-sent events: a `snapshot`, then changes. No history: after a reconnect, read the new snapshot; nothing is replayed, so all that follows it is new. After 15 seconds without an event a comment line `: heartbeat` comes; after 45 seconds without a byte, connect again. The server closes the stream from time to time; reconnect. Ignore kinds you do not know.",
 	errors: ["rate_limited"],
 	events: eventSchemas,
 	response: z.string().describe("A `text/event-stream`."),

@@ -14,6 +14,7 @@
  * next turn was started to fix.
  */
 
+import { safeSlice } from "#lib/utils/cutText.ts";
 export interface ToolBlocker {
 	/** Whether this tool has already failed the same way twice this turn. */
 	blocked(name: string): boolean;
@@ -39,7 +40,7 @@ export function createToolBlocker(): ToolBlocker {
 		message(name) {
 			const seen = failures.get(name);
 			// an error can be long (doc_create's carries a spec): say its start, not all of it again
-			const said = (seen?.message ?? "unknown error").slice(0, ERROR_QUOTED_CHARS);
+			const said = safeSlice(seen?.message ?? "unknown error", 0, ERROR_QUOTED_CHARS);
 			return (
 				`This tool is unavailable for the rest of this turn (same error twice: ${said}). ` +
 				"Continue without it and tell the person."

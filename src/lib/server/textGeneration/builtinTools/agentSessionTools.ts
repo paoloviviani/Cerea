@@ -48,6 +48,7 @@ import {
 	AGENT_TARGET_LINE,
 } from "./agentSessionPrompt";
 import type { BuiltinTool, BuiltinToolResult } from "./types";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /**
  * The chat drives coding-agent sessions on the caller's own machines (ADR 0106): list them,
@@ -179,7 +180,8 @@ export const AGENTS_REFUSED_MESSAGE = "Coding agents are not available to this a
 
 type ToolOutcome = { text: string; extraUpdates?: MessageAgentSessionUpdate[] } | { error: string };
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+const clip = (text: string, max: number) =>
+	text.length > max ? `${safeSlice(text, 0, max)}…` : text;
 
 /** The caller's device for an id from the model: not theirs, not paired or not there all read the same. */
 async function deviceFor(

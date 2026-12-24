@@ -22,10 +22,13 @@
 	import type { RelayCardView } from "#lib/types/CodeRelay.ts";
 	import { isDetailsOpen, setDetailsOpen } from "#lib/stores/approvalDetails.ts";
 	import {
+		agentFactsOf,
 		askedByLabel,
 		browseReasonText,
+		relayStateOf,
+		relayTitleOf,
+		relayWhereOf,
 		scheduleFactsOf,
-		type ApprovalFact,
 	} from "#lib/utils/approvalText.ts";
 	import { ALWAYS_CAPPED, type AlwaysCapped } from "#lib/utils/alwaysCappedContext.ts";
 	import {
@@ -225,63 +228,9 @@
 	/** The loop brake is once-only: an "always" on "you are repeating yourself"
 	 * is meaningless, so the machine keeps it once and the card does not offer it. */
 	const onceOnly = $derived(toolApproval?.tool === "doom_loop");
-	type Fact = ApprovalFact;
-	const galopinFacts = $derived.by((): Fact[] => {
-		const args = toolApproval?.args;
-		if (!galopin || !args) return [];
-		const text = (value: unknown) => (typeof value === "string" ? value : "");
-		const facts: Fact[] = [];
-		if (toolApproval?.tool === "session_spawn") {
-			facts.push({ label: m["chat.approval.fact.title"](), value: text(args.title) });
-			facts.push({ label: m["chat.approval.fact.mode"](), value: text(args.modeId) });
-			facts.push({
-				label: m["chat.approval.fact.model"](),
-				value: text(args.modelId) || m["chat.approval.fact.session_model"](),
-			});
-			// A profile is a name and a model: the card names it, and the Model
-			// line above shows the model it chose.
-			if (text(args.profile))
-				facts.push({ label: m["chat.approval.fact.profile"](), value: text(args.profile) });
-			if (text(args.committee))
-				facts.push({
-					label: m["chat.approval.fact.part_of"](),
-					value: m["chat.approval.fact.committee"](),
-				});
-			facts.push({ label: m["chat.approval.fact.prompt"](), value: text(args.prompt), long: true });
-		} else if (toolApproval?.tool === "session_read") {
-			const target = args.target as { title?: unknown } | undefined;
-			facts.push({ label: m["chat.approval.fact.session"](), value: text(target?.title) });
-			if (typeof args.last === "number")
-				facts.push({
-					label: m["chat.approval.fact.reads"](),
-					value: m["chat.approval.fact.reads_value"]({ count: args.last }),
-				});
-		} else if (toolApproval?.tool === "session_send") {
-			const target = args.target as { title?: unknown } | undefined;
-			if (args.fromSubagent === true) {
-				// A task subagent reporting sideways: galopin cards every send it
-				// makes, because its final message is its report to its parent.
-				const parent = text(args.parentTitle);
-				facts.push({
-					label: m["chat.approval.fact.from"](),
-					value: parent
-						? m["chat.approval.fact.from_parent"]({ parent })
-						: m["chat.approval.fact.from_unnamed"](),
-				});
-			}
-			facts.push({ label: m["chat.approval.fact.to"](), value: text(target?.title) });
-			facts.push({ label: m["chat.approval.fact.message"](), value: text(args.text), long: true });
-			if (typeof args.hop === "number")
-				facts.push({
-					label: m["chat.approval.fact.hop"](),
-					value:
-						args.hop > 3
-							? m["chat.approval.fact.hop_passed"]({ hop: args.hop })
-							: m["chat.approval.fact.hop_of"]({ hop: args.hop }),
-				});
-		}
-		return facts.filter((fact) => fact.value !== "");
-	});
+	const galopinFacts = $derived(
+		galopin && toolApproval?.args ? agentFactsOf(toolApproval.tool, toolApproval.args) : []
+	);
 
 	/**
 	 * A call to another of the user's computers (ADR 0121): the agent wants to message, read or start
@@ -306,23 +255,7 @@
 			? (relayBody ?? "")
 			: relayBody.slice(0, RELAY_PREVIEW)
 	);
-	const relayWord = (word: string | undefined) =>
-		word === "plan"
-			? m["chat.approval.relay.word.plan"]()
-			: word === "ask"
-				? m["chat.approval.relay.word.ask"]()
-				: word === "auto"
-					? m["chat.approval.relay.word.auto"]()
-					: word === "allow"
-						? m["chat.approval.relay.word.allow"]()
-						: "";
-	const relayTitle = $derived(
-		relayFacts?.op === "read"
-			? m["chat.approval.relay.title.read"]()
-			: relayFacts?.op === "spawn"
-				? m["chat.approval.relay.title.spawn"]()
-				: m["chat.approval.relay.title.send"]()
-	);
+	const relayTitle = $derived(relayTitleOf(relayFacts?.op));
 
 	/**
 	 * The assistant's `schedule` proposal, on the same card: what will be made, in
@@ -565,11 +498,7 @@
 									{m["chat.approval.fact.from"]()}
 								</dt>
 								<dd class="min-w-0 text-ink" data-testid="relay-from">
-									{m["chat.approval.relay.where"]({
-										session: relayFacts.caller.session,
-										workspace: relayFacts.caller.workspace,
-										computer: relayFacts.caller.computer,
-									})}
+									{relayWhereOf(relayFacts.caller)}
 								</dd>
 							</div>
 							<div class="flex flex-wrap gap-x-2">
@@ -577,18 +506,7 @@
 									{m["chat.approval.fact.to"]()}
 								</dt>
 								<dd class="min-w-0 text-ink" data-testid="relay-to">
-									{#if relayFacts.target.session}
-										{m["chat.approval.relay.where"]({
-											session: relayFacts.target.session,
-											workspace: relayFacts.target.workspace,
-											computer: relayFacts.target.computer,
-										})}
-									{:else}
-										{m["chat.approval.relay.where_workspace"]({
-											workspace: relayFacts.target.workspace,
-											computer: relayFacts.target.computer,
-										})}
-									{/if}
+									{relayWhereOf(relayFacts.target)}
 								</dd>
 							</div>
 							{#if relayFacts.target.session}
@@ -597,11 +515,7 @@
 										{m["chat.approval.relay.state"]()}
 									</dt>
 									<dd class="min-w-0 text-ink" data-testid="relay-state">
-										{m["chat.approval.relay.state_value"]({
-											word: relayWord(relayFacts.target.word),
-											mode: relayFacts.target.agentMode ?? "",
-											status: relayFacts.target.status ?? "",
-										})}
+										{relayStateOf(relayFacts.target)}
 									</dd>
 								</div>
 							{/if}

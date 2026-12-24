@@ -100,6 +100,8 @@ function call(signal: AbortSignal) {
 	} as never) as Promise<Response>;
 }
 
+const { revertMark } = await import("#lib/server/code/reverted.ts");
+
 describe("agent stream (bytes)", () => {
 	afterEach(() => {
 		vi.useRealTimers();
@@ -127,7 +129,7 @@ describe("agent stream (bytes)", () => {
 			`id: ${id}\nevent: update\ndata: ${JSON.stringify(data)}\n\n`;
 		expect(await text).toBe(
 			frame("e1:-1", padded({ type: "user", text: "hi", messageId: "m1" })) +
-				frame("e1:3::", padded({ type: "historyDone" })) +
+				frame(`e1:3:::${revertMark("dev1", "s1")}`, padded({ type: "historyDone" })) +
 				": heartbeat\n\n"
 		);
 		// Every subscription made is released.

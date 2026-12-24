@@ -10,7 +10,7 @@ import {
 	redactKeyTail,
 	redactSecrets,
 } from "#lib/server/textGeneration/builtinTools/nestedAgentCallLog.ts";
-import { stripLoneSurrogates } from "#lib/server/textGeneration/utils/loneSurrogates.ts";
+import { stripLoneSurrogates } from "#lib/utils/cutText.ts";
 import { UNTRUSTED_PICTURE_INTRO_START } from "#lib/server/textGeneration/untrusted.ts";
 import type { TranscriptEntry, TranscriptOutcome } from "#lib/types/SubAgentTranscript.ts";
 import {

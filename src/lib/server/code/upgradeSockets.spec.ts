@@ -12,6 +12,7 @@ import { registerMachineUpgrade } from "#lib/server/code/machineServer.ts";
 import { mintTerminalTicket } from "#lib/server/code/terminalTickets.ts";
 import { BROWSER_PATH, MACHINE_PATH, TERMINAL_PATH } from "#lib/types/machineProtocol.ts";
 import { LIVE_TRANSCRIBE_PATH } from "#lib/types/liveTranscription.ts";
+import { TERMINAL_CONNECT_PATH } from "#lib/api/v3/terminalSocket.ts";
 import { BROWSER_EXTENSION_ID } from "#lib/types/browserExtension.ts";
 
 vi.mock("#lib/server/code/machineAuth.ts", () => ({
@@ -81,15 +82,20 @@ describe("the upgrade seam", () => {
 		["machine link", MACHINE_PATH, []],
 		["live dictation", LIVE_TRANSCRIBE_PATH, []],
 		["terminal", TERMINAL_PATH, ["Origin: https://vitest.invalid"]],
+		["terminal (v3)", TERMINAL_CONNECT_PATH, []],
 	])("answers 503 when the %s handler fails", async (_name, path, headers) => {
 		const ticket = mintTerminalTicket({
 			userId: "0".repeat(24),
-			sessionId: "s",
+			// An app's sign-in, whose ticket needs no Origin on the v3 address.
+			sessionId: path === TERMINAL_CONNECT_PATH ? `app:${"2".repeat(24)}` : "s",
 			deviceId: "1".repeat(24),
 			terminalId: "t",
 		});
 		const failing = vi
-			.spyOn(collections.sessions, "findOne")
+			.spyOn(
+				path === TERMINAL_CONNECT_PATH ? collections.appSignIns : collections.sessions,
+				"findOne"
+			)
 			.mockRejectedValue(new Error("database gone"));
 		const warn = vi.spyOn(logger, "warn");
 		try {

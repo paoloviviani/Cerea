@@ -378,6 +378,17 @@ describe("one conversation", () => {
 		expect(stored).not.toHaveProperty("scheduledUnread");
 	});
 
+	it("leaves it unread for a read that asks to", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner, { scheduledUnread: true });
+		const params = { id: _id.toString() };
+		const res = await call(one.GET, owner, { params, query: "markRead=false" });
+		expect(res.body.unread).toBe(true);
+		expect(await collections.conversations.findOne({ _id })).toHaveProperty("scheduledUnread");
+		await call(one.GET, owner, { params, query: "markRead=true" });
+		expect(await collections.conversations.findOne({ _id })).not.toHaveProperty("scheduledUnread");
+	});
+
 	it("changes only the fields sent", async () => {
 		const { owner } = await twoUsers();
 		const _id = await conversationOf(owner, { webSearch: true, reasoningEffort: "high" });

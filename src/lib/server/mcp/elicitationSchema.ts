@@ -4,6 +4,7 @@ import type {
 	ElicitationRequestPayload,
 	ElicitationValue,
 } from "#lib/types/McpElicitation.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** Nothing here trusts its input: every value is authored by the MCP server. */
 
@@ -24,7 +25,7 @@ const asText = (value: unknown, max: number): string | undefined => {
 	// Stripped so a label cannot smuggle line breaks in and fake chrome around the form.
 	const cleaned = value.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
 	if (!cleaned) return undefined;
-	return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
+	return cleaned.length > max ? `${safeSlice(cleaned, 0, max - 1)}…` : cleaned;
 };
 
 /** `out[name] = x` on one of these hits an inherited setter instead of creating a key. */
@@ -37,7 +38,7 @@ type Option = { value: string; label: string };
 
 /** An untitled option shows its raw value, which still has to be safe to display. */
 const labelOf = (value: string) =>
-	asText(value, MAX_TITLE_CHARS) ?? value.slice(0, MAX_TITLE_CHARS);
+	asText(value, MAX_TITLE_CHARS) ?? safeSlice(value, 0, MAX_TITLE_CHARS);
 
 /** The UI keys options by value, so duplicates would break rendering outright. */
 const uniqueValues = (options: Option[]) =>

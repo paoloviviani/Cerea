@@ -14,6 +14,7 @@ import { mergeAsyncGenerators } from "#lib/utils/mergeAsyncGenerators.ts";
 import type { TextGenerationContext } from "./types";
 import { logger } from "#lib/server/logger.ts";
 import { modelReadsImages } from "./utils/modelReadsImages";
+import { wholePairs } from "./utils/wholePairs";
 import { resolvePreprompt } from "./preprompt";
 import { webSearchNoticeFor } from "./webSearchNotice";
 import { toolsUnavailableNote } from "./toolsUnavailableNotice";
@@ -78,7 +79,7 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 	// keep alive until textGen is done
 
 	try {
-		yield* mergeAsyncGenerators([titleGen, textGen, keepAliveGen]);
+		yield* wholePairs(mergeAsyncGenerators([titleGen, textGen, keepAliveGen]));
 	} finally {
 		// The turn is over, however it ended: a file the assistant had locked out of the user's
 		// editors is theirs again (ADR 0135). A stopped turn also releases it from its abort signal.

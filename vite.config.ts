@@ -229,6 +229,7 @@ function machineLinkDevUpgrade() {
 					pathname !== "/api/v2/code/machine" &&
 					pathname !== "/api/v2/code/browser" &&
 					pathname !== "/api/v2/code/terminal" &&
+					pathname !== "/api/v3/terminals/connect" &&
 					pathname !== "/api/transcribe/live"
 				)
 					return;

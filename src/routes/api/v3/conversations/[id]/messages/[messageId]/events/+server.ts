@@ -11,6 +11,9 @@ import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { logger } from "#lib/server/logger.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 
+/** Sent after this long without a byte, so that with the check's step one comes within 2 s. */
+const HEARTBEAT = { afterMs: 1_750, checkEveryMs: 250 };
+
 export const GET = apiRoute(messageEventsEndpoint, async ({ event, locals, params, query }) => {
 	const notFound = () => new ApiProblem("not_found", "There is no such reply.");
 	if (!ObjectId.isValid(params.id)) throw notFound();
@@ -40,7 +43,8 @@ export const GET = apiRoute(messageEventsEndpoint, async ({ event, locals, param
 				logger.warn({ err }, "api_reply_stream_failed")
 			);
 		},
-		{ lifetimeMs: MAX_LIFETIME_MS }
+		// By the time since the last byte: what is logged may publish nothing for long.
+		{ lifetimeMs: MAX_LIFETIME_MS, wellFormed: true, idleHeartbeat: HEARTBEAT }
 	);
 });
 

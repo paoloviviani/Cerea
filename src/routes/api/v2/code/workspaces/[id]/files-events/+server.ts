@@ -29,45 +29,36 @@ import {
 	subscribeWorkspaceNotices,
 } from "#lib/server/code/machines.ts";
 import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
-import { codeFilesEnabled } from "#lib/server/codeEnabled.ts";
-import { recordCodeAudit } from "#lib/server/code/audit.ts";
+import { MAX_FILE_PATH_CHARS, MAX_FILE_WATCHED_PATHS } from "#lib/codeContract.ts";
+import {
+	requireFilesAllowed,
+	requireFilesEnabled,
+	requireWatchAllowed,
+	WATCH_LIFETIME_MS,
+	WATCH_RENEW_MS,
+} from "#lib/server/code/panel/files.ts";
 import { freshUntil } from "#lib/server/code/stepUp.ts";
 import { logger } from "#lib/server/logger.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 
-const RENEW_EVERY_MS = 20_000;
-const MAX_LIFETIME_MS = 30 * 60_000;
-const MAX_PATHS = 64;
-
-const WATCH_UNSUPPORTED =
-	"galopin on this computer cannot watch files yet: update it to see changes here as they happen.";
-
 export const GET: RequestHandler = async (event) => {
 	const { params, locals, url, request } = event;
 	await requireCodeAgents(locals);
-	if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
+	requireFilesEnabled();
 	const workspaceId = params.id ?? "";
 	if (!/^[A-Za-z0-9_.:~-]+$/.test(workspaceId)) error(400, "Not a valid workspace id.");
 	const device = await getPairedDevice(locals, url.searchParams.get("device"));
 	const deviceId = device._id.toString();
-	if (device.policy?.files === "off") {
-		await recordCodeAudit(event, { action: "files.refused", deviceId, workspaceId });
-		error(
-			403,
-			"This machine was enrolled with --no-files: re-enroll without it to browse files here."
-		);
-	}
-	if (device.machine?.capabilities.fileWatch !== true) {
-		await recordCodeAudit(event, { action: "files.watch.refused", deviceId, workspaceId });
-		error(403, WATCH_UNSUPPORTED);
-	}
+	const link = new MachineLink(deviceId);
+	const on = { event, device, deviceId, link };
+	await requireFilesAllowed(on, workspaceId);
+	await requireWatchAllowed(on, workspaceId);
 	const paths = url.searchParams.getAll("path");
 	if (paths.length === 0) paths.push(".");
-	if (paths.length > MAX_PATHS || paths.some((p) => p.length > 4096)) {
-		error(400, `Watch up to ${MAX_PATHS} paths.`);
+	if (paths.length > MAX_FILE_WATCHED_PATHS || paths.some((p) => p.length > MAX_FILE_PATH_CHARS)) {
+		error(400, `Watch up to ${MAX_FILE_WATCHED_PATHS} paths.`);
 	}
 
-	const link = new MachineLink(deviceId);
 	let watchId: string | undefined;
 	try {
 		const lease = await link.filesWatch({ workspaceId, paths });
@@ -114,7 +105,7 @@ export const GET: RequestHandler = async (event) => {
 						sse.close();
 					}
 				);
-			}, RENEW_EVERY_MS);
+			}, WATCH_RENEW_MS);
 			if (locals.authTime) {
 				sse.timeout(freshUntil(locals.authTime).getTime() - Date.now(), sse.close);
 			}
@@ -127,7 +118,7 @@ export const GET: RequestHandler = async (event) => {
 			sse.send("ready", { ttlSeconds: 60 });
 		},
 		{
-			lifetimeMs: MAX_LIFETIME_MS,
+			lifetimeMs: WATCH_LIFETIME_MS,
 			cacheControl: "no-store, no-transform",
 			closeOnReturn: false,
 		}

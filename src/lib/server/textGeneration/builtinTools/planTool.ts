@@ -6,6 +6,7 @@ import type { Conversation } from "#lib/types/Conversation.ts";
 import type { PlanState, PlanStep } from "#lib/types/Plan.ts";
 import { MessageUpdateType, type MessagePlanUpdate } from "#lib/types/MessageUpdate.ts";
 import type { BuiltinTool } from "./types";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export const PLAN_TOOL_NAME = "update_plan";
 
@@ -97,7 +98,7 @@ export type ParsedPlanArgs =
 	| { ok: false; error: string };
 
 const truncate = (value: string, max: number): string =>
-	value.length > max ? `${value.slice(0, max - 1)}…` : value;
+	value.length > max ? `${safeSlice(value, 0, max - 1)}…` : value;
 
 export function parsePlanArgs(args: Record<string, unknown>): ParsedPlanArgs {
 	const parsed = planArgsSchema.safeParse(args);

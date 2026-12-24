@@ -1,4 +1,5 @@
 import type { Primitive } from "./toolInvocation";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** Longest JSON text kept for one object or array argument on a tool card. */
 export const MAX_PARAM_JSON_CHARS = 20_000;
@@ -24,5 +25,5 @@ export function toPrimitive(value: unknown): Primitive | undefined {
 	}
 	if (json === undefined) return undefined;
 	if (json.length <= MAX_PARAM_JSON_CHARS) return json;
-	return `${json.slice(0, MAX_PARAM_JSON_CHARS)}… (${json.length - MAX_PARAM_JSON_CHARS} more characters)`;
+	return `${safeSlice(json, 0, MAX_PARAM_JSON_CHARS)}… (${json.length - MAX_PARAM_JSON_CHARS} more characters)`;
 }

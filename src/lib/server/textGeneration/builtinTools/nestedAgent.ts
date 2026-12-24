@@ -14,7 +14,7 @@ import {
 	type BrowserLeaseScope,
 } from "#lib/server/browser/playwrightLease.ts";
 import type { ToolCallGuard } from "../mcp/toolGuard";
-import { stripLoneSurrogates } from "../utils/loneSurrogates";
+import { stripLoneSurrogates } from "#lib/utils/cutText.ts";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 import type { CallReport } from "#lib/server/turnStats.ts";
 import type { PausedNestedRun, SubAgentRun } from "#lib/types/SubAgentRun.ts";
@@ -263,7 +263,7 @@ export { APPROVAL_REFUSAL_PREFIX };
 export function makeTruncator(maxChars: number, head: number, tail: number) {
 	return (output: string): string => {
 		if (output.length <= maxChars) return output;
-		// Both slice points can land mid-surrogate-pair; see loneSurrogates.ts for
+		// Both slice points can land mid-surrogate-pair; see cutText.ts for
 		// why one such character 400s every request that carries the message.
 		return stripLoneSurrogates(output.slice(0, head) + TRUNCATED_MARK + output.slice(-tail));
 	};

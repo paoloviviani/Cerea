@@ -3,9 +3,16 @@
  * brought to the next multiple of `BUCKET` bytes with a `pad` field a client ignores. The text
  * itself stays exact.
  */
+import { wellFormedJson } from "./wellFormedJson.ts";
+
 export const BUCKET = 128;
 
-export function padded<T extends object>(data: T): T & { pad: string } {
-	const length = Buffer.byteLength(JSON.stringify({ ...data, pad: "" }));
+/** `wellFormed`: as the stream's own option, since the data is measured as it will be written. */
+export function padded<T extends object>(
+	data: T,
+	{ wellFormed = true }: { wellFormed?: boolean } = {}
+): T & { pad: string } {
+	const json = JSON.stringify({ ...data, pad: "" });
+	const length = Buffer.byteLength(wellFormed ? wellFormedJson(json) : json);
 	return { ...data, pad: "x".repeat((BUCKET - (length % BUCKET)) % BUCKET) };
 }

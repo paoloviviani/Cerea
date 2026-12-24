@@ -4,7 +4,7 @@ import { defineEndpoint } from "./define.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
 
-const answerValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
+export const answerValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
 
 const field = z
 	.object({
@@ -35,6 +35,57 @@ const field = z
 	})
 	.meta({ id: "ApprovalField" });
 
+/** What one ask says and offers, for chats and agents alike: one card, one renderer. */
+export const approvalCardShape = {
+	title: z
+		.string()
+		.describe("The heading of what is asked: for a `question`, the question or the first of them."),
+	askedBy: z
+		.string()
+		.optional()
+		.describe("Set when a helper asks, not the assistant: show it with the title."),
+	server: z.string().optional().describe("The connector that asks."),
+	message: z
+		.string()
+		.optional()
+		.describe(
+			"What is said besides `title` and the fields: a connector's request in full, or the line above several questions. Absent when it would only repeat them."
+		),
+	notes: z
+		.array(z.string())
+		.describe("Warnings and remarks: show all of them before the user answers."),
+	facts: z
+		.array(z.object({ label: z.string(), value: z.string() }))
+		.describe("Show all of them before the user answers."),
+	tool: z.string().optional(),
+	argumentsText: z
+		.string()
+		.optional()
+		.describe("The exact arguments of the call. The user must be able to read all of it."),
+	risks: z.array(z.object({ id: z.string(), label: z.string() })),
+	url: z.string().optional().describe("For `link`: the address to open."),
+	picture: z
+		.object({ mime: z.string(), base64: z.string() })
+		.optional()
+		.describe("For `browser`: the element the action is on."),
+	fields: z.array(field).describe("What to fill in, for `question` and `form`."),
+	actions: z
+		.array(
+			z.object({
+				label: z.string(),
+				action: openEnum(["accept", "decline", "cancel"]),
+				content: z
+					.record(z.string(), answerValue)
+					.optional()
+					.describe(
+						"Send as `content`. For a form's accept, send the filled fields there instead."
+					),
+				help: z.string().optional(),
+			})
+		)
+		.describe("The buttons to offer."),
+};
+
 export const approvalSchema = z
 	.object({
 		id: z.string(),
@@ -44,46 +95,7 @@ export const approvalSchema = z
 		kind: openEnum(["tool", "browser", "question", "form", "link"]),
 		createdAt: z.string(),
 		expiresAt: z.string().nullable(),
-		title: z.string().describe("The heading of what is asked."),
-		askedBy: z
-			.string()
-			.optional()
-			.describe("Set when a helper asks, not the assistant: show it with the title."),
-		server: z.string().optional().describe("The connector that asks."),
-		message: z.string().optional().describe("The question or request in full."),
-		notes: z
-			.array(z.string())
-			.describe("Warnings and remarks: show all of them before the user answers."),
-		facts: z
-			.array(z.object({ label: z.string(), value: z.string() }))
-			.describe("Show all of them before the user answers."),
-		tool: z.string().optional(),
-		argumentsText: z
-			.string()
-			.optional()
-			.describe("The exact arguments of the call. The user must be able to read all of it."),
-		risks: z.array(z.object({ id: z.string(), label: z.string() })),
-		url: z.string().optional().describe("For `link`: the address to open."),
-		picture: z
-			.object({ mime: z.string(), base64: z.string() })
-			.optional()
-			.describe("For `browser`: the element the action is on."),
-		fields: z.array(field).describe("What to fill in, for `question` and `form`."),
-		actions: z
-			.array(
-				z.object({
-					label: z.string(),
-					action: openEnum(["accept", "decline", "cancel"]),
-					content: z
-						.record(z.string(), answerValue)
-						.optional()
-						.describe(
-							"Send as `content`. For a form's accept, send the filled fields there instead."
-						),
-					help: z.string().optional(),
-				})
-			)
-			.describe("The buttons to offer."),
+		...approvalCardShape,
 	})
 	.meta({ id: "Approval" });
 

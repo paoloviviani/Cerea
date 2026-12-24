@@ -47,6 +47,7 @@ import { pdfNewsFor } from "#lib/server/pdfEditor/save.ts";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
 import { DOC_READ_TOOL_NAME } from "./toolNames";
+import { safeSlice } from "#lib/utils/cutText.ts";
 export { DOC_READ_TOOL_NAME };
 export const DOC_EDIT_TOOL_NAME = "doc_edit";
 export const DOC_CREATE_TOOL_NAME = "doc_create";
@@ -104,7 +105,7 @@ export function cutAtLine(text: string, max: number): string {
 	const marker = "\n[spec cut]";
 	const room = max - marker.length;
 	const at = text.lastIndexOf("\n", room);
-	return text.slice(0, at > 0 ? at : room) + marker;
+	return safeSlice(text, 0, at > 0 ? at : room) + marker;
 }
 /** The tool result never grows past this many characters. */
 const MAX_RESULT_CHARS = 60_000;
@@ -640,7 +641,7 @@ function withNews(news: string | undefined, value: unknown): unknown {
 function capped(value: unknown): string {
 	const text = JSON.stringify(value);
 	return text.length > MAX_RESULT_CHARS
-		? `${text.slice(0, MAX_RESULT_CHARS)}... [cut: ${text.length - MAX_RESULT_CHARS} more characters; ask for a narrower target]`
+		? `${safeSlice(text, 0, MAX_RESULT_CHARS)}... [cut: ${text.length - MAX_RESULT_CHARS} more characters; ask for a narrower target]`
 		: text;
 }
 

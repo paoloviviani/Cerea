@@ -203,8 +203,10 @@ describe("GET /computers", () => {
 		const found = await items();
 		expect(found.map((c) => c.name)).toEqual(["a files", "b agent", "c cloud"]);
 		const [files, coding, cloud] = found;
+		// A connectors computer has no `agents.detail`, so this is where its own app finds it.
 		expect(files).toMatchObject({
 			id: only.id,
+			machineId: only.machineId,
 			kind: "computer",
 			system: "linux",
 			pending: false,

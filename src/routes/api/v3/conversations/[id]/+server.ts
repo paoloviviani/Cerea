@@ -8,8 +8,8 @@ import { changeConversation, openConversation } from "#lib/server/api/v3/convers
 import { noConversation, objectIdFrom } from "#lib/server/api/v3/owned.ts";
 import { deleteConversation } from "#lib/server/conversation/manage.ts";
 
-export const GET = apiRoute(getConversationEndpoint, ({ locals, params }) =>
-	openConversation(locals, params.id)
+export const GET = apiRoute(getConversationEndpoint, ({ locals, params, query }) =>
+	openConversation(locals, params.id, query.markRead)
 );
 
 export const PATCH = apiRoute(updateConversationEndpoint, ({ locals, params, body }) =>

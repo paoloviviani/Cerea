@@ -59,6 +59,7 @@ import { OpError, type Session } from "#lib/types/machineProtocol.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
 import { isListingIncomplete } from "#lib/server/code/sessionRemoval.ts";
 import { ownerFilterValue, userIdOfOwner } from "#lib/server/identity/personKey.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** Cut, not refused: these are names of chats and folders, and a long one must not stop a schedule. */
 const label = z
@@ -119,7 +120,7 @@ export function parseTarget(target: unknown): AgentTarget | null {
 export { runStamp };
 
 function sessionTitle(schedule: Schedule, at: Date): string {
-	return `${schedule.name} · ${runStamp(at, schedule.timezone)}`.slice(0, 120);
+	return safeSlice(`${schedule.name} · ${runStamp(at, schedule.timezone)}`, 0, 120);
 }
 
 function failedFrom(err: unknown, what: string): ExecutorOutcome {

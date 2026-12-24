@@ -47,6 +47,7 @@ import { ScheduleError, capReachedReason } from "./store";
 import { afterScheduleRun, safely } from "#lib/server/push/watch.ts";
 import type { Schedule, ScheduleRun } from "#lib/types/Schedule.ts";
 import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export const TICK_MS = 30_000;
 export const LEASE_MS = 2 * 60_000;
@@ -141,7 +142,7 @@ async function record(
 		firedAt,
 		status: outcome.status,
 		trigger,
-		...(outcome.detail ? { detail: outcome.detail.slice(0, 500) } : {}),
+		...(outcome.detail ? { detail: safeSlice(outcome.detail, 0, 500) } : {}),
 		...(outcome.result ? { result: outcome.result } : {}),
 		scheduleName: schedule.name,
 	};
@@ -215,7 +216,12 @@ async function settleLate(
 	}
 	await collections.scheduleRuns.updateOne(
 		{ _id: run._id },
-		{ $set: { status: "failed", ...(late.detail ? { detail: late.detail.slice(0, 500) } : {}) } }
+		{
+			$set: {
+				status: "failed",
+				...(late.detail ? { detail: safeSlice(late.detail, 0, 500) } : {}),
+			},
+		}
 	);
 	const after = await collections.schedules.findOneAndUpdate(
 		{ _id: schedule._id },

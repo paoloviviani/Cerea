@@ -7,6 +7,7 @@
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import type { Generation } from "#lib/types/Generation.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /** The key a run is registered under in `AbortRegistry`, for a stop in its own process. */
 export const replyKey = (conversationId: ObjectId, messageId: string): string =>
@@ -53,5 +54,6 @@ export function clampToReplyStop(
 	stop: Generation["stop"] | null
 ): string {
 	if (stop?.contentLength === undefined) return content;
-	return content.slice(0, Math.max(initialLength, Math.min(content.length, stop.contentLength)));
+	const to = Math.max(initialLength, Math.min(content.length, stop.contentLength));
+	return safeSlice(content, 0, to);
 }

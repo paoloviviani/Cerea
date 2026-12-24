@@ -7,6 +7,7 @@
 import { parseHTML } from "linkedom";
 import { logger } from "#lib/server/logger.ts";
 import { sanitizeText } from "#lib/server/browser/sanitize.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 export interface PageLink {
 	text: string;
@@ -80,7 +81,7 @@ export function extractMainLinks(html: string, baseUrl: string): PageLink[] {
 				if (text.length < 2 || text.includes("://") || BOILERPLATE_TEXT.test(text)) continue;
 				seen.add(url);
 				links.push({
-					text: text.length > MAX_LINK_TEXT ? `${text.slice(0, MAX_LINK_TEXT - 1)}…` : text,
+					text: text.length > MAX_LINK_TEXT ? `${safeSlice(text, 0, MAX_LINK_TEXT - 1)}…` : text,
 					url,
 				});
 			}

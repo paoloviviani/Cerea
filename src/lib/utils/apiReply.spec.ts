@@ -331,3 +331,10 @@ describe("a reply's stream", () => {
 		).toEqual([{ update: { type: "toolDraft", ...draft } }]);
 	});
 });
+
+describe("the end of a stream's replay", () => {
+	it("says nothing to the page", () => {
+		const live = liveReply({ content: "Hi" });
+		expect(live.push("caughtUp", { pad: "" })).toEqual([]);
+	});
+});

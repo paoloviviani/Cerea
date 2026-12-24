@@ -292,10 +292,10 @@ export async function conversationView(locals: App.Locals, id: ObjectId) {
 	};
 }
 
-export async function openConversation(locals: App.Locals, id: string) {
+export async function openConversation(locals: App.Locals, id: string, markRead = true) {
 	const _id = await ownedConversationId(locals, id);
 	const view = await conversationView(locals, _id);
-	if (view.unread) await markConversationRead(locals, _id);
+	if (markRead && view.unread) await markConversationRead(locals, _id);
 	return view;
 }
 

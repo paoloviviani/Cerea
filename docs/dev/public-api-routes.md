@@ -48,13 +48,11 @@ The ADR does not settle these.
 
 What an app needs by sections 7 to 12 that no route offers today.
 
-| Need                                                                                | Section | Step   |
-| ----------------------------------------------------------------------------------- | ------- | ------ |
-| Cursor pages and `problem+json` errors on the areas of these steps                  | 10      | 2 to 4 |
-| Save a new version of any chat file, `409 file_locked`                              | 11      | 4      |
-| Mermaid diagrams as pictures                                                        | 11      | 4      |
-| A terminal ticket for an app (no `Origin`), bound to its sign-in, closed on removal | 12      | 3      |
-| The terminal's messages written down with recorded examples                         | 12      | 3      |
+| Need                                                               | Section | Step   |
+| ------------------------------------------------------------------ | ------- | ------ |
+| Cursor pages and `problem+json` errors on the areas of these steps | 10      | 2 to 4 |
+| Save a new version of any chat file, `409 file_locked`             | 11      | 4      |
+| Mermaid diagrams as pictures                                       | 11      | 4      |
 
 ## Sockets
 
@@ -63,6 +61,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 - `/api/v2/code/machine`: the machine link. Outside: galopin.
 - `/api/v2/code/browser`: the browser extension's pipe. Outside: browser extension.
 - `/api/v2/code/terminal`: a terminal. Step 3.
+- `/api/v3/terminals/connect`: the same for apps and the web
+  ([public-api-terminals.md](public-api-terminals.md)). Step 3.
 - `/api/transcribe/live`: live dictation. Step 1 ([what it needs for an app](app-live-dictation.md)).
 
 ## Routes
@@ -124,6 +124,52 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/tasks/[taskId]`                              | GET PATCH DELETE      | one task; archive; delete                   | 1     |
 | `/api/v3/conversations/[id]/tasks/[taskId]/cancel`                       | POST                  | stop a task                                 | 1     |
 | `/api/v3/events`                                                         | GET, stream           | everything that happens to the user         | 1     |
+| `/api/v3/agents`                                                         | GET POST PATCH DELETE | agent sessions: list, start, change, delete | 3     |
+| `/api/v3/agents/detail`                                                  | GET                   | one session                                 | 3     |
+| `/api/v3/agents/messages`                                                | GET POST DELETE       | transcript page; send; withdraw             | 3     |
+| `/api/v3/agents/stop`                                                    | POST                  | stop the turn                               | 3     |
+| `/api/v3/agents/compact`                                                 | POST                  | compact the context                         | 3     |
+| `/api/v3/agents/revert`                                                  | POST                  | revert, or undo it                          | 3     |
+| `/api/v3/agents/handoff`                                                 | POST                  | a new session from this one                 | 3     |
+| `/api/v3/agents/commands`                                                | GET                   | slash commands                              | 3     |
+| `/api/v3/agents/usage`                                                   | GET                   | a session's metered usage                   | 3     |
+| `/api/v3/agents/engines`                                                 | GET                   | a computer's engines                        | 3     |
+| `/api/v3/agents/engines/models`                                          | GET                   | an engine's models                          | 3     |
+| `/api/v3/agents/engines/modes`                                           | GET                   | an engine's modes                           | 3     |
+| `/api/v3/agents/changes`                                                 | GET                   | files a session changed                     | 3     |
+| `/api/v3/agents/review-marks`                                            | GET PUT               | keep and revert marks                       | 3     |
+| `/api/v3/agents/events`                                                  | GET, stream           | follow a session's transcript               | 3     |
+| `/api/v3/agents/subagents`                                               | GET                   | a session's helpers                         | 3     |
+| `/api/v3/agents/tool-updates`                                            | GET                   | a tool call with nothing cut                | 3     |
+| `/api/v3/agents/attachments/content`                                     | GET                   | a file sent with a message                  | 3     |
+| `/api/v3/agents/images`                                                  | GET                   | a picture a tool made                       | 3     |
+| `/api/v3/agents/approvals`                                               | GET POST              | what waits to be allowed; answer it         | 3     |
+| `/api/v3/agents/rules`                                                   | GET DELETE            | rules in force; forget one                  | 3     |
+| `/api/v3/agents/connectors`                                              | GET PATCH             | connectors agents may use                   | 3     |
+| `/api/v3/agents/session-connectors`                                      | GET PUT               | connectors of one session                   | 3     |
+| `/api/v3/agents/auto-approval`                                           | GET PATCH             | auto-approval settings                      | 3     |
+| `/api/v3/agents/auto-approval/status`                                    | GET                   | what permissions show for Auto              | 3     |
+| `/api/v3/agents/auto-approval/test`                                      | POST                  | try the reviewer                            | 3     |
+| `/api/v3/agents/review-log`                                              | GET                   | the reviewer's decisions                    | 3     |
+| `/api/v3/agents/profiles`                                                | GET PUT               | a computer's delegate profiles              | 3     |
+| `/api/v3/workspaces/files`                                               | GET                   | the files of a folder                       | 3     |
+| `/api/v3/workspaces/files/detail`                                        | GET                   | one file or folder                          | 3     |
+| `/api/v3/workspaces/files/status`                                        | GET                   | changed files                               | 3     |
+| `/api/v3/workspaces/files/content`                                       | GET PUT DELETE        | read, save, delete a file                   | 3     |
+| `/api/v3/workspaces/files/download`                                      | GET                   | a file, a folder as zip, or a picture       | 3     |
+| `/api/v3/workspaces/files/search`                                        | GET                   | find by name or in contents                 | 3     |
+| `/api/v3/workspaces/files/events`                                        | GET, stream           | changes to open folders                     | 3     |
+| `/api/v3/workspaces/uploads`                                             | POST PATCH DELETE     | start an upload, send a piece, cancel       | 3     |
+| `/api/v3/workspaces/uploads/finish`                                      | POST                  | put the uploaded file in place              | 3     |
+| `/api/v3/workspaces`                                                     | GET POST PATCH DELETE | a computer's workspaces: list, open, rename | 3     |
+| `/api/v3/workspaces/folders`                                             | GET                   | folder suggestions                          | 3     |
+| `/api/v3/workspaces/git`                                                 | GET                   | the branch and changed files                | 3     |
+| `/api/v3/workspaces/git/diff`                                            | GET                   | one file's two sides                        | 3     |
+| `/api/v3/workspaces/git/branches`                                        | GET POST              | list, switch or create a branch             | 3     |
+| `/api/v3/workspaces/git/stage`                                           | POST                  | stage and unstage                           | 3     |
+| `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
+| `/api/v3/terminals`                                                      | GET POST PATCH DELETE | list, open, rename, close terminals         | 3     |
+| `/api/v3/terminals/ticket`                                               | POST                  | single-use ticket to connect                | 3     |
 
 ### Sign-in and account
 
@@ -351,27 +397,30 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Cloud environments and schedules
 
-| Route                              | Methods               | For                                     | Place            |
-| ---------------------------------- | --------------------- | --------------------------------------- | ---------------- |
-| `/api/v2/code/cloud`               | GET POST              | list, create                            | 3                |
-| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE      | status, rename, delete                  | 3                |
-| `/api/v2/code/cloud/[id]/start`    | POST                  | start                                   | 3                |
-| `/api/v2/code/cloud/[id]/stop`     | POST                  | stop                                    | 3                |
-| `/api/v2/code/cloud/availability`  | GET                   | are they on and healthy                 | 3                |
-| `/api/v2/code/cloud/enrol`         | POST                  | environment enrols                      | outside: galopin |
-| `/api/v2/code/cloud/token`         | POST                  | environment refreshes its token         | outside: galopin |
-| `/api/v2/code/cloud/revoke`        | POST                  | environment revokes its token           | outside: galopin |
-| `/api/v2/code/schedules`           | GET POST              | list, create                            | 3                |
-| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE      | read, change, delete                    | 3                |
-| `/api/v2/code/schedules/[id]/run`  | POST                  | run now                                 | 3                |
-| `/api/v2/code/schedules/[id]/runs` | GET                   | history                                 | 3                |
-| `/api/v2/code/schedules/preview`   | POST                  | next run times                          | 3                |
-| `/api/v3/schedules`                | GET POST PATCH DELETE | schedules: list, make, change, delete   | 3                |
-| `/api/v3/schedules/detail`         | GET                   | one schedule                            | 3                |
-| `/api/v3/schedules/run`            | POST                  | run now                                 | 3                |
-| `/api/v3/schedules/runs`           | GET                   | history                                 | 3                |
-| `/api/v3/schedules/preview`        | POST                  | next run times                          | 3                |
-| `/api/v3/schedules/access`         | GET DELETE            | background access; an app reads it only | 3                |
+| Route                              | Methods               | For                                                   | Place            |
+| ---------------------------------- | --------------------- | ----------------------------------------------------- | ---------------- |
+| `/api/v3/cloud-environments`       | GET POST PATCH DELETE | the user's environments: list, create, rename, delete | 3                |
+| `/api/v3/cloud-environments/start` | POST                  | start                                                 | 3                |
+| `/api/v3/cloud-environments/stop`  | POST                  | stop                                                  | 3                |
+| `/api/v2/code/cloud`               | GET POST              | list, create                                          | 3                |
+| `/api/v2/code/cloud/[id]`          | GET PATCH DELETE      | status, rename, delete                                | 3                |
+| `/api/v2/code/cloud/[id]/start`    | POST                  | start                                                 | 3                |
+| `/api/v2/code/cloud/[id]/stop`     | POST                  | stop                                                  | 3                |
+| `/api/v2/code/cloud/availability`  | GET                   | are they on and healthy                               | 3                |
+| `/api/v2/code/cloud/enrol`         | POST                  | environment enrols                                    | outside: galopin |
+| `/api/v2/code/cloud/token`         | POST                  | environment refreshes its token                       | outside: galopin |
+| `/api/v2/code/cloud/revoke`        | POST                  | environment revokes its token                         | outside: galopin |
+| `/api/v2/code/schedules`           | GET POST              | list, create                                          | 3                |
+| `/api/v2/code/schedules/[id]`      | GET PATCH DELETE      | read, change, delete                                  | 3                |
+| `/api/v2/code/schedules/[id]/run`  | POST                  | run now                                               | 3                |
+| `/api/v2/code/schedules/[id]/runs` | GET                   | history                                               | 3                |
+| `/api/v2/code/schedules/preview`   | POST                  | next run times                                        | 3                |
+| `/api/v3/schedules`                | GET POST PATCH DELETE | schedules: list, make, change, delete                 | 3                |
+| `/api/v3/schedules/detail`         | GET                   | one schedule                                          | 3                |
+| `/api/v3/schedules/run`            | POST                  | run now                                               | 3                |
+| `/api/v3/schedules/runs`           | GET                   | history                                               | 3                |
+| `/api/v3/schedules/preview`        | POST                  | next run times                                        | 3                |
+| `/api/v3/schedules/access`         | GET DELETE            | background access; an app reads it only               | 3                |
 
 ### Projects, knowledge, memory and skills
 

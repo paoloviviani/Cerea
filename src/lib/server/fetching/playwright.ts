@@ -46,6 +46,7 @@ import { readablePageText } from "./readable";
 import { extractMainLinks } from "./links";
 import { handleConsent, prepareConsent } from "./consent";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /**
  * Where the renderer listens, inside the compose network only. Empty means no
@@ -419,7 +420,7 @@ async function renderPage(url: string): Promise<FetchedPage> {
 			// Truncated after extraction, not before: truncating the raw page
 			// first can cut the content off before the article even begins, and
 			// extraction is what makes the truncation land somewhere useful.
-			content: content.length > MAX_CHARS ? content.slice(0, MAX_CHARS) : content,
+			content: content.length > MAX_CHARS ? safeSlice(content, 0, MAX_CHARS) : content,
 			contentType: "text/html",
 			backend: "playwright",
 			extracted,

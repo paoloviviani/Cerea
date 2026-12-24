@@ -15,6 +15,10 @@ from the functions the cards use, in the user's language: `utils/approvalText.ts
 those, or into both the card and `approvalView`. Show `title`, `askedBy`, `notes`, `facts`,
 `risks`, `message`, `argumentsText`, `url` and `picture`, and offer only the `actions` listed.
 
+For the assistant's own `question`, `title` is the question (the first, when there are several) and
+`fields` hold each one with its options. `message` is sent only when it says something more, such as
+the line above several questions.
+
 Left out: asks past their time, those the reviewer is still deciding, those of a deleted message,
 and tool approvals of a reply that has ended.
 
@@ -72,8 +76,13 @@ details with the other endpoints.
 | `connector`    | `connectorId`, `change`: created, changed, deleted                          |
 | `computer`     | `computerId`: added, confirmed, changed, removed, online or offline         |
 
-There is no history: after a reconnect, the new snapshot replaces what the client held. Ignore
-kinds and states you do not know. The server closes the stream after 10 minutes.
+There is no history: after a reconnect, the new snapshot replaces what the client held. Nothing is
+replayed, so no marker is needed: every event after the `snapshot` is new. Connectors, computers and
+conversations are not in the snapshot; list them again. Ignore kinds and states you do not know. The
+server closes the stream after 10 minutes.
+
+After 15 seconds without an event the server sends a `: heartbeat` comment (within 16 seconds). A
+client may take 45 seconds without a byte for a dead connection.
 
 ### How it stays right
 

@@ -4,6 +4,7 @@ import { gateway, GatewayCallFailed } from "#lib/server/gatewayServer.ts";
 import type { BuiltinTool } from "./types";
 import { tokenNow } from "../utils/freshAuth";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /**
  * The gateway's unified search, as a builtin (`POST /v1/search`).
@@ -149,7 +150,7 @@ function searchOptions(parsed: Record<string, unknown>, offered: UnifiedOption[]
 }
 
 const clip = (value: string, max: number) =>
-	value.length > max ? `${value.slice(0, max - 1)}…` : value;
+	value.length > max ? `${safeSlice(value, 0, max - 1)}…` : value;
 
 /**
  * The search backend's refusal, for the model, by the envelope's `code`

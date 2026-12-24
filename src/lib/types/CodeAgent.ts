@@ -599,6 +599,8 @@ export interface CodeAuditEntry {
 	terminalId?: string;
 	/** A permission action's session and the exception it touched (ids only). */
 	sessionId?: string;
+	/** The app sign-in that did it, for the actions that record one. */
+	appSignInId?: string;
 	approvalId?: string;
 	/** The blanket a `permission.mode` set: deny, ask or allow. */
 	mode?: string;

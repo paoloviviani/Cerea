@@ -1,6 +1,7 @@
 import { m } from "#lib/paraglide/messages.js";
 import { readShellCommand, remoteScript } from "#lib/utils/describeCommand.ts";
 import type { PermissionClass } from "#lib/types/machineProtocol.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 /**
  * Plain words for a tool-approval card: a title a non-developer can read, and
@@ -71,7 +72,7 @@ function first(args: Record<string, unknown>, keys: string[]): string {
 
 function clip(value: string, max = 60): string {
 	const line = value.split("\n")[0];
-	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+	return line.length > max ? `${safeSlice(line, 0, max - 1)}…` : line;
 }
 
 function baseName(path: string): string {

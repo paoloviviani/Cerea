@@ -3,6 +3,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { NestedAgentCall } from "#lib/types/NestedAgentCall.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 
 const ARGUMENTS_MAX = 600;
 const ERROR_MAX = 600;
@@ -154,7 +155,7 @@ export function redactSecrets(text: string): string {
 
 function clamp(text: string, max: number): string {
 	const clean = redactSecrets(text);
-	return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+	return clean.length > max ? `${safeSlice(clean, 0, max)}…` : clean;
 }
 
 export interface LoggedCall {

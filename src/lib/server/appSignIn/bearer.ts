@@ -3,7 +3,7 @@
  * none is set; the request is that app sign-in's and nothing else's.
  */
 import type { RequestEvent } from "@sveltejs/kit";
-import type { ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -97,6 +97,25 @@ async function checkedGatewayToken(
 		}
 		sent = current;
 	}
+}
+
+/**
+ * The token a request of this sign-in would carry to the gateway now, for what outlives its
+ * request. Null when the sign-in no longer gives one.
+ */
+export async function appGatewayToken(
+	userId: ObjectId,
+	signInId: string
+): Promise<{ token?: string } | null> {
+	const signIn = await collections.appSignIns.findOne({
+		_id: new ObjectId(signInId),
+		revokedAt: { $exists: false },
+	});
+	if (!signIn) return null;
+	// A bounded sign-in was made without a grant.
+	if (signIn.boundUntil) return {};
+	const checked = await checkedGatewayToken(userId, appSessionId(signIn._id), signIn);
+	return checked instanceof Response ? null : { token: checked };
 }
 
 /** Sets `event.locals` from the token, or returns the refusal. */

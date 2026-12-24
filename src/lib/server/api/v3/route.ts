@@ -16,6 +16,7 @@ import { ENDPOINTS } from "#lib/api/v3/registry.ts";
 import { loginEnabled } from "#lib/server/auth.ts";
 import { authTimeFresh, STEP_UP_WINDOW_MS } from "#lib/server/code/stepUp.ts";
 import { logger } from "#lib/server/logger.ts";
+import { wellFormedJson } from "#lib/server/wellFormedJson.ts";
 import { ApiProblem, problemResponse, toProblem } from "./problem.ts";
 
 type Output<T> = T extends z.ZodType ? z.output<T> : Record<string, never>;
@@ -180,7 +181,7 @@ function serialize(entry: Endpoint, data: unknown): string {
 		logger.error({ endpoint: entry.name, issues }, "api: response off contract");
 		throw new ApiProblem("internal", "Something went wrong.");
 	}
-	return JSON.stringify(parsed.data);
+	return wellFormedJson(JSON.stringify(parsed.data));
 }
 
 /**
