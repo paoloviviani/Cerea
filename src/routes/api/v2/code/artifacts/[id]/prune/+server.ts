@@ -8,49 +8,15 @@
 import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { ObjectId } from "mongodb";
+import { pruneAgentCopy } from "#lib/server/code/panel/artifacts.ts";
 import { requireCodeAgents } from "#lib/server/codeDevices.ts";
-import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
-import { collections } from "#lib/server/database.ts";
-import { shareStatus } from "#lib/server/sharing/shares.ts";
-import { deleteVersions, getFile } from "#lib/server/transfer/fileRegistry.ts";
 
 export const POST: RequestHandler = async ({ locals, params }) => {
 	await requireCodeAgents(locals);
 	if (!locals.user) error(401, "Login required");
 	if (!ObjectId.isValid(params.id)) error(404, "No such artifact.");
-	const id = new ObjectId(params.id);
-	const file = await getFile(locals.user._id, id);
 	// Only agent copies are pruned here (other scopes have their own routes).
-	if (!file || file.scope.kind !== "agentSession") error(404, "No such artifact.");
-	const latest = file.versions.at(-1);
-	const now = new Date();
-	const links = await collections.sharedArtifacts
-		.find({
-			ownerId: await ownerFilterValue(locals.user._id),
-			"agent.fileId": id,
-			revokedAt: null,
-		})
-		.toArray();
-	const shared = new Set(
-		links
-			.filter((row) => shareStatus(row, now) === "active" && row.snapshot.kind === "agent")
-			.map((row) => (row.snapshot as { sha256: string }).sha256)
-	);
-	const older = file.versions.filter((v) => v.sha256 !== latest?.sha256);
-	const going = older.filter((v) => !shared.has(v.sha256));
-	const keptShared = older.length - going.length;
-	const keptNow = file.versions.map((v) => v.sha256);
-	if (!latest || going.length === 0) return json({ deleted: 0, keptShared, kept: keptNow });
-	await deleteVersions(
-		locals.user._id,
-		id,
-		going.map((v) => v.sha256)
-	);
-	// What was kept, as the server holds it now: the client keeps exactly these.
-	const after = await getFile(locals.user._id, id);
-	return json({
-		deleted: going.length,
-		keptShared,
-		kept: (after?.versions ?? []).map((v) => v.sha256),
-	});
+	const result = await pruneAgentCopy(locals.user._id, new ObjectId(params.id));
+	if (!result) error(404, "No such artifact.");
+	return json(result);
 };

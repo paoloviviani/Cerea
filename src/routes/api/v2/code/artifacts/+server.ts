@@ -14,12 +14,9 @@
  */
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
-import { recordCodeAudit } from "#lib/server/code/audit.ts";
-import { codeFilesEnabled } from "#lib/server/codeEnabled.ts";
 import { getAgentDevice, getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
-import { MachineLink } from "#lib/server/code/machines.ts";
-import { OpError } from "#lib/types/machineProtocol.ts";
-import { copyVerifiedShow, toAgentArtifactDto } from "#lib/server/transfer/agentArtifacts.ts";
+import { copyShown } from "#lib/server/code/panel/artifacts.ts";
+import { toAgentArtifactDto } from "#lib/server/transfer/agentArtifacts.ts";
 import { listScopeFiles, validRelPath } from "#lib/server/transfer/fileRegistry.ts";
 
 const text = (max: number) => z.string().min(1).max(max);
@@ -50,53 +47,10 @@ export const POST: RequestHandler = async (event) => {
 	await requireCodeAgents(event.locals);
 	const parsed = copyBody.safeParse(await event.request.json().catch(() => null));
 	if (!parsed.success) error(400, "Expected the file to copy.");
-	const body = parsed.data;
-	const device = await getPairedDevice(event.locals, body.device);
-	const deviceId = device._id.toHexString();
-	if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
-	if (device.policy?.files === "off") return json({ copied: false, reason: "unavailable" });
-	try {
-		// The browser names the session, workspace, path and call; the machine's own transcript
-		// says what was shown there (its kind, revision and turn).
-		const outcome = await copyVerifiedShow(new MachineLink(deviceId), {
-			userId: device.userId,
-			deviceId,
-			sessionId: body.sessionId,
-			workspaceId: body.workspaceId,
-			path: body.path,
-			callId: body.callId,
-			...(body.sources ? { sources: body.sources } : {}),
-		});
-		if (!outcome.copied && outcome.reason === "not_shown") {
-			await recordCodeAudit(event, {
-				action: "files.copy.refused",
-				deviceId,
-				workspaceId: body.workspaceId,
-				path: body.path,
-				outcome: "not_shown",
-			});
-			error(404, "The agent did not show that file in this session.");
-		}
-		if (!outcome.copied) return json({ copied: false, reason: outcome.reason });
-		await recordCodeAudit(event, {
-			action: "files.copy",
-			deviceId,
-			workspaceId: body.workspaceId,
-			path: body.path,
-			bytes: outcome.version.size,
-		});
-		return json({ copied: true, artifact: toAgentArtifactDto(outcome.file) });
-	} catch (err) {
-		if (err instanceof OpError) {
-			await recordCodeAudit(event, {
-				action: "files.copy.refused",
-				deviceId,
-				workspaceId: body.workspaceId,
-				path: body.path,
-				outcome: err.code,
-			});
-			return json({ copied: false, reason: "unavailable" });
-		}
-		throw err;
-	}
+	const { device: deviceParam, ...shown } = parsed.data;
+	const device = await getPairedDevice(event.locals, deviceParam);
+	const outcome = await copyShown(event, device, shown);
+	return json(
+		outcome.copied ? { copied: true, artifact: toAgentArtifactDto(outcome.file) } : outcome
+	);
 };
