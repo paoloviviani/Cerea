@@ -606,3 +606,11 @@ func LiftPresented(p *Part) {
 	pr := out.Presented
 	p.Presented = &pr
 }
+
+// What an error event says of a turn that the end of the agent process cut
+// short. The code lets the app keep the turn marked as failed through the idle
+// that follows.
+const (
+	ProcessRestartedCode    = "process_restarted"
+	ProcessRestartedMessage = "The agent process restarted before this turn ended."
+)

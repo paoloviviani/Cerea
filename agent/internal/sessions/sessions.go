@@ -5,12 +5,14 @@
 package sessions
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -117,9 +119,11 @@ type sessionState struct {
 	queued []backend.QueuedPrompt
 
 	status backend.SessionStatus
-	retry  *backend.RetryInfo
-	usage  *backend.Usage
-	todos  []backend.Todo
+	// turnFailed: the running turn has already reported an error.
+	turnFailed bool
+	retry      *backend.RetryInfo
+	usage      *backend.Usage
+	todos      []backend.Todo
 	// deleted: the session is gone for good, so no ask of it is taken any more
 	deleted bool
 }
@@ -968,6 +972,9 @@ func (m *Materializer) translateLocked(st *sessionState, ev backend.Event) []bac
 
 	case backend.EventStatus:
 		st.status = ev.Status
+		if ev.Status == backend.StatusBusy || ev.Status == backend.StatusIdle {
+			st.turnFailed = false
+		}
 		st.retry = nil
 		if ev.Status == backend.StatusRetry {
 			st.retry = ev.Retry
@@ -998,6 +1005,7 @@ func (m *Materializer) translateLocked(st *sessionState, ev backend.Event) []bac
 		return []backend.Event{ev}
 
 	case backend.EventError:
+		st.turnFailed = true
 		return []backend.Event{ev}
 
 	case backend.EventTodo:
@@ -1732,29 +1740,67 @@ func (m *Materializer) withdrawLocked(st *sessionState) []Envelope {
 
 // WithdrawPending closes every permission and question ask the materializer
 // still holds, announcing each as rejected/resolved so no client keeps a card
-// for it, and ends every running turn as idle. It is for the start of a new
-// backend process: the old one's asks and turns lived in its memory and are
-// gone, a card for one would answer into nothing, and a session would be
-// listed as busy for good.
+// for it, and ends every running turn as failed: an error, unless the turn
+// already reported one, then idle. It is for the start of a new backend
+// process: the old one's asks and turns lived in its memory and are gone, a
+// card for one would answer into nothing, and a session would be listed as busy
+// for good.
+//
+// Every ask goes first, then the turns from the deepest sub-agent up: a
+// consumer that sees a parent end has already seen its sub-agents end.
 func (m *Materializer) WithdrawPending() {
 	m.mu.Lock()
 	for _, h := range m.held {
 		h.gone = true // an ask held for its tree is gone with the process too
 	}
+	states := m.deepestFirstLocked()
 	var envs []Envelope
-	for _, st := range m.sessions {
+	for _, st := range states {
 		envs = append(envs, m.withdrawLocked(st)...)
+	}
+	for _, st := range states {
 		// its turn died with the process, which will never say so itself
-		if st.status == backend.StatusBusy || st.status == backend.StatusRetry {
-			st.status = backend.StatusIdle
-			st.retry = nil
-			envs = append(envs, m.appendRingLocked(st, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle}))
+		if st.status != backend.StatusBusy && st.status != backend.StatusRetry {
+			continue
 		}
+		// without the error, an idle reads as a turn that succeeded
+		if !st.turnFailed {
+			envs = append(envs, m.appendRingLocked(st, backend.Event{Kind: backend.EventError,
+				ErrorMessage: backend.ProcessRestartedMessage, ErrorCode: backend.ProcessRestartedCode}))
+		}
+		st.status = backend.StatusIdle
+		st.turnFailed = false
+		st.retry = nil
+		envs = append(envs, m.appendRingLocked(st, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle}))
 	}
 	m.mu.Unlock()
 	for _, env := range envs {
 		m.publish(env)
 	}
+}
+
+// deepestFirstLocked is every session, a sub-agent before its parent. Caller
+// holds m.mu.
+func (m *Materializer) deepestFirstLocked() []*sessionState {
+	depth := make(map[string]int, len(m.sessions))
+	states := make([]*sessionState, 0, len(m.sessions))
+	for id, st := range m.sessions {
+		states = append(states, st)
+		seen := map[string]bool{id: true}
+		for p := st.parentID; p != "" && !seen[p]; {
+			seen[p] = true
+			depth[id]++
+			parent, ok := m.sessions[p]
+			if !ok {
+				break
+			}
+			p = parent.parentID
+		}
+	}
+	slices.SortFunc(states, func(a, b *sessionState) int {
+		return cmp.Or(cmp.Compare(depth[b.sessionID], depth[a.sessionID]), cmp.Compare(a.sessionID, b.sessionID))
+	})
+	return states
 }
 
 // WithdrawPermission closes one permission ask the materializer still holds,

@@ -571,6 +571,22 @@ describe("eventToUpdates: one live event at a time", () => {
 		]);
 	});
 
+	it("keeps a turn cut short by a restart failed through the idle, with one reason", () => {
+		const message = "The agent process restarted before this turn ended.";
+		const { updates } = foldEnvelopeEvents([
+			{
+				sessionId: "s1",
+				epoch: "e1",
+				seq: 1,
+				event: { kind: "error", message, code: "process_restarted" },
+			},
+			{ sessionId: "s1", epoch: "e1", seq: 2, event: { kind: "status", status: "idle" } },
+		]);
+		const states = updates.filter((u) => u.type === MessageUpdateType.TurnState);
+		expect(states).toHaveLength(2);
+		for (const state of states) expect(state).toMatchObject({ state: "failed", reason: message });
+	});
+
 	it("keeps the hint on the failed turn through the idle that follows the error event", () => {
 		// The real order (pinned by the real-opencode IT): the error event, then
 		// the idle. The caller tracks the framed reason the event left behind,

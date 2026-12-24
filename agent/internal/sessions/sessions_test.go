@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -589,26 +590,70 @@ func TestForgetAsksOfADeletedSessionAndItsSubagents(t *testing.T) {
 	}
 }
 
-// A process that restarted says nothing of the turns it was running.
+// A process that restarted says nothing of the turns it was running. They end
+// as failed: an idle alone reads as success.
 func TestWithdrawPendingEndsRunningTurns(t *testing.T) {
 	m := New(newFakeBackend(), policy.Default())
 	m.Track("/ws", backend.Session{ID: "busy", Status: backend.StatusBusy})
 	m.Track("/ws", backend.Session{ID: "waiting", Status: backend.StatusRetry})
+	m.Track("/ws", backend.Session{ID: "failing", Status: backend.StatusBusy})
 	m.Track("/ws", backend.Session{ID: "quiet", Status: backend.StatusIdle})
+	m.ApplyBackendEvent(context.Background(), backend.BackendEvent{WorkspaceDir: "/ws", SessionID: "failing",
+		Event: backend.Event{Kind: backend.EventError, ErrorMessage: "its own"}})
+	<-m.Events()
 	m.WithdrawPending()
-	said := map[string]backend.SessionStatus{}
+	said := map[string][]string{}
 	for len(m.Events()) > 0 {
 		env := <-m.Events()
-		if env.Event.Kind == backend.EventStatus {
-			said[env.SessionID] = env.Event.Status
+		switch env.Event.Kind {
+		case backend.EventStatus:
+			said[env.SessionID] = append(said[env.SessionID], string(env.Event.Status))
+		case backend.EventError:
+			said[env.SessionID] = append(said[env.SessionID], env.Event.ErrorCode+": "+env.Event.ErrorMessage)
 		}
 	}
-	if len(said) != 2 || said["busy"] != backend.StatusIdle || said["waiting"] != backend.StatusIdle {
-		t.Errorf("announced = %v, want idle for the two that were running", said)
+	restarted := "process_restarted: The agent process restarted before this turn ended."
+	want := map[string][]string{
+		"busy":    {restarted, "idle"},
+		"waiting": {restarted, "idle"},
+		// it had already said why
+		"failing": {"idle"},
 	}
-	for _, id := range []string{"busy", "waiting"} {
+	if !reflect.DeepEqual(said, want) {
+		t.Errorf("announced = %v, want %v", said, want)
+	}
+	for _, id := range []string{"busy", "waiting", "failing"} {
 		if got, _ := m.Status(id); got != backend.StatusIdle {
 			t.Errorf("%s status = %q, want idle", id, got)
+		}
+	}
+}
+
+// Every ask goes first, then a sub-agent ends before its parent, whatever the
+// map's order.
+func TestWithdrawPendingEndsSubAgentsFirst(t *testing.T) {
+	for range 20 {
+		m := New(newFakeBackend(), policy.Default())
+		m.Track("/ws", backend.Session{ID: "a-root", Status: backend.StatusBusy})
+		m.Track("/ws", backend.Session{ID: "b-child", ParentID: "a-root", Status: backend.StatusBusy})
+		m.Track("/ws", backend.Session{ID: "c-grandchild", ParentID: "b-child", Status: backend.StatusBusy})
+		m.ApplyBackendEvent(context.Background(), backend.BackendEvent{WorkspaceDir: "/ws", SessionID: "a-root",
+			Event: backend.Event{Kind: backend.EventPermissionAsked, Request: &backend.PermissionRequest{ID: "p", SessionID: "a-root", Tool: "edit"}}})
+		for len(m.Events()) > 0 {
+			<-m.Events()
+		}
+		m.WithdrawPending()
+		var order []string
+		for len(m.Events()) > 0 {
+			env := <-m.Events()
+			order = append(order, env.SessionID+" "+string(env.Event.Kind))
+		}
+		want := []string{"a-root permission.replied",
+			"c-grandchild error", "c-grandchild status",
+			"b-child error", "b-child status",
+			"a-root error", "a-root status"}
+		if !reflect.DeepEqual(order, want) {
+			t.Fatalf("order = %v, want %v", order, want)
 		}
 	}
 }
