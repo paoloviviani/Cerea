@@ -41,6 +41,8 @@ export interface Returned {
 	files: File[];
 	dictated: boolean;
 	lostFiles: boolean;
+	/** Text given back just before, which `text` now holds too. */
+	replaces?: string;
 }
 
 export interface WaitingHost {
@@ -203,16 +205,16 @@ export class WaitingMessages {
 	abandon(chat: string): void {
 		this.#gone.add(chat);
 		const rows = this.#unsent(chat);
+		const files = rows.flatMap((row) => this.#files.get(row.id) ?? []);
+		const lost = rows.filter((row) => row.uploads.length > 0 && !this.#files.has(row.id));
+		for (const row of this.#stored[chat] ?? []) this.#files.delete(row.id);
 		this.#stored = { ...this.#stored, [chat]: [] };
 		if (!rows.length) return;
-		const files = rows.flatMap((row) => this.#files.get(row.id) ?? []);
 		this.#host.giveBack(chat, {
 			text: rows.flatMap((row) => row.text ?? []).join("\n\n"),
 			files,
 			dictated: rows.some((row) => row.dictated),
-			lostFiles: rows.some(
-				(row) => row.files.length > 0 || (row.uploads.length > 0 && !this.#files.has(row.id))
-			),
+			lostFiles: lost.length > 0 || rows.some((row) => row.files.length > 0),
 		});
 	}
 
@@ -240,8 +242,11 @@ export class WaitingMessages {
 			{ id: messageId, chat, text, files: files.length, busy: true },
 		];
 		const giveBack = () => {
-			this.#unkeep(messageId);
-			this.#host.giveBack(chat, { text, files, dictated, lostFiles: false });
+			// Left, with the text already in that chat's draft: it stays as it is.
+			const kept = this.#adding.find((item) => item.id === messageId)?.kept;
+			const stays = kept && !this.#host.showing(chat);
+			if (!stays) this.#unkeep(messageId);
+			this.#host.giveBack(chat, { text: stays ? "" : text, files, dictated, lostFiles: false });
 		};
 		const store = async () => {
 			let uploads: string[] = [];
@@ -323,10 +328,27 @@ export class WaitingMessages {
 
 	async edit(chat: string, id: string): Promise<void> {
 		const content = await this.#withdraw(chat, id);
-		if (content) await this.#return(chat, [content]);
+		if (content) {
+			this.#giveText(chat, [content]);
+			await this.#return(chat, [content]);
+		}
 		await this.refresh(chat);
 	}
 
+	/**
+	 * Puts the text of what was taken back in the box at once, before anything else can fail.
+	 * `before` is what an earlier call gave for the first of them.
+	 */
+	#giveText(chat: string, contents: WaitingContent[], before = ""): string {
+		const text = contents.flatMap((content) => content.text ?? []).join("\n\n");
+		if (text === before) return text;
+		const dictated = contents.some((content) => content.dictated);
+		const replaces = before || undefined;
+		this.#host.giveBack(chat, { text, files: [], dictated, lostFiles: false, replaces });
+		return text;
+	}
+
+	/** Puts the files of what was taken back into the box; the text is there already. */
 	async #return(chat: string, contents: WaitingContent[]): Promise<void> {
 		const files: File[] = [];
 		let lostFiles = false;
@@ -347,12 +369,9 @@ export class WaitingMessages {
 			if (content.files.length) lostFiles = true;
 			removeUploads(content.uploads.map((upload) => upload.id));
 		}
-		this.#host.giveBack(chat, {
-			text: contents.flatMap((content) => content.text ?? []).join("\n\n"),
-			files,
-			dictated: contents.some((content) => content.dictated),
-			lostFiles,
-		});
+		if (files.length || lostFiles) {
+			this.#host.giveBack(chat, { text: "", files, dictated: false, lostFiles });
+		}
 	}
 
 	/** Reads the chat's list again; calls while one reading runs make one more after it. */
@@ -389,6 +408,7 @@ export class WaitingMessages {
 			(row) => !items.some((item) => item.id === row.id)
 		);
 		if (gone.length && !(await this.#host.reload(chat))) return;
+		for (const row of gone) this.#files.delete(row.id);
 		// The load may have found the chat deleted.
 		if (version !== this.#version || this.#gone.has(chat)) return;
 		this.#setRows(chat, items);
@@ -416,11 +436,15 @@ export class WaitingMessages {
 			if (Date.now() - seen.at < waitingHold.ms) return;
 		}
 		const taken: WaitingContent[] = [];
+		let given = "";
 		for (const row of held) {
 			const content = await this.#withdraw(chat, row.id);
 			// Another tab has the oldest: it takes the others too.
 			if (!content && !taken.length) return;
-			if (content) taken.push(content);
+			if (content) {
+				taken.push(content);
+				given = this.#giveText(chat, taken, given);
+			}
 		}
 		this.#heldSince.delete(chat);
 		this.#stopped.delete(chat);

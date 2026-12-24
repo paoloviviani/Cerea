@@ -172,3 +172,28 @@ export function keepUnsentSendAsDraft(
 	writeComposerDraft(key, kept);
 	return kept;
 }
+
+/**
+ * Takes a text kept by `keepUnsentSendAsDraft` out of the draft again, wherever it now stands as a
+ * whole block: others may have been put ahead of it since. Returns the draft.
+ */
+export function dropUnsentDraft(
+	key: string,
+	sent: string,
+	typed = readComposerDraft(key) ?? ""
+): string {
+	let rest = "";
+	if (!isSentDraft(typed, sent)) {
+		const blocks = `\n\n${typed}\n\n`;
+		const block = `\n\n${sent}\n\n`;
+		const at = blocks.indexOf(block);
+		if (at < 0) {
+			clearSentComposerDraft(key, sent);
+			return typed;
+		}
+		rest = `${blocks.slice(0, at)}\n\n${blocks.slice(at + block.length)}`.slice(2, -2);
+	}
+	if (rest) writeComposerDraft(key, rest);
+	else clearComposerDraft(key);
+	return rest;
+}

@@ -6,6 +6,19 @@ import {
 	type Returned,
 	type WaitingHost,
 } from "./waitingMessages.svelte.ts";
+import {
+	chatDraftKey,
+	clearAllComposerDrafts,
+	dropUnsentDraft,
+	keepUnsentSendAsDraft,
+	readComposerDraft,
+	writeComposerDraft,
+} from "./composerDraft.ts";
+
+vi.mock("#lib/utils/apiSend.ts", async (original) => ({
+	...(await original<typeof import("./apiSend.ts")>()),
+	uploadAttachments: async () => ["up"],
+}));
 
 type Row = Record<string, unknown> & { id: string };
 
@@ -29,6 +42,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 async function answer(url: string, init: RequestInit = {}) {
 	const method = init.method ?? "GET";
+	// No upload can be read back: only a file the page kept returns.
+	if (url.includes("/uploads/")) return json({ code: "not_found", detail: "gone" }, 404);
 	const [, chat, id] = /conversations\/([^/]+)\/waiting-messages\/?([^/]*)$/.exec(url) ?? [];
 	requests.push(`${method} ${chat}`);
 	await gates.get(`${method} ${chat}`);
@@ -36,6 +51,7 @@ async function answer(url: string, init: RequestInit = {}) {
 	if (method === "GET") return json({ items: rows });
 	if (method === "POST") {
 		const body = JSON.parse(init.body as string);
+		if (body.text === "refused") return json({ code: "limit_reached", detail: "full" }, 429);
 		const made = row(body.messageId, { text: body.text, waitsFor: body.waitsFor });
 		server.set(chat, [...rows, made]);
 		return json(made, 201);
@@ -60,7 +76,10 @@ const gate = (key: string) => {
 
 let current = "a";
 let messages: ReturnType<WaitingHost["messages"]> = [];
-const draft = new Map<string, string[]>();
+/** A chat's draft as the page keeps it, with the page's own functions. */
+const draft = (chat: string) => readComposerDraft(chatDraftKey(chat)) ?? "";
+const unkeep = (chat: string, text: string) => void dropUnsentDraft(chatDraftKey(chat), text);
+const keep = (chat: string, text: string) => void keepUnsentSendAsDraft(chatDraftKey(chat), text);
 const returned: (Returned & { chat: string })[] = [];
 const failed: string[] = [];
 
@@ -68,13 +87,13 @@ function make() {
 	return new WaitingMessages({
 		showing: (chat) => chat === current,
 		messages: () => messages,
-		giveBack: (chat, what) => returned.push({ chat, ...what }),
-		keep: (chat, text) => draft.set(chat, [text, ...(draft.get(chat) ?? [])]),
-		unkeep: (chat, text) =>
-			draft.set(
-				chat,
-				(draft.get(chat) ?? []).filter((kept) => kept !== text)
-			),
+		giveBack: (chat, what) => {
+			returned.push({ chat, ...what });
+			if (what.replaces) unkeep(chat, what.replaces);
+			if (what.text) keep(chat, what.text);
+		},
+		keep,
+		unkeep,
 		reload: async () => true,
 		failed: (sentence) => failed.push(sentence),
 	});
@@ -95,7 +114,7 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", vi.fn(answer));
 	server.clear();
 	gates.clear();
-	draft.clear();
+	clearAllComposerDrafts();
 	requests.length = returned.length = failed.length = 0;
 	current = "a";
 	messages = [];
@@ -166,7 +185,28 @@ describe("held messages", () => {
 
 		await waiting.refresh("a");
 
-		expect(returned.map((r) => r.text)).toEqual(["one\n\ntwo"]);
+		expect(draft("a")).toBe("one\n\ntwo");
+	});
+
+	it("are in the box as each is taken back, ahead of the files", async () => {
+		server.set("a", held());
+		const waiting = make();
+		waiting.stopping("a");
+		await waiting.refresh("a");
+		server.set("a", held());
+		returned.length = 0;
+		clearAllComposerDrafts();
+		const letGo = gate("DELETE a");
+		waiting.stopping("a");
+		const done = waiting.refresh("a");
+		await vi.waitFor(() => expect(requests.at(-1)).toBe("DELETE a"));
+		letGo();
+		const second = gate("DELETE a");
+
+		await vi.waitFor(() => expect(draft("a")).toBe("one"));
+		second();
+		await done;
+		expect(draft("a")).toBe("one\n\ntwo");
 	});
 
 	it("are left a while to that tab by another, then taken by one alone", async () => {
@@ -180,7 +220,7 @@ describe("held messages", () => {
 		await other.refresh("a");
 		await Promise.all([waiting.refresh("a"), other.refresh("a")]);
 
-		expect(returned.map((r) => r.text)).toEqual(["one\n\ntwo"]);
+		expect(draft("a")).toBe("one\n\ntwo");
 	});
 
 	it("are not taken by a hidden tab", async () => {
@@ -219,11 +259,39 @@ describe("a message the server does not have yet", () => {
 		const second = add(waiting, "a", "second");
 
 		waiting.keepUnsent("a");
-		expect(draft.get("a")).toEqual(["first", "second"]);
+		expect(draft("a")).toBe("first\n\nsecond");
 
 		letGo();
 		await Promise.all([first, second]);
-		expect(draft.get("a")).toEqual([]);
+		expect(draft("a")).toBe("");
+	});
+
+	it("leaves no copy and no sent text when something was put ahead of it", async () => {
+		const waiting = make();
+		const letGo = gate("POST a");
+		const sent = add(waiting, "a", "sent");
+		const refused = add(waiting, "a", "refused");
+		waiting.keepUnsent("a");
+		keep("a", "ahead");
+
+		letGo();
+		await Promise.all([sent, refused]);
+
+		expect(draft("a")).toBe("refused\n\nahead");
+	});
+
+	it("leaves the draft alone when refused while another chat is on screen", async () => {
+		const waiting = make();
+		const letGo = gate("POST a");
+		const refused = add(waiting, "a", "refused");
+		waiting.keepUnsent("a");
+		writeComposerDraft(chatDraftKey("a"), "ahead\n\nrefused\n\nbehind");
+		current = "b";
+
+		letGo();
+		await refused;
+
+		expect(draft("a")).toBe("ahead\n\nrefused\n\nbehind");
 	});
 
 	it("counts as expected, a Stop and send does not", async () => {
@@ -246,10 +314,46 @@ describe("a deleted chat", () => {
 
 		waiting.abandon("a");
 
-		expect(returned.map((r) => r.text)).toEqual(["one\n\ntwo"]);
+		expect(draft("a")).toBe("one\n\ntwo");
 		expect(waiting.has("a")).toBe(false);
 		requests.length = 0;
 		await waiting.refresh("a");
 		expect(requests).toEqual([]);
 	});
+});
+
+describe("the files of a message this page stored", () => {
+	const upload = { id: "up", name: "a.txt", type: "text/plain", size: 1 };
+
+	it.each(["left the list as sent", "were given back with a deleted chat"])(
+		"are let go once they %s",
+		async (how) => {
+			const waiting = make();
+			await waiting.add(
+				"a",
+				{
+					text: "with a file",
+					files: [new File(["x"], "a.txt")],
+					dictated: false,
+					waitsFor: "r",
+					timezone: "UTC",
+					abilities: [],
+				},
+				Promise.resolve(true)
+			);
+			const [stored] = server.get("a") ?? [];
+			if (how === "left the list as sent") {
+				server.set("a", []);
+				await waiting.refresh("a");
+			} else waiting.abandon("a");
+			returned.length = 0;
+
+			// Only a kept file could come back without its upload being read.
+			server.set("a", [{ ...stored, uploads: [upload] }]);
+			await waiting.edit("a", stored.id);
+
+			expect(returned.flatMap((r) => r.files)).toEqual([]);
+			expect(returned.some((r) => r.lostFiles)).toBe(true);
+		}
+	);
 });
