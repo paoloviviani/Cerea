@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // galopin no longer runs a browser of its own. A computer set up by an older one still has its
@@ -106,5 +107,5 @@ func retireStandaloneBrowser(mcpPath, stateDir string, logf func(string, ...any)
 	if kept != "" {
 		kept = "; your sign-ins stay in " + kept + " until you run 'galopin browser disable --remove-profile'"
 	}
-	logf("browser: removed %v from %s: %s%s", standalone, mcpPath, noOwnBrowser, kept)
+	logf("browser: removed \"%s\" from %s: %s%s", strings.Join(standalone, "\" and \""), mcpPath, noOwnBrowser, kept)
 }
