@@ -110,7 +110,19 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/browser/computers`                                              | GET                   | computers whose browser is ready            | 2     |
 | `/api/v3/browser/default`                                                | PUT                   | default computer for browsing               | 2     |
 | `/api/v3/browser/open`                                                   | POST                  | open a page on a computer                   | 2     |
-| `/api/v3/projects`                                                       | GET                   | the user's projects, read only              | 1     |
+| `/api/v3/projects`                                                       | GET POST              | the user's projects: list, create           | 0     |
+| `/api/v3/projects/[id]`                                                  | GET PATCH DELETE      | read, change, delete                        | 0     |
+| `/api/v3/projects/[id]/conversations`                                    | GET                   | own chats in it                             | 0     |
+| `/api/v3/projects/[id]/conversations/[conversationId]`                   | DELETE                | take a chat out                             | 0     |
+| `/api/v3/projects/[id]/files`                                            | GET POST              | project files: list, add                    | 0     |
+| `/api/v3/projects/[id]/files/[fileId]`                                   | PATCH DELETE          | pin, remove                                 | 0     |
+| `/api/v3/projects/[id]/files/[fileId]/retry`                             | POST                  | read a failed file again                    | 0     |
+| `/api/v3/projects/[id]/members`                                          | POST DELETE           | share and unshare                           | 0     |
+| `/api/v3/projects/[id]/memory`                                           | GET POST              | shared notes: list, add                     | 0     |
+| `/api/v3/projects/[id]/memory/[noteId]`                                  | PATCH DELETE          | change, delete                              | 0     |
+| `/api/v3/projects/[id]/past-chats`                                       | GET POST              | past-chats index, reindex                   | 0     |
+| `/api/v3/projects/[id]/past-chats/retry`                                 | POST                  | retry failures                              | 0     |
+| `/api/v3/projects/past-chats-models`                                     | GET                   | embedding models for the index              | 0     |
 | `/api/v3/conversations`                                                  | GET POST DELETE       | list and search; create; delete all         | 1     |
 | `/api/v3/conversations/[id]`                                             | GET PATCH DELETE      | settings and state; change; delete          | 1     |
 | `/api/v3/conversations/[id]/title`                                       | POST                  | regenerate the title                        | 1     |
