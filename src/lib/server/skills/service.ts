@@ -493,6 +493,13 @@ export async function skillsAvailable(userId?: OwnerKey): Promise<boolean> {
 	}
 }
 
+/** A refusal for a name the owner already uses. */
+export class SkillNameTakenError extends SkillValidationError {}
+
+function nameTaken(name: string): never {
+	throw new SkillNameTakenError(`you already have a skill named \`${name}\``);
+}
+
 function toSkill(
 	userId: OwnerKey,
 	parsed: ParsedSkill,
@@ -529,7 +536,7 @@ export async function createSkill(userId: OwnerKey, content: string): Promise<Sk
 		{ userId: await ownerFilterValue(userId), name: parsed.name, ...USER_SCOPE },
 		{ projection: { _id: 1 } }
 	);
-	if (existing) invalid(`you already have a skill named \`${parsed.name}\``);
+	if (existing) nameTaken(parsed.name);
 	const skill = toSkill(await writeOwnerKey(userId), parsed, content);
 	await collections.skills.insertOne(skill);
 	return skill;
@@ -550,7 +557,7 @@ export async function createSkillFromZip(userId: OwnerKey, zip: Uint8Array): Pro
 		{ userId: await ownerFilterValue(userId), name: parsed.name, ...USER_SCOPE },
 		{ projection: { _id: 1 } }
 	);
-	if (existing) invalid(`you already have a skill named \`${parsed.name}\``);
+	if (existing) nameTaken(parsed.name);
 	const skill = toSkill(await writeOwnerKey(userId), parsed, archive.content, archive.files);
 	await collections.skills.insertOne(skill);
 	return skill;
@@ -587,7 +594,7 @@ export async function updateSkill(
 				{ userId: await ownerFilterValue(userId), name: parsed.name, ...USER_SCOPE },
 				{ projection: { _id: 1 } }
 			);
-			if (clash) invalid(`you already have a skill named \`${parsed.name}\``);
+			if (clash) nameTaken(parsed.name);
 			set.name = parsed.name;
 		}
 		set.description = parsed.description;

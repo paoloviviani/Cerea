@@ -2203,6 +2203,20 @@ export async function addShare(
 	);
 }
 
+/** Stop sharing with one recipient; the owner's. False when it was not shared with them. */
+export async function removeShare(
+	storeId: string,
+	caller: Caller,
+	share: { kind: "user" | "group"; principal: string }
+): Promise<boolean> {
+	const base = await reachableStore(storeId, caller, "owner");
+	const result = await collections.vectorStores.updateOne(
+		{ _id: base._id },
+		{ $pull: { shares: { kind: share.kind, principal: share.principal } } }
+	);
+	return result.modifiedCount > 0;
+}
+
 export function newDocumentId(): string {
 	return randomUUID();
 }
