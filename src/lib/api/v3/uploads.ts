@@ -60,7 +60,7 @@ export const createUploadEndpoint = defineEndpoint({
 			"Upload-Length": { description: "The file's size in bytes, at least 1.", required: true },
 			"Upload-Metadata": {
 				description:
-					"`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. Text that is not UTF-8 (Latin-1 or windows-1252, say) is taken only with a text type in `filetype`, so declare one, such as `text/plain`, for a text file. `purpose` is `message` (the default), `code_output` (a file a code run made, which may be of any type and is only for answering that run) or `recording` (audio or video, up to 25 MB, only for `POST /tools/transcripts`).",
+					"`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. Text that is not UTF-8 (Latin-1 or windows-1252, say) is taken only with a text type in `filetype`, so declare one, such as `text/plain`, for a text file. `purpose` is `message` (the default), `code_output` (a file a code run made, which may be of any type and is only for answering that run), `recording` (audio or video, up to 25 MB, only for `POST /tools/transcripts`) or `knowledge` (what a knowledge base accepts, up to 20 MB, only for `POST /knowledge-bases/{id}/documents`; it takes text in any single-byte encoding, whatever `filetype` says).",
 				required: true,
 			},
 		},

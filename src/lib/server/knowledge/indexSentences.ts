@@ -26,6 +26,8 @@ export const INDEX_SENTENCES = {
 	quotaReader: "The file was stored without text because your usage quota is used up.",
 	localFoundNothing:
 		"The local reader found no text in this document. It may be empty, or hold only images or drawings.",
+	endpointFoundNothing:
+		"The configured OCR endpoint returned no text for this document — it may be blank, corrupted, or a file the endpoint could not parse.",
 	needsOcr:
 		"This document has no readable text. A scan needs an OCR model — this deployment's own reader reads text layers only.",
 } as const;

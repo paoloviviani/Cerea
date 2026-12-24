@@ -168,6 +168,15 @@ export async function createUpload(
 			`${input.name} is too large: recordings are limited to ${MAX_AUDIO_ATTACHMENT_BYTES / 1024 / 1024} MB.`
 		);
 	}
+	if (input.purpose === "knowledge") {
+		const { MAX_UPLOAD_BYTES } = await import("#lib/server/knowledge/service.ts");
+		if (input.size > MAX_UPLOAD_BYTES) {
+			throw new ApiProblem(
+				"file_too_large",
+				`Files are limited to ${Math.floor(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`
+			);
+		}
+	}
 
 	return inTurn(userId, async () => {
 		const minted = await mintUploadTicket({ userId, maxSize: input.size });
@@ -407,6 +416,15 @@ async function checkBytes(userId: OwnerKey, row: Row): Promise<void> {
 	const anyType = purpose === "code_output";
 	// Video too, which no message takes: the transcription's own judgement of the bytes.
 	const recording = purpose === "recording" ? await classifyMedia(bytes, name) : null;
+	// A base's own judgement, in its own words: what a message takes is not what a base indexes.
+	if (purpose === "knowledge") {
+		const { knowledgeUploadMime, refusalMessage } =
+			await import("#lib/server/files/knowledgeUpload.ts");
+		const accepted = await knowledgeUploadMime(bytes, name);
+		return settleBytes(userId, row, accepted ?? "application/octet-stream", {
+			...(accepted ? {} : { code: "unsupported_file_type", detail: refusalMessage(bytes) }),
+		});
+	}
 	const mime =
 		recording?.mime ??
 		(classified.kind === "unsupported" && anyType
@@ -431,6 +449,17 @@ async function checkBytes(userId: OwnerKey, row: Row): Promise<void> {
 			detail: `${name} is too large: files are limited to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB.`,
 		};
 	}
+	await settleBytes(userId, row, mime, error);
+}
+
+/** Records what the check of an upload's bytes found; a refused one gives up its bytes. */
+async function settleBytes(
+	userId: OwnerKey,
+	row: Row,
+	mime: string,
+	found: Partial<NonNullable<UserUpload["error"]>> | undefined
+): Promise<void> {
+	const error = found?.code ? (found as UserUpload["error"]) : undefined;
 	await collections.transferTickets.updateOne(
 		{ _id: row._id },
 		{
@@ -565,7 +594,11 @@ export async function takeUploads(
 	for (const row of rows) {
 		const { purpose } = row.userUpload;
 		if (purpose) {
-			const what = purpose === "code_output" ? "a code run's file" : "a recording to transcribe";
+			const what = {
+				code_output: "a code run's file",
+				recording: "a recording to transcribe",
+				knowledge: "a knowledge base document",
+			}[purpose];
 			throw new ApiProblem(
 				"invalid_request",
 				`${row.userUpload.name} was uploaded as ${what} and cannot be sent with a message.`,

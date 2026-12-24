@@ -1241,8 +1241,7 @@ async function extractDocumentDirect(options: {
 			ok: false,
 			kind: "no-text",
 			status: 422,
-			reason:
-				"The configured OCR endpoint returned no text for this document — it may be blank, corrupted, or a file the endpoint could not parse.",
+			reason: INDEX_SENTENCES.endpointFoundNothing,
 		};
 	}
 	return { ok: true, ...extracted };

@@ -210,7 +210,7 @@ export const addKnowledgeDocumentEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/knowledge-bases/{id}/documents",
 	summary:
-		"Add an uploaded file (`/uploads`). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
+		"Add an uploaded file (`/uploads`, with `purpose` `knowledge`, so that the upload is checked as a document). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
 	params,
 	body: z.object({ uploadId: z.string().max(64), title: z.string().max(500).optional() }),
 	maxBodyBytes: 4096,

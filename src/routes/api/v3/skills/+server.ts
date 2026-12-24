@@ -19,7 +19,7 @@ export const GET = apiRoute(listSkillsEndpoint, async ({ locals, query }) => {
 /** The user's own only: deployment skills are administration, which is not in this API. */
 export const POST = apiRoute(createSkillEndpoint, async ({ locals, body }) => {
 	const userId = userOf(locals)._id;
-	return toSkill(await skillWrite(() => createSkill(userId, body.content)));
+	return toSkill(await skillWrite(locals, () => createSkill(userId, body.content)));
 });
 
 export const fallback = apiMethodNotAllowed;
