@@ -480,7 +480,13 @@ describe("Recent: the Tools history", () => {
 		},
 	};
 
-	function mount(history = { runs: [second, first], nextCursor: null }, status = transcription) {
+	function mount(
+		history: { runs: ToolRunView[]; nextCursor: string | null } = {
+			runs: [second, first],
+			nextCursor: null,
+		},
+		status = transcription
+	) {
 		return renderWithApp(TranscriptionTool, { status, history }, { page: { data: {} } });
 	}
 
