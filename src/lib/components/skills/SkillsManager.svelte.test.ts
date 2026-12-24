@@ -33,93 +33,124 @@ let deploymentSkills = [DEPLOYMENT_SKILL];
 let calls: { url: string; method: string; body?: unknown }[] = [];
 let fileContents: Record<string, string> = {};
 
+/** `/api/v3`, answered by the same fake as the administrator's routes, in its own shapes. */
+async function v3(
+	old: (url: string, init?: { method?: string; body?: string | FormData }) => Promise<Response>,
+	url: string,
+	init?: { method?: string; body?: string | FormData }
+): Promise<Response> {
+	const { pathname, searchParams } = new URL(url, "http://x");
+	const path = searchParams.get("path");
+	const rest = pathname.split("/api/v3/skills")[1].replace(/^\/import$/, "");
+	const answer = await old(`/api/v2/skills${rest}${path ? `/${path}` : ""}`, init);
+	if (answer.status === 204 || !answer.ok) return answer;
+	const { data } = (await answer.json()) as { data: Record<string, unknown> };
+	if ("user" in data) {
+		const scoped = (rows: unknown, scope: string) =>
+			(rows as object[]).map((row) => ({ ...row, scope }));
+		return Response.json({
+			items: [...scoped(data.user, "user"), ...scoped(data.admin, "deployment")],
+			nextCursor: null,
+		});
+	}
+	return Response.json(data, { status: answer.status });
+}
+
 function installFetch() {
+	const old = vi.fn(async (url: string, init?: { method?: string; body?: string | FormData }) => {
+		const method = init?.method ?? "GET";
+		const isForm = init?.body instanceof FormData;
+		calls.push({
+			url,
+			method,
+			body: init?.body
+				? isForm
+					? init.body
+					: (JSON.parse(init.body as string) as unknown)
+				: undefined,
+		});
+		if (url.endsWith("/api/v2/skills")) {
+			if (method === "POST" && isForm) {
+				const form = init?.body as FormData;
+				const scope = form.get("scope") === "deployment" ? "deployment" : "user";
+				const created = {
+					id: "694444444444444444444444",
+					name: "imported-skill",
+					description: "Imported from a zip.",
+					enabled: true,
+					updatedAt: new Date().toISOString(),
+					files: ["scripts/helper.py", "references/notes.md"],
+				};
+				(scope === "deployment" ? deploymentSkills : userSkills).push(created as never);
+				return Response.json({ data: created }, { status: 201 });
+			}
+			if (method === "POST") {
+				const parsed = JSON.parse(init?.body as string) as {
+					content?: string;
+					scope?: string;
+				};
+				const created = {
+					id: "693333333333333333333333",
+					name: "new-skill",
+					description: "A new procedure.",
+					enabled: true,
+					updatedAt: new Date().toISOString(),
+					files: [] as string[],
+				};
+				(parsed.scope === "deployment" ? deploymentSkills : userSkills).push(created as never);
+				return Response.json({ data: created }, { status: 201 });
+			}
+			return Response.json({ data: { user: userSkills, admin: deploymentSkills } });
+		}
+		const fileMatch = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})\/files\/(.+)$/);
+		if (fileMatch) {
+			const [, id, path] = fileMatch;
+			const all = [...userSkills, ...deploymentSkills];
+			const skill = all.find((entry) => entry.id === id);
+			if (!skill) return new Response("null", { status: 404 });
+			if (method === "DELETE") {
+				skill.files = skill.files.filter((entry) => entry !== path);
+				return Response.json({ data: skill });
+			}
+			return Response.json({ data: { path, content: fileContents[path as string] ?? "" } });
+		}
+		const restoreMatch = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})\/restore$/);
+		if (restoreMatch && method === "POST") {
+			const skill = deploymentSkills.find((entry) => entry.id === restoreMatch[1]);
+			if (!skill) return new Response("null", { status: 404 });
+			skill.builtin = { changed: false, newerAvailable: false };
+			return Response.json({ data: skill });
+		}
+		const match = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})$/);
+		if (match) {
+			const all = [...userSkills, ...deploymentSkills];
+			const skill = all.find((entry) => entry.id === match[1]);
+			if (!skill) return new Response("null", { status: 404 });
+			if (method === "PATCH") {
+				const parsed = JSON.parse(init?.body as string) as { enabled?: boolean };
+				if (typeof parsed.enabled === "boolean") skill.enabled = parsed.enabled;
+				return Response.json({ data: skill });
+			}
+			if (method === "DELETE") {
+				userSkills = userSkills.filter((entry) => entry.id !== skill.id);
+				deploymentSkills = deploymentSkills.filter((entry) => entry.id !== skill.id);
+				return new Response(null, { status: 204 });
+			}
+			return Response.json({
+				data: { ...skill, content: `---\nname: ${skill.name}\ndescription: x\n---\n\nBody.` },
+			});
+		}
+		return new Response("null", { status: 404 });
+	});
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string, init?: { method?: string; body?: string | FormData }) => {
-			const method = init?.method ?? "GET";
-			const isForm = init?.body instanceof FormData;
-			calls.push({
-				url,
-				method,
-				body: init?.body
-					? isForm
-						? init.body
-						: (JSON.parse(init.body as string) as unknown)
-					: undefined,
-			});
-			if (url.endsWith("/api/v2/skills")) {
-				if (method === "POST" && isForm) {
-					const form = init?.body as FormData;
-					const scope = form.get("scope") === "deployment" ? "deployment" : "user";
-					const created = {
-						id: "694444444444444444444444",
-						name: "imported-skill",
-						description: "Imported from a zip.",
-						enabled: true,
-						updatedAt: new Date().toISOString(),
-						files: ["scripts/helper.py", "references/notes.md"],
-					};
-					(scope === "deployment" ? deploymentSkills : userSkills).push(created as never);
-					return Response.json({ data: created }, { status: 201 });
-				}
-				if (method === "POST") {
-					const parsed = JSON.parse(init?.body as string) as {
-						content?: string;
-						scope?: string;
-					};
-					const created = {
-						id: "693333333333333333333333",
-						name: "new-skill",
-						description: "A new procedure.",
-						enabled: true,
-						updatedAt: new Date().toISOString(),
-						files: [] as string[],
-					};
-					(parsed.scope === "deployment" ? deploymentSkills : userSkills).push(created as never);
-					return Response.json({ data: created }, { status: 201 });
-				}
-				return Response.json({ data: { user: userSkills, admin: deploymentSkills } });
-			}
-			const fileMatch = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})\/files\/(.+)$/);
-			if (fileMatch) {
-				const [, id, path] = fileMatch;
-				const all = [...userSkills, ...deploymentSkills];
-				const skill = all.find((entry) => entry.id === id);
-				if (!skill) return new Response("null", { status: 404 });
-				if (method === "DELETE") {
-					skill.files = skill.files.filter((entry) => entry !== path);
-					return Response.json({ data: skill });
-				}
-				return Response.json({ data: { path, content: fileContents[path as string] ?? "" } });
-			}
-			const restoreMatch = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})\/restore$/);
-			if (restoreMatch && method === "POST") {
-				const skill = deploymentSkills.find((entry) => entry.id === restoreMatch[1]);
-				if (!skill) return new Response("null", { status: 404 });
-				skill.builtin = { changed: false, newerAvailable: false };
-				return Response.json({ data: skill });
-			}
-			const match = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})$/);
-			if (match) {
-				const all = [...userSkills, ...deploymentSkills];
-				const skill = all.find((entry) => entry.id === match[1]);
-				if (!skill) return new Response("null", { status: 404 });
-				if (method === "PATCH") {
-					const parsed = JSON.parse(init?.body as string) as { enabled?: boolean };
-					if (typeof parsed.enabled === "boolean") skill.enabled = parsed.enabled;
-					return Response.json({ data: skill });
-				}
-				if (method === "DELETE") {
-					userSkills = userSkills.filter((entry) => entry.id !== skill.id);
-					deploymentSkills = deploymentSkills.filter((entry) => entry.id !== skill.id);
-					return new Response(null, { status: 204 });
-				}
-				return Response.json({
-					data: { ...skill, content: `---\nname: ${skill.name}\ndescription: x\n---\n\nBody.` },
-				});
-			}
-			return new Response("null", { status: 404 });
+			if (!url.includes("/api/v3/skills")) return old(url, init);
+			const answer = await v3(old, url, init);
+			// The call as it was made, for the assertions.
+			const last = calls.at(-1);
+			if (last) last.url = url;
+			return answer;
 		})
 	);
 }
@@ -157,7 +188,7 @@ describe("SkillsManager", () => {
 			calls.some(
 				(call) =>
 					call.method === "PATCH" &&
-					call.url.endsWith(`/api/v2/skills/${USER_SKILL.id}`) &&
+					call.url.endsWith(`/api/v3/skills/${USER_SKILL.id}`) &&
 					(call.body as { enabled?: boolean } | undefined)?.enabled === false
 			)
 		).toBe(true);
@@ -178,6 +209,27 @@ describe("SkillsManager", () => {
 		);
 		expect(importCall).toBeDefined();
 		expect((importCall?.body as FormData).get("file")).toBeInstanceOf(File);
+		expect(importCall?.url.endsWith("/api/v3/skills/import")).toBe(true);
+	});
+
+	it("shows the server's sentence for a refused import", async () => {
+		await vi.waitFor(() => expect(page.getByText("my-skill").elements()).not.toHaveLength(0));
+		await page.getByRole("button", { name: "Import a zip" }).click();
+		await vi.waitFor(() => expect(document.querySelector("#skill-zip")).not.toBeNull());
+		const input = document.querySelector("#skill-zip") as HTMLInputElement;
+		Object.defineProperty(input, "files", { value: [new File(["x"], "skill.zip")] });
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json(
+					{ code: "conflict", detail: "You already have a skill with this name." },
+					{ status: 409 }
+				)
+			)
+		);
+		await page.getByRole("button", { name: "Import skill" }).click();
+		await expect.element(page.getByText("You already have a skill with this name.")).toBeVisible();
 	});
 
 	it("lists a skill's bundled files and shows one's content on View", async () => {
@@ -206,7 +258,7 @@ describe("SkillsManager", () => {
 			calls.some(
 				(call) =>
 					call.method === "DELETE" &&
-					call.url.endsWith(`/api/v2/skills/${USER_SKILL.id}/files/scripts/helper.py`)
+					call.url.endsWith(`/api/v3/skills/${USER_SKILL.id}/files?path=scripts%2Fhelper.py`)
 			)
 		).toBe(true);
 	});
