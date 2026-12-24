@@ -67,7 +67,7 @@ const RESULT: PermissionRulesResult = {
 };
 
 function mount(
-	result: PermissionRulesResult | "404" | "stalled" = RESULT,
+	result: PermissionRulesResult | "unsupported" | "gone" | "stalled" = RESULT,
 	extra: {
 		policy?: Record<string, unknown>;
 		onreenroll?: () => void;
@@ -78,7 +78,10 @@ function mount(
 		device?: unknown;
 	} = {}
 ) {
-	if (result === "404") api.getPermissionRules.mockRejectedValue(new CodeApiError("gone", 404));
+	const refused = (code: string) => new CodeApiError("refused", 404, code);
+	if (result === "unsupported")
+		api.getPermissionRules.mockRejectedValue(refused("not_supported_by_computer"));
+	else if (result === "gone") api.getPermissionRules.mockRejectedValue(refused("not_found"));
 	else if (result === "stalled") api.getPermissionRules.mockRejectedValue(new Error("timed out"));
 	else api.getPermissionRules.mockResolvedValue(result);
 	return renderWithApp(PermissionsDialog, {
@@ -217,15 +220,15 @@ describe("the Permissions sheet: what reaches you", () => {
 		await expect.element(screen.getByTestId("permissions-loading")).toBeVisible();
 	});
 
-	it("says the machine's agent is too old when the read 404s", async () => {
-		const screen = await mount("404");
+	it("says the machine's agent is too old when it has no such op", async () => {
+		const screen = await mount("unsupported");
 		await expect
 			.element(screen.getByTestId("permissions-unavailable"))
 			.toMatchTextContent("too old");
 	});
 
-	it("says the machine did not answer on any other failed read", async () => {
-		const screen = await mount("stalled");
+	it.each(["stalled", "gone"] as const)("does not call it old when the read is %s", async (how) => {
+		const screen = await mount(how);
 		await expect
 			.element(screen.getByTestId("permissions-unavailable"))
 			.toMatchTextContent("has not answered");

@@ -43,9 +43,7 @@ import {
 	readOriginal,
 } from "#lib/server/projectDocuments.ts";
 import { LEGACY_SOURCE_PREFIX } from "#lib/server/projectFiles.ts";
-
-const LEGACY_UNREADABLE =
-	"The text of this file could not be found. Read it again, or remove it and add it once more.";
+import { INDEX_SENTENCES } from "#lib/server/knowledge/indexSentences.ts";
 
 /** What one legacy row becomes in the space, and the copy of its original. */
 async function migrateOne(
@@ -100,7 +98,7 @@ async function migrateOne(
 		chars: readable ? text.length : 0,
 		chunkCount: 0,
 		status: failed ? "failed" : "pending",
-		error: failed ? (row.failure?.reason ?? LEGACY_UNREADABLE) : "",
+		error: failed ? (row.failure?.reason ?? INDEX_SENTENCES.legacyUnreadable) : "",
 		embeddingModel: null,
 		indexedAt: null,
 		...(failed ? {} : { indexDeferred: true }),

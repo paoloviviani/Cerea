@@ -795,6 +795,27 @@ describe("messages and turns", () => {
 		]);
 	});
 
+	it("falls back from a native fork only when the computer cannot fork", async () => {
+		const { m, deviceId, sessionId } = await machine();
+		const input = {
+			computerId: deviceId,
+			agentId: sessionId,
+			prompt: "go",
+			carry: false,
+			native: true,
+		};
+		m.onOp("session.fork", () => {
+			throw new OpError("not_found", "session not found", { reason: "session_gone" });
+		});
+		expect((await api(handoff.POST, input)).body.code).toBe("not_found");
+		expect(ops(m, "session.create")).toEqual([]);
+		m.onOp("session.fork", () => {
+			throw new OpError("unsupported", 'unknown op "session.fork"');
+		});
+		expect((await api(handoff.POST, input)).status).toBe(201);
+		expect(ops(m, "session.create")).toHaveLength(1);
+	});
+
 	it("hands off to the same computer and to another of the user's, not to anyone else's", async () => {
 		const source = await machine();
 		const target = await machine();

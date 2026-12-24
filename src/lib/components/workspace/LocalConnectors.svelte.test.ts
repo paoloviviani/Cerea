@@ -408,6 +408,14 @@ describe("LocalConnectors", () => {
 				return undefined;
 			}
 		);
+		// The list the sidebar reads again stays unanswered until the check below is done.
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const answered = globalThis.fetch;
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (gone && String(input).includes("include=agents")) await held;
+			return answered(input, init);
+		});
 		codeDeviceList.devices = [{ id: "m2" }, { id: "other" }] as typeof codeDeviceList.devices;
 		const screen = await mount({ codeAgentsEnabled: true });
 		await expect
@@ -419,6 +427,7 @@ describe("LocalConnectors", () => {
 		expect(seen[0].url).toContain("/api/v3/computers?id=m2");
 		expect(asked[0]).toContain("ends coding agents on that computer");
 		await vi.waitFor(() => expect(codeDeviceList.devices.map((d) => d.id)).toEqual(["other"]));
+		release();
 		codeDeviceList.devices = [];
 	});
 

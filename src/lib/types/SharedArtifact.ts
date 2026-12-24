@@ -75,8 +75,10 @@ export interface SharedArtifact {
 	 * page its markup bundled with the files kept beside it (the digest of the owner's
 	 * content-addressed blob, made once when the link is made or moved; absent: the page is served
 	 * as it is). The blob is deleted with the link and counts as referenced for the sweep.
+	 * `versionId` (`agentVersionId`) names the version where the digest of its main file does not:
+	 * absent on a link made by digest, which shows the first version that has it.
 	 */
-	agent?: { fileId: ObjectId; bundleSha256?: string };
+	agent?: { fileId: ObjectId; versionId?: string; bundleSha256?: string };
 	snapshot: SharedSnapshot;
 	audience: ShareAudience;
 	/** Null is never. */

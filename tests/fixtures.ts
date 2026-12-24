@@ -463,6 +463,15 @@ export async function openComputers(page: Page): Promise<void> {
 }
 
 /**
+ * A computer's name in the sidebar's tree. Scoped there because the Agents start page names a
+ * computer too while it waits for Confirm; only what is on screen counts, as a phone may hold a
+ * second, hidden copy of the sidebar.
+ */
+export function sidebarComputer(page: Page, name: string) {
+	return page.getByTestId("device-row").getByText(name).filter({ visible: true });
+}
+
+/**
  * `goto` and `reload` resolve on the `load` event, which fires while the server-rendered page is
  * already visible but not yet interactive: a click in that gap hits markup with no handler and is
  * lost. (The shell used to hold `load` back with an <img> logo, which hid the race.) The root layout

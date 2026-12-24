@@ -1,8 +1,7 @@
 import type { RequestHandler } from "./$types";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
-import { openAppPage } from "#lib/server/execution/deliverables.ts";
-import { appsAllowedFor } from "#lib/server/mcp/appsPolicy.ts";
+import { openCardPage } from "#lib/server/mcp/apps/cardRoutes.ts";
 import { error } from "@sveltejs/kit";
 import { Readable } from "node:stream";
 import { ObjectId } from "mongodb";
@@ -30,13 +29,10 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	);
 	if (!conversation) error(404, "Conversation not found");
 
-	const page = await openAppPage(conversationId, sha256.data);
-	if (!page) error(404, "Not found");
 	// The connector is the one recorded with the stored page on the server, not anything the browser says.
-	if (!locals.user || !(await appsAllowedFor(page.connector, locals.user._id))) {
-		page.stream.destroy();
-		error(403, "Apps are not allowed here");
-	}
+	const page = await openCardPage(conversationId, sha256.data, locals.user?._id);
+	if (page === "missing") error(404, "Not found");
+	if (page === "not_allowed") error(403, "Apps are not allowed here");
 
 	return new Response(Readable.toWeb(page.stream) as ReadableStream, {
 		headers: {

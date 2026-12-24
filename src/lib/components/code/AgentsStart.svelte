@@ -34,6 +34,7 @@
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonCard from "#lib/components/skeleton/SkeletonCard.svelte";
 	import NewAgentSession from "./NewAgentSession.svelte";
+	import PendingComputers from "./PendingComputers.svelte";
 	import LucidePlus from "~icons/lucide/plus";
 	import LucideCodeXml from "~icons/lucide/code-xml";
 
@@ -129,6 +130,7 @@
 				{m["code.nav.new_session"]()}
 			</button>
 		</div>
+		<PendingComputers askReject />
 		{#if allOffline}
 			<p class="text-sm text-ink-muted" data-testid="agents-start-offline">
 				{m["code.start.all_offline"]()}

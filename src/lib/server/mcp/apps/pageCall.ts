@@ -10,7 +10,7 @@ import { getToolUiMeta } from "../tools";
 import { decide } from "#lib/server/approval/decide.ts";
 import { runsWithoutAsking } from "../readOnlyTool";
 import { McpAppError, resolveAppServer } from "./resource";
-import { pageCallAllowed } from "./pageCallLimit";
+import { pageCallAllowed, pageCallWaitMs } from "./pageCallLimit";
 import { approvalHash, consumeApproval, issueApproval } from "./pageApprovals";
 
 /**
@@ -59,6 +59,8 @@ export type PageCallOutcome =
 				| "needs_input"
 				| "failed";
 			message: string;
+			/** For `rate_limited`: how long until the same call would be allowed. */
+			retryAfterMs?: number;
 			/** For `approval_required`: what the card asks about. */
 			approval?: { id: string; tool: string; server: string; toolName: string };
 	  };
@@ -148,10 +150,12 @@ export async function callToolFromPage(input: PageCallInput): Promise<PageCallOu
 		const hash = approvalHash({ userId, connector, tool, args });
 		if (!approval) {
 			// The 409 path costs something too: asking is rate limited like calling.
-			if (!pageCallAllowed(`${conversation._id.toString()}|${userId?.toString() ?? ""}|ask`)) {
+			const askKey = `${conversation._id.toString()}|${userId?.toString() ?? ""}|ask`;
+			if (!pageCallAllowed(askKey)) {
 				return {
 					ok: false,
 					status: 429,
+					retryAfterMs: pageCallWaitMs(askKey),
 					code: "rate_limited",
 					message: "This page is asking too often. Try again in a moment.",
 				};
@@ -194,10 +198,12 @@ export async function callToolFromPage(input: PageCallInput): Promise<PageCallOu
 		}
 	}
 
-	if (!pageCallAllowed(`${conversation._id.toString()}|${userId?.toString() ?? ""}`)) {
+	const callKey = `${conversation._id.toString()}|${userId?.toString() ?? ""}`;
+	if (!pageCallAllowed(callKey)) {
 		return {
 			ok: false,
 			status: 429,
+			retryAfterMs: pageCallWaitMs(callKey),
 			code: "rate_limited",
 			message: "This page is making calls too fast. Try again in a moment.",
 		};

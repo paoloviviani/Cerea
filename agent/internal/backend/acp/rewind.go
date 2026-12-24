@@ -142,7 +142,7 @@ func (b *Backend) Revert(ctx context.Context, workspaceDir, sessionID, messageID
 	}
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return fmt.Errorf("acp: unknown session %q", sessionID)
+		return unknownSession(sessionID)
 	}
 	st.mu.Lock()
 	if st.parentID != "" {
@@ -247,7 +247,7 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 	}
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return backend.Session{}, fmt.Errorf("acp: unknown session %q", sessionID)
+		return backend.Session{}, unknownSession(sessionID)
 	}
 	st.mu.Lock()
 	if st.parentID != "" {

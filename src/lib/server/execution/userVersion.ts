@@ -1,4 +1,6 @@
 import type { ObjectId } from "mongodb";
+import type { CodeExecutionOutput } from "#lib/types/CodeExecutionOutput.ts";
+import type { WithheldByPrivacy } from "#lib/types/Message.ts";
 import { collections } from "#lib/server/database.ts";
 import { markCurrentVersion, storeDeliverable } from "#lib/server/execution/deliverables.ts";
 import { attachmentNamed } from "#lib/server/execution/fileVersions.ts";
@@ -105,6 +107,9 @@ export async function storeUserVersion(options: {
 	side?: boolean;
 	/** Set on the new row (not on an existing one these bytes already had). */
 	rowFields: Record<string, unknown>;
+	/** See `storeDeliverable`: these two are kept on an existing row too. */
+	withheld?: WithheldByPrivacy;
+	appSave?: NonNullable<CodeExecutionOutput["appSaves"]>[number];
 }): Promise<UserVersionResult> {
 	const { conversationId, userId, name, mime, bytes, baseSha, tool, summary, messageId } = options;
 	const result = await storeDeliverable({
@@ -119,17 +124,15 @@ export async function storeUserVersion(options: {
 		messageId,
 		// The user's save: never part of an assistant turn's version (ADR 0135).
 		author: "user",
+		rowFields: options.rowFields,
+		withheld: options.withheld,
+		appSave: options.appSave,
 	});
 	if (!result.ok) return { ok: false, status: result.status, error: result.error };
 	const ref: PersistedDeliverableRef = { ...result.ref, uploaded: true };
 	// The same bytes as an earlier version of the name: that version is the newest now.
-	if (result.existing) {
-		if (!options.side) await markCurrentVersion(conversationId, name, ref.sha256);
-	} else {
-		await collections.codeExecutionOutputs.updateOne(
-			{ conversationId, name, sha256: ref.sha256 },
-			{ $set: options.rowFields }
-		);
+	if (result.existing && !options.side) {
+		await markCurrentVersion(conversationId, name, ref.sha256);
 	}
 	const runKey = userRunKey(tool, baseSha, ref.sha256);
 	await collections.codeRunFiles

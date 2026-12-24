@@ -11,6 +11,7 @@
 import { gateway, GatewayCallFailed } from "#lib/server/gatewayServer.ts";
 import { logger } from "#lib/server/logger.ts";
 import { applyPrefix } from "#lib/embeddingPrefix.ts";
+import { INDEX_SENTENCES } from "./indexSentences.ts";
 
 export interface Embedding {
 	index: number;
@@ -50,7 +51,7 @@ export async function embed(
 		for (let i = 0; i < texts.length; i++) {
 			const vector = byIndex.get(i);
 			if (!vector) {
-				throw new GatewayCallFailed(502, "The embedding response skipped an input.");
+				throw new GatewayCallFailed(502, INDEX_SENTENCES.embeddingSkipped);
 			}
 			out.push(vector);
 		}
@@ -60,6 +61,6 @@ export async function embed(
 			logger.warn({ err, model }, "knowledge_embed_failed");
 			throw err;
 		}
-		throw new GatewayCallFailed(502, "The embedding call could not be made.");
+		throw new GatewayCallFailed(502, INDEX_SENTENCES.embeddingFailed);
 	}
 }

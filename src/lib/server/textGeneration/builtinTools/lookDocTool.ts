@@ -13,6 +13,7 @@ import {
 import { getOrCreatePreview, previewOwner } from "#lib/server/office/previewStore.ts";
 import { logger } from "#lib/server/logger.ts";
 import { pdfNewsFor } from "#lib/server/pdfEditor/save.ts";
+import { markAppEditSeen } from "#lib/server/files/appEditNews.ts";
 import {
 	VERSION_PROPERTY,
 	branchOfCall,
@@ -375,6 +376,7 @@ export function createLookDocBuiltins(
 								).catch(() => null)
 							: null;
 					await news?.markSeen();
+					await markAppEditSeen(ctx.conversationId, file.name, file.sha256);
 					const shown = rendered.pages.map((p) => p.page);
 					const more = rendered.page_count - shown.length;
 					const formats = [...new Set(rendered.pages.map((p) => p.format.toUpperCase()))].join(

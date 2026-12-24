@@ -14,6 +14,7 @@ import {
 	type PictureState,
 } from "../mcp/pictureMessages";
 import type { ObjectId } from "mongodb";
+import { markAppEditSeen } from "#lib/server/files/appEditNews.ts";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 
 export const VIEW_IMAGE_TOOL_NAME = "view_image";
@@ -185,6 +186,7 @@ async function showImage(
 			const out = await sharp(bytes, SHARP_INPUT).metadata();
 			shown = { width: out.width ?? size.width, height: out.height ?? size.height };
 		}
+		await markAppEditSeen(conversationId, file.name, file.sha256);
 		const stored = metadata.orientation !== undefined && metadata.orientation !== 1;
 		const area = crop.box
 			? `region x ${crop.box.x}, y ${crop.box.y}, ${crop.box.width} x ${crop.box.height} px`

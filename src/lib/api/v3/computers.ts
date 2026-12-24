@@ -203,7 +203,9 @@ const computer = z
 			.describe("Such as `linux`, `darwin` or `windows`. Null until the computer has said."),
 		pending: z
 			.boolean()
-			.describe("It waits for the user's confirmation (`POST /computers/confirm`)."),
+			.describe(
+				"It waits for the user's confirmation. For a computer with coding agents (`agents.used`) that is a click in the web interface: open `<issuer>/code` in the browser, with `issuer` from the discovery document, and the `computer` event tells when it is done."
+			),
 		enrollAgain: openEnum(["issuer_changed", "revoked"])
 			.nullable()
 			.describe("It must be enrolled again on the computer itself."),
@@ -298,11 +300,11 @@ export const confirmComputerEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/computers/confirm",
 	summary:
-		"Confirm a waiting computer: the user's own proof that it is theirs. Ask them to check its name first; never confirm on your own.",
+		"Confirm a waiting computer: the user's own proof that it is theirs. A computer with coding agents is confirmed only in the web interface: an app gets `confirm_in_browser`, and opens `<issuer>/code` in the browser instead.",
 	recentSignIn: true,
 	body: ref,
 	maxBodyBytes: 4096,
-	errors: ["forbidden", "not_found", "computer_not_pending"],
+	errors: ["forbidden", "not_found", "confirm_in_browser", "computer_not_pending"],
 	response: computer,
 });
 

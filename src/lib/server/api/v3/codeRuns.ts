@@ -113,7 +113,8 @@ async function record(
 					conversationId,
 					claimKey,
 					// What a conversation keeps of runs' files in all.
-					MAX_DELIVERABLE_TOTAL_BYTES_PER_CONVERSATION
+					MAX_DELIVERABLE_TOTAL_BYTES_PER_CONVERSATION,
+					[undefined, "code_output"]
 				)
 			: undefined;
 	let recorded = false;
@@ -130,6 +131,7 @@ async function record(
 				mime: file.mime,
 				bytes,
 				messageId: run.messageId,
+				current: true,
 			});
 			// Over a limit: recorded as produced and not kept, as the web does.
 			fileRefs.push(

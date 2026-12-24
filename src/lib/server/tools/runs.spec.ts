@@ -139,6 +139,19 @@ describe("Tools history entries", () => {
 		expect(await countBlobs({ "metadata.conversation": toolRunOwnerKey(run._id) })).toBe(3);
 	});
 
+	it("keeps every result that callers holding the same copy add at once", async () => {
+		const user = new ObjectId();
+		const run = await make(user);
+		await Promise.all(
+			["en", "fr", "de"].map((language) =>
+				addToolRunResult(run, { options: { language }, payload: { text: language } })
+			)
+		);
+		const stored = must(await getToolRun(user, run._id.toString()));
+		expect(stored.results).toHaveLength(4);
+		expect(await countBlobs({ "metadata.conversation": toolRunOwnerKey(run._id) })).toBe(5);
+	});
+
 	it("drops the oldest result past the cap, with its blob", async () => {
 		const user = new ObjectId();
 		let run = await make(user, { options: { language: "l0" } });

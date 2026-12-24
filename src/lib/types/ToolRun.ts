@@ -45,6 +45,8 @@ export interface ToolRun extends Timestamps {
 	size: number;
 	sha256: string;
 	results: ToolRunResultRow[];
+	/** The results being made now, by key: see `claimToolResult`. */
+	running?: Record<string, { token: string; at: Date }>;
 }
 
 /** What the API shows of an entry. */

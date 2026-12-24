@@ -41,6 +41,7 @@ import {
 } from "./extractorResolution";
 import type { KnowledgeConfig, KnowledgeDocument, VectorStore } from "#lib/types/VectorStore.ts";
 import { indexErrorForUser } from "./indexError";
+import { INDEX_SENTENCES, notTextSentence } from "./indexSentences";
 import { appConfig } from "#lib/server/appConfig.ts";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -52,6 +53,13 @@ export class KnowledgeError extends Error {
 	) {
 		super(message);
 		this.name = "KnowledgeError";
+	}
+}
+
+/** Nothing to prepare documents with: the server's setup, not the request, is what is missing. */
+export class SearchModelMissingError extends KnowledgeError {
+	constructor(message: string) {
+		super(400, message);
 	}
 }
 
@@ -823,10 +831,7 @@ async function embedChunks(
 ): Promise<number[][]> {
 	const model = base.embeddingModel;
 	if (!model) {
-		throw new KnowledgeError(
-			400,
-			"This knowledge base has no search model set. Choose one, or ask an administrator."
-		);
+		throw new KnowledgeError(400, INDEX_SENTENCES.baseWithoutModel);
 	}
 	// Batched: one call per document, in slices the gateway will accept. A base
 	// that has indexed before knows its width — every embed for it asks for
@@ -998,7 +1003,7 @@ export async function failInterruptedIngests(bootedAt: Date): Promise<number> {
 		{
 			$set: {
 				status: "failed",
-				error: "This was interrupted before it finished. Add it again or reindex.",
+				error: INDEX_SENTENCES.interrupted,
 				updatedAt: new Date(),
 			},
 		}
@@ -1047,7 +1052,7 @@ export async function ingestDocument(
 		// again, with the reader it was asked for.
 		if (opts.reread || text === undefined || text === null) {
 			if (!document.fileId) {
-				throw new KnowledgeError(400, "The document has no text and no file to read.");
+				throw new KnowledgeError(400, INDEX_SENTENCES.noText);
 			}
 			// Re-read the stored bytes through the reading service. A reindex of a
 			// file document whose text was lost re-pays the extraction; keeping the
@@ -1067,7 +1072,7 @@ export async function ingestDocument(
 				if (decoded === null) {
 					throw new KnowledgeError(
 						415,
-						`${document.filename ?? "This file"} is not text and cannot be made searchable. ${refusalMessage(bytes)}`
+						notTextSentence(document.filename ?? "This file", refusalMessage(bytes))
 					);
 				}
 				text = decoded;
@@ -1129,8 +1134,7 @@ export async function ingestDocument(
 				}
 			);
 			const settled = await collections.knowledgeDocuments.findOne({ _id: document._id });
-			if (!settled)
-				throw new KnowledgeError(500, "The document was removed before it was ready for search.");
+			if (!settled) throw new KnowledgeError(500, INDEX_SENTENCES.removed);
 			return settled;
 		}
 		let vectors = await embedChunks(
@@ -1190,7 +1194,7 @@ export async function ingestDocument(
 					toUuid(document._id.toString()),
 				])
 			);
-			throw new KnowledgeError(404, "The document was deleted before it was ready for search.");
+			throw new KnowledgeError(404, INDEX_SENTENCES.deleted);
 		}
 		if (base.dimensions === null || base.dimensions !== vectors[0].length) {
 			await collections.vectorStores.updateOne(
@@ -1215,7 +1219,7 @@ export async function ingestDocument(
 		const message =
 			err instanceof GatewayCallFailed || err instanceof KnowledgeError
 				? err.message
-				: "Could not be prepared for search.";
+				: INDEX_SENTENCES.unprepared;
 		logger.warn({ err, document: document._id.toString() }, "knowledge_ingest_failed");
 		await collections.knowledgeDocuments.updateOne(
 			{ _id: document._id },
@@ -1223,8 +1227,7 @@ export async function ingestDocument(
 		);
 	}
 	const finished = await collections.knowledgeDocuments.findOne({ _id: document._id });
-	if (!finished)
-		throw new KnowledgeError(500, "The document was removed before it was ready for search.");
+	if (!finished) throw new KnowledgeError(500, INDEX_SENTENCES.removed);
 	return finished;
 }
 
@@ -1294,13 +1297,13 @@ export async function attachFile(
 	caller: Caller,
 	token: string,
 	body: { file_id: string; title?: string },
-	opts?: { background?: boolean }
+	/** `documentId` fixes the new row's id, so that the same call made twice makes one document. */
+	opts?: { background?: boolean; documentId?: ObjectId }
 ): Promise<ReturnType<typeof documentObject>> {
 	const base = await reachableStore(storeId, caller, "owner");
 	const config = await readConfig();
 	if (!base.embeddingModel && !configReady(config)) {
-		throw new KnowledgeError(
-			400,
+		throw new SearchModelMissingError(
 			"No search model is set up yet, so documents cannot be made searchable. Ask your administrator."
 		);
 	}
@@ -1364,7 +1367,7 @@ export async function attachFile(
 		return documentObject(settled, null);
 	}
 	const document: KnowledgeDocument = {
-		_id: new ObjectId(),
+		_id: opts?.documentId ?? new ObjectId(),
 		storeId: base._id,
 		fileId,
 		filename: stored.filename ?? body.title ?? "document",
@@ -1378,7 +1381,21 @@ export async function attachFile(
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	};
-	await collections.knowledgeDocuments.insertOne(document);
+	try {
+		await collections.knowledgeDocuments.insertOne(document);
+	} catch (err) {
+		if (!opts?.documentId || (err as { code?: number }).code !== 11000) throw err;
+		// The other call got there first: its row stands, this call's copy of the file goes.
+		const first = await collections.knowledgeDocuments.findOne({
+			_id: opts.documentId,
+			storeId: base._id,
+		});
+		if (!first) throw err;
+		if (!first.fileId?.equals(fileId)) {
+			await collections.blobStore.delete("files", fileId).catch(() => undefined);
+		}
+		return documentObject(first, null);
+	}
 	if (opts?.background) {
 		// The row is the response: the file-sweep grace and twin dedup both
 		// read it, and the overlay is already unblocked. Ingest follows.
@@ -1399,8 +1416,7 @@ export async function addText(
 	const base = await reachableStore(storeId, caller, "owner");
 	const config = await readConfig();
 	if (!base.embeddingModel && !configReady(config)) {
-		throw new KnowledgeError(
-			400,
+		throw new SearchModelMissingError(
 			"No search model is set up yet, so documents cannot be made searchable. Ask your administrator."
 		);
 	}
@@ -1682,8 +1698,7 @@ export async function retryDocument(
 	if (!/^[0-9a-f]{24}$/.test(documentId)) throw new KnowledgeError(404, "No such document.");
 	const config = await readConfig();
 	if (!base.embeddingModel && !configReady(config)) {
-		throw new KnowledgeError(
-			400,
+		throw new SearchModelMissingError(
 			"No search model is set up yet, so documents cannot be made searchable. Ask your administrator."
 		);
 	}
@@ -2057,7 +2072,7 @@ export async function reindex(
 		target = await resolveChosenModel("", token, config);
 	}
 	if (!target.model) {
-		throw new KnowledgeError(400, "No search model is set up yet. Ask your administrator.");
+		throw new SearchModelMissingError("No search model is set up yet. Ask your administrator.");
 	}
 
 	// One reindex at a time per base: claimed atomically, so a second click (or
@@ -2193,14 +2208,49 @@ export async function addShare(
 		const user = await collections.users.findOne({ email: principal });
 		if (!user) throw new KnowledgeError(404, `No such user: ${principal}`);
 	}
-	const shares = base.shares.filter(
-		(share) => !(share.kind === body.principal_kind && share.principal === principal)
-	);
-	shares.push({ kind: body.principal_kind, principal, role: "viewer" });
-	await collections.vectorStores.updateOne(
+	// One write, so that a share removed since `base` was read stays removed.
+	const share = { kind: body.principal_kind, principal, role: "viewer" };
+	await collections.vectorStores.updateOne({ _id: base._id }, [
+		{
+			$set: {
+				shares: {
+					$concatArrays: [
+						{
+							$filter: {
+								input: "$shares",
+								cond: {
+									$not: [
+										{
+											$and: [
+												{ $eq: ["$$this.kind", { $literal: share.kind }] },
+												{ $eq: ["$$this.principal", { $literal: share.principal }] },
+											],
+										},
+									],
+								},
+							},
+						},
+						[{ $literal: share }],
+					],
+				},
+				updatedAt: new Date(),
+			},
+		},
+	]);
+}
+
+/** Stop sharing with one recipient; the owner's. False when it was not shared with them. */
+export async function removeShare(
+	storeId: string,
+	caller: Caller,
+	share: { kind: "user" | "group"; principal: string }
+): Promise<boolean> {
+	const base = await reachableStore(storeId, caller, "owner");
+	const result = await collections.vectorStores.updateOne(
 		{ _id: base._id },
-		{ $set: { shares, updatedAt: new Date() } }
+		{ $pull: { shares: { kind: share.kind, principal: share.principal } } }
 	);
+	return result.modifiedCount > 0;
 }
 
 export function newDocumentId(): string {

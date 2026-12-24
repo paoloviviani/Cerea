@@ -867,6 +867,11 @@ async function handleInContext(
 			return response;
 		},
 		// A Document Server link carries a signed token in its path: logged as the route instead.
-		{ requestId, url: loggablePath(event), ip: getClientAddressSafe(event) }
+		{
+			requestId,
+			url: loggablePath(event),
+			origin: event.url.origin,
+			ip: getClientAddressSafe(event),
+		}
 	);
 }

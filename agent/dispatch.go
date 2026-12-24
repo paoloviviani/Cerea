@@ -194,6 +194,15 @@ func opErrf(code, format string, args ...any) *link.OpError {
 func notFound(what string) *link.OpError  { return opErrf("not_found", "%s not found", what) }
 func invalidArgs(err error) *link.OpError { return opErrf("invalid", "bad arguments: %v", err) }
 
+// sessionGone is a session that was here and is not any more. The reason tells
+// this from an id galopin does not track, which may only mean it has not
+// listed it yet.
+func sessionGone() *link.OpError {
+	gone := notFound("session")
+	gone.Details = map[string]any{"reason": "session_gone"}
+	return gone
+}
+
 // backendErr wraps a backend's error. A sentinel the backend returns for a
 // caller-addressable state problem — a prompt on a session that is already
 // mid-turn — is the caller's mistake, not the backend's: it answers with
@@ -201,6 +210,9 @@ func invalidArgs(err error) *link.OpError { return opErrf("invalid", "bad argume
 func backendErr(err error) *link.OpError {
 	if errors.Is(err, backend.ErrSessionBusy) {
 		return opErrf("invalid", "%v", err)
+	}
+	if errors.Is(err, backend.ErrSessionNotFound) {
+		return sessionGone()
 	}
 	return opErrf("backend", "%v", err)
 }
@@ -1048,7 +1060,10 @@ func (mc *machine) opSessionSync(ctx context.Context, args json.RawMessage) (any
 	}
 	res, err := mc.mat.Sync(ctx, a.SessionID, a.Epoch, a.AfterSeq)
 	if err != nil {
-		if err == sessions.ErrUnknownSession {
+		if errors.Is(err, sessions.ErrDeletedSession) {
+			return nil, sessionGone()
+		}
+		if errors.Is(err, sessions.ErrUnknownSession) {
 			return nil, notFound("session")
 		}
 		return nil, backendErr(err)

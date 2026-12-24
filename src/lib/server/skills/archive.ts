@@ -10,10 +10,16 @@
  * bundled-file path look like.
  */
 
-import { unzipSync } from "fflate";
+import { unzipSync, type UnzipFileInfo } from "fflate";
 import { logger } from "#lib/server/logger.ts";
 import type { SkillFile } from "#lib/types/Skill.ts";
-import { SKILL_FILE_PREFIXES, validateSkillFiles, type SkillParseFailure } from "./parse";
+import {
+	SKILL_FILE_PREFIXES,
+	SKILL_MAX_FILE_BYTES,
+	skillFilesFailure,
+	validateSkillFiles,
+	type SkillParseFailure,
+} from "./parse";
 
 export interface ParsedSkillArchive {
 	/** The raw SKILL.md text, frontmatter included — validated separately by `parseSkill`. */
@@ -41,6 +47,25 @@ function isZipJunk(path: string): boolean {
 }
 
 /**
+ * What an entry holds once unpacked. A compressed one is inflated into a buffer of its declared
+ * size and no further; a stored one is copied at its size in the archive, whatever it declares.
+ */
+const unpackedSize = (entry: UnzipFileInfo): number =>
+	entry.compression === 0 ? entry.size : entry.originalSize;
+
+/** Every entry's name and size, with nothing unpacked. */
+function listZip(buffer: Uint8Array): UnzipFileInfo[] {
+	const entries: UnzipFileInfo[] = [];
+	unzipSync(buffer, {
+		filter: (entry) => {
+			entries.push(entry);
+			return false;
+		},
+	});
+	return entries;
+}
+
+/**
  * Unpack a zip of a skill folder. Accepts the folder zipped either flat
  * (`SKILL.md` at the zip root) or wrapped in one directory (`docx/SKILL.md`,
  * the shape a "download this folder" zip produces) — exactly one `SKILL.md`
@@ -53,14 +78,22 @@ function isZipJunk(path: string): boolean {
  * import, since nothing in this app has a channel to read it anyway.
  */
 export function parseSkillZip(buffer: Uint8Array): ParsedSkillArchive | SkillParseFailure {
-	let entries: Record<string, Uint8Array>;
+	const invalidZip = (err: unknown) =>
+		fail(`not a valid zip archive: ${err instanceof Error ? err.message : String(err)}`);
+	let listed: UnzipFileInfo[];
 	try {
-		entries = unzipSync(buffer);
+		listed = listZip(buffer);
 	} catch (err) {
-		return fail(`not a valid zip archive: ${err instanceof Error ? err.message : String(err)}`);
+		return invalidZip(err);
 	}
 
-	const paths = Object.keys(entries).filter((path) => !path.endsWith("/") && !isZipJunk(path));
+	// A name listed twice is its last entry, as when everything is unpacked.
+	const sizes = new Map<string, { index: number; size: number }>();
+	listed.forEach((entry, index) => {
+		if (entry.name.endsWith("/") || isZipJunk(entry.name)) return;
+		sizes.set(entry.name, { index, size: unpackedSize(entry) });
+	});
+	const paths = [...sizes.keys()];
 	const skillMdPaths = paths.filter((path) => path === "SKILL.md" || path.endsWith("/SKILL.md"));
 	if (skillMdPaths.length === 0) {
 		return fail("the zip has no SKILL.md at the root of the skill folder");
@@ -73,7 +106,7 @@ export function parseSkillZip(buffer: Uint8Array): ParsedSkillArchive | SkillPar
 	const skillMdPath = skillMdPaths[0] as string;
 	const root = skillMdPath.slice(0, skillMdPath.length - "SKILL.md".length);
 
-	const bundled: { path: string; data: Uint8Array }[] = [];
+	const bundled: { path: string; from: string }[] = [];
 	for (const path of paths) {
 		if (path === skillMdPath) continue;
 		if (!path.startsWith(root)) {
@@ -96,11 +129,32 @@ export function parseSkillZip(buffer: Uint8Array): ParsedSkillArchive | SkillPar
 			);
 			continue;
 		}
-		bundled.push({ path: relative, data: entries[path] as Uint8Array });
+		bundled.push({ path: relative, from: path });
+	}
+
+	const sizeOf = (path: string) => sizes.get(path)?.size ?? 0;
+	if (sizeOf(skillMdPath) > SKILL_MAX_FILE_BYTES) {
+		return fail(`file \`SKILL.md\` exceeds the ${SKILL_MAX_FILE_BYTES}-byte per-file limit`);
+	}
+	const over = skillFilesFailure(bundled.map(({ path, from }) => ({ path, size: sizeOf(from) })));
+	if (over) return over;
+
+	// Only what passed is unpacked.
+	const wanted = new Set(
+		[skillMdPath, ...bundled.map(({ from }) => from)].map((path) => sizes.get(path)?.index)
+	);
+	let entries: Record<string, Uint8Array>;
+	try {
+		let index = 0;
+		entries = unzipSync(buffer, { filter: () => wanted.has(index++) });
+	} catch (err) {
+		return invalidZip(err);
 	}
 
 	const content = Buffer.from(entries[skillMdPath] as Uint8Array).toString("utf8");
-	const files = validateSkillFiles(bundled);
+	const files = validateSkillFiles(
+		bundled.map(({ path, from }) => ({ path, data: entries[from] as Uint8Array }))
+	);
 	if (!Array.isArray(files)) return files;
 	return { content, files };
 }

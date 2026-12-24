@@ -37,6 +37,7 @@
  * `Project.memoryBaseId`, which is what makes acting as the base's owner safe.
  */
 
+import { INDEX_SENTENCES } from "#lib/server/knowledge/indexSentences.ts";
 import {
 	hasOwnerKey,
 	isKeyOfUser,
@@ -1121,7 +1122,7 @@ export async function indexConversation(options: {
 				failedInto,
 				sourceRef,
 				title,
-				err instanceof KnowledgeError ? err.message : "Indexing this conversation failed."
+				err instanceof KnowledgeError ? err.message : INDEX_SENTENCES.conversation
 			);
 		}
 	}

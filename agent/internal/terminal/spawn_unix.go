@@ -102,9 +102,15 @@ func Open(cfg OpenConfig) (*Terminal, error) {
 	if err != nil {
 		return nil, fmt.Errorf("terminal: starting %s: %w", shell, err)
 	}
+	if f, err = interruptible(f); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil, fmt.Errorf("terminal: starting %s: %w", shell, err)
+	}
 	rel, _ := cleanCwdForDisplay(cfg.Cwd)
 	t := newTerminal(cfg.ID, cfg.WorkspaceID, rel, shell, cols, rows, f, &ptyResizer{f}, &cmdProcess{cmd}, cfg.OnOutput, cfg.OnNotice)
 	t.Rename(cfg.Title)
+	t.start()
 	return t, nil
 }
 

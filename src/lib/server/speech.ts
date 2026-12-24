@@ -34,7 +34,14 @@ export type SpeechResult =
 			contentType: string;
 			filename: string;
 	  }
-	| { ok: false; status: number; reason: string; kind: string };
+	| {
+			ok: false;
+			status: number;
+			reason: string;
+			kind: string;
+			/** `reason` quotes the gateway, which only the web interface may show. */
+			gatewayText?: boolean;
+	  };
 
 function failure(
 	status: number,
@@ -254,6 +261,7 @@ export async function synthesizeSpeech(options: SynthesizeOptions): Promise<Spee
 		let reason = "The speech service could not be reached. Try again in a moment.";
 		const privacy = routingRefusal(err);
 		const code = err instanceof GatewayCallFailed ? err.code : undefined;
+		let gatewayText = false;
 		if (privacy || code === "content_blocked") {
 			kind = "refused";
 			reason = "A privacy rule does not allow this text to be sent.";
@@ -271,12 +279,10 @@ export async function synthesizeSpeech(options: SynthesizeOptions): Promise<Spee
 		} else if (err instanceof GatewayCallFailed) {
 			kind = "refused";
 			// The stand-in for an answer with no message of its own is not worth showing.
-			reason =
-				err.message === `The gateway answered ${status}.`
-					? "Could not create the audio. Try again."
-					: err.message || reason;
+			gatewayText = err.message !== `The gateway answered ${status}.`;
+			reason = gatewayText ? err.message || reason : "Could not create the audio. Try again.";
 		}
 		logger.warn({ model, status, err }, "speech_synthesis_failed");
-		return failure(status, reason, kind);
+		return { ...failure(status, reason, kind), ...(gatewayText ? { gatewayText } : {}) };
 	}
 }

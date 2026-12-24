@@ -375,7 +375,9 @@ function operation(entry: Endpoint, schemas: Schemas): Json {
 	return {
 		operationId: entry.name,
 		summary: entry.summary,
-		...(entry.raw?.description ? { description: entry.raw.description } : {}),
+		...((entry.description ?? entry.raw?.description)
+			? { description: entry.description ?? entry.raw?.description }
+			: {}),
 		tags: [entry.area],
 		security: entry.access === "public" ? [] : [{ appToken: [] }],
 		"x-recent-sign-in": entry.recentSignIn,

@@ -23,6 +23,7 @@ import {
 	E2E_APP_URL,
 	MOCK_OIDC_ISSUER,
 	openComputers,
+	sidebarComputer,
 } from "./fixtures";
 import { seedUser } from "./machineHarness";
 import { FakeMachine } from "./fake-machine";
@@ -172,7 +173,7 @@ async function connectFakeMachine(sub: string, name: string, showUser: boolean) 
 async function pairAndStartSession(page: Page, name: string) {
 	await page.goto(`${E2E_APP_BASE}/code`);
 	await openComputers(page);
-	await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+	await expect(sidebarComputer(page, name)).toBeVisible({ timeout: 15_000 });
 	await page.getByRole("button", { name: "Confirm this computer" }).click();
 	await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 	await page.getByLabel("Directory on the computer").fill("/repo");
