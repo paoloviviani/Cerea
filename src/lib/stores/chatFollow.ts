@@ -19,6 +19,8 @@ const GAP_MS = 1000;
 /** A read that failed is tried again this often, waiting longer each time. */
 const RETRIES = 3;
 const RETRY_MS = 2000;
+/** A timer may fire this much before the time it was set for. */
+const EARLY_MS = 100;
 /** How long a read of everything, started elsewhere, stands in for one here. */
 const COVERS_MS = 10_000;
 /** How long after an unarchive here an `archived` event may be an earlier one arriving late. */
@@ -45,6 +47,8 @@ let reading = false;
 let readAt = 0;
 let holds = 0;
 let failures = 0;
+/** When the next retry is due: a round before then is an extra try, and is not counted. */
+let retryAt = 0;
 let readingAll: { at: number; ok: Promise<boolean> } | undefined;
 const unarchived = new Map<string, number>();
 
@@ -94,6 +98,7 @@ async function flush() {
 	waiting = null;
 	reading = true;
 	readAt = Date.now();
+	const early = failures > 0 && readAt < retryAt - EARLY_MS;
 	let again = false;
 	let failed = false;
 	for (const reader of [...readers]) {
@@ -107,19 +112,25 @@ async function flush() {
 		}
 	}
 	reading = false;
-	const retry = failed && failures < RETRIES;
-	failures = failed ? failures + 1 : 0;
-	// Given up: the next change or reconnection starts over.
-	if (failures > RETRIES) failures = 0;
+	let gaveUp = false;
+	if (!failed) failures = 0;
+	else if (!early) {
+		failures += 1;
+		gaveUp = failures > RETRIES;
+		if (gaveUp) failures = 0;
+		else retryAt = Date.now() + RETRY_MS * 2 ** (failures - 1);
+	}
 	// Events heard meanwhile are newer than the batch put back.
 	const newer = waiting as ChatChanges | null;
-	if (again || retry) {
+	if (again || failed) {
 		waiting = null;
 		add(batch);
 		if (newer) add(newer);
 	}
-	if (retry && !newer) {
-		schedule(RETRY_MS * 2 ** (failures - 1));
+	if (failed && !newer) {
+		// Given up: it waits, with no timer, for the next change or reconnection to carry it.
+		if (gaveUp) return;
+		schedule(Math.max(0, retryAt - Date.now()));
 		backingOff = timer !== undefined;
 	} else schedule();
 }

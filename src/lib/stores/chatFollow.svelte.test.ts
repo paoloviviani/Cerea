@@ -186,6 +186,64 @@ describe("following chats changed elsewhere", () => {
 		vi.useRealTimers();
 	});
 
+	/** The list reads fail until `up` is called. */
+	function outage() {
+		let down = true;
+		let asked = 0;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				if (String(input).includes("/events")) return new Response("", { status: 503 });
+				asked += 1;
+				return down
+					? Response.json({}, { status: 500 })
+					: Response.json(chatListBody(listed(...server)));
+			})
+		);
+		return { up: () => void (down = false), asked: () => asked };
+	}
+
+	/** In steps, so that an answer is read at about the time it was asked for. */
+	async function pass(ms: number) {
+		for (let done = 0; done < ms; done += 100) await vi.advanceTimersByTimeAsync(100);
+	}
+
+	it("does not use up the retries on rounds that events start early", async () => {
+		const list = outage();
+		server = [row("c", 3), ...server];
+		vi.useFakeTimers();
+		feed.snapshot();
+		for (let second = 0; second < 3; second += 1) {
+			await pass(1000);
+			change("x", "archived");
+		}
+		await pass(5000);
+		list.up();
+		// Within the stream's 20 s of silence, after which it would reconnect and resync.
+		await pass(10_000);
+		expect(convs.list.map((c) => c.id)).toEqual(["c", "b", "a"]);
+		vi.useRealTimers();
+	});
+
+	it("keeps what it gave up on for the next event", async () => {
+		const list = outage();
+		server = [row("c", 3), ...server];
+		vi.useFakeTimers();
+		feed.snapshot();
+		await pass(16_000);
+		expect(list.asked()).toBe(4);
+		list.up();
+		// No timer of its own. All within the stream's 20 s of silence.
+		await pass(2000);
+		expect(list.asked()).toBe(4);
+		// An `archived` event alone reads nothing: the reset it carries does.
+		change("x", "archived");
+		await pass(1500);
+		expect(list.asked()).toBe(5);
+		expect(convs.list.map((c) => c.id)).toEqual(["c", "b", "a"]);
+		vi.useRealTimers();
+	});
+
 	it.each([
 		[2, 3, undefined],
 		[99, 4, "Old"],
