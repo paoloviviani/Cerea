@@ -969,6 +969,7 @@
 	"code.terminals.refresh_label": "Refresh terminals",
 	"code.terminals.restart": "Restart",
 	"code.view.already_answered": "Already answered",
+	"code.view.approval_changed": "This request changed after it was shown. Reload the page to see it as it is now.",
 	"code.view.bg_running": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

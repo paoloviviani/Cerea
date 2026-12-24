@@ -1683,10 +1683,12 @@
 	 * of scope. A subagent's card (labelled with its session by the bridge)
 	 * answers through the same call with the child's session, so the reply
 	 * reaches the child's own waiting request. */
-	/** The trailing `ticket` argument of `respondPermission`, only for a relay card that has one. */
-	function relayTicketArg(relay: unknown): [string] | [] {
-		const ticket = (relay as { ticket?: string } | undefined)?.ticket;
-		return ticket ? [ticket] : [];
+	/** The trailing arguments of `respondPermission`: a relay card's ticket, and the digest of the
+	 * ask as this card shows it. */
+	function shownArgs(request: ElicitationRequestPayload): [string?, string?] {
+		const relay = request.toolApproval?.args?.relay as { ticket?: string } | undefined;
+		if (request.shown) return [relay?.ticket, request.shown];
+		return relay?.ticket ? [relay.ticket] : [];
 	}
 
 	async function answerPermission(
@@ -1710,9 +1712,8 @@
 				request.elicitationId,
 				action === "accept" ? (scope === "always" ? "always" : "once") : "reject",
 				request.childSessionId,
-				// A relay card's ticket binds the answer to the card as shown (ADR 0121); other
-				// cards pass nothing extra.
-				...relayTicketArg(request.toolApproval?.args?.relay)
+				// What binds the answer to the card as shown (ADR 0121).
+				...shownArgs(request)
 			);
 			permissionsKey += 1;
 			if (reply?.alreadyResolved) return { ok: true, note: m["code.view.already_answered"]() };
@@ -1749,14 +1750,19 @@
 							return (Array.isArray(value) ? value : [value]).map(String);
 						})
 				: undefined;
-			await respondQuestion(
+			const { shown } = askQuestion.request;
+			const reply = await respondQuestion(
 				deviceId,
 				agentId,
 				requestId,
 				action === "accept" ? "accept" : "decline",
 				answers,
-				askQuestion.request.childSessionId
+				askQuestion.request.childSessionId,
+				...(shown ? [shown] : [])
 			);
+			if (reply?.alreadyResolved) {
+				return { ok: false, error: m["code.view.already_answered"]() };
+			}
 			return { ok: true };
 		} catch (err) {
 			return {

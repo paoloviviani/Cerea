@@ -22,6 +22,7 @@ import {
 	type PendingQuestion,
 } from "#lib/codeApi.ts";
 import { codeAgentStream } from "#lib/codeAgentStream.ts";
+import { CodeApiError } from "#lib/code/client.ts";
 import type { ElicitationAction, ElicitationValue } from "#lib/types/McpElicitation.ts";
 import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
@@ -345,6 +346,11 @@ export function useCodeAsks(): () => void {
 	};
 }
 
+/** An ask that changed under the answer is read again, to be shown as it now is. */
+function rereadIfChanged(err: unknown): void {
+	if (err instanceof CodeApiError && err.code === "approval_changed") void refreshCodeAsks();
+}
+
 /**
  * Answer a permission: the card's buttons map onto the daemon's `permission.reply` words. A
  * subagent's ask answers through its root with the child session, and a relay card carries
@@ -359,7 +365,14 @@ export async function answerCodePermission(
 		const decision = action === "accept" ? (scope === "always" ? "always" : "once") : "reject";
 		const ticket = (item.request.metadata?.relay as { ticket?: string } | undefined)?.ticket;
 		const child = item.rootId && item.rootId !== item.sessionId ? item.sessionId : undefined;
-		const rest: [string?, string?] = ticket ? [child, ticket] : child ? [child] : [];
+		const { shown } = item.request as { shown?: string };
+		const rest: [string?, string?, string?] = shown
+			? [child, ticket, shown]
+			: ticket
+				? [child, ticket]
+				: child
+					? [child]
+					: [];
 		await respondPermission(
 			item.deviceId,
 			child && item.rootId ? item.rootId : item.sessionId,
@@ -372,6 +385,7 @@ export async function answerCodePermission(
 	} catch (err) {
 		const outcome = replyOutcome(err, m["code.inbox.could_not_answer"]());
 		if (outcome.ok) dismissCodeAsk(item.key);
+		else rereadIfChanged(err);
 		return outcome;
 	}
 }
@@ -392,21 +406,21 @@ export async function answerCodeQuestion(
 					})
 			: undefined;
 		const decision = action === "accept" ? "accept" : "decline";
-		if (item.rootId && item.rootId !== item.sessionId) {
-			await respondQuestion(
-				item.deviceId,
-				item.rootId,
-				item.request.id,
-				decision,
-				answers,
-				item.sessionId
-			);
-		} else {
-			await respondQuestion(item.deviceId, item.sessionId, item.request.id, decision, answers);
-		}
+		const { shown } = item.request as { shown?: string };
+		const child = item.rootId && item.rootId !== item.sessionId ? item.sessionId : undefined;
+		const rest: [string?, string?] = shown ? [child, shown] : child ? [child] : [];
+		await respondQuestion(
+			item.deviceId,
+			child && item.rootId ? item.rootId : item.sessionId,
+			item.request.id,
+			decision,
+			answers,
+			...rest
+		);
 		dismissCodeAsk(item.key);
 		return { ok: true };
 	} catch (err) {
+		rereadIfChanged(err);
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : m["code.inbox.could_not_answer_question"](),

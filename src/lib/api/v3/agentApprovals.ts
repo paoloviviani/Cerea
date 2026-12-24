@@ -7,6 +7,7 @@ import { answerValue, approvalCardShape } from "./approvals.ts";
 import { codeId, computerId, COMPUTER_CALL_ERRORS } from "./agentCommon.ts";
 import { defineEndpoint, type Endpoint } from "./define.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
+import { webOnly } from "./replyEvents.ts";
 import { openEnum } from "./schema.ts";
 
 const agentId = codeId.max(200).describe("The session, from `GET /agents`.");
@@ -30,6 +31,7 @@ export const agentApprovalSchema = z
 			.describe(
 				"Set when an `always` is offered: the most it may let through from now on in this session and its sub-agents (commands, files or patterns). Show it before the user chooses; the action's `help` says the same."
 			),
+		web: webOnly,
 	})
 	.meta({ id: "AgentApproval" });
 

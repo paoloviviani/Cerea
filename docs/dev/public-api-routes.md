@@ -325,7 +325,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments †        | 3     |
 | `/api/v2/code/attachments/[key]/[sha256]`                                     | GET         | download one                         | 3     |
 | `/api/v2/code/workspaces/[id]/files-events`                                   | GET, stream | changes to open files †              | 3     |
-| `/api/v2/code/v1/permissions/pending`                                         | GET         | approvals waiting                    | 3     |
+| `/api/v2/code/v1/permissions/pending`                                         | GET         | approvals waiting †                  | 3     |
 | `/api/v2/code/v1/profiles`                                                    | GET POST    | a computer's delegate profiles †     | 3     |
 | `/api/v2/code/v1/providers`                                                   | GET         | providers on a computer †            | 3     |
 | `/api/v2/code/v1/providers/[...provider]/models`                              | GET         | their models †                       | 3     |
@@ -351,8 +351,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/v1/agents/[id=codeId]/permission-approvals/[approvalId=codeId]` | DELETE      | forget an "Always allow" †           | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/permission-mode`                          | POST        | set how approvals work †             | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/permission-rules`                         | GET         | rules in force †                     | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/permissions/[requestId=codeId]`           | POST        | answer an approval                   | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/questions/[requestId=codeId]`             | POST        | answer a question                    | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/permissions/[requestId=codeId]`           | POST        | answer an approval †                 | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/questions/[requestId=codeId]`             | POST        | answer a question †                  | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/revert`                                   | POST        | revert to a message †                | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/review-marks`                             | GET POST    | keep or revert marks †               | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/subagents`                                | GET         | list sub-agents †                    | 3     |

@@ -27,16 +27,15 @@ import {
 	agentsModel,
 	agentsName,
 	agentsPermissionMode,
-	agentsPermissionReply,
-	agentsQuestionReply,
-	permissionsPending,
 	agentsSaveReviewMark,
 	profilesSet,
 } from "#lib/codeContract.ts";
 import { agentV3, mayHaveArrived, panelRefusal } from "#lib/code/agentCall.ts";
 import { where } from "#lib/code/v3.ts";
 import { pageFrames } from "#lib/code/agentTimeline.ts";
+import { m } from "#lib/paraglide/messages.js";
 import type { listAgentMessagesEndpoint } from "#lib/api/v3/agentTimeline.ts";
+import type { AgentApprovalItem } from "#lib/api/v3/agentApprovals.ts";
 import {
 	changes,
 	command,
@@ -62,7 +61,7 @@ import type {
 	CodeSubagent,
 } from "#lib/types/CodeAgent.ts";
 import { type GatewayUsageResponse, type TurnSpan, turnQuery } from "#lib/utils/gatewayUsage.ts";
-import { CodeApiError, STALE_SIGN_IN, call, root, unwrap } from "#lib/code/client.ts";
+import { CodeApiError, STALE_SIGN_IN, root, unwrap } from "#lib/code/client.ts";
 import { allPages } from "#lib/code/pages.ts";
 import { deviceRow, runsAgents } from "#lib/code/deviceRow.ts";
 import type { ComputerItem } from "#lib/api/v3/computers.ts";
@@ -592,7 +591,30 @@ export async function runAgentCommand(
 export async function listPendingApprovals(
 	deviceId: string
 ): Promise<{ permissions: PendingPermission[]; questions: PendingQuestion[] }> {
-	return call(permissionsPending, { query: { device: deviceId } });
+	const items = await allPages<AgentApprovalItem>(
+		"/agents/approvals",
+		where(deviceId, { limit: "100" })
+	).catch((err: unknown) => {
+		throw panelRefusal(err);
+	});
+	const permissions: PendingPermission[] = [];
+	const questions: PendingQuestion[] = [];
+	for (const item of items) {
+		const request = item.web?.request as Record<string, unknown> | undefined;
+		if (!request) continue;
+		// What an answer must name: that it is for the ask as it was listed.
+		const shown = item.actions.find((offered) => offered.action === "accept")?.content?.shown;
+		const row = {
+			sessionId: item.agentId,
+			...(item.rootAgentId === item.agentId ? {} : { rootId: item.rootAgentId }),
+			sessionTitle: item.agentTitle,
+			workspaceId: item.workspaceId,
+			request: { ...request, ...(shown ? { shown } : {}) },
+		};
+		if (item.kind === "question") questions.push(row as unknown as PendingQuestion);
+		else permissions.push(row as unknown as PendingPermission);
+	}
+	return { permissions, questions };
 }
 
 export type { PendingPermission, PendingQuestion };
@@ -796,9 +818,31 @@ export async function unrevertAgent(deviceId: string, agentId: string): Promise<
 	return act("/agents/revert", deviceId, agentId, { messageId: null });
 }
 
+/** One answer to an ask, or that it no longer waits. */
+async function answerAsk(body: {
+	computerId: string;
+	agentId: string;
+	id: string;
+	action: "accept" | "decline";
+	content?: Record<string, unknown>;
+}): Promise<{ ok: boolean; alreadyResolved?: boolean }> {
+	try {
+		await agentV3("/agents/approvals", { method: "POST", body });
+	} catch (err) {
+		const code = err instanceof CodeApiError ? err.code : undefined;
+		if (code === "already_answered") return { ok: true, alreadyResolved: true };
+		if (code === "approval_changed") {
+			// Never sent again by itself: what the user saw is not what is asked now.
+			throw new CodeApiError(m["code.view.approval_changed"](), 409, code);
+		}
+		throw err;
+	}
+	return { ok: true };
+}
+
 /** Answer a waiting permission request. Blocking: the agent holds until this lands.
- * `childSessionId` answers a subagent's ask (labelled with it by the stream
- * bridge) — the reply is forwarded to the child's own request. */
+ * `childSessionId` answers a subagent's ask (labelled with it by the stream) in
+ * that subagent's own name. */
 export async function respondPermission(
 	deviceId: string,
 	agentId: string,
@@ -806,16 +850,24 @@ export async function respondPermission(
 	decision: PermissionDecision,
 	childSessionId?: string,
 	/** A relay card's ticket (ADR 0121): binds the answer to the card the user saw. */
-	ticket?: string
+	ticket?: string,
+	/** The digest of the ask as the user saw it: one that changed since is not allowed. */
+	shown?: string
 ): Promise<{ ok: boolean; alreadyResolved?: boolean }> {
-	return call(agentsPermissionReply, {
-		params: { id: agentId, requestId },
-		query: { device: deviceId },
-		body: {
-			decision,
-			...(childSessionId ? { childSessionId } : {}),
-			...(ticket ? { ticket } : {}),
-		},
+	return answerAsk({
+		computerId: deviceId,
+		agentId: childSessionId ?? agentId,
+		id: requestId,
+		...(decision === "reject"
+			? { action: "decline" }
+			: {
+					action: "accept",
+					content: {
+						scope: decision,
+						...(shown ? { shown } : {}),
+						...(ticket ? { ticket } : {}),
+					},
+				}),
 	});
 }
 
@@ -862,16 +914,22 @@ export async function respondQuestion(
 	requestId: string,
 	decision: "accept" | "decline",
 	answers?: string[][],
-	childSessionId?: string
-): Promise<{ ok: boolean }> {
-	return call(agentsQuestionReply, {
-		params: { id: agentId, requestId },
-		query: { device: deviceId },
-		body: {
-			decision,
-			...(answers ? { answers } : {}),
-			...(childSessionId ? { childSessionId } : {}),
-		},
+	childSessionId?: string,
+	shown?: string
+): Promise<{ ok: boolean; alreadyResolved?: boolean }> {
+	return answerAsk({
+		computerId: deviceId,
+		agentId: childSessionId ?? agentId,
+		id: requestId,
+		action: decision,
+		...(decision === "accept"
+			? {
+					content: {
+						...(shown ? { shown } : {}),
+						...Object.fromEntries((answers ?? []).map((chosen, i) => [`q${i}`, chosen])),
+					},
+				}
+			: {}),
 	});
 }
 

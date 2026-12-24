@@ -166,4 +166,19 @@ describe("AgentTimeline", () => {
 		const frames = await r.take("ready", { hasMore: true, before: "a1" });
 		expect(frames.map((f) => f.type)).toEqual(["historyMeta", "historyDone"]);
 	});
+
+	it("puts an ask that changed in the place of the card shown", async () => {
+		const r = reader();
+		await r.take("message", message("a1", "assistant", "Run it?"));
+		const asked = (shown: string) => ({
+			...approval("pending"),
+			web: { subtype: "request", request: { elicitationId: "perm-1", shown } },
+		});
+		await r.take("approval", asked("one"));
+		await r.take("approval", asked("two"));
+		const cards = (r.messages[0].updates ?? []).flatMap((u) =>
+			u.type === "elicitation" && u.subtype === "request" ? [u.request.shown] : []
+		);
+		expect(cards).toEqual(["two"]);
+	});
 });

@@ -976,6 +976,7 @@
 	"code.terminals.refresh_label": "Aggiorna i terminali",
 	"code.terminals.restart": "Riavvia",
 	"code.view.already_answered": "Già risposto",
+	"code.view.approval_changed": "Questa richiesta è cambiata dopo essere stata mostrata. Ricarica la pagina per vederla com’è ora.",
 	"code.view.bg_running": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

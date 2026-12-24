@@ -260,6 +260,19 @@ describe("the list", () => {
 		expect(item.actions[1].help).toContain("Always allow this?");
 	});
 
+	it("gives the web's cards the ask as the computer sent it, and an app not", async () => {
+		const c = await computers.machine(owner);
+		const rows = [permission(c.sessionId, "p1")];
+		waiting(c, rows, [question(c.sessionId, "q1")]);
+		const forWeb = (await api(approvals.GET, { computerId: c.deviceId }, web())).body.items;
+		expect(forWeb.map((i: { web?: { request: { id: string } } }) => i.web?.request.id)).toEqual([
+			"p1",
+			"q1",
+		]);
+		expect(forWeb[0].web.request).toEqual(rows[0].request);
+		for (const item of await list(c)) expect(item.web).toBeUndefined();
+	});
+
 	it("says who asks for a sub-agent, and hides what a reviewer is still deciding", async () => {
 		const c = await computers.machine(owner);
 		const child = { ...permission("child", "per2"), rootId: c.sessionId };
