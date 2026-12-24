@@ -68,7 +68,7 @@ export const artifactToolDefinition = {
 				content: {
 					type: "string",
 					description:
-						"The complete artifact content for create/rewrite, never truncated. Never wrap it in a markdown code fence, and never repeat it elsewhere in your reply.",
+						"The complete artifact content for create/rewrite, never truncated. Never wrap it in a markdown code fence, and never repeat it elsewhere in your reply. In markdown, ![alt](name) places a picture file of this chat (attached or made; never a web address); keep ![alt](cerea-file:HASH) references exactly, and name the file again to show its newer version.",
 				},
 				old_str: {
 					type: "string",
