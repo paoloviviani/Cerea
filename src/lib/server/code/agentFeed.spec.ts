@@ -322,6 +322,17 @@ describe("the agent feed's table", () => {
 		expect(touched().map((t) => t.agentId)).toEqual(["top"]);
 	});
 
+	it("ignores the blank session an old galopin's rename answers", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [] }))
+		);
+		await settle();
+		agentFeedSession("d1", { id: "", title: "" });
+		expect(touched()).toEqual([]);
+	});
+
 	it("says idle, not gone, for a session that started while the list was made", async () => {
 		let answer: (value: unknown) => void = () => undefined;
 		openAgentFeed(

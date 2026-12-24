@@ -351,16 +351,12 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	return b.withUsage(s), nil
 }
 
-func (b *Backend) RenameSession(ctx context.Context, _ string, sessionID, title string) (backend.Session, error) {
-	var m map[string]any
-	if err := b.doData(ctx, http.MethodPatch, "/api/session/"+url.PathEscape(sessionID), map[string]any{"title": title}, &m); err != nil {
+// RenameSession reads the session back: 2.x answers the PATCH without it.
+func (b *Backend) RenameSession(ctx context.Context, workspaceDir, sessionID, title string) (backend.Session, error) {
+	if err := b.doJSON(ctx, http.MethodPatch, "/api/session/"+url.PathEscape(sessionID), map[string]any{"title": title}, nil); err != nil {
 		return backend.Session{}, err
 	}
-	s := sessionFromMap(sessionInfoV1(m))
-	b.nameUntitled(&s)
-	ov := b.getOverlay(sessionID)
-	s.ModeID, s.ModelID = ov.ModeID, ov.ModelID
-	return b.withUsage(s), nil
+	return b.GetSession(ctx, workspaceDir, sessionID)
 }
 
 func (b *Backend) DeleteSession(ctx context.Context, _ string, sessionID string) error {
