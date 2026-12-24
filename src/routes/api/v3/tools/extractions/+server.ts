@@ -9,6 +9,9 @@ import { resultKey } from "#lib/server/tools/runs.ts";
 
 export const POST = apiRoute(createExtractionEndpoint, async ({ event, locals, body }) => {
 	const user = signedIn(locals);
+	// The page's Clear aborts the request, which ends the run. An app's goes on when its connection
+	// is lost and is kept, so that sending it again does not pay twice.
+	const signal = isWebSession(locals) ? event.request.signal : undefined;
 	const value = await runTool(
 		user._id,
 		"extraction",
@@ -27,9 +30,9 @@ export const POST = apiRoute(createExtractionEndpoint, async ({ event, locals, b
 				newId,
 				pages: body.pages,
 				reader: body.documentReaderId,
+				signal,
 			}),
-		// The page's Clear aborts the request.
-		isWebSession(locals) ? event.request.signal : undefined
+		signal
 	);
 	return value as unknown as ExtractionItem;
 });

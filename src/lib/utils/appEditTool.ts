@@ -8,3 +8,9 @@ export const APP_EDIT_TOOL = "app_edit";
 export const APP_SAVED = {
 	$or: [{ tool: APP_EDIT_TOOL }, { appSaves: { $elemMatch: { unchanged: { $ne: true } } } }],
 };
+
+/**
+ * The rows that say an app has saved their name: the save itself, and every later version of the
+ * name (`appSavedName`), which outlives it.
+ */
+export const APP_SAVED_NAME = { $or: [{ appSavedName: true as const }, ...APP_SAVED.$or] };

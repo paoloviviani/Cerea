@@ -227,21 +227,27 @@ export function createConnectorRuntime(options: ConnectorRuntimeOptions): TurnCo
 			// Load a tool's connector only when exactly one unloaded connector offers it; a name two
 			// of them offer is reported as ambiguous, and neither is loaded on a guess.
 			const owners = new Set<string>();
-			const ambiguous: LoadReport[] = [];
+			const unowned: LoadReport[] = [];
+			// A computer's connector may have no tool names until it is opened.
+			const unlisted = connectors
+				.filter((c) => !loaded.has(c.key) && c.toolNames.length === 0)
+				.map((c) => c.name);
 			for (const name of missing) {
 				const offering = connectors.filter(
 					(c) => !loaded.has(c.key) && c.toolNames.map(sanitizeName).includes(name)
 				);
 				if (offering.length === 1) owners.add(offering[0].key);
 				else if (offering.length > 1) {
-					ambiguous.push({
+					unowned.push({
 						name,
 						status: "ambiguous",
 						candidates: offering.map((c) => c.name),
 					});
+				} else if (unlisted.length > 0) {
+					unowned.push({ name, status: "not loaded", candidates: unlisted });
 				}
 			}
-			return [...ambiguous, ...(owners.size === 0 ? [] : await load([...owners]))];
+			return [...unowned, ...(owners.size === 0 ? [] : await load([...owners]))];
 		},
 	};
 }

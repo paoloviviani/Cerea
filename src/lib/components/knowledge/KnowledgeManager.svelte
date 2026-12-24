@@ -81,12 +81,17 @@
 	const listStores = () => apiV3All<KnowledgeBase>("/knowledge-bases", 500);
 	const listDocuments = (id: string) => apiV3All<KnowledgeDocument>(`${one(id)}/documents`, 500);
 
-	/** The document readers, read when the screen opens: the gateway is not asked at every poll. */
+	/**
+	 * The document readers, read when the screen opens: the gateway is not asked at every poll,
+	 * only until it has answered once.
+	 */
 	let readerIds: string[] = [];
+	let readersRead = false;
 	async function readReaders(): Promise<void> {
 		try {
 			const readers = await apiV3All<{ id: string }>("/document-readers", 200);
 			readerIds = readers.map((reader) => reader.id);
+			readersRead = true;
 		} catch {
 			// What was read before stays offered; with nothing, only the default.
 		}
@@ -331,9 +336,13 @@
 	 */
 	async function pollOnce() {
 		try {
-			const [listed, state] = await Promise.all([listStores(), getStatus()]);
+			const [listed, state] = await Promise.all([
+				listStores(),
+				getStatus(),
+				readersRead ? undefined : readReaders(),
+			]);
 			allStores = listed;
-			status = state;
+			status = { ...state, readerIds };
 			if (current) {
 				const [base, docs] = await Promise.all([
 					apiV3<KnowledgeBase>(one(current.id)),

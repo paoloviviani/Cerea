@@ -137,11 +137,13 @@ export async function listChats(
 	}
 }
 
-/** The server's sentence for a refusal the user can act on, `fallback` for any other failure. */
+/**
+ * The server's sentence for a refusal the user can act on, `fallback` for any other failure: what
+ * was thrown on the way ("Failed to fetch") is not a sentence for users.
+ */
 export function refusalMessage(err: unknown, fallback: string): string {
-	return errorSentence(err, fallback, () => fallback);
+	return err instanceof ApiV3Error ? errorSentence(err, fallback, () => fallback) : fallback;
 }
-
 /** As above, for a rename: the contract's refusal of a long title is not a sentence for users. */
 export function renameRefusal(err: unknown, fallback: string): string {
 	if (err instanceof ApiV3Error && err.fields.includes("body.title"))

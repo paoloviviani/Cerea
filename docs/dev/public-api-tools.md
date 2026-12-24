@@ -12,6 +12,8 @@ What the contract (`src/lib/api/v3/tools.ts`, `account.ts`) cannot say.
   on an existing entry the result it makes (`claimToolResult`), so that a second call for the same
   one at the same time is refused. The old routes take no claim.
 - A user has at most three runs at once, counted per server process: each holds its file in memory.
+  The web session's abort ends the call to the model, and the place and the claim are held until the
+  work has ended. An app's run goes on when its connection is lost, and its result is kept.
 - The upload purpose `recording` exists because a message takes no video and transcription does.
   Its bytes are judged by `classifyMedia`, as the run judges them, and no message can take it.
 - A reason that quotes the gateway or provider is marked `gatewayText` where it is made. The old

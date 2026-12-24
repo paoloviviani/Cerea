@@ -2,7 +2,7 @@
  * What a turn is told about files the user saved from their own app: once a file's current version
  * is such a save and the assistant has not read it, with the text when it is small.
  */
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import { createHash } from "node:crypto";
 import { collections, ready } from "#lib/server/database.ts";
@@ -257,12 +257,44 @@ describe("what a server sandbox holds of an attachment saved from an app", () =>
 		expect(await staged()).toEqual([["data.csv", "new"]]);
 	});
 
-	it("never stages a withheld version", async () => {
+	it("never stages a withheld version, nor the attachment it replaced", async () => {
 		const { conversationId, save, staged } = await attached("data.csv", "old");
 		await save("data.csv", "secret", "text/csv");
 		await withholdDeliverable(conversationId, shaOf("secret"), { rule: "r" });
 
-		expect(await staged()).toEqual([["data.csv", "old"]]);
+		expect(await staged()).toEqual([]);
+	});
+
+	it("stages the newest readable version when the current one is withheld", async () => {
+		const { conversationId, save, staged } = await attached("data.csv", "old");
+		await save("data.csv", "first", "text/csv");
+		await save("data.csv", "secret", "text/csv");
+		await withholdDeliverable(conversationId, shaOf("secret"), { rule: "r" });
+
+		expect(await staged()).toEqual([["data.csv", "first"]]);
+	});
+
+	it("does not ask what is staged for a note that needs no reader", async () => {
+		const { conversationId, save } = await attached("data.csv", "old");
+		await save("data.csv", "new", "text/csv");
+		const staged = vi.fn(async () => new Set<string>());
+
+		const text = await pendingAppEditsNote(conversationId, undefined, null, { staged });
+		expect(text).toContain("new");
+		expect(staged).not.toHaveBeenCalled();
+	});
+
+	it("keeps the note when what is staged cannot be read", async () => {
+		const { conversationId, save } = await attached("data.csv", "old");
+		await save("data.csv", LARGE, "text/csv");
+		const staged = async (): Promise<Set<string>> => {
+			throw new Error("store down");
+		};
+
+		const text = await pendingAppEditsNote(conversationId, undefined, new Set(["execute_code"]), {
+			staged,
+		});
+		expect(text).toContain('in code, at "/mnt/data/data.csv"');
 	});
 
 	it("leaves out a saved version over the attachment's cap, and the old bytes with it", async () => {

@@ -66,6 +66,10 @@ type sessionState struct {
 	userText  string
 	echoSeen  bool
 	entryIDs  map[string]string
+	// deleted is set when the session is deleted through galopin: its id may be given out
+	// again (goose numbers a new session after the newest one left), so nothing that
+	// still holds this state may speak for that id (registry.delete).
+	deleted bool
 	// parentID is set for a subagent's session; children lists a session's own, in order.
 	parentID string
 	children []string
@@ -310,8 +314,39 @@ func (r *registry) isGone(id string) bool {
 	return r.gone[id]
 }
 
+// revive takes back an id the engine has just given to a new session, and says
+// whether it was another's: one deleted here, or one whose delete was never
+// confirmed, seen by a state that was opened or has messages. That state is
+// marked deleted and dropped. One holding only early notifications of the new
+// session stays.
+func (r *registry) revive(id string) bool {
+	r.sessionMu.Lock()
+	defer r.sessionMu.Unlock()
+	st, used := r.sessions[id], false
+	if st != nil {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		used = st.loaded || st.active || len(st.messages) > 0
+	}
+	if !r.gone[id] && !used {
+		return false
+	}
+	if st != nil {
+		st.deleted, st.queue = true, nil
+	}
+	delete(r.gone, id)
+	delete(r.sessions, id)
+	return true
+}
+
 func (r *registry) delete(id string) {
 	r.sessionMu.Lock()
+	if st := r.sessions[id]; st != nil {
+		st.mu.Lock()
+		st.deleted = true
+		st.queue = nil
+		st.mu.Unlock()
+	}
 	delete(r.sessions, id)
 	r.gone[id] = true
 	r.sessionMu.Unlock()

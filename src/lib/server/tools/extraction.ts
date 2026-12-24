@@ -40,6 +40,7 @@ export async function runExtraction(input: {
 	newId?: ObjectId;
 	pages?: string;
 	reader?: string;
+	signal?: AbortSignal;
 }): Promise<RunOutcome> {
 	const { userId, token, source } = input;
 	const { run, bytes, name } = source;
@@ -82,6 +83,7 @@ export async function runExtraction(input: {
 		name,
 		...(parsed.pages ? { pages: parsed.pages } : {}),
 		...(reader ? { readerModel: reader } : {}),
+		signal: input.signal,
 	});
 	if (!read.ok) {
 		logger.info({ kind: read.kind, status: read.status }, "tools_extract_failed");

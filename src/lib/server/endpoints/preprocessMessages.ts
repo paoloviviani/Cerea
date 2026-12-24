@@ -26,12 +26,19 @@ export async function preprocessMessages(
 	 */
 	conversationMessages: Message[] = messages,
 	/** The turn's model window in tokens, when known: what "too large to inline" is judged against. */
-	contextLengthTokens?: number
+	contextLengthTokens?: number,
+	/**
+	 * Set where code runs in a server sandbox, with the turn's message: the paths are then those of
+	 * what is staged there.
+	 */
+	serverSandbox?: { messageId?: string }
 ): Promise<EndpointMessage[]> {
+	const mounts = async () =>
+		serverSandbox
+			? stagedMountNames(convId, serverSandbox.messageId, conversationMessages)
+			: mountNamesFor(conversationMessages, convId);
 	return Promise.resolve(messages)
-		.then(async (msgs) =>
-			downloadFiles(msgs, convId, canReadImages, await mountNamesFor(conversationMessages, convId))
-		)
+		.then(async (msgs) => downloadFiles(msgs, convId, canReadImages, await mounts()))
 		.then((msgs) => markLargeContent(msgs, contextLengthTokens))
 		.then((msgs) => injectClipboardFiles(msgs))
 		.then(stripEmptyInitialSystemMessage);
@@ -51,6 +58,24 @@ export async function mountNamesFor(
 		file.type === "hash" ? [file.value, ...(file.extracted ? [file.extracted.value] : [])] : []
 	);
 	return mountPlanByHash(files, await storedSizes([...new Set(hashes)], convId));
+}
+
+/** As `mountNamesFor`, for what a server sandbox holds on the branch of `messageId`. */
+export async function stagedMountNames(
+	convId: ObjectId,
+	messageId: string | undefined,
+	messages: Message[]
+): Promise<Map<string, { name: string; textName?: string }>> {
+	const names = new Map<string, { name: string; textName?: string }>();
+	if (!messages.some((message) => message.files?.length)) return names;
+	const { attachmentsToStage } = await import("../codeExecution/sandboxStage");
+	for (const { name, attachment } of await attachmentsToStage(convId, messageId)) {
+		if (!attachment) continue;
+		const mount = names.get(attachment.hash);
+		if (!attachment.text) names.set(attachment.hash, { name });
+		else if (mount) mount.textName = name;
+	}
+	return names;
 }
 
 /**

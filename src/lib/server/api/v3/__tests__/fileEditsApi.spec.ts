@@ -625,6 +625,31 @@ describe("a preview found by content", () => {
 		}
 	);
 
+	it("converts nothing of later bytes that are withheld, asked for by the earlier ones", async () => {
+		const bytes = makeOffice("docx", `later ${new ObjectId()}`);
+		const { user, conv, base, params } = await chat("a.docx", bytes, DOCX);
+		await stored(conv._id, user.user._id, bytes);
+		const earlier = sha256(`earlier ${conv._id}`);
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: conv._id, sha256: base.contentKey },
+			{ $set: { earlierShas: [earlier] } }
+		);
+		await collections.blobStore.update(
+			"files",
+			{ filename: `${conv._id}-${base.contentKey}` },
+			{ $set: { "metadata.withheldRule": "personal-data" } }
+		);
+		vi.mocked(convertOfficeToPdf).mockClear();
+
+		const res = await call(user, "GET", preview, {
+			params: { id: params.id, contentKey: earlier },
+			query: { name: "a.docx" },
+		});
+
+		expect((await res.json()).code).toBe("file_withheld");
+		expect(convertOfficeToPdf).not.toHaveBeenCalled();
+	});
+
 	it("says why there is none", async () => {
 		const { user, base, params } = await chat();
 		const ask = async (contentKey: string) =>

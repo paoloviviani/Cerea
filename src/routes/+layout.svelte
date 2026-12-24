@@ -108,7 +108,7 @@
 			})
 			.catch((err) => {
 				console.error(err);
-				$error = refusalMessage(err, String(err));
+				$error = refusalMessage(err, m["nav.projects.delete_chat_failed"]());
 			});
 	}
 
@@ -119,7 +119,7 @@
 			})
 			.catch((err) => {
 				console.error(err);
-				$error = renameRefusal(err, String(err));
+				$error = renameRefusal(err, m["nav.projects.rename_failed"]());
 			});
 	}
 
@@ -127,7 +127,7 @@
 		try {
 			convsStore.update(id, { title: await regenerateChatTitle(id) });
 		} catch (err) {
-			$error = err instanceof Error ? err.message : m["app.nav_item.regenerate_failed"]();
+			$error = refusalMessage(err, m["app.nav_item.regenerate_failed"]());
 		}
 	}
 

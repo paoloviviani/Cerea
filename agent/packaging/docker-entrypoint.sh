@@ -67,7 +67,7 @@ fi
 cat >&2 <<MSG
 galopin container: opencode $(opencode --version 2>/dev/null || echo '?'), not enrolled yet.
 
-Pair this container with your chat (the Agents panel prints the same command):
+Pair this container with your chat (Computers, Pair a computer, prints the same command):
 
   galopin enroll --issuer <issuer> --gateway <gateway> --cerea <chat address>
   galopin run

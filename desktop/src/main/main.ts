@@ -1134,7 +1134,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		if (!p) throw new IpcError("Choose a server first.");
 		const ok = await confirm(
 			"Add coding agents on this computer?",
-			`This computer is paired with ${p.server.name} for connectors only. Adding coding agents pairs it again with agents on. It stays the same computer, with its connector settings, shared folders and browser, and appears under Agents, where you confirm it before an agent can use it. Its connectors pause until you do.`,
+			`This computer is paired with ${p.server.name} for connectors only. Adding coding agents pairs it again with agents on. It stays the same computer, with its connector settings, shared folders and browser, and appears under Computers in the chat, where you confirm it before an agent can use it. Its connectors pause until you do.`,
 			"Add coding agents"
 		);
 		if (!ok) return "Cancelled.";
@@ -1677,7 +1677,7 @@ async function removeProfileFlow(id: string): Promise<boolean> {
 			p.defaultGalopin
 				? "set aside on this computer (the file is kept, renamed)"
 				: "deleted from this computer"
-		}. The server is not told: this computer's sign-in there stays valid until you remove the computer from that server's Agents panel.`,
+		}. The server is not told: this computer's sign-in there stays valid until you remove the computer under Computers in that server's chat.`,
 		"Remove"
 	);
 	if (!ok) return false;

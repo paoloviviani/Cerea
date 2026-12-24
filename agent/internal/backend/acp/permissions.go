@@ -42,6 +42,15 @@ func (s *selectors) update(id string, f func(permrules.Selector) permrules.Selec
 	s.sel[id] = f(s.sel[id])
 }
 
+// forget drops the selectors of deleted sessions, whose ids may be given out again.
+func (s *selectors) forget(ids ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		delete(s.sel, id)
+	}
+}
+
 // AskKey maps ACP's tool-call kind onto the permission key the decision
 // function knows. An unknown kind is "other", which the function treats as an
 // effectful MCP-style tool.

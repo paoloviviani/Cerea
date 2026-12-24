@@ -307,17 +307,22 @@ describe("/api/v3/tools", () => {
 		expect((await extract(who.app, { uploadId: ids[3] })).status).toBe(200);
 	});
 
-	it("no longer counts a run the web has cleared, nor holds it against the next", async () => {
+	it("holds a cleared run's place and claim until its work has ended", async () => {
 		const who = await testCaller();
 		const ids: string[] = [];
 		for (let i = 0; i < 4; i++) ids.push(await uploaded(who.app, PDF, `${i}.pdf`));
 		// A stored file to run again: the claim on its result.
 		const stored = ids[3];
 		await extract(who.app, { uploadId: stored });
-		const done = await state.extract();
 		state.extract.mockClear();
-		const waiting: (() => void)[] = [];
-		const held = () => new Promise((resolve) => waiting.push(() => resolve(done)));
+		const signals: AbortSignal[] = [];
+		const ends: (() => void)[] = [];
+		// Ends some time after the abort, as a call being torn down does.
+		const held = ({ signal }: { signal: AbortSignal }) =>
+			new Promise((_, reject) => {
+				signals.push(signal);
+				ends.push(() => reject(signal.reason));
+			});
 		for (let i = 0; i < 3; i++) state.extract.mockImplementationOnce(held);
 		const cleared = new AbortController();
 		const from = (body: unknown) =>
@@ -331,17 +336,47 @@ describe("/api/v3/tools", () => {
 			from({ uploadId: ids[0] }),
 			from({ uploadId: ids[1] }),
 		];
-		await vi.waitFor(() => expect(waiting).toHaveLength(3));
+		await vi.waitFor(() => expect(ends).toHaveLength(3));
 
 		cleared.abort();
+		expect(signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
+		const again = () => extract(who.web, { runId: stored, pages: "1" });
+		expect((await json(await again())).code).toBe("conflict");
+		expect((await json(await extract(who.web, { uploadId: ids[2] }))).code).toBe("rate_limited");
+		expect(state.extract).toHaveBeenCalledTimes(3);
 
-		// The same run of the stored file, and one more file, while the three are still reading.
-		await vi.waitFor(async () =>
-			expect((await extract(who.web, { runId: stored, pages: "1" })).status).toBe(200)
-		);
-		expect((await extract(who.web, { uploadId: ids[2] })).status).toBe(200);
-		waiting.forEach((finish) => finish());
+		ends.forEach((end) => end());
 		await Promise.all(calls);
+		expect((await again()).status).toBe(200);
+		// The upload of a cleared run stays, to be sent again.
+		expect((await extract(who.web, { uploadId: ids[0] })).status).toBe(200);
+
+		state.extract.mockClear();
+		expect((await from({ uploadId: ids[2] })).status).toBe(409);
+		expect(state.extract).not.toHaveBeenCalled();
+	});
+
+	it("gives an app's run no signal: it goes on when the connection is lost", async () => {
+		const who = await testCaller();
+		const id = await uploaded(who.app, PDF);
+		const lost = new AbortController();
+		lost.abort();
+		const res = await who.app(extractions.POST, "/api/v3/tools/extractions", {
+			method: "POST",
+			body: { uploadId: id },
+			signal: lost.signal,
+		});
+		expect(res.status).toBe(200);
+		expect(state.extract.mock.calls[0][0].signal).toBeUndefined();
+
+		const sound = await uploaded(who.app, PDF, "b.pdf");
+		const open = new AbortController();
+		await who.web(transcripts.POST, "/api/v3/tools/transcripts", {
+			method: "POST",
+			body: { uploadId: sound },
+			signal: open.signal,
+		});
+		expect(state.transcribe.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
 	});
 
 	it("keeps gateway words from a session that is not the web's", async () => {

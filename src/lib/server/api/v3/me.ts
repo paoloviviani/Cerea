@@ -57,11 +57,8 @@ async function part<T>(name: string, read: () => T | Promise<T>, otherwise: T): 
 
 export async function apiFeatures(locals: App.Locals): Promise<Record<string, boolean>> {
 	const [flags, webSearch, localConnectors, slidesPdf, slidesPptx, tableXlsx] = await Promise.all([
-		part(
-			"flags",
-			() => featureFlagsFor(locals),
-			{} as Partial<Awaited<ReturnType<typeof featureFlagsFor>>>
-		),
+		// Each of its reads is guarded, so that one failing turns off only its own flag.
+		featureFlagsFor(locals, part),
 		locals.token
 			? resolveWebSearchFor(locals.token).then(
 					(r) => r.available === true,

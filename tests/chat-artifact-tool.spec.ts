@@ -3,7 +3,7 @@
  * canonical inline blocks, streamed-argument drafts preview in the panel, and
  * inline tags stay as the fallback (never inside `<think>`).
  */
-import { test, expect, E2E_APP_BASE } from "./fixtures.ts";
+import { test, expect, E2E_APP_BASE, waitForHydration } from "./fixtures.ts";
 import type { Db } from "mongodb";
 import type { Page } from "playwright/test";
 
@@ -310,4 +310,59 @@ test("a long artifact history sends stubs and one current copy, and read fetches
 	const followUp = JSON.stringify(after.at(-1)?.body);
 	expect(followUp).toContain("ALPHA_V1");
 	expect(followUp).toContain("v1 of 3");
+});
+
+const PNG_B64 =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+test("a picture named by its file is visible in the document and in the editor", async ({
+	page,
+	mockOpenAI,
+	db,
+	session,
+}) => {
+	await useModel(db, session, TOOL_MODEL);
+	await mockOpenAI.setDefaultScenario({
+		toolCalls: [
+			{
+				id: "call_picture",
+				name: "artifact",
+				arguments: JSON.stringify({
+					command: "create",
+					identifier: "report",
+					type: "markdown",
+					title: "Report",
+					content: "# Report\n\n![Sales by month](my chart.png)\n",
+				}),
+			},
+		],
+		content: ["Placed", "."],
+		chunkDelayMs: 10,
+	});
+
+	await page.goto(`${E2E_APP_BASE}/`);
+	await waitForHydration(page);
+	await page.getByLabel("Upload file").setInputFiles({
+		name: "my chart.png",
+		mimeType: "image/png",
+		buffer: Buffer.from(PNG_B64, "base64"),
+	});
+	await send(page, "put my chart in a report");
+
+	const panel = page.getByLabel(PANEL_LABEL, { exact: true });
+	const picture = panel.getByRole("img", { name: "Sales by month" });
+	const loaded = () =>
+		expect
+			.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth), {
+				timeout: 30_000,
+			})
+			.toBeGreaterThan(0);
+	await expect(picture).toBeVisible({ timeout: 30_000 });
+	await loaded();
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText("Placed.");
+
+	await panel.getByRole("button", { name: "Edit", exact: true }).click();
+	await expect(panel.locator(".ProseMirror")).toBeVisible({ timeout: 30_000 });
+	await expect(panel.locator(".ProseMirror img")).toHaveCount(1);
+	await loaded();
 });

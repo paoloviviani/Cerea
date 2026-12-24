@@ -1677,3 +1677,45 @@ describe("what the reader's answer says about pages", () => {
 		expect(await resolvedReader({ token: "t", mime: "application/pdf" })).toBe("env-reader");
 	});
 });
+
+describe("a read the caller gives up", () => {
+	const read = (signal: AbortSignal) =>
+		extractDocument({
+			bytes: BYTES,
+			mime: "application/pdf",
+			filename: "a.pdf",
+			token: "t",
+			signal,
+		});
+	const untilAborted = (signal: AbortSignal) =>
+		new Promise<never>((_, reject) =>
+			signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+		);
+
+	it("ends the gateway call and asks no other reader", async () => {
+		setEnvModel("remote-ocr");
+		gatewayGetMock.mockResolvedValue({ data: [{ id: "local", kind: "ocr", local: true }] });
+		gatewayPostMock.mockImplementation((_t, _p, _b, options: { signal: AbortSignal }) =>
+			untilAborted(options.signal)
+		);
+		const given = new AbortController();
+		const result = read(given.signal);
+		await vi.waitFor(() => expect(gatewayPostMock).toHaveBeenCalled());
+		given.abort();
+		await expect(result).rejects.toBe(given.signal.reason);
+		expect(gatewayPostMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("ends the call to a direct endpoint", async () => {
+		setEnvBaseUrl("https://ocr.example/v1");
+		setEnvModel("direct-ocr");
+		fetchMock.mockImplementation((_url, init: RequestInit) =>
+			untilAborted(init.signal as AbortSignal)
+		);
+		const given = new AbortController();
+		const result = read(given.signal);
+		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+		given.abort();
+		await expect(result).rejects.toBe(given.signal.reason);
+	});
+});

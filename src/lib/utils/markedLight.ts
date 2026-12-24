@@ -49,7 +49,8 @@ export function escapeHTML(content: string) {
  * protocol-relative and refused). Anything else (relative paths, `:/id` note
  * links, joplin:, obsidian:, file:, javascript:, ...) would resolve to nothing
  * useful against the page, so it is shown as plain text: no link is better than
- * a broken link. Images additionally accept data:image/* and blob:.
+ * a broken link. Images additionally accept data:image/* and blob:, and refuse the sandbox's
+ * /mnt/data/ and /mnt/output/, which the page does not serve.
  */
 export function safeLinkTarget(
 	href: string | null | undefined,
@@ -63,6 +64,7 @@ export function safeLinkTarget(
 	const probe = target.replace(/[\u0000-\u0020]/g, "");
 	if (probe.startsWith("#")) return kind === "link" && probe.length > 1 ? target : undefined;
 	if (probe.startsWith("/")) {
+		if (kind === "image" && /^\/mnt\/(data|output)\//.test(probe)) return undefined;
 		return /^\/[/\\]/.test(probe) ? undefined : target;
 	}
 	const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(probe)?.[1]?.toLowerCase();

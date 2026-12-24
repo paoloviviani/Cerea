@@ -446,9 +446,9 @@ function capabilityRows(i: GalopinInfo, files: FilesResult | undefined): CapRow[
 					}),
 			note:
 				i.confirmation === "pending"
-					? "Waiting for confirmation in Agents."
+					? "Waiting for confirmation under Computers in the chat."
 					: i.confirmation === "confirmed"
-						? "Confirmed in Agents."
+						? "Confirmed under Computers in the chat."
 						: undefined,
 		});
 	} else if (i.codeAgents === "not-allowed") {

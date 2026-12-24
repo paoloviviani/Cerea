@@ -10,6 +10,9 @@ import { runTranscription, transcriptionOptions } from "#lib/server/tools/transc
 
 export const POST = apiRoute(createTranscriptEndpoint, async ({ event, locals, body }) => {
 	const user = signedIn(locals);
+	// The page's Clear aborts the request, which ends the run. An app's goes on when its connection
+	// is lost and is kept, so that sending it again does not pay twice.
+	const signal = isWebSession(locals) ? event.request.signal : undefined;
 	const value = await runTool(
 		user._id,
 		"transcription",
@@ -26,9 +29,9 @@ export const POST = apiRoute(createTranscriptEndpoint, async ({ event, locals, b
 				newId,
 				language: body.language,
 				model: body.model,
+				signal,
 			}),
-		// The page's Clear aborts the request.
-		isWebSession(locals) ? event.request.signal : undefined
+		signal
 	);
 	return value as unknown as TranscriptItem;
 });
