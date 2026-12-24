@@ -344,7 +344,7 @@ The ring in the message box shows how full the model's context is (or a token co
 
 ## Rename, archive, delete, remove
 
-A session's **⋯** menu has **Schedule this…** ([Schedules](schedules.md)), **Permissions…**,
+A session's **⋯** menu, under **Computers** and on its row in the sidebar's list, has **Schedule this…** ([Schedules](schedules.md)), **Permissions…**,
 **Rename**, **Archive** and **Delete**. Archive and Delete both remove the
 session, its transcript and its attached files for good; files on the computer are untouched. If the
 computer's engine cannot delete sessions, refuses, or does not answer, the panel says so instead. A computer

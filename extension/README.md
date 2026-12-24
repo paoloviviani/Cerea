@@ -8,6 +8,10 @@ There is no build step and there are no runtime dependencies: the folder is what
 
 ## Load it
 
+Users download it from their Cerea (Resources, Connectors): the server zips this folder, without
+`test/`, `tsconfig.json` and this file (`src/lib/server/browser/extensionZip.ts`). A new file must
+match a pattern there, and `extensionZip.spec.ts` fails if one does not. From a checkout:
+
 1. Open `chrome://extensions` (or `edge://extensions`) and turn on developer mode.
 2. Choose "Load unpacked" and pick this folder.
 3. Click the Cerea icon in the toolbar, enter the address of your Cerea, and sign in.

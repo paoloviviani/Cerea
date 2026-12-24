@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
-	import { onMount } from "svelte";
+	import { onDestroy, onMount } from "svelte";
 	import Modal from "#lib/components/Modal.svelte";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
@@ -50,13 +50,18 @@
 	let checked = $state(false);
 	let confirmButtonEl = $state<HTMLButtonElement | undefined>();
 
+	// Dismissed while the answer was on its way: the caller may show another
+	// dialog by then, and closing would take that one down.
+	let gone = false;
+	onDestroy(() => (gone = true));
+
 	async function confirm() {
 		if (busy) return;
 		busy = true;
 		failure = null;
 		try {
 			await onconfirm(checked);
-			onclose();
+			if (!gone) onclose();
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["code.confirm.refused"]();
 		} finally {

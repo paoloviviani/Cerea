@@ -3,7 +3,8 @@
 The chat model drives the browser itself. A computer offers Microsoft's Playwright MCP as the managed
 local connector `cerea-playwright` (galopin: `galopin browser setup` / `enable`; the Resources
 connector list shows it as "Browser · on <computer>"), and every call to it passes Cerea's gate
-before it is sent. Off unless `CHAT_BROWSER_ENABLED` is exactly `true` for the setup card and the
+before it is sent. Off unless `CHAT_BROWSER_ENABLED` is exactly `true` for the extension card, its download
+(`/api/v2/browser-extension/download`, `extension/` zipped from the server bundle) and the
 health probe; the engine itself has no deployment switch. User docs in `docs/browser-use.md`.
 
 **Retired (ADR 0144, decision 8):** the `browse` tool, its sub-agent loop (`loop.ts`), the

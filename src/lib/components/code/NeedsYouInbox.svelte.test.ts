@@ -647,6 +647,14 @@ describe("NeedsYouInbox, browse approvals (ADR 0116)", () => {
 });
 
 describe("NeedsYouInbox browse approvals and the event stream", () => {
+	// No spreading of reads: the one after a snapshot can otherwise come up to a second later.
+	beforeEach(() => {
+		vi.spyOn(Math, "random").mockReturnValue(0);
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	const snapshot = async (server: ReturnType<typeof fakeEventFeed>) => {
 		await vi.waitFor(() => expect(server.open()).toBe(1));
 		server.snapshot();

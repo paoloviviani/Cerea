@@ -379,6 +379,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/browser/default`                 | PUT              | default computer for browsing †                | 2                            |
 | `/api/v2/browser/open`                    | POST             | open a page on a computer †                    | 2                            |
 | `/api/v2/browser-extension/config`        | GET              | how the extension signs in                     | outside: browser extension   |
+| `/api/v2/browser-extension/download`      | GET              | the extension as a zip, for users              | outside: browser extension   |
 
 ### Agents
 

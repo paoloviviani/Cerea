@@ -20,11 +20,14 @@
  * the browser, `E2E_SCREENSHOT_DIR` keeps pictures of what the user sees.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { unzipSync } from "fflate";
+import { chromium } from "playwright";
 import type { BrowserContext, FrameLocator, Page } from "playwright/test";
 import {
 	test,
@@ -548,5 +551,74 @@ test.describe("the browser extension with the built app", () => {
 		await panel.bringToFront();
 		await expect(panel.locator("#view-signin")).toBeVisible({ timeout: 30_000 });
 		await expect(panel.locator("#view-signin .error")).toContainText("Cerea removed this browser");
+	});
+});
+
+test.describe("the browser extension downloaded from Cerea", () => {
+	test.skip(({ browserName }) => browserName !== "chromium", "an extension needs Chromium");
+	test.describe.configure({ timeout: 200_000 });
+
+	let app: { url: string; child: ChildProcess } | null = null;
+	let context: BrowserContext | null = null;
+	let tmp = "";
+
+	test.afterEach(async () => {
+		await context?.close();
+		if (tmp) rmSync(tmp, { recursive: true, force: true });
+		if (app) await stopTree(app.child);
+		context = null;
+		app = null;
+		tmp = "";
+	});
+
+	test("Download the extension, unzip it, and load that folder", async ({ db, page }) => {
+		app = await startApp();
+		const secret = randomUUID();
+		await seedSettings(db, sessionIdFromSecret(secret));
+		await seedUser(db, sessionIdFromSecret(secret), `e2e-nowake-${randomUUID()}`);
+		await page
+			.context()
+			.addCookies([
+				{ name: SESSION_COOKIE_NAME, value: secret, url: app.url, httpOnly: true, sameSite: "Lax" },
+			]);
+		await page.goto(`${app.url}/resources?tab=mcp`);
+		const downloading = page.waitForEvent("download");
+		await page.getByRole("link", { name: "Download the extension" }).click();
+		const download = await downloading;
+		expect(download.suggestedFilename()).toBe("cerea-browser-extension.zip");
+
+		tmp = mkdtempSync(join(tmpdir(), "cerea-ext-dl-"));
+		const folder = join(tmp, "cerea-browser-extension");
+		const files = unzipSync(readFileSync(await download.path()));
+		for (const [name, bytes] of Object.entries(files)) {
+			// As the production build serves them: the very bytes of extension/.
+			expect(
+				Buffer.from(bytes).equals(readFileSync(join("extension", name))),
+				`${name} is not the file in extension/`
+			).toBe(true);
+			mkdirSync(dirname(join(folder, name)), { recursive: true });
+			writeFileSync(join(folder, name), bytes);
+		}
+
+		const executablePath =
+			process.env.CHROMIUM_PATH ||
+			(existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+		context = await chromium.launchPersistentContext(join(tmp, "profile"), {
+			executablePath,
+			channel: executablePath ? undefined : "chromium",
+			headless: false,
+			args: [
+				"--headless=new",
+				`--disable-extensions-except=${folder}`,
+				`--load-extension=${folder}`,
+				"--no-sandbox",
+			],
+			ignoreDefaultArgs: ["--disable-extensions"],
+		});
+		const panel = await context.newPage();
+		await panel.goto(`${EXTENSION}/panel.html`);
+		await expect(panel.locator("#view-setup")).toBeVisible();
+		await expect(panel.locator("#address")).toBeVisible();
+		expect(await panel.evaluate("chrome.runtime.id")).toBe(BROWSER_EXTENSION_ID);
 	});
 });
