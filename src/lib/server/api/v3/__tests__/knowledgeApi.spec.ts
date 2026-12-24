@@ -75,6 +75,8 @@ const { testCaller } = await import("./appCaller.ts");
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const service = await import("#lib/server/knowledge/service.ts");
 const { toUuid } = await import("#lib/server/knowledge/db.ts");
+const { KNOWLEDGE_REFUSED_MESSAGE, KNOWLEDGE_UTF16_MESSAGE } =
+	await import("#lib/server/files/knowledgeRefusals.ts");
 const { appendToUpload, createUpload } = await import("#lib/server/uploads/userUploads.ts");
 
 const routes = "../../../../../routes/api/v3/knowledge-bases";
@@ -274,6 +276,7 @@ describe("knowledge bases", () => {
 			embeddingModelId: "org/embed",
 			embeddingModelIds: ["org/embed"],
 			maxDocumentBytes: service.MAX_UPLOAD_BYTES,
+			defaultDocumentReaderId: "org/reader",
 		});
 	});
 
@@ -539,6 +542,22 @@ describe("paging while removing", () => {
 });
 
 describe("what a failed document says", () => {
+	it("tells the web interface the reason as stored, and an app Cerea's own words", async () => {
+		const id = await makeBase();
+		const documentId = await addNote(id);
+		const reason = "upstream http://10.0.0.5:8000/v1/embeddings refused the connection";
+		await collections.knowledgeDocuments.updateOne(
+			{ _id: new ObjectId(documentId) },
+			{ $set: { status: "failed", error: reason } }
+		);
+		const read = (who: Caller["app"]) =>
+			ask(who, documents.GET, at(id, "/documents"), { params: { id } });
+		expect((await read(owner.web)).body.items[0].error).toBe(reason);
+		expect((await read(owner.app)).body.items[0].error).toBe(
+			"This document could not be prepared for search. Try again, or ask an administrator."
+		);
+	});
+
 	it("keeps a gateway's own words out of the answer", async () => {
 		const id = await makeBase();
 		const documentId = await addNote(id);
@@ -555,6 +574,60 @@ describe("what a failed document says", () => {
 		expect(listed.body.items[0].error).toBe(
 			"This document could not be prepared for search. Try again, or ask an administrator."
 		);
+	});
+});
+
+describe("an upload for a knowledge base", () => {
+	async function sent(name: string, bytes: Buffer, type = "") {
+		const { id } = await createUpload(owner.user._id, {
+			name,
+			type,
+			size: bytes.length,
+			metadata: "",
+			purpose: "knowledge",
+		});
+		await appendToUpload(
+			owner.user._id,
+			id,
+			0,
+			(async function* () {
+				yield bytes;
+			})(),
+			bytes.length
+		);
+		return id;
+	}
+
+	it("refuses what a base does not index, in the base's words", async () => {
+		const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(40)]);
+		await expect(sent("a.zip", zip)).rejects.toThrow(KNOWLEDGE_REFUSED_MESSAGE);
+		const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("hello", "utf16le")]);
+		await expect(sent("u.txt", utf16)).rejects.toThrow(KNOWLEDGE_UTF16_MESSAGE);
+	});
+
+	it("takes single-byte text of no declared type, and adds it", async () => {
+		vi.spyOn(service.ingestQueue, "start").mockImplementation(() => {});
+		const id = await makeBase();
+		const uploadId = await sent("minutes", Buffer.from("Caf\xe9 notes of the week", "latin1"));
+		const added = await ask(owner.web, documents.POST, at(id, "/documents"), {
+			method: "POST",
+			params: { id },
+			body: { uploadId },
+		});
+		expect(added.status).toBe(201);
+		expect(added.body.filename).toBe("minutes");
+	});
+
+	it("is refused over the document limit", async () => {
+		await expect(
+			createUpload(owner.user._id, {
+				name: "big.txt",
+				type: "text/plain",
+				size: service.MAX_UPLOAD_BYTES + 1,
+				metadata: "",
+				purpose: "knowledge",
+			})
+		).rejects.toThrow("Files are limited to 20 MB.");
 	});
 });
 

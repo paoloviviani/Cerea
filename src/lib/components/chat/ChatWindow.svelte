@@ -159,6 +159,8 @@
 		}) => void;
 		onshowAlternateMsg?: (payload: { id: Message["id"] }) => void;
 		draft?: string;
+		/** The chat was deleted elsewhere: nothing more can be sent, edited or retried. */
+		deleted?: boolean;
 		/**
 		 * A fresh send's text, set by the page when the send fails: the
 		 * optimistic message sits in the thread with a retry, and the text
@@ -208,6 +210,7 @@
 		preprompt = undefined,
 		files = $bindable([]),
 		draft = $bindable(""),
+		deleted = false,
 		sendFailedText = $bindable<string | null>(null),
 		modelGoneMessage = $bindable<string | null>(null),
 		chatModelId,
@@ -475,7 +478,8 @@
 
 	const handleSubmit = () => {
 		// Never while the microphone is live: the words are still arriving.
-		if (requireAuthUser() || (!draft && !files.length) || isTranscribing || isRecording) return;
+		if (deleted || requireAuthUser() || (!draft && !files.length) || isTranscribing || isRecording)
+			return;
 		if (loading) {
 			if (canQueue) deliver(onqueue);
 			return;
@@ -493,7 +497,8 @@
 	}
 
 	function handleStopAndSend() {
-		if (requireAuthUser() || (!draft && !files.length) || isTranscribing || isRecording) return;
+		if (deleted || requireAuthUser() || (!draft && !files.length) || isTranscribing || isRecording)
+			return;
 		column?.notifySend();
 		deliver(onstopandsend);
 	}
@@ -599,9 +604,9 @@
 	// Preview "ask to fix" buttons (artifact panel footer, fullscreen preview
 	// modals) send their message directly instead of prefilling the composer.
 	// Bypasses the draft on purpose: a half-typed message must survive the click.
-	let canSendFix = $derived(!isReadOnly && !lastIsError);
+	let canSendFix = $derived(!isReadOnly && !deleted && !lastIsError);
 	function sendFixRequest(text: string): boolean {
-		if (requireAuthUser() || loading) return false;
+		if (deleted || requireAuthUser() || loading) return false;
 		tap();
 		column?.notifySend();
 		// Queued attachments belong to the user's next message, not to this
@@ -842,7 +847,7 @@
 		[...messages].reverse().find((message) => message.from === "assistant")?.id
 	);
 	let providerRecovery = $derived<ProviderRecovery | undefined>(
-		isReadOnly
+		isReadOnly || deleted
 			? undefined
 			: {
 					modelName: modelLabel(currentModel),
@@ -1009,11 +1014,12 @@
 		showPlaceholder={showPendingPlaceholder}
 		conversationKey={page.params?.id}
 		drawNewestOnly
-		{onretry}
-		onchangeeffort={changeEffort}
+		onretry={deleted ? undefined : onretry}
+		onchangeeffort={deleted ? undefined : changeEffort}
 		{providerRecovery}
 		{onshowAlternateMsg}
 		centerIntroWhenEmpty
+		rail
 		bind:this={column}
 	>
 		{#snippet afterMessage(message)}
@@ -1175,6 +1181,11 @@
 					onedit={(id) => onwaitingedit?.(id)}
 					oncancel={(id) => onwaitingcancel?.(id)}
 				/>
+				{#if deleted}
+					<p id="chat-deleted-reason" class="mb-2 px-1 text-sm text-ink-muted">
+						{m["chat.page.deleted_elsewhere"]()}
+					</p>
+				{/if}
 				<form
 					tabindex="-1"
 					aria-label={isFileUploadEnabled ? m["chat.window.dropzone"]() : undefined}
@@ -1360,10 +1371,15 @@
 								>
 							{/if}
 							<SendSplitButton
-								disabled={(!draft && !files.length) || isReadOnly || isTranscribing}
-								muted={(!draft && !files.length) || isReadOnly || isTranscribing}
+								disabled={(!draft && !files.length) || isReadOnly || deleted || isTranscribing}
+								muted={(!draft && !files.length) || isReadOnly || deleted || isTranscribing}
 								label={m["chat.window.send"]()}
-								title={loading ? m["chat.waiting.send_title"]() : undefined}
+								describedby={deleted ? "chat-deleted-reason" : undefined}
+								title={deleted
+									? m["chat.page.deleted_elsewhere"]()
+									: loading
+										? m["chat.waiting.send_title"]()
+										: undefined}
 								moreLabel={m["chat.waiting.more_send"]()}
 								stopAndSendLabel={m["chat.waiting.stop_and_send"]()}
 								onstopandsend={loading && onstopandsend ? handleStopAndSend : undefined}

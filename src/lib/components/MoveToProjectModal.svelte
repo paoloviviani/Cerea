@@ -10,10 +10,9 @@
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import { onMount } from "svelte";
-	import { base } from "#lib/utils/base.ts";
 	import Modal from "#lib/components/Modal.svelte";
 	import { useMoveConversation, type MovableChat } from "#lib/utils/useMoveConversation.ts";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import { listProjects, type Project } from "#lib/utils/projectsApi.ts";
 	import LucideCheck from "~icons/lucide/check";
 	import LucideX from "~icons/lucide/x";
 	import LucideSearch from "~icons/lucide/search";
@@ -34,7 +33,7 @@
 	/** A list this short needs no search. */
 	const SEARCH_FROM = 7;
 
-	let projects = $state<ProjectView[] | null>(null);
+	let projects = $state<Project[] | null>(null);
 	let failed = $state(false);
 	let query = $state("");
 	let busy = $state(false);
@@ -48,9 +47,7 @@
 
 	onMount(async () => {
 		try {
-			const response = await fetch(`${base}/api/v2/projects`);
-			if (!response.ok) throw new Error(String(response.status));
-			projects = ((await response.json()) as { data: ProjectView[] }).data;
+			projects = await listProjects();
 		} catch {
 			failed = true;
 		}

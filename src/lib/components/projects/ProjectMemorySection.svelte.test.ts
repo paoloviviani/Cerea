@@ -8,16 +8,19 @@ import { page } from "vitest/browser";
 
 import ProjectMemorySection from "./ProjectMemorySection.svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
-import type { ProjectMemoryView } from "#lib/types/ProjectMemory.ts";
+import type { z } from "zod";
+import type { listProjectNotesEndpoint } from "#lib/api/v3/projectContent.ts";
+
+type ProjectNote = z.input<typeof listProjectNotesEndpoint.response>["items"][number];
 
 const PROJECT = "691111111111111111111aaa";
-const ROOT = `/api/v2/projects/${PROJECT}/memory`;
+const ROOT = `/api/v3/projects/${PROJECT}/memory`;
 
-let notes: ProjectMemoryView[] = [];
+let notes: ProjectNote[] = [];
 let calls: { url: string; method: string; body?: { text?: string } }[] = [];
 let nextId = 3;
 
-function note(id: string, text: string, extra: Partial<ProjectMemoryView> = {}): ProjectMemoryView {
+function note(id: string, text: string, extra: Partial<ProjectNote> = {}): ProjectNote {
 	return {
 		id,
 		text,
@@ -38,7 +41,7 @@ function installFetch() {
 			const method = init?.method ?? "GET";
 			const body = init?.body ? (JSON.parse(init.body) as { text?: string }) : undefined;
 			calls.push({ url, method, body });
-			if (url.endsWith(ROOT)) {
+			if (url === ROOT || url === `${ROOT}?limit=100`) {
 				if (method === "POST") {
 					const created = note(`69${String(nextId++).padStart(22, "0")}`, body?.text ?? "", {
 						author: "Carlo Colleague",
@@ -46,15 +49,15 @@ function installFetch() {
 						canManage: true,
 					});
 					notes.push(created);
-					return Response.json({ data: created }, { status: 201 });
+					return Response.json(created, { status: 201 });
 				}
-				return Response.json({ data: { notes } });
+				return Response.json({ items: notes, nextCursor: null });
 			}
 			const match = url.match(/\/memory\/([0-9a-f]{24})$/);
 			const row = match && notes.find((entry) => entry.id === match[1]);
 			if (row && method === "PATCH") {
 				row.text = body?.text ?? row.text;
-				return Response.json({ data: row });
+				return Response.json(row);
 			}
 			if (row && method === "DELETE") {
 				notes = notes.filter((entry) => entry.id !== row.id);

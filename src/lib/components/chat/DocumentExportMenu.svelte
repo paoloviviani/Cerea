@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { base } from "#lib/utils/base.ts";
+	import { ApiV3Error, apiV3, apiV3Response } from "#lib/utils/apiV3.ts";
+	import type { Problem } from "#lib/api/v3/problem.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { UrlDependency } from "#lib/types/UrlDependency.ts";
 	import { safeInvalidate } from "#lib/utils/safeInvalidate.ts";
@@ -27,20 +28,20 @@
 	let root: HTMLDivElement | undefined = $state();
 	let noteTimer: ReturnType<typeof setTimeout> | undefined;
 
-	/** A refusal by the server, kept with its response so the reason can be read. */
-	const refused = (response: Response) =>
-		Object.assign(new Error(String(response.status)), { response });
-	/** What to tell the person: the server's own sentence when it gave one (a picture it cannot reach, raw HTML), else a plain one. */
-	async function reasonOf(err: unknown): Promise<string> {
-		const response = (err as { response?: Response }).response;
-		if (response && [413, 422, 501].includes(response.status)) {
-			const body = (await response.json().catch(() => null)) as { message?: string } | null;
-			if (body?.message) return body.message;
+	/** What to tell the user: the server's own sentence when it gave one (a picture it cannot reach, raw HTML), else a plain one. */
+	function reasonOf(err: unknown): string {
+		if (
+			err instanceof ApiV3Error &&
+			(err.code === "file_too_large" ||
+				err.code === "unavailable" ||
+				(err.code === "invalid_request" && err.fields.length === 0))
+		) {
+			return err.message;
 		}
 		return m["chat.panel.export.failed"]();
 	}
 
-	const endpoint = $derived(`${base}/conversation/${conversationId}/artifact-export`);
+	const documents = $derived(`/conversations/${encodeURIComponent(conversationId)}/documents`);
 
 	function say(kind: "ok" | "error", text: string) {
 		note = { kind, text };
@@ -54,8 +55,11 @@
 		note = null;
 		try {
 			const query = new URLSearchParams({ identifier, version: String(version), format });
-			const res = await fetch(`${endpoint}?${query}`);
-			if (!res.ok) throw refused(res);
+			const res = await apiV3Response(`${documents}/export?${query}`);
+			if (!res.ok) {
+				const problem = (await res.json().catch(() => null)) as Partial<Problem> | null;
+				throw new ApiV3Error(res.status, problem, res.statusText);
+			}
 			const blob = await res.blob();
 			const link = document.createElement("a");
 			const href = URL.createObjectURL(blob);
@@ -66,7 +70,7 @@
 			link.remove();
 			setTimeout(() => URL.revokeObjectURL(href), 60_000);
 		} catch (err) {
-			say("error", await reasonOf(err));
+			say("error", reasonOf(err));
 		} finally {
 			busy = false;
 		}
@@ -77,16 +81,14 @@
 		busy = true;
 		note = null;
 		try {
-			const res = await fetch(endpoint, {
+			await apiV3(`${documents}/files`, {
 				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ identifier, version, messageId }),
+				body: { identifier, version, messageId },
 			});
-			if (!res.ok) throw refused(res);
 			await paneHistory.holdThrough(() => safeInvalidate(UrlDependency.Conversation));
 			say("ok", m["chat.panel.export.made_word"]());
 		} catch (err) {
-			say("error", await reasonOf(err));
+			say("error", reasonOf(err));
 		} finally {
 			busy = false;
 		}

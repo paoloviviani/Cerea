@@ -13,10 +13,9 @@ const project = (id: string, name: string, owned: boolean) => ({
 	instructions: "",
 	knowledgeBaseIds: [],
 	indexPastChats: false,
-	hasMemory: false,
-	retrievalLimit: 6,
-	owned,
-	shares: [],
+	hasSearchSpace: false,
+	role: owned ? "owner" : "member",
+	shared: !owned,
 	conversationCount: 1,
 	othersCount: 0,
 	updatedAt: "2026-01-01T00:00:00.000Z",
@@ -43,16 +42,22 @@ describe("Projects list selection", () => {
 					return Response.json({});
 				}
 				return Response.json({
-					data: [
+					items: [
 						project("p1", "Alpha", true),
 						project("p2", "Beta", true),
 						project("p3", "Gamma", false),
 					],
+					nextCursor: null,
 				});
 			})
 		);
 		await renderWithApp(ProjectsManager, {} as never);
 		await vi.waitFor(() => expect(text()).toContain("Alpha"));
+		// Only the project that is not the user's own says it was shared.
+		const badged = [...document.body.querySelectorAll('a[href*="/projects/p"]')].filter((card) =>
+			card.textContent?.includes("shared with you")
+		);
+		expect(badged.map((card) => card.getAttribute("href")?.split("/").pop())).toEqual(["p3"]);
 		byTestId("projects-select").click();
 		await vi.waitFor(() =>
 			expect(document.body.querySelectorAll('[data-testid="projects-row-check"]')).toHaveLength(2)
@@ -69,7 +74,7 @@ describe("Projects list selection", () => {
 			.at(-1) as HTMLButtonElement;
 		confirm.click();
 		await vi.waitFor(() => expect(deleted).toHaveLength(1));
-		expect(deleted[0]).toMatch(/\/api\/v2\/projects\/p1$/);
+		expect(deleted[0]).toMatch(/\/api\/v3\/projects\/p1$/);
 		await vi.waitFor(() => expect(text()).not.toContain("Alpha"));
 		expect(text()).toContain("Beta");
 	});
@@ -82,7 +87,8 @@ describe("Projects list selection", () => {
 				return Response.json({});
 			}
 			return Response.json({
-				data: [project("p1", "Alpha", true), project("p2", "Beta", true)],
+				items: [project("p1", "Alpha", true), project("p2", "Beta", true)],
+				nextCursor: null,
 			});
 		});
 		await renderWithApp(ProjectsManager, {} as never);
@@ -112,7 +118,7 @@ describe("Projects list selection", () => {
 	it("draws each project card as one box, with its border around the whole body", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ data: [project("p1", "Alpha", true)] }))
+			vi.fn(async () => Response.json({ items: [project("p1", "Alpha", true)], nextCursor: null }))
 		);
 		await renderWithApp(ProjectsManager, {} as never);
 		await vi.waitFor(() => expect(text()).toContain("Alpha"));
@@ -126,7 +132,10 @@ describe("Projects list selection", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () =>
-				Response.json({ data: [project("p1", "Alpha", true), project("p2", "Beta", true)] })
+				Response.json({
+					items: [project("p1", "Alpha", true), project("p2", "Beta", true)],
+					nextCursor: null,
+				})
 			)
 		);
 		await renderWithApp(ProjectsManager, {} as never);

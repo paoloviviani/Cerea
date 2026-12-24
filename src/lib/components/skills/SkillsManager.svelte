@@ -23,7 +23,7 @@
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonCard from "#lib/components/skeleton/SkeletonCard.svelte";
 	import { onMount, untrack } from "svelte";
-	import { base } from "#lib/utils/base.ts";
+	import { deploymentSkills, ownSkills, type SkillRow } from "./skillsApi.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import LucidePlus from "~icons/lucide/plus";
@@ -35,17 +35,7 @@
 	import LucideFolder from "~icons/lucide/folder";
 	import * as s from "#lib/components/overlay/styles.ts";
 
-	interface UserSkill {
-		id: string;
-		name: string;
-		description: string;
-		enabled: boolean;
-		updatedAt: string;
-		/** Bundled `scripts/`/`references/`/`assets/` paths — content fetched per file, on demand. */
-		files: string[];
-		/** Deployment rows that are built-in skills: where they stand against the shipped definition. */
-		builtin?: { changed: boolean; newerAvailable: boolean };
-	}
+	type UserSkill = SkillRow;
 
 	/**
 	 * One deployment-scope row: the same shape as a user skill (it is the
@@ -66,6 +56,8 @@
 	}
 
 	let { initialId, admin = false }: Props = $props();
+
+	const skillsApi = untrack(() => (admin ? deploymentSkills : ownSkills));
 
 	type View = "list" | "create" | "edit" | "detail" | "admin" | "import";
 	// Read once: `initialId` is the address somebody arrived on. A `$derived`
@@ -116,30 +108,12 @@
 
 	const PLACEHOLDER = m["skills.manager.form.placeholder"]();
 
-	async function api<T>(
-		path: string,
-		init?: { method?: string; headers?: Record<string, string>; body?: string | FormData }
-	): Promise<T> {
-		const response = await fetch(`${base}/api/v2/skills${path}`, init);
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["skills.manager.error_status"]({ status: response.status })
-			);
-		}
-		return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
-	}
-
-	function json(body: unknown, method = "POST") {
-		return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-	}
-
 	async function load() {
 		failure = null;
 		try {
-			const listed = await api<{ data: { user: UserSkill[]; admin: DeploymentSkill[] } }>("");
-			userSkills = listed.data.user;
-			adminSkills = listed.data.admin;
+			const listed = await skillsApi.list();
+			userSkills = listed.user;
+			adminSkills = listed.deployment;
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["skills.manager.load_failed"]();
 		} finally {
@@ -169,14 +143,11 @@
 		formBusy = true;
 		formError = null;
 		try {
-			const created = await api<{ data: UserSkill }>(
-				"",
-				json(admin ? { content: formContent, scope: "deployment" } : { content: formContent })
-			);
+			const created = await skillsApi.create(formContent);
 			if (admin) {
-				adminSkills = [...adminSkills, created.data].sort((a, b) => a.name.localeCompare(b.name));
+				adminSkills = [...adminSkills, created].sort((a, b) => a.name.localeCompare(b.name));
 			} else {
-				userSkills = [...userSkills, created.data].sort((a, b) => a.name.localeCompare(b.name));
+				userSkills = [...userSkills, created].sort((a, b) => a.name.localeCompare(b.name));
 			}
 			view = "list";
 		} catch (err) {
@@ -192,8 +163,7 @@
 		formError = null;
 		formBusy = false;
 		try {
-			const loaded = await api<{ data: UserSkill & { content: string } }>(`/${skill.id}`);
-			formContent = loaded.data.content;
+			formContent = (await skillsApi.get(skill.id)).content;
 			view = "edit";
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["skills.manager.skill_load_failed"]();
@@ -205,14 +175,11 @@
 		formBusy = true;
 		formError = null;
 		try {
-			const updated = await api<{ data: UserSkill }>(
-				`/${editing.id}`,
-				json({ content: formContent }, "PATCH")
-			);
+			const updated = await skillsApi.update(editing.id, { content: formContent });
 			if (editingDeployment) {
-				adminSkills = adminSkills.map((skill) => (skill.id === editing?.id ? updated.data : skill));
+				adminSkills = adminSkills.map((skill) => (skill.id === editing?.id ? updated : skill));
 			} else {
-				userSkills = userSkills.map((skill) => (skill.id === editing?.id ? updated.data : skill));
+				userSkills = userSkills.map((skill) => (skill.id === editing?.id ? updated : skill));
 			}
 			editing = null;
 			editingDeployment = false;
@@ -226,14 +193,11 @@
 
 	async function toggle(skill: UserSkill, deployment = false) {
 		try {
-			const updated = await api<{ data: UserSkill }>(
-				`/${skill.id}`,
-				json({ enabled: !skill.enabled }, "PATCH")
-			);
+			const updated = await skillsApi.update(skill.id, { enabled: !skill.enabled });
 			if (deployment) {
-				adminSkills = adminSkills.map((entry) => (entry.id === skill.id ? updated.data : entry));
+				adminSkills = adminSkills.map((entry) => (entry.id === skill.id ? updated : entry));
 			} else {
-				userSkills = userSkills.map((entry) => (entry.id === skill.id ? updated.data : entry));
+				userSkills = userSkills.map((entry) => (entry.id === skill.id ? updated : entry));
 			}
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["skills.manager.change_failed"]();
@@ -245,8 +209,8 @@
 		if (!confirm(m["skills.manager.restore_confirm"]({ name: skill.name }))) return;
 		failure = null;
 		try {
-			const restored = await api<{ data: UserSkill }>(`/${skill.id}/restore`, { method: "POST" });
-			adminSkills = adminSkills.map((entry) => (entry.id === skill.id ? restored.data : entry));
+			const restored = await deploymentSkills.restore(skill.id);
+			adminSkills = adminSkills.map((entry) => (entry.id === skill.id ? restored : entry));
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["skills.manager.restore_failed"]();
 		}
@@ -260,7 +224,7 @@
 				return;
 			}
 			try {
-				await api<void>(`/${skill.id}`, { method: "DELETE" });
+				await skillsApi.remove(skill.id);
 				adminSkills = adminSkills.filter((entry) => entry.id !== skill.id);
 				if (editing?.id === skill.id) {
 					editing = null;
@@ -278,7 +242,7 @@
 		}
 		deleteArmed = null;
 		try {
-			await api<void>(`/${skill.id}`, { method: "DELETE" });
+			await skillsApi.remove(skill.id);
 			userSkills = userSkills.filter((entry) => entry.id !== skill.id);
 			if (editing?.id === skill.id) {
 				editing = null;
@@ -295,12 +259,12 @@
 		openFilePath = null;
 		fileError = null;
 		try {
-			const loaded = await api<{ data: UserSkill & { content: string } }>(`/${id}`);
-			detailName = loaded.data.name;
-			detailDescription = loaded.data.description;
-			detailContent = loaded.data.content;
-			detailFiles = loaded.data.files;
-			detailId = loaded.data.id;
+			const loaded = await skillsApi.get(id);
+			detailName = loaded.name;
+			detailDescription = loaded.description;
+			detailContent = loaded.content;
+			detailFiles = loaded.files;
+			detailId = loaded.id;
 			view = "detail";
 		} catch {
 			view = "list";
@@ -315,25 +279,18 @@
 		openFilePath = null;
 		fileError = null;
 		try {
-			const loaded = await api<{
-				data: { id: string; name: string; description: string; content: string; files: string[] };
-			}>(`/${encodeURIComponent(id)}`);
-			detailName = loaded.data.name;
-			detailDescription = loaded.data.description;
-			detailContent = loaded.data.content;
-			detailFiles = loaded.data.files;
-			detailId = loaded.data.id;
+			const loaded = await skillsApi.get(id);
+			detailName = loaded.name;
+			detailDescription = loaded.description;
+			detailContent = loaded.content;
+			detailFiles = loaded.files;
+			detailId = loaded.id;
 			view = "admin";
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["skills.manager.skill_load_failed"]();
 		} finally {
 			detailLoading = false;
 		}
-	}
-
-	/** The rest-param route wants slashes preserved and everything else escaped. */
-	function fileUrl(path: string): string {
-		return `/${detailId}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
 	}
 
 	async function viewFile(path: string) {
@@ -345,10 +302,7 @@
 		openFileLoading = true;
 		fileError = null;
 		try {
-			const loaded = await api<{ data: { path: string; content: string; encoding?: string } }>(
-				fileUrl(path)
-			);
-			openFileContent = loaded.data.content;
+			openFileContent = (await skillsApi.file(detailId, path)).content;
 		} catch (err) {
 			fileError = err instanceof Error ? err.message : m["skills.manager.file_load_failed"]();
 			openFilePath = null;
@@ -360,13 +314,11 @@
 	async function removeFile(path: string) {
 		fileError = null;
 		try {
-			const updated = await api<{ data: UserSkill }>(fileUrl(path), {
-				method: "DELETE",
-			});
-			detailFiles = updated.data.files;
+			const updated = await skillsApi.removeFile(detailId, path);
+			detailFiles = updated.files;
 			if (openFilePath === path) openFilePath = null;
 			const list = detailReadOnly ? adminSkills : userSkills;
-			const patched = list.map((entry) => (entry.id === detailId ? updated.data : entry));
+			const patched = list.map((entry) => (entry.id === detailId ? updated : entry));
 			if (detailReadOnly) adminSkills = patched;
 			else userSkills = patched;
 		} catch (err) {
@@ -386,14 +338,11 @@
 		importBusy = true;
 		importError = null;
 		try {
-			const body = new FormData();
-			body.append("file", importFile);
-			if (admin) body.append("scope", "deployment");
-			const created = await api<{ data: UserSkill }>("", { method: "POST", body });
+			const created = await skillsApi.import(importFile);
 			if (admin) {
-				adminSkills = [...adminSkills, created.data].sort((a, b) => a.name.localeCompare(b.name));
+				adminSkills = [...adminSkills, created].sort((a, b) => a.name.localeCompare(b.name));
 			} else {
-				userSkills = [...userSkills, created.data].sort((a, b) => a.name.localeCompare(b.name));
+				userSkills = [...userSkills, created].sort((a, b) => a.name.localeCompare(b.name));
 			}
 			view = "list";
 		} catch (err) {

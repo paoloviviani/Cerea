@@ -2,7 +2,7 @@ import type { UsageEntry, UsageReport } from "#lib/types/UsageReport.ts";
 
 /**
  * What the user menu's small quota summary shows, picked from the same report
- * Settings → Usage & billing renders (`GET /api/v2/usage`).
+ * Settings → Usage & billing renders (`GET /api/v3/usage`).
  *
  * The report can carry many entries (requests, tokens, money; per user, per
  * group). The menu has room for one: the figure a user is most likely to run

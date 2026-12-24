@@ -18,10 +18,9 @@ const project = (id: string, name: string, extra: object = {}) => ({
 	instructions: "",
 	knowledgeBaseIds: [],
 	indexPastChats: false,
-	hasMemory: false,
-	retrievalLimit: 6,
-	owned: true,
-	shares: [],
+	hasSearchSpace: false,
+	role: "owner",
+	shared: false,
 	conversationCount: 2,
 	othersCount: 0,
 	updatedAt: "2026-01-01T00:00:00.000Z",
@@ -41,12 +40,13 @@ describe("Projects list, in the pseudo-locale", () => {
 			"fetch",
 			vi.fn(async () =>
 				Response.json({
-					data: [
+					nextCursor: null,
+					items: [
 						project("p1", "Grant application", {
 							knowledgeBaseIds: ["k1"],
 							indexPastChats: true,
 						}),
-						project("p2", "Annual report", { owned: false, conversationCount: 1 }),
+						project("p2", "Annual report", { role: "member", conversationCount: 1 }),
 					],
 				})
 			)
@@ -65,7 +65,7 @@ describe("Projects list, in the pseudo-locale", () => {
 		usePseudoLocale();
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ data: [] }))
+			vi.fn(async () => Response.json({ items: [], nextCursor: null }))
 		);
 		await renderWithApp(ProjectsManager, {});
 		await expect

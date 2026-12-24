@@ -194,7 +194,7 @@ export interface UserUpload {
 	 * `code_output`: a file a code run made, of any type, taken only by a code run. `recording`:
 	 * audio or video to transcribe, which no message takes. Absent: for a message.
 	 */
-	purpose?: "code_output" | "recording";
+	purpose?: "code_output" | "recording" | "knowledge";
 	/** Set once the finished bytes passed the checks. */
 	mime?: string;
 	/** The request checking the finished bytes, so that only one does. */

@@ -4,9 +4,9 @@ import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 
 const project = (over = {}) => ({
 	name: "Grant",
-	hasMemory: true,
+	hasSearchSpace: true,
 	conversationCount: 4,
-	shares: [],
+	shared: false,
 	...over,
 });
 
@@ -45,9 +45,9 @@ describe("DeleteProjectModal", () => {
 		await vi.waitFor(() => expect(ondelete).toHaveBeenCalledWith(true));
 	});
 
-	it("names the memory only with hasMemory, and members' chats only when shared", async () => {
+	it("names the memory only with a search space, and members' chats only when shared", async () => {
 		const { baseElement } = await renderWithApp(DeleteProjectModal, {
-			project: project({ hasMemory: false, shares: [{ kind: "user", principal: "a@b" }] }),
+			project: project({ hasSearchSpace: false, shared: true }),
 			ondelete: vi.fn(),
 		});
 		expect(text(baseElement)).not.toContain("search index");

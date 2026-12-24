@@ -221,7 +221,10 @@
 			if (kindToRender === "office") {
 				// The server's PDF of this file (made on the first view and
 				// kept), drawn by pdf.js like any PDF.
-				return { kind: "pdf", bytes: await fetchPreviewPdfBytes(previewUrlFor(url ?? "")) };
+				return {
+					kind: "pdf",
+					bytes: await fetchPreviewPdfBytes(previewUrlFor(conversationId ?? "", sha)),
+				};
 			}
 			const bytes = await bytesOf();
 			if (kindToRender === "pptx") {

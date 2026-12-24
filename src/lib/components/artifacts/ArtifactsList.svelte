@@ -17,6 +17,9 @@
 	fetch has no origin.
 -->
 <script lang="ts">
+	import type { z } from "zod";
+	import type { listArtifactsEndpoint } from "#lib/api/v3/artifacts.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { onMount } from "svelte";
 	import { base } from "#lib/utils/base.ts";
@@ -44,28 +47,8 @@
 	import SkeletonRows from "#lib/components/skeleton/SkeletonRows.svelte";
 	import Skeleton from "#lib/components/skeleton/Skeleton.svelte";
 
-	interface Row {
-		kind: "file" | "artifact" | "agent";
-		name: string;
-		identifier: string;
-		type: string;
-		version: number;
-		versionCount: number;
-		conversationId: string;
-		conversationTitle: string;
-		at: string;
-		sha256?: string;
-		size?: number;
-		/** A file an agent showed and Cerea kept (ADR 0150 item 3). */
-		agent?: {
-			fileId: string;
-			deviceId: string;
-			workspaceId: string;
-			sessionId: string;
-			machine: string;
-			sessionTitle: string;
-		};
-	}
+	type Page = z.output<typeof listArtifactsEndpoint.response>;
+	type Row = Page["items"][number];
 
 	/** A project's id, or "none" for the chats that are in no project. */
 	let { project }: { project: string } = $props();
@@ -78,7 +61,7 @@
 	/** The first load only: a page of more rows or a refresh keeps the rows on screen. */
 	const sk = delayedLoading(() => loading && rows.length === 0);
 	let failure = $state<string | null>(null);
-	let nextPage = 0;
+	let nextCursor: string | null = null;
 	/** Bumped on every new filter, so a slow answer to an old one is dropped. */
 	let generation = 0;
 	let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -88,7 +71,9 @@
 	let pruneBusy = $state(false);
 	let pruneNote = $state<{ key: string; text: string } | null>(null);
 	const rowKey = (row: Row) =>
-		row.agent ? `agent:${row.agent.fileId}` : `${row.conversationId}:${row.kind}:${row.identifier}`;
+		row.agent
+			? `agent:${row.agent.artifactId}`
+			: `${row.conversationId}:${row.kind}:${row.identifier}`;
 
 	async function confirmPrune() {
 		const row = pruning;
@@ -96,8 +81,10 @@
 		pruneBusy = true;
 		try {
 			if (row.agent) {
-				const { deleted, keptShared, kept } = await pruneAgentArtifact(row.agent.fileId);
-				row.versionCount = kept.length;
+				const { deleted, keptShared, keptVersionIds } = await pruneAgentArtifact(
+					row.agent.artifactId
+				);
+				row.versionCount = keptVersionIds.length;
 				pruneNote = {
 					key: rowKey(row),
 					text:
@@ -108,7 +95,8 @@
 				return;
 			}
 			const result = await deleteOlderVersions({
-				conversationId: row.conversationId,
+				// Only an agent's file has no chat.
+				conversationId: row.conversationId ?? "",
 				identifier: row.identifier,
 			});
 			row.versionCount = 1 + result.keptShared;
@@ -135,25 +123,26 @@
 	async function load(reset: boolean) {
 		if (reset) {
 			generation++;
-			nextPage = 0;
+			nextCursor = null;
 			loading = true;
 		}
 		const mine = generation;
-		const asked = nextPage;
 		try {
-			const params = new URLSearchParams({ project, p: String(asked) });
-			if (query.trim()) params.set("q", query.trim());
-			const response = await fetch(`${base}/api/v2/artifacts?${params}`);
-			if (!response.ok) throw new Error(m["artifacts.list.load_failed"]());
-			const result = (await response.json()) as { data: Row[]; hasMore: boolean };
+			const params = new URLSearchParams({ projectId: project });
+			// The box takes no more than this; a longer paste is cut, as the server takes no more.
+			if (query.trim()) params.set("q", query.trim().slice(0, MAX_TITLE_QUERY_LENGTH));
+			if (nextCursor) params.set("cursor", nextCursor);
+			const result = await apiV3<Page>(`/artifacts?${params}`);
 			if (mine !== generation) return;
-			rows = reset ? result.data : [...rows, ...result.data];
-			hasMore = result.hasMore;
-			nextPage = asked + 1;
+			// A row that moved to the top since the last page can be listed again: once is enough.
+			const have = new Set(reset ? [] : rows.map(rowKey));
+			rows = [...(reset ? [] : rows), ...result.items.filter((row) => !have.has(rowKey(row)))];
+			nextCursor = result.nextCursor;
+			hasMore = nextCursor !== null;
 			failure = null;
-		} catch (err) {
+		} catch {
 			if (mine !== generation) return;
-			failure = err instanceof Error ? err.message : m["artifacts.list.load_failed"]();
+			failure = m["artifacts.list.load_failed"]();
 			hasMore = false;
 		} finally {
 			if (mine === generation) loading = false;
@@ -192,16 +181,16 @@
 	/** The chat, with the artifact open in its side panel. */
 	const openHref = (row: Row) =>
 		row.agent
-			? `${base}/code?${new URLSearchParams({ device: row.agent.deviceId, ws: row.agent.workspaceId, agent: row.agent.sessionId })}`
+			? `${base}/code?${new URLSearchParams({ device: row.agent.computerId, ws: row.agent.workspaceId, agent: row.agent.sessionId })}`
 			: `${base}/conversation/${row.conversationId}?artifact=${encodeURIComponent(row.identifier)}`;
 
 	/** A file is downloaded from the store; a text artifact is cut from its chat. */
 	const downloadHref = (row: Row) =>
-		row.agent && row.sha256
-			? agentVersionUrl(row.agent.fileId, row.sha256)
+		row.agent && row.versionId
+			? agentVersionUrl(row.agent.artifactId, row.versionId)
 			: row.kind === "file"
-				? `${base}/conversation/${row.conversationId}/code-execution/output/${row.sha256}`
-				: `${base}/api/v2/artifacts/download?conversation=${row.conversationId}&identifier=${encodeURIComponent(row.identifier)}`;
+				? `${base}/conversation/${row.conversationId}/code-execution/output/${String(row.web?.sha256)}`
+				: `${base}/api/v3/conversations/${row.conversationId}/artifacts/content?identifier=${encodeURIComponent(row.identifier)}`;
 
 	const ARTIFACT_KINDS = [
 		"code",
@@ -228,13 +217,13 @@
 
 	/** The line under a row: the chat it came from, or the computer and session an agent showed it in. */
 	function sourceLabel(row: Row): string {
-		if (!row.agent) return m["artifacts.list.from_chat"]({ title: row.conversationTitle });
+		if (!row.agent) return m["artifacts.list.from_chat"]({ title: row.conversationTitle ?? "" });
 		return row.agent.sessionTitle
 			? m["artifacts.list.from_agent_session"]({
-					computer: row.agent.machine,
+					computer: row.agent.computerName,
 					session: row.agent.sessionTitle,
 				})
-			: m["artifacts.list.from_agent"]({ computer: row.agent.machine });
+			: m["artifacts.list.from_agent"]({ computer: row.agent.computerName });
 	}
 </script>
 
@@ -343,8 +332,8 @@
 								{m["artifacts.list.versions"]({ count: row.versionCount })}
 							</span>
 							{#if row.size !== undefined}<span>{formatFileSize(row.size)}</span>{/if}
-							<time datetime={row.at} title={formatDateTime(row.at, FULL_DATE_TIME)}>
-								{formatRelativeTime(row.at)}
+							<time datetime={row.updatedAt} title={formatDateTime(row.updatedAt, FULL_DATE_TIME)}>
+								{formatRelativeTime(row.updatedAt)}
 							</time>
 						</div>
 						{#if pruneNote?.key === rowKey(row)}

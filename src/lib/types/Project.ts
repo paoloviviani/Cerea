@@ -36,6 +36,9 @@ import type { Timestamps } from "./Timestamps";
  * so. That is what stops a project being a way to publish a document without
  * sharing the document.
  */
+/** The longest a project's instructions may be. */
+export const PROJECT_INSTRUCTIONS_MAX_CHARS = 20_000;
+
 export interface Project extends Timestamps {
 	_id: ObjectId;
 

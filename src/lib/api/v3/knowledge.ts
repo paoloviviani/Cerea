@@ -123,6 +123,10 @@ export const getKnowledgeStatusEndpoint = defineEndpoint({
 		embeddingModelId: z.string().nullable().describe("The server's default, when it has one."),
 		embeddingModelIds: z.array(z.string()).describe("Those this user may choose."),
 		maxDocumentBytes: z.number().int(),
+		defaultDocumentReaderId: z
+			.string()
+			.nullable()
+			.describe("What reads a file where no reader is chosen. Null: nothing can."),
 	}),
 });
 
@@ -210,7 +214,7 @@ export const addKnowledgeDocumentEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/knowledge-bases/{id}/documents",
 	summary:
-		"Add an uploaded file (`/uploads`). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
+		"Add an uploaded file (`/uploads`, with `purpose` `knowledge`, so that the upload is checked as a document). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
 	params,
 	body: z.object({ uploadId: z.string().max(64), title: z.string().max(500).optional() }),
 	maxBodyBytes: 4096,

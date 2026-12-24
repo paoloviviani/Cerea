@@ -211,6 +211,8 @@ export interface TranscribeOptions {
 	language?: string;
 	/** A cap below the gateway's: what the caller itself accepts (an attachment is 30 MB). */
 	maxBytes?: number;
+	/** Cancelled when the user gives up: this then throws. */
+	signal?: AbortSignal;
 }
 
 export type Transcription =
@@ -255,7 +257,7 @@ export function tooLongFailure(
 
 /**
  * One transcription, as the calling user. Every failure comes back spelled out
- * rather than thrown: an attachment is kept either way.
+ * rather than thrown: an attachment is kept either way. Only an aborted `signal` throws.
  */
 export async function transcribeAudio(options: TranscribeOptions): Promise<Transcription> {
 	const { bytes, mime, filename, token } = options;
@@ -296,6 +298,7 @@ export async function transcribeAudio(options: TranscribeOptions): Promise<Trans
 		gateway.postForm<TranscriptionAnswer>(token, "audio/transcriptions", buildForm(format), {
 			timeoutMs: TRANSCRIPTION_TIMEOUT_MS,
 			headers: options.billHeaders,
+			signal: options.signal,
 		});
 
 	try {
@@ -325,6 +328,7 @@ export async function transcribeAudio(options: TranscribeOptions): Promise<Trans
 			...(answer.language ? { language: String(answer.language).slice(0, 16) } : {}),
 		};
 	} catch (err) {
+		options.signal?.throwIfAborted();
 		if (err instanceof GatewayTimeout) {
 			logger.warn({ filename, model }, "transcription_timeout");
 			return {

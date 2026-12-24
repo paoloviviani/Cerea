@@ -11,7 +11,6 @@ import { routeComputers } from "./computersStub";
  * the device's backend does not advertise the `usage` capability.
  */
 import { test, expect, E2E_APP_BASE } from "./fixtures";
-import superjson from "superjson";
 import {
 	onCompact,
 	routeAgent,
@@ -24,8 +23,6 @@ import {
 const DEVICE = "srv_e2e_device";
 const WS = "ws_e2e";
 const AGENT = "agent_e2e";
-
-const superjsonBody = (data: unknown) => superjson.stringify(data);
 
 const BACKEND_WITH_USAGE = {
 	id: "opencode",
@@ -164,11 +161,11 @@ test("the popup's Quotas section lists only entries with a limit, with a Setting
 	];
 	await routeStream(page, AGENT, () => stream);
 	let usageCalls = 0;
-	await page.route("**/api/v2/usage", async (route) => {
+	await page.route("**/api/v3/usage", async (route) => {
 		usageCalls += 1;
 		await route.fulfill({
 			contentType: "application/json",
-			body: superjsonBody({
+			body: JSON.stringify({
 				sections: [
 					{
 						title: "Quotas",
@@ -210,8 +207,8 @@ test("the Quotas section shows a muted 'No quotas' line when the gateway reports
 		{ type: "usage", usage: { used: 400, max: 1000 } },
 	];
 	await routeStream(page, AGENT, () => stream);
-	await page.route("**/api/v2/usage", (route) =>
-		route.fulfill({ contentType: "application/json", body: superjsonBody({ sections: [] }) })
+	await page.route("**/api/v3/usage", (route) =>
+		route.fulfill({ contentType: "application/json", body: JSON.stringify({ sections: [] }) })
 	);
 
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}&ws=${WS}&agent=${AGENT}`);

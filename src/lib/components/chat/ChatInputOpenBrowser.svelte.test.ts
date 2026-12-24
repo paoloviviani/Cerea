@@ -32,7 +32,8 @@ beforeEach(() => {
 				return Response.json({ items: computers, nextCursor: null });
 			}
 			if (href.includes("/api/v3/connectors")) return connectorListing([]);
-			if (href.includes("vector_stores")) return Response.json({ data: [] });
+			if (href.includes("/api/v3/knowledge-bases"))
+				return Response.json({ items: [], nextCursor: null });
 			return new Response("{}", { status: 404 });
 		})
 	);

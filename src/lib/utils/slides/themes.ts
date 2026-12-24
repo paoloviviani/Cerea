@@ -128,7 +128,7 @@ export interface OrgSlideDefaults {
 /**
  * What the page data carries about the organisation default: the small
  * fields, and only a flag for the logo (up to 400 kB), which is fetched on
- * demand from `/api/v2/slides/logo` instead of riding every navigation.
+ * demand from `/api/v3/slides/logo` instead of riding every navigation.
  */
 export type OrgSlidePublic = Omit<OrgSlideDefaults, "logo"> & { hasLogo?: boolean };
 

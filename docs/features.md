@@ -7,6 +7,8 @@ need the gateway; the rest work with any OpenAI-compatible endpoint.
 
 - **Models** your endpoint serves, with effort levels and your own custom models (a model plus a
   prompt): [Chat basics](chat.md).
+- **Message rail** in a wide window with a mouse: jump to any of your messages in a long chat:
+  [Chat basics](chat.md#long-chats).
 - **Chats**: a searchable list, and select several chats or projects at once to archive or delete
   them: [Chat basics](chat.md).
 - **Long chats** are summarized for the model before its context window is full:

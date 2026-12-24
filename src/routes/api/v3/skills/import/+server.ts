@@ -6,7 +6,7 @@ import { createSkillFromZip } from "#lib/server/skills/service.ts";
 export const POST = apiRoute(importSkillEndpoint, async ({ locals, body }) => {
 	const userId = userOf(locals)._id;
 	const zip = new Uint8Array(await body.file.arrayBuffer());
-	return toSkill(await skillWrite(() => createSkillFromZip(userId, zip)));
+	return toSkill(await skillWrite(locals, () => createSkillFromZip(userId, zip)));
 });
 
 export const fallback = apiMethodNotAllowed;

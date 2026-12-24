@@ -337,3 +337,27 @@ describe("which mode the microphone uses: live only for a model with realtime_tr
 		expect(await resolveLiveTranscriptionModel("tok")).toBeNull();
 	});
 });
+
+describe("a transcription the caller gives up", () => {
+	it("ends the gateway call and throws instead of answering a failure", async () => {
+		postForm.mockImplementation(
+			(_t, _p, _f, options: { signal: AbortSignal }) =>
+				new Promise((_, reject) =>
+					options.signal.addEventListener("abort", () => reject(options.signal.reason))
+				)
+		);
+		const given = new AbortController();
+		const result = transcribeAudio({
+			bytes: new Uint8Array(4),
+			mime: "audio/wav",
+			filename: "a.wav",
+			token: "t",
+			model: "m",
+			signal: given.signal,
+		});
+		await vi.waitFor(() => expect(postForm).toHaveBeenCalled());
+		given.abort();
+		await expect(result).rejects.toBe(given.signal.reason);
+		expect(postForm).toHaveBeenCalledTimes(1);
+	});
+});

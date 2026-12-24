@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { holdChats } from "#lib/stores/chatFollow.ts";
 	import { MENU_CONTENT, MENU_ITEM } from "#lib/components/overlay/styles.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
@@ -93,6 +94,11 @@
 	let inlineCancelled = $state(false);
 	let inlineTitle = $state("");
 	let inputEl: HTMLInputElement | undefined = $state();
+
+	// A list that reordered under the field would take its focus, which saves the half-typed name.
+	$effect(() => {
+		if (inlineEditing) return holdChats();
+	});
 
 	async function startInlineEdit() {
 		if (readOnly || requireAuthUser()) return;

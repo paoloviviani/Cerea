@@ -19,18 +19,16 @@ beforeEach(async () => {
 		"fetch",
 		vi.fn(async () =>
 			Response.json({
-				data: {
-					enabled: true,
-					memories: [
-						{
-							id: "a".repeat(24),
-							text: TEXT,
-							source: "model",
-							createdAt: "2026-01-01T00:00:00.000Z",
-							updatedAt: "2026-01-01T00:00:00.000Z",
-						},
-					],
-				},
+				nextCursor: null,
+				items: [
+					{
+						id: "a".repeat(24),
+						text: TEXT,
+						source: "model",
+						createdAt: "2026-01-01T00:00:00.000Z",
+						updatedAt: "2026-01-01T00:00:00.000Z",
+					},
+				],
 			})
 		)
 	);

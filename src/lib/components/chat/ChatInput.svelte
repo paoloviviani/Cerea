@@ -63,7 +63,9 @@
 	} from "#lib/utils/slashCommand.svelte.ts";
 	import { getCaretCoordinates } from "#lib/utils/caretCoordinates.ts";
 	import { page } from "$app/state";
-	import { gwGet, GatewayError, type VectorStore } from "#lib/gateway.ts";
+	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
+	import type { z } from "zod";
+	import type { getKnowledgeBaseEndpoint } from "#lib/api/v3/knowledge.ts";
 	import { error as errorToast } from "#lib/stores/errors.ts";
 	import SlashCommandAutocomplete from "./SlashCommandAutocomplete.svelte";
 	import {
@@ -292,10 +294,11 @@
 	const narrowViewport = new MediaQuery("(max-width: 767px)");
 
 	// Knowledge bases attachable to THIS conversation. The picker lists what
-	// the person can reach (`GET /api/v2/gateway/vector_stores` is already
+	// the person can reach (`GET /api/v3/knowledge-bases` is already
 	// filtered to the caller's own access server-side), fetched when the
 	// submenu opens so a base created moments ago is offered immediately.
-	let knowledgeStores = $state<VectorStore[] | null>(null);
+	type KnowledgeStore = z.output<typeof getKnowledgeBaseEndpoint.response>;
+	let knowledgeStores = $state<KnowledgeStore[] | null>(null);
 	let knowledgeStoresLoading = $state(false);
 	let knowledgeStoresFailed = $state(false);
 
@@ -319,11 +322,11 @@
 		knowledgeStoresFailed = false;
 		try {
 			// A project's past-chat index is never attachable: not offered.
-			knowledgeStores = (await gwGet<{ data: VectorStore[] }>("vector_stores")).data.filter(
-				(store) => !store.memory_of
+			knowledgeStores = (await apiV3All<KnowledgeStore>("/knowledge-bases", 500)).filter(
+				(store) => !store.project
 			);
 		} catch (err) {
-			if (err instanceof GatewayError) {
+			if (err instanceof ApiV3Error) {
 				// The bases list failing to load must not break the menu: it is the
 				// same judgement the project dialog makes ("not fatal"), and the
 				// submenu says so rather than pretending there is nothing.
@@ -340,7 +343,7 @@
 		return knowledgeBases.some((base) => base.id === id);
 	}
 
-	async function toggleKnowledgeBase(store: VectorStore, checked: boolean) {
+	async function toggleKnowledgeBase(store: KnowledgeStore, checked: boolean) {
 		const previous = knowledgeBases;
 		const next = checked
 			? [...knowledgeBases, { id: store.id, name: store.name }]

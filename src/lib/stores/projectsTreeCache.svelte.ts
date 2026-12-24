@@ -1,5 +1,5 @@
 import { browser } from "$app/env";
-import type { ProjectView } from "#lib/types/Project.ts";
+import type { Project } from "#lib/utils/projectsApi.ts";
 
 /** One chat as the project folders list it. */
 export interface ProjectConversation {
@@ -27,7 +27,7 @@ export const PROJECTS_CACHE_STALE_MS = 8_000;
  * in it, because the endpoints it reads list nothing else.
  */
 export const projectsTreeCache = $state<{
-	projects: ProjectView[];
+	projects: Project[];
 	loaded: boolean;
 	failed: boolean;
 	fetchedAt: number | undefined;

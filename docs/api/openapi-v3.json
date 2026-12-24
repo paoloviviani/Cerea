@@ -1716,6 +1716,7 @@
 			"post": {
 				"operationId": "createAgentArtifactVersion",
 				"summary": "Write your edit of a text file back to the computer. Refused with `file_changed` when the file moved on: nothing is overwritten.",
+				"description": "A `not_found` with `details.reason` `saving_off` means this instance does not save files.",
 				"tags": [
 					"agents"
 				],
@@ -16911,7 +16912,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden_origin.",
+						"description": "Codes: forbidden, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -18928,6 +18929,188 @@
 								}
 							}
 						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/conversations/{id}/previews/{contentKey}": {
+			"get": {
+				"operationId": "getContentPreview",
+				"summary": "A Word, Excel or PowerPoint file of a chat as a PDF, found by its content: for a file known only by its `contentKey`, as a message's file listing gives it.",
+				"description": "`unavailable` when the server draws no previews (`serverPreviews` in `/me`).",
+				"tags": [
+					"files"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "contentKey",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{64}$"
+						}
+					},
+					{
+						"name": "name",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "The file's name: helps to tell what an attachment is.",
+							"type": "string",
+							"maxLength": 512
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"headers": {
+							"Content-Disposition": {
+								"description": "`attachment`.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: file_withheld.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: file_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_file_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"504": {
+						"description": "Codes: upstream_timeout.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -22541,6 +22724,13 @@
 											"type": "integer",
 											"minimum": -9007199254740991,
 											"maximum": 9007199254740991
+										},
+										"defaultDocumentReaderId": {
+											"description": "What reads a file where no reader is chosen. Null: nothing can.",
+											"type": [
+												"string",
+												"null"
+											]
 										}
 									},
 									"required": [
@@ -22548,7 +22738,8 @@
 										"detail",
 										"embeddingModelId",
 										"embeddingModelIds",
-										"maxDocumentBytes"
+										"maxDocumentBytes",
+										"defaultDocumentReaderId"
 									]
 								}
 							}
@@ -23175,7 +23366,7 @@
 			},
 			"post": {
 				"operationId": "addKnowledgeDocument",
-				"summary": "Add an uploaded file (`/uploads`). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
+				"summary": "Add an uploaded file (`/uploads`, with `purpose` `knowledge`, so that the upload is checked as a document). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
 				"tags": [
 					"knowledge"
 				],
@@ -26950,11 +27141,18 @@
 												"string",
 												"null"
 											]
+										},
+										"othersCount": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"description": "Other users' conversations in it, as a number only."
 										}
 									},
 									"required": [
 										"items",
-										"nextCursor"
+										"nextCursor",
+										"othersCount"
 									]
 								}
 							}
@@ -27348,7 +27546,7 @@
 								"properties": {
 									"uploadId": {
 										"type": "string",
-										"description": "A finished upload from `/uploads`."
+										"description": "A finished upload from `/uploads`, with `purpose` `knowledge` (checked as a document: text of any single-byte encoding, or an empty file) or `message`."
 									}
 								},
 								"required": [
@@ -35932,7 +36130,7 @@
 						"name": "Upload-Length",
 						"in": "header",
 						"required": true,
-						"description": "The file's size in bytes, at least 1.",
+						"description": "The file's size in bytes, at least 1 (0 only with `purpose` `knowledge`).",
 						"schema": {
 							"type": "string"
 						}
@@ -35941,7 +36139,7 @@
 						"name": "Upload-Metadata",
 						"in": "header",
 						"required": true,
-						"description": "`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. Text that is not UTF-8 (Latin-1 or windows-1252, say) is taken only with a text type in `filetype`, so declare one, such as `text/plain`, for a text file. `purpose` is `message` (the default), `code_output` (a file a code run made, which may be of any type and is only for answering that run) or `recording` (audio or video, up to 25 MB, only for `POST /tools/transcripts`).",
+						"description": "`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. Text that is not UTF-8 (Latin-1 or windows-1252, say) is taken only with a text type in `filetype`, so declare one, such as `text/plain`, for a text file. `purpose` is `message` (the default), `code_output` (a file a code run made, which may be of any type and is only for answering that run), `recording` (audio or video, up to 25 MB, only for `POST /tools/transcripts`) or `knowledge` (what a knowledge base accepts, up to 20 MB, only for `POST /knowledge-bases/{id}/documents` and `POST /projects/{id}/files`; it takes text in any single-byte encoding, whatever `filetype` says, and it may be empty: `Upload-Length` 0, then a `PATCH` with no bytes).",
 						"schema": {
 							"type": "string"
 						}
@@ -42062,6 +42260,14 @@
 							]
 						},
 						"description": "The files kept with a page, beside the main one."
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [
@@ -43383,6 +43589,14 @@
 							"computerName",
 							"sessionTitle"
 						]
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"required": [
@@ -47484,11 +47698,12 @@
 						"x-extensible-enum": [
 							"created",
 							"renamed",
+							"moved",
 							"archived",
 							"unarchived",
 							"deleted"
 						],
-						"description": "Known values: created, renamed, archived, unarchived, deleted. More may be added."
+						"description": "Known values: created, renamed, moved, archived, unarchived, deleted. More may be added."
 					}
 				},
 				"required": [

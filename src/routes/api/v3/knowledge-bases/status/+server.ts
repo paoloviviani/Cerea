@@ -14,6 +14,7 @@ export const GET = apiRoute(
 				embeddingModelId: status.embedding_model || null,
 				embeddingModelIds: status.embedding_models,
 				maxDocumentBytes: MAX_UPLOAD_BYTES,
+				defaultDocumentReaderId: status.reader_default,
 			};
 		}, locals),
 	{ before: requireKnowledge }

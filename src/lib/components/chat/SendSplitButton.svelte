@@ -13,6 +13,8 @@
 		muted: boolean;
 		label: string;
 		title?: string;
+		/** The id of the text that says why it is disabled. */
+		describedby?: string;
 		class?: string;
 		moreLabel?: string;
 		stopAndSendLabel?: string;
@@ -24,6 +26,7 @@
 		muted,
 		label,
 		title,
+		describedby,
 		class: classes = "",
 		moreLabel,
 		stopAndSendLabel,
@@ -45,6 +48,7 @@
 		{disabled}
 		type="submit"
 		aria-label={label}
+		aria-describedby={describedby}
 		{title}
 		name="submit"
 	>

@@ -43,6 +43,11 @@ import { onAccessEnded, takeStreamSlot } from "./streams.ts";
 
 /** The client reconnects, and its token is checked again. */
 const LIFETIME_MS = 10 * 60_000;
+/** Each stream ends up to this much sooner, so that those opened together do not return so. */
+const LIFETIME_SPREAD_MS = 2 * 60_000;
+
+export const streamLifetimeMs = (random: () => number = Math.random) =>
+	LIFETIME_MS - Math.floor(random() * LIFETIME_SPREAD_MS);
 export const HEARTBEAT_MS = 15_000;
 /** Doorbells may not drive sweeps closer together than this. */
 const MIN_GAP_MS = 1_000;
@@ -363,17 +368,24 @@ function scheduleRuns(locals: App.Locals, wanted: () => boolean) {
 
 /** Every conversation of the user, so it reads the index alone and only when something says so. */
 function conversationList(locals: App.Locals) {
-	let known: Map<string, { title: string; archived: boolean }> | undefined;
+	let known: Map<string, { title: string; archived: boolean; project: string }> | undefined;
 	return {
 		async read() {
 			const rows = await collections.conversations
-				.find(ownerCondition(locals), { projection: { _id: 1, title: 1, archivedAt: 1 } })
+				// Only what the index holds, so that no document is fetched.
+				.find(ownerCondition(locals), {
+					projection: { _id: 1, title: 1, archivedAt: 1, projectId: 1 },
+				})
 				.toArray();
 			return () => {
 				const now = new Map(
 					rows.map((row) => [
 						row._id.toString(),
-						{ title: row.title, archived: Boolean(row.archivedAt) },
+						{
+							title: row.title,
+							archived: Boolean(row.archivedAt),
+							project: row.projectId?.toString() ?? "",
+						},
 					])
 				);
 				const events: Event[] = [];
@@ -385,6 +397,7 @@ function conversationList(locals: App.Locals) {
 						if (!before) changed(id, "created");
 						else {
 							if (before.title !== conv.title) changed(id, "renamed");
+							if (before.project !== conv.project) changed(id, "moved");
 							if (before.archived !== conv.archived) {
 								changed(id, conv.archived ? "archived" : "unarchived");
 							}
@@ -536,6 +549,7 @@ export interface EventTimings {
 	computerHoldMs?: number;
 	minGapMs?: number;
 	grantCheckMs?: number;
+	random?: () => number;
 }
 
 interface Subscriber {
@@ -598,12 +612,13 @@ class UserFeed {
 		const owner = locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId };
 		// Rows of a re-keyed user ring under any of their keys.
 		const owners = locals.user ? keysOfUser(locals.user).map((userId) => ({ userId })) : [owner];
-		const chats = chatsChannel(owner);
+		// A row re-keyed to the person key rings under it, the caller's own changes under `_id`.
+		const chats = [...new Set([owner, ...owners].map(chatsChannel))];
 		const bus = getBus();
 		const connectors = owners.map(connectorsChannel);
 		const computers = owners.map(computersChannel);
 		this.offs = [
-			bus.subscribe(chats, () => (this.listChanged = true)),
+			...chats.map((channel) => bus.subscribe(channel, () => (this.listChanged = true))),
 			...connectors.map((channel) =>
 				bus.subscribe(channel, () => {
 					this.connectorsChanged = true;
@@ -617,7 +632,7 @@ class UserFeed {
 				})
 			),
 			...owners.map((o) => bus.subscribe(agentsChannel(o), () => this.ring(false))),
-			...[...new Set([...owners.flatMap(liveChannelsFor), chats])].map((channel) =>
+			...[...new Set([...owners.flatMap(liveChannelsFor), ...chats])].map((channel) =>
 				bus.subscribe(channel, () => this.ring())
 			),
 		];
@@ -810,7 +825,7 @@ export function eventStream(
 			if (!sse.closed) follow(locals, sse, timings);
 		},
 		{
-			lifetimeMs: LIFETIME_MS,
+			lifetimeMs: streamLifetimeMs(timings.random),
 			idleHeartbeat: { afterMs: HEARTBEAT_MS },
 			closeOnReturn: false,
 			wellFormed: true,

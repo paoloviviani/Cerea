@@ -31,7 +31,7 @@ function mkProject(id: string, name: string) {
 		knowledgeBaseIds: [],
 		indexPastChats: false,
 		retrievalLimit: 6,
-		owned: true,
+		role: "owner",
 		shares: [],
 		conversationCount: 1,
 		othersCount: 0,
@@ -75,10 +75,12 @@ beforeEach(() => {
 		vi.fn(async (url: string | URL) => {
 			const href = String(url);
 			fetched.push(href);
-			if (href.endsWith("/api/v2/projects"))
-				return new Response(JSON.stringify({ data: projects }), { status: 200 });
-			if (href.endsWith("/conversations"))
-				return new Response(JSON.stringify({ data: chats, othersCount: 0 }), { status: 200 });
+			if (href.includes("/api/v3/projects?"))
+				return new Response(JSON.stringify({ items: projects, nextCursor: null }), { status: 200 });
+			if (href.includes("/conversations?"))
+				return new Response(JSON.stringify({ items: chats, nextCursor: null, othersCount: 0 }), {
+					status: 200,
+				});
 			throw new Error(`unexpected fetch ${href}`);
 		})
 	);
@@ -125,7 +127,7 @@ describe("ProjectsBranch keeps its list between visits", () => {
 		const c1Row = second.getByText("First chat").element();
 
 		await expect.element(second.getByText("Second renamed")).toBeVisible();
-		expect(fetched.filter((u) => u.endsWith("/api/v2/projects"))).toHaveLength(1);
+		expect(fetched.filter((u) => u.includes("/api/v3/projects?"))).toHaveLength(1);
 		expect(second.getByText("First chat").element()).toBe(c1Row);
 		expect(projectsTreeCache.projects[0]).toBe(cachedProject);
 		expect(projectsTreeCache.chats.p1[0]).toBe(cachedC1);

@@ -19,6 +19,8 @@ export interface ConvSidebar {
 	projectId?: string;
 	/** The user typed this title (a rename): it is never regenerated. */
 	titleByUser?: true;
+	/** When it was archived: the order of the Archived list. */
+	archivedAt?: Date;
 	/** A scheduled run answered in it and it has not been opened since. */
 	unread?: true;
 }

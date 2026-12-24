@@ -3,6 +3,7 @@ import { listProjectConversationsEndpoint } from "#lib/api/v3/projectContent.ts"
 import { decodeCursor, encodeCursor } from "#lib/server/api/v3/cursor.ts";
 import { ownProjectChats } from "#lib/server/conversationProject.ts";
 import { collections } from "#lib/server/database.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { requireProjectAccess } from "#lib/server/projects.ts";
@@ -25,6 +26,14 @@ export const GET = apiRoute(listProjectConversationsEndpoint, async ({ locals, p
 			Pick<Conversation, "_id" | "title" | "titleSource" | "model" | "updatedAt" | "lastActivityAt">
 		>({ title: 1, titleSource: 1, model: 1, updatedAt: 1, lastActivityAt: 1 })
 		.toArray();
+	// As the project's `othersCount`: the user's archived ones are not another's.
+	const [total, mine] = await Promise.all([
+		collections.conversations.countDocuments({ projectId: project._id }),
+		collections.conversations.countDocuments({
+			projectId: project._id,
+			userId: await ownerFilterValue(user._id),
+		}),
+	]);
 	const listed = rows
 		.map((row) => ({
 			at: (row.lastActivityAt ?? row.updatedAt).getTime(),
@@ -44,6 +53,7 @@ export const GET = apiRoute(listProjectConversationsEndpoint, async ({ locals, p
 			updatedAt: row.updatedAt,
 			lastActivityAt: new Date(at),
 		})),
+		othersCount: Math.max(0, total - mine),
 		nextCursor:
 			last && listed.length > page.length
 				? encodeCursor("project-conversations", position, { at: last.at, id: last.id })

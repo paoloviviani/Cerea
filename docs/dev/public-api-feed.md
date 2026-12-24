@@ -72,7 +72,7 @@ details with the other endpoints.
 | `approval`         | `id`, `conversationId`, `state` (`open`, `closed`)                                                                                                                                       |
 | `task`             | `id`, `conversationId`, `state`                                                                                                                                                          |
 | `schedule_run`     | `scheduleId`, `status`, `at`; only for a sign-in from the last 7 days                                                                                                                    |
-| `conversation`     | `conversationId`, `change`: created, renamed, archived, unarchived, deleted                                                                                                              |
+| `conversation`     | `conversationId`, `change`: created, renamed, moved, archived, unarchived, deleted                                                                                                       |
 | `connector`        | `connectorId`, `change`: created, changed, deleted                                                                                                                                       |
 | `waiting_messages` | `conversationId`, `messages`: what waits there now, each `id` and `state`; an empty list once none does ([public-api-send.md](public-api-send.md#messages-sent-while-a-reply-runs))      |
 | `computer`         | `computerId`: added, confirmed, changed, removed, online or offline                                                                                                                      |
@@ -83,7 +83,7 @@ details with the other endpoints.
 There is no history: after a reconnect, the new snapshot replaces what the client held. Nothing is
 replayed, so no marker is needed: every event after the `snapshot` is new. Connectors, computers and
 conversations are not in the snapshot; list them again. Ignore kinds and states you do not know. The
-server closes the stream after 10 minutes.
+server closes the stream after 8 to 10 minutes.
 
 After 15 seconds without an event the server sends a `: heartbeat` comment (within 16 seconds). A
 client may take 45 seconds without a byte for a dead connection.
@@ -107,8 +107,11 @@ only that list, so a connection that flaps does not have everything else read at
 
 The conversation list is all of a user's conversations, so it is read only on its doorbell, after a
 reply ended, and otherwise every 60 seconds (15 with the bus down). The index
-`{ userId, sessionId, archivedAt, title, _id }` covers the read: keep its projection to `_id`,
-`title` and `archivedAt`, or every document is fetched again.
+`{ userId, sessionId, archivedAt, title, projectId, _id }` covers the read: keep its projection to
+`_id`, `title`, `archivedAt` and `projectId`, or every document is fetched again. `moved` is a
+change of project, into one, out of one or between two. The doorbell (`chats:{owner}`) is rung
+under the key the caller or the row carries, so a reader listens under all of the user's keys; a
+new write of a title, a project or an archived date rings it (`ringChats`, `ringChatsOfRow`).
 
 `connector` covers the connectors the user sees, except those on computers: the row, their own
 sign-in (when it was last made) or key, their switch, and the administrator's mode and apps
@@ -120,6 +123,22 @@ a reconnect, list the connectors again.
 
 The web follows this stream too (`src/lib/stores/eventFeed.svelte.ts`, see
 [code-panel.md](code-panel.md)); it takes 20 seconds without a byte for a dead connection.
+
+For `conversation`, `stores/chatFollow.ts` keeps the sidebar's date list, its project folders and
+the All chats page in step. A deleted or archived chat is taken out without a read; anything else
+reads the top of the list again (at most 100 rows) and, when a project is touched, the folders.
+Rows paged in below what is read are kept as they are: the event names only the chat and the kind of
+change, so a rename or a move of a chat below the 100th row shows on the next load (deleted and
+archived ones are taken out at any depth). A reset (the stream may have missed something) reads the
+same top of the list, so rows below the 100th keep their old state, deleted and archived ones
+included, until the list is opened again. On the Archived tab, sorted by archiving, the read
+replaces the list. A failed read is tried again three times, further apart each time; a
+new event or reconnection tries sooner, without using one of the three, and after the third what was
+to be read waits for the next one. When the app
+comes back and reads everything, that read stands in for this one. At most one round a second, none while the page is hidden and none while a
+row is being renamed; a `snapshot` counts as one round. A deleted chat open in the window keeps its
+page. As for everything the web hears here, a page served over HTTP/1.1 opens no stream and sees
+these changes on its next load.
 
 A new kind of thing is one more source: a field of the snapshot and an event kind, added without
 changing the others.

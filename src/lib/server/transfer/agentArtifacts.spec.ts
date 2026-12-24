@@ -33,6 +33,7 @@ import {
 	pageSources,
 	verifyShow,
 	toAgentArtifactDto,
+	agentVersionId,
 	type CopyShownInput,
 } from "./agentArtifacts";
 import {
@@ -208,6 +209,8 @@ describe("copying a shown file", () => {
 		expect(file?.versions).toHaveLength(1);
 		// the revision read is not the one shown: the version says so
 		expect(toAgentArtifactDto(file!).versions[0].changedSinceShown).toBe(true);
+		// The share dialog names the version by this.
+		expect(toAgentArtifactDto(file!).versions[0].id).toBe(agentVersionId(file!.versions[0]));
 	});
 
 	it("is not changed since shown when the revision read is the one shown", async () => {

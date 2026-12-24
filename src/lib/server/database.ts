@@ -681,12 +681,18 @@ export class Database {
 				{ partialFilterExpression: { archivedAt: { $type: "date" } } }
 			)
 			.catch((e) => logger.error(e, "Error creating index for conversations by archivedAt"));
-		// The event stream of `/api/v3` reads the ids, titles and archived dates of all of a user's
-		// conversations: this covers it, so no document, messages and all, is fetched.
+		// The event stream of `/api/v3` reads the ids, titles, projects and archived dates of all of
+		// a user's conversations: this covers it, so no document, messages and all, is fetched. It
+		// replaces the one without `projectId`, dropped only once this one is built.
 		conversations
 			.createIndex(
-				{ userId: 1, sessionId: 1, archivedAt: 1, title: 1, _id: 1 },
+				{ userId: 1, sessionId: 1, archivedAt: 1, title: 1, projectId: 1, _id: 1 },
 				{ partialFilterExpression: { userId: { $exists: true } } }
+			)
+			.then(() =>
+				conversations
+					.dropIndex("userId_1_sessionId_1_archivedAt_1_title_1__id_1")
+					.catch(() => undefined)
 			)
 			.catch((e) => logger.error(e, "Error creating the covering index for conversation lists"));
 		// Message-content search on /chats (`$text`). Built once at startup, in
