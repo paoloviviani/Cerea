@@ -78,6 +78,38 @@ export function encodeSkillFile(path: string, data: Uint8Array): SkillFile {
 }
 
 /**
+ * The first rule a set of bundled files breaks, by path and size alone, so that a zip can be
+ * refused before it is unpacked.
+ */
+export function skillFilesFailure(
+	entries: { path: string; size: number }[]
+): SkillParseFailure | undefined {
+	if (entries.length > SKILL_MAX_FILE_COUNT) {
+		return fail(`a skill may bundle at most ${SKILL_MAX_FILE_COUNT} files`, {
+			count: entries.length,
+		});
+	}
+	let total = 0;
+	for (const entry of entries) {
+		const reason = invalidSkillFilePathReason(entry.path);
+		if (reason) return fail(reason, { path: entry.path });
+		if (entry.size > SKILL_MAX_FILE_BYTES) {
+			return fail(
+				`file \`${entry.path}\` exceeds the ${SKILL_MAX_FILE_BYTES}-byte per-file limit`,
+				{ path: entry.path, size: entry.size }
+			);
+		}
+		total += entry.size;
+		if (total > SKILL_MAX_TOTAL_FILE_BYTES) {
+			return fail(`bundled files exceed the ${SKILL_MAX_TOTAL_FILE_BYTES}-byte total limit`, {
+				path: entry.path,
+			});
+		}
+	}
+	return undefined;
+}
+
+/**
  * Validate a whole set of bundled files: every path checked
  * (`invalidSkillFilePathReason`), the count and per-file/total size caps
  * enforced. Rejects the whole set on the first problem, named — a partial
@@ -87,31 +119,11 @@ export function encodeSkillFile(path: string, data: Uint8Array): SkillFile {
 export function validateSkillFiles(
 	entries: { path: string; data: Uint8Array }[]
 ): SkillFile[] | SkillParseFailure {
-	if (entries.length > SKILL_MAX_FILE_COUNT) {
-		return fail(`a skill may bundle at most ${SKILL_MAX_FILE_COUNT} files`, {
-			count: entries.length,
-		});
-	}
-	let total = 0;
-	const files: SkillFile[] = [];
-	for (const entry of entries) {
-		const reason = invalidSkillFilePathReason(entry.path);
-		if (reason) return fail(reason, { path: entry.path });
-		if (entry.data.byteLength > SKILL_MAX_FILE_BYTES) {
-			return fail(
-				`file \`${entry.path}\` exceeds the ${SKILL_MAX_FILE_BYTES}-byte per-file limit`,
-				{ path: entry.path, size: entry.data.byteLength }
-			);
-		}
-		total += entry.data.byteLength;
-		if (total > SKILL_MAX_TOTAL_FILE_BYTES) {
-			return fail(`bundled files exceed the ${SKILL_MAX_TOTAL_FILE_BYTES}-byte total limit`, {
-				path: entry.path,
-			});
-		}
-		files.push(encodeSkillFile(entry.path, entry.data));
-	}
-	return files;
+	const failure = skillFilesFailure(
+		entries.map((entry) => ({ path: entry.path, size: entry.data.byteLength }))
+	);
+	if (failure) return failure;
+	return entries.map((entry) => encodeSkillFile(entry.path, entry.data));
 }
 
 export interface ParsedSkill {

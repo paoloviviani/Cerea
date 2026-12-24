@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright/test";
 import { paneButton } from "./codePanes";
-import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers, sidebarComputer } from "./fixtures";
 import {
 	opencodeAvailable,
 	seedUser,
@@ -66,7 +66,7 @@ test.describe("owned machine agent: parity", () => {
 		machine = started;
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
-		await expect(page.getByText(started.name)).toBeVisible({ timeout: 60_000 });
+		await expect(sidebarComputer(page, started.name)).toBeVisible({ timeout: 60_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 		await page.getByLabel("Directory on the computer").fill(started.workspace);
@@ -461,7 +461,7 @@ test.describe("owned machine agent: parity", () => {
 		writeFileSync(join(started.workspace, "hello.txt"), "hi\n");
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
-		await expect(page.getByText(started.name)).toBeVisible({ timeout: 60_000 });
+		await expect(sidebarComputer(page, started.name)).toBeVisible({ timeout: 60_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 		await page.getByLabel("Directory on the computer").fill(started.workspace);

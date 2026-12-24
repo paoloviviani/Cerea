@@ -204,6 +204,9 @@ export function buildMcpAppCsp(declared?: McpAppCsp | null, options: DomainOptio
 	].join("; ");
 }
 
+/** The kinds of failure a card may report to the server. The message text is never sent. */
+export const DIAG_KINDS = ["error", "resource", "rejection", "csp", "closed"] as const;
+
 /** Longest diagnostic text sent to the card, and how many a page may send. */
 export const MCP_APP_DIAG_MAX_CHARS = 300;
 export const MCP_APP_DIAG_MAX_COUNT = 20;

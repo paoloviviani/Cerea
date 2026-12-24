@@ -4,7 +4,7 @@ import { defineEndpoint } from "./define.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
 
-const fileVersion = z
+export const fileVersion = z
 	.object({
 		id: z.string(),
 		name: z.string(),

@@ -4,6 +4,8 @@ import { ownerFilterValue, userIdOfOwner, writeOwnerKey } from "#lib/server/iden
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { collectArtifacts } from "#lib/utils/artifacts.ts";
+import { findFileVersion } from "#lib/server/files/conversationFiles.ts";
+import { agentVersionId } from "#lib/server/transfer/agentVersionId.ts";
 import type { Message } from "#lib/types/Message.ts";
 import type { User } from "#lib/types/User.ts";
 import {
@@ -16,6 +18,7 @@ import {
 import {
 	agentLabel,
 	agentSnapshotOf,
+	defaultShareType,
 	MAX_SHARED_TEXT_BYTES,
 	materializeAgentShare,
 	ownedAgentVersion,
@@ -34,16 +37,22 @@ export const MAX_ACTIVE_SHARES_PER_USER = 200;
 export class ShareError extends Error {
 	constructor(
 		readonly status: 400 | 403 | 404 | 409 | 413,
-		message: string
+		message: string,
+		/** Which of the two 409s, for a caller that tells them apart. */
+		readonly reason?: "limit"
 	) {
 		super(message);
 	}
 }
 
-/** What the caller names to share: a text artifact by identifier, or a stored file by hash. */
+/**
+ * What the caller names to share: a text artifact by identifier, or a stored file by its name and
+ * hash, or by the ids the chat's files are listed with.
+ */
 export type ShareTarget =
 	| { kind: "text"; identifier: string; version?: number }
-	| { kind: "file"; name: string; sha256: string };
+	| { kind: "file"; name: string; sha256: string }
+	| { kind: "version"; fileId: string; versionId: string };
 
 export type ShareStatus = "active" | "expired" | "revoked";
 
@@ -177,10 +186,21 @@ async function snapshotOf(
 		};
 	}
 
+	let named: { _id: ObjectId } | { sha256: string; name: string };
+	if (target.kind === "version") {
+		const found = await findFileVersion({ _id: conversationId }, target.versionId);
+		// Only a version a run or a tool made has a row: an attached one is the user's own file.
+		const rowId = /^fver_([0-9a-f]{24})$/.exec(target.versionId)?.[1];
+		if (!found || found.file.id !== target.fileId || !rowId) {
+			throw new ShareError(404, "No such artifact.");
+		}
+		named = { _id: new ObjectId(rowId) };
+	} else {
+		named = { sha256: target.sha256, name: target.name };
+	}
 	const row = await collections.codeExecutionOutputs.findOne({
 		conversationId,
-		sha256: target.sha256,
-		name: target.name,
+		...named,
 		// An MCP App's stored page is the card's, never something to share.
 		tool: { $ne: "mcp_app" },
 	});
@@ -260,7 +280,11 @@ async function insertShare(
 		throw new ShareError(409, "This artifact already has a link.");
 	}
 	if (live.length >= MAX_ACTIVE_SHARES_PER_USER) {
-		throw new ShareError(409, "You have reached the limit of shared links. Revoke some first.");
+		throw new ShareError(
+			409,
+			"You have reached the limit of shared links. Revoke some first.",
+			"limit"
+		);
 	}
 
 	const token = newShareToken();
@@ -327,26 +351,30 @@ export async function createAgentShare(
 	user: Pick<User, "_id" | "name" | "username">,
 	input: {
 		fileId: ObjectId;
-		sha256: string;
-		type: string;
+		/** One of the two names the version. */
+		sha256?: string;
+		versionId?: string;
+		/** Absent: what the path opens as. */
+		type?: string;
 		audience?: ShareAudience;
 		expiryDays?: number | null;
 	}
 ): Promise<{ id: string; token: string; listing: ShareListing }> {
 	if (!(await sharingEnabled())) throw new ShareError(403, "Sharing is turned off.");
-	const found = await ownedAgentVersion(user._id, input.fileId, input.sha256);
+	const { versionId } = input;
+	const found = await ownedAgentVersion(user._id, input.fileId, input);
 	if (!found) throw new ShareError(404, "No such artifact.");
 	const { file, version } = found;
-	const type = shareableType(file.path, input.type);
+	const type = shareableType(file.path, input.type ?? defaultShareType(file.path));
 	if (!type) throw new ShareError(404, "No such artifact.");
 	if (type !== "file" && version.size > MAX_SHARED_TEXT_BYTES) {
 		throw new ShareError(413, "This artifact is too large to share.");
 	}
-	const number = file.versions.findIndex((v) => v.sha256 === version.sha256) + 1;
+	const number = file.versions.indexOf(version) + 1;
 	const made = await insertShare(user, {
 		conversationTitle: await agentLabel(user._id, file),
 		artifactId: file._id.toHexString(),
-		agent: { fileId: file._id },
+		agent: { fileId: file._id, ...(versionId ? { versionId } : {}) },
 		snapshot: agentSnapshotOf(file, version, type, number),
 		audience: input.audience,
 		expiryDays: input.expiryDays,
@@ -363,8 +391,13 @@ export async function createAgentShare(
 	}
 	// The version may have been deleted while the link was being made (the delete paths delete the
 	// links they can see, and this one may not have been there yet): a link needs its version.
-	if (!(await ownedAgentVersion(user._id, file._id, version.sha256))) {
-		await deleteAgentShares(user._id, [file._id], [version.sha256]);
+	if (!(await ownedAgentVersion(user._id, file._id, { sha256: version.sha256, versionId }))) {
+		await deleteAgentShares(
+			user._id,
+			[file._id],
+			versionId ? undefined : [version.sha256],
+			versionId ? [versionId] : undefined
+		);
 		throw new ShareError(404, "No such artifact.");
 	}
 	return made;
@@ -422,7 +455,11 @@ export async function updateShare(
 			set.snapshot = agentSnapshotOf(file, latest, row.snapshot.type, file.versions.length);
 			// The new version's page, bundled now; the old bundle is released after the move.
 			const bundle = await storeAgentBundle(row.ownerId, file, latest, row.snapshot.type);
-			set.agent = { fileId: row.agent.fileId, ...(bundle ? { bundleSha256: bundle } : {}) };
+			set.agent = {
+				fileId: row.agent.fileId,
+				versionId: agentVersionId(latest),
+				...(bundle ? { bundleSha256: bundle } : {}),
+			};
 			staleBundle = row.agent.bundleSha256 !== bundle ? row.agent.bundleSha256 : undefined;
 		} else if (row.conversationId) {
 			// Conversations are still keyed by Cerea user id (ADR 0161 step 1, not done for them yet).

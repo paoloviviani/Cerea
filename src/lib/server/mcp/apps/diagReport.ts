@@ -1,8 +1,7 @@
 /** What the MCP App diagnostics route accepts and keeps (see the route's header). */
 import { createSlidingWindowLimit } from "../../slidingWindowLimit";
 
-/** The kinds the card's shim can report. The message text is never sent, never logged. */
-export const DIAG_KINDS = ["error", "resource", "rejection", "csp", "closed"] as const;
+export { DIAG_KINDS } from "#lib/utils/mcpApp.ts";
 
 const MAX_REPORTS_PER_MINUTE = 10;
 const reports = createSlidingWindowLimit([{ max: MAX_REPORTS_PER_MINUTE, windowMs: 60_000 }]);

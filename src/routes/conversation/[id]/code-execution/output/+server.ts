@@ -57,7 +57,8 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 			name: file.name,
 			mime: file.type || "application/octet-stream",
 			bytes,
-			...(messageId ? { messageId } : {}),
+			// An `execute_code` run's bytes are the file as it is now; a code block re-run is not.
+			...(messageId ? { messageId, current: true as const } : {}),
 		});
 		if (!result.ok) error(result.status, result.error);
 		refs.push(result.ref);

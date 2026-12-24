@@ -554,7 +554,7 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 		});
 		expect(out[0].content).toBe("one");
 		const last = String(out[2].content);
-		expect(last.startsWith("two\n\n[Retrieved by the app")).toBe(true);
+		expect(last.startsWith("two\n\n[Added by the app")).toBe(true);
 		expect(last.indexOf("PASSAGES")).toBeLessThan(last.indexOf("Current date and time"));
 	});
 

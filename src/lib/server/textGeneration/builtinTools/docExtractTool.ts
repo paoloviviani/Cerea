@@ -1,4 +1,5 @@
 import { pdfNewsFor } from "#lib/server/pdfEditor/save.ts";
+import { markAppEditSeen } from "#lib/server/files/appEditNews.ts";
 import { fileTypeFromBuffer } from "file-type";
 import { maxAttachmentBytesFor } from "#lib/constants/mime.ts";
 import { downloadFile } from "#lib/server/files/downloadFile.ts";
@@ -243,7 +244,9 @@ export function createDocExtractBuiltin(params: DocExtractParams): BuiltinTool[]
 					? await pdfNewsFor(conversationId, file.name, file.sha256, branch).catch(() => null)
 					: null;
 				const withNews = async (result: ReturnType<typeof render>) => {
-					if (!news || !("resultText" in result)) return result;
+					if (!("resultText" in result)) return result;
+					await markAppEditSeen(conversationId, file.name, file.sha256);
+					if (!news) return result;
 					await news.markSeen();
 					return { resultText: `${news.text}\n\n${result.resultText}` };
 				};

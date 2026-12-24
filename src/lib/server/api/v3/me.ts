@@ -19,12 +19,15 @@ import {
 	localConnectorsAccessFor,
 	localConnectorsEnabled,
 } from "#lib/server/codeEnabled.ts";
+import { canCreateFormat, isDocumentsConfigured } from "#lib/server/documents/client.ts";
 import { isDiagramRendererConfigured } from "#lib/server/documents/mermaidRender.ts";
 import { editorLooksUp } from "#lib/server/euroOffice/health.ts";
 import { featureFlagsFor } from "#lib/server/featureFlags.ts";
 import { MAX_UPLOAD_BYTES } from "#lib/server/knowledge/service.ts";
+import { appsMode } from "#lib/server/mcp/appsMode.ts";
 import { isGotenbergEnabled } from "#lib/server/office/gotenberg.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
+import { slidesPdfAvailable } from "#lib/server/slides/exports.ts";
 import { TRANSCRIPTION_MAX_BYTES } from "#lib/server/transcription.ts";
 import { usageLimits } from "#lib/server/usageLimits.ts";
 import { resolveWebSearchFor } from "#lib/server/webSearch/config.ts";
@@ -76,6 +79,8 @@ export async function apiFeatures(locals: App.Locals): Promise<Record<string, bo
 		schedules: Boolean(locals.user) && schedulesEnabled(),
 		localConnectors,
 		browser: browserEnabled(),
+		// Tools' results may carry a page to show (`app`).
+		mcpApps: appsMode() !== "off",
 		agents,
 		agentFiles: agents && codeFilesEnabled(),
 		agentFileWrite: agents && codeFileWriteEnabled(),
@@ -86,7 +91,13 @@ export async function apiFeatures(locals: App.Locals): Promise<Record<string, bo
 		serverPython: executionBackend().kind === "server",
 		// The server draws Office files as PDF.
 		serverPreviews: isGotenbergEnabled(),
-		// The server draws Mermaid diagrams as pictures and slides as PDF.
+		// The server draws Mermaid diagrams as pictures.
 		serverDiagrams: isDiagramRendererConfigured(),
+		// What the server can make of a deck, a table or a document.
+		slidesPdf: await slidesPdfAvailable(),
+		slidesPptx: await canCreateFormat("pptx"),
+		tableXlsx: await canCreateFormat("xlsx"),
+		documentWord: isDocumentsConfigured(),
+		documentPdf: isGotenbergEnabled() || isDocumentsConfigured(),
 	};
 }

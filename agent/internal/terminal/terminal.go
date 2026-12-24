@@ -46,6 +46,13 @@ const DefaultPollInterval = 500 * time.Millisecond
 // before it gets SIGHUP (PROTOCOL.md §9.3 "Terminal process rules").
 const IdleReapAfter = 24 * time.Hour
 
+// drainWait bounds how long a shell's exit waits for what it printed last: the
+// read ends at once unless something left in the background holds the PTY open.
+const drainWait = 500 * time.Millisecond
+
+// hangupWait bounds how long a PTY that has ended waits for its process.
+const hangupWait = 5 * time.Second
+
 // ExitRetention is how long an exited terminal is kept (with its exit code)
 // before Manager.Reap drops it for good.
 const ExitRetention = 10 * time.Minute
@@ -199,6 +206,8 @@ type Terminal struct {
 
 	starveTimeout time.Duration
 	pollInterval  time.Duration
+	drainWait     time.Duration
+	hangupWait    time.Duration
 
 	onOutput OutputFunc
 	onNotice NoticeFunc
@@ -215,11 +224,16 @@ type Terminal struct {
 	viewers      map[string]*viewer
 	lastViewerAt time.Time
 	starvedSince time.Time
+	draining     bool // the process has exited: read on whatever the viewers' credit
 
 	closeOnce sync.Once
 	doneCh    chan struct{}
 	// wakeCh (capacity 1) cuts the read loop's flow-control wait short.
 	wakeCh chan struct{}
+	// readDone closes when the read loop has ended; readErr is set before it,
+	// nil for an EOF.
+	readDone chan struct{}
+	readErr  error
 }
 
 // newTerminal builds a Terminal around an already-spawned PTY. Unexported:
@@ -230,19 +244,62 @@ func newTerminal(id, workspaceID, cwd, shell string, cols, rows int, ptmx ptyIO,
 		ptmx: ptmx, rsz: rsz, proc: proc,
 		ring: NewRing(), mode: NewModeTracker(),
 		starveTimeout: DefaultStarveTimeout, pollInterval: DefaultPollInterval,
+		drainWait: drainWait, hangupWait: hangupWait,
 		onOutput: onOutput, onNotice: onNotice,
 		cols: cols, rows: rows, createdAt: time.Now(), state: StateRunning,
 		viewers: map[string]*viewer{}, lastViewerAt: time.Now(),
 		doneCh: make(chan struct{}), wakeCh: make(chan struct{}, 1),
-	}
-	go t.readLoop()
-	if proc != nil {
-		go func() {
-			err := proc.Wait()
-			t.finish(exitInfo(err))
-		}()
+		readDone: make(chan struct{}),
 	}
 	return t
+}
+
+// start runs the terminal's goroutines, once its timings are set.
+func (t *Terminal) start() {
+	go t.readLoop()
+	go t.supervise()
+}
+
+// supervise ends the terminal. The process's exit status is what is reported:
+// the PTY usually fails (EIO on Linux, EOF on macOS) before Wait returns.
+func (t *Terminal) supervise() {
+	if t.proc == nil {
+		<-t.readDone
+		t.finish(nil, t.readFailure())
+		return
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- t.proc.Wait() }()
+	var err error
+	select {
+	case err = <-exited:
+	case <-t.readDone:
+		select {
+		case err = <-exited:
+		case <-time.After(t.hangupWait):
+			t.finish(nil, t.readFailure())
+			return
+		}
+	}
+	// What the process printed last may still be in the PTY.
+	t.mu.Lock()
+	t.draining = true
+	t.mu.Unlock()
+	t.wake()
+	select {
+	case <-t.readDone:
+	case <-time.After(t.drainWait):
+	}
+	t.finish(exitInfo(err))
+}
+
+// readFailure is why the read loop ended, nil for an EOF.
+func (t *Terminal) readFailure() *string {
+	if t.readErr == nil {
+		return nil
+	}
+	msg := t.readErr.Error()
+	return &msg
 }
 
 // exitInfo turns a Wait() error into (exitCode, signal) the way PROTOCOL.md
@@ -294,6 +351,7 @@ func derefStr(s *string) string {
 // of credit, unless there are no viewers or every viewer has been out of
 // credit for starveTimeout, in which case it keeps filling the ring.
 func (t *Terminal) readLoop() {
+	defer close(t.readDone)
 	buf := make([]byte, MaxOutputFrame)
 	for {
 		for !t.shouldRead() {
@@ -310,10 +368,7 @@ func (t *Terminal) readLoop() {
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
-				msg := err.Error()
-				t.finish(nil, &msg)
-			} else {
-				t.finish(nil, nil)
+				t.readErr = err
 			}
 			return
 		}
@@ -331,7 +386,7 @@ func (t *Terminal) wake() {
 func (t *Terminal) shouldRead() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.viewers) == 0 {
+	if t.draining || len(t.viewers) == 0 {
 		t.starvedSince = time.Time{}
 		return true
 	}

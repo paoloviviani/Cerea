@@ -51,8 +51,6 @@ What an app needs by sections 7 to 12 that no route offers today.
 | Need                                                               | Section | Step   |
 | ------------------------------------------------------------------ | ------- | ------ |
 | Cursor pages and `problem+json` errors on the areas of these steps | 10      | 2 to 4 |
-| Save a new version of any chat file, `409 file_locked`             | 11      | 4      |
-| Mermaid diagrams as pictures                                       | 11      | 4      |
 
 ## Sockets
 
@@ -79,6 +77,17 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/me`                                                             | GET                   | user, version, limits, features             | 0     |
 | `/api/v3/openapi.json`                                                   | GET                   | the contract                                | 0     |
 | `/api/v3/[...path]`                                                      | any                   | unknown v3 paths                            | 0     |
+| `/api/v3/artifacts`                                                      | GET                   | artifacts of chats and agents               | 0     |
+| `/api/v3/conversations/[id]/artifacts/content`                           | GET                   | download a text artifact                    | 0     |
+| `/api/v3/conversations/[id]/artifacts/older-versions`                    | DELETE                | delete older versions                       | 0     |
+| `/api/v3/agents/artifacts`                                               | GET POST              | copies of an agent's files                  | 0     |
+| `/api/v3/agents/artifacts/[id]/versions/[versionId]/content`             | GET                   | download one version                        | 0     |
+| `/api/v3/agents/artifacts/[id]/versions`                                 | POST                  | write an edit back to the computer          | 0     |
+| `/api/v3/agents/artifacts/[id]/older-versions`                           | DELETE                | delete older versions                       | 0     |
+| `/api/v3/conversations/[id]/mcp-apps/[appId]/content`                    | GET                   | an MCP app's page                           | 0     |
+| `/api/v3/conversations/[id]/mcp-apps/calls`                              | POST                  | tool call from an MCP app                   | 0     |
+| `/api/v3/conversations/[id]/mcp-apps/reports`                            | POST                  | report that an app page failed              | 0     |
+| `/api/v3/trackio`                                                        | GET                   | is an experiment dashboard up               | 0     |
 | `/api/v3/conversations/[id]/messages`                                    | GET POST              | a chat's messages; send, edit, retry        | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/stop`                   | POST                  | stop one reply                              | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/wake`                   | POST                  | end a waiting reply's timer now             | 1     |
@@ -105,12 +114,24 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/connectors/sign-out`                                            | POST                  | drop the user's sign-in or key              | 2     |
 | `/api/v3/connectors/key`                                                 | PUT                   | the user's own key                          | 2     |
 | `/api/v3/computers`                                                      | GET PATCH DELETE      | the user's computers: list, change, remove  | 2     |
-| `/api/v3/computers/confirm`                                              | POST                  | confirm a waiting computer                  | 2     |
+| `/api/v3/computers/confirm`                                              | POST                  | confirm; an app: connectors computers only  | 2     |
 | `/api/v3/computers/upgrade`                                              | POST                  | upgrade galopin in place                    | 2     |
 | `/api/v3/browser/computers`                                              | GET                   | computers whose browser is ready            | 2     |
 | `/api/v3/browser/default`                                                | PUT                   | default computer for browsing               | 2     |
 | `/api/v3/browser/open`                                                   | POST                  | open a page on a computer                   | 2     |
-| `/api/v3/projects`                                                       | GET                   | the user's projects, read only              | 1     |
+| `/api/v3/projects`                                                       | GET POST              | the user's projects: list, create           | 0     |
+| `/api/v3/projects/[id]`                                                  | GET PATCH DELETE      | read, change, delete                        | 0     |
+| `/api/v3/projects/[id]/conversations`                                    | GET                   | own chats in it                             | 0     |
+| `/api/v3/projects/[id]/conversations/[conversationId]`                   | DELETE                | take a chat out                             | 0     |
+| `/api/v3/projects/[id]/files`                                            | GET POST              | project files: list, add                    | 0     |
+| `/api/v3/projects/[id]/files/[fileId]`                                   | PATCH DELETE          | pin, remove                                 | 0     |
+| `/api/v3/projects/[id]/files/[fileId]/retry`                             | POST                  | read a failed file again                    | 0     |
+| `/api/v3/projects/[id]/members`                                          | POST DELETE           | share and unshare                           | 0     |
+| `/api/v3/projects/[id]/memory`                                           | GET POST              | shared notes: list, add                     | 0     |
+| `/api/v3/projects/[id]/memory/[noteId]`                                  | PATCH DELETE          | change, delete                              | 0     |
+| `/api/v3/projects/[id]/past-chats`                                       | GET POST              | past-chats index, reindex                   | 0     |
+| `/api/v3/projects/[id]/past-chats/retry`                                 | POST                  | retry failures                              | 0     |
+| `/api/v3/projects/past-chats-models`                                     | GET                   | embedding models for the index              | 0     |
 | `/api/v3/conversations`                                                  | GET POST DELETE       | list and search; create; delete all         | 1     |
 | `/api/v3/conversations/[id]`                                             | GET PATCH DELETE      | settings and state; change; delete          | 1     |
 | `/api/v3/conversations/[id]/title`                                       | POST                  | regenerate the title                        | 1     |
@@ -172,32 +193,78 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
 | `/api/v3/terminals`                                                      | GET POST PATCH DELETE | list, open, rename, close terminals         | 3     |
 | `/api/v3/terminals/ticket`                                               | POST                  | single-use ticket to connect                | 3     |
+| `/api/v3/knowledge-bases`                                                | GET POST              | knowledge bases: list, create               | 0     |
+| `/api/v3/knowledge-bases/status`                                         | GET                   | whether usable, search models               | 0     |
+| `/api/v3/knowledge-bases/[id]`                                           | GET PATCH DELETE      | read, change the reader, delete             | 0     |
+| `/api/v3/knowledge-bases/[id]/documents`                                 | GET POST              | documents: list, add an upload              | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/text`                            | POST                  | add a note                                  | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]`                    | DELETE                | remove a document                           | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/retry`              | POST                  | prepare a failed one again                  | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/reread`             | POST                  | read the file again                         | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/text`               | GET                   | the text that was read                      | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/content`            | GET                   | the original file                           | 0     |
+| `/api/v3/knowledge-bases/[id]/search`                                    | POST                  | search one base                             | 0     |
+| `/api/v3/knowledge-bases/[id]/reindex`                                   | POST                  | prepare every document again                | 0     |
+| `/api/v3/knowledge-bases/[id]/shares`                                    | GET POST DELETE       | sharing: list, add, remove                  | 0     |
+| `/api/v3/memories`                                                       | GET POST              | memory: list, add                           | 0     |
+| `/api/v3/memories/[id]`                                                  | PATCH DELETE          | change, delete                              | 0     |
+| `/api/v3/skills`                                                         | GET POST              | skills: list, add                           | 0     |
+| `/api/v3/skills/import`                                                  | POST                  | add from a zip                              | 0     |
+| `/api/v3/skills/[id]`                                                    | GET PATCH DELETE      | read, change, delete                        | 0     |
+| `/api/v3/skills/[id]/files`                                              | GET DELETE            | read, remove a bundled file                 | 0     |
+| `/api/v3/tools`                                                          | GET                   | what the tools can do, and their models     | 0     |
+| `/api/v3/tools/extractions`                                              | POST                  | the text of a document                      | 0     |
+| `/api/v3/tools/transcripts`                                              | POST                  | the transcript of a recording, kept         | 0     |
+| `/api/v3/tools/voices`                                                   | GET                   | a speech model's voices                     | 0     |
+| `/api/v3/tools/speech`                                                   | POST                  | text read aloud                             | 0     |
+| `/api/v3/tools/runs`                                                     | GET                   | the history of a tool                       | 0     |
+| `/api/v3/tools/runs/[id]`                                                | GET DELETE            | one history entry; delete it                | 0     |
+| `/api/v3/shares`                                                         | GET POST              | the user's public links: list, create       | 0     |
+| `/api/v3/shares/[id]`                                                    | PATCH DELETE          | change or revoke a public link              | 0     |
+| `/api/v3/usage`                                                          | GET                   | quotas and spending                         | 0     |
+| `/api/v3/conversations/[id]/files/[fileId]/versions`                     | POST                  | save a new version of a file                | 0     |
+| `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/preview` | GET                   | PDF preview of an Office file               | 0     |
+| `/api/v3/conversations/[id]/office-editor`                               | POST                  | configuration for the Office editor         | 0     |
+| `/api/v3/conversations/[id]/office-editor/status`                        | GET                   | is the open editor current                  | 0     |
+| `/api/v3/conversations/[id]/office-editor/versions`                      | POST                  | keep the editor's content as a version      | 0     |
+| `/api/v3/conversations/[id]/documents/editor`                            | POST                  | a text document's editor is open            | 0     |
+| `/api/v3/conversations/[id]/documents/versions`                          | POST                  | save a hand edit of a document              | 0     |
+| `/api/v3/conversations/[id]/documents/pictures`                          | POST                  | add a picture to a document                 | 0     |
+| `/api/v3/conversations/[id]/documents/pictures/[sha256]`                 | GET                   | a picture of a document                     | 0     |
+| `/api/v3/conversations/[id]/documents/export`                            | GET                   | Word or PDF of a document                   | 0     |
+| `/api/v3/conversations/[id]/documents/files`                             | POST                  | put a Word file of a document in the chat   | 0     |
+| `/api/v3/slides/logo`                                                    | GET                   | the organisation's slide logo               | 0     |
+| `/api/v3/slides/pdf`                                                     | POST                  | slides as PDF                               | 0     |
+| `/api/v3/slides/pptx`                                                    | POST                  | slides as PowerPoint                        | 0     |
+| `/api/v3/slides/pptx/check`                                              | POST                  | which slides come out simpler               | 0     |
+| `/api/v3/tables/xlsx`                                                    | POST                  | a table as Excel                            | 0     |
+| `/api/v3/diagrams`                                                       | POST                  | a Mermaid diagram as a picture              | 0     |
 
 ### Sign-in and account
 
-| Route                            | Methods        | For                                       | Place                                 |
-| -------------------------------- | -------------- | ----------------------------------------- | ------------------------------------- |
-| `/login`                         | GET            | start the web sign-in                     | outside: web sign-in                  |
-| `/login/callback`                | GET            | return from the identity provider         | outside: web sign-in                  |
-| `/logout`                        | POST           | sign out of the web                       | outside: web sign-in                  |
-| `/.well-known/oauth-cimd`        | GET            | client metadata for the identity provider | outside: web sign-in                  |
-| `/api/user`                      | GET            | signed-in user                            | removed: `GET /api/v3/me` replaces it |
-| `/api/user/validate-token`       | POST           | grant admin with the server's admin token | outside: administration               |
-| `/api/v2/user`                   | GET            | signed-in user                            | 0                                     |
-| `/api/v2/user/settings`          | GET POST       | read and save settings                    | 1                                     |
-| `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                     |
-| `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                     |
-| `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                     |
-| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats †   | 3                                     |
-| `/api/v2/user/app-sign-ins`      | GET            | connected apps, for Settings              | outside: web session only             |
-| `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only             |
-| `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                     |
-| `/api/v2/feature-flags`          | GET            | what is on for this user                  | 1                                     |
-| `/api/v2/usage`                  | GET            | usage and billing report                  | 4                                     |
-| `/api/v2/export`                 | GET            | download all own data (zip)               | 4                                     |
-| `/api/v2/push`                   | GET POST PATCH | notification devices and choices          | outside: web push                     |
-| `/api/v2/push/[id]`              | DELETE         | forget a device                           | outside: web push                     |
-| `/api/v2/push/test`              | POST           | test notification                         | outside: web push                     |
+| Route                            | Methods        | For                                       | Place                                                   |
+| -------------------------------- | -------------- | ----------------------------------------- | ------------------------------------------------------- |
+| `/login`                         | GET            | start the web sign-in                     | outside: web sign-in                                    |
+| `/login/callback`                | GET            | return from the identity provider         | outside: web sign-in                                    |
+| `/logout`                        | POST           | sign out of the web                       | outside: web sign-in                                    |
+| `/.well-known/oauth-cimd`        | GET            | client metadata for the identity provider | outside: web sign-in                                    |
+| `/api/user`                      | GET            | signed-in user                            | removed: `GET /api/v3/me` replaces it                   |
+| `/api/user/validate-token`       | POST           | grant admin with the server's admin token | outside: administration                                 |
+| `/api/v2/user`                   | GET            | signed-in user                            | 0                                                       |
+| `/api/v2/user/settings`          | GET POST       | read and save settings                    | 1                                                       |
+| `/settings/(nav)`                | POST PATCH     | save settings (the web's own: PATCH)      | 1                                                       |
+| `/api/v2/user/billing-orgs`      | GET            | accounts the user may bill                | 1                                                       |
+| `/api/v2/user/document-reader`   | GET PUT        | default reader for uploads                | 1                                                       |
+| `/api/v2/user/schedule-grant`    | GET DELETE     | background access for scheduled chats †   | 3                                                       |
+| `/api/v2/user/app-sign-ins`      | GET            | connected apps, for Settings              | outside: web session only                               |
+| `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only                               |
+| `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                                       |
+| `/api/v2/feature-flags`          | GET            | what is on for this user                  | 1                                                       |
+| `/api/v2/usage`                  | GET            | usage and billing report                  | 4                                                       |
+| `/api/v2/export`                 | GET            | download all own data (zip)               | outside: for administrators only, which an app never is |
+| `/api/v2/push`                   | GET POST PATCH | notification devices and choices          | outside: web push                                       |
+| `/api/v2/push/[id]`              | DELETE         | forget a device                           | outside: web push                                       |
+| `/api/v2/push/test`              | POST           | test notification                         | outside: web push                                       |
 
 ### Models
 
@@ -266,25 +333,25 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Artifacts and sharing
 
-| Route                                  | Methods      | For                                | Place                      |
-| -------------------------------------- | ------------ | ---------------------------------- | -------------------------- |
-| `/api/v2/artifacts`                    | GET          | list artifacts                     | 4                          |
-| `/api/v2/artifacts/download`           | GET          | download a text artifact           | 4                          |
-| `/api/v2/artifacts/versions`           | POST         | delete older versions              | 4                          |
-| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files         | 4                          |
-| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version               | 4                          |
-| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer | 4                          |
-| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                          |
-| `/api/v2/shares`                       | GET POST     | the user's public links            | 4                          |
-| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link            | 4                          |
-| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo      | 4                          |
-| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF                      | 4                          |
-| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint               | 4                          |
-| `/api/v2/slides/print`                 | POST         | slides as a printable page         | 4                          |
-| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel                   | 4                          |
-| `/s/[token]`                           | GET          | public link's page                 | outside: public share page |
-| `/s/[token]/doc`                       | GET          | the shared artifact's document     | outside: public share page |
-| `/s/[token]/file/[...name]`            | GET          | download the shared file           | outside: public share page |
+| Route                                  | Methods      | For                                | Place                       |
+| -------------------------------------- | ------------ | ---------------------------------- | --------------------------- |
+| `/api/v2/artifacts`                    | GET          | list artifacts                     | 4                           |
+| `/api/v2/artifacts/download`           | GET          | download a text artifact           | 4                           |
+| `/api/v2/artifacts/versions`           | POST         | delete older versions              | 4                           |
+| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files         | 4                           |
+| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version               | 4                           |
+| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer | 4                           |
+| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                           |
+| `/api/v2/shares`                       | GET POST     | the user's public links            | 4                           |
+| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link            | 4                           |
+| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo      | 4                           |
+| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF                      | 4                           |
+| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint               | 4                           |
+| `/api/v2/slides/print`                 | POST         | slides as a printable page         | outside: browser print page |
+| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel                   | 4                           |
+| `/s/[token]`                           | GET          | public link's page                 | outside: public share page  |
+| `/s/[token]/doc`                       | GET          | the shared artifact's document     | outside: public share page  |
+| `/s/[token]/file/[...name]`            | GET          | download the shared file           | outside: public share page  |
 
 ### Computers, connectors and the browser
 

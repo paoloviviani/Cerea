@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 export interface RequestContext {
 	requestId: string;
 	url?: string;
+	/** The origin the request was made to. */
+	origin?: string;
 	ip?: string;
 	user?: string;
 	statusCode?: number;
@@ -22,6 +24,7 @@ export function runWithRequestContext<T>(
 	const fullContext: RequestContext = {
 		requestId: context.requestId ?? randomUUID(),
 		url: context.url,
+		origin: context.origin,
 		ip: context.ip,
 		user: context.user,
 		statusCode: context.statusCode,

@@ -45,6 +45,7 @@ import type { Project } from "#lib/types/Project.ts";
 import type { KnowledgeDocument } from "#lib/types/VectorStore.ts";
 import type { ProjectFilesPage, ProjectFileView } from "#lib/types/ProjectFile.ts";
 import type { User } from "#lib/types/User.ts";
+import { logger } from "#lib/server/logger.ts";
 import {
 	PROJECT_DOCUMENTS_MAX_CHARS,
 	PROJECT_FILES_MAX_COUNT,
@@ -57,7 +58,9 @@ import { indexErrorForUser } from "#lib/server/knowledge/indexError.ts";
 export class ProjectFileError extends Error {
 	constructor(
 		message: string,
-		readonly status: 400 | 403 | 404 | 409 | 413 | 415 | 503 = 400
+		readonly status: 400 | 403 | 404 | 409 | 413 | 415 | 503 = 400,
+		/** A full quota rather than one file too large: `/api/v3` answers them differently. */
+		readonly full = false
 	) {
 		super(message);
 	}
@@ -116,7 +119,8 @@ function overBudget(total: number, adding: number): ProjectFileError {
 	const max = PROJECT_DOCUMENTS_MAX_CHARS.toLocaleString("en-US");
 	return new ProjectFileError(
 		`Pinning this file would bring the pinned files to ${(total + adding).toLocaleString("en-US")} characters, past the ${max} limit. ${LARGE_CONTEXT_WARNING} Unpin a file first.`,
-		413
+		413,
+		true
 	);
 }
 
@@ -176,6 +180,41 @@ export async function projectFilesPage(
 	};
 }
 
+async function reread(project: Project): Promise<Project> {
+	return (await collections.projects.findOne({ _id: project._id })) ?? project;
+}
+
+/**
+ * The project as its file list is read: unmigrated context documents folded into its space first,
+ * and files waiting for a token started with the caller's.
+ */
+export async function openProjectFiles(project: Project, token?: string): Promise<Project> {
+	const { migrateProjectDocuments } = await import("#lib/server/projectFilesMigration.ts");
+	const current = (await migrateProjectDocuments(project).catch(() => 0))
+		? await reread(project)
+		: project;
+	void kickDeferredIndexing(current, token).catch((err) =>
+		logger.warn({ err }, "project_deferred_indexing_failed")
+	);
+	return current;
+}
+
+/** Add one uploaded file and answer it with the list's new totals. */
+export async function addFileToProject(
+	{ project, owned, user }: { project: Project; owned: boolean; user: User },
+	file: File,
+	token?: string
+): Promise<{ document: ProjectFileView; usedChars: number; count: number }> {
+	const { migrateProjectDocuments } = await import("#lib/server/projectFilesMigration.ts");
+	// Unmigrated context documents first, so the quota and the duplicate check see them.
+	await migrateProjectDocuments(project).catch(() => 0);
+	const current = await reread(project);
+	const row = await addProjectFile({ project: current, file, userId: user._id, token });
+	const [document] = await projectFileViews([row], user._id, owned);
+	const page = await projectFilesPage(await reread(current), user._id, owned);
+	return { document, usedChars: page.usedChars, count: page.count };
+}
+
 /**
  * Whether this token may embed into the project's space: false when the owner
  * chose an embedding model for it that the token's holder is not granted.
@@ -218,7 +257,8 @@ export async function addProjectFile(options: {
 	if (existing.length >= PROJECT_FILES_MAX_COUNT) {
 		throw new ProjectFileError(
 			`A project holds at most ${PROJECT_FILES_MAX_COUNT} files. Remove one first.`,
-			413
+			413,
+			true
 		);
 	}
 

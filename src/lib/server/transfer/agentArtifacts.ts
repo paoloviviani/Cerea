@@ -7,6 +7,7 @@
  * the per-session caps, which files of a page go with it, one version per turn, and what a version
  * says about itself. The bytes, the registry and the ticket stay the engine's.
  */
+import { agentVersionId } from "./agentVersionId.ts";
 import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -351,6 +352,8 @@ export interface AgentArtifactDto {
 	versions: AgentVersionDto[];
 }
 
+export { agentVersionId };
+
 export function toAgentArtifactDto(file: RegisteredFile): AgentArtifactDto {
 	return {
 		id: file._id.toHexString(),
@@ -409,8 +412,12 @@ export type SaveEditOutcome =
 export interface SaveEditInput {
 	userId: OwnerKey;
 	fileId: ObjectId;
-	/** The version the edit started from: the latest version, and the revision that guards the write. */
-	baseSha256: string;
+	/**
+	 * The version the edit started from, which must be the latest: its revision guards the write.
+	 * Named by the digest of its file, or by `agentVersionId`.
+	 */
+	baseSha256?: string;
+	baseId?: string;
 	/** The whole file as the user edited it. */
 	content: string;
 	/** One editing session of the browser: its saves are one `user` version, as in the chat. */
@@ -491,14 +498,17 @@ export async function saveAgentEdit(
 	});
 	const file = await getFile(input.userId, input.fileId);
 	if (!file || file.scope.kind !== "agentSession") return refuse("not_found");
-	const base = file.versions.find((v) => v.sha256 === input.baseSha256);
+	const base = file.versions.find((v) =>
+		input.baseId ? agentVersionId(v) === input.baseId : v.sha256 === input.baseSha256
+	);
 	if (!base) return refuse("not_found");
 	if (!agentEditKindOf(file.path) || file.provenance.kind !== "machine")
 		return refuse("unsupported");
 	// First line; galopin refuses a secret path again (PROTOCOL §9.7).
 	if (isSecretPath(file.path)) return refuse("secret");
 	// Only the newest version is edited: a newer one means the file moved on under this edit.
-	if (file.versions.at(-1)?.sha256 !== base.sha256) return refuse("conflict");
+	const newest = file.versions.at(-1);
+	if (input.baseId ? newest !== base : newest?.sha256 !== base.sha256) return refuse("conflict");
 	if (!base.revision) return refuse("unsupported");
 	// The edit is written the way the file is: its encoding, line ending, last line and byte order
 	// mark. A file that is not UTF-8 is never rewritten (the browser read it as something else).

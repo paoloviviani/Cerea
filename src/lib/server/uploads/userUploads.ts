@@ -15,6 +15,7 @@ import {
 	attachmentSizeRefusal,
 	attachmentsTotalRefusal,
 	MAX_ATTACHMENT_BYTES,
+	MAX_AUDIO_ATTACHMENT_BYTES,
 	maxAttachmentBytesFor,
 } from "#lib/constants/mime.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
@@ -26,6 +27,7 @@ import {
 	UnsupportedAttachmentError,
 } from "#lib/server/files/uploadFile.ts";
 import { userDocumentReader } from "#lib/server/files/userReader.ts";
+import { classifyMedia, SUPPORTED_MEDIA_TEXT } from "#lib/server/transcribeFile.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { logger } from "#lib/server/logger.ts";
 import { findOwnedBlob, releaseDigests } from "#lib/server/transfer/blobRefs.ts";
@@ -160,6 +162,12 @@ export async function createUpload(
 ): Promise<{ id: string; expiresAt: Date }> {
 	const refusal = attachmentSizeRefusal(input);
 	if (refusal) throw new ApiProblem("file_too_large", refusal);
+	if (input.purpose === "recording" && input.size > MAX_AUDIO_ATTACHMENT_BYTES) {
+		throw new ApiProblem(
+			"file_too_large",
+			`${input.name} is too large: recordings are limited to ${MAX_AUDIO_ATTACHMENT_BYTES / 1024 / 1024} MB.`
+		);
+	}
 
 	return inTurn(userId, async () => {
 		const minted = await mintUploadTicket({ userId, maxSize: input.size });
@@ -397,11 +405,22 @@ async function checkBytes(userId: OwnerKey, row: Row): Promise<void> {
 	let error: UserUpload["error"];
 	// A run makes what it makes: its files are kept and downloaded, never read into a prompt.
 	const anyType = purpose === "code_output";
+	// Video too, which no message takes: the transcription's own judgement of the bytes.
+	const recording = purpose === "recording" ? await classifyMedia(bytes, name) : null;
 	const mime =
-		classified.kind === "unsupported" && anyType
+		recording?.mime ??
+		(classified.kind === "unsupported" && anyType
 			? mimeTypes.lookup(name) || "application/octet-stream"
-			: classified.mime;
-	if (classified.kind === "unsupported" && !anyType) {
+			: classified.mime);
+	if (purpose === "recording") {
+		// Its size was settled when the upload was created.
+		if (!recording) {
+			error = {
+				code: "unsupported_file_type",
+				detail: `${name} is not a recording. Supported: ${SUPPORTED_MEDIA_TEXT}.`,
+			};
+		}
+	} else if (classified.kind === "unsupported" && !anyType) {
 		error = {
 			code: "unsupported_file_type",
 			detail: new UnsupportedAttachmentError(classified.message).message,
@@ -544,10 +563,12 @@ export async function takeUploads(
 	const target = "store" in into ? into : chatTarget(into, locals);
 	const rows = await readyRows(userId, ids);
 	for (const row of rows) {
-		if (row.userUpload.purpose === "code_output") {
+		const { purpose } = row.userUpload;
+		if (purpose) {
+			const what = purpose === "code_output" ? "a code run's file" : "a recording to transcribe";
 			throw new ApiProblem(
 				"invalid_request",
-				`${row.userUpload.name} was uploaded as a code run's file and cannot be sent with a message.`,
+				`${row.userUpload.name} was uploaded as ${what} and cannot be sent with a message.`,
 				{ fields: ["uploads"] }
 			);
 		}
@@ -663,8 +684,8 @@ export async function takeUploads(
 
 /**
  * As `takeUploads`, for something that wants the files' bytes and makes no attachment of them (a
- * code run's output): nothing is extracted. `claimKey` is what the uploads are used by; the same
- * key again shares the claim. The same duty to `confirm` or `release` applies.
+ * code run's output): nothing is extracted. `purposes` are the uploads it takes (`undefined`: a
+ * message's). `claimKey` is what the uploads are used by; the same key again shares the claim. The same duty to `confirm` or `release` applies.
  *
  * Each file is read when the caller asks for it, so that only one need be held at a time; the
  * claim is kept alive until it is confirmed or released. More than `maxBytes` in all is refused.
@@ -674,9 +695,18 @@ export async function takeUploadBytes(
 	ids: string[],
 	conversationId: ObjectId,
 	claimKey: string,
-	maxBytes: number
+	maxBytes: number,
+	purposes: readonly UserUpload["purpose"][]
 ) {
 	const rows = await readyRows(userId, ids);
+	const other = rows.find((row) => !purposes.includes(row.userUpload.purpose));
+	if (other) {
+		throw new ApiProblem(
+			"invalid_request",
+			`${other.userUpload.name} was uploaded for something else.`,
+			{ fields: ["uploads"] }
+		);
+	}
 	if (rows.reduce((sum, row) => sum + row.upload.size, 0) > maxBytes) {
 		throw new ApiProblem(
 			"file_too_large",

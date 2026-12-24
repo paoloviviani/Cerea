@@ -1,33 +1,16 @@
 /** Retry the failed documents of a project's past-chats index (owner only). */
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
-import { knowledgeEnabled } from "#lib/server/knowledgeEnabled.ts";
 import { requireProjectAccess } from "#lib/server/projects.ts";
-import { failedDocumentIds, pastChatsIndex } from "#lib/server/knowledge/pastChats.ts";
+import { retryPastChats } from "#lib/server/knowledge/pastChats.ts";
 import { KnowledgeError } from "#lib/server/knowledge/service.ts";
 
 export const POST: RequestHandler = async ({ locals, params }) => {
-	const { project, owned } = await requireProjectAccess(locals, params.id);
-	if (!owned) error(403, "Only the project owner can retry past chats.");
-	if (!knowledgeEnabled()) error(404, "Knowledge bases are not turned on here.");
-	if (!project.memoryBaseId) error(404, "Past chats are not searchable in this project yet.");
-	if (!locals.token) {
-		error(401, "Sign out and sign back in through your organisation's sign-in to do this.");
-	}
-	const { callerFrom, retryDocument, reindexTarget } =
-		await import("#lib/server/knowledge/service.ts");
+	const access = await requireProjectAccess(locals, params.id);
 	try {
-		const caller = await callerFrom(locals);
-		// The same owner rule as Reindex.
-		await reindexTarget(project.memoryBaseId, caller);
-		for (const id of await failedDocumentIds(project.memoryBaseId)) {
-			await retryDocument(project.memoryBaseId, id, caller, locals.token);
-		}
+		return json({ data: { ...(await retryPastChats(access, locals)), canManage: true } });
 	} catch (err) {
 		if (err instanceof KnowledgeError) error(err.status, err.message);
 		throw err;
 	}
-	return json({
-		data: { ...(await pastChatsIndex(project.memoryBaseId, locals.token)), canManage: true },
-	});
 };

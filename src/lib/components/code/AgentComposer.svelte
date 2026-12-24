@@ -610,7 +610,7 @@
 					await compactAgent(deviceId, agentId);
 					onchanged();
 				} catch (err) {
-					if (err instanceof CodeApiError && err.status === 404) {
+					if (err instanceof CodeApiError && err.code === "not_supported_by_computer") {
 						errorToast.set(m["code.composer.cannot_compact"]());
 					} else {
 						errorToast.set(

@@ -27,6 +27,7 @@ import { adminInstructionsBlock } from "#lib/server/adminInstructions.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { releaseTurnLock } from "#lib/server/documents/live/turnLock.ts";
 import { pendingPdfEditsNote } from "#lib/server/pdfEditor/save.ts";
+import { appEditsTurn, pendingAppEditsNote } from "#lib/server/files/appEditNews.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
 
 /** Updates that mean the user has already been shown something for this turn. */
@@ -87,6 +88,13 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 	}
 }
 
+/** The turn's message, where its code runs in a server sandbox. */
+function serverSandboxOf(ctx: TextGenerationContext) {
+	return executionBackend(ctx.clientAbilities).kind === "server"
+		? { messageId: ctx.messageId }
+		: undefined;
+}
+
 /**
  * Carry on the helpers (sub-agents) of a parked turn that paused on an approval and now have the
  * person's answer (ADR 0147), and stop there: no model round. The caller then runs the turn
@@ -102,7 +110,8 @@ export async function* resumeSubAgents(
 		ctx.conv._id,
 		modelReadsImages(ctx.model, ctx.forceMultimodal),
 		ctx.conv.messages,
-		ctx.model.contextLength
+		ctx.model.contextLength,
+		serverSandboxOf(ctx)
 	);
 	yield* runMcpFlow({
 		model: ctx.model,
@@ -287,13 +296,24 @@ async function* textGenerationWithoutTitle(
 		}
 		return note;
 	};
+	// A file the user saved from their own app since the assistant last had its content: likewise
+	// said once the turn's tools are known. Asked once per set: saying "no tool" is remembered.
+	let appEdits: Promise<string | null> | undefined;
+	const appEditsNote = (tools: ReadonlySet<string> | null) =>
+		(appEdits ??= appEditsTurn(convId, {
+			messageId: ctx.messageId,
+			contextLength: ctx.model.contextLength,
+			serverSandbox: serverSandboxOf(ctx) !== undefined,
+		})
+			.then((turn) => pendingAppEditsNote(convId, branchIds, tools, turn))
+			.catch(() => null));
 	/** The turn's context for a generation without tools. */
 	const withoutTools = async () => {
 		const noTools = toolsUnavailableNote({
 			toolsEnabled: Boolean(ctx.forceTools ?? ctx.model.supportsTools),
 			messages,
 		});
-		const parts = [turnContext, await pdfEditsNote(null), noTools];
+		const parts = [turnContext, await pdfEditsNote(null), await appEditsNote(null), noTools];
 		return parts.filter(Boolean).join("\n\n") || undefined;
 	};
 
@@ -302,7 +322,8 @@ async function* textGenerationWithoutTitle(
 		convId,
 		modelReadsImages(ctx.model, ctx.forceMultimodal),
 		conv.messages,
-		ctx.model.contextLength
+		ctx.model.contextLength,
+		serverSandboxOf(ctx)
 	);
 	// A long chat: its oldest messages may be summarised for the model first (ADR 0171).
 	const compacted = yield* compactHistory(ctx, preprocessed, messages, preprompt);
@@ -331,6 +352,7 @@ async function* textGenerationWithoutTitle(
 			preprompt,
 			turnContext,
 			pdfEditsNote,
+			appEditsNote,
 			// Also handed over on its own: the tool contract and connector notices
 			// are added ahead of `preprompt` there, and the administrator's block
 			// must still be the first thing in the system prompt.

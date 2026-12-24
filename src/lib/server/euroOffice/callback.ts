@@ -12,7 +12,8 @@ import {
 } from "#lib/server/documents/live/liveDocument.ts";
 import { getLive } from "#lib/server/documents/live/liveDocumentStore.ts";
 import { forgetLockedKey, lockedSaveRule } from "#lib/server/documents/live/turnLock.ts";
-import { documentKey, readLink } from "./tokens";
+import { dropSession } from "./commandService";
+import { documentKey, linkSignInStands, readLink } from "./tokens";
 
 /** The server's report is a few hundred bytes; anything larger is not one. */
 export const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
@@ -123,6 +124,17 @@ export async function handleDocumentServerCallback(input: {
 	const key = documentKey(scope);
 	if (verified.key !== key) {
 		logger.warn({ name: scope.name }, "euro_office_callback_key_mismatch");
+		return refuse(403);
+	}
+
+	// A save is a write: an ended sign-in makes none. What the server holds for that session is
+	// not kept, and the session is closed and forgotten.
+	if (!(await linkSignInStands(scope))) {
+		const cid = new ObjectId(scope.cid);
+		await removeSession(cid, scope.name, key).catch(() => undefined);
+		await forgetLockedKey(cid, scope.name, key).catch(() => undefined);
+		if (scope.uid) await dropSession(key, scope.uid);
+		logger.info({ name: scope.name }, "euro_office_callback_sign_in_ended");
 		return refuse(403);
 	}
 

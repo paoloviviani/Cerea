@@ -17,21 +17,9 @@
 import { json, type RequestHandler } from "@sveltejs/kit";
 import { MAX_ATTACHMENT_BYTES } from "#lib/constants/mime.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
-import { EXTRACT_MAX_SELECTED_PAGES, extractDocumentForUser } from "#lib/server/extractFile.ts";
-import { readerModelsFor } from "#lib/server/knowledge/readers.ts";
-import {
-	addToolRunResult,
-	createToolRun,
-	getToolRun,
-	normalizeOptions,
-	readToolRunFile,
-	readToolRunResult,
-	resultKey,
-	toView,
-} from "#lib/server/tools/runs.ts";
+import { runExtraction } from "#lib/server/tools/extraction.ts";
+import { GONE_ENTRY, storedSource } from "#lib/server/tools/source.ts";
 import type { ToolRun } from "#lib/types/ToolRun.ts";
-import { logger } from "#lib/server/logger.ts";
-import { parsePages } from "#lib/server/textGeneration/builtinTools/lookDocTool.ts";
 
 const refuse = (status: number, error: string, kind = "unsupported") =>
 	json({ error, kind }, { status });
@@ -51,13 +39,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	let bytes: Uint8Array;
 	let name: string;
 	if (runId) {
-		run = await getToolRun(locals.user._id, runId, "extraction");
-		const stored = run ? await readToolRunFile(run) : null;
-		if (!run || !stored) {
-			return refuse(404, "That entry no longer exists. Choose the file again.", "refused");
-		}
-		bytes = new Uint8Array(stored);
-		name = run.name;
+		const stored = await storedSource(locals.user._id, runId, "extraction");
+		if (!stored) return refuse(404, GONE_ENTRY, "refused");
+		({ run, bytes, name } = stored);
 	} else {
 		const file = form?.get("file");
 		if (!(file instanceof File) || !file.name) {
@@ -74,80 +58,23 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	}
 
 	const pagesField = form?.get("pages");
-	const pagesText = typeof pagesField === "string" ? pagesField : undefined;
-	const parsed = parsePages(pagesText, EXTRACT_MAX_SELECTED_PAGES);
-	if (!parsed.ok) {
-		return refuse(400, parsed.error.replaceAll("look_doc shows at most", "a read takes at most"));
-	}
 	const readerField = form?.get("reader");
-	const reader = typeof readerField === "string" ? readerField.trim() : "";
-	if (reader) {
-		const allowed = (await readerModelsFor(locals.token)) ?? [];
-		if (!allowed.some((r) => r.id === reader)) {
-			return refuse(400, `The document reader "${reader}" is not available to you.`, "refused");
-		}
-	}
-
-	// The stored result is keyed by what was asked: the reader as picked ("" = the default) and the
-	// pages as a sorted list, so "2-3" and "3, 2" are the same read.
-	const options = normalizeOptions({
-		model: reader,
-		pages: parsed.pages ? [...new Set(parsed.pages)].sort((x, y) => x - y).join(",") : "",
-	});
-	if (run) {
-		const stored = await readToolRunResult(run, resultKey(options));
-		if (stored) {
-			return json({ ...stored.payload, cached: true, filename: run.name, run: toView(run) });
-		}
-	}
-
-	const read = await extractDocumentForUser({
+	const outcome = await runExtraction({
+		userId: locals.user._id,
 		token: locals.token,
-		bytes,
-		name,
-		...(parsed.pages ? { pages: parsed.pages } : {}),
-		...(reader ? { readerModel: reader } : {}),
+		source: { run, bytes, name },
+		pages: typeof pagesField === "string" ? pagesField : undefined,
+		reader: typeof readerField === "string" ? readerField : "",
 	});
-	if (!read.ok) {
-		logger.info({ kind: read.kind, status: read.status }, "tools_extract_failed");
+	if (!outcome.ok) {
 		return json(
 			{
-				error: read.reason,
-				kind: read.kind,
-				...(read.withheld ? { withheld: read.withheld } : {}),
+				error: outcome.error,
+				kind: outcome.kind,
+				...(outcome.withheld ? { withheld: outcome.withheld } : {}),
 			},
-			{ status: read.status }
+			{ status: outcome.status }
 		);
 	}
-	const payload = {
-		text: read.text,
-		pages: read.pages,
-		mime: read.mime,
-		pagesSelected: read.pagesSelected,
-		wholeRead: read.wholeRead,
-		pagesIgnored: read.pagesIgnored,
-		unpaged: read.unpaged,
-		readerFallback: read.readerFallback,
-		...(read.reader ? { reader: read.reader } : {}),
-	};
-	let view = null;
-	try {
-		const kept = run
-			? await addToolRunResult(run, { options, producedBy: read.reader, payload })
-			: await createToolRun({
-					userId: locals.user._id,
-					tool: "extraction",
-					name,
-					mime: read.mime,
-					bytes,
-					options,
-					producedBy: read.reader,
-					payload,
-				});
-		view = toView(kept);
-	} catch (err) {
-		// The user paid for this: they get the text even when it could not be kept.
-		logger.error({ err }, "tools_extract_keep_failed");
-	}
-	return json({ ...payload, cached: false, filename: name, run: view });
+	return json(outcome.value);
 };

@@ -188,8 +188,11 @@ export interface UserUpload {
 	batch?: string;
 	/** When it, or one of its batch, was made or last took bytes. */
 	activeAt?: Date;
-	/** A file a code run made: any type, and only a code run takes it. Absent: for a message. */
-	purpose?: "code_output";
+	/**
+	 * `code_output`: a file a code run made, of any type, taken only by a code run. `recording`:
+	 * audio or video to transcribe, which no message takes. Absent: for a message.
+	 */
+	purpose?: "code_output" | "recording";
 	/** Set once the finished bytes passed the checks. */
 	mime?: string;
 	/** The request checking the finished bytes, so that only one does. */

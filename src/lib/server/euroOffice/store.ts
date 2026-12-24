@@ -11,6 +11,7 @@ import { attachmentNamed } from "#lib/server/execution/fileVersions.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { inspectOoxml } from "./ooxml";
+import { APP_SAVED } from "#lib/utils/appEditTool.ts";
 import { readWorkingBytes } from "#lib/server/documents/live/liveDocumentStore.ts";
 
 export { EDITOR_TOOL, officeExtension, officeMime, isOwnSave } from "./kinds";
@@ -281,13 +282,13 @@ export async function editorNewsFor(
 		conversationId,
 		name,
 		sha256,
-		tool: EDITOR_TOOL,
+		$or: [{ tool: EDITOR_TOOL }, ...APP_SAVED.$or],
 	});
 	if (!row || row.modelSeen) return null;
 	// The session was opened on a version's earlier state in the same turn: base and kept version are one number.
 	const rebased = !!row.supersededVersion && row.supersededVersion === row.basedOnVersion;
 	const parts = [
-		`The user edited this document in the Office editor (version ${row.version ?? "?"}` +
+		`The user edited this document ${row.tool === EDITOR_TOOL ? "in the Office editor" : "in their own app"} (version ${row.version ?? "?"}` +
 			(row.basedOnVersion
 				? rebased
 					? `, started from version ${row.basedOnVersion} before your turn changed it`

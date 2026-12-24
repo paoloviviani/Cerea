@@ -215,7 +215,14 @@ export interface TranscribeOptions {
 
 export type Transcription =
 	| { ok: true; text: string; durationSeconds?: number; language?: string; model: string }
-	| { ok: false; kind: ExtractionFailureKind; reason: string; status: number };
+	| {
+			ok: false;
+			kind: ExtractionFailureKind;
+			reason: string;
+			status: number;
+			/** `reason` quotes the gateway, which only the web interface may show. */
+			gatewayText?: boolean;
+	  };
 
 interface TranscriptionAnswer {
 	text?: string;
@@ -330,6 +337,7 @@ export async function transcribeAudio(options: TranscribeOptions): Promise<Trans
 		const status = err instanceof GatewayCallFailed ? err.status : 502;
 		let kind: ExtractionFailureKind = "unreachable";
 		let reason = "The transcription service could not be reached.";
+		let gatewayText = false;
 		if (status === 413) return tooLongFailure(cap);
 		if (status === 403) {
 			kind = "refused";
@@ -341,9 +349,10 @@ export async function transcribeAudio(options: TranscribeOptions): Promise<Trans
 		} else if (err instanceof GatewayCallFailed) {
 			kind = "refused";
 			reason = err.message || reason;
+			gatewayText = true;
 		}
 		logger.warn({ filename, model, status, err }, "transcription_failed");
-		return { ok: false, kind, status, reason };
+		return { ok: false, kind, status, reason, ...(gatewayText ? { gatewayText } : {}) };
 	}
 }
 

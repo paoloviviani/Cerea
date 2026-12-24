@@ -1,0 +1,170 @@
+/** What only `/api/v3/tools` needs: the file from an upload or the history, and its refusals. */
+import { randomUUID } from "node:crypto";
+import { ObjectId } from "mongodb";
+import { claimToolResult, getToolRun, readToolRunResult, toView } from "#lib/server/tools/runs.ts";
+import {
+	GONE_ENTRY,
+	storedSource,
+	type RunOutcome,
+	type ToolSource,
+} from "#lib/server/tools/source.ts";
+import { takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
+import type { ToolRunItem } from "#lib/api/v3/tools.ts";
+import type { ToolRun, ToolRunKind, ToolRunView } from "#lib/types/ToolRun.ts";
+import type { ErrorCode } from "#lib/api/v3/problem.ts";
+import { ApiProblem } from "./problem.ts";
+
+/** Extractions and transcriptions of one user at once: each holds its whole file in memory. */
+const MAX_RUNS_AT_ONCE = 3;
+const running = new Map<string, number>();
+
+async function counted<T>(userId: ObjectId, work: () => Promise<T>): Promise<T> {
+	const user = userId.toString();
+	const count = running.get(user) ?? 0;
+	if (count >= MAX_RUNS_AT_ONCE) {
+		throw new ApiProblem("rate_limited", "Wait for a file to be read, then send the next one.", {
+			headers: { "retry-after": "10" },
+		});
+	}
+	running.set(user, count + 1);
+	try {
+		return await work();
+	} finally {
+		const left = (running.get(user) ?? 1) - 1;
+		if (left) running.set(user, left);
+		else running.delete(user);
+	}
+}
+
+/** The uploads each tool takes: a message's, and for a transcript a recording. */
+const PURPOSES = {
+	extraction: [undefined],
+	transcription: [undefined, "recording"],
+} as const;
+
+/** An error sentence that quotes the gateway or provider is not passed on to an app. */
+export const UPSTREAM_FAILED = "The model could not do this. Try again, or pick another one.";
+
+/** The code for a model's refusal or failure, from its status. */
+export function upstreamCode(status: number, kind: string): ErrorCode {
+	if (kind === "no-reader" || kind === "no-model" || kind === "no-credential") return "unavailable";
+	if (status === 403) return "forbidden";
+	if (status === 413) return "file_too_large";
+	if (status === 415) return "unsupported_file_type";
+	// The file itself: a page it does not have, or nothing to read in it.
+	if (status === 422) return "invalid_request";
+	if (status === 429) return "rate_limited";
+	if (status === 504) return "upstream_timeout";
+	return "upstream_error";
+}
+
+function refusalOf(outcome: Extract<RunOutcome, { ok: false }>): ApiProblem {
+	const { status, error, kind, field, gatewayText, withheld } = outcome;
+	if (field) return new ApiProblem("invalid_request", error, { fields: [`body.${field}`] });
+	const detail = gatewayText ? UPSTREAM_FAILED : error;
+	if (withheld) return new ApiProblem("file_withheld", detail);
+	return new ApiProblem(upstreamCode(status, kind), detail);
+}
+
+/** A document reader's id, under the name the rest of the API gives it. */
+export const wireReader = (reader: string | undefined) =>
+	reader ? { documentReaderId: reader } : {};
+
+export function runItem(view: ToolRunView): ToolRunItem {
+	const { mime, ...rest } = view;
+	return { ...rest, type: mime };
+}
+
+export const entryItem = (run: ToolRun) => runItem(toView(run));
+
+/**
+ * Runs a tool on the file a call names, and answers its result in the wire's names. An upload's
+ * history entry takes the upload's id, so that the same call again finds the entry instead of
+ * being billed again; the upload is held meanwhile, and freed if nothing was kept. On an entry, the
+ * result being made is held the same way, by `resultKeyOf`.
+ */
+export async function runTool(
+	userId: ObjectId,
+	tool: ToolRunKind,
+	named: { uploadId?: string; runId?: string },
+	maxBytes: number,
+	resultKeyOf: () => Promise<string | null>,
+	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>
+) {
+	const { uploadId, runId } = named;
+	if (Boolean(uploadId) === Boolean(runId)) {
+		throw new ApiProblem("invalid_request", "Name a file: `uploadId` or `runId`, one of them.", {
+			fields: ["body.uploadId", "body.runId"],
+		});
+	}
+	const answer = async (source: ToolSource, newId?: ObjectId) => {
+		const outcome = await run(source, newId);
+		if (!outcome.ok) throw refusalOf(outcome);
+		const {
+			filename,
+			mime,
+			run: view,
+			reader,
+			...value
+		} = outcome.value as {
+			reader?: string;
+			filename: string;
+			mime?: string;
+			run: ToolRunView | null;
+		};
+		return {
+			...value,
+			...wireReader(reader),
+			name: filename,
+			...(mime ? { type: mime } : {}),
+			...(view ? { run: runItem(view) } : {}),
+		};
+	};
+
+	const earlier = runId ?? uploadId ?? "";
+	const entry = await getToolRun(userId, earlier, tool);
+	if (entry) {
+		const key = await resultKeyOf();
+		// A stored result costs nothing to answer: only making one is held.
+		const made = key ? await readToolRunResult(entry, key) : null;
+		const free = key && !made ? await claimToolResult(entry, key) : undefined;
+		if (free === null) throw new ApiProblem("conflict", "This is already being done.");
+		try {
+			// Read once the claim is held, so that a result made just before is seen.
+			const read = async () => {
+				const stored = await storedSource(userId, earlier, tool);
+				return stored ? { value: await answer(stored) } : undefined;
+			};
+			const done = made ? await read() : await counted(userId, read);
+			if (done) return done.value;
+		} finally {
+			await free?.();
+		}
+	}
+	if (runId) throw new ApiProblem("not_found", GONE_ENTRY);
+	if (await getToolRun(userId, earlier)) {
+		throw new ApiProblem("conflict", "This upload was already used.");
+	}
+
+	// A claim of this call's own: a second call at the same time is refused, not billed.
+	const taken = await takeUploadBytes(
+		userId,
+		[earlier],
+		userId,
+		`tool:${tool}:${randomUUID()}`,
+		maxBytes,
+		PURPOSES[tool]
+	);
+	try {
+		const [file] = taken.files;
+		const value = await counted(userId, async () =>
+			answer({ run: null, bytes: await file.read(), name: file.name }, new ObjectId(earlier))
+		);
+		// Nothing kept: the upload stays, to be sent again.
+		await ("run" in value ? taken.confirm() : taken.release());
+		return value;
+	} catch (err) {
+		await taken.release();
+		throw err;
+	}
+}

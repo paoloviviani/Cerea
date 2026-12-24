@@ -216,7 +216,8 @@ export function agentFeedSession(
 	eventRoot?: string
 ): void {
 	const c = computers.get(deviceId);
-	if (!c) return;
+	// An older galopin answers a rename with a blank session.
+	if (!c || !session.id) return;
 	// An old galopin's rename answer names no root: the one already known holds.
 	const root = eventRoot || session.rootId || c.titles.get(session.id)?.root || session.id;
 	if (!fits(session.id, root)) return;

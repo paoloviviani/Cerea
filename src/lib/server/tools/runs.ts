@@ -9,7 +9,7 @@
  * (JSON), neither a name any attachment route resolves. Everything here takes the owner and answers
  * "not found" for another user's entry, so a caller cannot tell which ids exist.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { deleteConversationAttachments } from "#lib/server/files/deleteConversationAttachments.ts";
@@ -29,6 +29,9 @@ import { safeSlice } from "#lib/utils/cutText.ts";
 export const TOOL_RUNS_PAGE_SIZE = 20;
 /** Results one entry keeps (one per option combination); the oldest go past it. */
 export const TOOL_RUN_MAX_RESULTS = 20;
+/** A claim on a result that was not refreshed for this long is free again. */
+const CLAIM_STALE_MS = 2 * 60 * 1000;
+const CLAIM_BEAT_MS = 30 * 1000;
 
 export function toolRunOwnerKey(id: ObjectId | string): string {
 	return `tool:${id.toString()}`;
@@ -80,20 +83,26 @@ async function putBlob(
 	filename: string,
 	bytes: Uint8Array,
 	extra: Record<string, unknown>
-): Promise<void> {
-	await collections.blobStore.put(
+): Promise<ObjectId> {
+	const blob = await collections.blobStore.put(
 		"files",
 		{ filename, metadata: { conversation: toolRunOwnerKey(id), toolRun: true, ...extra } },
 		bytes
 	);
+	return blob.id;
 }
 
 function resultFilename(id: ObjectId, key: string): string {
 	return `${toolRunOwnerKey(id)}:result:${key}`;
 }
 
-/** Store a new entry: the file and its first result. Returns the entry. */
+/**
+ * Store a new entry: the file and its first result. Returns the entry. Where one of this user's
+ * already has the chosen id (two calls on one upload), the result goes to that one.
+ */
 export async function createToolRun(input: {
+	/** Chosen by a caller that must find the entry again; else a new one. */
+	id?: ObjectId;
 	userId: OwnerKey;
 	tool: ToolRunKind;
 	name: string;
@@ -103,17 +112,23 @@ export async function createToolRun(input: {
 	producedBy?: string;
 	payload: Record<string, unknown>;
 }): Promise<ToolRun> {
-	const _id = new ObjectId();
+	const _id = input.id ?? new ObjectId();
 	const options = normalizeOptions(input.options);
 	const key = resultKey(options);
 	const body = Buffer.from(JSON.stringify(input.payload), "utf-8");
 	const now = new Date();
+	// What this call wrote: another entry may hold the same tag, so a cleanup goes by blob id.
+	const written: ObjectId[] = [];
 	try {
-		await putBlob(_id, `${toolRunOwnerKey(_id)}:file`, input.bytes, {
-			kind: "file",
-			mime: input.mime,
-		});
-		await putBlob(_id, resultFilename(_id, key), body, { kind: "result", resultKey: key });
+		written.push(
+			await putBlob(_id, `${toolRunOwnerKey(_id)}:file`, input.bytes, {
+				kind: "file",
+				mime: input.mime,
+			})
+		);
+		written.push(
+			await putBlob(_id, resultFilename(_id, key), body, { kind: "result", resultKey: key })
+		);
 		const run: ToolRun = {
 			_id,
 			userId: await writeOwnerKey(input.userId),
@@ -137,9 +152,22 @@ export async function createToolRun(input: {
 		await collections.toolRuns.insertOne(run);
 		return run;
 	} catch (err) {
-		await deleteConversationAttachments(toolRunOwnerKey(_id)).catch(() => undefined);
-		throw err;
+		await collections.blobStore.deleteMany("files", written).catch(() => undefined);
+		if ((err as { code?: number }).code !== 11000) throw err;
+		const existing = await getToolRun(input.userId, _id.toString(), input.tool);
+		if (!existing) throw err;
+		return existing.results.some((r) => r.key === key)
+			? existing
+			: addToolRunResult(existing, input);
 	}
+}
+
+async function resultBlobIds(id: ObjectId, key: string): Promise<ObjectId[]> {
+	const blobs = await collections.blobStore.find("files", {
+		filename: resultFilename(id, key),
+		"metadata.conversation": toolRunOwnerKey(id),
+	});
+	return blobs.map((blob) => blob.id);
 }
 
 /** Add (or replace) the result for these options on an existing entry. */
@@ -149,11 +177,8 @@ export async function addToolRunResult(
 ): Promise<ToolRun> {
 	const options = normalizeOptions(input.options);
 	const key = resultKey(options);
-	const existing = await collections.blobStore.findOne("files", {
-		filename: resultFilename(run._id, key),
-		"metadata.conversation": toolRunOwnerKey(run._id),
-	});
-	if (existing) await collections.blobStore.delete("files", existing.id).catch(() => undefined);
+	// Listed before the new one is written, so that two writers never remove each other's.
+	const replaced = await resultBlobIds(run._id, key);
 	await putBlob(
 		run._id,
 		resultFilename(run._id, key),
@@ -167,19 +192,65 @@ export async function addToolRunResult(
 		chars: typeof input.payload.text === "string" ? input.payload.text.length : 0,
 		createdAt: new Date(),
 	};
-	let results = [...run.results.filter((r) => r.key !== key), row];
-	const evicted = results.slice(0, Math.max(0, results.length - TOOL_RUN_MAX_RESULTS));
-	results = results.slice(evicted.length);
 	const updatedAt = new Date();
-	await collections.toolRuns.updateOne({ _id: run._id }, { $set: { results, updatedAt } });
-	for (const old of evicted) {
-		const blob = await collections.blobStore.findOne("files", {
-			filename: resultFilename(run._id, old.key),
-			"metadata.conversation": toolRunOwnerKey(run._id),
-		});
-		if (blob) await collections.blobStore.delete("files", blob.id).catch(() => undefined);
-	}
-	return { ...run, results, updatedAt };
+	// Made from the results as they are now, not as the caller read them: others may have added some.
+	const found = await collections.toolRuns.findOneAndUpdate(
+		{ _id: run._id },
+		[
+			{
+				$set: {
+					results: {
+						$slice: [
+							{
+								$concatArrays: [
+									{ $filter: { input: "$results", cond: { $ne: ["$$this.key", key] } } },
+									[{ $literal: row }],
+								],
+							},
+							-TOOL_RUN_MAX_RESULTS,
+						],
+					},
+					updatedAt,
+				},
+			},
+		],
+		{ returnDocument: "before" }
+	);
+	const all = [...(found ?? run).results.filter((r) => r.key !== key), row];
+	const past = Math.max(0, all.length - TOOL_RUN_MAX_RESULTS);
+	const stale = [...replaced];
+	for (const old of all.slice(0, past)) stale.push(...(await resultBlobIds(run._id, old.key)));
+	await collections.blobStore.deleteMany("files", stale).catch(() => undefined);
+	return { ...run, results: all.slice(past), updatedAt };
+}
+
+/**
+ * Holds one result of an entry while it is being made, so that the same one is not made twice at
+ * once. Null when another call holds it, else what frees it.
+ */
+export async function claimToolResult(
+	run: ToolRun,
+	key: string
+): Promise<(() => Promise<void>) | null> {
+	const token = randomUUID();
+	const claim = `running.${key}`;
+	const { matchedCount } = await collections.toolRuns.updateOne(
+		{ _id: run._id, [`${claim}.at`]: { $not: { $gt: new Date(Date.now() - CLAIM_STALE_MS) } } },
+		{ $set: { [claim]: { token, at: new Date() } } }
+	);
+	if (!matchedCount) return null;
+	const mine = { _id: run._id, [`${claim}.token`]: token };
+	const beat = setInterval(() => {
+		void collections.toolRuns
+			.updateOne(mine, { $set: { [`${claim}.at`]: new Date() } })
+			.catch((err) => logger.warn({ err }, "tool_claim_refresh_failed"));
+	}, CLAIM_BEAT_MS);
+	return async () => {
+		clearInterval(beat);
+		await collections.toolRuns
+			.updateOne(mine, { $unset: { [claim]: "" } })
+			.catch((err) => logger.warn({ err }, "tool_claim_release_failed"));
+	};
 }
 
 /** An entry of this user, or null (also for somebody else's, or a malformed id). */

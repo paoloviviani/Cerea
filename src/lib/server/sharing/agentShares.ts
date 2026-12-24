@@ -13,6 +13,7 @@ import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { agentVersionId } from "#lib/server/transfer/agentVersionId.ts";
 import { releaseDigests } from "#lib/server/transfer/blobRefs.ts";
 import type { FileVersion, RegisteredFile } from "#lib/types/FileRegistry.ts";
 import { MAX_SHARED_TEXT_BYTES, storeAgentBundle } from "./agentSource";
@@ -27,17 +28,26 @@ export async function releaseBundles(ownerId: OwnerKey, sha256s: (string | undef
 	}
 }
 
-/** Delete the links of these registry entries, or of these versions of one entry; their bundled pages go too. */
+/**
+ * Delete the links of these registry entries, or of these versions of one entry (by the digest of
+ * the main file, when no version keeps it, or by a version's own id); their bundled pages go too.
+ */
 export async function deleteAgentShares(
 	ownerId: OwnerKey,
 	fileIds: ObjectId[],
-	sha256s?: string[]
+	sha256s?: string[],
+	versionIds?: string[]
 ): Promise<number> {
-	if (fileIds.length === 0 || (sha256s !== undefined && sha256s.length === 0)) return 0;
+	const versions = [
+		...(sha256s?.length ? [{ "snapshot.sha256": { $in: sha256s } }] : []),
+		...(versionIds?.length ? [{ "agent.versionId": { $in: versionIds } }] : []),
+	];
+	const some = sha256s !== undefined || versionIds !== undefined;
+	if (fileIds.length === 0 || (some && versions.length === 0)) return 0;
 	const filter = {
 		ownerId: await ownerFilterValue(ownerId),
 		"agent.fileId": { $in: fileIds },
-		...(sha256s ? { "snapshot.sha256": { $in: sha256s } } : {}),
+		...(some ? { $or: versions } : {}),
 	};
 	const rows = await collections.sharedArtifacts
 		.find(filter)
@@ -66,15 +76,21 @@ export async function deleteAgentShares(
 export async function repointAgentShares(
 	ownerId: OwnerKey,
 	file: Pick<RegisteredFile, "_id" | "path">,
-	from: string,
-	to: Pick<FileVersion, "sha256" | "size" | "mime" | "files"> & { version: number }
+	/** The replaced version; `gone` when no kept version has its main file. */
+	from: { sha256: string; versionId: string; gone: boolean },
+	to: Pick<FileVersion, "sha256" | "size" | "mime" | "files" | "at"> & { version: number }
 ): Promise<void> {
 	try {
 		const rows = await collections.sharedArtifacts
 			.find({
 				ownerId: await ownerFilterValue(ownerId),
 				"agent.fileId": file._id,
-				"snapshot.sha256": from,
+				$or: [
+					{ "agent.versionId": from.versionId },
+					...(from.gone
+						? [{ "snapshot.sha256": from.sha256, "agent.versionId": { $exists: false } }]
+						: []),
+				],
 			})
 			.toArray();
 		if (rows.length === 0) return;
@@ -101,6 +117,7 @@ export async function repointAgentShares(
 						"snapshot.mime": to.mime,
 						"snapshot.version": to.version,
 						updatedAt: new Date(),
+						...(row.agent?.versionId ? { "agent.versionId": agentVersionId(to) } : {}),
 						...(bundle ? { "agent.bundleSha256": bundle } : {}),
 					},
 					...(bundle ? {} : { $unset: { "agent.bundleSha256": "" } }),

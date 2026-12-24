@@ -92,6 +92,14 @@ import { scheduleEndpoints } from "./schedules.ts";
 import { terminalEndpoints } from "./terminals.ts";
 import { workspaceFileEndpoints } from "./workspaceFiles.ts";
 import { workspaceEndpoints } from "./workspaces.ts";
+// Documents, projects and the rest: each list is its group's own file, filled there.
+import { accountEndpoints } from "./account.ts";
+import { artifactEndpoints } from "./artifacts.ts";
+import { fileEditEndpoints } from "./fileEdits.ts";
+import { knowledgeEndpoints } from "./knowledge.ts";
+import { memorySkillsEndpoints } from "./memorySkills.ts";
+import { projectContentEndpoints } from "./projectContent.ts";
+import { toolEndpoints } from "./tools.ts";
 
 export const ENDPOINTS: readonly Endpoint[] = [
 	discoveryEndpoint,
@@ -185,4 +193,12 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	...terminalEndpoints,
 	...cloudEnvironmentEndpoints,
 	...scheduleEndpoints,
+	// Documents, projects and the rest.
+	...projectContentEndpoints,
+	...knowledgeEndpoints,
+	...memorySkillsEndpoints,
+	...toolEndpoints,
+	...accountEndpoints,
+	...fileEditEndpoints,
+	...artifactEndpoints,
 ];

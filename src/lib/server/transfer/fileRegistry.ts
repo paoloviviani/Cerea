@@ -44,6 +44,7 @@ import {
 } from "#lib/types/FileRegistry.ts";
 import { mergeCallIds } from "#lib/utils/agentCopy.ts";
 import { deleteAgentShares, repointAgentShares } from "#lib/server/sharing/agentShares.ts";
+import { agentVersionId } from "./agentVersionId.ts";
 import { isReferenced, releaseDigests } from "./blobRefs";
 
 export const MAX_VERSIONS_PER_FILE = 20;
@@ -137,8 +138,10 @@ export async function deleteFoldedShares(args: {
 	const trimmed = [...args.mine, ...args.other]
 		.filter((v) => !keptContent.has(contentKey(v)) && !kept.has(v.sha256))
 		.map((v) => v.sha256);
+	const stayed = new Set(args.versions.map(agentVersionId));
+	const trimmedIds = args.mine.map(agentVersionId).filter((id) => !stayed.has(id));
 	for (const owner of args.owners) {
-		await deleteAgentShares(owner, [args.survivorId], trimmed);
+		await deleteAgentShares(owner, [args.survivorId], trimmed, trimmedIds);
 		await deleteAgentShares(owner, [args.foldedId]);
 	}
 }
@@ -300,19 +303,30 @@ export async function registerVersion(
 		// Share links (ADR 0150 item 3): a turn's replaced version hands its links to the new one;
 		// a version dropped for room takes its links with it.
 		const kept = new Set(versions.map((v) => v.sha256));
-		if (sameTurn && latest && !kept.has(latest.sha256)) {
-			await repointAgentShares(input.userId, updated, latest.sha256, {
-				sha256: next.sha256,
-				size: next.size,
-				mime: next.mime,
-				files: next.files,
-				version: versions.length,
-			});
+		if (sameTurn && latest) {
+			await repointAgentShares(
+				input.userId,
+				updated,
+				{
+					sha256: latest.sha256,
+					versionId: agentVersionId(latest),
+					gone: !kept.has(latest.sha256),
+				},
+				{
+					sha256: next.sha256,
+					size: next.size,
+					mime: next.mime,
+					files: next.files,
+					at: next.at,
+					version: versions.length,
+				}
+			);
 		}
 		await deleteAgentShares(
 			input.userId,
 			[existing._id],
-			dropped.map((v) => v.sha256).filter((sha) => !kept.has(sha) && sha !== latest?.sha256)
+			dropped.map((v) => v.sha256).filter((sha) => !kept.has(sha) && sha !== latest?.sha256),
+			dropped.filter((v) => !(sameTurn && v === latest)).map(agentVersionId)
 		);
 		await releaseDigests(input.userId, dropped.flatMap(versionDigests));
 		return { file: updated, added: true };
@@ -363,16 +377,23 @@ async function releaseRow(userId: OwnerKey, row: RegisteredFile): Promise<void> 
 	await releaseDigests(userId, row.versions.flatMap(versionDigests));
 }
 
-/** Delete versions of a file by digest ("delete older versions"); the entry goes with its last version. */
+/**
+ * Delete versions of a file by digest ("delete older versions"); the entry goes with its last
+ * version. With `keepLatest`, the latest version of the entry as it is when written stays,
+ * whatever was asked.
+ */
 export async function deleteVersions(
 	userId: OwnerKey,
 	fileId: ObjectId,
-	sha256s: string[]
+	sha256s: string[],
+	{ keepLatest = false }: { keepLatest?: boolean } = {}
 ): Promise<boolean> {
-	const drop = new Set(sha256s);
 	for (let attempt = 0; attempt < 5; attempt++) {
 		const row = await getFile(userId, fileId);
 		if (!row) return false;
+		const drop = new Set(sha256s);
+		const latest = row.versions.at(-1);
+		if (keepLatest && latest) drop.delete(latest.sha256);
 		const kept = row.versions.filter((v) => !drop.has(v.sha256));
 		if (kept.length === 0) {
 			// Only the entry as read: a version registered meanwhile must not go with it.
@@ -450,8 +471,13 @@ export async function mergeFileRegistry(
 		if (from !== String(write)) await mergeContentBlobs(collections.blobStore, from, write);
 	}
 	const rows = await collections.fileRegistry.find({ userId: ownerMatch(strayKeys) }).toArray();
-	const dropShares = async (owners: OwnerKey[], ids: ObjectId[], shas?: string[]) => {
-		for (const owner of owners) await deleteAgentShares(owner, ids, shas);
+	const dropShares = async (
+		owners: OwnerKey[],
+		ids: ObjectId[],
+		shas?: string[],
+		versionIds?: string[]
+	) => {
+		for (const owner of owners) await deleteAgentShares(owner, ids, shas, versionIds);
 	};
 	let moved = 0;
 	for (const scanned of rows) {
@@ -501,7 +527,8 @@ export async function mergeFileRegistry(
 				[mine._id],
 				merged
 					.slice(0, merged.length - versions.length)
-					.flatMap((v) => (kept.has(v.sha256) ? [] : [v.sha256]))
+					.flatMap((v) => (kept.has(v.sha256) ? [] : [v.sha256])),
+				merged.slice(0, merged.length - versions.length).map(agentVersionId)
 			);
 			await options.beforeFoldDelete?.();
 			// Only the row as folded: a version added to it since is folded on the next round.

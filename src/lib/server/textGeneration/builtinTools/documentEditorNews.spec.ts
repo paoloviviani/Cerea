@@ -22,6 +22,8 @@ import {
 	storeDeliverable,
 } from "#lib/server/execution/deliverables.ts";
 import { commitEditorSave } from "#lib/server/euroOffice/store.ts";
+import { storeUserVersion } from "#lib/server/execution/userVersion.ts";
+import { APP_EDIT_TOOL } from "#lib/utils/appEditTool.ts";
 import {
 	addSession,
 	ensureLive,
@@ -161,6 +163,24 @@ describe("the document tools say plainly that the user edited the file", () => {
 		// Told once: the same version read again has no news.
 		expect(body(await run("doc_read", { file: NAME, targets: ["p1"] })).user_edit).toBeUndefined();
 		expect(body(await run("doc_outline", { file: NAME })).user_edit).toBeUndefined();
+	});
+
+	it("lead with it for a version saved from the user's own app", async () => {
+		const { conversationId, baseSha, run } = await setup();
+		const saved = await storeUserVersion({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "saved by the app"),
+			baseSha,
+			tool: APP_EDIT_TOOL,
+			summary: "Edited in your own app",
+			messageId: "m1",
+			rowFields: {},
+		});
+		expect(saved.ok).toBe(true);
+
+		expect(body(await run("doc_outline", { file: NAME })).user_edit).toContain("in their own app");
 	});
 
 	it("doc_read and doc_edit carry it when they are the first to read the user's version", async () => {

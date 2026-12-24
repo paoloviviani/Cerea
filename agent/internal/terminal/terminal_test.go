@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -113,6 +114,7 @@ type fakePty struct {
 	stop      chan struct{}
 	closeOnce sync.Once
 	writes    bytes.Buffer
+	readErr   error  // what a closed data channel reads as, EOF if unset
 	pending   []byte // a chunk larger than the caller's buffer leaves a remainder here, like a real PTY's kernel buffer would
 }
 
@@ -129,7 +131,7 @@ func (f *fakePty) Read(p []byte) (int, error) {
 	select {
 	case chunk, ok := <-f.data:
 		if !ok {
-			return 0, io.EOF
+			return 0, cmp.Or(f.readErr, io.EOF)
 		}
 		n := copy(p, chunk)
 		if n < len(chunk) {
@@ -193,6 +195,7 @@ func newFakeTerminal(onOutput OutputFunc) (*Terminal, *fakePty) {
 	t := newTerminal("fake", "ws1", ".", "/bin/sh", 80, 24, fp, &fakeResizer{}, proc, onOutput, nil)
 	t.starveTimeout = 100 * time.Millisecond
 	t.pollInterval = 5 * time.Millisecond
+	t.start()
 	return t, fp
 }
 

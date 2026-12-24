@@ -9,8 +9,8 @@
  * The message bodies are not sent, only titles and timestamps.
  */
 
-import { keysOfUser, ownerMatch } from "#lib/server/identity/personKey.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
+import { ownProjectChats } from "#lib/server/conversationProject.ts";
 import { collections } from "#lib/server/database.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
 
@@ -20,12 +20,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	const access = await projectAccess(params.id as string, locals.user._id, principals);
 	if (!access) error(404, "No such project.");
 
-	// Archived chats are in no project; the filter keeps one moved in by hand out of sight too.
-	const own = {
-		projectId: access.project._id,
-		userId: ownerMatch(keysOfUser(locals.user)),
-		archivedAt: null,
-	};
+	const own = ownProjectChats(access.project._id, locals.user);
 	const [conversations, totalCount] = await Promise.all([
 		collections.conversations
 			.find(own)

@@ -24,7 +24,7 @@ import { padded } from "#lib/server/ssePad.ts";
 import { ReplyBuilder, type PartFrame } from "./reply.ts";
 import { replyStatus } from "./status.ts";
 import { usableMessage } from "./tolerant.ts";
-import { publishUpdate } from "./updates.ts";
+import { callArguments, noteCall, publishUpdate } from "./updates.ts";
 
 export async function storedReply(
 	conversationId: ObjectId,
@@ -184,6 +184,8 @@ export async function streamReply(
 	}
 
 	const files = conversationFileRefs({ _id: conversationId });
+	// A result may come after its call was stored, or before the client's place in the log.
+	const calls = callArguments(message.updates);
 	let last = from;
 	/** The last event applied whose parts are not sent yet. */
 	let gathered: number | undefined;
@@ -215,6 +217,7 @@ export async function streamReply(
 				reply.startedAt(generationId, await startLength(generationId));
 			}
 			reply.apply(event, generationId);
+			noteCall(calls, event);
 			last = seq;
 			if (event.type === MessageUpdateType.Tool && event.subtype === MessageToolUpdateType.Call) {
 				drafts.called(createdAt);
@@ -224,7 +227,7 @@ export async function streamReply(
 			const update =
 				event.type === MessageUpdateType.ArtifactDraft || event.type === MessageUpdateType.ToolDraft
 					? null
-					: await publishUpdate(event, reply.partCount, files, { web });
+					: await publishUpdate(event, reply.partCount, files, { web, calls });
 			if (!update) {
 				gathered = seq;
 				return;

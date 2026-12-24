@@ -23,16 +23,8 @@
 	import Modal from "#lib/components/Modal.svelte";
 	import CopyToClipBoardBtn from "#lib/components/CopyToClipBoardBtn.svelte";
 	import LucideLaptop from "~icons/lucide/laptop";
-	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
-	import LucideCheck from "~icons/lucide/check";
-	import LucideX from "~icons/lucide/x";
-	import { confirmDevice, revokeDevice, type CodeDeviceView } from "#lib/codeApi.ts";
-	import {
-		codeDeviceList,
-		refreshCodeDevices,
-		dropCodeDevice,
-		useCodeDevicePoll,
-	} from "#lib/stores/codeDeviceList.svelte.ts";
+	import type { CodeDeviceView } from "#lib/codeApi.ts";
+	import { codeDeviceList, useCodeDevicePoll } from "#lib/stores/codeDeviceList.svelte.ts";
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
 	import {
 		buildDockerCommand,
@@ -50,6 +42,7 @@
 	import SegmentedGroup from "#lib/components/settings/SegmentedGroup.svelte";
 	import { defaultPolicyChoices } from "#lib/codeEnrollPolicy.ts";
 	import EnrollPolicyControls from "./EnrollPolicyControls.svelte";
+	import PendingComputers from "./PendingComputers.svelte";
 	import * as s from "#lib/components/overlay/styles.ts";
 
 	interface Props {
@@ -139,9 +132,6 @@
 		{ name: "SHA256SUMS", label: "SHA256SUMS" },
 	];
 
-	let busy = $state<string | null>(null);
-	let failure = $state<string | null>(null);
-
 	// A paired computer whose galopin is older than the last release that changed it: it needs no new pairing, only this line.
 	const upgradable = $derived(
 		codeDeviceList.devices.filter(
@@ -152,37 +142,7 @@
 		)
 	);
 	const upgradeCommand = $derived(buildUpgradeCommand(origin));
-	const pending = $derived(codeDeviceList.devices.filter((device) => device.status === "pending"));
-
 	onMount(() => useCodeDevicePoll({ fast: true }));
-
-	async function confirm(device: CodeDeviceView) {
-		busy = device.id;
-		failure = null;
-		try {
-			await confirmDevice(device.id);
-			await refreshCodeDevices();
-			onpaired(device);
-		} catch (err) {
-			failure = err instanceof Error ? err.message : m["code.pair.could_not_confirm"]();
-		} finally {
-			busy = null;
-		}
-	}
-
-	async function reject(device: CodeDeviceView) {
-		busy = device.id;
-		failure = null;
-		try {
-			await revokeDevice(device.id, device.cloudEnvironmentId);
-			dropCodeDevice(device.id);
-			void refreshCodeDevices();
-		} catch (err) {
-			failure = err instanceof Error ? err.message : m["code.pair.could_not_reject"]();
-		} finally {
-			busy = null;
-		}
-	}
 </script>
 
 {#snippet inlineCode(text: string)}<code class="font-mono">{text}</code>{/snippet}
@@ -199,15 +159,6 @@
 				</p>
 			</div>
 		</div>
-
-		{#if failure}
-			<div class="{s.ERROR} mb-4">
-				<p class="flex items-center gap-1.5 font-medium">
-					<LucideTriangleAlert class="size-4" />
-					{failure}
-				</p>
-			</div>
-		{/if}
 
 		<div class="mb-4">
 			<SegmentedGroup
@@ -332,37 +283,9 @@
 			</div>
 		{/if}
 
-		<p class="{s.LABEL} mt-6">{m["code.pair.waiting"]()}</p>
-		{#if pending.length === 0}
-			<p class="mt-1 text-xs text-ink-muted">{m["code.pair.none_yet"]()}</p>
-		{:else}
-			<ul class="mt-2 flex flex-col gap-2">
-				{#each pending as device (device.id)}
-					<li class="flex items-center gap-2 rounded-lg border border-line bg-surface p-2">
-						<LucideLaptop class="size-4 shrink-0 text-ink-muted" />
-						<span class="min-w-0 flex-1 truncate text-sm text-ink">{device.name}</span>
-						<button
-							type="button"
-							class="flex h-7 items-center gap-1 rounded-lg bg-accent-solid px-2 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-60"
-							disabled={busy === device.id}
-							onclick={() => void confirm(device)}
-						>
-							<LucideCheck class="size-3.5" />
-							{m["code.pair.confirm"]()}
-						</button>
-						<button
-							type="button"
-							class="flex h-7 items-center gap-1 rounded-lg border border-line px-2 text-xs font-medium text-ink-muted hover:bg-sunken disabled:opacity-60"
-							disabled={busy === device.id}
-							onclick={() => void reject(device)}
-						>
-							<LucideX class="size-3.5" />
-							{m["code.pair.reject"]()}
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<div class="mt-6">
+			<PendingComputers empty={m["code.pair.none_yet"]()} {onpaired} />
+		</div>
 
 		<div class="mt-6" data-testid="pair-keep-running">
 			<p class={s.LABEL}>{m["code.pair.keep_label"]()}</p>

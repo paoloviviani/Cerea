@@ -75,6 +75,9 @@ const PING_INTERVAL_MS = 20_000;
 const PONG_DEAD_AFTER_MS = 60_000;
 /** The most a socket may hold unsent. A client that reads stays near the 256 KiB output window. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+/** The most input kept while an attach is under way, so that a client may type as soon as the
+ * socket is open. */
+const MAX_HELD_INPUT_BYTES = 64 * 1024;
 /** The 60s session/device re-check (spec §9.6). A `let`, not a `const`, only
  * so a test can shrink it — real callers never touch the setter below. */
 let recheckIntervalMs = 60_000;
@@ -341,6 +344,10 @@ function acceptTerminalConnection(
 	let closed = false;
 	let currentChannel: string | null = null;
 	let teardownAttach: (() => void) | null = null;
+	/** Counts attaches: the answer of one that has been replaced or given up is ignored. */
+	let attachAttempt = 0;
+	/** Input waiting for the attach under way; null when there is none. */
+	let heldInput: { payloads: Buffer[]; bytes: number; full: boolean } | null = null;
 	// From the resume point: the computer may be away when this socket opens.
 	let lastOffset = initialFrom ?? 0;
 	let sentOffset = 0;
@@ -376,7 +383,21 @@ function acceptTerminalConnection(
 		void recordCodeAuditRow(userObjectId, { action, deviceId, terminalId });
 	}
 
+	function holdInput(payload: Buffer): void {
+		if (!heldInput || heldInput.full) return;
+		// Once one frame does not fit, no later one is taken: what is kept has no gap.
+		if (heldInput.bytes + payload.length > MAX_HELD_INPUT_BYTES) {
+			heldInput.full = true;
+			return;
+		}
+		heldInput.payloads.push(payload);
+		heldInput.bytes += payload.length;
+	}
+
 	async function attachToMachine(from: number | undefined): Promise<void> {
+		const attempt = ++attachAttempt;
+		// An attach that replaces one under way takes over what was held for it.
+		heldInput ??= { payloads: [], bytes: 0, full: false };
 		teardownAttach?.();
 		teardownAttach = null;
 		currentChannel = null;
@@ -409,6 +430,7 @@ function acceptTerminalConnection(
 		});
 		const unsubscribeNotices = subscribeTerminalNotices(deviceId, terminalId, (notice) => {
 			if (notice.kind === "terminal.exit") {
+				heldInput = null;
 				sendJson({ t: "exit", code: notice.exitCode ?? 0 });
 			}
 		});
@@ -427,7 +449,13 @@ function acceptTerminalConnection(
 				teardownAttach = null;
 				return;
 			}
+			if (attempt !== attachAttempt) return;
 			currentChannel = channel;
+			const waiting = heldInput?.payloads ?? [];
+			heldInput = null;
+			if (result.terminal.state !== "exited") {
+				for (const payload of waiting) sendTerminalInput(deviceId, channel, payload);
+			}
 			if (result.reset) {
 				sendJson({ t: "reset", prelude: result.prelude ?? "" });
 			}
@@ -448,6 +476,8 @@ function acceptTerminalConnection(
 				currentChannel = null;
 			}
 		} catch (err) {
+			if (attempt !== attachAttempt) return;
+			heldInput = null;
 			teardownAttach?.();
 			teardownAttach = null;
 			if (err instanceof OpError && err.code === "not_found") {
@@ -463,6 +493,8 @@ function acceptTerminalConnection(
 	const unsubscribeConnection = subscribeDeviceConnection(deviceId, (online) => {
 		if (closed) return;
 		if (!online) {
+			attachAttempt++;
+			heldInput = null;
 			teardownAttach?.();
 			teardownAttach = null;
 			currentChannel = null;
@@ -537,13 +569,14 @@ function acceptTerminalConnection(
 	ws.on("message", (raw: Buffer | string, isBinary: boolean) => {
 		if (closed) return;
 		if (isBinary) {
-			if (!Buffer.isBuffer(raw) || !currentChannel) return;
+			if (!Buffer.isBuffer(raw)) return;
 			const frame = decodeBinaryFrame(raw);
 			if (!frame) return;
 			if (frame.kind === BIN_TERM_INPUT) {
 				if (frame.payload.length > MAX_INPUT_FRAME_PAYLOAD) return;
-				sendTerminalInput(deviceId, currentChannel, frame.payload);
-			} else if (frame.kind === BIN_TERM_ACK) {
+				if (currentChannel) sendTerminalInput(deviceId, currentChannel, frame.payload);
+				else holdInput(frame.payload);
+			} else if (frame.kind === BIN_TERM_ACK && currentChannel) {
 				// Never further than what was sent: the window is what bounds the output.
 				sendTerminalAck(deviceId, currentChannel, Math.min(frame.offset, sentOffset));
 			}
@@ -568,6 +601,7 @@ function acceptTerminalConnection(
 	function teardown(): void {
 		if (closed) return;
 		closed = true;
+		heldInput = null;
 		clearInterval(pingInterval);
 		clearInterval(recheckInterval);
 		if (lifetime) clearTimeout(lifetime);

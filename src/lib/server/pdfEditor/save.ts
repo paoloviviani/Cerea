@@ -5,6 +5,8 @@
  */
 import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
+import type { CodeExecutionOutput } from "#lib/types/CodeExecutionOutput.ts";
+import type { WithheldByPrivacy } from "#lib/types/Message.ts";
 import { collections } from "#lib/server/database.ts";
 import { MAX_FILE_BYTES } from "#lib/utils/execution/protocol.ts";
 import {
@@ -68,6 +70,25 @@ const BASE_MISSING = () =>
 	refused(404, "base_missing", "The version this PDF was opened from is not available.");
 
 export const PDF_BUSY_MESSAGE = "Too many PDFs are being saved. Try again in a moment.";
+
+/** Who has a save in flight: one at a time each, so one person cannot hold every check and body. */
+const saving = new Set<string>();
+
+/** Runs `save` unless `locals`' user has one running; then answers `refuse()`. */
+export async function oneSaveAtATime<T>(
+	locals: App.Locals,
+	save: () => Promise<T>,
+	refuse: () => T
+): Promise<T> {
+	const owner = locals.user ? `user:${locals.user._id}` : `session:${locals.sessionId}`;
+	if (saving.has(owner)) return refuse();
+	saving.add(owner);
+	try {
+		return await save();
+	} finally {
+		saving.delete(owner);
+	}
+}
 
 /** The same user's second save while the first is still running. */
 export const PDF_SAVE_RUNNING_MESSAGE =
@@ -210,7 +231,7 @@ async function withheldBytes(conversationId: ObjectId, sha256: string): Promise<
  * `branch` and the messages that follow `tip` while there is only one way to go: where the
  * conversation forks, which of the answers the user would be looking at cannot be told.
  */
-async function withLineBelow(
+export async function withLineBelow(
 	conversationId: ObjectId,
 	tip: string,
 	branch: Branch | undefined
@@ -247,6 +268,9 @@ export async function commitPdfSave(options: {
 	/** The version the viewer had open. */
 	baseSha: string;
 	bytes: Buffer;
+	/** See `storeUserVersion`. */
+	withheld?: WithheldByPrivacy;
+	appSave?: NonNullable<CodeExecutionOutput["appSaves"]>[number];
 }): Promise<PdfSaveResult> {
 	const { conversationId, userId, messageId, leafId, saveKey, baseSha, bytes } = options;
 	const name = baseName(options.name);
@@ -337,6 +361,8 @@ export async function commitPdfSave(options: {
 				tool: PDF_EDITOR_TOOL,
 				summary: `Edited in the PDF viewer${note}`,
 				messageId: placeOn,
+				withheld: options.withheld,
+				appSave: options.appSave,
 				rowFields: {
 					basedOnVersion,
 					...(saveKey ? { saveKey } : {}),

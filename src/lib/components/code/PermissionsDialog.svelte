@@ -69,8 +69,8 @@
 
 	/** The machine's `permission.rules` answer for this session, read here:
 	 * the dialog owns its read, so it can be opened for any session's row,
-	 * selected or not. A failed read keeps the last good answer; a 404 (a
-	 * galopin that predates the op) is said, not retried. */
+	 * selected or not. A failed read keeps the last good answer; that the
+	 * computer has no such op (an older galopin) is said, not retried. */
 	let result = $state<PermissionRulesResult | null>(null);
 	let missing = $state(false);
 	let loading = $state(true);
@@ -87,7 +87,7 @@
 			}
 		} catch (err) {
 			if (token === loadToken) {
-				missing = err instanceof CodeApiError && err.status === 404;
+				missing = err instanceof CodeApiError && err.code === "not_supported_by_computer";
 				if (missing) result = null;
 			}
 		} finally {

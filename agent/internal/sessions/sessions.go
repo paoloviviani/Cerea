@@ -29,6 +29,10 @@ const ringCapacity = 2000
 // materializer has never Tracked or created.
 var ErrUnknownSession = errors.New("sessions: unknown session")
 
+// ErrDeletedSession is an ErrUnknownSession for a session that was here and
+// has been deleted.
+var ErrDeletedSession = fmt.Errorf("%w: deleted", ErrUnknownSession)
+
 // Envelope is one pushed event, addressed by (epoch, seq) per session
 // (PROTOCOL.md §5 "event" frame, §7). RootSessionID names the top-level
 // ancestor of SessionID — the session itself for a top-level session — so
@@ -1329,7 +1333,7 @@ func (m *Materializer) Sync(ctx context.Context, sessionID, epoch string, afterS
 	// reader it does not exist, and the backend is not asked about it.
 	if st.deleted {
 		m.mu.Unlock()
-		return SyncResult{}, ErrUnknownSession
+		return SyncResult{}, ErrDeletedSession
 	}
 	if epoch == m.epoch {
 		if events, ok := st.since(afterSeq); ok {

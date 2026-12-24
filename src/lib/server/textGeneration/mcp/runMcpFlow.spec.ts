@@ -3104,6 +3104,17 @@ describe("runMcpFlow and the note about a PDF the user edited (ADR 0168)", () =>
 	});
 });
 
+describe("runMcpFlow and the note about files saved from the user's own app", () => {
+	it("is asked with the turn's tools and goes on the latest user message", async () => {
+		const appEditsNote = vi.fn(async (_tools: ReadonlySet<string>) => "APP-NOTE");
+		mocks.realPrepare = true;
+		scriptRounds([{ content: "a" }]);
+		await runFlow({ appEditsNote });
+		expect(appEditsNote).toHaveBeenCalledWith(expect.any(Set));
+		expect(JSON.stringify(requestMessages(0).at(-1))).toContain("APP-NOTE");
+	});
+});
+
 describe("runMcpFlow context limit", () => {
 	it("stops on the model's window, keeping no reply allowance free", async () => {
 		scriptRounds([

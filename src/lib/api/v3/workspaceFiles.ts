@@ -243,8 +243,9 @@ export const downloadWorkspaceFileEndpoint = defineEndpoint({
 	response: z.string().describe("The bytes."),
 	raw: {
 		description:
-			"Bytes, streamed. `file` and `zip` are attachments; `file` says its length in `Content-Length`. The connection is broken off, short of the length, when the file changes on the computer or the computer is lost: discard what arrived. There are no ranges. `image` answers its `image/*` type, taken from the bytes, and `unsupported_file_type` for anything else.",
-		responseType: "application/octet-stream",
+			"Bytes, streamed. `file` and `zip` are attachments; `file` answers the media type the computer gives it, and says its length in `Content-Length`. The connection is broken off, short of the length, when the file changes on the computer or the computer is lost: discard what arrived. There are no ranges. `image` answers its `image/*` type, taken from the bytes, and `unsupported_file_type` for anything else.",
+		// The file's own type, a zip's or a picture's.
+		responseType: "*/*",
 		responseHeaders: {
 			"Content-Disposition": "`attachment` with the name, or `inline` for `as=image`.",
 			"Content-Length": "Of a file or a picture; a zip has none.",

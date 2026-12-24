@@ -79,6 +79,8 @@ export type FileExtraction =
 			reason: string;
 			status: number;
 			withheld?: WithheldByPrivacy;
+			/** `reason` quotes the gateway or provider, which only the web interface may show. */
+			gatewayText?: boolean;
 	  };
 
 function fail(
@@ -182,6 +184,7 @@ export async function extractDocumentForUser(input: ExtractFileInput): Promise<F
 			reason: read.reason,
 			status: read.status,
 			...(read.withheld ? { withheld: read.withheld } : {}),
+			...(read.gatewayText ? { gatewayText: true } : {}),
 		};
 	}
 	const asked = input.pages?.length ? [...new Set(input.pages)].sort((a, b) => a - b) : undefined;

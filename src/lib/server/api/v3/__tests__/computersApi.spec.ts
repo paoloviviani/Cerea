@@ -168,6 +168,16 @@ const remove = async (id: string, user: User = owner) =>
 	call(computers.DELETE, await appOf(user), { query: `id=${id}` });
 const post = async (route: typeof confirm, id: string, user: User = owner) =>
 	call(route.POST, await appOf(user), { body: { id } });
+/** The user's Confirm in the web interface, the only place for a computer with coding agents. */
+const freshWeb = async (user: User = owner) => {
+	await db().sessions.updateOne(
+		{ sessionId: user.locals.sessionId },
+		{ $set: { authTime: new Date() } }
+	);
+	return user;
+};
+const confirmInWeb = async (id: string, user: User = owner) =>
+	call(confirm.POST, await freshWeb(user), { body: { id } });
 const row = (id: string) => db().codeDevices.findOne({ _id: new ObjectId(id) });
 
 const IN_PLACE = { inPlace: true, reason: "systemd" };
@@ -352,7 +362,7 @@ describe("GET /computers?include=agents", () => {
 			machine: { mode: "agent", capabilities: { mcp: true } },
 			mcp: { servers: [] },
 		});
-		expect((await post(confirm, agent.id)).status).toBe(200);
+		expect((await confirmInWeb(agent.id)).status).toBe(200);
 		resetLocalListCache();
 		const asked = vi.spyOn(MachineLink.prototype, "mcpList");
 		await withAgents();
@@ -388,7 +398,7 @@ describe("the two rights", () => {
 			machine: { mode: "agent", capabilities: { mcp: true } },
 			mcp: { servers: [] },
 		});
-		expect((await post(confirm, agent.id)).status).toBe(200);
+		expect((await confirmInWeb(agent.id)).status).toBe(200);
 		const only = await connectorsMachine("connectors only");
 		return { pendingAgent, agent, only };
 	}
@@ -401,7 +411,7 @@ describe("the two rights", () => {
 		expect((await remove(only.id)).status).toBe(404);
 		expect((await patch({ id: only.id, neverReview: true })).status).toBe(404);
 		expect((await items())[1].connectors.servers).toEqual([]);
-		expect((await post(confirm, pendingAgent.id)).status).toBe(200);
+		expect((await confirmInWeb(pendingAgent.id)).status).toBe(200);
 	});
 
 	it("local connectors alone: the Connectors tab's computers, and no action on agents", async () => {
@@ -415,7 +425,7 @@ describe("the two rights", () => {
 			reason: "not_available",
 			neverReview: false,
 		});
-		expect((await post(confirm, pendingAgent.id)).status).toBe(404);
+		expect((await confirmInWeb(pendingAgent.id)).status).toBe(404);
 		expect((await remove(pendingAgent.id)).status).toBe(404);
 		for (const body of [{ agents: false }, { neverReview: true }]) {
 			expect((await patch({ id: agent.id, ...body })).body.code).toBe("forbidden");
@@ -433,7 +443,7 @@ describe("the two rights", () => {
 			await list(),
 			await patch({ id: only.id, neverReview: true }),
 			await remove(only.id),
-			await post(confirm, only.id),
+			await confirmInWeb(only.id),
 			await post(upgrade, only.id),
 		]) {
 			expect(res.body.code).toBe("not_found");
@@ -479,7 +489,7 @@ describe("recent sign-in", () => {
 		}
 		expect((await row(agent.id))?.status).toBe("pending");
 
-		await post(confirm, agent.id);
+		await confirmInWeb(agent.id);
 		// The web's cookie session, signed in as long ago.
 		await db().sessions.updateOne(
 			{ sessionId: owner.locals.sessionId },
@@ -503,7 +513,7 @@ describe("recent sign-in", () => {
 
 	it("is not needed to read or remove", async () => {
 		const agent = await machine("agent");
-		await post(confirm, agent.id);
+		await confirmInWeb(agent.id);
 		const stale = await staleApp(owner);
 		expect((await call(computers.GET, stale)).status).toBe(200);
 		expect((await call(computers.DELETE, stale, { query: `id=${agent.id}` })).status).toBe(204);
@@ -513,7 +523,7 @@ describe("recent sign-in", () => {
 describe("PATCH /computers", () => {
 	it("switches agents off and on, and sets neverReview, changing only what is sent", async () => {
 		const agent = await machine("agent");
-		await post(confirm, agent.id);
+		await confirmInWeb(agent.id);
 		const off = await patch({ id: agent.id, agents: false });
 		expect(off.body.agents).toMatchObject({ used: false, switchable: true, neverReview: false });
 		expect((await row(agent.id))?.agentsOffAt).toBeInstanceOf(Date);
@@ -539,7 +549,7 @@ describe("PATCH /computers", () => {
 			"computer_not_for_agents"
 		);
 		const agent = await machine("agent");
-		await post(confirm, agent.id);
+		await confirmInWeb(agent.id);
 		flags.access = "not_granted";
 		const res = await patch({ id: agent.id, agents: false, neverReview: true });
 		expect(res.body.code).toBe("connectors_unavailable");
@@ -579,19 +589,38 @@ describe("POST /computers/confirm", () => {
 	it("confirms a waiting computer and tells it", async () => {
 		const agent = await machine("agent");
 		const told = agent.m.waitForPaired();
-		const res = await post(confirm, agent.id);
+		const res = await confirmInWeb(agent.id);
 		expect(res.body).toMatchObject({ id: agent.id, pending: false });
 		await told;
 		expect(await row(agent.id)).toMatchObject({ status: "paired", pairedVia: "approve" });
-		expect((await post(confirm, agent.id)).body.code).toBe("computer_not_pending");
+		expect((await confirmInWeb(agent.id)).body.code).toBe("computer_not_pending");
+	});
+
+	it("leaves a computer with coding agents waiting when an app asks, however recent its sign-in", async () => {
+		const agent = await machine("agent");
+		const res = await call(confirm.POST, await appOf(owner), { body: { id: agent.id } });
+		expect(res.status).toBe(403);
+		expect(res.body.code).toBe("confirm_in_browser");
+		expect(await row(agent.id)).toMatchObject({ status: "pending" });
+		expect((await confirmInWeb(agent.id)).status).toBe(200);
+	});
+
+	it("lets an app confirm a waiting computer that only offers connectors", async () => {
+		const only = await connectorsMachine("connectors only");
+		await db().codeDevices.updateOne(
+			{ _id: new ObjectId(only.id) },
+			{ $set: { status: "pending" } }
+		);
+		const res = await call(confirm.POST, await appOf(owner), { body: { id: only.id } });
+		expect(res.body).toMatchObject({ id: only.id, pending: false });
 	});
 
 	it("lets one of two confirms at once through", async () => {
 		const agent = await machine("agent");
-		const token = await appOf(owner);
+		await freshWeb();
 		const both = await Promise.all([
-			call(confirm.POST, token, { body: { id: agent.id } }),
-			call(confirm.POST, token, { body: { id: agent.id } }),
+			call(confirm.POST, owner, { body: { id: agent.id } }),
+			call(confirm.POST, owner, { body: { id: agent.id } }),
 		]);
 		expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
 		expect(both.find((r) => r.status === 409)?.body.code).toBe("computer_not_pending");
@@ -602,7 +631,7 @@ describe("POST /computers/upgrade", () => {
 	async function paired(options: Options = outdated()) {
 		const agent = await machine("agent", options);
 		const told = agent.m.waitForPaired();
-		await post(confirm, agent.id);
+		await confirmInWeb(agent.id);
 		await told;
 		return agent;
 	}
@@ -700,7 +729,7 @@ describe("the computer event", () => {
 		const events = await follow();
 		const agent = await machine("agent");
 		expect(await events.computer()).toEqual({ computerId: agent.id });
-		await post(confirm, agent.id);
+		await confirmInWeb(agent.id);
 		expect(await events.computer()).toEqual({ computerId: agent.id });
 		await patch({ id: agent.id, neverReview: true });
 		expect(await events.computer()).toEqual({ computerId: agent.id });
@@ -931,16 +960,16 @@ describe("what the web interface's screens draw and send", () => {
 			machine: { mode: "agent", capabilities: { mcp: true } },
 			mcp: { servers: [{ name: "db", transport: "stdio", state: "ready" }] as never },
 		});
-		expect((await post(confirm, agent.id)).status).toBe(200);
+		expect((await confirmInWeb(agent.id)).status).toBe(200);
 		const off = await machine("c off", {
 			machine: { mode: "agent", capabilities: { mcp: true } },
 			mcp: { servers: [] },
 		});
-		expect((await post(confirm, off.id)).status).toBe(200);
+		expect((await confirmInWeb(off.id)).status).toBe(200);
 		expect((await patch({ id: off.id, agents: false })).status).toBe(200);
 		// Listed by neither screen's Connectors tab: an agent computer with no servers file.
 		const bare = await machine("d bare");
-		expect((await post(confirm, bare.id)).status).toBe(200);
+		expect((await confirmInWeb(bare.id)).status).toBe(200);
 		// Read once while it is on, so its servers are kept.
 		await items();
 		only.m.close();

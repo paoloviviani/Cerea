@@ -56,6 +56,11 @@ export async function forceSave(
 	return "failed";
 }
 
+/** Closes the user's connection to a session; what it holds unsaved is not asked for. */
+export async function dropSession(key: string, userId: string): Promise<void> {
+	await command({ c: "drop", key, users: [userId] });
+}
+
 const WAIT_MS = 10_000;
 const POLL_MS = 250;
 
