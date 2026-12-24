@@ -16,20 +16,20 @@ interface Setup {
 	documents?: {
 		id: string;
 		status: string;
-		file_id: string | null;
+		hasFile: boolean;
 		title: string;
-		reader_model?: string;
-		reader_fallback?: boolean;
+		documentReaderId?: string;
+		readerFallback?: boolean;
 	}[];
 }
 
 const FILE_DOC: Setup["documents"] extends (infer D)[] | undefined ? D : never = {
 	id: "f1",
 	status: "ready",
-	file_id: "c".repeat(24),
+	hasFile: true,
 	title: "report.pdf",
 };
-const TEXT_DOC = { id: "t1", status: "ready", file_id: null, title: "pasted note" };
+const TEXT_DOC = { id: "t1", status: "ready", hasFile: false, title: "pasted note" };
 
 function stub({ owned = true, role = "owner", readerModel = null, documents }: Setup = {}) {
 	const posts: { url: string; body: unknown }[] = [];
@@ -39,40 +39,44 @@ function stub({ owned = true, role = "owner", readerModel = null, documents }: S
 		description: "",
 		owned,
 		role,
-		embedding_model: "embed-1",
-		reader_model: readerModel,
-		file_counts: { total: 2, completed: 2, in_progress: 0, failed: 0 },
+		embeddingModelId: "embed-1",
+		documentReaderId: readerModel,
+		documentCounts: { total: 2, completed: 2, inProgress: 0, failed: 0 },
+		project: null,
 	};
 	const docs = (documents ?? [FILE_DOC, TEXT_DOC]).map((d) => ({
 		...d,
 		filename: d.title,
-		chunk_count: 1,
+		chunkCount: 1,
 		error: null,
 	}));
+	const page = (items: unknown[]) => Response.json({ items, nextCursor: null });
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			const method = init?.method ?? "GET";
-			if (method === "POST") {
+			if (method !== "GET") {
 				const body = init?.body ? JSON.parse(String(init.body)) : undefined;
 				posts.push({ url, body });
-				if (url.endsWith(`/vector_stores/${ID}`))
-					return Response.json({ ...store, reader_model: body.reader_model || null });
-				return Response.json({ data: [] });
+				if (method === "PATCH")
+					return Response.json({ ...store, documentReaderId: body.documentReaderId || null });
+				return Response.json(store);
 			}
-			if (url.endsWith("/vector_stores/status"))
+			if (url.endsWith("/knowledge-bases/status"))
 				return Response.json({
 					ready: true,
-					embedding_model: "embed-1",
-					reader_models: ["markitdown", "docling", "mistral-ocr"],
-					reader_default: "markitdown",
-					max_upload_bytes: 1_000_000,
+					embeddingModelId: "embed-1",
+					embeddingModelIds: ["embed-1"],
+					defaultDocumentReaderId: "markitdown",
+					maxDocumentBytes: 1_000_000,
 				});
-			if (url.endsWith(`/vector_stores/${ID}/files`)) return Response.json({ data: docs });
-			if (url.endsWith(`/vector_stores/${ID}`)) return Response.json(store);
-			if (url.endsWith("/vector_stores")) return Response.json({ data: [store] });
-			if (url.includes("billing/groups")) return Response.json({ data: [] });
+			if (url.includes("/document-readers"))
+				return page(["markitdown", "docling", "mistral-ocr"].map((id) => ({ id })));
+			if (url.includes(`/knowledge-bases/${ID}/documents?`)) return page(docs);
+			if (url.endsWith(`/knowledge-bases/${ID}`)) return Response.json(store);
+			if (url.includes("/knowledge-bases?")) return page([store]);
+			if (url.includes("/billing-accounts")) return page([]);
 			throw new Error(`unexpected fetch: ${url}`);
 		})
 	);
@@ -117,8 +121,8 @@ describe("a base's reader", () => {
 		choose(picker, "mistral-ocr");
 		await vi.waitFor(() => expect(posts).toHaveLength(1));
 		expect(posts[0]).toEqual({
-			url: expect.stringContaining(`/vector_stores/${ID}`),
-			body: { reader_model: "mistral-ocr" },
+			url: expect.stringContaining(`/api/v3/knowledge-bases/${ID}`),
+			body: { documentReaderId: "mistral-ocr" },
 		});
 		expect(confirm).not.toHaveBeenCalled();
 		await vi.waitFor(() =>
@@ -162,8 +166,8 @@ describe("Re-read with…", () => {
 		byText("Re-read")?.click();
 		await vi.waitFor(() => expect(posts).toHaveLength(1));
 		expect(posts[0]).toEqual({
-			url: expect.stringContaining(`/vector_stores/${ID}/files/f1/reread`),
-			body: { reader_model: "docling" },
+			url: expect.stringContaining(`/knowledge-bases/${ID}/documents/f1/reread`),
+			body: { documentReaderId: "docling" },
 		});
 	});
 
@@ -176,10 +180,8 @@ describe("Re-read with…", () => {
 				if (String(input).endsWith("/reread"))
 					return Response.json(
 						{
-							error: {
-								message:
-									"This document is already being prepared for search. Wait for it to finish.",
-							},
+							code: "conflict",
+							detail: "This document is already being prepared for search. Wait for it to finish.",
 						},
 						{ status: 409 }
 					);
@@ -214,7 +216,7 @@ describe("create form", () => {
 		choose(picker, "docling");
 		(document.querySelector("form") as HTMLFormElement).requestSubmit();
 		await vi.waitFor(() => expect(posts.length).toBeGreaterThan(0));
-		expect(posts[0].body).toMatchObject({ name: "New base", reader_model: "docling" });
+		expect(posts[0].body).toMatchObject({ name: "New base", documentReaderId: "docling" });
 	});
 });
 
@@ -222,14 +224,14 @@ describe("the reader a document was read with", () => {
 	it("says which reader read it, and flags a fallback where the file is listed", async () => {
 		await open({
 			documents: [
-				{ ...FILE_DOC, reader_model: "docling" },
+				{ ...FILE_DOC, documentReaderId: "docling" },
 				{
 					id: "f2",
 					status: "ready",
-					file_id: "d".repeat(24),
+					hasFile: true,
 					title: "other.pdf",
-					reader_model: "markitdown",
-					reader_fallback: true,
+					documentReaderId: "markitdown",
+					readerFallback: true,
 				},
 			],
 		});

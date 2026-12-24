@@ -19,7 +19,7 @@ export const DELETE = apiRoute(deleteSkillFileEndpoint, async ({ locals, params,
 	const user = userOf(locals);
 	const skill = await ownSkill(user, params.id);
 	skillFile(skill, query.path);
-	return toSkill(await skillWrite(() => removeSkillFile(user._id, skill._id, query.path)));
+	return toSkill(await skillWrite(locals, () => removeSkillFile(user._id, skill._id, query.path)));
 });
 
 export const fallback = apiMethodNotAllowed;

@@ -21,6 +21,8 @@
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import type { MessageMemoryUpdate } from "#lib/types/MessageUpdate.ts";
 	import LucideBrain from "~icons/lucide/brain";
 	import LucideFileText from "~icons/lucide/file-text";
@@ -72,29 +74,31 @@
 			// A project note undoes through the project's own routes; the rest of
 			// this is identical, which is why the card does not fork.
 			// A file in a knowledge base is removed through the base's own route (its owner's).
+			const project =
+				update.scope === "project" && update.projectId
+					? `/projects/${encodeURIComponent(update.projectId)}`
+					: null;
 			const root = inBase
-				? `${base}/api/v2/gateway/vector_stores/${update.knowledgeBaseId}/files`
-				: update.scope === "project" && update.projectId
-					? `${base}/api/v2/projects/${update.projectId}/${isFile ? "documents" : "memory"}`
-					: `${base}/api/v2/memory`;
-			const response = isFile
-				? await fetch(`${root}/${update.documentId}`, { method: "DELETE" })
-				: update.action === "remembered"
-					? await fetch(`${root}/${update.memoryId}`, { method: "DELETE" })
-					: await fetch(root, {
-							method: "POST",
-							headers: { "Content-Type": "application/json" },
-							body: JSON.stringify({ text: update.text }),
-						});
-			if (!response.ok) {
-				const parsed = await response.json().catch(() => null);
-				throw new Error(
-					parsed?.message ?? m["chat.memory.failed_status"]({ status: response.status })
-				);
+				? `/knowledge-bases/${encodeURIComponent(update.knowledgeBaseId ?? "")}/documents`
+				: project
+					? `${project}/${isFile ? "files" : "memory"}`
+					: "/memories";
+			if (isFile || update.action === "remembered") {
+				const id = (isFile ? update.documentId : update.memoryId) ?? "";
+				await apiV3(`${root}/${encodeURIComponent(id)}`, { method: "DELETE" });
+			} else {
+				await apiV3(root, { method: "POST", body: { text: update.text } });
 			}
 			undone = true;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["chat.memory.failed"]();
+			failure =
+				err instanceof ApiV3Error
+					? errorSentence(err, m["chat.memory.failed"](), (status) =>
+							m["chat.memory.failed_status"]({ status })
+						)
+					: err instanceof Error
+						? err.message
+						: m["chat.memory.failed"]();
 		} finally {
 			working = false;
 		}

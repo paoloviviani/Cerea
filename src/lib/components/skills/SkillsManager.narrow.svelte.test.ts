@@ -18,19 +18,18 @@ beforeEach(async () => {
 		"fetch",
 		vi.fn(async () =>
 			Response.json({
-				data: {
-					user: [],
-					admin: [
-						{
-							id: "692222222222222222222222",
-							name: NAME,
-							description: "Reshape CSV data.",
-							enabled: true,
-							updatedAt: new Date().toISOString(),
-							files: [],
-						},
-					],
-				},
+				items: [
+					{
+						id: "692222222222222222222222",
+						name: NAME,
+						description: "Reshape CSV data.",
+						scope: "deployment",
+						enabled: true,
+						updatedAt: new Date().toISOString(),
+						files: [],
+					},
+				],
+				nextCursor: null,
 			})
 		)
 	);

@@ -33,12 +33,13 @@ function stub({
 		description: "",
 		owned,
 		role,
-		embedding_model: baseModel,
+		embeddingModelId: baseModel,
 		stale,
-		file_counts: {
+		project: null,
+		documentCounts: {
 			total: statuses.length,
 			completed: statuses.filter((s) => s === "ready").length,
-			in_progress: 0,
+			inProgress: 0,
 			failed: statuses.filter((s) => s === "failed").length,
 		},
 	};
@@ -47,7 +48,7 @@ function stub({
 		title: `doc-${i}.txt`,
 		filename: `doc-${i}.txt`,
 		status,
-		chunk_count: 1,
+		chunkCount: 1,
 		error: status === "failed" ? "Could not be prepared for search." : null,
 	}));
 	vi.stubGlobal(
@@ -56,17 +57,19 @@ function stub({
 			const url = String(input);
 			const method = init?.method ?? "GET";
 			calls.push({ url, method });
-			if (method === "POST") return Response.json({ data: [] });
-			if (url.endsWith("/vector_stores/status"))
+			const page = (items: unknown[]) => Response.json({ items, nextCursor: null });
+			if (method === "POST") return Response.json(store);
+			if (url.endsWith("/knowledge-bases/status"))
 				return Response.json({
 					ready: true,
-					embedding_model: deploymentModel,
-					max_upload_bytes: 1_000_000,
+					embeddingModelId: deploymentModel,
+					embeddingModelIds: [deploymentModel],
+					maxDocumentBytes: 1_000_000,
 				});
-			if (url.endsWith(`/vector_stores/${ID}/files`)) return Response.json({ data: documents });
-			if (url.endsWith(`/vector_stores/${ID}`)) return Response.json(store);
-			if (url.endsWith("/vector_stores")) return Response.json({ data: [store] });
-			if (url.includes("billing/groups")) return Response.json({ data: [] });
+			if (url.includes(`/knowledge-bases/${ID}/documents?`)) return page(documents);
+			if (url.endsWith(`/knowledge-bases/${ID}`)) return Response.json(store);
+			if (url.includes("/knowledge-bases?")) return page([store]);
+			if (url.includes("/document-readers") || url.includes("/billing-accounts")) return page([]);
 			throw new Error(`unexpected fetch: ${url}`);
 		})
 	);
@@ -152,7 +155,7 @@ describe("Reindex", () => {
 		byText("Reindex")?.click();
 		await vi.waitFor(() =>
 			expect(
-				calls.some((c) => c.method === "POST" && c.url.endsWith(`/vector_stores/${ID}/reindex`))
+				calls.some((c) => c.method === "POST" && c.url.endsWith(`/knowledge-bases/${ID}/reindex`))
 			).toBe(true)
 		);
 	});
@@ -172,7 +175,7 @@ describe("Retry", () => {
 		await vi.waitFor(() =>
 			expect(
 				calls.some(
-					(c) => c.method === "POST" && c.url.endsWith(`/vector_stores/${ID}/files/d1/retry`)
+					(c) => c.method === "POST" && c.url.endsWith(`/knowledge-bases/${ID}/documents/d1/retry`)
 				)
 			).toBe(true)
 		);
@@ -181,5 +184,65 @@ describe("Retry", () => {
 	it("is not there for a viewer", async () => {
 		await open({ owned: false, role: "viewer", statuses: ["failed"] });
 		expect(byText("Retry")).toBeUndefined();
+	});
+});
+
+describe("adding a file", () => {
+	function give() {
+		const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+		const files = new DataTransfer();
+		files.items.add(new File(["hello"], "a.txt", { type: "text/plain" }));
+		input.files = files.files;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	}
+
+	async function added(answer: () => Response) {
+		await open();
+		const inner = fetch;
+		const sent: { url: string; method: string; init?: RequestInit }[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = String(input);
+				const method = init?.method ?? "GET";
+				sent.push({ url, method, init });
+				if (url.endsWith("/api/v3/uploads"))
+					return new Response(null, { status: 201, headers: { location: "/uploads/u1" } });
+				if (url.endsWith("/api/v3/uploads/u1")) return new Response(null, { status: 204 });
+				if (url.endsWith("/documents") && method === "POST") return answer();
+				return inner(input, init);
+			})
+		);
+		give();
+		await vi.waitFor(() => expect(byText("Add 1 file")).toBeDefined());
+		byText("Add 1 file")?.click();
+		return sent;
+	}
+
+	it("uploads it for a knowledge base, then adds the upload", async () => {
+		const sent = await added(() => Response.json({ id: "d9" }, { status: 201 }));
+		await vi.waitFor(() =>
+			expect(sent.some((c) => c.method === "POST" && c.url.endsWith("/documents"))).toBe(true)
+		);
+		const made = sent.find((c) => c.url.endsWith("/api/v3/uploads"));
+		expect(new Headers(made?.init?.headers).get("upload-metadata")).toContain(
+			`purpose ${btoa("knowledge")}`
+		);
+		const add = sent.find((c) => c.method === "POST" && c.url.endsWith("/documents"));
+		expect(add?.init?.body).toBe(JSON.stringify({ uploadId: "u1" }));
+		expect(sent.some((c) => c.method === "DELETE")).toBe(false);
+	});
+
+	it("says why it was refused, and gives the upload up", async () => {
+		const sent = await added(() =>
+			Response.json(
+				{ code: "unavailable", detail: "No search model is set up yet." },
+				{ status: 503 }
+			)
+		);
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("No search model is set up yet.")
+		);
+		expect(sent.some((c) => c.method === "DELETE" && c.url.endsWith("/uploads/u1"))).toBe(true);
 	});
 });

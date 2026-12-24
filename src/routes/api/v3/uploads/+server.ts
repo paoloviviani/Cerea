@@ -25,8 +25,16 @@ export const POST = apiRoute(createUploadEndpoint, async ({ event, locals }) => 
 		throw invalid("upload-metadata", "The filetype is not a media type.");
 	}
 	const purpose = values.get("purpose") || "message";
-	if (purpose !== "message" && purpose !== "code_output" && purpose !== "recording") {
-		throw invalid("upload-metadata", "The purpose is message, code_output or recording.");
+	if (
+		purpose !== "message" &&
+		purpose !== "code_output" &&
+		purpose !== "recording" &&
+		purpose !== "knowledge"
+	) {
+		throw invalid(
+			"upload-metadata",
+			"The purpose is message, code_output, recording or knowledge."
+		);
 	}
 	if (metadata.length > 4096) throw invalid("upload-metadata", "Upload-Metadata is too long.");
 

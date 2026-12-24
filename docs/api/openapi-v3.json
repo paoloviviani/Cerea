@@ -22132,6 +22132,13 @@
 											"type": "integer",
 											"minimum": -9007199254740991,
 											"maximum": 9007199254740991
+										},
+										"defaultDocumentReaderId": {
+											"description": "What reads a file where no reader is chosen. Null: nothing can.",
+											"type": [
+												"string",
+												"null"
+											]
 										}
 									},
 									"required": [
@@ -22139,7 +22146,8 @@
 										"detail",
 										"embeddingModelId",
 										"embeddingModelIds",
-										"maxDocumentBytes"
+										"maxDocumentBytes",
+										"defaultDocumentReaderId"
 									]
 								}
 							}
@@ -22766,7 +22774,7 @@
 			},
 			"post": {
 				"operationId": "addKnowledgeDocument",
-				"summary": "Add an uploaded file (`/uploads`). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
+				"summary": "Add an uploaded file (`/uploads`, with `purpose` `knowledge`, so that the upload is checked as a document). It is prepared for search afterwards: follow `status`. A file the base already holds answers that document.",
 				"tags": [
 					"knowledge"
 				],
@@ -35539,7 +35547,7 @@
 						"name": "Upload-Metadata",
 						"in": "header",
 						"required": true,
-						"description": "`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. Text that is not UTF-8 (Latin-1 or windows-1252, say) is taken only with a text type in `filetype`, so declare one, such as `text/plain`, for a text file. `purpose` is `message` (the default), `code_output` (a file a code run made, which may be of any type and is only for answering that run) or `recording` (audio or video, up to 25 MB, only for `POST /tools/transcripts`).",
+						"description": "`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. Text that is not UTF-8 (Latin-1 or windows-1252, say) is taken only with a text type in `filetype`, so declare one, such as `text/plain`, for a text file. `purpose` is `message` (the default), `code_output` (a file a code run made, which may be of any type and is only for answering that run), `recording` (audio or video, up to 25 MB, only for `POST /tools/transcripts`) or `knowledge` (what a knowledge base accepts, up to 20 MB, only for `POST /knowledge-bases/{id}/documents`; it takes text in any single-byte encoding, whatever `filetype` says).",
 						"schema": {
 							"type": "string"
 						}

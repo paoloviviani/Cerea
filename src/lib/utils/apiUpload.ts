@@ -98,13 +98,16 @@ function unlessAborted(creation: Promise<Response>, signal: AbortSignal): Promis
 export async function uploadAttachment(
 	file: File,
 	signal: AbortSignal,
-	batch: string
+	batch: string,
+	/** What it is for, where not a message: the server checks its bytes accordingly. */
+	purpose?: "knowledge"
 ): Promise<string> {
 	const name = uploadName(file.name);
 	const metadata = [
 		`filename ${base64(name)}`,
 		...(file.type ? [`filetype ${base64(file.type)}`] : []),
 		`batch ${base64(batch)}`,
+		...(purpose ? [`purpose ${base64(purpose)}`] : []),
 	].join(",");
 	signal.throwIfAborted();
 	const created = await unlessAborted(
