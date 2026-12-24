@@ -5,6 +5,7 @@ import { collections } from "#lib/server/database.ts";
 import { isUnfinished, replyStatus } from "#lib/server/api/v3/serialize/status.ts";
 import { endRoundOnStop } from "#lib/server/generation/parkedSweeper.ts";
 import { replyKey } from "#lib/server/generation/replyStop.ts";
+import { holdWaitingMessages } from "#lib/server/generation/waitingMessages.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { Generation } from "#lib/types/Generation.ts";
 import type { Message } from "#lib/types/Message.ts";
@@ -38,6 +39,8 @@ export async function stopReply(
 	lastEvent?: number
 ): Promise<void> {
 	if (!isUnfinished(await replyStatus(conversationId, message))) return;
+	// First, so that the end of the run cannot send what waits for it.
+	await holdWaitingMessages(conversationId, message.id);
 	const runs = await collections.generations
 		.find({ conversationId, messageId: message.id, status: "running" })
 		.toArray();

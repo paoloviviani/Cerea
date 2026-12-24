@@ -4,6 +4,7 @@ import { getBus } from "#lib/server/bus/index.ts";
 import { collections } from "#lib/server/database.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { endRoundOnStop } from "#lib/server/generation/parkedSweeper.ts";
+import { holdWaitingMessages } from "#lib/server/generation/waitingMessages.ts";
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -41,6 +42,9 @@ export async function POST({ params, locals, request }) {
 	} catch {
 		stopPoint = undefined;
 	}
+
+	// Held first, so that the end of a stopped run cannot send what waits for it.
+	await holdWaitingMessages(conversationId);
 
 	// Write the marker before aborting the in-process registry so a finalize
 	// triggered by a same-pod abort always finds the stop point on it.

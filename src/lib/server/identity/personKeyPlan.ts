@@ -117,6 +117,7 @@ export const PERSON_KEY_PLAN: Record<string, RekeyTarget[] | string> = {
 	transferTickets: [target("transferTickets", "userId", "none", { drop: true })],
 	transferChunks: [target("transferChunks", "userId", "none", { drop: true })],
 	chatWakes: [target("chatWakes", "userId")],
+	waitingMessages: [target("waitingMessages", "userId")],
 	backgroundTasks: [target("backgroundTasks", "userId")],
 	projects: [target("projects", "userId")],
 	knowledgeDocuments: [

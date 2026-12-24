@@ -4,6 +4,7 @@
  * id must not be reused while any of these still names it.
  */
 import { collections } from "#lib/server/database.ts";
+import { dropWaitingMessages } from "#lib/server/generation/waitingMessages.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 
 export async function messageIdHasTurnRecords(
@@ -33,5 +34,6 @@ export async function deleteTurnRecords(
 		collections.turnStates.deleteMany(filter),
 		collections.parkedCalls.deleteMany(filter),
 		collections.messageSendClaims.deleteMany(filter),
+		dropWaitingMessages(conversationId),
 	]);
 }

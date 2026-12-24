@@ -208,6 +208,8 @@ function extras(collection: string, tag: string): Document {
 			return { parkedCallId: `pc-${tag}`, conversationId: new ObjectId() };
 		case "subAgentRuns":
 			return { runId: `run-${tag}`, conversationId: new ObjectId() };
+		case "waitingMessages":
+			return { conversationId: new ObjectId(), id: `waiting-${tag}` };
 		case "withheldDownloadTokens":
 			return { tokenHash: `wt-${tag}` };
 		case "vectorStores":

@@ -184,6 +184,8 @@ export interface UserUpload {
 	metadata: string;
 	/** The app sign-in that made it: the upload ends with it. */
 	appSignInId?: string;
+	/** A waiting message holds it (ADR 0172): it does not expire or make room meanwhile. */
+	keptFor?: string;
 	/** Uploads of one message, as the web names them. */
 	batch?: string;
 	/** When it, or one of its batch, was made or last took bytes. */

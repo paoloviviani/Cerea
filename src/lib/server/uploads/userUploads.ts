@@ -115,6 +115,8 @@ async function waiting(userId: OwnerKey, web: boolean) {
 				userUpload: { $exists: true },
 				"userUpload.appSignInId": { $exists: !web },
 				"userUpload.claim.sentAt": { $exists: false },
+				// One a message waits with is neither counted nor removed to make room.
+				"userUpload.keptFor": { $exists: false },
 				"upload.status": { $ne: "failed" },
 				expiresAt: { $gt: new Date() },
 			},
@@ -786,4 +788,60 @@ export async function confirmUploads(
 		},
 		{ $set: { "userUpload.claim.sentAt": new Date() } }
 	);
+}
+
+/** How long a waiting message keeps its uploads: its reply may wait on an approval for days. */
+const WAITING_KEEPS_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Holds finished uploads for a waiting message (`keeper`), so that they are still there when it is
+ * sent. Refused as a send of them would be.
+ */
+export async function keepUploads(userId: OwnerKey, ids: string[], keeper: string) {
+	const rows = await readyRows(userId, ids);
+	for (const row of rows) {
+		const { purpose, claim, keptFor } = row.userUpload;
+		if (purpose || claim?.sentAt || (keptFor && keptFor !== keeper)) {
+			throw new ApiProblem("conflict", `${row.userUpload.name} was already used.`, {
+				fields: ["body.uploads"],
+			});
+		}
+	}
+	const until = new Date(Date.now() + WAITING_KEEPS_MS);
+	await collections.transferTickets.updateMany(
+		{ _id: { $in: rows.map((row) => row._id) } },
+		{ $set: { "userUpload.keptFor": keeper }, $max: { expiresAt: until } }
+	);
+	return rows.map((row) => ({
+		id: row._id.toHexString(),
+		name: row.userUpload.name,
+		type: row.userUpload.mime ?? "application/octet-stream",
+		size: row.upload.size,
+	}));
+}
+
+/** The waiting message is gone: its uploads are ordinary ones again, for an hour more. */
+export async function releaseKeptUploads(ids: string[], keeper: string): Promise<void> {
+	if (!ids.length) return;
+	await collections.transferTickets.updateMany(
+		{
+			_id: { $in: ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id)) },
+			"userUpload.keptFor": keeper,
+		},
+		{
+			$unset: { "userUpload.keptFor": "" },
+			$set: { expiresAt: new Date(Date.now() + WEB_UPLOAD_TTL_MS) },
+		}
+	);
+}
+
+/** A finished upload's own bytes, for a message that came back to the box to be written again. */
+export async function uploadContent(userId: OwnerKey, id: string) {
+	const row = await settle(userId, await findUpload(userId, id));
+	if (!row.userUpload.mime) throw new ApiProblem("conflict", "The upload is not finished.");
+	return {
+		bytes: await readBytes(userId, row),
+		name: row.userUpload.name,
+		mime: row.userUpload.mime,
+	};
 }
