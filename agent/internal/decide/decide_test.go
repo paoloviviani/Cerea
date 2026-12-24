@@ -457,16 +457,20 @@ func TestCIHitFoldsTheWorkspaceToo(t *testing.T) {
 	}
 }
 
-// Where file names ignore case, the CI files and .git are matched ignoring it too.
+// Where file names ignore case, the CI files are matched ignoring it too.
 func TestCIHitFoldsCaseWhereTheFilesystemDoes(t *testing.T) {
 	ws := filepath.FromSlash("/w")
 	edit := func(p string) Request { return Request{Key: "edit", Workspace: ws, Patterns: []string{p}} }
 	for _, fold := range []bool{true, false} {
 		pr := Protected{fold: fold, WorkspaceGlobs: CIGlobs}
-		for _, p := range []string{".GitHub/Workflows/ci.yml", "jenkinsfile", ".GIT/config"} {
+		for _, p := range []string{".GitHub/Workflows/ci.yml", "jenkinsfile"} {
 			if _, hit := pr.CIHit(edit(p)); hit != fold {
 				t.Errorf("fold=%v: CIHit(%q) = %v", fold, p, hit)
 			}
+		}
+		// git's own directory is one in any case, everywhere
+		if _, hit := pr.CIHit(edit(".GIT/config")); !hit {
+			t.Errorf("fold=%v: CIHit missed .GIT/config", fold)
 		}
 	}
 }
