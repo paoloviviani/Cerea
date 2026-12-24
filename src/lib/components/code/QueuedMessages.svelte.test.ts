@@ -24,3 +24,36 @@ describe("QueuedMessages", () => {
 		expect(oncancel).toHaveBeenCalledWith("c3");
 	});
 });
+
+describe("QueuedMessages in a chat", () => {
+	it("offers edit where it can be taken back, and neither button while it is on its way", async () => {
+		const onedit = vi.fn();
+		const oncancel = vi.fn();
+		await renderWithApp(QueuedMessages, {
+			queued: [
+				{ id: "c1", text: "", files: 2 },
+				{ id: "c2", text: "on its way", busy: true },
+			],
+			oncancel,
+			onedit,
+			editLabel: "Edit this message",
+			filesLabel: (count: number) => `Attached files: ${count}`,
+		});
+		await expect.element(browserPage.getByText("Attached files: 2")).toBeInTheDocument();
+		const edits = browserPage.getByRole("button", { name: "Edit this message" });
+		await edits.first().click();
+		expect(onedit).toHaveBeenCalledWith("c1");
+		await expect.element(edits.nth(1)).toBeDisabled();
+		await expect
+			.element(browserPage.getByRole("button", { name: "Cancel this message" }).nth(1))
+			.toBeDisabled();
+	});
+
+	it("has no edit where the caller takes none", async () => {
+		await renderWithApp(QueuedMessages, {
+			queued: [{ id: "c1", text: "a follow-up" }],
+			oncancel: vi.fn(),
+		});
+		expect(document.querySelectorAll("button")).toHaveLength(1);
+	});
+});

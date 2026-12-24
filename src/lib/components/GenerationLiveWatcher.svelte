@@ -56,6 +56,7 @@
 				ended: EndedEntry[];
 				parked?: ParkedEntry[];
 				latest?: { conversationId: string; messageId: string };
+				waiting?: { conversationId: string; ids: string[] };
 			};
 			try {
 				payload = JSON.parse((event as MessageEvent).data);
@@ -65,6 +66,9 @@
 
 			if (payload.latest) {
 				activeGenerations.setLatest(payload.latest.conversationId, payload.latest.messageId);
+			}
+			if (payload.waiting) {
+				activeGenerations.setWaiting(payload.waiting.conversationId, payload.waiting.ids.join());
 			}
 			activeGenerations.setRunning(payload.running.map((run) => run.conversationId));
 			activeGenerations.setParked(payload.parked ?? []);
