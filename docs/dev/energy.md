@@ -14,8 +14,18 @@ request when nothing can have changed.
   net behind it.
 - **Shared polls are ref-counted** (`useCodeDevicePoll`): one interval however
   many components use it, and it skips hidden tabs. The coding-agent lists slow to
-  about a minute while the tab's one event stream is healthy
-  ([code-panel.md](code-panel.md)).
+  about a minute while the tab's one event stream is healthy, except for a
+  computer with an agent at work ([code-panel.md](code-panel.md)).
+- **The event stream has a standing cost.** Every visible window of a user with
+  coding agents switched on holds one `GET /api/v3/events`, on any page, also when nothing is
+  happening. In the browser that is one open connection, a heartbeat comment
+  after 15 s of quiet, and a reconnect every 10 minutes that reads the lists
+  again. On the server each takes one of the user's 24 stream places, and each
+  process with such a stream reads that user's replies, approvals, tasks and
+  schedule runs every 10 s (2 s while the event bus is down), and their
+  conversations, connectors and computers every 60 s, however many windows they
+  have open there ([public-api-feed.md](public-api-feed.md)). Hidden tabs hold
+  none.
 - **Animations are for something happening.** Loops (`infinite`) only while a
   thing is loading or running; `prefers-reduced-motion` is handled globally in
   `src/styles/tokens.css` and again beside any `animation:` in a component.
