@@ -224,6 +224,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/usage`                                                          | GET                   | quotas and spending                         | 0     |
 | `/api/v3/conversations/[id]/files/[fileId]/versions`                     | POST                  | save a new version of a file                | 0     |
 | `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/preview` | GET                   | PDF preview of an Office file               | 0     |
+| `/api/v3/conversations/[id]/previews/[contentKey]`                       | GET                   | PDF preview of a file, by its content       | 0     |
 | `/api/v3/conversations/[id]/office-editor`                               | POST                  | configuration for the Office editor         | 0     |
 | `/api/v3/conversations/[id]/office-editor/status`                        | GET                   | is the open editor current                  | 0     |
 | `/api/v3/conversations/[id]/office-editor/versions`                      | POST                  | keep the editor's content as a version      | 0     |
