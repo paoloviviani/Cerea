@@ -13,8 +13,7 @@
 	import ExternalLinkModal from "../ExternalLinkModal.svelte";
 	import { base } from "#lib/utils/base.ts";
 	import { apiV3, apiV3Response } from "#lib/utils/apiV3.ts";
-	import type { z } from "zod";
-	import type { meEndpoint } from "#lib/api/v3/me.ts";
+	import { meAnswer } from "#lib/utils/meAnswer.ts";
 	import { PREVIEW_ALLOW, PREVIEW_SANDBOX } from "#lib/utils/previewSrcdoc.ts";
 	import { parseExternalUrl } from "#lib/utils/externalLink.ts";
 	import type { OrgSlideDefaults, OrgSlidePublic } from "#lib/utils/slides/themes.ts";
@@ -186,7 +185,7 @@
 
 	onMount(() => {
 		// Whether the server can make the PDF decides what the PDF button does
-		apiV3<z.infer<typeof meEndpoint.response>>("/me")
+		meAnswer()
 			.then(({ features }) => {
 				serverPdf = features.slidesPdf === true;
 				pptxAvailable = features.slidesPptx === true;
