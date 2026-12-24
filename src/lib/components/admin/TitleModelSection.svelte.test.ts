@@ -70,7 +70,9 @@ describe("Administration -> Assistant -> Model for titles", () => {
 		await expect.element(page.getByTestId("title-model")).toHaveValue("");
 		await expect
 			.element(page.getByTestId("title-model-unused"))
-			.toHaveTextContent("old-model, is not public or is no longer available");
+			.toHaveTextContent(
+				"The saved model, old-model, is not public or is no longer available, so Automatic is used."
+			);
 	});
 
 	it("is read-only when the deployment keeps configuration in the environment", async () => {

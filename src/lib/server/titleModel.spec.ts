@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-	saved: undefined as string | undefined,
-	config: { TITLE_MODEL: "" } as Record<string, string> & {
-		getSaved: () => string | undefined;
-	},
-}));
-state.config.getSaved = () => state.saved;
+const state = vi.hoisted(() => {
+	const state = {
+		saved: undefined as string | undefined,
+		config: { TITLE_MODEL: "", getSaved: (): string | undefined => state.saved },
+	};
+	return state;
+});
 vi.mock("#lib/server/config.ts", () => ({ config: state.config }));
 
 import { allowedForTitles, chosenTitleModel } from "./titleModel";
