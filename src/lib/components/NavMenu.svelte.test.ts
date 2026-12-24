@@ -626,10 +626,10 @@ describe("NavMenu's computers", () => {
 		const url = new URL("http://localhost/code?device=a&ws=w1&agent=alone");
 		await mount({ url, routeId: "/conversation/[id]" });
 		await vi.waitFor(() => expect(row()).not.toBeNull());
-		expect(row()?.className).not.toContain("bg-selected");
+		expect(row()?.parentElement?.className).not.toContain("bg-selected");
 		screens.splice(0).forEach((screen) => screen.unmount());
 		await mount({ url, routeId: "/code" });
-		await vi.waitFor(() => expect(row()?.className).toContain("bg-selected"));
+		await vi.waitFor(() => expect(row()?.parentElement?.className).toContain("bg-selected"));
 	});
 
 	it("has no sideways scroll at phone width", async () => {
