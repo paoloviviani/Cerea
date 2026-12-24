@@ -158,7 +158,7 @@ const runErrors = [
 ] as const;
 
 const REPEAT =
-	"A history entry made from an upload has the upload's id: sending the same `uploadId` again with the same options (after a lost answer, say) answers the stored result, so it is not billed twice; other options are another run. While a call on an upload is running, another naming the same upload answers `conflict`. On a history entry, a call whose result is being made through this API answers `conflict` to a second one with the same options, while other options run alongside. An upload is used up once its result is kept; a call that failed, or whose answer has no `run`, leaves it free, and sending it again is billed again.";
+	"A history entry made from an upload has the upload's id: sending the same `uploadId` again with the same options (after a lost answer, say) answers the stored result, so it is not billed twice; other options are another run. While a call on an upload is running, another naming the same upload answers `conflict`. On a history entry, a call whose result is being made through this API answers `conflict` to a second one with the same options, while other options run alongside. An upload is used up once its result is kept; a call that failed, or whose answer has no `run`, leaves it free, and sending it again is billed again. At most 3 extractions and transcriptions of a user run at once: one more answers `rate_limited`.";
 
 export const createExtractionEndpoint = defineEndpoint({
 	...common,

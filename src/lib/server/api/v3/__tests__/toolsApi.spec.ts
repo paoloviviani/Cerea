@@ -274,6 +274,32 @@ describe("/api/v3/tools", () => {
 		expect((await json(await extract(who.app, { runId: id, pages: "1" }))).cached).toBe(true);
 	});
 
+	it("runs only a few of a user's files at once", async () => {
+		const who = await testCaller();
+		const other = await testCaller();
+		const ids: string[] = [];
+		for (let i = 0; i < 4; i++) ids.push(await uploaded(who.app, PDF, `${i}.pdf`));
+		const theirs = await uploaded(other.app, PDF);
+		const done = await state.extract();
+		state.extract.mockClear();
+		const waiting: (() => void)[] = [];
+		const held = () => new Promise((resolve) => waiting.push(() => resolve(done)));
+		for (let i = 0; i < 3; i++) state.extract.mockImplementationOnce(held);
+		const calls = ids.slice(0, 3).map((uploadId) => extract(who.app, { uploadId }));
+		await vi.waitFor(() => expect(waiting).toHaveLength(3));
+
+		for (const res of [
+			await extract(who.app, { uploadId: ids[3] }),
+			await transcript(who.web, { uploadId: ids[3] }),
+		]) {
+			expect((await json(res)).code).toBe("rate_limited");
+		}
+		expect((await extract(other.app, { uploadId: theirs })).status).toBe(200);
+		waiting.forEach((finish) => finish());
+		await Promise.all(calls);
+		expect((await extract(who.app, { uploadId: ids[3] })).status).toBe(200);
+	});
+
 	it("frees the upload when the reader fails, and quotes no gateway text", async () => {
 		const who = await testCaller();
 		const id = await uploaded(who.app, PDF);

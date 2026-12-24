@@ -41,5 +41,6 @@ export async function storedSource(
 ): Promise<ToolSource | null> {
 	const run = await getToolRun(userId, runId, tool);
 	const stored = run ? await readToolRunFile(run) : null;
-	return run && stored ? { run, bytes: new Uint8Array(stored), name: run.name } : null;
+	// A `Buffer` is bytes already: a copy would hold the file twice.
+	return run && stored ? { run, bytes: stored, name: run.name } : null;
 }

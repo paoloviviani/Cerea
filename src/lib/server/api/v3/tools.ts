@@ -14,6 +14,28 @@ import type { ToolRun, ToolRunKind, ToolRunView } from "#lib/types/ToolRun.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { ApiProblem } from "./problem.ts";
 
+/** Extractions and transcriptions of one user at once: each holds its whole file in memory. */
+const MAX_RUNS_AT_ONCE = 3;
+const running = new Map<string, number>();
+
+async function counted<T>(userId: ObjectId, work: () => Promise<T>): Promise<T> {
+	const user = userId.toString();
+	const count = running.get(user) ?? 0;
+	if (count >= MAX_RUNS_AT_ONCE) {
+		throw new ApiProblem("rate_limited", "Wait for a file to be read, then send the next one.", {
+			headers: { "retry-after": "10" },
+		});
+	}
+	running.set(user, count + 1);
+	try {
+		return await work();
+	} finally {
+		const left = (running.get(user) ?? 1) - 1;
+		if (left) running.set(user, left);
+		else running.delete(user);
+	}
+}
+
 /** An error sentence that quotes the gateway or provider is not passed on to an app. */
 export const UPSTREAM_FAILED = "The model could not do this. Try again, or pick another one.";
 
@@ -96,8 +118,12 @@ export async function runTool(
 		if (free === null) throw new ApiProblem("conflict", "This is already being done.");
 		try {
 			// Read once the claim is held, so that a result made just before is seen.
-			const stored = await storedSource(userId, earlier, tool);
-			if (stored) return await answer(stored);
+			const read = async () => {
+				const stored = await storedSource(userId, earlier, tool);
+				return stored ? { value: await answer(stored) } : undefined;
+			};
+			const done = made ? await read() : await counted(userId, read);
+			if (done) return done.value;
 		} finally {
 			await free?.();
 		}
@@ -117,9 +143,8 @@ export async function runTool(
 	);
 	try {
 		const [file] = taken.files;
-		const value = await answer(
-			{ run: null, bytes: new Uint8Array(await file.read()), name: file.name },
-			new ObjectId(earlier)
+		const value = await counted(userId, async () =>
+			answer({ run: null, bytes: await file.read(), name: file.name }, new ObjectId(earlier))
 		);
 		// Nothing kept: the upload stays, to be sent again.
 		await ("run" in value ? taken.confirm() : taken.release());
