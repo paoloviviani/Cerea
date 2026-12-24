@@ -35,9 +35,9 @@ export const POST = apiRoute(createUploadEndpoint, async ({ event, locals }) => 
 			"The purpose is message, code_output, recording or knowledge."
 		);
 	}
-	// A base takes an empty text file, and a message takes none.
+	// A base takes an empty text file, and the other purposes take none.
 	if (size === 0 && purpose !== "knowledge") {
-		throw invalid("upload-length", "An empty file cannot be sent with a message.");
+		throw invalid("upload-length", "This file is empty.");
 	}
 	if (metadata.length > 4096) throw invalid("upload-metadata", "Upload-Metadata is too long.");
 
