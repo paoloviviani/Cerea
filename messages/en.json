@@ -3134,6 +3134,9 @@
 	"error.not_found.chat_link": "Go to the chat",
 	"error.not_found.text": "There's nothing at this address.",
 	"error.not_found.title": "Page not found",
+	"error.sign_in_unchecked.link": "Sign in",
+	"error.sign_in_unchecked.text": "Your sign-in cannot be checked right now. Try again shortly.",
+	"error.sign_in_unchecked.title": "Sign-in not checked",
 	"knowledge.manager.add.files": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

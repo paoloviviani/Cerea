@@ -3317,6 +3317,9 @@
 	"error.not_found.chat_link": "[Ǧó ťó ťȟé ćȟáť]",
 	"error.not_found.text": "[Ťȟéŕé'ś ńóťȟíńǧ áť ťȟíś áďďŕéśś.]",
 	"error.not_found.title": "[Þáǧé ńóť ƒóúńď]",
+	"error.sign_in_unchecked.link": "[Śíǧń íń]",
+	"error.sign_in_unchecked.text": "[Ýóúŕ śíǧń-íń ćáńńóť ƀé ćȟéćķéď ŕíǧȟť ńóŵ. Ťŕý áǧáíń śȟóŕťľý.]",
+	"error.sign_in_unchecked.title": "[Śíǧń-íń ńóť ćȟéćķéď]",
 	"knowledge.manager.add.files": [
 		{
 			"declarations": [

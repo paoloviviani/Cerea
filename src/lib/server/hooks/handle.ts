@@ -28,6 +28,7 @@ import { runWithLocale } from "#lib/server/requestLocale.ts";
 import { safeRequestFields } from "./safeLogFields";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { handlePublicShare, isPublicShareRoute } from "#lib/server/sharing/publicHook.ts";
+import { publicHeaders, signInUncheckedPage } from "#lib/server/sharing/pages.ts";
 import {
 	handleDocumentServer,
 	isDocumentServerRoute,
@@ -287,6 +288,24 @@ export function codeReauthResponse(): Response {
 	);
 }
 
+function uncheckedPageResponse(event: RequestEvent): Response {
+	const locale = resolveLocale({
+		cookie: event.cookies.get(LOCALE_COOKIE),
+		acceptLanguage: event.request.headers.get("accept-language"),
+		pseudo: pseudoLocaleEnabled(),
+	});
+	const { html, csp } = runWithLocale(locale, event.url.origin, () =>
+		signInUncheckedPage(`${base}/login`, locale)
+	);
+	return new Response(html, {
+		status: 503,
+		headers: publicHeaders({
+			"Content-Type": "text/html; charset=utf-8",
+			"Content-Security-Policy": csp,
+		}),
+	});
+}
+
 function contentTypeOf(event: RequestEvent): string {
 	return event.request.headers.get("content-type")?.split(";")[0] ?? "";
 }
@@ -524,16 +543,22 @@ async function handleInContext(
 			const auth = await authenticateRequest(event.cookies, event.url);
 
 			event.locals.sessionId = auth.sessionId;
-			// No verdict on an expired sign-in: signing in and out still work, nothing else is served.
+			// No verdict on an expired sign-in: signing in and out still work, as do the probe and the
+			// discovery documents; nothing else is served.
 			if (
 				auth.unverified &&
+				!event.url.pathname.startsWith(`${base}/healthcheck`) &&
 				!event.url.pathname.startsWith(`${base}/login`) &&
-				event.url.pathname !== `${base}/logout`
+				event.url.pathname !== `${base}/logout` &&
+				!event.url.pathname.startsWith(`${base}/.well-known/`)
 			) {
 				const message = "Your sign-in cannot be checked right now. Try again shortly.";
 				const headers = { "retry-after": "30" };
 				if (isV3) return problemResponse(new ApiProblem("unavailable", message, { headers }));
-				const response = errorResponse(503, message);
+				// A browser loading a page gets one with the way on.
+				const response = event.request.headers.get("accept")?.includes("text/html")
+					? uncheckedPageResponse(event)
+					: errorResponse(503, message);
 				response.headers.set("retry-after", headers["retry-after"]);
 				return response;
 			}
