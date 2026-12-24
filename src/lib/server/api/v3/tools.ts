@@ -121,7 +121,8 @@ export async function runTool(
 			{ run: null, bytes: new Uint8Array(await file.read()), name: file.name },
 			new ObjectId(earlier)
 		);
-		await taken.confirm();
+		// Nothing kept: the upload stays, to be sent again.
+		await ("run" in value ? taken.confirm() : taken.release());
 		return value;
 	} catch (err) {
 		await taken.release();

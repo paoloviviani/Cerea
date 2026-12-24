@@ -292,6 +292,19 @@ describe("/api/v3/tools", () => {
 		expect((await extract(who.app, { uploadId: id })).status).toBe(200);
 	});
 
+	it("leaves the upload free when its result could not be kept", async () => {
+		const who = await testCaller();
+		const id = await uploaded(who.app, PDF);
+		const insert = vi
+			.spyOn(collections.toolRuns, "insertOne")
+			.mockRejectedValueOnce(new Error("no room"));
+		const unkept = await json(await extract(who.app, { uploadId: id }));
+		expect(unkept).toMatchObject({ text: "# Title" });
+		expect(unkept).not.toHaveProperty("run");
+		insert.mockRestore();
+		expect((await json(await extract(who.app, { uploadId: id }))).run).toMatchObject({ id });
+	});
+
 	it("maps the reader's refusals and checks what is asked", async () => {
 		const who = await testCaller();
 		const id = await uploaded(who.app, PDF);
