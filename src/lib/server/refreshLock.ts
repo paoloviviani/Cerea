@@ -4,6 +4,9 @@
  * same key uses and stores it, and no other process refreshes while the row lasts. The row is never
  * extended. Once it has run out (or this process has restarted) another process reads the spent
  * token, the provider refuses it, and that sign-in ends.
+ *
+ * What is kept is dropped once the access token it holds has run out, and never before the lock row
+ * has: the row alone is too short, as this process can still use and store the answer afterwards.
  */
 import type { ObjectId } from "mongodb";
 import { acquireLock, LOCK_LIFE_MS, releaseLock } from "#lib/migrations/lock.ts";
@@ -12,6 +15,8 @@ import { logger } from "#lib/server/logger.ts";
 const KEPT = 1_000;
 const TRIES = 3;
 const RETRY_MS = 100;
+/** The longest delay a timer takes. */
+const MAX_DELAY_MS = 2 ** 31 - 1;
 
 /** A database write worth a few tries: what depends on it cannot be made again. */
 export async function retried<T>(op: () => Promise<T>): Promise<T> {
@@ -33,11 +38,31 @@ export interface RefreshLock<T> {
 }
 
 export class RefreshLocks<T> {
-	private readonly held = new Map<string, { value: T; lockId?: ObjectId; until: number }>();
+	private readonly held = new Map<
+		string,
+		{ value: T; lockId?: ObjectId; until: number; timer: NodeJS.Timeout }
+	>();
+
+	/** `hide` and `show` turn a value into the form it is held in, and back. */
+	constructor(
+		private readonly options: {
+			expiresAt: (value: T) => Date;
+			hide?: (value: T) => T;
+			show?: (value: T) => T;
+		}
+	) {}
 
 	/** What is kept for `key`, without taking the lock. */
 	kept(key: string): T | undefined {
-		return this.held.get(key)?.value;
+		const entry = this.held.get(key);
+		return entry && (this.options.show?.(entry.value) ?? entry.value);
+	}
+
+	/** Drops what is kept for `key`, and releases the lock row kept with it. */
+	async forget(key: string): Promise<void> {
+		const lockId = this.held.get(key)?.lockId;
+		this.drop(key);
+		if (lockId) await this.free(key, lockId);
 	}
 
 	/** The lock, or false while another request or process has it. Database errors are thrown. */
@@ -56,20 +81,41 @@ export class RefreshLocks<T> {
 		}
 		const id = lockId;
 		const lock: RefreshLock<T> = {
-			unstored: this.held.get(key)?.value,
+			unstored: this.kept(key),
 			release: async () => {
-				this.held.delete(key);
+				this.drop(key);
 				if (lock.unstored !== undefined) {
-					this.held.set(key, { value: lock.unstored, lockId: id, until });
-					if (this.held.size > KEPT) this.held.delete(this.held.keys().next().value as string);
+					this.keep(key, lock.unstored, id, until);
 					return;
 				}
-				// A lock that cannot be released runs out by itself.
-				await retried(() => releaseLock(key, id)).catch((err) =>
-					logger.warn({ err }, "Could not release the token refresh lock")
-				);
+				await this.free(key, id);
 			},
 		};
 		return lock;
+	}
+
+	private keep(key: string, value: T, lockId: ObjectId, until: number): void {
+		const life = Math.max(until, this.options.expiresAt(value).getTime()) - Date.now();
+		const timer = setTimeout(() => this.held.delete(key), Math.min(life, MAX_DELAY_MS));
+		timer.unref();
+		this.held.set(key, {
+			value: this.options.hide?.(value) ?? value,
+			lockId,
+			until,
+			timer,
+		});
+		if (this.held.size > KEPT) this.drop(this.held.keys().next().value as string);
+	}
+
+	private drop(key: string): void {
+		clearTimeout(this.held.get(key)?.timer);
+		this.held.delete(key);
+	}
+
+	/** A lock that cannot be released runs out by itself. */
+	private async free(key: string, lockId: ObjectId): Promise<void> {
+		await retried(() => releaseLock(key, lockId)).catch((err) =>
+			logger.warn({ err }, "Could not release the token refresh lock")
+		);
 	}
 }

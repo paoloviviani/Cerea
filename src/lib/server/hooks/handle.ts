@@ -524,6 +524,19 @@ async function handleInContext(
 			const auth = await authenticateRequest(event.cookies, event.url);
 
 			event.locals.sessionId = auth.sessionId;
+			// No verdict on an expired sign-in: signing in and out still work, nothing else is served.
+			if (
+				auth.unverified &&
+				!event.url.pathname.startsWith(`${base}/login`) &&
+				event.url.pathname !== `${base}/logout`
+			) {
+				const message = "Your sign-in cannot be checked right now. Try again shortly.";
+				const headers = { "retry-after": "30" };
+				if (isV3) return problemResponse(new ApiProblem("unavailable", message, { headers }));
+				const response = errorResponse(503, message);
+				response.headers.set("retry-after", headers["retry-after"]);
+				return response;
+			}
 			// A visitor on a deployment with no sign-in keeps their settings row while they keep
 			// coming back (its TTL counts from `updatedAt`); best-effort, once a day.
 			if (!loginEnabled && !auth.user && event.cookies.get(appConfig.COOKIE_NAME)) {
