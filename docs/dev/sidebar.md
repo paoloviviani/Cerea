@@ -76,6 +76,13 @@ last activity, and while more chat pages exist, sessions older than the oldest l
 back, so order never needs correcting (one that needs the user is listed all the same). "All chats" on the first heading leads to `/chats`, and the
 list is the drop target that takes a chat out of its project.
 
+A session row has the same ⋯ menu as under Computers. The items are `code/SessionMenuItems.svelte`
+and what they open is `code/SessionDialogs.svelte` (Permissions, Rename, the Archive and Delete
+confirmations and their after-effects); `CodeNavTree` and `SidebarList` each mount one of the
+latter, outside their rows, so a dialog stays when its row moves or goes. In the list the button
+sits beside the link and uses the chat rows' trigger (`nav/rowTrigger.ts`), not the tree's
+`.nav-reveal` rules, which exist only while the tree is mounted. A touch long press opens it too.
+
 A chat that started sessions has **no rows for them**: its own row carries a mark, "Needs you" or
 "Working" (`utils/sessionMark.ts`, the one rule used by chat rows, session rows and the tree). Needs
 you means the session or a subagent under it waits for an answer; a computer that is offline gives no
