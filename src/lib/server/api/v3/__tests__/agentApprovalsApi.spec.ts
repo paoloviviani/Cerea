@@ -375,6 +375,17 @@ describe("the list", () => {
 // -- answering ----------------------------------------------------------------------------------
 
 describe("answering", () => {
+	it("does not call an ask gone when the computer could not list everything", async () => {
+		const c = await computers.machine(owner);
+		c.m.onOp("permissions.pending", () => ({ permissions: [], questions: [], complete: false }));
+		const read = await api(approvals.GET, { computerId: c.deviceId }, token);
+		expect(read.body).toMatchObject({ items: [], complete: false });
+		expect(code(await answer(c, "per1", "decline"))).toEqual([502, "upstream_error"]);
+		waiting(c);
+		expect((await api(approvals.GET, { computerId: c.deviceId }, token)).body.complete).toBe(true);
+		expect(code(await answer(c, "per1", "decline"))).toEqual([409, "already_answered"]);
+	});
+
 	it.each([
 		["accept", "once", "once"],
 		["accept", "always", "always"],

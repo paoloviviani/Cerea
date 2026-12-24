@@ -31,7 +31,8 @@ export const GET = agentRoute(
 				...(web ? { web: { request: row.request } } : {}),
 			})),
 		]);
-		return pageById("agent-approvals", items, askKey, query);
+		const page = pageById("agent-approvals", items, askKey, query);
+		return { ...page, complete: pending.complete !== false };
 	}
 );
 

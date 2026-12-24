@@ -1168,6 +1168,8 @@ export const permissionsPendingResultSchema = def(
 	z.object({
 		permissions: z.array(pendingPermissionSchema),
 		questions: z.array(pendingQuestionSchema),
+		/** False when not every folder could be listed: an ask missing here is not known to be gone. */
+		complete: z.boolean().optional(),
 	})
 );
 export type PermissionsPendingResult = z.infer<typeof permissionsPendingResultSchema>;

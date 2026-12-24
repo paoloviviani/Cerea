@@ -50,6 +50,8 @@ export type CodeAsk = CodePermissionAsk | CodeQuestionAsk;
 const POLL_MS = 8000;
 /** A user has a limited number of streams: the other waiting sessions rely on the poll. */
 const MAX_TAILS = 2;
+/** How many reads in a row may miss an ask, on a computer whose list is not whole, before it goes. */
+const MISSED_READS = 3;
 
 export const codeAsks = $state<{
 	items: CodeAsk[];
@@ -89,6 +91,8 @@ export function isAnsweredInPanel(
 /** Asks answered here or seen answered, by the newest read that had started by then: that read
  * and any older one may still list them. */
 const answered = new Map<string, number>();
+/** Asks kept although a list that was not whole missed them: how many times in a row. */
+const missed = new Map<string, number>();
 
 /** Paired computers that could answer: pending rows and offline ones have nothing to ask. */
 function eligibleDevices() {
@@ -139,7 +143,20 @@ export async function refreshCodeAsks(): Promise<void> {
 		// An unreachable computer reads as "nothing pending", never a failure:
 		// the next tick re-asks.
 		if (result.status !== "fulfilled") continue;
-		next.push(...toItems(result.value.device.id, result.value.device.name, result.value.pending));
+		const { device, pending } = result.value;
+		const listed = toItems(device.id, device.name, pending);
+		next.push(...listed);
+		const keys = new Set(listed.map((item) => item.key));
+		for (const item of untrack(() => codeAsks.items)) {
+			if (item.deviceId !== device.id) continue;
+			const times = keys.has(item.key) ? 0 : (missed.get(item.key) ?? 0) + 1;
+			if (times === 0 || pending.complete !== false || times > MISSED_READS) {
+				missed.delete(item.key);
+			} else {
+				missed.set(item.key, times);
+				next.push(item);
+			}
+		}
 	}
 	// Stable order: a poll tick must not reshuffle the cards someone is reading.
 	next.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -358,6 +375,7 @@ export function useCodeAsks(): () => void {
 		for (const abort of tails.values()) abort.abort();
 		tails.clear();
 		answered.clear();
+		missed.clear();
 		codeAsks.items = [];
 		codeAsks.loaded = false;
 		codeAsks.rootModes = {};

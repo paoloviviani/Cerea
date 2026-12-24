@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "M→C",
+		"op": "permissions.pending"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": true,
+		"result": {
+			"permissions": [],
+			"questions": [],
+			"complete": false
+		}
+	}
+}

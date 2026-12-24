@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"galopin/internal/backend"
@@ -179,5 +180,59 @@ func TestPermissionsPendingUnknownOpStillUnsupported(t *testing.T) {
 	_, operr := mc.Handle(context.Background(), "permissions.bogus", json.RawMessage(`{}`))
 	if operr == nil || operr.Code != "unsupported" {
 		t.Fatalf("operr = %+v, want unsupported", operr)
+	}
+}
+
+// unlistableBackend fails to list one folder.
+type unlistableBackend struct {
+	*pendingListBackend
+	broken string
+}
+
+func (f *unlistableBackend) ListSessions(ctx context.Context, dir string) ([]backend.Session, error) {
+	if dir == f.broken {
+		return nil, errors.New("cannot list")
+	}
+	return f.pendingListBackend.ListSessions(ctx, dir)
+}
+
+// A folder that cannot be listed is passed over, and the answer says it is not whole.
+func TestPermissionsPendingSkipsAnUnlistableFolder(t *testing.T) {
+	back := &unlistableBackend{pendingListBackend: &pendingListBackend{byDir: map[string][]backend.Session{}}}
+	mc := newTestMachine(t, back)
+	ctx := context.Background()
+
+	trackTestSession(t, mc, "s1")
+	trackTestSession(t, mc, "s2")
+	dir1, _ := mc.mat.WorkspaceDir("s1")
+	dir2, _ := mc.mat.WorkspaceDir("s2")
+	if dir1 == dir2 {
+		t.Fatal("the two sessions need folders of their own")
+	}
+	back.byDir[dir1] = []backend.Session{{ID: "s1", Title: "First"}}
+	for _, id := range []string{"s1", "s2"} {
+		mc.mat.ApplyBackendEvent(ctx, backend.BackendEvent{SessionID: id, Event: backend.Event{
+			Kind:    backend.EventPermissionAsked,
+			Request: &backend.PermissionRequest{ID: "perm-" + id, SessionID: id, Tool: "bash", Title: "run"},
+		}})
+	}
+
+	complete := func() (any, bool) {
+		res, operr := mc.Handle(ctx, "permissions.pending", json.RawMessage(`{}`))
+		if operr != nil {
+			t.Fatalf("unexpected error: %+v", operr)
+		}
+		if perms, _ := pendingResult(t, res); len(perms) != 2 {
+			t.Fatalf("perms = %v, want both asks", perms)
+		}
+		value, said := res.(map[string]any)["complete"]
+		return value, said
+	}
+	if value, said := complete(); said {
+		t.Fatalf("complete = %v, want it unsaid", value)
+	}
+	back.broken = dir2
+	if value, _ := complete(); value != false {
+		t.Fatalf("complete = %v, want false", value)
 	}
 }

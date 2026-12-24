@@ -43,10 +43,10 @@ export const listAgentApprovalsEndpoint = defineEndpoint({
 	method: "GET",
 	path: "/api/v3/agents/approvals",
 	summary:
-		"What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. Texts are in the user's language.",
+		"What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. When `complete` is false the computer could not list all its sessions: an ask missing from the pages is not known to be gone. Texts are in the user's language.",
 	query: z.object({ computerId, ...pageQuery() }),
 	errors: [...COMPUTER_CALL_ERRORS, "invalid_cursor"],
-	response: pageOf(agentApprovalSchema),
+	response: pageOf(agentApprovalSchema).extend({ complete: z.boolean() }),
 });
 
 export const answerAgentApprovalEndpoint = defineEndpoint({

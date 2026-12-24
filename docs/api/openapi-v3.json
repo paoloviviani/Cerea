@@ -805,7 +805,7 @@
 		"/api/v3/agents/approvals": {
 			"get": {
 				"operationId": "listAgentApprovals",
-				"summary": "What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. Texts are in the user's language.",
+				"summary": "What the sessions of one computer wait for the user to answer: tool approvals and questions. It asks the computer, so it can take a while or fail when the computer is offline. An ask an automatic reviewer is still deciding is not listed. When `complete` is false the computer could not list all its sessions: an ask missing from the pages is not known to be gone. Texts are in the user's language.",
 				"tags": [
 					"agents"
 				],
@@ -869,11 +869,15 @@
 												"string",
 												"null"
 											]
+										},
+										"complete": {
+											"type": "boolean"
 										}
 									},
 									"required": [
 										"items",
-										"nextCursor"
+										"nextCursor",
+										"complete"
 									]
 								}
 							}

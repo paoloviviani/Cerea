@@ -301,7 +301,9 @@ resuming are [public-api-terminals.md](public-api-terminals.md).
   tool, class, read-only flag, metadata, patterns, always, reviewer's note and secret fields, or the
   questions), compared with the ask as it is when answered. An accept of a changed ask, or without
   its digest, is `approval_changed`; a decline needs none. A relay ask also carries its
-  ticket hash, and is approvable only while Cerea holds that unanswered ticket. An ask a reviewer is
+  ticket hash, and is approvable only while Cerea holds that unanswered ticket. When galopin could
+  not list every folder, `GET /agents/approvals` says `complete: false`, and an answer to an ask
+  that is not in the list is `upstream_error`, never `already_answered`. An ask a reviewer is
   deciding is not listed, so it cannot be answered. Answers to one ask run one at a time. This is stricter than the web's route, which forwards
   what it is given.
 - **`alwaysCovers`** is everything galopin could scope an "always" to (`agent/permissions.go`,

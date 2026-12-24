@@ -4,6 +4,8 @@ import { codeAsks, refreshCodeAsks, useCodeAsks, watchCodeAsks } from "./codeAsk
 
 const fake = vi.hoisted(() => ({
 	pending: [] as string[],
+	/** The computer could not list everything. */
+	partial: false,
 	/** The streams open now, by session, and whether each was marked background. */
 	open: new Map<string, boolean>(),
 }));
@@ -18,6 +20,7 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 			request: { id: `perm-${id}`, tool: "bash", patterns: [], always: [] },
 		})),
 		questions: [],
+		...(fake.partial ? { complete: false } : {}),
 	}),
 }));
 
@@ -47,6 +50,7 @@ beforeEach(async () => {
 	hidden = false;
 	fake.pending = Array.from({ length: 10 }, (_, i) => `s${i}`);
 	fake.open.clear();
+	fake.partial = false;
 	codeDeviceList.devices = [
 		{ id: "d1", name: "Box", status: "paired", online: true },
 	] as typeof codeDeviceList.devices;
@@ -90,5 +94,22 @@ describe("the streams of waiting sessions", () => {
 		await vi.waitFor(() => expect([...fake.open.keys()].sort()).toEqual(["s1", "s2"]));
 		end();
 		await reading;
+	});
+});
+
+describe("a list that is not whole", () => {
+	it("keeps an ask it misses, for a few reads only", async () => {
+		fake.pending = [];
+		fake.partial = true;
+		for (let i = 0; i < 3; i++) await refreshCodeAsks();
+		expect(codeAsks.items).toHaveLength(10);
+		await refreshCodeAsks();
+		expect(codeAsks.items).toHaveLength(0);
+	});
+
+	it("is told apart from a whole one, which drops what it misses at once", async () => {
+		fake.pending = ["s0"];
+		await refreshCodeAsks();
+		expect(codeAsks.items).toHaveLength(1);
 	});
 });

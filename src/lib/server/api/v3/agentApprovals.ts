@@ -427,6 +427,12 @@ export function answerAsk(ctx: AskContext, answer: Answer): Promise<void> {
 		if (elsewhere || isAskHeld(answer.id)) {
 			throw new ApiProblem("not_found", "Nothing like this waits for your answer.");
 		}
+		if (pending.complete === false) {
+			throw new ApiProblem(
+				"upstream_error",
+				"The computer could not list all its sessions, so it is not known whether this still waits. Try again."
+			);
+		}
 		throw answered();
 	});
 }

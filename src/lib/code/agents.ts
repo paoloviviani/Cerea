@@ -606,10 +606,13 @@ export async function runAgentCommand(
  */
 export async function listPendingApprovals(
 	deviceId: string
-): Promise<{ permissions: PendingPermission[]; questions: PendingQuestion[] }> {
-	const items = await allPages<AgentApprovalItem>(
+): Promise<{ permissions: PendingPermission[]; questions: PendingQuestion[]; complete?: boolean }> {
+	let complete = true;
+	const items = await allPages<AgentApprovalItem, { complete: boolean }>(
 		"/agents/approvals",
-		where(deviceId, { limit: "100" })
+		where(deviceId, { limit: "100" }),
+		{},
+		(page) => (complete &&= page.complete !== false)
 	).catch((err: unknown) => {
 		throw panelRefusal(err);
 	});
@@ -630,7 +633,7 @@ export async function listPendingApprovals(
 		if (item.kind === "question") questions.push(row as unknown as PendingQuestion);
 		else permissions.push(row as unknown as PendingPermission);
 	}
-	return { permissions, questions };
+	return { permissions, questions, ...(complete ? {} : { complete }) };
 }
 
 export type { PendingPermission, PendingQuestion };
