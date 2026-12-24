@@ -43,7 +43,7 @@ test("a swipe whose element vanishes mid-touch does not leave a dead overlay ove
 
 	// the next tap lands on the page, not on a leftover layer
 	await page.getByRole("button", { name: "Open menu" }).first().tap({ timeout: 5_000 });
-	await expect(page.getByRole("button", { name: "Agents", exact: true })).toBeVisible({
+	await expect(page.getByRole("button", { name: "Expand Computers" })).toBeVisible({
 		timeout: 5_000,
 	});
 });

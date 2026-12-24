@@ -74,6 +74,7 @@
     "convert_document": "convert_document is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "delegate": "delegate is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "research": "research is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
+    "helpers": "helpers is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "doc_extract": "doc_extract is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "web_fetch": "web_fetch is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",
     "web_fetch_structured": "web_fetch_structured is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable.",

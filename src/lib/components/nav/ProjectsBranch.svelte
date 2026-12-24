@@ -58,6 +58,7 @@
 	import { chatDrag } from "#lib/stores/chatDrag.svelte.ts";
 	import { useMoveConversation } from "#lib/utils/useMoveConversation.ts";
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
+	import { chatDeleted, chatRenamed, projectDeleted } from "#lib/stores/chatSync.ts";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
 	import type { ProjectView } from "#lib/types/Project.ts";
 	import DeleteProjectModal from "../projects/DeleteProjectModal.svelte";
@@ -74,9 +75,9 @@
 
 	const openProject = (id?: string) => goto(`${base}/projects/${id ?? "new"}`);
 
-	// The lists live in a module cache, not here: this branch unmounts whenever
-	// the Agents view is shown, and rows held in component state began on a
-	// loading row at every return to Chats.
+	// The lists live in a module cache, not here: the sidebar is remounted (the
+	// drawer, the desktop column), and rows held in component state would begin
+	// on a loading row every time.
 	bindProjectsCacheOwner(page.data.user?.id);
 	$effect(() => bindProjectsCacheOwner(page.data.user?.id));
 	const cache = projectsTreeCache;
@@ -305,6 +306,7 @@
 		};
 		try {
 			await changeChat(conversationId, { title });
+			chatRenamed(convsStore, conversationId, title);
 		} catch (err) {
 			console.error(err);
 			alert(m["nav.projects.rename_failed"]());
@@ -367,6 +369,7 @@
 			alert(m["nav.projects.delete_chat_failed"]());
 			return;
 		}
+		chatDeleted(convsStore, conversationId);
 		if (page.params.id === conversationId) {
 			await goto(base);
 		}
@@ -379,6 +382,18 @@
 	 */
 	let deleting = $state<ProjectView | null>(null);
 
+	/** Whether the chat on screen is one of this project's. */
+	function openChatIn(projectId: string): boolean {
+		const open = page.params.id;
+		if (!open || !page.route.id?.startsWith("/conversation/")) return false;
+		// The list's row is kept current by a move; the page's own data may be older.
+		const listed = convsStore?.list.find((conv) => String(conv.id) === open);
+		if (listed) return listed.projectId === projectId;
+		return (
+			page.data.projectId === projectId || !!cache.chats[projectId]?.some((c) => c.id === open)
+		);
+	}
+
 	async function destroy(project: ProjectView, keepChats: boolean) {
 		busy = true;
 		try {
@@ -387,9 +402,12 @@
 				{ method: "DELETE" }
 			);
 			if (!response.ok) throw new Error(String(response.status));
-			delete cache.chats[project.id];
+			const leaving = !keepChats && openChatIn(project.id);
 			delete cache.expanded[project.id];
 			rememberOpen();
+			projectDeleted(convsStore, project.id, keepChats);
+			// The chat on screen went with it: leave it, as deleting the chat does.
+			if (leaving) await goto(`${base}/`, { refreshAll: true });
 			await loadProjects();
 		} catch {
 			throw new Error(m["projects.page.delete.failed"]());
@@ -425,6 +443,7 @@
 <TreeBranch
 	label={m["nav.projects.title"]()}
 	href="{base}/projects"
+	prominent
 	badge={cache.loaded && !cache.failed ? cache.projects.length : undefined}
 	open={cache.open}
 	onactivate={toggleBranch}
@@ -432,7 +451,7 @@
 	addTitle={m["nav.projects.new_project"]()}
 >
 	{#snippet icon()}
-		<LucideFolder class="size-3.5 shrink-0" />
+		<LucideFolder class="size-4 shrink-0" />
 	{/snippet}
 
 	<SkeletonRegion loading={!cache.loaded} label={m["nav.projects.loading"]()}>

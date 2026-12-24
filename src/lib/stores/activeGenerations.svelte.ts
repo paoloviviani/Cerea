@@ -37,6 +37,11 @@ export class ActiveGenerationsStore {
 		return this.#ids.has(String(conversationId));
 	}
 
+	/** The conversations generating now. */
+	ids(): string[] {
+		return [...this.#ids];
+	}
+
 	/** The assistant message the conversation's latest turn answers in, as the live feed last said. */
 	latestMessageId(conversationId: string | ObjectId): string | undefined {
 		return this.#latest.get(String(conversationId));

@@ -42,6 +42,7 @@
 	import { codeNav } from "#lib/stores/codeNav.svelte.ts";
 	import { requireAuthUser } from "#lib/utils/auth.ts";
 	import { createConversationsStore } from "#lib/stores/conversations.svelte.ts";
+	import { chatDeleted, chatRenamed } from "#lib/stores/chatSync.ts";
 	import { createActiveGenerationsStore } from "#lib/stores/activeGenerations.svelte.ts";
 	import { projectTitle } from "#lib/stores/projectTitle.ts";
 	import { createNotificationsStore } from "#lib/stores/notifications.svelte.ts";
@@ -98,7 +99,7 @@
 	async function deleteConversation(id: string) {
 		deleteChat(id)
 			.then(async () => {
-				convsStore.remove(id);
+				chatDeleted(convsStore, id);
 
 				if (page.params.id === id) {
 					await goto(`${base}/`, { refreshAll: true });
@@ -113,7 +114,7 @@
 	async function editConversationTitle(id: string, title: string) {
 		changeChat(id, { title })
 			.then(async () => {
-				convsStore.update(id, { title, titleByUser: true });
+				chatRenamed(convsStore, id, title);
 			})
 			.catch((err) => {
 				console.error(err);

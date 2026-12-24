@@ -1222,7 +1222,8 @@ describe("agent_stop", () => {
 			"The session is stopped: it is not working and nothing in it waits for an answer."
 		);
 		expect(cancelled()).toEqual([session.id]);
-		expect(await rows()).toEqual([]);
+		// The row stays the chat's, flagged: no end of it wakes the chat.
+		expect(await rows()).toMatchObject([{ conversationId, stopped: true }]);
 		expect(await collections.chatWakes.countDocuments({})).toBe(0);
 		expect((await auditRows()).at(-1)).toMatchObject({
 			action: "agent.stop",
@@ -1393,7 +1394,8 @@ describe("agent_stop", () => {
 		expect(out.note).toContain("NOT stopped: its own turn is still running.");
 		expect((await auditRows()).at(-1)).toMatchObject({ outcome: "still-working" });
 		expect(out.note).toContain("This chat will not be picked up when it ends.");
-		expect(await rows()).toEqual([]);
+		// The row stays the chat's, flagged: no end of it wakes the chat.
+		expect(await rows()).toMatchObject([{ conversationId, stopped: true }]);
 	});
 
 	it("catches the parent started again after its subagent was cancelled", async () => {

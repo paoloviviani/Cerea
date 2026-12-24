@@ -134,4 +134,14 @@ describe("toolStep", () => {
 		expect(found).not.toMatch(/[\n\u202e]/);
 		expect((found ?? "").length).toBeLessThan(90);
 	});
+
+	it("words the helpers tool by what it was asked to do", () => {
+		const step = (action: string) => toolStep("helpers", { action }, "done")?.label;
+		expect(step("list")).toBe("Checked this chat's helpers");
+		// A call can end with nothing changed, so "done" claims no change.
+		for (const action of ["archive", "restore", "delete"]) {
+			expect(step(action)).toBe("Went through this chat's helpers");
+		}
+		expect(toolStep("helpers", {}, "done")).toBeNull();
+	});
 });

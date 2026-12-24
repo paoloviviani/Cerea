@@ -6,6 +6,7 @@ import { reconcileById } from "#lib/utils/reconcileById.ts";
 import { clearCodeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
 import { codeEnrollment } from "#lib/stores/codeEnrollment.svelte.ts";
 import { onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import { clearSessionChats } from "#lib/stores/codeSessionChats.svelte.ts";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 
 /** One paired device's live subtree, read through the proxy. */
@@ -58,7 +59,7 @@ export function isCodeTreeFresh(deviceId: string, now = Date.now()): boolean {
  */
 export function loadDeviceTree(deviceId: string, opts: { force?: boolean } = {}): Promise<void> {
 	// Every caller that asks while a read of this device is already on the wire
-	// (the tree, the Recent list, each chat card, a focus event) shares it: one
+	// (the tree, the sidebar's list, each chat card, a focus event) shares it: one
 	// request, not one per component. A `force` read (after a mutation, whose
 	// effect a read begun earlier may predate) starts its own and supersedes.
 	const running = inflight.get(deviceId);
@@ -124,7 +125,7 @@ function withUnlisted(
 	];
 }
 
-/** One interval for every mounted consumer (the nav tree, the Recent list, each
+/** One interval for every mounted consumer (the sidebar, each
  * chat's agent cards): it asks each device that any of them still wants once
  * per tick, however many are mounted, stops with the last one, and — being a
  * `visibleInterval` — asks nothing while the tab is hidden. */
@@ -176,6 +177,7 @@ function clearTrees(): void {
 export function clearCodePanelCache(): void {
 	clearTrees();
 	clearFileTabs();
+	clearSessionChats();
 	clearCodeDeviceList();
 	for (const id of Object.keys(codeEnrollment)) delete codeEnrollment[id];
 	codeTreeCache.owner = null;
