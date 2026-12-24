@@ -962,6 +962,17 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				// A tool name more than one unloaded connector offers is not guessed at: the call fails
 				// with the choice, and the model loads the one it means.
 				const unknownToolNotes = Object.fromEntries([
+					// Before the builtins' notes, which say more of a name that is one of theirs.
+					...autoLoads.flatMap((report) =>
+						report.status === "not loaded"
+							? [
+									[
+										report.name,
+										`Unknown MCP function: ${report.name}. These connectors are not loaded yet: ${report.candidates.join(", ")}. If it is a tool of one of them, call load_tools with its name, then call the tool again.`,
+									],
+								]
+							: []
+					),
 					// A known builtin this turn does not offer is unavailable, not unknown.
 					...Object.entries(
 						notOfferedNotes(new Set(builtinTools.map((tool) => tool.name)), {

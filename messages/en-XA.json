@@ -1405,7 +1405,7 @@
 	"chat.entries.archive_failed": "[Ťȟé ľíśť ćóúľď ńóť ƀé ćȟáńǧéď. Ťŕý áǧáíń.]",
 	"chat.entries.delete_failed": "[Íť ćóúľď ńóť ƀé ďéľéťéď. Ťŕý áǧáíń.]",
 	"chat.title_length": "[Ťíťľé ḿúśť ƀé á śťŕíńǧ ƀéťŵééń 1 áńď 100 ćȟáŕáćťéŕś]",
-	"chat.transcript.deleted": "[Ýóú ďéľéťéď ťȟé ƒúľľ ťŕáńśćŕíþť. Ťȟéśé áŕé ťȟé śťéþś áńď ťȟé áńśŵéŕ.]",
+	"chat.transcript.deleted": "[Ťȟé ƒúľľ ťŕáńśćŕíþť ŵáś ďéľéťéď. Ťȟéśé áŕé ťȟé śťéþś áńď ťȟé áńśŵéŕ.]",
 	"chat.transcript.deleted_label": "[Ťŕáńśćŕíþť ďéľéťéď]",
 	"chat.helpers.heading": "[Ȟéľþéŕś]",
 	"chat.helpers.tag": "[ȞÉĹÞÉŔ]",
@@ -3320,8 +3320,8 @@
 	"error.not_found.text": "[Ťȟéŕé'ś ńóťȟíńǧ áť ťȟíś áďďŕéśś.]",
 	"error.not_found.title": "[Þáǧé ńóť ƒóúńď]",
 	"error.sign_in_unchecked.link": "[Śíǧń íń]",
-	"error.sign_in_unchecked.text": "[Ýóúŕ śíǧń-íń ćáńńóť ƀé ćȟéćķéď ŕíǧȟť ńóŵ. Ťŕý áǧáíń śȟóŕťľý.]",
-	"error.sign_in_unchecked.title": "[Śíǧń-íń ńóť ćȟéćķéď]",
+	"error.sign_in_unchecked.text": "[Śíǧń-íń íś ńóť áǚáíľáƀľé ŕíǧȟť ńóŵ. Ťŕý áǧáíń śȟóŕťľý.]",
+	"error.sign_in_unchecked.title": "[Śíǧń-íń úńáǚáíľáƀľé]",
 	"knowledge.manager.add.files": [
 		{
 			"declarations": [

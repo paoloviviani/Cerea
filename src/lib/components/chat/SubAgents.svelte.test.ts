@@ -408,7 +408,7 @@ describe("archiving and deleting a helper", () => {
 		sidePane.openSubAgent("u1");
 		await expect
 			.element(pane.getByTestId("subagent-not-kept"))
-			.toMatchTextContent("You deleted the full transcript");
+			.toMatchTextContent("The full transcript was deleted");
 		await expect.element(pane.getByText("Looking now.")).not.toBeInTheDocument();
 		await expect.element(pane.getByTestId("subagent-pane-answer")).toMatchTextContent("Blue.");
 		pane.unmount();
@@ -437,8 +437,28 @@ describe("archiving and deleting a helper", () => {
 		subAgentMarks.markDeleted("u2");
 		await expect
 			.element(pane.getByTestId("subagent-not-kept"))
-			.toMatchTextContent("You deleted the full transcript");
+			.toMatchTextContent("The full transcript was deleted");
 		await expect.element(pane.getByText("Looking now.")).not.toBeInTheDocument();
+		pane.unmount();
+	});
+
+	it("a read that fails after the helper was deleted reports no failure", async () => {
+		let fail: (err: Error) => void = () => {};
+		api.getSubAgentTranscript.mockReset().mockReturnValue(
+			new Promise((_, reject) => {
+				fail = reject;
+			})
+		);
+		sidePane.openSubAgent("u3");
+		const pane = await renderWithApp(SubAgentPane, { subAgents: [row({ uuid: "u3" })] }, at);
+		await vi.waitFor(() => expect(api.getSubAgentTranscript).toHaveBeenCalled());
+		subAgentMarks.markDeleted("u3");
+		await expect.element(pane.getByTestId("subagent-not-kept")).toBeInTheDocument();
+		fail(new Error("status 404"));
+		await new Promise((r) => setTimeout(r, 50));
+		expect(pane.getByTestId("subagent-pane").element().textContent).not.toContain(
+			"could not be loaded"
+		);
 		pane.unmount();
 	});
 });

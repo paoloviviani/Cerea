@@ -7,12 +7,7 @@ import { browserEnabled } from "#lib/server/browser/settings.ts";
 import { collections } from "#lib/server/database.ts";
 import { base } from "#lib/utils/base.ts";
 import { dev } from "$app/env";
-import {
-	authenticateRequest,
-	loginEnabled,
-	refreshSessionCookie,
-	triggerOauthFlow,
-} from "#lib/server/auth.ts";
+import { authenticateRequest, loginEnabled, refreshSessionCookie } from "#lib/server/auth.ts";
 import { ERROR_MESSAGES } from "#lib/stores/errors.ts";
 import { addWeeks } from "date-fns";
 import { logger } from "#lib/server/logger.ts";
@@ -28,7 +23,7 @@ import { runWithLocale } from "#lib/server/requestLocale.ts";
 import { safeRequestFields } from "./safeLogFields";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { handlePublicShare, isPublicShareRoute } from "#lib/server/sharing/publicHook.ts";
-import { signInUncheckedResponse } from "#lib/server/sharing/signInUnchecked.ts";
+import { signInUncheckedResponse, startSignIn } from "#lib/server/sharing/signInUnchecked.ts";
 import {
 	handleDocumentServer,
 	isDocumentServerRoute,
@@ -550,6 +545,17 @@ async function handleInContext(
 				void touchAnonymousSettings(auth.sessionId).catch(() => undefined);
 			}
 
+			// A browser loading a page gets one whose link comes back to what was asked for.
+			const signInUnreachable = () => {
+				if (!event.request.headers.get("accept")?.includes("text/html")) {
+					const response = errorResponse(503, "Sign-in is not available right now.");
+					response.headers.set("retry-after", "30");
+					return response;
+				}
+				const next = encodeURIComponent(`${event.url.pathname}${event.url.search}`);
+				return signInUncheckedResponse(event, `${base}/login?next=${next}`);
+			};
+
 			if (
 				loginEnabled &&
 				!auth.user &&
@@ -577,7 +583,7 @@ async function handleInContext(
 					) {
 						// To get the same CSRF token after callback
 						refreshSessionCookie(event.cookies, auth.secretSessionId);
-						return await triggerOauthFlow(event);
+						return await startSignIn(event, signInUnreachable);
 					}
 				} else {
 					// Redirect to OAuth flow unless on the authorized pages (home, login, healthcheck, model pages)
@@ -595,7 +601,7 @@ async function handleInContext(
 						!event.url.pathname.startsWith(`${base}/api`)
 					) {
 						refreshSessionCookie(event.cookies, auth.secretSessionId);
-						return triggerOauthFlow(event);
+						return startSignIn(event, signInUnreachable);
 					}
 				}
 			}

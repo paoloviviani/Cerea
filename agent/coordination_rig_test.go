@@ -57,6 +57,8 @@ type coordBackend struct {
 	failCancel map[string]bool
 	failDelete map[string]bool
 	forgotten  []string
+	// onDelete, when set, is called as each DeleteSession starts.
+	onDelete func(id string)
 	// staleMarks are markers of sessions the backend no longer lists.
 	staleMarks map[string]backend.SpawnedBy
 }
@@ -138,6 +140,9 @@ func (c *coordBackend) RenameSession(context.Context, string, string, string) (b
 	panic("not used")
 }
 func (c *coordBackend) DeleteSession(_ context.Context, _, id string) error {
+	if c.onDelete != nil {
+		c.onDelete(id)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.failDelete[id] {

@@ -1350,7 +1350,7 @@
 	"chat.entries.archive_failed": "The list could not be changed. Try again.",
 	"chat.entries.delete_failed": "It could not be deleted. Try again.",
 	"chat.title_length": "Title must be a string between 1 and 100 characters",
-	"chat.transcript.deleted": "You deleted the full transcript. These are the steps and the answer.",
+	"chat.transcript.deleted": "The full transcript was deleted. These are the steps and the answer.",
 	"chat.transcript.deleted_label": "Transcript deleted",
 	"chat.helpers.heading": "Helpers",
 	"chat.helpers.tag": "HELPER",
@@ -3142,8 +3142,8 @@
 	"error.not_found.text": "There's nothing at this address.",
 	"error.not_found.title": "Page not found",
 	"error.sign_in_unchecked.link": "Sign in",
-	"error.sign_in_unchecked.text": "Your sign-in cannot be checked right now. Try again shortly.",
-	"error.sign_in_unchecked.title": "Sign-in not checked",
+	"error.sign_in_unchecked.text": "Sign-in is not available right now. Try again shortly.",
+	"error.sign_in_unchecked.title": "Sign-in unavailable",
 	"knowledge.manager.add.files": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

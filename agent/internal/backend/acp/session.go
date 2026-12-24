@@ -315,13 +315,24 @@ func (r *registry) isGone(id string) bool {
 }
 
 // revive takes back an id the engine has just given to a new session, and says
-// whether it was one deleted here: what a late notification of the old session
-// left under it is dropped.
+// whether it was another's: one deleted here, or one whose delete was never
+// confirmed, seen by a state that was opened or has messages. That state is
+// marked deleted and dropped. One holding only early notifications of the new
+// session stays.
 func (r *registry) revive(id string) bool {
 	r.sessionMu.Lock()
 	defer r.sessionMu.Unlock()
-	if !r.gone[id] {
+	st, used := r.sessions[id], false
+	if st != nil {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		used = st.loaded || st.active || len(st.messages) > 0
+	}
+	if !r.gone[id] && !used {
 		return false
+	}
+	if st != nil {
+		st.deleted, st.queue = true, nil
 	}
 	delete(r.gone, id)
 	delete(r.sessions, id)

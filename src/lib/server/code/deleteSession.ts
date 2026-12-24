@@ -4,6 +4,7 @@
  * chat's `agent_delete`.
  */
 import { agentFeedForget } from "#lib/server/code/agentFeed.ts";
+import { dropSessionWakes } from "#lib/server/code/chatWake.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { logger } from "#lib/server/logger.ts";
 import { deleteSessionChats } from "#lib/server/code/panel/sessionChats.ts";
@@ -114,6 +115,9 @@ export async function deleteCodeSession(
 	);
 	await deleteSessionConnectors(device.userId, deviceId, sessionId).catch((err) =>
 		logger.error({ err, sessionId }, "failed to delete a deleted session's connector choice")
+	);
+	await dropSessionWakes(device.userId, deviceId, sessionId).catch((err) =>
+		logger.error({ err, sessionId }, "failed to drop a deleted session's waiting wake")
 	);
 	// The copies of the files the session showed (ADR 0150 item 3), with their share links when those exist.
 	await deleteScope(device.userId, { kind: "agentSession", deviceId, sessionId }).catch((err) =>

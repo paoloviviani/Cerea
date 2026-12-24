@@ -45,6 +45,7 @@ import {
 import { stopPassTiming } from "#lib/server/code/stopAgentWork.ts";
 import { forgetSession } from "#lib/server/code/chatWake.ts";
 import { EXTERNAL_BUILTIN_TOOLS, UNTRUSTED_DESCRIPTION_SUFFIX } from "../untrusted";
+import { recordSessionCreated } from "#lib/server/code/messageOrigins.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const flags = vi.hoisted(() => ({
@@ -1745,6 +1746,14 @@ describe("agent_delete", () => {
 		const session = addSession(machine);
 		await conversationWith(conversationId, card("started", session.id));
 		expect(parse(await del(session.id))).toMatchObject({ deleted: true });
+	});
+
+	it("takes no card of an earlier session for a new one under the same id", async () => {
+		const session = addSession(machine);
+		await conversationWith(conversationId, card("started", session.id));
+		await recordSessionCreated({ userId: person.user._id, deviceId, sessionId: session.id });
+		expect(errorOf(await del(session.id))).toBe(NOT_STARTED_BY_THIS_CHAT);
+		expect(deletes()).toEqual([]);
 	});
 
 	it("refuses a session it only prompted, or has nothing to do with", async () => {

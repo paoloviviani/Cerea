@@ -1360,7 +1360,7 @@
 	"chat.entries.archive_failed": "Impossibile modificare l'elenco. Riprova.",
 	"chat.entries.delete_failed": "Impossibile eliminare. Riprova.",
 	"chat.title_length": "Il titolo deve essere lungo da 1 a 100 caratteri",
-	"chat.transcript.deleted": "Hai eliminato la trascrizione completa. Ecco i passaggi e la risposta.",
+	"chat.transcript.deleted": "La trascrizione completa è stata eliminata. Ecco i passaggi e la risposta.",
 	"chat.transcript.deleted_label": "Trascrizione eliminata",
 	"chat.helpers.heading": "Agenti di supporto",
 	"chat.helpers.tag": "AIUTO",
@@ -3175,8 +3175,8 @@
 	"error.not_found.text": "A questo indirizzo non c'è niente.",
 	"error.not_found.title": "Pagina non trovata",
 	"error.sign_in_unchecked.link": "Accedi",
-	"error.sign_in_unchecked.text": "In questo momento non è possibile verificare il tuo accesso. Riprova tra poco.",
-	"error.sign_in_unchecked.title": "Accesso non verificato",
+	"error.sign_in_unchecked.text": "L’accesso non è disponibile al momento. Riprova tra poco.",
+	"error.sign_in_unchecked.title": "Accesso non disponibile",
 	"knowledge.manager.add.files": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

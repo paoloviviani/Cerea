@@ -221,6 +221,44 @@ export async function releaseSession(
 	}
 }
 
+/** A wake whose turn has not started. */
+const notStarted = {
+	$or: [{ state: "queued" as const }, { state: "running" as const, ranAt: { $exists: false } }],
+};
+
+/** Takes a session out of these waiting wakes. */
+async function pullFromWakes(rows: ChatWake[], deviceId: string, sessionId: string): Promise<void> {
+	for (const row of rows) {
+		await collections.chatWakes.updateOne(
+			{ _id: row._id, ...notStarted },
+			{ $pull: { sessions: { deviceId, sessionId } } }
+		);
+		// A row left with nothing to tell goes; a running one is its runner's to finish.
+		await collections.chatWakes.deleteOne({
+			_id: row._id,
+			state: "queued",
+			sessions: { $size: 0 },
+			"tasks.0": { $exists: false },
+		});
+	}
+}
+
+/** A deleted session wakes no chat: it leaves every one of the owner's waiting wakes. */
+export async function dropSessionWakes(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionId: string
+): Promise<void> {
+	const waiting = await collections.chatWakes
+		.find({
+			userId: await ownerFilterValue(userId),
+			sessions: { $elemMatch: { deviceId, sessionId } },
+			...notStarted,
+		})
+		.toArray();
+	await pullFromWakes(waiting, deviceId, sessionId);
+}
+
 /**
  * This chat stopped the session: it is no longer to be picked up for it, and an end already
  * waiting for it is taken out, so a stopped session never wakes the chat to "carry on". The row
@@ -239,9 +277,6 @@ export async function forgetSession(
 	const owner = await ownerFilterValue(userId);
 	const where = { userId: owner, deviceId, sessionId, conversationId };
 	const rows = await collections.agentSessionChats.find(where).toArray();
-	const notStarted = {
-		$or: [{ state: "queued" as const }, { state: "running" as const, ranAt: { $exists: false } }],
-	};
 	const waiting = await collections.chatWakes
 		.find({
 			userId: owner,
@@ -299,19 +334,7 @@ export async function forgetSession(
 				);
 			}
 		}
-		for (const row of waiting) {
-			await collections.chatWakes.updateOne(
-				{ _id: row._id, ...notStarted },
-				{ $pull: { sessions: { deviceId, sessionId } } }
-			);
-			// A row left with nothing to tell goes; a running one is its runner's to finish.
-			await collections.chatWakes.deleteOne({
-				_id: row._id,
-				state: "queued",
-				sessions: { $size: 0 },
-				"tasks.0": { $exists: false },
-			});
-		}
+		await pullFromWakes(waiting, deviceId, sessionId);
 	} catch (err) {
 		await restore().catch((e) => logger.warn({ err: String(e) }, "chat_wake_restore_failed"));
 		throw err;

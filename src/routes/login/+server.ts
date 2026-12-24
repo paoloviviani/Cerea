@@ -3,11 +3,8 @@ import {
 	clearLoginRetryCookie,
 	hasLoginRetryCookie,
 	sanitizeReturnPath,
-	triggerOauthFlow,
 } from "#lib/server/auth.ts";
-import { logger } from "#lib/server/logger.ts";
-import { isProviderUnreachable } from "#lib/server/oidcBackchannel.ts";
-import { signInUncheckedResponse } from "#lib/server/sharing/signInUnchecked.ts";
+import { signInUncheckedResponse, startSignIn } from "#lib/server/sharing/signInUnchecked.ts";
 import { base } from "#lib/utils/base.ts";
 
 export async function GET(event) {
@@ -23,15 +20,6 @@ export async function GET(event) {
 			error(400, "Sign-in could not be completed. Open the app again to sign in.");
 		}
 	}
-	try {
-		return await triggerOauthFlow(event);
-	} catch (err) {
-		if (!isProviderUnreachable(err)) throw err;
-		logger.error(
-			{ err: String(err), cause: String((err as Error).cause) },
-			"oidc_provider_unreachable"
-		);
-		// The link asks for this same address again, so a return path is kept.
-		return signInUncheckedResponse(event, `${url.pathname}${url.search}`);
-	}
+	// The link asks for this same address again, so a return path is kept.
+	return startSignIn(event, () => signInUncheckedResponse(event, `${url.pathname}${url.search}`));
 }

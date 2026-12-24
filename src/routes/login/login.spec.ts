@@ -65,8 +65,9 @@ describe("GET /login", () => {
 				flow.mockRejectedValueOnce(err);
 				const res = await signIn();
 				expect(res.status).toBe(503);
+				expect(res.headers.get("retry-after")).toBe("30");
 				const html = await res.text();
-				expect(html).toContain("cannot be checked right now");
+				expect(html).toContain("Sign-in is not available right now");
 				expect(html).toContain('href="/login?next=%2Fprojects"');
 			}
 		} finally {

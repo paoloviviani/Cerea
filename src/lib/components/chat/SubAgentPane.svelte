@@ -63,7 +63,7 @@
 			if (next !== "unchanged" && (next || !transcript)) transcript = next;
 			failed = false;
 		} catch {
-			if (id !== sidePane.subAgentUuid) return;
+			if (id !== sidePane.subAgentUuid || subAgentMarks.isDeleted(id)) return;
 			failed = true;
 		}
 		loaded = true;
