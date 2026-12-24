@@ -28,7 +28,7 @@
 	import { formatRelativeTime } from "#lib/utils/relativeTime.ts";
 	import { formatDateTime } from "#lib/i18n/format.ts";
 	import { FULL_DATE_TIME } from "#lib/i18n/dateOptions.ts";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import { listProjects } from "#lib/utils/projectsApi.ts";
 	import ChatSnippet from "./ChatSnippet.svelte";
 	import ArtifactsList from "#lib/components/artifacts/ArtifactsList.svelte";
 	import LucideShapes from "~icons/lucide/shapes";
@@ -253,10 +253,9 @@
 	 * not in the answer (or a failed request) is badged as just "Project" rather than blocking.
 	 */
 	function ensureNames(): Promise<unknown> {
-		namesReady ??= fetch(`${base}/api/v2/projects`, { signal: AbortSignal.timeout(15_000) })
-			.then((response) => (response.ok ? response.json() : { data: [] }))
-			.then(({ data }: { data: ProjectView[] }) => {
-				projectNames = Object.fromEntries(data.map((project) => [project.id, project.name]));
+		namesReady ??= listProjects({ signal: AbortSignal.timeout(15_000) })
+			.then((projects) => {
+				projectNames = Object.fromEntries(projects.map((project) => [project.id, project.name]));
 			})
 			.catch(() => undefined);
 		return namesReady;

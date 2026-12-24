@@ -273,8 +273,11 @@ describe("NavMenu's list", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) =>
-				String(input).includes("/api/v2/projects")
-					? Response.json({ data: [{ id: "p1", name: "Budget", conversationCount: 1 }] })
+				String(input).includes("/api/v3/projects")
+					? Response.json({
+							items: [{ id: "p1", name: "Budget", conversationCount: 1 }],
+							nextCursor: null,
+						})
 					: Response.json({ items: [], nextCursor: null })
 			)
 		);

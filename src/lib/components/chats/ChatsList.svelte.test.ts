@@ -65,7 +65,7 @@ describe("ChatsList delete", () => {
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = String(input);
 				const method = init?.method ?? "GET";
-				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
+				if (url.includes("/api/v3/projects")) return Response.json({ items: [], nextCursor: null });
 				if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "DELETE") {
 					seen.push({ method, url });
 					return new Response(null, { status: 204 });
@@ -123,8 +123,8 @@ describe("ChatsList delete", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) =>
-				String(input).includes("/api/v2/projects")
-					? Response.json({ data: [] })
+				String(input).includes("/api/v3/projects")
+					? Response.json({ items: [], nextCursor: null })
 					: Response.json(chatListBody(many))
 			)
 		);
@@ -170,8 +170,8 @@ describe("ChatsList tabs", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) =>
-				String(input).includes("/api/v2/projects")
-					? Response.json({ data: [] })
+				String(input).includes("/api/v3/projects")
+					? Response.json({ items: [], nextCursor: null })
 					: Response.json(chatListBody(ROWS))
 			)
 		);
@@ -212,7 +212,7 @@ describe("ChatsList tabs", () => {
 						hasMore: false,
 					});
 				}
-				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
+				if (url.includes("/api/v3/projects")) return Response.json({ items: [], nextCursor: null });
 				return Response.json(chatListBody(ROWS));
 			})
 		);
@@ -237,7 +237,7 @@ describe("ChatsList archive", () => {
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = String(input);
 				const method = init?.method ?? "GET";
-				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
+				if (url.includes("/api/v3/projects")) return Response.json({ items: [], nextCursor: null });
 				if (/\/api\/v3\/conversations\/[^/]+$/.test(url) && method === "PATCH") {
 					calls.push({ method, url, body: String(init?.body) });
 					return Response.json({ leftProject: false });

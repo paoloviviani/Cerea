@@ -40,6 +40,7 @@
 	`/projects/new`.
 -->
 <script lang="ts">
+	import { listProjects } from "#lib/utils/projectsApi.ts";
 	import { untrack } from "svelte";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
@@ -118,10 +119,8 @@
 		const dragged = chatDrag.current;
 		chatDrag.current = null;
 		if (!dragged?.projectId) return;
-		const projects = (await fetch(`${base}/api/v2/projects`)
-			.then((response) => (response.ok ? response.json() : { data: [] }))
-			.catch(() => ({ data: [] }))) as { data: { id: string; name: string }[] };
-		const from = projects.data.find((project) => project.id === dragged.projectId)?.name;
+		const projects = await listProjects().catch(() => []);
+		const from = projects.find((project) => project.id === dragged.projectId)?.name;
 		await moveConversation(
 			{ id: dragged.id, title: dragged.title, model: dragged.model },
 			null,

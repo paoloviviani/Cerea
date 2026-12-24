@@ -21,8 +21,8 @@ describe("Chats list, in the pseudo-locale", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) =>
-				String(input).includes("/api/v2/projects")
-					? Response.json({ data: [] })
+				String(input).includes("/api/v3/projects")
+					? Response.json({ items: [], nextCursor: null })
 					: Response.json(chatListBody(ROWS))
 			)
 		);
