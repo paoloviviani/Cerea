@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **galopin no longer runs a browser of its own.** `galopin browser setup` and `enable` now serve only the desktop app. When you update galopin on a computer that had a separate browser, that browser leaves the connectors when galopin starts; other connectors stay. Its sign-ins folder (`browser/playwright-profile`, or `browser/profile`, in galopin's configuration folder) remains until you delete it with `galopin browser disable --remove-profile`. Use the Cerea browser extension (**Resources**, **Connectors**) or the desktop app instead. A computer without a screen, Firefox and Safari have no browser use. Update galopin on computers that had a separate browser.
 - **Users download the browser extension from Cerea.** Under **Resources**, **Connectors**, the browser card now has **Download the extension** and install steps, in place of the galopin commands. The download matches the server's version. Browsers already set up with galopin keep working. If your own reverse proxy passes only listed paths, add `/chat/api/v2/browser-extension/download` (without `/chat` at the root). No other action needed on update.
 - **Open windows now follow chats changed elsewhere.** A chat renamed, moved, archived or deleted in another window or on another device shows so without a reload. Over HTTP/2, every signed-in window holds one event connection to the server. No action needed on update.
 

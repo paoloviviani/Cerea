@@ -179,7 +179,7 @@ galopin auth     sign in again with no re-enroll ('login', alias 'refresh'),
 galopin serve    the local refreshing proxy shim alone (opencode with no /code panel)
 galopin run      serve, plus supervise opencode (or an ACP agent) and dial out to Cerea
 galopin models   'models refresh': re-discover the gateway's models, no re-enroll
-galopin browser  'setup', 'enable', 'disable', 'status': the browser Cerea's chat drives (Playwright MCP)
+galopin browser  'setup', 'enable', 'disable', 'status': the desktop app's browser, offered to the chat
                  on this machine (see below)
 galopin policy   show, or locally tighten, this machine's policy.json
 galopin licenses the third-party licence notices compiled into the binary
@@ -572,41 +572,38 @@ restates the default).
 
 ## The browser: `galopin browser`
 
-ADR 0144 (it replaced ADR 0116's own runtime, `cerea-browser`, and the `browse` tool). galopin installs
-Microsoft's `@playwright/mcp` into its own directory and offers it to the chat as the local connector
-`cerea-playwright`; the chat model drives it and Cerea's gate judges every call (nothing here decides an
-approval).
+ADR 0144. galopin runs **no browser of its own**: these commands offer the Cerea desktop app's browser
+panel to the chat, as the local connector `cerea-playwright`, through Microsoft's `@playwright/mcp`.
+The chat model drives it and Cerea's gate judges every call (nothing here decides an approval). Users
+without the app use the Cerea browser extension, which needs no galopin.
 
 ```
-galopin browser setup     check Node (22.18+), install the pinned @playwright/mcp (npm ci from a lockfile)
-                          into <state dir>/browser/playwright-mcp, and Chrome or Chromium; try it once.
-                          A computer with the retired "cerea-browser" entry is moved over (see below)
-galopin browser enable    add the local connector "cerea-playwright" to mcp.json (profile in
-                          <state dir>/browser/playwright-profile; a window when there is a display)
-galopin browser disable   remove it (the profile stays; --remove-profile deletes it)
+galopin browser setup     --connect-file PATH: check Node (22.18+) and install the pinned @playwright/mcp
+                          (npm ci from a lockfile); no browser is installed
+galopin browser enable    add "cerea-playwright" to mcp.json, launched by 'galopin browser mcp-launch'
+galopin browser disable   remove it (--remove-profile also deletes an older galopin's profile)
 galopin browser status    installed, registered, answering
 ```
 
-It uses the existing local-connector path (§10 of PROTOCOL.md): the entry is a stdio server that
-galopin starts when the chat opens it. Nothing is installed system-wide. See `docs/browser-use.md`.
+`setup` and `enable` need the app's connect file (given, or recorded by an earlier setup) and
+otherwise say that galopin runs no browser. `--engine playwright` is accepted and does nothing; other
+values fail. The entry is a stdio server on the usual local-connector path (§10 of PROTOCOL.md). See
+`docs/browser-use.md`.
 
-**Moving off the retired runtime** (`browser_migrate.go`): `setup` replaces a `cerea-browser` entry with
-`cerea-playwright` (headless or headed as it was), moves the old profile (`browser/profile`, with its
-logins) to `browser/playwright-profile` when that does not exist, and deletes `browser/runtime`, the
-approval key and `browser.json`. `--engine playwright` is accepted and does nothing; other values fail. galopin changed: note it for `galopin-last-changed.sh` at release.
+**Older set-ups** (`browser_retire.go`): at start and on every reload of `mcp.json`, a
+`cerea-playwright` entry that is not the app's, and any `cerea-browser` entry, are removed with the
+software galopin installed for them; the profiles, which hold sign-ins, stay. galopin changed: note it
+for `galopin-last-changed.sh` at release.
 
-### The Playwright browser (ADR 0144)
+### The Playwright ceiling (ADR 0144)
 
-`enable` writes the entry (`disable` removes it, and a retired `cerea-browser` one). `setup` installs the exact version
-`internal/pwmcp/package.json` pins, with `npm ci` against the lockfile beside it
-(sha512 per tarball), into `<state dir>/browser/playwright-mcp`; it prefers an installed Chrome
-(`--browser chrome`) and otherwise downloads Playwright's Chromium into galopin's directory. The
-entry launches with `--user-data-dir <state dir>/browser/playwright-profile`, `--output-dir
-<state dir>/browser/playwright-out`, `--no-webmcp`, `--headless` when
-there is no display, `--no-sandbox` where `setup` found the sandbox unusable, and no `--caps`. The
-ceiling (`allowedTools`) is `playwrightTools` in `browser_playwright.go`: never
-`browser_run_code_unsafe`, `browser_network_request` or `browser_close`. The hub allows one process
-(`ServerLimits`) and keeps it (`KeepAlive`); no agent session gets it as a connector. Bumping the pin:
+`setup` installs the exact version `internal/pwmcp/package.json` pins, with `npm ci` against the
+lockfile beside it (sha512 per tarball), into `<state dir>/browser/playwright-mcp`. `mcp-launch` reads
+the app's per-start endpoint and runs it with `--output-dir <state dir>/browser/playwright-out`,
+`--no-webmcp` and no `--caps`. The ceiling (`allowedTools`) is `playwrightTools` in
+`browser_playwright.go`: never `browser_run_code_unsafe`, `browser_network_request` or
+`browser_close`. The hub allows one process (`ServerLimits`) and keeps it (`KeepAlive`); no agent
+session gets it as a connector. Bumping the pin:
 change `package.json`, run `npm install --package-lock-only --ignore-scripts` there, review the
 diff, and run `browser_playwright_it_test.go` (`GALOPIN_PLAYWRIGHT_MCP_DIR`).
 

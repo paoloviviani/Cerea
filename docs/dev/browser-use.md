@@ -1,9 +1,9 @@
 # Browser use (ADR 0144, ADR 0116)
 
 The chat model drives the browser itself. A computer offers Microsoft's Playwright MCP as the managed
-local connector `cerea-playwright` (galopin: `galopin browser setup` / `enable`; the Resources
-connector list shows it as "Browser · on <computer>"), and every call to it passes Cerea's gate
-before it is sent. Off unless `CHAT_BROWSER_ENABLED` is exactly `true` for the extension card, its download
+local connector `cerea-playwright` (the desktop app, through galopin's `browser setup` / `enable`, or
+the browser extension; the Resources connector list shows it as "Browser · on <computer>"), and every
+call to it passes Cerea's gate before it is sent. galopin runs no browser of its own. Off unless `CHAT_BROWSER_ENABLED` is exactly `true` for the extension card, its download
 (`/api/v2/browser-extension/download`, `extension/` zipped from the server bundle) and the
 health probe; the engine itself has no deployment switch. User docs in `docs/browser-use.md`.
 
@@ -35,7 +35,7 @@ the "Retire browse" merge has them. What stays of them, and why:
 
 Playwright MCP allows file access under `--output-dir` **and under its own working directory**, which
 would be galopin's (possibly `$HOME`). galopin therefore starts the child with its working directory set to
-`<state>/browser/playwright-out`: the own-profile entry carries `"cwd"` in `mcp.json`, and `browser mcp-launch`
+`<state>/browser/playwright-out`: the entry carries `"cwd"` in `mcp.json`, and `browser mcp-launch`
 changes directory before it execs (`browser_playwright_test.go` asserts both). The output folder is the only
 root; uploads reach the page only as a staged copy inside it (`stage/<id>/`, `browser.stage`, `browser.stageShared`).
 
@@ -45,22 +45,29 @@ root; uploads reach the page only as a staged copy inside it (`stage/<id>/`, `br
 Playwright server (`machine://` url, `cerea-playwright`) with `browser_tabs {action: "new"}` and then
 `browser_navigate {url}` (a bare host gets `https://`; the deny list is checked first). It takes the computer's
 lease first and refuses with `busyMessage` while a task holds it. `availability.ts` lists the computers whose
-`cerea-playwright` is ready; galopin writes "the browser runs without a window" in the entry's description for
-`enable --headless` (`HEADLESS_MARKER`), and then Open browser answers "This computer's browser runs without a
-window." and opens nothing. Endpoints `/api/v2/browser/{computers,open,default}`, the composer's `OpenBrowserModal`
+`cerea-playwright` is ready. Endpoints `/api/v2/browser/{computers,open,default}`, the composer's `OpenBrowserModal`
 and the Connectors card; `browserDefault` on the device row picks which computer the list shows first
 (`machineChoice.ts`), `Conversation.browserDeviceId` remembers the chat's last one. The gate learns nothing from
 these calls; its refs are forgotten on the page change as usual.
 
-## Migrating a computer
+## Computers set up by an older galopin
 
-`galopin browser setup` (the desktop app runs it at pairing and at every start that finds the old entry)
-replaces a `cerea-browser` entry in `mcp.json` with `cerea-playwright` (headless or with a window as the old
-one was), deletes the old runtime and its key, and moves the old standalone profile (`browser/profile`, its
-logins) to the new one (`browser/playwright-profile`) when that does not exist yet. On the desktop app's own
-panel the logins are the panel's, kept as they were; a standalone browser's logins are not used there and
-its profile stays on disk. `--engine playwright` is still accepted and does nothing (older desktop apps pass it); any other value fails. A computer whose galopin is older than this keeps the old entry, which Cerea
-no longer uses: its row says to update galopin.
+galopin no longer runs a browser of its own. At start and on every reload of `mcp.json` it removes a
+`cerea-playwright` entry that is not the desktop app's (`mcp-launch --connect-file`) and any
+`cerea-browser` entry (`agent/browser_retire.go`), with the editor that leaves the rest of the file
+byte for byte, then `browser/ms-playwright`, `browser/runtime`, the retired runtime's key and
+`browser.json`, and `browser/playwright-mcp` unless the app uses it. The profiles
+(`browser/playwright-profile`, `browser/profile`) hold sign-ins and are only deleted by
+`galopin browser disable --remove-profile`. A read-only or unparseable file is left as it is, its
+software too, and the hub does not offer the entry (`mcpconn.Config.Hide`). `setup` and `enable`
+need the app's connect file, given or recorded in `playwright.json`, and otherwise say so.
+`--engine playwright` is still accepted and does nothing (older desktop apps pass it); any other value
+fails. A computer whose galopin is older than this keeps its entry: a standalone `cerea-playwright`
+goes on working behind the gate, unsupported, and a `cerea-browser` one is neither a browser nor a
+connector.
+
+The published `/api/v3` keeps `browserReason` (always null), `headless` (always false) and the
+`browser_headless` problem code (never raised).
 
 ## The Playwright gate (ADR 0144)
 
@@ -196,24 +203,20 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   (`runNestedAgent` with no scope; the runner drops the turn's). A second run gets the tool error
   "The browser on <computer> is busy with another task; try again when it finishes."; an expired lease
   is free. Calls of one run, overlapping ones included, share one acquisition.
-- **Panel.** `LocalMachineView.browser` is `ready`, `busy` (a live lease), `offline` or `problem`;
-  `browserRetired` is set for a computer whose galopin still has the retired runtime (its row says "an old version, update galopin"; `browser` is
-  `problem` then (`/api/v3/computers` says `browserReason: "outdated"`), because the chat cannot use it until `galopin browser setup` replaces it). The Resources >
-  Connectors computer section shows the state. The desktop app's own "This computer" tab
+- **Panel.** `LocalMachineView.browser` is `ready`, `busy` (a live lease), `offline` or `problem`. The
+  Resources > Connectors computer section shows the state. The desktop app's own "This computer" tab
   is the desktop worker's.
-- **Both ways Playwright runs.** On its own profile Playwright saves a download into the output
-  folder itself. Attached to the desktop app's panel (`connectOverCDP` with `noDefaults`) it sends no
-  `Browser.setDownloadBehavior`, so the bridge (`cdpBridge.ts`, `defaultDownloadDir`) sets the
-  download folder itself when the connection opens, to exactly `<state>/browser/playwright-out/traces`
-  (`playwrightDefaultDownloadDir`: the artifacts folder Playwright reads `<guid>` files from and copies
-  finished downloads out of into the output folder), created private if missing and checked with
-  `downloadDirOk` and `downloadDirSafe`; it is cleared when the connection ends and any folder the
-  client asks for still goes through the unchanged policy. Not run here: the desktop smoke under Xvfb.
+- **Downloads over the bridge.** Attached to the desktop app's panel (`connectOverCDP` with `noDefaults`)
+  Playwright sends no `Browser.setDownloadBehavior`, so the bridge (`cdpBridge.ts`, `defaultDownloadDir`)
+  sets the download folder itself when the connection opens, to exactly
+  `<state>/browser/playwright-out/traces` (`playwrightDefaultDownloadDir`: the artifacts folder Playwright
+  reads `<guid>` files from and copies finished downloads out of into the output folder), created private
+  if missing and checked with `downloadDirOk` and `downloadDirSafe`; it is cleared when the connection
+  ends and any folder the client asks for still goes through the unchanged policy.
 
 ## Install
 
 `galopin browser setup` installs the pinned `@playwright/mcp` with `npm ci` from an embedded lockfile
-carrying every tarball's sha512. `--engine playwright` is accepted and ignored. In connect mode the
-entry runs `galopin browser mcp-launch`, which reads the app's per-start endpoint when the channel
+carrying every tarball's sha512; no browser is downloaded. The entry runs `galopin browser mcp-launch`, which reads the app's per-start endpoint when the channel
 opens; the endpoint is never written to `mcp.json` or the log. The headless renderer the chat uses for
 `web_fetch` is a different thing: `docs/dev/web-fetch.md`.
