@@ -9,7 +9,7 @@
  * The binary comes from `GALOPIN_BIN`, or is built once per run from
  * `agent/` in this checkout.
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -23,6 +23,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import type { Db, ObjectId } from "mongodb";
 import { E2E_APP_URL, MOCK_OIDC_ISSUER, MOCK_OPENAI_BASE_URL } from "./fixtures.ts";
 import { stopTree, sweepStaleRunProcesses } from "./e2eProc.ts";
@@ -82,6 +83,17 @@ export function agentBinary(): string {
 	execFileSync(GO, ["build", "-o", out, "."], { cwd: AGENT_SRC, stdio: "pipe" });
 	builtBinary = out;
 	return out;
+}
+
+/**
+ * Builds the agent without blocking the event loop. While it is blocked, `fetch` does not notice
+ * that a server has closed an idle connection, and the next call on it fails with "other side closed".
+ */
+async function buildAgent(): Promise<void> {
+	if (process.env.GALOPIN_BIN || builtBinary) return;
+	const out = join(e2eScratch(), "galopin");
+	await promisify(execFile)(GO, ["build", "-o", out, "."], { cwd: AGENT_SRC });
+	builtBinary = out;
 }
 
 export function opencodeAvailable(): boolean {
@@ -254,6 +266,7 @@ export async function startMachine(input: {
 	 */
 	playwrightEngine?: boolean;
 }): Promise<Machine> {
+	await buildAgent();
 	const name = input.name ?? `e2e-box-${randomUUID().slice(0, 6)}`;
 	const root = mkdtempSync(join(e2eScratch(), "machine-"));
 	const tmp = join(root, "tmp");
