@@ -430,6 +430,21 @@ describe("a project", () => {
 	});
 });
 
+describe("rows stored under the user's person key", () => {
+	it("are found by the list of projects, as the user's own", async () => {
+		const { owner, id } = await setup();
+		const key = `gw-${owner.user._id}`;
+		await collections.users.updateOne({ _id: owner.user._id }, { $set: { gatewayUserId: key } });
+		await collections.projects.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { userId: key as never } }
+		);
+
+		const listed = await send(owner.app, routes.all.GET);
+		expect(listed.body.items).toMatchObject([{ id, role: "owner" }]);
+	});
+});
+
 describe("a project's deletion", () => {
 	it("takes its notes, and its search space with the files in it", async () => {
 		const { owner, member, id } = await setup();

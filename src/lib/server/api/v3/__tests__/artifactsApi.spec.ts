@@ -216,6 +216,21 @@ describe("the artifacts list", () => {
 		expect((await list(me.signedOut)).status).toBe(401);
 	});
 
+	it("finds rows stored under the user's person key", async () => {
+		const me = await caller();
+		const id = await chatWithArtifacts(me);
+		const key = `gw-${me.user._id}`;
+		await collections.users.updateOne({ _id: me.user._id }, { $set: { gatewayUserId: key } });
+		await collections.conversations.updateOne({ _id: id }, { $set: { userId: key } });
+		await collections.codeExecutionOutputs.updateMany(
+			{ conversationId: id },
+			{ $set: { userId: key } }
+		);
+
+		const page = await items(me.app);
+		expect(page.items.map((item) => item.name).sort()).toEqual(["Meeting notes", "report.csv"]);
+	});
+
 	it("says which file a privacy rule withheld", async () => {
 		const me = await caller();
 		await chatWithArtifacts(me);
