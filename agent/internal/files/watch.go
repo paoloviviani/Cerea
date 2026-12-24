@@ -314,6 +314,9 @@ func (w *Watcher) event(fw *fsnotify.Watcher, ev fsnotify.Event) {
 	if ev.Op == fsnotify.Chmod {
 		return // permission or timestamp touches are not content changes
 	}
+	if ownTemp.MatchString(filepath.Base(ev.Name)) {
+		return // a save or an upload under way: its file is announced when placed
+	}
 	dir := filepath.Dir(ev.Name)
 	w.mu.Lock()
 	defer w.mu.Unlock()
