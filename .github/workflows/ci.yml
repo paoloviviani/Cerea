@@ -137,7 +137,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
       - run: npm ci
+      # ESLint with types needs about 4 GB here, Node's own limit on this runner.
       - run: npm run lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: npm run check
       # ADR 0165: the machine protocol's JSON Schema is generated from the zod schemas and
       # committed; galopin's `go test` checks its structs against the committed file.
