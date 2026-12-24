@@ -92,6 +92,24 @@ describe("web_fetch builtin", () => {
 		expect(result.resultText).toContain("- Headline: https://front.example.test/h1");
 	});
 
+	it("lists the page's pictures with the first chunk of a long page, and only there", async () => {
+		const url = "https://recipes.example.test/";
+		fetchPage.mockResolvedValue({
+			url,
+			title: "Recipe",
+			content: `<main><p>${"word ".repeat(MAX_FETCH_RESULT_CHARS / 4)}</p><img src="/a.jpg" alt="Dough"></main>`,
+			contentType: "text/html",
+			backend: "direct",
+		});
+		const tool = createWebFetchBuiltin({ allowedUrls: new Set([url]) });
+		const read = async (offset: number) =>
+			((await tool.execute({ url, offset }, {} as never)) as { resultText: string }).resultText;
+		expect(await read(0)).toContain(
+			"\n\nMain pictures on this page, as text: address:\n- Dough: https://recipes.example.test/a.jpg\n\nword word"
+		);
+		expect(await read(MAX_FETCH_RESULT_CHARS)).not.toContain("a.jpg");
+	});
+
 	it("refuses a URL invented by the model before it reaches the renderer", async () => {
 		const result = await createWebFetchBuiltin({ allowedUrls: new Set() }).execute(
 			{ url: "https://metadata.example/secret" },
