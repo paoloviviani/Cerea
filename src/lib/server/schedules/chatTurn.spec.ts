@@ -165,6 +165,29 @@ describe("a turn nobody sends", () => {
 		expect(await unread()).toBeUndefined();
 	});
 
+	it("marks the chat unread with the second save where the first one failed", async () => {
+		const update = collections.conversations.updateOne.bind(collections.conversations);
+		let failed = false;
+		const spy = vi
+			.spyOn(collections.conversations, "updateOne")
+			.mockImplementation(async (filter, change, options) => {
+				const set = (change as { $set?: Record<string, unknown> }).$set;
+				if (!failed && set?.scheduledUnread) {
+					failed = true;
+					throw new Error("database away");
+				}
+				return update(filter, change, options);
+			});
+		await (
+			await run()
+		).ended;
+		spy.mockRestore();
+		expect(failed).toBe(true);
+		const conv = await collections.conversations.findOne({ _id: conversationId });
+		expect(conv?.messages.at(-1)?.content).toBe("done");
+		expect(conv?.scheduledUnread).toBe(true);
+	});
+
 	it("carries no token where there is none", async () => {
 		await (
 			await run({ token: undefined })

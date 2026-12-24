@@ -612,11 +612,13 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 				await update(endedUpdate);
 				// Re-stamps the message with the end it now carries (and materializedSeq).
 				if (!overtaken) {
-					await persistConversation(true).catch((err) =>
-						logger.error(
-							{ err, conversationId: conversationKey },
-							"[generation] re-saving the end failed"
-						)
+					// The mark again only where the first save failed: then this one first shows the answer.
+					await persistConversation(true, saveFailed && locals.scheduledRun !== undefined).catch(
+						(err) =>
+							logger.error(
+								{ err, conversationId: conversationKey },
+								"[generation] re-saving the end failed"
+							)
 					);
 				}
 			}

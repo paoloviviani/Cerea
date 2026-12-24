@@ -698,6 +698,15 @@ describe("approvals in the woken turn", () => {
 		);
 		expect((await collections.chatWakes.findOne({}))?.result).toBe("failed");
 	});
+
+	it("marks the chat unread itself when the turn was refused before it started", async () => {
+		const a = await seedConversation();
+		const s1 = await startFrom(a);
+		flags.turn.mockRejectedValue({ status: 429, body: { message: "Too many messages" } });
+		await onAgentSessionEnded(person.user._id, deviceId, s1.id, "ended");
+		await runDueWakes(later());
+		expect((await collections.conversations.findOne({ _id: a }))?.scheduledUnread).toBe(true);
+	});
 });
 
 describe("surviving a restart, and two instances", () => {

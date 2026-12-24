@@ -683,6 +683,17 @@ describe("when the turn goes wrong", () => {
 		expect(after.disabledReason).toMatch(/Switched off after 3 failed runs/);
 	});
 
+	it("marks the chat unread itself when the turn broke off before its own end", async () => {
+		flags.turn.mockImplementation(async () => ({
+			ended: Promise.resolve({ finished: false, broken: true, error: { message: "broke off" } }),
+		}));
+		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
+		await runNow(person.user._id, schedule._id.toString());
+		expect(
+			(await collections.conversations.findOne({ _id: conversationId }))?.scheduledUnread
+		).toBe(true);
+	});
+
 	it("a turn refused before it starts (rate limit) is a failed run with its words", async () => {
 		flags.turn.mockRejectedValue({ status: 429, body: { message: "Too many messages" } });
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
