@@ -484,6 +484,7 @@ export function getEnabledBuiltinTools(params: {
 			createWebFetchStructuredBuiltin({
 				toolApprovalPolicy: params.toolApprovalPolicy,
 				approvedTools: params.approvedTools,
+				autoReview: params.autoReview,
 			})
 		);
 	}

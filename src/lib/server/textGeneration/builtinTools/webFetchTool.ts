@@ -531,6 +531,8 @@ export function createWebFetchBuiltin(
 	const failures = new Map<string, RememberedFailure>(subRun?.state?.failures);
 	// One set for the chat and its sub-agents.
 	const notPictures = (params.notPictures ??= new Set<string>());
+	// Addresses the reviewer let this sub-agent run read.
+	const reviewedUrls = new Set<string>();
 	// One fetch of an address at a time, so identical parallel calls share its outcome.
 	const inFlight = new Map<string, Promise<unknown>>();
 	const renderAvailable = params.renderAvailable === true;
@@ -598,7 +600,7 @@ export function createWebFetchBuiltin(
 				permanent: failure === "permanent",
 			});
 		}
-		// Its second call would be refused, not asked about.
+		// A sub-agent cannot ask the user about it.
 		if (notAPicture && subRun) return { error: NOT_A_PICTURE_SUB_AGENT_MESSAGE };
 		return file ? { ...result, extraUpdates: [fetchedPictureUpdate(file)] } : result;
 	};
@@ -612,6 +614,14 @@ export function createWebFetchBuiltin(
 				state: state as WebFetchRunState | undefined,
 				pageReads: shared,
 			}),
+		needsReview: (args) =>
+			params.autoReview === true &&
+			!params.approvedTools?.has(WEB_FETCH_TOOL_NAME) &&
+			webFetchNeedsApproval(args, params.allowedUrls, params.listedPictures),
+		reviewed: (args) => {
+			const url = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+			if (url) reviewedUrls.add(url);
+		},
 		usedUp: () => pageReads.used >= MAX_FETCHES_PER_TURN,
 		runState: (): WebFetchRunState => ({
 			uses,
@@ -635,10 +645,15 @@ export function createWebFetchBuiltin(
 				pictureOnly =
 					(params.listedPictures?.has(requested) ?? false) &&
 					!(params.autoReview ? granted : cleared);
-				// What was withheld from a sub-agent stays withheld.
-				const withheld =
-					subRun !== undefined && params.autoReview && !granted && notPictures.has(requested);
-				if ((!cleared && !pictureOnly) || withheld) {
+				// A sub-agent's loop asks the reviewer on Auto. The address may have stopped being a listed
+				// picture since the round was checked.
+				const unreviewed =
+					subRun !== undefined &&
+					params.autoReview === true &&
+					!granted &&
+					!pictureOnly &&
+					!reviewedUrls.has(requested);
+				if ((!cleared && !pictureOnly) || unreviewed) {
 					return {
 						error:
 							"That URL was not supplied by the user or returned by web_search, and was not approved.",

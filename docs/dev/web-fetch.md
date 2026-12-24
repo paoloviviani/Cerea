@@ -44,8 +44,10 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
 - That clears a picture only, read with one plain request (`directOnly`: no browser, no second spelling).
   Anything else the address gives is withheld (`pictureOnly`), the address leaves the set and the stored
   page (`notPictures`), and it asks while the page is kept, with a card that says it is not a picture. A
-  sub-agent is refused it. A redirect is followed like any fetch's; its target is not cleared for a fetch
-  of its own.
+  sub-agent is refused it, unless the reviewer allows it (Auto). A redirect is followed like any fetch's;
+  its target is not cleared for a fetch of its own.
+- A sub-agent's page reads follow the chat's rule. On Auto its loop puts to the reviewer what the chat's
+  gate would (`BuiltinTool.needsReview`), and refuses what the reviewer does not allow: no card.
 - The approval card names the site, shows the whole address and says why it asks (`approvalSummary.ts`,
   `webReadSummary`). "Picture" there is a guess from the address's ending.
 - `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never `<body>`

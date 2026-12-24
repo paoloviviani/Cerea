@@ -108,6 +108,8 @@ export async function performAccessibilitySnapshot(
 interface GatedToolParams {
 	toolApprovalPolicy?: "always-allow" | "manual";
 	approvedTools?: Set<string>;
+	/** Calls that need approval go to the reviewer first. */
+	autoReview?: boolean;
 }
 
 /**
@@ -128,6 +130,10 @@ export function createWebFetchStructuredBuiltin(
 ): BuiltinTool {
 	let uses = subRun?.state?.uses ?? 0;
 	const pageReads = subRun?.pageReads ?? { used: 0 };
+	// Addresses the reviewer let this sub-agent run read.
+	const reviewedUrls = new Set<string>();
+	const needsReview = () =>
+		params.autoReview === true && !params.approvedTools?.has(WEB_FETCH_STRUCTURED_TOOL_NAME);
 	const limit = subRun ? MAX_FETCHES_PER_TURN : MAX_STRUCTURED_SNAPSHOT_CALLS_PER_TURN;
 	return {
 		name: WEB_FETCH_STRUCTURED_TOOL_NAME,
@@ -136,6 +142,11 @@ export function createWebFetchStructuredBuiltin(
 				state: state as { uses: number } | undefined,
 				pageReads: shared,
 			}),
+		needsReview,
+		reviewed: (args) => {
+			const url = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
+			if (url) reviewedUrls.add(url);
+		},
 		usedUp: () => pageReads.used >= limit,
 		runState: () => ({ uses }),
 		definition: {
@@ -164,7 +175,8 @@ export function createWebFetchStructuredBuiltin(
 		async execute(args, _ctx) {
 			const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
 			if (!requested) return { error: "The page URL must be a valid HTTPS URL." };
-			if (!isCleared(WEB_FETCH_STRUCTURED_TOOL_NAME, params)) {
+			const unreviewed = subRun !== undefined && needsReview() && !reviewedUrls.has(requested);
+			if (!isCleared(WEB_FETCH_STRUCTURED_TOOL_NAME, params) || unreviewed) {
 				return { error: "That call was not approved." };
 			}
 			if (pageReads.used >= limit) {

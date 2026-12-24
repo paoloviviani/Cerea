@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Helpers follow the chat's approval setting when they read pages.** On Auto, a helper skips a page the reviewing model does not allow, without a card. No action needed on update.
 - **Some JPEG pictures no longer make a Word file fail.** A JPEG written without the usual header, as some cameras and programs do, stopped the whole document. A picture that Word cannot take is now named in the message. No action needed on update.
 - **The assistant can fetch pictures.** Given the address of a picture (PNG, JPEG, GIF, WebP or AVIF, up to 10 MB), it saves it as a file of the chat, which it can put in a Word, PowerPoint or Excel document. A page it reads now also lists the addresses of its main pictures. It gets the main pictures of a page it read in the chat without asking for approval; other addresses ask as before, and blocked addresses stay blocked. No action needed on update.
 - **The approval card for a web page or a picture says what it is for.** It names the site, shows the whole address and says why it asks, instead of "Use web_fetch". No action needed on update.

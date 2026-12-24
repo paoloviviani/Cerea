@@ -178,7 +178,7 @@ describe("web_fetch builtin", () => {
 			expect((await run(tool, other)).resultText).toContain("text");
 		});
 
-		it("keeps it from a sub-agent for the rest of its run", async () => {
+		it("tells a sub-agent to go on without it, and has the next call reviewed on Auto", async () => {
 			const main = createWebFetchBuiltin({
 				allowedUrls: new Set(),
 				listedPictures: new Set([photo]),
@@ -188,11 +188,16 @@ describe("web_fetch builtin", () => {
 			const tool = main.forSubAgent?.(undefined, { used: 0 });
 			const next = main.forSubAgent?.(undefined, { used: 0 });
 			if (!tool || !next) throw new Error("no sub-agent instance");
+			expect(tool.needsReview?.({ url: photo })).toBe(false);
 			fetchPage.mockImplementation(async (url: string) => htmlAt(url, "<p>text</p>"));
 			expect((await run(tool, photo)).error).toContain("Go on without it");
-			expect((await run(tool, photo)).error).toContain("was not approved");
+			expect(tool.needsReview?.({ url: photo })).toBe(true);
+			expect(next.needsReview?.({ url: photo })).toBe(true);
+			// Checked as a listed picture before it stopped being one: refused, unless reviewed.
 			expect((await run(next, photo)).error).toContain("was not approved");
 			expect(fetchPage).toHaveBeenCalledTimes(1);
+			next.reviewed?.({ url: photo });
+			expect((await run(next, photo)).resultText).toContain("text");
 		});
 
 		it("reads it in full when the user allowed the tool for the chat", async () => {
