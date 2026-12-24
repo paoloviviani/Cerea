@@ -77,6 +77,14 @@ export class AgentTimeline {
 	private dirty = new Set<string>();
 	/** Approvals that belong to no message, by id. */
 	private loose = new Map<string, AgentUpdate>();
+	/** The answer each of those was first shown on, where it stays. */
+	private pins = new Map<string, string>();
+	/** Answers to draw again. */
+	private touched = new Set<string>();
+	/** What was made of each update, and of each length covered: an object that did not change is
+	 * given again, so that what draws it does not. */
+	private made = new WeakMap<object, MessageUpdate[]>();
+	private covers = new Map<number, MessageUpdate>();
 	/** The message holding each approval. */
 	private asked = new Map<string, string>();
 	/** What was last told of each ask, to tell it once. */
@@ -135,10 +143,14 @@ export class AgentTimeline {
 			case "approval":
 				this.approval(data as unknown as AgentUpdate & { messageId?: string });
 				return [];
-			case "state":
+			case "state": {
 				this.turn = data as unknown as TurnData;
 				this.turnTold = true;
+				// Noted at once: the next prompt and its `running` may arrive before this is drawn.
+				const run = runningState(this.turn.state) ? undefined : this.target();
+				if (run) this.ended.add(run.id);
 				return [];
+			}
 			case "usage":
 				return [{ type: "usage", usage: data }];
 			case "queued":
@@ -178,15 +190,29 @@ export class AgentTimeline {
 	flush(): AgentStreamUpdate[] {
 		if (!this.changed) return [];
 		const target = this.target();
+		if (target) {
+			for (const id of this.loose.keys()) {
+				if (!this.pins.has(id)) this.pins.set(id, target.id);
+			}
+		}
 		if (target?.id !== this.holder) {
-			const previous = this.holder === undefined ? undefined : this.runOf(this.holder);
-			if (previous) this.mark(previous);
+			if (this.holder !== undefined) this.touched.add(this.holder);
 			if (target) this.mark(target);
 		} else if (this.turnTold && target) this.mark(target);
 		this.holder = target?.id;
 		if (target && this.turn) {
 			if (!runningState(this.turn.state)) this.ended.add(target.id);
 			else if (target.end === this.list.length - 1) this.ran.add(target.id);
+		}
+
+		const unbegun: Run[] = [];
+		for (const id of this.touched) {
+			const run = this.runOf(id);
+			if (run) this.mark(run);
+			else if (id !== target?.id) {
+				const bare = this.unbegun(id);
+				if (bare) unbegun.push(bare);
+			}
 		}
 
 		const starts = new Set<number>();
@@ -201,14 +227,16 @@ export class AgentTimeline {
 		for (const start of [...starts].sort((a, b) => a - b)) {
 			messages.push(...this.build(start, target));
 		}
-		// An answer not begun, under the newest prompt.
-		if (target && target.end < target.start) {
-			const answer = this.answer(target, target);
+		// An answer not begun, under the newest prompt, and any such that changed.
+		if (target && target.end < target.start) unbegun.push(target);
+		for (const run of unbegun) {
+			const answer = this.answer(run, target);
 			if (answer) messages.push(answer);
 		}
 		const turn = this.turnTold;
 		const asks = this.asks.splice(0);
 		this.dirty.clear();
+		this.touched.clear();
 		this.turnTold = false;
 		return [
 			{
@@ -225,6 +253,9 @@ export class AgentTimeline {
 		this.at.clear();
 		this.dirty.clear();
 		this.loose.clear();
+		this.pins.clear();
+		this.touched.clear();
+		this.covers.clear();
 		this.asked.clear();
 		this.told.clear();
 		this.asks = [];
@@ -318,14 +349,17 @@ export class AgentTimeline {
 			if (i < 0) holder.updates.push(update);
 			else holder.updates[i] = { ...update, afterPart: holder.updates[i].afterPart };
 			this.loose.delete(update.id);
+			this.pins.delete(update.id);
 			this.dirty.add(holder.id);
 			this.noteAsk(update, holder.id);
 			return;
 		}
 		this.loose.set(update.id, update);
 		this.noteAsk(update);
+		const pinned = this.pins.get(update.id);
 		const last = this.list.at(-1);
-		if (last) this.dirty.add(last.id);
+		if (pinned !== undefined) this.touched.add(pinned);
+		else if (last) this.dirty.add(last.id);
 		// Nothing to hang it on yet: the turn that asked has no message.
 		this.turnTold = true;
 	}
@@ -378,6 +412,14 @@ export class AgentTimeline {
 			i = run.start;
 		}
 		return undefined;
+	}
+
+	/** The answer under a prompt that nothing has been written to. */
+	private unbegun(id: string): Run | undefined {
+		if (!id.startsWith("agent:after:")) return undefined;
+		const i = this.at.get(id.slice("agent:after:".length));
+		if (i === undefined || this.list[i + 1]?.role === "assistant") return undefined;
+		return { id, start: i + 1, end: i };
 	}
 
 	private mark(run: Run): void {
@@ -466,15 +508,27 @@ export class AgentTimeline {
 		const cover = (count: number) => {
 			while (passed < Math.min(count, pieces.length)) passedLength += pieces[passed++].length;
 			if (passedLength <= covered) return;
-			updates.push({ type: MessageUpdateType.Stream, token: "", len: passedLength - covered });
+			const len = passedLength - covered;
+			let record = this.covers.get(len);
+			if (!record) {
+				record = { type: MessageUpdateType.Stream, token: "", len };
+				this.covers.set(len, record);
+			}
+			updates.push(record);
 			covered = passedLength;
 		};
 		let parts = 0;
 		const own = (update: AgentUpdate) => {
-			if (update.type === "approval") updates.push(...askUpdates(update));
-			else if (update.type !== "compaction") {
-				updates.push(storedUpdate(update as Update, () => content));
+			if (update.type === "compaction") return;
+			let drawn = this.made.get(update);
+			if (!drawn) {
+				drawn =
+					update.type === "approval"
+						? askUpdates(update)
+						: [storedUpdate(update as Update, () => content)];
+				this.made.set(update, drawn);
 			}
+			updates.push(...drawn);
 		};
 		messages.forEach((message, i) => {
 			for (const update of message.updates) {
@@ -484,21 +538,22 @@ export class AgentTimeline {
 			parts += written[i].length;
 		});
 		const holds = target?.id === run.id;
-		// The target is the newest answer: the asks of no message hang on it.
-		if (holds) for (const update of this.loose.values()) own(update);
+		for (const [id, update] of this.loose) if (this.pins.get(id) === run.id) own(update);
 		let state: MessageTurnStateUpdate | undefined;
 		if (holds && this.turn) {
 			const { state: name, serverNow, reason, retry } = this.turn;
 			const running = runningState(name);
 			// A failure the message itself records is not said twice.
 			if (running || !updates.some((u) => u.type === MessageUpdateType.TurnState)) {
-				state = {
+				const before = this.made.get(this.turn)?.[0] as MessageTurnStateUpdate | undefined;
+				state = before ?? {
 					type: MessageUpdateType.TurnState,
 					state: running ? "running" : (name as "done" | "failed"),
 					serverNow,
 					...(reason ? { reason } : {}),
 					...(retry ? { retry } : {}),
 				};
+				this.made.set(this.turn, [state]);
 			}
 		}
 		const worth =

@@ -87,22 +87,35 @@ const FRAME_FIELDS = [
 	"machineMessageId",
 ] as const;
 
+/** The held copy of each update a transcript frame gave, so that one given again stays itself and
+ * what draws it is left alone. */
+const held = new WeakMap<MessageUpdate, MessageUpdate>();
+
 /** Looked for from the end, where a live transcript changes. */
 function upsert(messages: Message[], next: Message, after: string | undefined): void {
-	const at = messages.findLastIndex((message) => message.id === next.id);
+	let at = messages.findLastIndex((message) => message.id === next.id);
 	if (at < 0) {
 		const above =
 			after === undefined ? -1 : messages.findLastIndex((message) => message.id === after);
-		if (above < 0) messages.push(next);
-		else messages.splice(above + 1, 0, next);
-		return;
+		at = above < 0 ? messages.length : above + 1;
+		messages.splice(at, 0, next);
+	} else {
+		// In place, field by field, so only what changed renders again.
+		const message = messages[at] as unknown as Record<string, unknown>;
+		for (const field of FRAME_FIELDS) {
+			const value =
+				field === "updates"
+					? next.updates?.map((update) => held.get(update) ?? update)
+					: next[field];
+			if (value === undefined) delete message[field];
+			else message[field] = value;
+		}
 	}
-	// In place, field by field, so only what changed renders again.
-	const held = messages[at] as unknown as Record<string, unknown>;
-	for (const field of FRAME_FIELDS) {
-		if (next[field] === undefined) delete held[field];
-		else held[field] = next[field];
-	}
+	// Read back: in the browser what is held is a proxy of what was given.
+	const stored = messages[at].updates;
+	next.updates?.forEach((update, i) => {
+		if (stored) held.set(update, stored[i]);
+	});
 }
 
 export async function consumeAgentUpdates(

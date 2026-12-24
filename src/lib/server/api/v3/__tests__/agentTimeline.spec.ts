@@ -34,6 +34,7 @@ const { testRequest } = await import("#lib/server/__tests__/testRequest.ts");
 const { appToken, call, twoUsers } = await import("./apiHarness.ts");
 const harness = await import("./agentStreamHarness.ts");
 const { AgentTimeline, pageFrames } = await import("#lib/code/agentTimeline.ts");
+const { AgentTranscript } = await import("../serialize/agentTimeline.ts");
 const { consumeAgentUpdates } = await import("#lib/utils/consumeAgentUpdates.ts");
 
 const events = await import("../../../../../routes/api/v3/agents/events/+server.ts");
@@ -1685,5 +1686,24 @@ describe("a tool call with nothing cut", () => {
 		expect(JSON.stringify((await pages(s)).items)).not.toContain(long);
 		const res = await whole(s, "a1", "child-1");
 		expect(JSON.stringify(res.body.updates)).toContain(long);
+	});
+});
+
+describe("an ask that belongs to no message", () => {
+	it("is sent answered with the request it was, so that its card can still be drawn", async () => {
+		const transcript = new AgentTranscript({ sessionId: "s1", web: true });
+		const sent = async (update: Record<string, unknown>) =>
+			(await transcript.apply([{ update: update as never }])).flatMap((e) =>
+				e.event === "approval" ? [e.data.web] : []
+			);
+		const request = { elicitationId: "perm-9", childSessionId: "child", message: "Run it?" };
+		await sent({ type: "elicitation", subtype: "request", request });
+		const [web] = await sent({
+			type: "elicitation",
+			subtype: "resolved",
+			elicitationId: "perm-9",
+			action: "accept",
+		});
+		expect(web).toMatchObject({ subtype: "resolved", asked: request });
 	});
 });

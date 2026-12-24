@@ -191,4 +191,59 @@ describe("AgentTimeline", () => {
 		);
 		expect(cards).toEqual(["two"]);
 	});
+
+	const looseAsk = (approvalState: "pending" | "closed") => {
+		const { messageId: _, ...rest } = approval(approvalState);
+		return rest;
+	};
+	const asksShown = (m: Message | undefined) =>
+		(m?.updates ?? []).flatMap((u) => (u.type === "elicitation" ? [u.subtype] : []));
+
+	it("leaves an ask of no message on the answer it first hung on", async () => {
+		const r = reader();
+		await r.take("message", message("u1", "user", "Go"));
+		await r.take("message", message("a1", "assistant", "One"));
+		await r.take("approval", looseAsk("pending"));
+		await r.take("message", message("u2", "user", "Again"));
+		await r.take("message", message("a2", "assistant", "Two"));
+		await r.take("state", state("running"));
+		expect(asksShown(r.messages[1])).toEqual(["request"]);
+		expect(asksShown(r.messages[3])).toEqual([]);
+		await r.take("approval", looseAsk("closed"));
+		expect(asksShown(r.messages[1])).toEqual(["resolved"]);
+		expect(asksShown(r.messages[3])).toEqual([]);
+	});
+
+	it("takes running off an answer that ended in the same paint as the next prompt", async () => {
+		const r = reader();
+		await r.take("message", message("u1", "user", "Go"));
+		await r.take("message", message("a1", "assistant", "Done"));
+		await r.take("state", state("running"));
+		r.timeline.apply("state", state("done"));
+		r.timeline.apply("message", structuredClone(message("u2", "user", "Again")));
+		await r.take("state", state("running"));
+		expect(r.messages.map((m) => m.from)).toEqual(["user", "assistant", "user", "assistant"]);
+		expect(states(r.messages[1])).toEqual([]);
+		expect(states(r.messages[3])).toEqual(["running"]);
+	});
+
+	it("keeps the updates that did not change as text is added to their answer", async () => {
+		const r = reader();
+		const tool = {
+			type: "tool",
+			subtype: "call",
+			id: "t1",
+			afterPart: 1,
+			tool: { uuid: "t1", call: { name: "bash", parameters: { command: "ls" } } },
+		};
+		await r.take("message", message("a1", "assistant", "Look", [tool]));
+		await r.take("state", state("running"));
+		const before = [...(r.messages[0].updates ?? [])];
+		await r.take("partDelta", { messageId: "a1", id: "a1-p", text: " here" });
+		const after = r.messages[0].updates ?? [];
+		expect(r.messages[0].content).toBe("Look here");
+		for (const type of ["tool", "turnState"]) {
+			expect(after.find((u) => u.type === type)).toBe(before.find((u) => u.type === type));
+		}
+	});
 });
