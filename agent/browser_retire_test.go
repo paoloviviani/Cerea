@@ -1,16 +1,21 @@
+//go:build unix
+
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
 const connectEntry = `{"command": "/opt/cerea/galopin", "args": ["browser", "mcp-launch", "--connect-file", "/a/cdp-endpoint", "--state-dir", "/s"]}`
 
-const standaloneEntry = `{"command": "node", "args": ["/s/browser/playwright-mcp/cli.js", "--user-data-dir", "/s/browser/playwright-profile"]}`
+// As every released galopin wrote it: the description names 'galopin browser'.
+const standaloneEntry = `{"command": "node", "args": ["/s/browser/playwright-mcp/cli.js", "--user-data-dir", "/s/browser/playwright-profile"], "description": "Browser for Cerea's chat, Playwright MCP (managed by 'galopin browser'; do not edit)"}`
 
 // installed lays out what an older galopin's browser leaves in its state directory.
 func installed(t *testing.T, state, info string) browserPaths {
@@ -59,15 +64,16 @@ func readFile(t *testing.T, path string) string {
 func TestRetireRemovesOnlyTheStandaloneBrowserAndKeepsTheSignIns(t *testing.T) {
 	for _, tc := range []struct{ name, entry, key string }{
 		{"playwright with its own profile", standaloneEntry, playwrightConnectorName},
-		{"disabled", `{"command": "node", "disabled": true}`, playwrightConnectorName},
-		{"not an object", `null`, playwrightConnectorName},
-		{"the retired runtime", `{"command": "node", "args": ["cerea-browser.mjs"]}`, legacyBrowserConnectorName},
-		{"the retired runtime in the app", `{"command": "node", "args": ["cerea-browser.mjs", "--connect-file", "/a"]}`, legacyBrowserConnectorName},
+		{"disabled", `{"command": "node", "disabled": true, "description": "Browser for Cerea's chat (managed by 'galopin browser')"}`, playwrightConnectorName},
+		{"the retired runtime", `{"command": "node", "args": ["cerea-browser.mjs"], "description": "Browser for Cerea's browse tool (managed by 'galopin browser'; do not edit)"}`, legacyBrowserConnectorName},
+		{"the retired runtime in the app", `{"command": "node", "args": ["cerea-browser.mjs", "--connect-file", "/a"], "description": "Browser for Cerea's browse tool, in the Cerea desktop app (managed by 'galopin browser'; do not edit)"}`, legacyBrowserConnectorName},
+		{"its args in galopin's browser folder", `{"command": "node", "args": ["$STATE/browser/runtime/cerea-browser.mjs"]}`, legacyBrowserConnectorName},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := t.TempDir()
 			p := installed(t, state, `{"node":"node"}`)
 			mcp := filepath.Join(state, "mcp.json")
+			tc.entry = strings.ReplaceAll(tc.entry, "$STATE", state)
 			before := "{\n  \"keep\": [1, 2],\n  \"mcpServers\": {\n    \"notes\": {\"command\":   \"x\"},\n    \"" + tc.key + "\": " + tc.entry + "\n  }\n}\n"
 			writeMode(t, mcp, before, 0o640)
 			lines := retire(mcp, state)
@@ -78,12 +84,12 @@ func TestRetireRemovesOnlyTheStandaloneBrowserAndKeepsTheSignIns(t *testing.T) {
 			if st, _ := os.Stat(mcp); st.Mode().Perm() != 0o640 {
 				t.Errorf("mode %v", st.Mode())
 			}
-			for _, gone := range []string{p.browsers, p.pwDir, p.pwInfo, p.oldRuntime, p.oldKey, p.oldInfo} {
+			for _, gone := range []string{p.browsers, p.oldRuntime, p.oldKey, p.oldInfo} {
 				if there(gone) {
 					t.Errorf("%s is still there", gone)
 				}
 			}
-			for _, kept := range []string{filepath.Join(p.pwProfile, "f"), filepath.Join(p.oldProfile, "f"), p.pwOut} {
+			for _, kept := range []string{filepath.Join(p.pwProfile, "f"), filepath.Join(p.oldProfile, "f"), p.pwOut, p.pwDir, p.pwInfo} {
 				if !there(kept) {
 					t.Errorf("%s was deleted", kept)
 				}
@@ -115,10 +121,12 @@ func TestRetireLeavesTheDesktopAppsEntryAsItIs(t *testing.T) {
 	}
 }
 
-func TestRetireKeepsPlaywrightMCPWhileTheAppUsesIt(t *testing.T) {
+// What the app shares is never deleted: its setup runs beside this and may not have written yet.
+func TestRetireNeverDeletesWhatTheAppRuns(t *testing.T) {
 	for name, tc := range map[string]struct{ info, servers string }{
-		"the app's entry beside the retired one": {`{}`, `"cerea-playwright": ` + connectEntry + `, "cerea-browser": {"command": "n"}`},
+		"the app's entry beside the retired one": {`{}`, `"cerea-playwright": ` + connectEntry + `, "cerea-browser": {"command": "n", "description": "(managed by 'galopin browser')"}`},
 		"set up for the app, an old entry":       {`{"connectFile":"/a/cdp-endpoint"}`, `"cerea-playwright": ` + standaloneEntry},
+		"no connect file recorded yet":           {`{}`, `"cerea-playwright": ` + standaloneEntry},
 	} {
 		t.Run(name, func(t *testing.T) {
 			state := t.TempDir()
@@ -130,6 +138,146 @@ func TestRetireKeepsPlaywrightMCPWhileTheAppUsesIt(t *testing.T) {
 				t.Error("the wrong software was removed")
 			}
 		})
+	}
+}
+
+func TestRetireLeavesAServerTheUserWroteAndSaysSoOnce(t *testing.T) {
+	for _, name := range []string{playwrightConnectorName, legacyBrowserConnectorName} {
+		t.Run(name, func(t *testing.T) {
+			state := t.TempDir()
+			p := installed(t, state, `{}`)
+			mcp := filepath.Join(state, "mcp.json")
+			body := `{"mcpServers": {"` + name + `": {"command": "npx", "args": ["@playwright/mcp", "--user-data-dir", "/home/me/browser"], "description": "mine"}}}`
+			writeMode(t, mcp, body, 0o600)
+			first, second := retire(mcp, state), retire(mcp, state)
+			if readFile(t, mcp) != body {
+				t.Errorf("the user's entry was changed: %s", readFile(t, mcp))
+			}
+			if !there(p.browsers) || !there(p.oldRuntime) {
+				t.Error("software was removed")
+			}
+			if len(first) != 1 || !strings.Contains(first[0], "not written by galopin") || !strings.Contains(first[0], name) || len(second) != 0 {
+				t.Errorf("log: %q then %q", first, second)
+			}
+			mc := &machine{}
+			if listed := mc.startConnectors(state, mcp).List(); len(listed) != 0 {
+				for _, s := range listed {
+					if s.Name == name {
+						t.Errorf("%s is offered", name)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Cloud environments' agents download browsers into galopin's old folder for them.
+func TestRetireKeepsTheBrowsersAnAgentUses(t *testing.T) {
+	for name, set := range map[string]func(browserPaths){
+		"a cloud environment": func(browserPaths) { t.Setenv("GALOPIN_HOSTED", "1") },
+		"the path is in use":  func(p browserPaths) { t.Setenv("PLAYWRIGHT_BROWSERS_PATH", p.browsers) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GALOPIN_HOSTED", "")
+			state := t.TempDir()
+			p := installed(t, state, `{}`)
+			set(p)
+			mcp := filepath.Join(state, "mcp.json")
+			writeMode(t, mcp, `{"mcpServers": {"cerea-playwright": `+standaloneEntry+`}}`, 0o600)
+			retire(mcp, state)
+			if strings.Contains(readFile(t, mcp), "cerea-playwright") || there(p.oldRuntime) {
+				t.Error("nothing was retired")
+			}
+			if !there(filepath.Join(p.browsers, "f")) {
+				t.Error("the agents' browsers were deleted")
+			}
+		})
+	}
+}
+
+// The desktop app runs `browser setup` and `enable` while `galopin run` starts: they land between
+// retire's look at mcp.json and its edit.
+func TestRetireDoesNotUndoAnEnableThatRunsBeside(t *testing.T) {
+	for _, old := range []string{playwrightConnectorName, legacyBrowserConnectorName} {
+		t.Run(old, func(t *testing.T) {
+			r := newBrowserRig(t)
+			r.env.executable = func() (string, error) { return "/opt/cerea/galopin", nil }
+			p := installed(t, r.state, `{}`)
+			writeMode(t, r.mcp, `{"mcpServers": {"`+old+`": `+standaloneEntry+`}}`, 0o600)
+			cf := r.appFile()
+			ran := false
+			retireBeforeEdit = func() {
+				if ran {
+					return
+				}
+				ran = true
+				if err := r.run(t, "setup", "--connect-file", cf); err != nil {
+					t.Fatal(err)
+				}
+				if err := r.run(t, "enable", "--connect-file", cf); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() { retireBeforeEdit = nil })
+			retire(r.mcp, r.state)
+			if !ran {
+				t.Fatal("the hook did not run")
+			}
+			if got := argAfter(pwEntry(t, r).Args, "--connect-file"); got != cf {
+				t.Errorf("the app's entry: %q", got)
+			}
+			if !there(p.pwCLI) || !there(p.pwInfo) {
+				t.Error("the app's engine was removed")
+			}
+		})
+	}
+}
+
+// Every edit of mcp.json holds the lock from its read to its write.
+func TestEditsOfMcpJsonAreLockedFromReadToWrite(t *testing.T) {
+	dir := t.TempDir()
+	mcp := filepath.Join(dir, "mcp.json")
+	writeMode(t, mcp, `{"mcpServers": {"cerea-playwright": `+standaloneEntry+`}}`, 0o600)
+	held := 0
+	mcpEditRead = func() {
+		f, err := os.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); errors.Is(err, syscall.EWOULDBLOCK) {
+			held++
+		}
+	}
+	t.Cleanup(func() { mcpEditRead = nil })
+	retire(mcp, dir)
+	if _, err := editMcpServers(mcp, playwrightConnectorName, []byte(connectEntry)); err != nil {
+		t.Fatal(err)
+	}
+	if held != 2 {
+		t.Errorf("the lock was held in %d of 2 edits", held)
+	}
+}
+
+// disable takes the installed Playwright MCP away, unless the desktop app set it up.
+func TestDisableRemovesPlaywrightMCPOnlyWithoutAConnectFile(t *testing.T) {
+	for info, stays := range map[string]bool{`{}`: false, `{"connectFile":"/a/cdp-endpoint"}`: true} {
+		r := newBrowserRig(t)
+		p := installed(t, r.state, info)
+		if err := r.run(t, "disable"); err != nil {
+			t.Fatal(err)
+		}
+		if there(p.pwDir) != stays || there(p.pwInfo) != stays {
+			t.Errorf("%s: playwright-mcp there: %v", info, there(p.pwDir))
+		}
+	}
+}
+
+func TestConnectModeAcceptsBothSpellingsOfTheFlag(t *testing.T) {
+	for _, args := range [][]string{{"browser", "mcp-launch", "--connect-file", "/a"}, {"browser", "mcp-launch", "--connect-file=/a"}} {
+		if isStandaloneBrowser(playwrightConnectorName, args) {
+			t.Errorf("%v is not seen as connect mode", args)
+		}
 	}
 }
 

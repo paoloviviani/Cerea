@@ -59,8 +59,8 @@ Usage:
   enable   Offer the app's browser panel to Cerea as the local connector "cerea-playwright" (added
            to mcp.json). The entry starts 'galopin browser mcp-launch', which reads the app's
            per-start endpoint when the channel opens. That secret is never written to mcp.json.
-  disable  Remove the connector from mcp.json. A profile left by an older galopin is kept unless
-           --remove-profile is given.
+  disable  Remove the connector from mcp.json, and the installed @playwright/mcp unless the desktop
+           app set it up. A profile left by an older galopin is kept unless --remove-profile is given.
   status   Say whether the browser is installed, offered to Cerea and answering.
 
 setup and enable need the app's connect file: give --connect-file, or run them on a computer the
@@ -281,6 +281,15 @@ func browserDisable(env *browserEnv, f browserFlags) error {
 		env.say("The browser was not enabled: nothing to remove.")
 	}
 	_ = os.Remove(p.oldKey)
+	// The desktop app's Playwright MCP stays. Without its connect file, what is installed served the
+	// browser galopin used to run.
+	if info, err := readPlaywrightInfo(p); err != nil || info.ConnectFile == "" {
+		for _, path := range []string{p.pwDir, p.pwInfo} {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+	}
 	for _, profile := range []string{p.oldProfile, p.pwProfile} {
 		if f.removeProfile {
 			if _, err := os.Stat(profile); err != nil {

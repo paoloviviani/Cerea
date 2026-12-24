@@ -106,7 +106,7 @@ func TestPlaywrightEngineFlagsAreChecked(t *testing.T) {
 func TestBrowserStatusNamesTheEngine(t *testing.T) {
 	r := newBrowserRig(t)
 	rigWithLauncher(t, r)
-	_ = os.WriteFile(r.mcp, []byte(`{"mcpServers":{"cerea-playwright":{"command":"node","args":["--user-data-dir","/x"]}}}`), 0o600)
+	_ = os.WriteFile(r.mcp, []byte(`{"mcpServers":{"cerea-playwright":{"command":"node","args":["--user-data-dir","/x"],"description":"(managed by 'galopin browser')"}}}`), 0o600)
 	if err := r.run(t, "status"); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestPlaywrightSetupInstallsOnlyTheMCPAndEnableWritesTheLauncherEntry(t *tes
 		t.Fatalf("%+v %v", info, err)
 	}
 	// enable, with nothing said: the recorded connect file makes it the app's browser.
-	if err := os.WriteFile(r.mcp, []byte(`{"mcpServers":{"cerea-browser":{"command":"old"}}}`), 0o600); err != nil {
+	if err := os.WriteFile(r.mcp, []byte(`{"mcpServers":{"cerea-browser":{"command":"old","description":"(managed by 'galopin browser')"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.run(t, "enable"); err != nil {

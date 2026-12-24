@@ -766,8 +766,10 @@ async function ensureAppBrowser(why: "pair" | "start" | "user"): Promise<string>
 	if (!p || !bridgeServer || !galopin.paired()) return "";
 	const file = bridgeServer.endpointFile(p.id);
 	if (!file) return "";
-	const { browser: owner } = mcpSummary(join(galopin.configDir(), "mcp.json"), file);
-	if (owner === "app") return why === "user" ? "The app's browser is already in use." : "";
+	const { browser: owner, engineMissing } = mcpSummary(join(galopin.configDir(), "mcp.json"), file);
+	// The entry alone is not the browser: setup runs again when what it installed is gone.
+	if (owner === "app" && !engineMissing)
+		return why === "user" ? "The app's browser is already in use." : "";
 	if (owner === "other") {
 		if (why !== "user" && browserDeclined.has(p.id)) return "";
 		const ok = await confirm(

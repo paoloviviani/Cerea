@@ -305,7 +305,8 @@ give**, each with a check or a cross and its one action, from facts the main pro
   profile's or install's connect file is shown as not this app's, and replaced only after a dialog (a
   "no" is remembered until the user presses **Use this app's browser**). Anything else, a browser an
   older galopin ran by itself included, counts as none: the app registers its own with no question
-  (galopin runs no browser of its own and removes such an entry at start).
+  (galopin runs no browser of its own and removes such an entry it wrote at start). `setup` also runs
+  again when the entry is the app's but the installed Playwright MCP or `playwright.json` is gone.
   The app needs the galopin it ships (there is no `--engine` flag).
 - **Folders**: `galopin files list --json` / `add` / `remove` / `set`, each with the profile's
   `--creds`, through the validated `files:*` channels. The folder picker is opened by the main
@@ -520,8 +521,8 @@ channel open the launcher reads the per-start endpoint (0600, new at each app st
 pinned `@playwright/mcp` with `PLAYWRIGHT_MCP_CDP_ENDPOINT=ws+unix://<socket>:/cdp/<secret>` in its
 environment (not its arguments, which `ps` shows to other users), `--no-webmcp`, no `--caps`,
 `--output-dir <state>/browser/playwright-out`. The socket is 0600 and the secret per profile; `mcp.json`, galopin's output and the
-app's log never hold it. Without a connect file (CLI, standalone) the engine keeps its own-profile
-launch. The connect file is `--connect-file`, or what the app's own setup recorded. Every bridge rule applies unchanged: the deny-by-default `cdpPolicy`, the Cerea
+app's log never hold it. The connect file is `--connect-file`, or what the app's own
+setup recorded; without one `setup` and `enable` refuse, since galopin runs no browser of its own. Every bridge rule applies unchanged: the deny-by-default `cdpPolicy`, the Cerea
 window unreachable, the navigation guard, one runtime connection at a time (a newcomer is refused
 while a task is active; `setup` and `enable` replace a retired `cerea-browser` entry).
 

@@ -6,6 +6,7 @@ import {
 	browserOwner,
 	dedupeLog,
 	engineInstalled,
+	engineMissing,
 	mcpSummary,
 	signInState,
 	toolsInfo,
@@ -111,22 +112,43 @@ describe("connectors and the browser", () => {
 	it("counts connectors without the browser entries", () => {
 		const d = mkdtempSync(join(tmpdir(), "mcp-"));
 		const f = join(d, "mcp.json");
-		expect(mcpSummary(f)).toEqual({ connectors: 0, browser: "none" });
+		expect(mcpSummary(f)).toEqual({ connectors: 0, browser: "none", engineMissing: false });
 		writeFileSync(f, "{bad");
-		expect(mcpSummary(f)).toEqual({ connectors: 0, browser: "none" });
+		expect(mcpSummary(f)).toEqual({ connectors: 0, browser: "none", engineMissing: false });
 		expect(mcpSummary(file({ notes: {}, "cerea-browser": {}, files: {} }))).toEqual({
 			connectors: 2,
 			browser: "none",
+			engineMissing: false,
 		});
 		expect(mcpSummary(file({ notes: {}, "cerea-playwright": appEntry }), connect)).toEqual({
 			connectors: 1,
 			browser: "app",
+			engineMissing: true,
 		});
 	});
 
 	it("takes a standalone browser for none, so the app registers its own over it", () => {
 		expect(mcpSummary(file({ "cerea-playwright": standalone }), connect).browser).toBe("none");
 		expect(mcpSummary(file({ "cerea-browser": appEntry }), connect).browser).toBe("none");
+	});
+
+	it("sees that what the app's entry runs is gone, so that setup runs again", () => {
+		const state = "/ud/galopin";
+		const entry = { args: ["browser", "mcp-launch", "--state-dir", state] };
+		const cli = `${state}/browser/playwright-mcp/node_modules/@playwright/mcp/cli.js`;
+		const info = `${state}/browser/playwright.json`;
+		const have = (...files: string[]) => engineMissing(entry, (p) => files.includes(p));
+		expect(have(cli, info)).toBe(false);
+		expect(have(info)).toBe(true);
+		expect(have(cli)).toBe(true);
+		expect(engineMissing({ args: [`--state-dir=${state}`] }, () => false)).toBe(true);
+		expect(engineMissing(undefined, () => false)).toBe(false);
+	});
+
+	it("reads --connect-file=PATH as connect mode too", () => {
+		const entry = { args: ["browser", "mcp-launch", `--connect-file=${connect}`] };
+		expect(browserOwner(entry, connect)).toBe("app");
+		expect(browserOwner(entry, "/elsewhere")).toBe("other");
 	});
 
 	it("reports the browser as the app's only when its connect file is this profile's", () => {

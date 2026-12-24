@@ -199,8 +199,7 @@ func playwrightEnableDesktop(env *browserEnv, p browserPaths, connectFile string
 		Cwd:          p.pwOut,
 	}
 	raw, _ := json.Marshal(entry)
-	// What an older galopin set up goes first: playwright.json already records the connect file, so
-	// the installed Playwright MCP stays.
+	// What an older galopin set up goes first.
 	retireStandaloneBrowser(env.mcpPath, env.stateDir, env.say)
 	if _, err := editMcpServers(env.mcpPath, playwrightConnectorName, raw); err != nil {
 		return err
@@ -256,6 +255,13 @@ func playwrightLaunch(env *browserEnv, f browserFlags) error {
 	return env.exec(info.Node, argv, append(envv, "PLAYWRIGHT_MCP_CDP_ENDPOINT="+endpoint))
 }
 
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 func playwrightStatus(ctx context.Context, env *browserEnv) error {
 	p := pathsFor(env.stateDir)
 	line := func(k, v string) { env.say("%-12s %s", k+":", v) }
@@ -264,8 +270,10 @@ func playwrightStatus(ctx context.Context, env *browserEnv) error {
 	if entries, err := mcpconn.Load(env.mcpPath, os.LookupEnv); err == nil {
 		for _, e := range entries {
 			switch {
-			case isStandaloneBrowser(e.Name, e.Args):
+			case isStandaloneBrowser(e.Name, e.Args) && writtenByGalopin(deref(e.Description), e.Args, env.stateDir):
 				line("old browser", fmt.Sprintf("%q is a browser an older galopin ran; it is not offered to Cerea, and galopin removes it when it starts", e.Name))
+			case isStandaloneBrowser(e.Name, e.Args):
+				line("other server", fmt.Sprintf("%q was not written by galopin; it is not offered to Cerea, because that name is kept for the Cerea browser", e.Name))
 			case e.Name == playwrightConnectorName:
 				entry = e
 			}

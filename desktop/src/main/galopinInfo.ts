@@ -82,6 +82,35 @@ export function toolsInfo(opts: {
 	}));
 }
 
+/** A flag's value in a server entry's arguments, as `--flag value` or `--flag=value`. */
+function flagValue(entry: unknown, flag: string): string | undefined {
+	const args = (entry as { args?: unknown } | null | undefined)?.args;
+	if (!Array.isArray(args)) return undefined;
+	for (const [i, arg] of args.entries()) {
+		if (typeof arg !== "string") continue;
+		if (arg === flag) return typeof args[i + 1] === "string" ? args[i + 1] : undefined;
+		if (arg.startsWith(`${flag}=`)) return arg.slice(flag.length + 1);
+	}
+	return undefined;
+}
+
+/**
+ * Whether what a browser entry runs is gone: the Playwright MCP that `galopin browser setup`
+ * installs in the entry's state directory, or what setup recorded about it.
+ */
+export function engineMissing(
+	entry: unknown,
+	exists: (p: string) => boolean = existsSync
+): boolean {
+	const stateDir = flagValue(entry, "--state-dir");
+	if (stateDir === undefined) return false;
+	const dir = join(stateDir, "browser");
+	return !(
+		exists(join(dir, "playwright-mcp", "node_modules", "@playwright", "mcp", "cli.js")) &&
+		exists(join(dir, "playwright.json"))
+	);
+}
+
 /**
  * Whose browser entry (`cerea-playwright`) mcp.json holds: `app` when it drives THIS profile's connect
  * file (the endpoint file the app writes for the profile, `--connect-file`), `other` when it drives
@@ -92,11 +121,8 @@ export function toolsInfo(opts: {
 export type BrowserOwner = "app" | "other" | "none";
 
 export function browserOwner(entry: unknown, connectFile: string | undefined): BrowserOwner {
-	const args = (entry as { args?: unknown } | null | undefined)?.args;
-	if (!Array.isArray(args)) return "none";
-	const at = args.indexOf("--connect-file");
-	const value = at >= 0 ? args[at + 1] : undefined;
-	if (typeof value !== "string") return "none";
+	const value = flagValue(entry, "--connect-file");
+	if (value === undefined) return "none";
 	return connectFile && resolve(value) === resolve(connectFile) ? "app" : "other";
 }
 
@@ -110,7 +136,7 @@ const BROWSER_ENTRIES = ["cerea-playwright", "cerea-browser"];
 export function mcpSummary(
 	file: string,
 	connectFile?: string
-): { connectors: number; browser: BrowserOwner } {
+): { connectors: number; browser: BrowserOwner; engineMissing: boolean } {
 	try {
 		const servers =
 			(JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: Record<string, unknown> })
@@ -118,9 +144,10 @@ export function mcpSummary(
 		return {
 			connectors: Object.keys(servers).filter((n) => !BROWSER_ENTRIES.includes(n)).length,
 			browser: browserOwner(servers["cerea-playwright"], connectFile),
+			engineMissing: engineMissing(servers["cerea-playwright"]),
 		};
 	} catch {
-		return { connectors: 0, browser: "none" };
+		return { connectors: 0, browser: "none", engineMissing: false };
 	}
 }
 
