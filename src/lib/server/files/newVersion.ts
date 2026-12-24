@@ -323,7 +323,8 @@ async function save(
 		[input.uploadId],
 		conversationId,
 		claimKeyOf(input),
-		MAX_ATTACHMENT_BYTES
+		MAX_ATTACHMENT_BYTES,
+		[undefined]
 	);
 	let kept = false;
 	try {

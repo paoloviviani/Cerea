@@ -1,5 +1,5 @@
 import { retryProjectFileEndpoint } from "#lib/api/v3/projectContent.ts";
-import { projectCall } from "#lib/server/api/v3/projects.ts";
+import { fileItem, projectCall } from "#lib/server/api/v3/projects.ts";
 import { projectFileViews, retryProjectFile } from "#lib/server/projectFiles.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { requireProjectAccess } from "#lib/server/projects.ts";
@@ -16,7 +16,7 @@ export const POST = apiRoute(retryProjectFileEndpoint, async ({ locals, params }
 		})
 	);
 	const [view] = await projectFileViews([row], user._id, owned);
-	return view;
+	return fileItem(view);
 });
 
 export const fallback = apiMethodNotAllowed;

@@ -1,6 +1,7 @@
 /** `/api/v3/projects`, through the real request hook: the project, its chats and its members. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
+import { UNKNOWN_INDEX_ERROR } from "#lib/server/knowledge/indexError.ts";
 import type { RequestHandler } from "@sveltejs/kit";
 
 const mocks = vi.hoisted(() => ({
@@ -526,6 +527,17 @@ describe("a project's files", () => {
 		).toBe(200);
 		expect(mocks.retry).toHaveBeenCalledOnce();
 
+		// Why a file failed is said in Cerea's own words only.
+		await collections.knowledgeDocuments.updateOne(
+			{ _id: new ObjectId(theirs.fileId) },
+			{ $set: { status: "failed", error: "litellm.APIError: boom" } }
+		);
+		const failed = await send(owner.app, routes.files.GET, { params });
+		expect(failed.body.items.find((f: { id: string }) => f.id === theirs.fileId)).toMatchObject({
+			status: "failed",
+			error: UNKNOWN_INDEX_ERROR,
+		});
+
 		const remove = (who: As, fileId: string) =>
 			send(who, routes.file.DELETE, { params: { id, fileId } });
 		expect((await remove(member.app, mine.fileId)).status).toBe(403);
@@ -708,7 +720,11 @@ describe("a project's past-chats index", () => {
 			error: "boom",
 		} as never);
 		const retried = await send(owner.app, routes.pastRetry.POST, { params });
-		expect(retried.body).toMatchObject({ failed: 1, canManage: true });
+		expect(retried.body).toMatchObject({
+			failed: 1,
+			canManage: true,
+			error: UNKNOWN_INDEX_ERROR,
+		});
 		expect(mocks.retry).toHaveBeenCalledOnce();
 
 		mocks.knowledge = false;

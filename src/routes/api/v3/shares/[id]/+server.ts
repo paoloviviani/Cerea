@@ -12,8 +12,8 @@ export const PATCH = apiRoute(updateShareEndpoint, async ({ locals, params, body
 	const user = signedIn(locals);
 	const id = objectIdFrom(params.id);
 	if (!id) throw noLink();
-	// Moving an agent file's link shows more of it: as for making one.
-	if (body.toLatest && locals.appSignIn && (await isAgentFileLink(user._id, id))) {
+	// As for making one: a change can show more of the agent's file, or show it longer.
+	if (locals.appSignIn && (await isAgentFileLink(user._id, id))) {
 		requireRecentSignIn(locals);
 	}
 	const changed = await sharing(updateShare(user, id, body));

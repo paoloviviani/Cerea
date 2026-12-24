@@ -2,7 +2,7 @@ import {
 	deleteProjectFileEndpoint,
 	updateProjectFileEndpoint,
 } from "#lib/api/v3/projectContent.ts";
-import { projectCall } from "#lib/server/api/v3/projects.ts";
+import { fileItem, projectCall } from "#lib/server/api/v3/projects.ts";
 import { projectFileViews, removeProjectFile, setFilePinned } from "#lib/server/projectFiles.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { requireProjectAccess } from "#lib/server/projects.ts";
@@ -13,7 +13,7 @@ export const PATCH = apiRoute(updateProjectFileEndpoint, async ({ locals, params
 		setFilePinned({ project, id: params.fileId, pinned: body.pinned, userId: user._id, owned })
 	);
 	const [view] = await projectFileViews([row], user._id, owned);
-	return view;
+	return fileItem(view);
 });
 
 export const DELETE = apiRoute(deleteProjectFileEndpoint, async ({ locals, params }) => {

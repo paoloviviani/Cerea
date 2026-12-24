@@ -15,7 +15,8 @@ export const POST = apiRoute(createDocumentPictureEndpoint, async ({ locals, par
 		conversationId,
 		// A repeat shares the claim, and the picture is stored by its content.
 		`document-picture:${body.uploadId}`,
-		MAX_ATTACHMENT_BYTES
+		MAX_ATTACHMENT_BYTES,
+		[undefined]
 	);
 	try {
 		const [file] = taken.files;

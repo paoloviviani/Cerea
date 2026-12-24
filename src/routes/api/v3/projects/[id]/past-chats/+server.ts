@@ -1,12 +1,12 @@
 import { getPastChatsEndpoint, reindexPastChatsEndpoint } from "#lib/api/v3/projectContent.ts";
-import { projectCall } from "#lib/server/api/v3/projects.ts";
+import { pastChatsItem, projectCall } from "#lib/server/api/v3/projects.ts";
 import { pastChatsIndex, reindexPastChats } from "#lib/server/knowledge/pastChats.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { requireProjectAccess } from "#lib/server/projects.ts";
 
 export const GET = apiRoute(getPastChatsEndpoint, async ({ locals, params }) => {
 	const { project, owned } = await requireProjectAccess(locals, params.id);
-	return { ...(await pastChatsIndex(project.memoryBaseId, locals.token)), canManage: owned };
+	return pastChatsItem(await pastChatsIndex(project.memoryBaseId, locals.token), owned);
 });
 
 export const POST = apiRoute(reindexPastChatsEndpoint, async ({ locals, params, body }) => {
@@ -14,7 +14,7 @@ export const POST = apiRoute(reindexPastChatsEndpoint, async ({ locals, params, 
 	const index = await projectCall(() =>
 		reindexPastChats(access, locals, async () => body.embeddingModel)
 	);
-	return { ...index, canManage: true };
+	return pastChatsItem(index, true);
 });
 
 export const fallback = apiMethodNotAllowed;

@@ -132,7 +132,7 @@ export const updateShareEndpoint = defineEndpoint({
 	method: "PATCH",
 	path: "/api/v3/shares/{id}",
 	summary:
-		"Changes a link; only the fields sent. A new `audience`, or `rotate`, makes a new address (in `url`) and ends the old one. `toLatest` **shows the artifact's latest version to everyone who has the link**. An expired link can be given a new expiry; a revoked one cannot be brought back. `toLatest` on a link to an agent's file needs an app to have signed in within the last 7 days (`reauth_required`).",
+		"Changes a link; only the fields sent. A new `audience`, or `rotate`, makes a new address (in `url`) and ends the old one. `toLatest` **shows the artifact's latest version to everyone who has the link**. An expired link can be given a new expiry; a revoked one cannot be brought back. Changing a link to an agent's file needs an app to have signed in within the last 7 days (`reauth_required`).",
 	params: shareParams,
 	body: z.object({
 		audience: linkOptions.audience.describe(AUDIENCE),

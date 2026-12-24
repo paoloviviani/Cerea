@@ -151,7 +151,7 @@ describe("/api/v3/shares", () => {
 			{ $set: { agent: { fileId: new ObjectId() } } }
 		);
 		expect((await json(await move({ toLatest: true }))).code).toBe("reauth_required");
-		expect((await move({ expiryDays: 7 })).status).toBe(200);
+		expect((await json(await move({ expiryDays: 7 }))).code).toBe("reauth_required");
 	});
 
 	it("pages the list", async () => {

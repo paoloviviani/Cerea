@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { addProjectFileEndpoint, listProjectFilesEndpoint } from "#lib/api/v3/projectContent.ts";
 import { pageByCreation } from "#lib/server/api/v3/arrayPage.ts";
-import { projectCall } from "#lib/server/api/v3/projects.ts";
+import { fileItem, projectCall } from "#lib/server/api/v3/projects.ts";
 import { addFileToProject, openProjectFiles, projectFilesPage } from "#lib/server/projectFiles.ts";
 import { takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
 import { PROJECT_DOCUMENTS_MAX_CHARS, PROJECT_FILE_MAX_MB } from "#lib/types/Memory.ts";
@@ -13,7 +13,7 @@ export const GET = apiRoute(listProjectFilesEndpoint, async ({ locals, params, q
 	const project = await openProjectFiles(access.project, locals.token);
 	const { documents, ...totals } = await projectFilesPage(project, access.user._id, access.owned);
 	return {
-		...pageByCreation(`project-files:${params.id}`, documents, query),
+		...pageByCreation(`project-files:${params.id}`, documents.map(fileItem), query),
 		...totals,
 		maxPinnedChars: PROJECT_DOCUMENTS_MAX_CHARS,
 	};
@@ -27,7 +27,8 @@ export const POST = apiRoute(addProjectFileEndpoint, async ({ locals, params, bo
 		[body.uploadId],
 		access.project._id,
 		`project:${access.project._id}:${randomUUID()}`,
-		PROJECT_FILE_MAX_MB * 1024 * 1024
+		PROJECT_FILE_MAX_MB * 1024 * 1024,
+		[undefined]
 	);
 	let added = false;
 	try {
@@ -38,7 +39,7 @@ export const POST = apiRoute(addProjectFileEndpoint, async ({ locals, params, bo
 		const result = await projectCall(() => addFileToProject(access, file, locals.token));
 		added = true;
 		await taken.confirm();
-		return { file: result.document, count: result.count, usedChars: result.usedChars };
+		return { file: fileItem(result.document), count: result.count, usedChars: result.usedChars };
 	} finally {
 		if (!added) await taken.release();
 	}

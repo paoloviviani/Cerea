@@ -1,10 +1,12 @@
 /** `/api/v3/projects`: what a project is sent as, and how its shared code's refusals are answered. */
+import { indexErrorForApi } from "#lib/server/knowledge/indexError.ts";
 import { KnowledgeError } from "#lib/server/knowledge/service.ts";
 import { knowledgeEnabled } from "#lib/server/knowledgeEnabled.ts";
 import { projectMemoryViews } from "#lib/server/memory/service.ts";
 import { memoryEnabled } from "#lib/server/memoryEnabled.ts";
 import { ProjectFileError } from "#lib/server/projectFiles.ts";
 import { projectView, type ProjectAccess } from "#lib/server/projects.ts";
+import type { ProjectFileView } from "#lib/types/ProjectFile.ts";
 import type { User } from "#lib/types/User.ts";
 import { ApiProblem } from "./problem.ts";
 
@@ -37,6 +39,22 @@ export async function projectItem(access: ProjectAccess, userId: User["_id"]) {
 		},
 	};
 }
+
+/** A file as the user sees it: why it failed in Cerea's own words only. */
+export const fileItem = (file: ProjectFileView): ProjectFileView => ({
+	...file,
+	error: indexErrorForApi(file.error, file.name),
+});
+
+/** The past-chats index, its failure likewise. */
+export const pastChatsItem = <T extends { error: string | null }>(
+	index: T,
+	canManage: boolean
+) => ({
+	...index,
+	error: indexErrorForApi(index.error),
+	canManage,
+});
 
 /** The notes as the user sees them. The conversation behind one is named to its author alone. */
 export async function noteViews(access: ProjectAccess, userId: User["_id"]) {
