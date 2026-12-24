@@ -1,6 +1,7 @@
 import { AgentTimeline } from "#lib/code/agentTimeline.ts";
 import { codeError, where } from "#lib/code/v3.ts";
 import { loadCodeStatus } from "#lib/codeApi.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { codeReauth, flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import { ApiV3Error } from "#lib/utils/apiV3.ts";
@@ -26,7 +27,11 @@ const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
 /** After a connection ends or drops, as `EventSource` waits. */
 const REOPEN_MS = 3000;
-/** The server sends something every 2 s: this long without a byte, the connection is gone. */
+/** How long a connection may take to answer: the server reads the session from the computer
+ * first, which may take most of a minute. */
+const CONNECT_MS = 90_000;
+/** Once open, the server sends something every 2 s: this long without a byte, the connection is
+ * gone. */
 const SILENCE_MS = 15_000;
 /** When told to wait without being told how long. */
 const RATE_WAIT_S = 10;
@@ -133,6 +138,18 @@ export async function* codeAgentStream(
 		}
 	};
 
+	/** After a connection that failed: waits and says whether to try again. Asks `/me`, the one
+	 * call a stale session may make, whether the sign-in is the reason; otherwise the server or the
+	 * computer was only away. */
+	const backOff = async (): Promise<boolean> => {
+		await loadCodeStatus(true);
+		if (stop.signal.aborted || codeReauth.required) return false;
+		refusals += 1;
+		if (refusals > MAX_REFUSALS) return false;
+		await wait(Math.min(RECONNECT_BASE_MS * 2 ** (refusals - 1), RECONNECT_MAX_MS));
+		return true;
+	};
+
 	const run = async () => {
 		while (!stop.signal.aborted) {
 			const connection = new AbortController();
@@ -144,8 +161,12 @@ export async function* codeAgentStream(
 				quiet = setTimeout(drop, SILENCE_MS);
 			};
 			let refused: Response | undefined;
+			let unopened = false;
 			try {
-				silence();
+				quiet = setTimeout(() => {
+					unopened = true;
+					drop();
+				}, CONNECT_MS);
 				const response = await fetch(agentStreamUrl(deviceId, agentId, background), {
 					headers: {
 						accept: "text/event-stream",
@@ -154,6 +175,7 @@ export async function* codeAgentStream(
 					cache: "no-store",
 					signal: connection.signal,
 				});
+				silence();
 				if (!response.ok || !response.body) refused = response;
 				else {
 					refusals = 0;
@@ -170,6 +192,12 @@ export async function* codeAgentStream(
 			if (stop.signal.aborted) break;
 			// What folded before the connection ended is shown.
 			flush();
+			if (unopened) {
+				noticed = true;
+				queue.push({ type: "streamNotice", message: m["code.view.stream_failed"]() });
+				if (!(await backOff())) break;
+				continue;
+			}
 			if (!refused) {
 				await wait(reopenMs);
 				continue;
@@ -185,13 +213,7 @@ export async function* codeAgentStream(
 				await wait(seconds * 1000, false);
 				continue;
 			}
-			// Ask `/me`, the one call a stale session may make, whether the sign-in is the
-			// reason. Otherwise the server or the computer was only away.
-			await loadCodeStatus(true);
-			if (stop.signal.aborted || codeReauth.required) break;
-			refusals += 1;
-			if (refusals > MAX_REFUSALS) break;
-			await wait(Math.min(RECONNECT_BASE_MS * 2 ** (refusals - 1), RECONNECT_MAX_MS));
+			if (!(await backOff())) break;
 		}
 		flush();
 		queue.end();

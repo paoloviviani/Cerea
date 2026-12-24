@@ -62,6 +62,9 @@ for each event:
 stream ends or is silent for 15 s -> open again
 ```
 
+Opening can take most of a minute: the server reads the session from the computer before it
+answers. Allow 90 s for the headers, and count the 15 s of silence from them.
+
 Only `reset`, `ready` and the last event made of one of the computer's events have an `id`, so a
 connection cut anywhere else resumes from before what it cut. Applying an event twice is harmless
 except `partDelta`, which is why an id is never given in the middle.

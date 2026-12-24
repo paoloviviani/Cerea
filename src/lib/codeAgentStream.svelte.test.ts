@@ -52,6 +52,9 @@ const connections: Connection[] = [];
 let refusals: Response[] = [];
 let me: () => Response = () => meResponse();
 let meAsked = 0;
+/** The server has not answered yet: each open waits for `answer()`. */
+let slow = false;
+const answers: Array<() => void> = [];
 
 beforeEach(() => {
 	resetCodeReauth();
@@ -60,6 +63,8 @@ beforeEach(() => {
 	refusals = [];
 	me = () => meResponse();
 	meAsked = 0;
+	slow = false;
+	answers.length = 0;
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (url.includes("/api/v3/me")) {
@@ -72,6 +77,14 @@ beforeEach(() => {
 			init?.signal as AbortSignal
 		);
 		connections.push(connection);
+		if (slow) {
+			return new Promise<Response>((resolve, reject) => {
+				answers.push(() => resolve(connection.response));
+				init?.signal?.addEventListener("abort", () =>
+					reject(new DOMException("aborted", "AbortError"))
+				);
+			});
+		}
 		return refusals.shift() ?? connection.response;
 	});
 });
@@ -193,6 +206,42 @@ describe("codeAgentStream", () => {
 		});
 		expect(Date.now() - started).toBeLessThan(900);
 		await s.stop();
+	});
+
+	it("gives a session that is slow to open its time, then drops it once silent", async () => {
+		vi.useFakeTimers();
+		try {
+			slow = true;
+			const s = follow();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(connections).toHaveLength(1);
+			expect(connections[0].closed).toBe(false);
+			answers[0]();
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(connections[0].closed).toBe(false);
+			await vi.advanceTimersByTimeAsync(6_000);
+			expect(connections[0].closed).toBe(true);
+			await s.stop();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("says so when a connection is never answered, and tries again", async () => {
+		vi.useFakeTimers();
+		try {
+			slow = true;
+			const s = follow();
+			await vi.advanceTimersByTimeAsync(95_000);
+			expect(s.frames).toEqual([
+				{ type: "streamNotice", message: "Lost the live connection to this session." },
+			]);
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(connections.length).toBe(2);
+			await s.stop();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("waits as long as a 429 says, and says why", async () => {
