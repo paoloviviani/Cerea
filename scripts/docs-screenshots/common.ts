@@ -244,7 +244,12 @@ export async function connectFake(
 export async function confirmPairing(page: Page, name: string) {
 	await page.goto(`${E2E_APP_BASE}/code`);
 	await openComputers(page);
-	await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+	// In the tree: the start page names a waiting computer too.
+	await expect(
+		page.getByTestId("device-row").getByText(name).filter({ visible: true })
+	).toBeVisible({
+		timeout: 15_000,
+	});
 	await page.getByRole("button", { name: "Confirm this computer" }).click();
 	await expect(page.getByRole("button", { name: "Confirm this computer" })).toHaveCount(0);
 }
