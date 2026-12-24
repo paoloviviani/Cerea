@@ -43,7 +43,7 @@ describe("SidePane desktop frame", () => {
 		await expect.element(screen.getByRole("button", { name: "Reload" })).toBeVisible();
 		expect(header.element().getBoundingClientRect().height).toBe(44);
 		await screen.getByRole("button", { name: "Close Tasks" }).click();
-		expect(sidePane.open).toBe(false);
+		await vi.waitFor(() => expect(sidePane.open).toBe(false));
 	});
 
 	it("keeps the view's body fully inside the frame under the header", async () => {
@@ -169,7 +169,7 @@ describe("SidePane on a phone", () => {
 		const screen = await mount({ title: "Files" });
 		sidePane.setViewBack(() => {});
 		await screen.getByRole("button", { name: "Close Tasks" }).click();
-		expect(sidePane.open).toBe(false);
+		await vi.waitFor(() => expect(sidePane.open).toBe(false));
 	});
 
 	it("goes back one step at a time with the arrow, and closes at the root", async () => {
