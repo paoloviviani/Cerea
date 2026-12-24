@@ -81,12 +81,21 @@ const inflight = new Map<string, Promise<void>>();
 /** When each computer's last read that succeeded began; none once one has failed, so that the
  * next tick reads again. */
 const coveredAt = new Map<string, number>();
+/** How often a computer's news went unread: a read begun before the last time does not count. */
+const unread = new Map<string, number>();
+
+/** Something of this computer may have changed with nobody to read it: the next tick does. */
+function uncover(deviceId: string): void {
+	coveredAt.delete(deviceId);
+	unread.set(deviceId, (unread.get(deviceId) ?? 0) + 1);
+}
 
 async function readDeviceTree(deviceId: string): Promise<void> {
 	const startedAt = Date.now();
 	const seq = (seqs.get(deviceId) ?? 0) + 1;
 	seqs.set(deviceId, seq);
 	const gen = generation;
+	const unreadBefore = unread.get(deviceId);
 	let fresh: { workspaces: CodeWorkspace[]; agents: CodeAgentSession[]; partial: boolean } | null =
 		null;
 	try {
@@ -100,8 +109,10 @@ async function readDeviceTree(deviceId: string): Promise<void> {
 	}
 	if (gen !== generation || seqs.get(deviceId) !== seq) return;
 	const prev = codeTreeCache.trees[deviceId];
-	if (fresh) coveredAt.set(deviceId, startedAt);
-	else coveredAt.delete(deviceId);
+	// With no poll there is no listener either: nothing would take the read back.
+	if (fresh && stopTreePoll && unread.get(deviceId) === unreadBefore) {
+		coveredAt.set(deviceId, startedAt);
+	} else coveredAt.delete(deviceId);
 	if (!fresh) {
 		if (!prev) codeTreeCache.trees[deviceId] = { workspaces: [], agents: [], off: true };
 		else if (!prev.off) prev.off = true;
@@ -164,7 +175,8 @@ function rereadTree(deviceId: string): void {
 	if (!reread) {
 		reread = coalesced(async () => {
 			await inflight.get(deviceId);
-			if (!wantedIds().has(deviceId)) return;
+			// No longer wanted since the event came.
+			if (!wantedIds().has(deviceId)) return uncover(deviceId);
 			await loadDeviceTree(deviceId);
 			// What comes during the pause is read once, after it.
 			await new Promise((resolve) => setTimeout(resolve, EVENT_GAP_MS));
@@ -176,9 +188,14 @@ function rereadTree(deviceId: string): void {
 
 function onFeed(event: FeedEvent) {
 	if (event.kind === "resync") {
-		for (const id of wantedIds()) rereadTree(id);
+		const wanted = wantedIds();
+		for (const id of wanted) rereadTree(id);
+		for (const id of [...coveredAt.keys(), ...inflight.keys()]) {
+			if (!wanted.has(id)) uncover(id);
+		}
 	} else if (event.kind === "agent" || event.kind === "computer") {
 		if (wantedIds().has(event.computerId)) rereadTree(event.computerId);
+		else uncover(event.computerId);
 	}
 }
 
@@ -200,6 +217,7 @@ export function useCodeTreePoll(wanted: () => Iterable<string>): () => void {
 			offFeed();
 			stopPoll();
 			rereads.clear();
+			for (const id of [...coveredAt.keys(), ...inflight.keys()]) uncover(id);
 		};
 	}
 	return () => {

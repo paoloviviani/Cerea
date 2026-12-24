@@ -109,7 +109,8 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 			const next = reconcileById(codeDeviceList.devices, devices.filter(isAgentDevice));
 			if (next !== codeDeviceList.devices) codeDeviceList.devices = next;
 			codeDeviceList.fetchedAt = Date.now();
-			coveredAt = codeDeviceList.fetchedAt;
+			// With nobody subscribed there is no listener to take it back.
+			coveredAt = refCount > 0 ? codeDeviceList.fetchedAt : 0;
 		}
 	} catch (err) {
 		if (epoch === listEpoch) coveredAt = 0;
@@ -177,6 +178,8 @@ export function useCodeDevicePoll(opts: { fast?: boolean } = {}): () => void {
 			stopResume = null;
 			offFeed?.();
 			offFeed = null;
+			// What changes until someone subscribes again is heard by nobody.
+			coveredAt = 0;
 		}
 	};
 }

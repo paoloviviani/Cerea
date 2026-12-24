@@ -327,6 +327,63 @@ describe("the session tree behind events", () => {
 	});
 });
 
+describe("news nobody was there to read", () => {
+	let wanted: string[];
+	const treesOf = (id: string) => fake.trees.filter((read) => read === id).length;
+	beforeEach(() => {
+		wanted = ["a", "b"];
+		releases.push(subscribeFeed(() => {}));
+	});
+	const watchTrees = async () => {
+		const release = useCodeTreePoll(() => wanted);
+		releases.push(release);
+		await connect();
+		await tick(3000);
+		fake.trees = [];
+		return release;
+	};
+
+	it.each([
+		[
+			"an agent event",
+			() => server.send("agent", { computerId: "a", agentId: "s", state: "idle" }),
+		],
+		["a computer event", () => server.send("computer", { computerId: "a" })],
+		["a resync", () => server.snapshot()],
+	])("of a collapsed computer, after %s, is read once it is expanded", async (_, news) => {
+		await watchTrees();
+		wanted = ["b"];
+		news();
+		await tick();
+		expect(treesOf("a")).toBe(0);
+		wanted = ["a", "b"];
+		await pass(8000);
+		expect(treesOf("a")).toBe(1);
+	});
+
+	it("of a computer's tree, between two subscribers, is read at the next tick", async () => {
+		const release = await watchTrees();
+		release();
+		server.send("computer", { computerId: "a" });
+		await tick();
+		releases.push(useCodeTreePoll(() => wanted));
+		await pass(8000);
+		expect(treesOf("a")).toBe(1);
+	});
+
+	it("of the computer list, between two subscribers, is read at the next tick", async () => {
+		const release = useCodeDevicePoll();
+		await connect();
+		release();
+		fake.lists = 0;
+		server.send("computer", { computerId: "a" });
+		await tick();
+		releases.push(useCodeDevicePoll());
+		await pass(8000);
+		expect(fake.lists).toBe(1);
+	});
+});
+
 describe("a read that did not succeed", () => {
 	it("of the computer list is tried again, so a returning computer's approval shows", async () => {
 		fake.offline.add("a");
