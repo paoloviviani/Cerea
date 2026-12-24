@@ -5,6 +5,7 @@ import {
 	orientedSize,
 	readImageMetadata,
 } from "#lib/server/endpoints/images.ts";
+import { branchOf } from "#lib/server/execution/fileVersions.ts";
 import { storeDeliverable } from "#lib/server/execution/deliverables.ts";
 import { withTurnLock } from "#lib/server/execution/turnRows.ts";
 import type { FetchedPage } from "#lib/server/fetching/index.ts";
@@ -111,7 +112,12 @@ export async function keepFetchedPicture(
 					`(${size.width} x ${size.height} px, ${Math.max(1, Math.round(bytes.byteLength / 1024))} KB). ` +
 					"Use it by that name in any tool that takes a file of the conversation.",
 			};
-			if (taken?.origin === "attachment") return kept;
+			if (taken?.origin === "attachment") {
+				// Attached in another branch of the chat, it is not a file this answer can use.
+				const branch = await branchOf(conversationId, owner.messageId);
+				const here = await listFileVersions(conversationId, name, branch);
+				if (here?.versions.some((version) => version.sha256 === sha256)) return kept;
+			}
 			const stored = await storeDeliverable({
 				conversationId,
 				...(owner.userId ? { userId: owner.userId } : {}),

@@ -90,6 +90,18 @@ describe("extractMainPictures", () => {
 	});
 });
 
+describe("a page made to be slow", () => {
+	it("stops collecting, and does not search a large figure once per picture", () => {
+		const images = Array.from({ length: 16_000 }, (_, i) => `<img src="/${i}.jpg">`).join("");
+		const started = performance.now();
+		const pictures = extractMainPictures(page(`<main><figure>${images}</figure></main>`), BASE);
+		// About 20 s when each picture looked through its whole figure for a caption.
+		expect(performance.now() - started).toBeLessThan(5_000);
+		expect(pictures).toHaveLength(200);
+		expect(formatPictures(pictures)).toContain("(20 of 200 or more):");
+	});
+});
+
 describe("formatPictures", () => {
 	const many = (n: number, pad = 0): PagePicture[] =>
 		Array.from({ length: n }, (_, i) => ({

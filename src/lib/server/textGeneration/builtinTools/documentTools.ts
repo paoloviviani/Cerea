@@ -610,20 +610,28 @@ async function loadDocument(
 	};
 }
 
+/** The longest side of a redrawn picture; uncompressed at this size it is under the service's 20 MiB. */
+const MAX_REDRAWN_PX = 2_000;
+
 type LoadedImages =
 	{ ok: true; images: Array<{ name: string; bytes: Buffer }> } | { ok: false; error: string };
 
 /**
  * A picture as the document service takes it: PNG, JPEG and GIF as they are, WebP and AVIF (what
  * many sites serve, and what an image model may return) redrawn as JPEG, or as PNG when they have
- * transparency. Anything else goes as it
- * is, for the service to refuse by name.
+ * transparency, at no more than `MAX_REDRAWN_PX` a side: a PNG can be ten times the size of its
+ * WebP, past what the service takes. Anything else goes as it is, for the service to refuse by name.
  */
 async function officeImage(bytes: Buffer): Promise<Buffer> {
 	const mime = (await fileTypeFromBuffer(new Uint8Array(bytes)))?.mime;
 	if (mime !== "image/webp" && mime !== "image/avif") return bytes;
 	try {
-		const upright = sharp(bytes, SHARP_INPUT).rotate();
+		const upright = sharp(bytes, SHARP_INPUT).rotate().resize({
+			width: MAX_REDRAWN_PX,
+			height: MAX_REDRAWN_PX,
+			fit: "inside",
+			withoutEnlargement: true,
+		});
 		const { hasAlpha } = await sharp(bytes, SHARP_INPUT).metadata();
 		return await (hasAlpha ? upright.png() : upright.jpeg({ quality: 90 })).toBuffer();
 	} catch (err) {

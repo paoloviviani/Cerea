@@ -35,8 +35,8 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
   and address), found under `src`, the usual lazy-loading attributes or `srcset`; logos, avatars, icons
   and anything declared under 100 px are left out. Neither list is trusted: fetching an address from one
   asks for approval like any address the user did not supply.
-- `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never one that
-  holds the content: themes write `sidebar-right` on `<body>`.
+- `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never `<body>`
+  or what holds `<main>`: themes write `sidebar-right` on them.
 
 ## Cookie notices (`consent.ts`)
 

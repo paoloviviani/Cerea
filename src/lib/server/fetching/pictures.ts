@@ -16,6 +16,8 @@ export interface PagePicture {
 
 export const MAX_PICTURES = 20;
 export const MAX_PICTURES_BYTES = 3_072;
+/** Where collecting stops: a page can hold any number of them, and this runs on the server's one thread. */
+const MAX_COLLECTED = 200;
 const MAX_TEXT = 100;
 const MAX_URL_CHARS = 500;
 /** A picture declared smaller than this on a side is an icon or a thumbnail. */
@@ -58,9 +60,17 @@ function sameKey(url: string): string {
 	return url.replace(/[?#].*$/, "").replace(/-\d{2,4}x\d{2,4}(?=\.\w+$)/, "");
 }
 
+/** The caption of the figure a picture is in: by the HTML standard, its first or last child. */
+function captionOf(img: Element): string {
+	const figure = img.closest("figure");
+	const caption = [figure?.firstElementChild, figure?.lastElementChild].find(
+		(child) => child?.localName === "figcaption"
+	);
+	return caption?.textContent ?? "";
+}
+
 function describe(img: Element): string {
-	const caption = img.closest("figure")?.querySelector("figcaption")?.textContent;
-	const text = lineOfText(img.getAttribute("alt") || caption || "");
+	const text = lineOfText(img.getAttribute("alt") || captionOf(img));
 	// Text that is itself an address can pass a different one off as the picture's.
 	if (text.includes("://")) return "";
 	return text.length > MAX_TEXT ? `${safeSlice(text, 0, MAX_TEXT - 1)}…` : text;
@@ -76,6 +86,7 @@ export function extractMainPictures(html: string, baseUrl: string): PagePicture[
 			const seen = new Set<string>();
 			const pictures: PagePicture[] = [];
 			for (const img of scope.querySelectorAll("img")) {
+				if (pictures.length >= MAX_COLLECTED) break;
 				if (isSmall(img) || FURNITURE_CLASS.test(img.getAttribute("class") ?? "")) continue;
 				const candidates = [
 					...LAZY_ATTRIBUTES.map((name) => img.getAttribute(name)),
@@ -112,7 +123,7 @@ export function formatPictures(pictures: PagePicture[]): string {
 	const lines: string[] = [];
 	const header = "Main pictures on this page, as text: address";
 	// The header, its count suffix and colon are inside the cap too.
-	let bytes = Buffer.byteLength(header) + 20;
+	let bytes = Buffer.byteLength(header) + 28;
 	for (const picture of pictures) {
 		if (lines.length >= MAX_PICTURES) break;
 		const line = `- ${picture.text || "(no description)"}: ${picture.url}`;
@@ -122,6 +133,7 @@ export function formatPictures(pictures: PagePicture[]): string {
 		lines.push(line);
 	}
 	if (lines.length === 0) return "";
-	const more = pictures.length > lines.length ? ` (${lines.length} of ${pictures.length})` : "";
+	const total = `${pictures.length}${pictures.length >= MAX_COLLECTED ? " or more" : ""}`;
+	const more = pictures.length > lines.length ? ` (${lines.length} of ${total})` : "";
 	return `${header}${more}:\n${lines.join("\n")}`;
 }

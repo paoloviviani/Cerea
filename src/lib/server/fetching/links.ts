@@ -77,12 +77,13 @@ export function parseContent(
 	const base = (baseHref && resolveAddress(baseHref, baseUrl)) || baseUrl;
 	for (const el of [...document.querySelectorAll(CHROME_SELECTOR)]) el.remove();
 	// A theme names its layout on the elements around the content (`<body class="sidebar-right">`):
-	// what holds the content is never furniture, whatever it is called.
-	const main =
-		document.querySelector("main, [role=main]") ?? document.querySelector("article") ?? null;
+	// the page itself and what holds its <main> are never furniture, whatever they are called. An
+	// <article> says less, as a sidebar has them too.
+	const kept = new Set<unknown>([document.documentElement, document.body]);
+	let holder: Element | null = document.querySelector("main, [role=main]");
+	for (; holder; holder = holder.parentElement) kept.add(holder);
 	for (const el of [...document.querySelectorAll("[class], [id]")]) {
-		if (!isChrome(el) || el === document.body || el === document.documentElement) continue;
-		if (!main || !el.contains(main)) el.remove();
+		if (isChrome(el) && !kept.has(el)) el.remove();
 	}
 	return {
 		document: document as unknown as Document,

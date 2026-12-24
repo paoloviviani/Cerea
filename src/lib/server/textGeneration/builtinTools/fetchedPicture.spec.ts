@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { ObjectId } from "mongodb";
 import sharp from "sharp";
 import { collections, ready } from "#lib/server/database.ts";
+import { sha256Hex } from "#lib/server/webFetchCache.ts";
 import { deleteConversationDeliverables } from "#lib/server/execution/deliverables.ts";
 import { MessageCodeExecutionUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import type { BuiltinToolContext, BuiltinToolResult } from "./types";
@@ -132,14 +133,59 @@ describe("web_fetch on a picture", () => {
 		const texts = await Promise.all(
 			urls.map(async (url) => textOf(await tool.execute({ url }, ctx("a1"))))
 		);
-		expect(texts[0]).toContain("photo.jpg");
-		expect(texts[1]).toContain("photo-2.jpg");
-		expect(texts[2]).toContain("p.jpg");
+		// Which of the two comes first is chance.
+		const nameIn = (text: string) => /file of this conversation: (\S+)/.exec(text)?.[1] ?? "";
+		const names = texts.map(nameIn);
+		expect(names.slice(0, 2).sort()).toEqual(["photo-2.jpg", "photo.jpg"]);
+		expect(names[2]).toBe("p.jpg");
 
 		// A later answer that fetches the second again gets the file it already is.
 		const again = await fetcher(urls).execute({ url: urls[1] }, ctx("a2"));
-		expect(textOf(again)).toContain("photo-2.jpg");
+		expect(nameIn(textOf(again))).toBe(names[1]);
 		expect(await collections.codeExecutionOutputs.countDocuments({ conversationId })).toBe(3);
+	});
+
+	it("keeps a picture the user attached only in another branch, and not one attached in this one", async () => {
+		const url = "https://a.test/photo.jpg";
+		const bytes = await paint("red");
+		serve({ [url]: { bytes } });
+		const { conversationId } = await chat();
+		const file = { type: "hash", name: "photo.jpg", mime: "image/jpeg", value: sha256Hex(bytes) };
+		const message = (id: string, from: string, ancestors: string[], files?: unknown[]) => ({
+			id,
+			from,
+			content: "",
+			ancestors,
+			children: [],
+			createdAt: new Date(),
+			...(files ? { files } : {}),
+		});
+		await collections.conversations.updateOne(
+			{ _id: conversationId },
+			{
+				$set: {
+					messages: [
+						message("u1", "user", [], [file]),
+						message("a1", "assistant", ["u1"]),
+						message("u2", "user", []),
+						message("a2", "assistant", ["u2"]),
+					],
+				} as never,
+			}
+		);
+		const fetchFor = async (messageId: string) =>
+			fetcher([url]).execute({ url }, { uuid: "u", toolCallId: "t", conversationId, messageId });
+		const stored = () => collections.codeExecutionOutputs.countDocuments({ conversationId });
+
+		expect(textOf(await fetchFor("a1"))).toContain("photo.jpg (");
+		expect(await stored()).toBe(0);
+
+		expect(textOf(await fetchFor("a2"))).toContain("photo.jpg (");
+		expect(await stored()).toBe(1);
+		const branch = new Set(["u2", "a2"]);
+		expect(await findConversationFile(conversationId, "photo.jpg", { branch })).toMatchObject({
+			ok: true,
+		});
 	});
 
 	it("names the file after what the bytes are, not after the address", async () => {

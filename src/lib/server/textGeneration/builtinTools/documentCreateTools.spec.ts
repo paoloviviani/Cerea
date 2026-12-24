@@ -618,8 +618,8 @@ describe("doc_create", () => {
 	])("sends $made as $sent, which the service takes, under its own name", async (picture) => {
 		const webp = await sharp({
 			create: {
-				width: 8,
-				height: 6,
+				width: 2400,
+				height: 1200,
 				channels: picture.alpha ? 4 : 3,
 				background: { r: 200, g: 30, b: 30, alpha: 0.5 },
 			},
@@ -635,6 +635,8 @@ describe("doc_create", () => {
 		send.mockRestore();
 		const bytes = new Uint8Array(await (sent?.[1] as unknown as Blob).arrayBuffer());
 		expect((await fileTypeFromBuffer(bytes))?.mime).toBe(picture.sent);
+		// A redrawn PNG of a large picture would pass the service's size limit.
+		expect(await sharp(bytes).metadata()).toMatchObject({ width: 2000, height: 1000 });
 	});
 
 	it("takes the styles of an uploaded template and records where the file came from", async () => {
