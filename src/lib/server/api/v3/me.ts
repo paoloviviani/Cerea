@@ -23,6 +23,7 @@ import { isDiagramRendererConfigured } from "#lib/server/documents/mermaidRender
 import { editorLooksUp } from "#lib/server/euroOffice/health.ts";
 import { featureFlagsFor } from "#lib/server/featureFlags.ts";
 import { MAX_UPLOAD_BYTES } from "#lib/server/knowledge/service.ts";
+import { appsMode } from "#lib/server/mcp/appsMode.ts";
 import { isGotenbergEnabled } from "#lib/server/office/gotenberg.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { TRANSCRIPTION_MAX_BYTES } from "#lib/server/transcription.ts";
@@ -76,6 +77,8 @@ export async function apiFeatures(locals: App.Locals): Promise<Record<string, bo
 		schedules: Boolean(locals.user) && schedulesEnabled(),
 		localConnectors,
 		browser: browserEnabled(),
+		// Tools' results may carry a page to show (`app`).
+		mcpApps: appsMode() !== "off",
 		agents,
 		agentFiles: agents && codeFilesEnabled(),
 		agentFileWrite: agents && codeFileWriteEnabled(),

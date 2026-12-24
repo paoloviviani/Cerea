@@ -126,6 +126,37 @@ const truncated = z
 		"Long values here are cut or left out. `tool-updates` has them whole: the message's, or for an agent session `/agents/tool-updates`."
 	);
 
+/** An MCP App page a tool's result came with. The rules to enforce are in public-api-artifacts.md. */
+const mcpApp = z
+	.object({
+		id: z.string().describe("Names the page: `/conversations/{id}/mcp-apps/{appId}/content`."),
+		connector: z.string().describe("Send it with the page's calls and reports."),
+		server: z.string().describe("The connector's name, to show."),
+		tool: z.string().describe("The tool that linked the page."),
+		uri: z.string().describe("The page's `ui://` address."),
+		size: z.number().int().describe("Bytes of HTML."),
+		prefersBorder: z.boolean().optional(),
+		network: z
+			.object({
+				connect: z.array(z.string()).describe("Origins it may connect to."),
+				resources: z
+					.array(z.string())
+					.describe("Origins it may load scripts, styles, images, media and fonts from."),
+				frames: z.array(z.string()).describe("Origins it may frame."),
+				baseUris: z.array(z.string()).describe("Origins its `base` may name."),
+			})
+			.describe("Everything else is blocked. All empty: no network at all."),
+		permissions: z
+			.array(z.string())
+			.describe(
+				"Device permissions to grant the page's web view. Grant nothing that is not listed."
+			),
+		contentSecurityPolicy: z
+			.string()
+			.describe("The policy that says the same as `network`, to put before the page's own markup."),
+	})
+	.meta({ id: "McpApp" });
+
 /** What an update of each kind carries, under the field named as its `type`. */
 export const payloadSchemas = {
 	status: z
@@ -160,6 +191,9 @@ export const payloadSchemas = {
 						),
 					display: z.boolean().optional(),
 					message: z.string().optional(),
+					app: mcpApp
+						.optional()
+						.describe("The result has a page to show. `outputs` is what the page is given."),
 				})
 				.optional()
 				.describe("`result`."),

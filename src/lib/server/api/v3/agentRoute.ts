@@ -11,7 +11,7 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
 import type { Endpoint } from "#lib/api/v3/define.ts";
-import { getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
+import { getAgentDevice, getPairedDevice, requireCodeAgents } from "#lib/server/codeDevices.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import { apiRoute, type ApiContext, type Before, type Result } from "./route.ts";
@@ -49,7 +49,12 @@ export const isAgentRoute = (handler: unknown) =>
 
 export function agentRoute<E extends AgentEndpoint>(
 	entry: E,
-	handler: (ctx: AgentContext<E>) => Result<E> | Promise<Result<E>>
+	handler: (ctx: AgentContext<E>) => Result<E> | Promise<Result<E>>,
+	/**
+	 * `anyStatus`: also a computer that is not confirmed or was revoked, for what only reads what
+	 * Cerea keeps of it.
+	 */
+	{ anyStatus = false }: { anyStatus?: boolean } = {}
 ): RequestHandler {
 	const fields = computerFields(entry);
 	if (fields.length !== 1 || fields[0].safeParse(undefined).success) {
@@ -60,7 +65,8 @@ export function agentRoute<E extends AgentEndpoint>(
 		async (ctx) => {
 			const { query, body } = ctx as { query: object; body: object };
 			const { computerId } = { ...query, ...body } as { computerId?: string };
-			const device = await getPairedDevice(ctx.locals, computerId);
+			const owned = anyStatus ? getAgentDevice : getPairedDevice;
+			const device = await owned(ctx.locals, computerId);
 			const deviceId = device._id.toString();
 			return handler({ ...ctx, device, deviceId, link: new MachineLink(deviceId) });
 		},

@@ -11,6 +11,8 @@ import {
 	type UpdateKind,
 } from "#lib/api/v3/replyEvents.ts";
 import type { z } from "zod";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { buildMcpAppCsp, sanitizeAppCsp, type McpAppSnapshot } from "#lib/utils/mcpApp.ts";
 import { logger } from "#lib/server/logger.ts";
 import {
 	MessageCodeExecutionUpdateType,
@@ -157,6 +159,29 @@ function bounded(kind: UpdateKind, payload: Payload, leftOut: boolean): Payload 
 	return truncated ? { ...out, truncated: true } : out;
 }
 
+/** The stored reference to a page, with the rules made from it now, as the web's frame makes them. */
+function publishedApp(app: McpAppSnapshot) {
+	const ownOrigins = appConfig.PUBLIC_ORIGIN ? [appConfig.PUBLIC_ORIGIN] : [];
+	const { csp } = sanitizeAppCsp(app.csp ?? {}, { ownOrigins });
+	return {
+		id: app.sha256,
+		connector: app.connector,
+		server: app.server,
+		tool: app.tool,
+		uri: app.uri,
+		size: app.size,
+		prefersBorder: app.prefersBorder,
+		network: {
+			connect: csp.connectDomains ?? [],
+			resources: csp.resourceDomains ?? [],
+			frames: csp.frameDomains ?? [],
+			baseUris: csp.baseUriDomains ?? [],
+		},
+		permissions: [],
+		contentSecurityPolicy: buildMcpAppCsp(csp, { ownOrigins }),
+	};
+}
+
 async function publish(
 	update: MessageUpdate,
 	afterPart: number,
@@ -183,6 +208,8 @@ async function publish(
 	const subtypes = UPDATE_SUBTYPES[kind];
 	const required = subtypes ? subtypes[subtype ?? ""] : [];
 	const stored = withoutNulls(rest) as Payload & Given;
+	const result = stored.result as { app?: McpAppSnapshot } | undefined;
+	if (result?.app) stored.result = { ...result, app: publishedApp(result.app) } as Given["result"];
 	const leaving: Leaving = { files, whole: full, keep: argumentsOf(stored) };
 	const payload =
 		schema && required
