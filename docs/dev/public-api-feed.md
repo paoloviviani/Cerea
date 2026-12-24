@@ -82,7 +82,7 @@ details with the other endpoints.
 There is no history: after a reconnect, the new snapshot replaces what the client held. Nothing is
 replayed, so no marker is needed: every event after the `snapshot` is new. Connectors, computers and
 conversations are not in the snapshot; list them again. Ignore kinds and states you do not know. The
-server closes the stream after 10 minutes.
+server closes the stream after 8 to 10 minutes.
 
 After 15 seconds without an event the server sends a `: heartbeat` comment (within 16 seconds). A
 client may take 45 seconds without a byte for a dead connection.
@@ -125,8 +125,12 @@ The web follows this stream too (`src/lib/stores/eventFeed.svelte.ts`, see
 
 For `conversation`, `stores/chatFollow.ts` keeps the sidebar's date list, its project folders and
 the All chats page in step. A deleted or archived chat is taken out without a read; anything else
-reads the top of the list again (at most 100 rows; older rows paged in are kept) and, when a project
-is touched, the folders. At most one round a second, none while the page is hidden and none while a
+reads the top of the list again (at most 100 rows) and, when a project is touched, the folders.
+Rows paged in below what is read are kept as they are: the event names only the chat and the kind of
+change, so a rename or a move of a chat below the 100th row shows on the next load (deleted and
+archived ones are taken out at any depth). On the Archived tab, sorted by archiving, the read
+replaces the list. A failed read is tried again three times, further apart each time. When the app
+comes back and reads everything, that read stands in for this one. At most one round a second, none while the page is hidden and none while a
 row is being renamed; a `snapshot` counts as one round. A deleted chat open in the window keeps its
 page. As for everything the web hears here, a page served over HTTP/1.1 opens no stream and sees
 these changes on its next load.
