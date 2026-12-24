@@ -23,8 +23,12 @@ encrypted PDFs are refused with `conflict`), so a save never overwrites.
 - **Repeat**: `requestId` is kept on the version row (the last 20 per version), written with the row.
   It lasts as long as the version.
 - **The assistant** is told of a version it has not read (`server/files/appEditNews.ts`; a PDF by the
-  PDF viewer's note): a small text file is quoted in the turn, other files name the tool that reads
-  them. A server sandbox stages attachments only, so code there does not see a saved version.
+  PDF viewer's note): a small text file is quoted in the turn (less on a small context window),
+  other files name the tool that reads them, and a version a privacy rule withheld is only said to
+  be there. So is an app saving an earlier version again. A server sandbox stages attachments only:
+  where an app's save replaced one, the saved version is staged under its name (the attachment's
+  caps, never a withheld file); any other saved file is not there, and the note does not say code
+  reads it.
 - **Type**: the bytes must be taken, under the file's name, as the same type as the base version.
   Limits are an attachment's. A document is read by the user's document reader, so a privacy rule
   withholds it as it would an upload; bytes already withheld in the chat are refused.

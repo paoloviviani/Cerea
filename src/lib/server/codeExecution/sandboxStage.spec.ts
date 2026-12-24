@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("#lib/server/database.ts", () => ({
 	collections: {
+		// No file of the chat was saved from the user's own app.
+		codeExecutionOutputs: { find: () => ({ project: () => ({ toArray: async () => [] }) }) },
 		conversations: {
 			findOne: vi.fn(async () => ({ createdAt: new Date(1000), messages: state.messages })),
 		},
