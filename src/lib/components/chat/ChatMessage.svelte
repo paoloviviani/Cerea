@@ -1354,14 +1354,16 @@
 					</div>
 				{/if}
 				{#if !(isLast && loading)}
-					<CopyToClipBoardBtn
-						onClick={() => {
-							isCopied = true;
-						}}
-						classNames="btn inline-flex size-6 items-center justify-center rounded-xs p-1 text-ink-faint hover:text-ink-muted focus:ring-0"
-						value={contentWithoutThink}
-						iconClassNames="size-3.5"
-					/>
+					{#if contentWithoutThink.trim()}
+						<CopyToClipBoardBtn
+							onClick={() => {
+								isCopied = true;
+							}}
+							classNames="btn inline-flex size-6 items-center justify-center rounded-xs p-1 text-ink-faint hover:text-ink-muted focus:ring-0"
+							value={contentWithoutThink}
+							iconClassNames="size-3.5"
+						/>
+					{/if}
 					{#if onretry && !loading}
 						<button
 							class="btn inline-flex size-6 items-center justify-center rounded-xs p-1 text-ink-faint hover:text-ink-muted focus:ring-0"

@@ -427,6 +427,25 @@ describe("making way (ADR 0172)", () => {
 		expect(h.log).not.toContain("due");
 	});
 
+	it("does not ask again when a repair sends the model the thread once more", async () => {
+		const retry: Repair<string, string> = {
+			name: "again",
+			detect: ({ reply: r }) =>
+				r.content === "bad"
+					? { kind: "retry", append: [{ role: "user", content: "again" }] }
+					: { kind: "none" },
+		};
+		let asked = 0;
+		await drain(
+			policy([reply({ toolCalls: [call("c1")] }), reply({ content: "bad" }), reply()], {
+				repairs: [retry],
+				makeWay: { due: async () => (asked++, undefined) },
+			})
+		);
+
+		expect(asked).toBe(1);
+	});
+
 	it("comes after the abort check", async () => {
 		let asked = 0;
 		const { result } = await drain(

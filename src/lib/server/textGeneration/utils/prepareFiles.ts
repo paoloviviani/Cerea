@@ -409,13 +409,28 @@ function replayAssistantTurn(
 	return replayed;
 }
 
+/**
+ * What a reply says when it is sent without its tool calls. One that made way for a message may
+ * have no words at all, and would vanish: the model would start the work over. It keeps a line of
+ * fixed shape naming the calls that ran.
+ */
+function flatContent(message: EndpointMessage, visible: string): string {
+	if (!message.madeWay) return visible;
+	const names = withoutNestedToolUpdates(message.updates ?? [])
+		.filter(isToolCallUpdate)
+		.map((update) => update.call.name);
+	if (!names.length) return visible;
+	const line = `(Tools this reply ran, their results left out here: ${names.join(", ")}.)`;
+	return visible.trim() ? `${visible}\n\n${line}` : line;
+}
+
 /** Sent with a user message that came, wholly or partly, from voice. */
 export const DICTATED_NOTE =
 	"(This message was dictated by voice and transcribed automatically: it may contain recognition errors (wrong words, missing punctuation, misheard names). Infer the intended meaning from context; ask only if it is really ambiguous.)";
 
 /**
- * Sent with a user message that a working reply ended for (`Message.madeWay`): without it the model
- * may take it as a new request and drop the one before.
+ * Sent with a user message that a working reply ended for (`Message.sentWhileWorking`): without it
+ * the model may take it as a new request and drop the one before.
  */
 export const SENT_WHILE_WORKING_NOTE =
 	"(Sent while you were still working on the request before it. Take it into account and carry on with that work, unless this message replaces or stops it.)";
@@ -587,10 +602,8 @@ export async function prepareMessagesWithFiles(
 			// on every replay (it is a fixed string chosen by a stored flag), so the
 			// provider's prompt cache holds from turn to turn.
 			const dictation = message.from === "user" && message.dictated === true;
-			// Likewise: a stored flag on the reply before it chooses a fixed string.
-			const previous = messages[index - 1];
-			const sentWhileWorking =
-				message.from === "user" && previous?.from === "assistant" && previous.madeWay === true;
+			// Likewise: a stored flag on the message chooses a fixed string.
+			const sentWhileWorking = message.from === "user" && message.sentWhileWorking === true;
 			const stamped = (text: string) => {
 				const prefixes = [
 					marker,
@@ -638,7 +651,7 @@ export async function prepareMessagesWithFiles(
 					// replay budget.
 					const flat: ChatMessageParam = {
 						role: "assistant",
-						content: stripThink(message.content),
+						content: flatContent(message, stripThink(message.content)),
 					};
 					return {
 						replay: replayAssistantTurn(message, wantsReasoning),
@@ -647,6 +660,7 @@ export async function prepareMessagesWithFiles(
 				}
 				const { visible, parts } = splitReasoning(message.content, message.reasoning);
 				const reasoning = parts.join("\n");
+				const kept = flatContent(message, visible);
 				if (!wantsReasoning || reasoning.length === 0) {
 					// Either nothing to attach, or attachment is disabled/gated:
 					// either way `visible` (think-stripped) is the correct shape,
@@ -655,7 +669,7 @@ export async function prepareMessagesWithFiles(
 					// reasoning this call is gated from attaching) must not replay
 					// as a phantom `{role: assistant, content: ""}` with nothing
 					// else attached; omit it entirely instead.
-					return visible.length > 0 ? [{ role: "assistant", content: visible }] : [];
+					return kept.length > 0 ? [{ role: "assistant", content: kept }] : [];
 				}
 				// Candidate, not a plain array, so the reasoning payload goes
 				// through the same newest-first budget as tool replay. The
@@ -663,7 +677,7 @@ export async function prepareMessagesWithFiles(
 				// drops reasoning_content, for the same reason as above.
 				return {
 					replay: [{ role: "assistant", content: visible, reasoning_content: reasoning }],
-					flat: { role: "assistant", content: visible },
+					flat: { role: "assistant", content: kept },
 				};
 			}
 			return [

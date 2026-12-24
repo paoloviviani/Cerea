@@ -77,19 +77,6 @@ export function listWaitingMessages(conversationId: ObjectId): Promise<WaitingMe
 		.toArray();
 }
 
-/** The seam for steering: whether a message waits for this reply. */
-export async function hasWaitingMessage(
-	conversationId: ObjectId,
-	replyId: string
-): Promise<boolean> {
-	return (
-		(await collections.waitingMessages.countDocuments(
-			{ conversationId, waitsFor: replyId, state: "waiting" },
-			{ limit: 1 }
-		)) > 0
-	);
-}
-
 export type NewWaitingMessage = Pick<
 	WaitingMessage,
 	"id" | "waitsFor" | "text" | "files" | "dictated" | "timezone" | "location" | "abilities"
@@ -134,14 +121,18 @@ export async function addWaitingMessage(
 	if (limit && (input.text?.length ?? 0) > limit) {
 		throw new ApiProblem("invalid_request", "Message too long.", { fields: ["body.text"] });
 	}
-	const found = await collections.conversations.countDocuments(
+	const found = (await collections.conversations.findOne(
 		{
 			_id: conversationId,
 			messages: { $elemMatch: { id: input.waitsFor, from: "assistant" } },
 		},
-		{ limit: 1 }
-	);
+		{ projection: { "messages.id": 1, "messages.from": 1, "messages.children": 1 } }
+	)) as Pick<Conversation, "messages"> | null;
 	if (!found) throw new ApiProblem("message_not_found", "There is no such reply.");
+	// A newer reply of that branch may run already (the client named the one it had on screen):
+	// this waits for that one, which can then make way for it.
+	const tree = new Map(found.messages.map((message) => [message.id, message]));
+	const waitsFor = latestAfter(tree, input.waitsFor)?.id ?? input.waitsFor;
 	const count = () => collections.waitingMessages.countDocuments({ conversationId, state: OPEN });
 	if ((await count()) >= MAX_WAITING_MESSAGES) throw tooMany();
 
@@ -152,6 +143,7 @@ export async function addWaitingMessage(
 	const row: WaitingMessage = {
 		_id: new ObjectId(),
 		...input,
+		waitsFor,
 		...where,
 		uploads,
 		...(locals.user?._id ? { userId: await writeOwnerKey(locals.user._id) } : {}),
@@ -190,6 +182,7 @@ const forgotten = {
 	leaseUntil: "",
 	stopped: "",
 	refusal: "",
+	reservedUntil: "",
 } as const;
 
 /**
@@ -202,13 +195,18 @@ export async function withdrawWaitingMessage(
 ): Promise<WaitingMessage> {
 	const now = new Date();
 	const row = await collections.waitingMessages.findOneAndUpdate(
-		{ conversationId, id, state: { $in: ["waiting", "held"] } },
+		{
+			conversationId,
+			id,
+			// Reserved: a reply is ending for it, so it is as good as on its way.
+			$or: [{ state: "held" }, { state: "waiting", reservedUntil: { $not: { $gt: now } } }],
+		},
 		{ $set: { state: "withdrawn", doneAt: now, updatedAt: now }, $unset: forgotten },
 		{ returnDocument: "before" }
 	);
 	if (!row) {
 		const other = await collections.waitingMessages.findOne({ conversationId, id });
-		if (other?.state === "sending" || other?.state === "sent") {
+		if (other?.state === "sending" || other?.state === "sent" || other?.state === "waiting") {
 			throw new ApiProblem("conflict", "This message is already being sent.");
 		}
 		throw new ApiProblem("not_found", "No such message is waiting.");
@@ -450,6 +448,7 @@ const UNSENT = {
 	leaseUntil: "",
 	attempts: "",
 	stopped: "",
+	reservedUntil: "",
 } as const;
 
 /** Back to waiting, for the next pass to look at again; held where Stop came meanwhile. */
@@ -463,6 +462,71 @@ async function requeue(filter: Parameters<typeof collections.waitingMessages.upd
 		},
 		{ $unset: Object.keys(UNSENT) },
 	]);
+}
+
+/**
+ * For a working reply: whether it is to end now for a message that waits for it. Yes only where
+ * that message can go once the reply is over, and it is then reserved for that in the same step,
+ * so that it is not taken back meanwhile. Stop still holds it. The reservation lapses by itself
+ * where the run dies before the message goes.
+ */
+export async function reserveForReply(
+	conversationId: ObjectId,
+	replyId: string,
+	run: WaitingSender
+): Promise<boolean> {
+	const rows = await collections.waitingMessages
+		.find({ conversationId, state: "waiting" })
+		.sort({ createdAt: 1, _id: 1 })
+		.toArray();
+	if (!rows.length) return false;
+	const conv = (await collections.conversations.findOne(
+		{ _id: conversationId },
+		{
+			projection: {
+				"messages.id": 1,
+				"messages.from": 1,
+				"messages.ancestors": 1,
+				"messages.children": 1,
+			},
+		}
+	)) as Pick<Conversation, "messages"> | null;
+	if (!conv) return false;
+	const messages = new Map(conv.messages.map((message) => [message.id, message]));
+	const own = rows.filter((row) => latestAfter(messages, row.waitsFor)?.id === replyId);
+	if (!own.length) return false;
+	const batch = together(own);
+	const last = batch[batch.length - 1];
+
+	// An app's send is refused under a reply that is still live, however far up.
+	if (isAppSessionId(last.sessionId)) {
+		const live = await liveReplies(conversationId);
+		if ((messages.get(replyId)?.ancestors ?? []).some((id) => live.has(id))) return false;
+	}
+	const { locals } = run;
+	if (!locals) return false;
+	const present =
+		locals.sessionId === last.sessionId && !locals.scheduledRun && !locals.forSchedule;
+	if (!present && typeof (await senderIdentity(last)) === "string") return false;
+	const { turnLimitReached } = await import("#lib/server/generation/startTurn.ts");
+	const ip = run.ip ?? `waiting:${(last.userId ?? last.sessionId).toString()}`;
+	if (await turnLimitReached(locals, ip, conv, 1)) return false;
+
+	const now = new Date();
+	const reserved = {
+		$set: { reservedUntil: new Date(now.getTime() + waitingConfig.leaseMs), updatedAt: now },
+	};
+	const { matchedCount } = await collections.waitingMessages.updateOne(
+		{ _id: batch[0]._id, state: "waiting" },
+		reserved
+	);
+	// Taken back or held meanwhile.
+	if (!matchedCount) return false;
+	await collections.waitingMessages.updateMany(
+		{ _id: { $in: batch.slice(1).map((row) => row._id) }, state: "waiting" },
+		reserved
+	);
+	return true;
 }
 
 /** Claims the next batch of a chat that is ready, with the ids it will be sent with. */
@@ -544,6 +608,13 @@ async function recoverLeaderless(conversationId: ObjectId): Promise<void> {
 const isInChat = async (conversationId: ObjectId, messageId: string) =>
 	(await collections.conversations.countDocuments(
 		{ _id: conversationId, "messages.id": messageId },
+		{ limit: 1 }
+	)) > 0;
+
+/** Whether that reply ended early for a message (`Message.madeWay`). */
+const madeWay = async (conversationId: ObjectId, replyId: string) =>
+	(await collections.conversations.countDocuments(
+		{ _id: conversationId, messages: { $elemMatch: { id: replyId, madeWay: true } } },
 		{ limit: 1 }
 	)) > 0;
 
@@ -644,6 +715,7 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 			{ limit: 1 }
 		);
 		if (stopped) return await holdBatch(rows);
+		const sentWhileWorking = await madeWay(conversationId, parentId as string);
 		const uploads = rows.flatMap((row) => row.uploads.map((upload) => upload.id));
 		const files = rows.flatMap((row) => row.files);
 		const text = rows.flatMap((row) => row.text ?? []).join("\n\n");
@@ -664,7 +736,8 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 					...(last.timezone ? { timezone: last.timezone } : {}),
 					...(last.location ? { location: last.location } : {}),
 					abilities: last.abilities as "python"[],
-				}
+				},
+				{ sentWhileWorking }
 			)
 		);
 	} catch (err) {

@@ -167,8 +167,8 @@ export interface AgentLoopPolicy<U, R, K> {
 		/** The run carries on a reply that has already done something: a parked call resumed. */
 		resumed?: boolean;
 		/**
-		 * Asked at the start of a round, after `abort.stopped`, only once a round of this run ran
-		 * calls, or when `resumed`: a value ends the run with it.
+		 * Asked at the start of a round, after `abort.stopped`, only right after a round of this run
+		 * ran calls, or once as a `resumed` run starts: a value ends the run with it.
 		 */
 		due(state: RunState, messages: ChatCompletionMessageParam[]): Promise<R | undefined>;
 	};

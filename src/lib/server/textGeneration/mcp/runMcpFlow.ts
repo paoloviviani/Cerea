@@ -144,6 +144,7 @@ type RunMcpFlowInnerArgs = RunMcpFlowContext & {
 	promptedAt?: Date;
 	browserLeases: BrowserLeaseScope;
 	/** See `TextGenerationContext`. */
+	ip?: string;
 	resumed?: boolean;
 	onMadeWay?: () => void;
 	/** Only carry on the helpers that paused on an approval (ADR 0147), then end: no model round. */
@@ -177,6 +178,7 @@ async function* runMcpFlowInner({
 	abortController,
 	subAgentTime: givenSubAgentTime,
 	resumeSubAgentsOnly,
+	ip,
 	resumed,
 	onMadeWay,
 	promptedAt,
@@ -1059,6 +1061,7 @@ async function* runMcpFlowInner({
 				allowedFetchUrls,
 				listedPictures,
 				askBeforeImages: Boolean(imageGeneration?.askFirst),
+				ip,
 				resumed,
 				...(onMadeWay ? { onMadeWay } : {}),
 			})

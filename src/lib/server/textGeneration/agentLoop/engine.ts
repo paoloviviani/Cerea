@@ -115,6 +115,9 @@ export async function* runAgentLoop<U, R, K>(
 
 	await save();
 	policy.started?.();
+	// Making way is asked about only between rounds that did something: after a round's calls have
+	// their results, or once as a resumed reply starts. Not when a repair asks the model again.
+	let settledSinceAsked = Boolean(policy.makeWay?.resumed);
 
 	let kept: { round: K } | undefined = resume ? { round: resume.kept } : undefined;
 	for (; !budgets.rounds || state.round < budgets.rounds.max; state.round += 1) {
@@ -127,7 +130,8 @@ export async function* runAgentLoop<U, R, K>(
 			const stopped = policy.abort.stopped(state);
 			if (stopped !== undefined) return stopped;
 			const { makeWay } = policy;
-			if (makeWay && (makeWay.resumed || state.roundsWithCalls > 0)) {
+			if (makeWay && settledSinceAsked) {
+				settledSinceAsked = false;
 				const ended = await makeWay.due(state, messages);
 				if (ended !== undefined) return ended;
 			}
@@ -204,6 +208,7 @@ export async function* runAgentLoop<U, R, K>(
 		if (settled.thread) messages = settled.thread;
 		append(...settled.messages);
 		state.roundsWithCalls += 1;
+		settledSinceAsked = true;
 		policy.calls.finished?.(
 			calls.map((call) => ({
 				id: call.id,

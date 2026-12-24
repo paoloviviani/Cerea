@@ -53,6 +53,8 @@ export interface WaitingMessage extends Timestamps {
 	holder?: string;
 	leaseUntil?: Date;
 	attempts?: number;
+	/** A working reply is ending for it until then: it cannot be taken back (`reserveForReply`). */
+	reservedUntil?: Date;
 	/** Stop was pressed while it was `sending`. */
 	stopped?: boolean;
 	/** While `held`: why its send was refused. */

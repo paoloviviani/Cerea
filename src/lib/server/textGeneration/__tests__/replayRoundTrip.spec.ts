@@ -26,11 +26,14 @@ import {
 	createTestUser,
 } from "#lib/server/api/__tests__/testHelpers.ts";
 import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { ToolResultStatus } from "#lib/types/Tool.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 import type { MessageToolCallUpdate } from "#lib/types/MessageUpdate.ts";
 import { streamFor, describeMessages, type ChatMessage, type Round } from "./replayHarness";
-import { SENT_WHILE_WORKING_NOTE } from "../utils/prepareFiles";
+import { prepareMessagesWithFiles, SENT_WHILE_WORKING_NOTE } from "../utils/prepareFiles";
+import { makeImageProcessor } from "#lib/server/endpoints/images.ts";
+import type { EndpointMessage } from "#lib/server/endpoints/endpoints.ts";
 import { addWaitingMessage } from "#lib/server/generation/waitingMessages.ts";
 import { submitElicitationAnswer } from "#lib/server/mcp/elicitation.ts";
 import { sweepExpiredToolApprovals } from "#lib/server/generation/toolApprovalSweeper.ts";
@@ -1382,6 +1385,47 @@ describe("a message sent while the reply works (ADR 0172)", { concurrent: false 
 		expect(later[0].content).toContain("Use Celsius");
 	});
 
+	it("keeps a reply that made way, past the history budget, as a line of the calls it ran", async () => {
+		const stored: EndpointMessage[] = [
+			{ from: "user", content: "Weather?" },
+			{
+				from: "assistant",
+				content: "",
+				madeWay: true,
+				updates: [
+					{
+						type: MessageUpdateType.Tool,
+						subtype: MessageToolUpdateType.Call,
+						uuid: "u1",
+						call: { name: "get_weather", parameters: {} },
+					},
+					{
+						type: MessageUpdateType.Tool,
+						subtype: MessageToolUpdateType.Result,
+						uuid: "u1",
+						result: {
+							status: ToolResultStatus.Success,
+							call: { name: "get_weather", parameters: {} },
+							outputs: [{ text: "x".repeat(50_000) }],
+						},
+					},
+				],
+			},
+			{ from: "user", content: "In Celsius", sentWhileWorking: true },
+		];
+
+		const sent = await prepareMessagesWithFiles(stored, makeImageProcessor({} as never), false, {
+			replayToolHistory: true,
+			contextLengthTokens: 2_000,
+		});
+
+		expect(sent.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+		expect(sent[1].content).toBe(
+			"(Tools this reply ran, their results left out here: get_weather.)"
+		);
+		expect(sent[2].content).toBe(`${SENT_WHILE_WORKING_NOTE}\nIn Celsius`);
+	});
+
 	it("changes nothing when nothing waits", async () => {
 		const { conv, locals } = await newConversation();
 		scriptRounds([{ toolCalls: [weather] }, { content: "Sunny." }]);
@@ -1454,7 +1498,7 @@ describe("a message sent while the reply works (ADR 0172)", { concurrent: false 
 		const { conv, locals } = await newConversation();
 		scriptRounds([{ toolCalls: [weather] }, { content: "Sunny." }]);
 		const count = vi
-			.spyOn(collections.waitingMessages, "countDocuments")
+			.spyOn(collections.waitingMessages, "find")
 			.mockRejectedValueOnce(new Error("no database"));
 
 		await sendMessage(conv, locals, "Weather in Turin?");

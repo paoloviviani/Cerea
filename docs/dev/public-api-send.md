@@ -150,7 +150,16 @@ named in `waitsFor` ends, whether or not the sender is still there (ADR 0172,
   `failed`), with the text and tool results it had and possibly no text at all, then the message is
   sent and the next reply starts under it and carries on. A reply that has run no tool yet, or is
   only writing, goes to its end first; a parked one ends once it is resumed. The model is told with
-  that message that it came while it was working. The mark on the reply (`madeWay`) is not published.
+  that message that it came while it was working. `/api/v3` publishes neither mark (`madeWay` on the
+  reply, `sentWhileWorking` on the message).
+- **Only for a message that can go** (`reserveForReply`). The reply goes on, and the message follows
+  it, when the sender could not send now: no usable sign-in, a message limit reached, or for an app a
+  live reply further up. Otherwise the message is reserved in the same step: it still reads
+  `waiting`, but a withdrawal answers `conflict`; either Stop still holds it, and the reservation
+  lapses after a minute if the run dies. A reply past the history budget keeps a line naming the
+  calls it ran, so that it never drops out of the thread.
+- **Which reply.** A message naming an older reply of a branch is stored as waiting for the newest
+  one there (`waitsFor` in the answer).
 - **Merging.** Consecutive messages of one session go as one, texts joined by a blank line. Another
   session's go in the turn after, as does what would not fit one message (files, their total size,
   text).

@@ -5,7 +5,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { pictureMessages } from "../mcp/pictureMessages";
 
 const waiting = vi.hoisted(() => vi.fn());
-vi.mock("#lib/server/generation/waitingMessages.ts", () => ({ hasWaitingMessage: waiting }));
+vi.mock("#lib/server/generation/waitingMessages.ts", () => ({ reserveForReply: waiting }));
 
 const { buildTurnPolicy } = await import("./turnPolicy");
 const { buildSubAgentPolicy } = await import("./subAgentPolicy");
@@ -46,13 +46,17 @@ describe("the chat turn making way", () => {
 		expect(onMadeWay).not.toHaveBeenCalled();
 	});
 
-	it("lets the model see the pictures a tool just returned: they are not replayed", async () => {
+	it("lets the model see the pictures a tool just returned, once: they are not replayed", async () => {
 		const pictures = pictureMessages([
 			{ id: "c", name: "look_doc", images: [{ label: "page 1", mime: "image/png", base64: "aa" }] },
 		]);
 
-		expect(await turn()([...thread, ...pictures])).toBeUndefined();
+		const due = turn();
+
+		expect(await due([...thread, ...pictures])).toBeUndefined();
 		expect(waiting).not.toHaveBeenCalled();
+		// A run that looks at page after page makes way all the same.
+		expect(await due([...thread, ...pictures])).toBe("completed");
 	});
 });
 
