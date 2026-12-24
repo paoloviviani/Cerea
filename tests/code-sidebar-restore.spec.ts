@@ -13,7 +13,9 @@ const AGENT = "agent_e2e";
 const AGENT_TITLE = "e2e-restore-agent";
 
 test.beforeEach(async ({ page }) => {
-	await routeComputers(page, () => [{ id: DEVICE, name: "e2e box", status: "paired", online: true }]);
+	await routeComputers(page, () => [
+		{ id: DEVICE, name: "e2e box", status: "paired", online: true },
+	]);
 	await routeAgent(page, AGENT, () => ({
 		agent: {
 			id: AGENT,
