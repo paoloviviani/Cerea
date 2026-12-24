@@ -278,7 +278,7 @@ describe("knowledge bases", () => {
 	});
 
 	it("creates, lists in pages, reads, changes the reader and removes", async () => {
-		const first = await makeBase(owner, { name: "First", readerModelId: "org/reader" });
+		const first = await makeBase(owner, { name: "First", documentReaderId: "org/reader" });
 		await makeBase(owner, { name: "Second" });
 		const page = await ask(owner.app, list.GET, `${ROOT}?limit=1`);
 		expect(page.body.items).toHaveLength(1);
@@ -291,7 +291,7 @@ describe("knowledge bases", () => {
 		expect(read.body).toMatchObject({
 			name: "First",
 			embeddingModelId: "org/embed",
-			readerModelId: "org/reader",
+			documentReaderId: "org/reader",
 			owned: true,
 			role: "owner",
 			project: null,
@@ -300,17 +300,17 @@ describe("knowledge bases", () => {
 		expect(read.body.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 
 		const same = await ask(owner.app, one.PATCH, at(first), { method: "PATCH", params, body: {} });
-		expect(same.body.readerModelId).toBe("org/reader");
+		expect(same.body.documentReaderId).toBe("org/reader");
 		const cleared = await ask(owner.app, one.PATCH, at(first), {
 			method: "PATCH",
 			params,
-			body: { readerModelId: null },
+			body: { documentReaderId: null },
 		});
-		expect(cleared.body.readerModelId).toBeNull();
+		expect(cleared.body.documentReaderId).toBeNull();
 		const wrong = await ask(owner.app, one.PATCH, at(first), {
 			method: "PATCH",
 			params,
-			body: { readerModelId: "org/other" },
+			body: { documentReaderId: "org/other" },
 		});
 		expect(wrong.status).toBe(400);
 
@@ -463,6 +463,78 @@ describe("documents", () => {
 		});
 		expect(again.status).toBe(202);
 		expect(again.body.id).toBe(id);
+	});
+});
+
+describe("paging while removing", () => {
+	/** Reads page by page, removing what each gave before asking for the next. */
+	async function walk(
+		handler: RequestHandler,
+		path: string,
+		params: Record<string, string>,
+		remove: (item: Record<string, string>) => Promise<unknown>
+	) {
+		const read: Record<string, string>[] = [];
+		for (let cursor = "", more = true; more;) {
+			const page = await ask(owner.app, handler, `${path}?limit=2${cursor}`, { params });
+			expect(page.status).toBe(200);
+			for (const item of page.body.items) {
+				read.push(item);
+				await remove(item);
+			}
+			more = page.body.nextCursor !== null;
+			cursor = `&cursor=${page.body.nextCursor}`;
+		}
+		return read;
+	}
+
+	it("skips no knowledge base", async () => {
+		for (const name of ["a", "b", "c"]) await makeBase(owner, { name });
+		const read = await walk(list.GET, ROOT, {}, (item) =>
+			ask(owner.app, one.DELETE, at(item.id), { method: "DELETE", params: { id: item.id } })
+		);
+		expect(read.map((item) => item.name).sort()).toEqual(["a", "b", "c"]);
+	});
+
+	it("skips no document, and takes no other base's cursor", async () => {
+		const id = await makeBase();
+		const made = [await addNote(id, "one"), await addNote(id, "two"), await addNote(id, "three")];
+		const params = { id };
+		const first = await ask(owner.app, documents.GET, at(id, "/documents?limit=1"), { params });
+		const elsewhere = await makeBase();
+		const wrong = await ask(
+			owner.app,
+			documents.GET,
+			at(elsewhere, `/documents?cursor=${first.body.nextCursor}`),
+			{ params: { id: elsewhere } }
+		);
+		expect(wrong.body.code).toBe("invalid_cursor");
+		const read = await walk(documents.GET, at(id, "/documents"), params, (item) =>
+			ask(owner.app, oneDocument.DELETE, at(id, `/documents/${item.id}`), {
+				method: "DELETE",
+				params: { id, documentId: item.id },
+			})
+		);
+		expect(read.map((item) => item.id).sort()).toEqual(made.sort());
+	});
+
+	it("skips no share", async () => {
+		const id = await makeBase();
+		const params = { id };
+		for (const principal of ["g1", "g2", "g3"]) {
+			await ask(owner.app, shares.POST, at(id, "/shares"), {
+				method: "POST",
+				params,
+				body: { kind: "group", principal },
+			});
+		}
+		const read = await walk(shares.GET, at(id, "/shares"), params, (item) =>
+			ask(owner.app, shares.DELETE, at(id, `/shares?kind=group&principal=${item.principal}`), {
+				method: "DELETE",
+				params,
+			})
+		);
+		expect(read.map((item) => item.principal)).toEqual(["g1", "g2", "g3"]);
 	});
 });
 

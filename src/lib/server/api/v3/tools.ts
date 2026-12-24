@@ -66,6 +66,10 @@ function refusalOf(outcome: Extract<RunOutcome, { ok: false }>): ApiProblem {
 	return new ApiProblem(upstreamCode(status, kind), detail);
 }
 
+/** A document reader's id, under the name the rest of the API gives it. */
+export const wireReader = (reader: string | undefined) =>
+	reader ? { documentReaderId: reader } : {};
+
 export function runItem(view: ToolRunView): ToolRunItem {
 	const { mime, ...rest } = view;
 	return { ...rest, type: mime };
@@ -100,14 +104,17 @@ export async function runTool(
 			filename,
 			mime,
 			run: view,
+			reader,
 			...value
 		} = outcome.value as {
+			reader?: string;
 			filename: string;
 			mime?: string;
 			run: ToolRunView | null;
 		};
 		return {
 			...value,
+			...wireReader(reader),
 			name: filename,
 			...(mime ? { type: mime } : {}),
 			...(view ? { run: runItem(view) } : {}),

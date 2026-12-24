@@ -9,13 +9,14 @@ export const POST = apiRoute(shareProjectEndpoint, async ({ locals, params, body
 	requireOwner(access, "share");
 	// Lower-cased, as it is compared against the viewer's own address. Group names are the
 	// directory's strings and are not folded.
-	const project = await addProjectShare(
+	const principal = body.kind === "user" ? body.principal.toLowerCase() : body.principal;
+	await addProjectShare(
 		access.project,
 		body.kind === "user"
-			? { kind: "user", email: body.email.toLowerCase(), createdAt: new Date() }
-			: { kind: "group", name: body.name, createdAt: new Date() }
+			? { kind: "user", email: principal, createdAt: new Date() }
+			: { kind: "group", name: principal, createdAt: new Date() }
 	);
-	return projectItem({ project, owned: true }, access.user._id);
+	return { kind: body.kind, principal };
 });
 
 export const DELETE = apiRoute(unshareProjectEndpoint, async ({ locals, params, query }) => {

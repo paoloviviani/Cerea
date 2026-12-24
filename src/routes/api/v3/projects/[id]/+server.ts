@@ -23,7 +23,7 @@ export const PATCH = apiRoute(updateProjectEndpoint, async ({ locals, params, bo
 export const DELETE = apiRoute(deleteProjectEndpoint, async ({ locals, params, query }) => {
 	const access = await requireProjectAccess(locals, params.id);
 	requireOwner(access, "delete");
-	await deleteProject(locals, access.project, query.keepChats === "true");
+	await deleteProject(locals, access.project, query.keepConversations === "true");
 	return undefined;
 });
 

@@ -17,7 +17,7 @@ export const POST = apiRoute(
 				params.documentId,
 				caller,
 				tokenOf(locals),
-				body.readerModelId
+				body.documentReaderId
 			);
 			return toKnowledgeDocument(document);
 		}, locals),

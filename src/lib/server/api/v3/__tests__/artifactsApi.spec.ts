@@ -178,7 +178,7 @@ async function chatWithArtifacts(owner: Caller, extra: object = {}) {
 	return id;
 }
 
-const list = (as: As, query: Record<string, string> = { project: "none" }) =>
+const list = (as: As, query: Record<string, string> = { projectId: "none" }) =>
 	go(as, "GET", "/artifacts", { query });
 const items = async (as: As, query?: Record<string, string>) => {
 	const res = await list(as, query);
@@ -234,11 +234,11 @@ describe("the artifacts list", () => {
 		const me = await caller();
 		await chatWithArtifacts(me);
 
-		expect((await items(me.web, { project: "none", q: "MEET" })).items).toHaveLength(1);
-		const first = await items(me.web, { project: "none", limit: "1" });
+		expect((await items(me.web, { projectId: "none", q: "MEET" })).items).toHaveLength(1);
+		const first = await items(me.web, { projectId: "none", limit: "1" });
 		expect(first.nextCursor).not.toBeNull();
 		const rest = await items(me.web, {
-			project: "none",
+			projectId: "none",
 			limit: "1",
 			cursor: first.nextCursor ?? "",
 		});
@@ -265,7 +265,7 @@ describe("the artifacts list", () => {
 			updatedAt: new Date(),
 		} as never);
 		await chatWithArtifacts(owner, { projectId });
-		const query = { project: projectId.toString() };
+		const query = { projectId: projectId.toString() };
 
 		expect((await items(owner.app, query)).items).toHaveLength(2);
 		expect((await items(member.app, query)).items).toEqual([]);

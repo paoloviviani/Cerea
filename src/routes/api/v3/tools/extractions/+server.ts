@@ -14,7 +14,7 @@ export const POST = apiRoute(createExtractionEndpoint, async ({ locals, body }) 
 		body,
 		MAX_ATTACHMENT_BYTES,
 		async () => {
-			const asked = extractionOptions(body.pages, body.reader);
+			const asked = extractionOptions(body.pages, body.documentReaderId);
 			return asked.ok ? resultKey(asked.options) : null;
 		},
 		(source, newId) =>
@@ -24,7 +24,7 @@ export const POST = apiRoute(createExtractionEndpoint, async ({ locals, body }) 
 				source,
 				newId,
 				pages: body.pages,
-				reader: body.reader,
+				reader: body.documentReaderId,
 			})
 	);
 	return value as unknown as ExtractionItem;

@@ -176,9 +176,12 @@ describe("/api/v3/tools", () => {
 			const res = await as(tools.GET, "/api/v3/tools");
 			expect(res.status).toBe(200);
 			expect(await json(res)).toMatchObject({
-				extraction: { defaultReader: "org/reader" },
-				transcription: { defaultModel: null },
-				speech: { defaultModel: "tts", maxCharacters: 100 },
+				extraction: {
+					documentReaders: [{ id: "org/reader", local: true }],
+					defaultDocumentReaderId: "org/reader",
+				},
+				transcription: { modelIds: [], defaultModelId: null },
+				speech: { modelIds: ["tts"], defaultModelId: "tts", maxChars: 100 },
 			});
 		}
 		expect(state.status).toHaveBeenCalledWith(`gw-${who.user._id}`);
@@ -210,6 +213,7 @@ describe("/api/v3/tools", () => {
 			name: "a.pdf",
 			type: "application/pdf",
 			cached: false,
+			documentReaderId: "org/reader",
 			run: { id, tool: "extraction", type: "application/pdf" },
 		});
 
@@ -218,7 +222,7 @@ describe("/api/v3/tools", () => {
 		expect(state.extract).toHaveBeenCalledTimes(1);
 
 		// Other options run the stored file again.
-		const other = await json(await extract(who.web, { runId: id, reader: "org/reader" }));
+		const other = await json(await extract(who.web, { runId: id, documentReaderId: "org/reader" }));
 		expect(other.run.results).toHaveLength(2);
 		expect(state.extract).toHaveBeenCalledTimes(2);
 
@@ -339,7 +343,7 @@ describe("/api/v3/tools", () => {
 		const code = async (body: unknown) => (await json(await extract(who.app, body))).code;
 		expect(await code({})).toBe("invalid_request");
 		expect(await code({ uploadId: id, runId: id })).toBe("invalid_request");
-		expect(await code({ uploadId: id, reader: "org/other" })).toBe("invalid_request");
+		expect(await code({ uploadId: id, documentReaderId: "org/other" })).toBe("invalid_request");
 		expect(await code({ uploadId: id, pages: "x" })).toBe("invalid_request");
 		state.extract.mockResolvedValueOnce({ ok: false, kind: "no-reader", status: 503, reason: "n" });
 		expect(await code({ uploadId: id })).toBe("unavailable");
@@ -354,6 +358,13 @@ describe("/api/v3/tools", () => {
 		expect(await code({ uploadId: "0".repeat(24) })).toBe("not_found");
 		expect(await code({ uploadId: "nonsense" })).toBe("not_found");
 		expect(await code({ runId: "0".repeat(24) })).toBe("not_found");
+	});
+
+	it("names the field of an upload made for something else", async () => {
+		const who = await testCaller();
+		const id = await uploaded(who.app, VIDEO, "a.mp4", "video/mp4", "recording");
+		const res = await json(await extract(who.app, { uploadId: id }));
+		expect(res).toMatchObject({ code: "invalid_request", fields: ["uploads"] });
 	});
 
 	it("keeps another user's uploads and history to their owner", async () => {

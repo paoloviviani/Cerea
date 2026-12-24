@@ -6,13 +6,13 @@ import { toolsStatus } from "#lib/server/tools/status.ts";
 export const GET = apiRoute(getToolsEndpoint, async ({ locals }) => {
 	signedIn(locals);
 	const { extraction, transcription, speech } = await toolsStatus(locals.token);
-	const { default: defaultReader, ...reader } = extraction;
-	const { default: transcriber, ...transcribe } = transcription;
-	const { default: speaker, ...speak } = speech;
+	const { default: defaultDocumentReaderId, readers: documentReaders, ...reader } = extraction;
+	const { default: transcriber, models: transcribers, ...transcribe } = transcription;
+	const { default: speaker, models: speakers, maxCharacters: maxChars, ...speak } = speech;
 	return {
-		extraction: { ...reader, defaultReader },
-		transcription: { ...transcribe, defaultModel: transcriber },
-		speech: { ...speak, defaultModel: speaker },
+		extraction: { ...reader, documentReaders, defaultDocumentReaderId },
+		transcription: { ...transcribe, modelIds: transcribers, defaultModelId: transcriber },
+		speech: { ...speak, modelIds: speakers, defaultModelId: speaker, maxChars },
 	};
 });
 

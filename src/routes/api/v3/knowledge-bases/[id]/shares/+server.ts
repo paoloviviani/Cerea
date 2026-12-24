@@ -3,7 +3,7 @@ import {
 	listKnowledgeSharesEndpoint,
 	removeKnowledgeShareEndpoint,
 } from "#lib/api/v3/knowledge.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageById } from "#lib/server/api/v3/arrayPage.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { knowledge, requireKnowledge } from "#lib/server/api/v3/knowledge.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
@@ -19,8 +19,8 @@ export const GET = apiRoute(
 				principal: share.principal_id,
 				role: "viewer" as const,
 			}));
-			return pageOfArray(
-				"knowledge-shares",
+			return pageById(
+				`knowledge-shares:${params.id}`,
 				shares,
 				(share) => `${share.kind}:${share.principal}`,
 				query

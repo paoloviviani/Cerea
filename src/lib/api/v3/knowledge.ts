@@ -32,7 +32,7 @@ const knowledgeBase = z
 			.boolean()
 			.describe("The owner chose the model: it does not follow the server's default."),
 		dimensions: z.number().int().nullable().describe("Null until something is searchable."),
-		readerModelId: z
+		documentReaderId: z
 			.string()
 			.nullable()
 			.describe("Reads files added from now on. Null: the server's default."),
@@ -67,7 +67,7 @@ const knowledgeDocument = z
 		sourceRef: z.string().nullable(),
 		chunkCount: z.number().int().describe("Searchable passages."),
 		error: z.string().nullable().describe("Why it failed, for the user to read."),
-		readerModelId: z.string().nullable().describe("The reader that read the file, when known."),
+		documentReaderId: z.string().nullable().describe("The reader that read the file, when known."),
 		readerFallback: z
 			.boolean()
 			.describe("The chosen reader was not available, so the default read it."),
@@ -101,7 +101,7 @@ const id = z.string();
 const params = z.object({ id });
 const documentParams = z.object({ id, documentId: id });
 const modelId = z.string().max(300);
-const readerModelId = modelId.nullable().describe("Null or empty: the server's default.");
+const documentReaderId = modelId.nullable().describe("Null or empty: the server's default.");
 
 const common = { area: "knowledge", access: "user", recentSignIn: false } as const;
 // Off (`not_found`), a sign-in with no access to the server's models (`unavailable`), and a store
@@ -147,7 +147,7 @@ export const createKnowledgeBaseEndpoint = defineEndpoint({
 		name: z.string().trim().min(1).describe("Cut to 200 characters."),
 		description: z.string().optional().describe("Cut to 2000 characters."),
 		embeddingModelId: modelId.optional().describe("Absent or empty: the server's default."),
-		readerModelId: readerModelId.optional(),
+		documentReaderId: documentReaderId.optional(),
 	}),
 	maxBodyBytes: 32_768,
 	status: 201,
@@ -174,7 +174,7 @@ export const updateKnowledgeBaseEndpoint = defineEndpoint({
 	summary:
 		"Change the document reader, for files added from now on. Documents already read stay as they are.",
 	params,
-	body: z.object({ readerModelId: readerModelId.optional() }),
+	body: z.object({ documentReaderId: documentReaderId.optional() }),
 	maxBodyBytes: 4096,
 	errors: CHANGE,
 	response: knowledgeBase,
@@ -280,7 +280,7 @@ export const rereadKnowledgeDocumentEndpoint = defineEndpoint({
 		"Read a document's file again with a chosen reader, and prepare it again. Not for notes and plain text.",
 	params: documentParams,
 	body: z.object({
-		readerModelId: modelId
+		documentReaderId: modelId
 			.nullable()
 			.optional()
 			.describe("Absent: the base's reader. Null or empty: the server's default."),
@@ -364,7 +364,7 @@ export const listKnowledgeSharesEndpoint = defineEndpoint({
 	name: "listKnowledgeShares",
 	method: "GET",
 	path: "/api/v3/knowledge-bases/{id}/shares",
-	summary: "Who a knowledge base is shared with. For its owner.",
+	summary: "Who a knowledge base is shared with, by kind and then principal. For its owner.",
 	params,
 	query: z.object(pageQuery(100, 500)),
 	errors: [...BASE, "invalid_cursor"],

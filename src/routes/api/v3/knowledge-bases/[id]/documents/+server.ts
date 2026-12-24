@@ -2,7 +2,7 @@ import {
 	addKnowledgeDocumentEndpoint,
 	listKnowledgeDocumentsEndpoint,
 } from "#lib/api/v3/knowledge.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageByCreation } from "#lib/server/api/v3/arrayPage.ts";
 import {
 	knowledge,
 	requireKnowledge,
@@ -18,12 +18,10 @@ export const GET = apiRoute(
 	({ locals, params, query }) =>
 		knowledge(async (caller) => {
 			const { data } = await listDocuments(params.id, caller);
-			return pageOfArray(
-				"knowledge-documents",
-				data.map(toKnowledgeDocument),
-				(document) => document.id,
-				query
-			);
+			return pageByCreation(`knowledge-documents:${params.id}`, data.map(toKnowledgeDocument), {
+				...query,
+				newestFirst: true,
+			});
 		}, locals),
 	{ before: requireKnowledge }
 );

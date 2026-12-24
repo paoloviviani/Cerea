@@ -273,7 +273,10 @@ describe("a new version of a file", () => {
 			messageId: "m2",
 			basedOn: { versionId: base.id },
 		});
-		expect(body.record).toMatchObject({ messageId: "m2", files: [{ name: "a.txt" }] });
+		expect(body.record).toMatchObject({
+			messageId: "m2",
+			files: [{ name: "a.txt", contentKey: sha256("two") }],
+		});
 		expect(await versions()).toHaveLength(2);
 		expect(await collections.codeRunFiles.countDocuments({ conversationId: conv._id })).toBe(1);
 	});
@@ -543,7 +546,13 @@ describe("the Office editor", () => {
 			docx,
 			"application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 		);
-		const body = { name: "a.docx", contentKey: sha256(docx), messageId: "m1", mode: "edit" };
+		const body = {
+			name: "a.docx",
+			contentKey: sha256(docx),
+			messageId: "m1",
+			mode: "edit",
+			language: "it",
+		};
 		return { ...made, at: { params: { id: made.params.id }, body } };
 	};
 
@@ -551,7 +560,11 @@ describe("the Office editor", () => {
 		const { user, at } = await setup();
 
 		const opened = await (await call(user, "POST", open, at)).json();
-		expect(opened).toMatchObject({ mode: "edit", sessionContentKey: sha256(docx) });
+		expect(opened).toMatchObject({
+			mode: "edit",
+			sessionContentKey: sha256(docx),
+			config: { editorConfig: { lang: "it" } },
+		});
 		expect(opened.config.token).toBeTruthy();
 
 		const status = await call(user, "GET", `${open}/status`, {
@@ -618,7 +631,7 @@ describe("text documents", () => {
 		expect(await saved.json()).toMatchObject({
 			version: 2,
 			unchanged: false,
-			edit: { content: "# Two" },
+			edit: { content: "# Two", createdAt: expect.any(String) },
 		});
 
 		const file = await call(user, "GET", "conversations/[id]/documents/export", {
@@ -634,7 +647,10 @@ describe("text documents", () => {
 		});
 		expect(await word.json()).toMatchObject({
 			name: "notes.docx",
-			record: { messageId: "m2" },
+			record: {
+				messageId: "m2",
+				files: [{ name: "notes.docx", contentKey: expect.stringMatching(/^[0-9a-f]{64}$/) }],
+			},
 		});
 	});
 
@@ -676,7 +692,7 @@ describe("text documents", () => {
 		expect(first).toEqual({
 			ref: `cerea-file:${sha256(png)}`,
 			sha256: sha256(png),
-			mime: "image/png",
+			type: "image/png",
 		});
 		expect(await (await add()).json()).toEqual(first);
 
@@ -1031,7 +1047,9 @@ describe("an app's Office session", () => {
 			query: { name: "a.docx", sessionContentKey: answer.sessionContentKey },
 		});
 
-		expect((await status.json()).updates).toMatchObject([{ files: [{ name: "a.docx" }] }]);
+		expect((await status.json()).updates).toMatchObject([
+			{ files: [{ name: "a.docx", contentKey: sha256(makeOffice("docx", "from the app")) }] },
+		]);
 	});
 });
 

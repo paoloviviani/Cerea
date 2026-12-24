@@ -8,13 +8,13 @@ import { openEditor } from "#lib/server/euroOffice/open.ts";
 
 export const POST = apiRoute(openOfficeEditorEndpoint, async ({ locals, params, body }) => {
 	const conversationId = await editorChat(locals, params.id);
-	const { contentKey, ...rest } = body;
+	const { contentKey, language: lang, ...rest } = body;
 	officeName(rest.name);
 	if (!(await euroOfficeHealth())?.reachable) {
 		throw new ApiProblem("unavailable", "The Office editor is not available.");
 	}
 	const { sessionSha, ...session } = await fromWeb(() =>
-		openEditor(locals, conversationId, { ...rest, sha256: contentKey })
+		openEditor(locals, conversationId, { ...rest, lang, sha256: contentKey })
 	);
 	return { ...session, sessionContentKey: sessionSha };
 });

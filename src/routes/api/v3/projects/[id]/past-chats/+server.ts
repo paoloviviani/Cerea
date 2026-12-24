@@ -12,7 +12,7 @@ export const GET = apiRoute(getPastChatsEndpoint, async ({ locals, params }) => 
 export const POST = apiRoute(reindexPastChatsEndpoint, async ({ locals, params, body }) => {
 	const access = await requireProjectAccess(locals, params.id);
 	const index = await projectCall(() =>
-		reindexPastChats(access, locals, async () => body.embeddingModel)
+		reindexPastChats(access, locals, async () => body.embeddingModelId)
 	);
 	return pastChatsItem(index, true);
 });

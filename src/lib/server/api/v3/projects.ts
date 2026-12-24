@@ -1,11 +1,12 @@
 /** `/api/v3/projects`: what a project is sent as, and how its shared code's refusals are answered. */
 import { indexErrorForApi } from "#lib/server/knowledge/indexError.ts";
-import { KnowledgeError } from "#lib/server/knowledge/service.ts";
+import { KnowledgeError, SearchModelMissingError } from "#lib/server/knowledge/service.ts";
 import { knowledgeEnabled } from "#lib/server/knowledgeEnabled.ts";
 import { projectMemoryViews } from "#lib/server/memory/service.ts";
 import { memoryEnabled } from "#lib/server/memoryEnabled.ts";
 import { ProjectFileError } from "#lib/server/projectFiles.ts";
 import { projectView, type ProjectAccess } from "#lib/server/projects.ts";
+import type { PastChatsIndex } from "#lib/types/Project.ts";
 import type { ProjectFileView } from "#lib/types/ProjectFile.ts";
 import type { User } from "#lib/types/User.ts";
 import { ApiProblem } from "./problem.ts";
@@ -41,17 +42,32 @@ export async function projectItem(access: ProjectAccess, userId: User["_id"]) {
 }
 
 /** A file as the user sees it: why it failed in Cerea's own words only. */
-export const fileItem = (file: ProjectFileView): ProjectFileView => ({
+export const fileItem = ({ mime, bytes, chatId, ...file }: ProjectFileView) => ({
 	...file,
+	type: mime,
+	size: bytes,
+	...(chatId ? { conversationId: chatId } : {}),
 	error: indexErrorForApi(file.error, file.name),
 });
 
+/** The embedding models to choose among, in the wire's names. */
+export const pastChatsModels = ({
+	models,
+	defaultModel,
+}: Pick<PastChatsIndex, "models" | "defaultModel">) => ({
+	embeddingModelIds: models,
+	defaultEmbeddingModelId: defaultModel,
+});
+
 /** The past-chats index, its failure likewise. */
-export const pastChatsItem = <T extends { error: string | null }>(
-	index: T,
+export const pastChatsItem = (
+	{ models, defaultModel, embeddingModel, embeddingChosen, ...index }: PastChatsIndex,
 	canManage: boolean
 ) => ({
 	...index,
+	...pastChatsModels({ models, defaultModel }),
+	embeddingModelId: embeddingModel,
+	embeddingModelChosen: embeddingChosen,
 	error: indexErrorForApi(index.error),
 	canManage,
 });
@@ -83,6 +99,8 @@ export async function projectCall<T>(work: () => Promise<T>): Promise<T> {
 		return await work();
 	} catch (err) {
 		if (!(err instanceof KnowledgeError) && !(err instanceof ProjectFileError)) throw err;
+		// A 400 to the web, but nothing the caller sent was wrong: as `/knowledge-bases` answers it.
+		if (err instanceof SearchModelMissingError) throw new ApiProblem("unavailable", err.message);
 		const full = err instanceof ProjectFileError && err.full;
 		const codes = {
 			400: "invalid_request",

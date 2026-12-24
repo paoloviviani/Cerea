@@ -31,12 +31,12 @@ export const PATCH = apiRoute(
 	updateKnowledgeBaseEndpoint,
 	({ locals, params, body }) =>
 		knowledge(async (caller) => {
-			if (body.readerModelId === undefined) {
+			if (body.documentReaderId === undefined) {
 				const base = await reachableStore(params.id, caller, "owner");
 				return toKnowledgeBase(await storeObject(base, caller));
 			}
 			return toKnowledgeBase(
-				await updateStoreReader(params.id, caller, tokenOf(locals), body.readerModelId)
+				await updateStoreReader(params.id, caller, tokenOf(locals), body.documentReaderId)
 			);
 		}, locals),
 	{ before: requireKnowledge }

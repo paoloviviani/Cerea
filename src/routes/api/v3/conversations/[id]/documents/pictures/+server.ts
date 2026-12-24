@@ -29,7 +29,8 @@ export const POST = apiRoute(createDocumentPictureEndpoint, async ({ locals, par
 			)
 		);
 		await taken.confirm();
-		return stored;
+		const { mime, ...picture } = stored;
+		return { ...picture, type: mime };
 	} catch (err) {
 		await taken.release();
 		throw err;

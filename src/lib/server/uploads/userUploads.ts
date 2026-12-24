@@ -703,7 +703,8 @@ export async function takeUploadBytes(
 	if (other) {
 		throw new ApiProblem(
 			"invalid_request",
-			`${other.userUpload.name} was uploaded for something else.`
+			`${other.userUpload.name} was uploaded for something else.`,
+			{ fields: ["uploads"] }
 		);
 	}
 	if (rows.reduce((sum, row) => sum + row.upload.size, 0) > maxBytes) {

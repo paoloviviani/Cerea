@@ -8541,7 +8541,7 @@
 				"x-recent-sign-in": false,
 				"parameters": [
 					{
-						"name": "project",
+						"name": "projectId",
 						"in": "query",
 						"required": true,
 						"schema": {
@@ -15019,14 +15019,15 @@
 										"sha256": {
 											"type": "string"
 										},
-										"mime": {
-											"type": "string"
+										"type": {
+											"type": "string",
+											"description": "The media type."
 										}
 									},
 									"required": [
 										"ref",
 										"sha256",
-										"mime"
+										"type"
 									]
 								}
 							}
@@ -15380,7 +15381,7 @@
 												"content": {
 													"type": "string"
 												},
-												"at": {
+												"createdAt": {
 													"type": "string",
 													"description": "ISO 8601."
 												},
@@ -15395,7 +15396,7 @@
 												"id",
 												"identifier",
 												"content",
-												"at"
+												"createdAt"
 											]
 										}
 									},
@@ -18404,7 +18405,7 @@
 										"default": false,
 										"type": "boolean"
 									},
-									"lang": {
+									"language": {
 										"default": "en",
 										"type": "string",
 										"enum": [
@@ -21946,7 +21947,7 @@
 										"type": "string",
 										"maxLength": 300
 									},
-									"readerModelId": {
+									"documentReaderId": {
 										"description": "Null or empty: the server's default.",
 										"type": [
 											"string",
@@ -22354,7 +22355,7 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"readerModelId": {
+									"documentReaderId": {
 										"description": "Null or empty: the server's default.",
 										"type": [
 											"string",
@@ -23423,7 +23424,7 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"readerModelId": {
+									"documentReaderId": {
 										"description": "Absent: the base's reader. Null or empty: the server's default.",
 										"type": [
 											"string",
@@ -24235,7 +24236,7 @@
 		"/api/v3/knowledge-bases/{id}/shares": {
 			"get": {
 				"operationId": "listKnowledgeShares",
-				"summary": "Who a knowledge base is shared with. For its owner.",
+				"summary": "Who a knowledge base is shared with, by kind and then principal. For its owner.",
 				"tags": [
 					"knowledge"
 				],
@@ -25855,7 +25856,7 @@
 										"default": false,
 										"type": "boolean"
 									},
-									"pastChatsEmbeddingModel": {
+									"pastChatsEmbeddingModelId": {
 										"default": "",
 										"description": "From `/projects/past-chats-models`; empty is the server's default.",
 										"type": "string",
@@ -26009,14 +26010,14 @@
 								"schema": {
 									"type": "object",
 									"properties": {
-										"models": {
+										"embeddingModelIds": {
 											"type": "array",
 											"items": {
 												"type": "string"
 											},
 											"description": "The embedding models this user may choose among."
 										},
-										"defaultModel": {
+										"defaultEmbeddingModelId": {
 											"description": "The server's default, if one is set.",
 											"type": [
 												"string",
@@ -26025,8 +26026,8 @@
 										}
 									},
 									"required": [
-										"models",
-										"defaultModel"
+										"embeddingModelIds",
+										"defaultEmbeddingModelId"
 									]
 								}
 							}
@@ -26380,7 +26381,7 @@
 						}
 					},
 					{
-						"name": "keepChats",
+						"name": "keepConversations",
 						"in": "query",
 						"required": false,
 						"schema": {
@@ -26820,7 +26821,7 @@
 											"minimum": -9007199254740991,
 											"maximum": 9007199254740991
 										},
-										"maxFileMb": {
+										"maxFileBytes": {
 											"type": "integer",
 											"minimum": -9007199254740991,
 											"maximum": 9007199254740991
@@ -26833,7 +26834,7 @@
 										"usedChars",
 										"maxPinnedChars",
 										"maxFiles",
-										"maxFileMb"
+										"maxFileBytes"
 									]
 								}
 							}
@@ -27533,7 +27534,7 @@
 		"/api/v3/projects/{id}/members": {
 			"post": {
 				"operationId": "addProjectMember",
-				"summary": "Share a project with an email address or a group. The owner only. Nothing checks that it exists.",
+				"summary": "Share a project with a user (by email) or a group (by name). The owner only. Nothing checks that it exists.",
 				"tags": [
 					"projects"
 				],
@@ -27558,32 +27559,36 @@
 					"content": {
 						"application/json": {
 							"schema": {
-								"oneOf": [
-									{
-										"$ref": "#/components/schemas/ProjectMemberUser"
+								"type": "object",
+								"properties": {
+									"kind": {
+										"type": "string",
+										"enum": [
+											"user",
+											"group"
+										]
 									},
-									{
-										"$ref": "#/components/schemas/ProjectMemberGroup"
+									"principal": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 320
 									}
-								],
-								"discriminator": {
-									"propertyName": "kind",
-									"mapping": {
-										"user": "#/components/schemas/ProjectMemberUser",
-										"group": "#/components/schemas/ProjectMemberGroup"
-									}
-								}
+								},
+								"required": [
+									"kind",
+									"principal"
+								]
 							}
 						}
 					}
 				},
 				"responses": {
-					"200": {
+					"201": {
 						"description": "Success.",
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/ProjectDetail"
+									"$ref": "#/components/schemas/ProjectMember"
 								}
 							}
 						}
@@ -28547,7 +28552,7 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"embeddingModel": {
+									"embeddingModelId": {
 										"description": "Build with this model; empty is the server's default. Absent keeps the model.",
 										"type": "string",
 										"maxLength": 200
@@ -30746,7 +30751,7 @@
 								"discriminator": {
 									"propertyName": "kind",
 									"mapping": {
-										"text": "#/components/schemas/ShareTextArtifact",
+										"artifact": "#/components/schemas/ShareTextArtifact",
 										"file": "#/components/schemas/ShareFile",
 										"agent": "#/components/schemas/ShareAgentFile"
 									}
@@ -34070,7 +34075,7 @@
 										"type": "string",
 										"maxLength": 2000
 									},
-									"reader": {
+									"documentReaderId": {
 										"description": "One of `GET /tools`'s readers; absent: the default.",
 										"type": "string",
 										"maxLength": 512
@@ -47362,7 +47367,7 @@
 						"type": "string",
 						"description": "The media type the document was read as."
 					},
-					"reader": {
+					"documentReaderId": {
 						"description": "The reader that produced the text, when known.",
 						"type": "string"
 					},
@@ -47411,7 +47416,7 @@
 						"type": "boolean",
 						"description": "False: the server could not list the models just now."
 					},
-					"readers": {
+					"documentReaders": {
 						"type": "array",
 						"items": {
 							"type": "object",
@@ -47431,7 +47436,7 @@
 						},
 						"description": "The document readers the user may pick."
 					},
-					"defaultReader": {
+					"defaultDocumentReaderId": {
 						"description": "Used when none is picked.",
 						"type": [
 							"string",
@@ -47452,8 +47457,8 @@
 				"required": [
 					"available",
 					"reachable",
-					"readers",
-					"defaultReader",
+					"documentReaders",
+					"defaultDocumentReaderId",
 					"pdfOnly",
 					"maxBytes"
 				]
@@ -47481,9 +47486,9 @@
 									"minimum": -9007199254740991,
 									"maximum": 9007199254740991
 								},
-								"sha256": {
+								"contentKey": {
 									"type": "string",
-									"description": "The version's content key."
+									"description": "The version's `contentKey`."
 								},
 								"uploaded": {
 									"type": "boolean"
@@ -47492,7 +47497,7 @@
 							"required": [
 								"name",
 								"size",
-								"sha256"
+								"contentKey"
 							]
 						}
 					}
@@ -47895,7 +47900,7 @@
 						"minimum": -9007199254740991,
 						"maximum": 9007199254740991
 					},
-					"readerModelId": {
+					"documentReaderId": {
 						"description": "Reads files added from now on. Null: the server's default.",
 						"type": [
 							"string",
@@ -47947,7 +47952,7 @@
 					"embeddingModelId",
 					"embeddingModelChosen",
 					"dimensions",
-					"readerModelId",
+					"documentReaderId",
 					"stale",
 					"owned",
 					"role",
@@ -48006,7 +48011,7 @@
 							"null"
 						]
 					},
-					"readerModelId": {
+					"documentReaderId": {
 						"description": "The reader that read the file, when known.",
 						"type": [
 							"string",
@@ -48028,7 +48033,7 @@
 					"sourceRef",
 					"chunkCount",
 					"error",
-					"readerModelId",
+					"documentReaderId",
 					"readerFallback"
 				]
 			},
@@ -49046,24 +49051,24 @@
 							"null"
 						]
 					},
-					"embeddingModel": {
+					"embeddingModelId": {
 						"type": [
 							"string",
 							"null"
 						]
 					},
-					"embeddingChosen": {
+					"embeddingModelChosen": {
 						"type": "boolean",
 						"description": "The owner chose it, rather than the default."
 					},
-					"models": {
+					"embeddingModelIds": {
 						"type": "array",
 						"items": {
 							"type": "string"
 						},
 						"description": "The embedding models this user may choose among."
 					},
-					"defaultModel": {
+					"defaultEmbeddingModelId": {
 						"description": "The server's default, if one is set.",
 						"type": [
 							"string",
@@ -49081,10 +49086,10 @@
 					"indexing",
 					"failed",
 					"error",
-					"embeddingModel",
-					"embeddingChosen",
-					"models",
-					"defaultModel",
+					"embeddingModelId",
+					"embeddingModelChosen",
+					"embeddingModelIds",
+					"defaultEmbeddingModelId",
 					"canManage"
 				]
 			},
@@ -49438,25 +49443,7 @@
 					"members": {
 						"type": "array",
 						"items": {
-							"type": "object",
-							"properties": {
-								"kind": {
-									"type": "string",
-									"x-extensible-enum": [
-										"user",
-										"group"
-									],
-									"description": "Known values: user, group. More may be added."
-								},
-								"principal": {
-									"type": "string",
-									"description": "An email address or a group name."
-								}
-							},
-							"required": [
-								"kind",
-								"principal"
-							]
+							"$ref": "#/components/schemas/ProjectMember"
 						},
 						"description": "Who it is shared with. Empty for anyone but the owner."
 					},
@@ -49528,13 +49515,15 @@
 					"name": {
 						"type": "string"
 					},
-					"mime": {
-						"type": "string"
+					"type": {
+						"type": "string",
+						"description": "The media type."
 					},
-					"bytes": {
+					"size": {
 						"type": "integer",
 						"minimum": -9007199254740991,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "Bytes."
 					},
 					"chars": {
 						"type": "integer",
@@ -49575,7 +49564,7 @@
 						],
 						"description": "Known values: upload, assistant, migrated. More may be added."
 					},
-					"chatId": {
+					"conversationId": {
 						"description": "The conversation the assistant wrote it in, when it was the user's own.",
 						"type": "string"
 					},
@@ -49597,8 +49586,8 @@
 				"required": [
 					"id",
 					"name",
-					"mime",
-					"bytes",
+					"type",
+					"size",
 					"chars",
 					"status",
 					"error",
@@ -49611,41 +49600,25 @@
 					"createdAt"
 				]
 			},
-			"ProjectMemberGroup": {
+			"ProjectMember": {
 				"type": "object",
 				"properties": {
 					"kind": {
 						"type": "string",
-						"const": "group"
+						"x-extensible-enum": [
+							"user",
+							"group"
+						],
+						"description": "Known values: user, group. More may be added."
 					},
-					"name": {
+					"principal": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 128
+						"description": "An email address or a group name."
 					}
 				},
 				"required": [
 					"kind",
-					"name"
-				]
-			},
-			"ProjectMemberUser": {
-				"type": "object",
-				"properties": {
-					"kind": {
-						"type": "string",
-						"const": "user"
-					},
-					"email": {
-						"type": "string",
-						"maxLength": 320,
-						"format": "email",
-						"pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-					}
-				},
-				"required": [
-					"kind",
-					"email"
+					"principal"
 				]
 			},
 			"ProjectNote": {
@@ -50804,19 +50777,19 @@
 						"type": "string",
 						"const": "agent"
 					},
-					"fileId": {
+					"artifactId": {
 						"type": "string",
-						"description": "A file a coding agent showed."
+						"description": "A file a coding agent showed: `agent.artifactId`."
 					},
-					"sha256": {
+					"versionId": {
 						"type": "string",
-						"pattern": "^[0-9a-f]{64}$"
+						"description": "As `GET /artifacts` and `GET /agents/artifacts` give it."
 					},
 					"type": {
+						"description": "How to show it, as the artifact panel does: a text artifact's kind or `file`. Absent: what its path opens as.",
 						"type": "string",
 						"minLength": 1,
-						"maxLength": 20,
-						"description": "How to show it, as the artifact panel does."
+						"maxLength": 20
 					},
 					"audience": {
 						"description": "Absent: `signed_in`. `signed_in`: anyone who has the address and signs in on this server. `anyone`: anyone who has the address, without signing in.",
@@ -50838,9 +50811,8 @@
 				},
 				"required": [
 					"kind",
-					"fileId",
-					"sha256",
-					"type"
+					"artifactId",
+					"versionId"
 				]
 			},
 			"ShareFile": {
@@ -50853,15 +50825,13 @@
 					"conversationId": {
 						"type": "string"
 					},
-					"name": {
+					"fileId": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 500
+						"description": "As `GET /conversations/{id}/files` or `GET /artifacts` gives it."
 					},
-					"sha256": {
+					"versionId": {
 						"type": "string",
-						"pattern": "^[0-9a-f]{64}$",
-						"description": "Which version of the file."
+						"description": "A version a run or a tool made: an attached file cannot be shared."
 					},
 					"audience": {
 						"description": "Absent: `signed_in`. `signed_in`: anyone who has the address and signs in on this server. `anyone`: anyone who has the address, without signing in.",
@@ -50884,8 +50854,8 @@
 				"required": [
 					"kind",
 					"conversationId",
-					"name",
-					"sha256"
+					"fileId",
+					"versionId"
 				]
 			},
 			"ShareTextArtifact": {
@@ -50893,7 +50863,7 @@
 				"properties": {
 					"kind": {
 						"type": "string",
-						"const": "text"
+						"const": "artifact"
 					},
 					"conversationId": {
 						"type": "string"
@@ -50901,7 +50871,8 @@
 					"identifier": {
 						"type": "string",
 						"minLength": 1,
-						"maxLength": 500
+						"maxLength": 500,
+						"description": "As `GET /artifacts` gives it."
 					},
 					"version": {
 						"description": "Absent: the latest.",
@@ -51069,19 +51040,19 @@
 						"type": "boolean",
 						"description": "False: the server could not list the models just now."
 					},
-					"models": {
+					"modelIds": {
 						"type": "array",
 						"items": {
 							"type": "string"
 						}
 					},
-					"defaultModel": {
+					"defaultModelId": {
 						"type": [
 							"string",
 							"null"
 						]
 					},
-					"maxCharacters": {
+					"maxChars": {
 						"type": "integer",
 						"minimum": -9007199254740991,
 						"maximum": 9007199254740991,
@@ -51091,9 +51062,9 @@
 				"required": [
 					"available",
 					"reachable",
-					"models",
-					"defaultModel",
-					"maxCharacters"
+					"modelIds",
+					"defaultModelId",
+					"maxChars"
 				]
 			},
 			"StatusUpdate": {
@@ -51152,7 +51123,7 @@
 						"type": "string",
 						"description": "The media type the document was read as."
 					},
-					"reader": {
+					"documentReaderId": {
 						"description": "The reader that produced the text, when known.",
 						"type": "string"
 					},
@@ -51842,14 +51813,14 @@
 						"type": "boolean",
 						"description": "False: the server could not list the models just now."
 					},
-					"models": {
+					"modelIds": {
 						"type": "array",
 						"items": {
 							"type": "string"
 						},
 						"description": "The models the user may pick."
 					},
-					"defaultModel": {
+					"defaultModelId": {
 						"type": [
 							"string",
 							"null"
@@ -51865,8 +51836,8 @@
 				"required": [
 					"available",
 					"reachable",
-					"models",
-					"defaultModel",
+					"modelIds",
+					"defaultModelId",
 					"maxBytes"
 				]
 			},

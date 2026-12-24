@@ -93,13 +93,13 @@ async function fileIds(items: ArtifactListItem[]) {
 
 export async function artifactsPage(
 	locals: App.Locals,
-	{ project, q = "", cursor, limit }: z.output<typeof listArtifactsEndpoint.query>
+	{ projectId: project, q = "", cursor, limit }: z.output<typeof listArtifactsEndpoint.query>
 ) {
-	const projectId = await scopeProject(locals, project);
+	const inProject = await scopeProject(locals, project);
 	const all = await allArtifacts(
 		{
 			owner: ownerCondition(locals),
-			projectId,
+			projectId: inProject,
 			...(locals.user ? { userId: locals.user._id } : {}),
 			// The files of agent sessions follow the same gate as their download route.
 			agents: Boolean(locals.user) && codeAgentsEnabled() && (await codeAgentsAllowedFor(locals)),

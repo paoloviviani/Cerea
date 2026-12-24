@@ -183,9 +183,10 @@ async function setup() {
 	const id = made.body.id as string;
 	const shared = await send(owner.app, routes.members.POST, {
 		params: { id },
-		body: { kind: "user", email: email.toUpperCase() },
+		body: { kind: "user", principal: email.toUpperCase() },
 	});
-	expect(shared.status).toBe(200);
+	expect(shared.status).toBe(201);
+	expect(shared.body).toEqual({ kind: "user", principal: email });
 	return { owner, member, outsider, id, email };
 }
 
@@ -258,7 +259,12 @@ function projectCalls(id: string) {
 		["index", routes.past.GET, { params: pick("id") }, 200],
 		["reindex", routes.past.POST, { params: pick("id"), body: {} }, 403],
 		["retry index", routes.pastRetry.POST, { params: pick("id") }, 403],
-		["share", routes.members.POST, { params: pick("id"), body: { kind: "group", name: "g" } }, 403],
+		[
+			"share",
+			routes.members.POST,
+			{ params: pick("id"), body: { kind: "group", principal: "g" } },
+			403,
+		],
 		[
 			"unshare",
 			routes.members.DELETE,
@@ -371,12 +377,12 @@ describe("a project", () => {
 		});
 		expect([linked.status, linked.body.code]).toEqual([400, "invalid_request"]);
 		const model = await send(owner.app, routes.all.POST, {
-			body: { name: "n", indexPastChats: true, pastChatsEmbeddingModel: "org/other" },
+			body: { name: "n", indexPastChats: true, pastChatsEmbeddingModelId: "org/other" },
 		});
 		expect([model.status, model.body.code]).toEqual([400, "invalid_request"]);
 		expect((await send(owner.app, routes.pastModels.GET)).body).toEqual({
-			models: ["org/embed"],
-			defaultModel: null,
+			embeddingModelIds: ["org/embed"],
+			defaultEmbeddingModelId: null,
 		});
 	});
 
@@ -386,8 +392,15 @@ describe("a project", () => {
 		const params = { id };
 		await send(owner.app, routes.members.POST, {
 			params,
-			body: { kind: "group", name: "Physics" },
+			body: { kind: "group", principal: "Physics" },
 		});
+		for (const body of [
+			{ kind: "user", principal: "nobody" },
+			{ kind: "group", principal: "x".repeat(129) },
+		]) {
+			const refused = await send(owner.app, routes.members.POST, { params, body });
+			expect([refused.status, refused.body.fields]).toEqual([400, ["body.principal"]]);
+		}
 		expect((await send(outsider.app, routes.one.GET, { params })).status).toBe(200);
 		const after = await send(owner.app, routes.members.DELETE, {
 			params,
@@ -404,7 +417,7 @@ describe("a project", () => {
 			const theirs = await chat(member, id, "theirs", 1000);
 			const res = await send(owner.app, routes.one.DELETE, {
 				params: { id },
-				query: keep ? "?keepChats=true" : "",
+				query: keep ? "?keepConversations=true" : "",
 			});
 			expect(res.status).toBe(204);
 			const left = await collections.conversations
@@ -495,7 +508,12 @@ describe("a project's files", () => {
 		expect(foreign.status).toBe(404);
 
 		const page = await send(member.app, routes.files.GET, { params, query: "?limit=1" });
-		expect(page.body).toMatchObject({ count: 2, usedChars: 0, maxFiles: 200, maxFileMb: 20 });
+		expect(page.body).toMatchObject({
+			count: 2,
+			usedChars: 0,
+			maxFiles: 200,
+			maxFileBytes: 20 * 1024 * 1024,
+		});
 		expect(page.body.items).toMatchObject([{ name: "a.txt", mine: false, canManage: false }]);
 		const rest = await send(member.app, routes.files.GET, {
 			params,
@@ -689,21 +707,55 @@ describe("a project's notes, read", () => {
 	});
 });
 
+describe("no search model", () => {
+	it("answers unavailable to a file's retry, the past chats and their retry", async () => {
+		const { owner, id } = await setup();
+		const params = { id };
+		const { fileId } = await addFile(owner, id, "a.txt", "first");
+		await send(owner.app, routes.past.POST, { params, body: { embeddingModelId: "org/embed" } });
+		await collections.knowledgeDocuments.updateOne(
+			{ _id: new ObjectId(fileId) },
+			{ $set: { status: "failed" } }
+		);
+		const { SearchModelMissingError } = await import("#lib/server/knowledge/service.ts");
+		const missing = new SearchModelMissingError("No search model is set up yet.");
+		mocks.retry.mockRejectedValue(missing);
+		mocks.reindex.mockRejectedValueOnce(missing);
+		const answers = [
+			await send(owner.app, routes.retry.POST, { params: { id, fileId } }),
+			await send(owner.app, routes.past.POST, { params, body: {} }),
+			await send(owner.app, routes.pastRetry.POST, { params }),
+		];
+		mocks.retry.mockReset();
+		for (const res of answers) {
+			expect([res.status, res.body.code]).toEqual([503, "unavailable"]);
+		}
+	});
+});
+
 describe("a project's past-chats index", () => {
 	it("is read by anyone in it and repaired by the owner", async () => {
 		const { owner, member, id } = await setup();
 		const params = { id };
 		const state = await send(member.app, routes.past.GET, { params });
-		expect(state.body).toMatchObject({ state: "none", canManage: false, models: ["org/embed"] });
+		expect(state.body).toMatchObject({
+			state: "none",
+			canManage: false,
+			embeddingModelIds: ["org/embed"],
+		});
 
 		// No index and no model chosen: nothing to do.
 		expect((await send(owner.app, routes.past.POST, { params, body: {} })).status).toBe(404);
 		expect((await send(owner.app, routes.pastRetry.POST, { params })).status).toBe(404);
 		const made = await send(owner.app, routes.past.POST, {
 			params,
-			body: { embeddingModel: "org/embed" },
+			body: { embeddingModelId: "org/embed" },
 		});
-		expect(made.body).toMatchObject({ canManage: true, embeddingModel: "org/embed" });
+		expect(made.body).toMatchObject({
+			canManage: true,
+			embeddingModelId: "org/embed",
+			embeddingModelChosen: true,
+		});
 
 		expect((await send(owner.app, routes.past.POST, { params, body: {} })).status).toBe(200);
 		expect(mocks.reindex).toHaveBeenCalledOnce();

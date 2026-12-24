@@ -9,6 +9,13 @@ const params = z.object({ id: z.string() });
 const fileParams = z.object({ id: z.string(), fileId: z.string() });
 const noteParams = z.object({ id: z.string(), noteId: z.string() });
 
+const member = z
+	.object({
+		kind: openEnum(["user", "group"]),
+		principal: z.string().describe("An email address or a group name."),
+	})
+	.meta({ id: "ProjectMember" });
+
 const projectDetailSchema = projectSchema
 	.extend({
 		instructions: z.string(),
@@ -18,14 +25,7 @@ const projectDetailSchema = projectSchema
 			.optional()
 			.describe("For new conversations; absent when the user's setting applies."),
 		othersCount: z.number().int().describe("Other users' conversations in it, as a number only."),
-		members: z
-			.array(
-				z.object({
-					kind: openEnum(["user", "group"]),
-					principal: z.string().describe("An email address or a group name."),
-				})
-			)
-			.describe("Who it is shared with. Empty for anyone but the owner."),
+		members: z.array(member).describe("Who it is shared with. Empty for anyone but the owner."),
 		permissions: z
 			.object({
 				change: z.boolean().describe("Change its name, instructions and other settings."),
@@ -66,7 +66,7 @@ const createProjectEndpoint = defineEndpoint({
 		instructions: fields.instructions.default(""),
 		knowledgeBaseIds: fields.knowledgeBaseIds.default([]),
 		indexPastChats: fields.indexPastChats.default(false),
-		pastChatsEmbeddingModel: z
+		pastChatsEmbeddingModelId: z
 			.string()
 			.trim()
 			.max(200)
@@ -126,7 +126,7 @@ const deleteProjectEndpoint = defineEndpoint({
 		"Delete a project with its files, notes, index and the owner's conversations in it. The owner only.",
 	params,
 	query: z.object({
-		keepChats: z
+		keepConversations: z
 			.enum(["true", "false"])
 			.optional()
 			.describe("`true` keeps the owner's conversations, outside any project."),
@@ -181,15 +181,15 @@ const projectFile = z
 	.object({
 		id: z.string(),
 		name: z.string(),
-		mime: z.string(),
-		bytes: z.number().int(),
+		type: z.string().describe("The media type."),
+		size: z.number().int().describe("Bytes."),
 		chars: z.number().int().describe("Length of the text read from it; 0 until then."),
 		status: openEnum(["pending", "ready", "failed"]),
 		error: z.string().nullable().describe("Why it `failed`."),
 		hasText: z.boolean().describe("Its text was read, so it can be pinned."),
 		pinned: z.boolean().describe("Sent whole with every message of the project."),
 		origin: openEnum(["upload", "assistant", "migrated"]),
-		chatId: z
+		conversationId: z
 			.string()
 			.optional()
 			.describe("The conversation the assistant wrote it in, when it was the user's own."),
@@ -216,7 +216,7 @@ const listProjectFilesEndpoint = defineEndpoint({
 		usedChars: z.number().int().describe("Characters the pinned files take."),
 		maxPinnedChars: z.number().int(),
 		maxFiles: z.number().int(),
-		maxFileMb: z.number().int(),
+		maxFileBytes: z.number().int(),
 	}),
 });
 
@@ -370,8 +370,10 @@ const deleteProjectNoteEndpoint = defineEndpoint({
 });
 
 const embeddingModels = {
-	models: z.array(z.string()).describe("The embedding models this user may choose among."),
-	defaultModel: z.string().nullable().describe("The server's default, if one is set."),
+	embeddingModelIds: z
+		.array(z.string())
+		.describe("The embedding models this user may choose among."),
+	defaultEmbeddingModelId: z.string().nullable().describe("The server's default, if one is set."),
 };
 
 const pastChatsSchema = z
@@ -381,8 +383,8 @@ const pastChatsSchema = z
 		indexing: z.number().int(),
 		failed: z.number().int(),
 		error: z.string().nullable().describe("Why the first failure failed."),
-		embeddingModel: z.string().nullable(),
-		embeddingChosen: z.boolean().describe("The owner chose it, rather than the default."),
+		embeddingModelId: z.string().nullable(),
+		embeddingModelChosen: z.boolean().describe("The owner chose it, rather than the default."),
 		...embeddingModels,
 		canManage: z.boolean().describe("Whether the user may reindex and retry."),
 	})
@@ -432,7 +434,7 @@ const reindexPastChatsEndpoint = defineEndpoint({
 	summary: "Rebuild the index, or make it now with a chosen model. The owner only.",
 	params,
 	body: z.object({
-		embeddingModel: z
+		embeddingModelId: z
 			.string()
 			.max(200)
 			.optional()
@@ -463,18 +465,25 @@ const shareProjectEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"Share a project with an email address or a group. The owner only. Nothing checks that it exists.",
+		"Share a project with a user (by email) or a group (by name). The owner only. Nothing checks that it exists.",
 	params,
-	body: z.discriminatedUnion("kind", [
-		z
-			.object({ kind: z.literal("user"), email: z.string().trim().email().max(320) })
-			.meta({ id: "ProjectMemberUser" }),
-		z
-			.object({ kind: z.literal("group"), name: z.string().trim().min(1).max(128) })
-			.meta({ id: "ProjectMemberGroup" }),
-	]),
+	body: z
+		.object({ kind: z.enum(["user", "group"]), principal: z.string().trim().min(1).max(320) })
+		.superRefine(({ kind, principal }, context) => {
+			const valid =
+				kind === "user" ? z.email().safeParse(principal).success : principal.length <= 128;
+			if (!valid) {
+				context.addIssue({
+					code: "custom",
+					path: ["principal"],
+					message: kind === "user" ? "Not an email address." : "Too long for a group name.",
+				});
+			}
+		}),
+	maxBodyBytes: 4096,
+	status: 201,
 	errors: ["not_found", "forbidden"],
-	response: projectDetailSchema,
+	response: member,
 });
 
 const unshareProjectEndpoint = defineEndpoint({
@@ -486,7 +495,10 @@ const unshareProjectEndpoint = defineEndpoint({
 	recentSignIn: false,
 	summary: "Stop sharing with one address or group. The owner only.",
 	params,
-	query: z.object({ kind: z.enum(["user", "group"]), principal: z.string().min(1).max(320) }),
+	query: z.object({
+		kind: z.enum(["user", "group"]),
+		principal: z.string().trim().min(1).max(320),
+	}),
 	errors: ["not_found", "forbidden"],
 	response: projectDetailSchema,
 });

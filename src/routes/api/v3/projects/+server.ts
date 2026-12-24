@@ -45,7 +45,13 @@ export const GET = apiRoute(listProjectsEndpoint, async ({ locals, query }) => {
 
 export const POST = apiRoute(createProjectEndpoint, async ({ locals, body }) => {
 	const user = signedIn(locals);
-	const project = await projectCall(() => createProject(locals, user._id, body));
+	const { pastChatsEmbeddingModelId, ...fields } = body;
+	const project = await projectCall(() =>
+		createProject(locals, user._id, {
+			...fields,
+			pastChatsEmbeddingModel: pastChatsEmbeddingModelId,
+		})
+	);
 	return projectItem({ project, owned: true }, user._id);
 });
 

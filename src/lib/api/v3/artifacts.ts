@@ -64,7 +64,7 @@ export const listArtifactsEndpoint = defineEndpoint({
 	summary:
 		"What the model made in your own chats, one item per artifact, newest first: of one project, or of the chats in no project.",
 	query: z.object({
-		project: z.string().min(1).max(64).describe("A project's id, or `none`."),
+		projectId: z.string().min(1).max(64).describe("A project's id, or `none`."),
 		q: z.string().max(200).optional().describe("Part of the name, ignoring case and accents."),
 		...pageQuery(),
 	}),

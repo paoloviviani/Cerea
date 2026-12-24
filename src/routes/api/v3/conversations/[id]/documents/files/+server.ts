@@ -1,4 +1,5 @@
 import { createDocumentFileEndpoint } from "#lib/api/v3/fileEdits.ts";
+import { fileListing } from "#lib/server/api/v3/officeEditor.ts";
 import { fromWeb } from "#lib/server/api/v3/fromWeb.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { makeWordFile } from "#lib/server/artifactEdits/documentFile.ts";
@@ -12,7 +13,10 @@ export const POST = apiRoute(
 			{ 413: "file_too_large" }
 		);
 		const { runKey, files } = made.update;
-		return { name: made.name, record: { messageId: body.messageId, runKey, files } };
+		return {
+			name: made.name,
+			record: fileListing({ messageId: body.messageId, runKey, files }),
+		};
 	}
 );
 

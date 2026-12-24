@@ -1,5 +1,5 @@
 import { getOfficeEditorStatusEndpoint } from "#lib/api/v3/fileEdits.ts";
-import { editorChat } from "#lib/server/api/v3/officeEditor.ts";
+import { editorChat, fileListing } from "#lib/server/api/v3/officeEditor.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { editorStatus } from "#lib/server/euroOffice/open.ts";
 
@@ -15,6 +15,7 @@ export const GET = apiRoute(getOfficeEditorStatusEndpoint, async ({ locals, para
 	);
 	return {
 		...status,
+		updates: status.updates.map(fileListing),
 		latest: status.latest ? { contentKey: status.latest.sha256, size: status.latest.size } : null,
 	};
 });

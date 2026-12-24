@@ -8,6 +8,8 @@
   project the user cannot see is `not_found`, never `forbidden`.
 - **A file** is added from an upload (`/uploads`). An upload serves one add; a
   refused add gives it back. The same bytes twice is `conflict`, so after a lost answer read the list.
+- **Members** are `{kind, principal}`, as a knowledge base's shares: `principal` is an email address
+  (stored lower-cased) or a group's name.
 - **A chat** is put into a project with `PATCH /conversations/{id}` (`projectId`).
 - **Notes turned off** (`me.features.memory`) refuse reading, adding and changing as `not_found`;
   deleting still works.

@@ -18,7 +18,8 @@ this is what it cannot say.
 - **Preparing goes on after the answer:** read the list again until every `status` is `ready` or
   `failed`. A reindex is the same.
 - **What a share dialog offers:** groups are `GET /billing-accounts` (`id` is the group's name, which
-  is what `principal` takes), models `GET /models`, document readers `GET /document-readers`.
+  is what `principal` takes), models `GET /models`, document readers `GET /document-readers`
+  (`documentReaderId`).
 
 ## Memory
 

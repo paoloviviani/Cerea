@@ -11,10 +11,15 @@ import { requireProjectAccess } from "#lib/server/projects.ts";
 export const GET = apiRoute(listProjectFilesEndpoint, async ({ locals, params, query }) => {
 	const access = await requireProjectAccess(locals, params.id);
 	const project = await openProjectFiles(access.project, locals.token);
-	const { documents, ...totals } = await projectFilesPage(project, access.user._id, access.owned);
+	const { documents, maxFileMb, ...totals } = await projectFilesPage(
+		project,
+		access.user._id,
+		access.owned
+	);
 	return {
 		...pageByCreation(`project-files:${params.id}`, documents.map(fileItem), query),
 		...totals,
+		maxFileBytes: maxFileMb * 1024 * 1024,
 		maxPinnedChars: PROJECT_DOCUMENTS_MAX_CHARS,
 	};
 });

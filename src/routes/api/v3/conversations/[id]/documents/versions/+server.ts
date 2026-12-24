@@ -17,7 +17,8 @@ export const POST = apiRoute(createDocumentVersionEndpoint, async ({ locals, par
 	try {
 		const saved = await saveUserVersion(conversationId, { ...request, session: key });
 		if (request.beforeAssistant) await ackLock(conversationId, request.identifier, key);
-		return saved;
+		const { at, ...edit } = saved.edit;
+		return { ...saved, edit: { ...edit, createdAt: at } };
 	} catch (err) {
 		if (!(err instanceof ArtifactEditError)) throw err;
 		const code = CODES[err.status as keyof typeof CODES];

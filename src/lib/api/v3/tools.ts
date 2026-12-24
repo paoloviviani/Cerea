@@ -18,7 +18,7 @@ const tools = z.object({
 	extraction: z
 		.object({
 			...offered,
-			readers: z
+			documentReaders: z
 				.array(
 					z.object({
 						id: z.string(),
@@ -26,7 +26,7 @@ const tools = z.object({
 					})
 				)
 				.describe("The document readers the user may pick."),
-			defaultReader: z.string().nullable().describe("Used when none is picked."),
+			defaultDocumentReaderId: z.string().nullable().describe("Used when none is picked."),
 			pdfOnly: z.boolean().describe("Only PDFs can be read, not images or office files."),
 			maxBytes: z.number().int().describe("The largest document."),
 		})
@@ -34,17 +34,17 @@ const tools = z.object({
 	transcription: z
 		.object({
 			...offered,
-			models: z.array(z.string()).describe("The models the user may pick."),
-			defaultModel: z.string().nullable(),
+			modelIds: z.array(z.string()).describe("The models the user may pick."),
+			defaultModelId: z.string().nullable(),
 			maxBytes: z.number().int().describe("The largest recording."),
 		})
 		.meta({ id: "TranscriptionTool" }),
 	speech: z
 		.object({
 			...offered,
-			models: z.array(z.string()),
-			defaultModel: z.string().nullable(),
-			maxCharacters: z.number().int().describe("The longest text for one request."),
+			modelIds: z.array(z.string()),
+			defaultModelId: z.string().nullable(),
+			maxChars: z.number().int().describe("The longest text for one request."),
 		})
 		.meta({ id: "SpeechTool" }),
 });
@@ -99,7 +99,10 @@ export type ToolRunItem = z.input<typeof run>;
 const extractionFields = {
 	pages: z.number().int().describe("Pages the reader processed."),
 	type: z.string().describe("The media type the document was read as."),
-	reader: z.string().optional().describe("The reader that produced the text, when known."),
+	documentReaderId: z
+		.string()
+		.optional()
+		.describe("The reader that produced the text, when known."),
 	pagesSelected: z.boolean().describe("Only the pages asked for were read."),
 	wholeRead: z.boolean().describe("Pages were asked for, but the reader read the whole document."),
 	pagesIgnored: z
@@ -173,7 +176,7 @@ export const createExtractionEndpoint = defineEndpoint({
 			.max(2000)
 			.optional()
 			.describe('A PDF\'s pages, such as "3" or "2-4, 7"; absent: all.'),
-		reader: z
+		documentReaderId: z
 			.string()
 			.max(512)
 			.optional()
@@ -260,7 +263,7 @@ const storedResult = z
 		name: z.string(),
 		pages: extractionFields.pages.optional(),
 		type: extractionFields.type.optional(),
-		reader: extractionFields.reader,
+		documentReaderId: extractionFields.documentReaderId,
 		pagesSelected: extractionFields.pagesSelected.optional(),
 		wholeRead: extractionFields.wholeRead.optional(),
 		pagesIgnored: extractionFields.pagesIgnored.optional(),

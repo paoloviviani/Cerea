@@ -6,7 +6,7 @@ import {
 import { signedIn } from "#lib/server/api/v3/owned.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
-import { entryItem } from "#lib/server/api/v3/tools.ts";
+import { entryItem, wireReader } from "#lib/server/api/v3/tools.ts";
 import { deleteToolRun, getToolRun, readToolRunResult } from "#lib/server/tools/runs.ts";
 
 const gone = () => new ApiProblem("not_found", "That entry no longer exists.");
@@ -16,10 +16,18 @@ export const GET = apiRoute(getToolRunEndpoint, async ({ locals, params, query }
 	if (!run) throw gone();
 	const stored = await readToolRunResult(run, query.result);
 	if (!stored) return { run: entryItem(run) };
-	const { mime, ...payload } = stored.payload;
+	const { mime, reader, ...payload } = stored.payload as typeof stored.payload & {
+		reader?: string;
+	};
 	return {
 		run: entryItem(run),
-		result: { ...payload, ...(mime ? { type: mime } : {}), name: run.name, key: stored.key },
+		result: {
+			...payload,
+			...wireReader(reader),
+			...(mime ? { type: mime } : {}),
+			name: run.name,
+			key: stored.key,
+		},
 	} as ToolRunDetailItem;
 });
 

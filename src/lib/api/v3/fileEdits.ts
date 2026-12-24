@@ -21,7 +21,7 @@ const fileCard = z
 			z.object({
 				name: z.string(),
 				size: z.number().int(),
-				sha256: z.string().describe("The version's content key."),
+				contentKey: z.string().describe("The version's `contentKey`."),
 				uploaded: z.boolean().optional(),
 			})
 		),
@@ -111,7 +111,7 @@ export const openOfficeEditorEndpoint = defineEndpoint({
 		messageId: messageId.describe("The message that holds that version."),
 		mode: z.enum(["edit", "view"]),
 		mobile: z.boolean().default(false),
-		lang: z.enum(["en", "it"]).default("en"),
+		language: z.enum(["en", "it"]).default("en"),
 		dark: z.boolean().default(false),
 	}),
 	response: z.object({
@@ -214,7 +214,7 @@ export const createDocumentVersionEndpoint = defineEndpoint({
 			id: z.string(),
 			identifier: z.string(),
 			content: z.string(),
-			at: z.string().describe("ISO 8601."),
+			createdAt: z.string().describe("ISO 8601."),
 			session: z.string().optional(),
 			beforeAssistant: z.boolean().optional(),
 		}),
@@ -233,7 +233,7 @@ export const createDocumentPictureEndpoint = defineEndpoint({
 	response: z.object({
 		ref: z.string().describe("What the Markdown holds: `cerea-file:<sha256>`."),
 		sha256: z.string(),
-		mime: z.string(),
+		type: z.string().describe("The media type."),
 	}),
 	errors: ["not_found", "gone", "conflict", "file_too_large", "unsupported_file_type"],
 });

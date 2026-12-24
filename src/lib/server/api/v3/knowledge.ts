@@ -83,7 +83,7 @@ export function toKnowledgeBase(store: Store) {
 		embeddingModelId: store.embedding_model || null,
 		embeddingModelChosen: store.embedding_chosen,
 		dimensions: store.dimensions,
-		readerModelId: store.reader_model,
+		documentReaderId: store.reader_model,
 		stale: store.stale,
 		owned: store.owned,
 		role: store.role as "owner" | "viewer",
@@ -102,7 +102,7 @@ export function toKnowledgeDocument(document: Document) {
 		sourceRef: document.source_ref,
 		chunkCount: document.chunk_count,
 		error: indexErrorForApi(document.error, document.filename),
-		readerModelId: document.reader_model,
+		documentReaderId: document.reader_model,
 		readerFallback: document.reader_fallback,
 	};
 }

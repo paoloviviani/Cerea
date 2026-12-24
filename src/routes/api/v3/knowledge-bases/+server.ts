@@ -1,5 +1,5 @@
 import { createKnowledgeBaseEndpoint, listKnowledgeBasesEndpoint } from "#lib/api/v3/knowledge.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageByCreation } from "#lib/server/api/v3/arrayPage.ts";
 import {
 	knowledge,
 	requireKnowledge,
@@ -14,7 +14,10 @@ export const GET = apiRoute(
 	({ locals, query }) =>
 		knowledge(async (caller) => {
 			const { data } = await listStores(caller);
-			return pageOfArray("knowledge-bases", data.map(toKnowledgeBase), (base) => base.id, query);
+			return pageByCreation("knowledge-bases", data.map(toKnowledgeBase), {
+				...query,
+				newestFirst: true,
+			});
 		}, locals),
 	{ before: requireKnowledge }
 );
@@ -29,7 +32,7 @@ export const POST = apiRoute(
 					name: body.name,
 					description: body.description,
 					embedding_model: body.embeddingModelId,
-					reader_model: body.readerModelId,
+					reader_model: body.documentReaderId,
 				},
 				tokenOf(locals)
 			);
