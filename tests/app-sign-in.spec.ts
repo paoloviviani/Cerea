@@ -3,181 +3,56 @@
  * provider flow and the public API, with the app's side written from the contract alone
  * (`native-client.ts`).
  *
- * The suite's app has no web sign-in, so this spec starts a second one from the same build, with its
- * own port and database and a mock provider of its own.
+ * It runs against a second app, one with a web sign-in (`secondApp.ts`).
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { MongoClient, type Db } from "mongodb";
+import type { Db } from "mongodb";
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from "playwright/test";
 
-import config from "../playwright.config.ts";
-import { E2E_APP_BASE, E2E_DB_NAME, E2E_MONGO_URL } from "./fixtures.ts";
-import { startMockOidc, type MockOidc } from "./mock-oidc.ts";
+import { E2E_APP_BASE, E2E_DB_NAME } from "./fixtures.ts";
+import type { MockOidc } from "./mock-oidc.ts";
 import { NativeClient, serverAddress, type Answer } from "./native-client.ts";
+import { faults, type OpenApi, type Schema } from "./openapiContract.ts";
+import { decide, startSecondApp, toConsent, type SecondApp } from "./secondApp.ts";
 
 test.skip(({ browserName }) => browserName !== "chromium", "one browser is enough for this flow");
 
 const APP_NAME = "Cerea Notes";
 const DEVICE_NAME = "Test laptop";
-const DB_NAME = `${E2E_DB_NAME}-signin`;
 /** Where screenshots go when asked for, for looking at the pages by eye. */
 const SHOTS = process.env.E2E_SCREENSHOT_DIR;
 
+let second: SecondApp;
 let oidc: MockOidc;
-let app: ChildProcess;
 let server: string;
 let origin: string;
-let mongo: MongoClient;
 let db: Db;
 let openapi: OpenApi;
 
-const freePort = () =>
-	new Promise<number>((resolve) => {
-		const probe = createServer().listen(0, "127.0.0.1", () => {
-			const { port } = probe.address() as AddressInfo;
-			probe.close(() => resolve(port));
-		});
-	});
-
-/** The environment the suite gives its app (`playwright.config.ts`), which this one starts from. */
-function suiteEnv(): Record<string, string> {
-	const servers = [config.webServer].flat();
-	const found = servers.find((entry) => entry?.env?.MONGODB_DB_NAME);
-	if (!found?.env) throw new Error("playwright.config.ts no longer says how the app is started");
-	return found.env;
-}
-
 test.beforeAll(async () => {
-	oidc = await startMockOidc(0, {
-		browser: { sub: "nobody", name: "Nobody", email: "nobody@example.org" },
+	second = await startSecondApp({
+		dbName: `${E2E_DB_NAME}-signin`,
+		cookieName: "app-sign-in-e2e",
+		env: { ADDRESS_HEADER: "x-e2e-address" },
 	});
-	const port = await freePort();
-	origin = `http://127.0.0.1:${port}`;
-	server = `${origin}${E2E_APP_BASE}`;
-	mongo = await MongoClient.connect(E2E_MONGO_URL, { directConnection: true });
-	db = mongo.db(DB_NAME);
-	await db.dropDatabase();
-
-	const output: string[] = [];
-	app = spawn(process.execPath, ["server.js"], {
-		env: {
-			...process.env,
-			...suiteEnv(),
-			HOST: "127.0.0.1",
-			PORT: String(port),
-			PUBLIC_ORIGIN: origin,
-			// Without a proxy in front, adapter-node would take the request for https.
-			ORIGIN: origin,
-			ADDRESS_HEADER: "x-e2e-address",
-			MONGODB_DB_NAME: DB_NAME,
-			// Cookies are per host, not per port: the suite's app must not share its cookie with this one.
-			COOKIE_NAME: "app-sign-in-e2e",
-			OPENID_CLIENT_ID: "cerea-e2e",
-			OPENID_CLIENT_SECRET: "cerea-e2e-secret",
-			OPENID_PROVIDER_URL: oidc.issuer,
-			OPENID_SCOPES: "openid profile email",
-			OPENID_NAME_CLAIM: "name",
-			// Seals the background grant, which an app's sign-in lasts on.
-			CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
-		},
-		stdio: ["ignore", "pipe", "pipe"],
-	});
-	const keep = (chunk: Buffer) => output.push(chunk.toString());
-	app.stdout?.on("data", keep);
-	app.stderr?.on("data", keep);
-
-	await expect
-		.poll(
-			async () => {
-				if (app.exitCode !== null) throw new Error(`the app exited:\n${output.join("")}`);
-				return fetch(`${server}/healthcheck`).then(
-					(r) => r.status,
-					() => 0
-				);
-			},
-			{ timeout: 45_000, intervals: [200] }
-		)
-		.toBe(200);
+	({ oidc, server, origin, db } = second);
 	openapi = (await (await fetch(`${server}/api/v3/openapi.json`)).json()) as OpenApi;
 });
 
 test.afterAll(async () => {
-	if (app && app.exitCode === null) {
-		const gone = new Promise((resolve) => app.once("exit", resolve));
-		app.kill("SIGTERM");
-		const force = setTimeout(() => app.kill("SIGKILL"), 5_000);
-		await gone;
-		clearTimeout(force);
-	}
-	await mongo?.close();
-	await oidc?.close();
+	await second?.stop();
 });
 
 // ── The contract ──────────────────────────────────────────────────────────────
-
-interface Schema {
-	$ref?: string;
-	type?: string | string[];
-	anyOf?: Schema[];
-	oneOf?: Schema[];
-	properties?: Record<string, Schema>;
-	required?: string[];
-	additionalProperties?: Schema | boolean;
-	items?: Schema;
-}
-
-interface OpenApi {
-	paths: Record<
-		string,
-		Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }> }>
-	>;
-	components?: { schemas?: Record<string, Schema> };
-}
-
-/** What `value` gets wrong of `schema`: types, required fields and what is inside them. */
-function faults(value: unknown, schema: Schema, at: string): string[] {
-	if (schema.$ref) {
-		const name = schema.$ref.split("/").at(-1) ?? "";
-		const found = openapi.components?.schemas?.[name];
-		return found ? faults(value, found, at) : [`${at}: unknown ${schema.$ref}`];
-	}
-	const either = schema.anyOf ?? schema.oneOf;
-	if (either) {
-		return either.some((one) => faults(value, one, at).length === 0)
-			? []
-			: [`${at}: matches none of the choices`];
-	}
-	const kind = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
-	const types = [schema.type ?? []].flat();
-	const fits = types.some((t) => (t === "integer" ? Number.isInteger(value) : t === kind));
-	if (types.length && !fits) return [`${at}: ${kind}, not ${types.join(" or ")}`];
-	if (kind === "array" && schema.items) {
-		const items = schema.items;
-		return (value as unknown[]).flatMap((item, i) => faults(item, items, `${at}[${i}]`));
-	}
-	if (kind !== "object") return [];
-	const object = value as Record<string, unknown>;
-	const extra = schema.additionalProperties;
-	return [
-		...(schema.required ?? [])
-			.filter((name) => !(name in object))
-			.map((name) => `${at}.${name}: missing`),
-		...Object.entries(object).flatMap(([name, inner]) => {
-			const known = schema.properties?.[name] ?? (typeof extra === "object" ? extra : undefined);
-			return known ? faults(inner, known, `${at}.${name}`) : [];
-		}),
-	];
-}
 
 function expectOnContract(path: string, answer: Answer) {
 	const schema = openapi.paths[path]?.get?.responses["200"]?.content?.["application/json"]?.schema;
 	expect(schema, `the contract describes GET ${path}`).toBeDefined();
 	expect(answer.status).toBe(200);
-	expect(faults(answer.body, schema as Schema, path)).toEqual([]);
+	expect(faults(answer.body, schema as Schema, openapi, path)).toEqual([]);
 }
 
 // ── The user's browser ────────────────────────────────────────────────────────
@@ -204,21 +79,6 @@ async function open(browser: Browser, options: BrowserContextOptions = {}) {
 	});
 	const page = await context.newPage();
 	return { context, page };
-}
-
-/** The consent page of a sign-in, with the provider's page on the way when it asks. */
-async function toConsent(page: Page, url: string) {
-	await page.goto(url);
-	const provider = page.getByRole("button", { name: "Sign in", exact: true });
-	const app = page.getByTestId("app-sign-in-name");
-	await expect(provider.or(app)).toBeVisible();
-	if (await provider.isVisible()) await provider.click();
-	await expect(app).toBeVisible();
-}
-
-async function decide(page: Page, decision: "Allow" | "Cancel") {
-	await page.getByRole("button", { name: decision, exact: true }).click();
-	await expect(page.getByText("You can close this window.")).toBeVisible();
 }
 
 const newClient = () => NativeClient.discover(server, APP_NAME, DEVICE_NAME);

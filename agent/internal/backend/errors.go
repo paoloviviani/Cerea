@@ -13,6 +13,10 @@ import (
 // "invalid", the same code every other invalid-state refusal carries.
 var ErrSessionBusy = errors.New("the session is mid-turn; stop it before sending another prompt")
 
+// ErrSessionNotFound matches an engine's answer that it has no such session: one
+// deleted since it was listed. dispatch.go maps it to "not_found".
+var ErrSessionNotFound = errors.New("no such session")
+
 // ErrCommandNotFound is ResolveCommand's answer for a name the workspace
 // listing does not carry — a menu gone stale, never a server error.
 // dispatch.go maps it to the wire code "not_found".

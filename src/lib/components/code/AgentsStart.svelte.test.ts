@@ -6,7 +6,13 @@ import { codeDeviceList, type CodeDeviceView } from "#lib/stores/codeDeviceList.
 import { codeTreeCache } from "#lib/stores/codeTreeCache.svelte.ts";
 import AgentsStart from "./AgentsStart.svelte";
 
-const api = vi.hoisted(() => ({ agents: vi.fn(), workspaces: vi.fn() }));
+const api = vi.hoisted(() => ({
+	agents: vi.fn(),
+	workspaces: vi.fn(),
+	confirm: vi.fn(async () => ({ confirmed: true })),
+	revoke: vi.fn(async () => {}),
+	devices: vi.fn(),
+}));
 
 vi.mock("$env/dynamic/public", () => ({
 	env: { PUBLIC_APP_ASSETS: "chatui", PUBLIC_APP_NAME: "chat-ui" },
@@ -16,6 +22,9 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/codeApi.ts")>()),
 	listAgents: api.agents,
 	listWorkspaces: api.workspaces,
+	confirmDevice: api.confirm,
+	revokeDevice: api.revoke,
+	listDevices: api.devices,
 }));
 
 const device = (online: boolean) =>
@@ -34,6 +43,8 @@ beforeEach(async () => {
 	codeTreeCache.trees = {};
 	codeTreeCache.fetchedAt = {};
 	codeDeviceList.devices = [device(true)];
+	// What a re-read answers: the list as it stands, unless a test says otherwise.
+	api.devices.mockImplementation(async () => ({ devices: [...codeDeviceList.devices] }));
 	api.workspaces.mockResolvedValue({
 		workspaces: [{ id: "w1", name: "site", path: "/w/site", isGitRepo: false }],
 	});
@@ -53,6 +64,80 @@ afterEach(async () => {
 });
 
 describe("the Agents start page", () => {
+	it("shows a computer that waits for the user's Confirm, which confirms it", async () => {
+		const waiting = { ...device(true), id: "d2", name: "New Mac", status: "pending" as const };
+		codeDeviceList.devices = [waiting];
+		const screen = await mount();
+		await expect
+			.element(screen.getByTestId("pending-computers"))
+			.toMatchTextContent("Waiting for confirmation");
+		await expect.element(screen.getByText("New Mac")).toBeVisible();
+		await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+		expect(api.confirm).toHaveBeenCalledWith("d2");
+	});
+
+	const newMac = { ...device(true), id: "d2", name: "New Mac", status: "pending" as const };
+	const rejectButton = { name: "Reject", exact: true };
+
+	it("asks before it rejects a waiting computer", async () => {
+		codeDeviceList.devices = [newMac];
+		const screen = await mount();
+		await screen.getByRole("button", rejectButton).click();
+		const dialog = page.getByRole("dialog");
+		await expect.element(dialog).toMatchTextContent("Reject this computer");
+		await expect.element(dialog).toMatchTextContent("A rejected computer never pairs");
+		await dialog.getByRole("button", { name: "Cancel" }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(api.revoke).not.toHaveBeenCalled();
+
+		await screen.getByRole("button", rejectButton).click();
+		api.devices.mockResolvedValue({ devices: [] });
+		await dialog.getByRole("button", { name: "Reject computer" }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(api.revoke).toHaveBeenCalledWith("d2", undefined);
+		expect(screen.getByTestId("pending-computers").elements()).toHaveLength(0);
+	});
+
+	it("reads the list again when Confirm fails, and leaves no failure with nothing waiting", async () => {
+		codeDeviceList.devices = [newMac];
+		api.confirm.mockRejectedValueOnce(new Error("Not waiting any more"));
+		let answer: (list: { devices: CodeDeviceView[] }) => void = () => {};
+		api.devices.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+		await expect
+			.element(screen.getByTestId("pending-computers"))
+			.toMatchTextContent("Not waiting any more");
+		expect(api.devices).toHaveBeenCalled();
+		answer({ devices: [] });
+		await expect.element(screen.getByTestId("pending-computers")).not.toBeInTheDocument();
+		// The failure is gone for good: a computer that waits later starts without it.
+		codeDeviceList.devices = [newMac];
+		await expect.element(screen.getByTestId("pending-computers")).toBeVisible();
+		await expect.element(screen.getByText("Not waiting any more")).not.toBeInTheDocument();
+	});
+
+	it("reads the list again when Reject fails, and drops the question about a computer gone", async () => {
+		codeDeviceList.devices = [newMac];
+		api.revoke.mockRejectedValueOnce(new Error("Refused"));
+		let answer: (list: { devices: CodeDeviceView[] }) => void = () => {};
+		api.devices.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+		const screen = await mount();
+		await screen.getByRole("button", rejectButton).click();
+		const dialog = page.getByRole("dialog");
+		await dialog.getByRole("button", { name: "Reject computer" }).click();
+		await expect.element(dialog).toMatchTextContent("Refused");
+		expect(api.devices).toHaveBeenCalled();
+		answer({ devices: [] });
+		await expect.element(dialog).not.toBeInTheDocument();
+	});
+
+	it("says nothing of waiting computers when there are none", async () => {
+		const screen = await mount();
+		await expect.element(screen.getByTestId("agents-start")).toBeVisible();
+		expect(screen.getByTestId("pending-computers").elements()).toHaveLength(0);
+	});
+
 	it("opens when a computer lists one session under two workspaces", async () => {
 		const twice = agent("a1", "Listed twice", "idle");
 		api.agents.mockResolvedValue({ agents: [twice, { ...twice, workspaceId: "w2" }] });

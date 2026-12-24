@@ -21,7 +21,7 @@ func (b *Backend) SetEffort(ctx context.Context, workspaceDir, sessionID, effort
 	}
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return backend.Session{}, fmt.Errorf("acp: unknown session %q", sessionID)
+		return backend.Session{}, unknownSession(sessionID)
 	}
 	st.mu.Lock()
 	if st.effortConfigID == "" {

@@ -25,6 +25,7 @@ import {
 	E2E_APP_URL,
 	MOCK_OIDC_ISSUER,
 	openComputers,
+	sidebarComputer,
 } from "./fixtures";
 import { seedUser } from "./machineHarness";
 import { FakeMachine } from "./fake-machine";
@@ -72,12 +73,6 @@ function visibleTreeButton(page: Page, title: string) {
 	return page.locator(`button[title='${title}']:visible`);
 }
 
-/** Same disambiguation as `visibleTreeButton`, for plain text nodes (a
- * device or workspace name) that also render twice. */
-function visibleText(page: Page, text: string) {
-	return page.locator(`:text-is("${text}"):visible`);
-}
-
 async function openAgentsPanel(page: Page) {
 	await page.getByRole("button", { name: "Open Computers" }).click();
 }
@@ -88,7 +83,7 @@ async function openAgentsPanel(page: Page) {
 async function pairAndOpenWorkspace(page: Page, name: string) {
 	await page.goto(`${E2E_APP_BASE}/code`);
 	await openAgentsPanel(page);
-	await expect(visibleText(page, name)).toBeVisible({ timeout: 15_000 });
+	await expect(sidebarComputer(page, name)).toBeVisible({ timeout: 15_000 });
 	await visibleTreeButton(page, "Confirm this computer").click();
 	await visibleTreeButton(page, "Add a workspace to this computer").click();
 	await page.getByLabel("Directory on the computer").fill("/repo");
@@ -428,7 +423,7 @@ test.describe("the terminal on desktop", () => {
 
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
-		await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+		await expect(sidebarComputer(page, name)).toBeVisible({ timeout: 15_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 		await page.getByLabel("Directory on the computer").fill("/repo");

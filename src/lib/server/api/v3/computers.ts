@@ -255,7 +255,20 @@ export async function removeComputer(locals: App.Locals, id: string): Promise<vo
 
 export async function confirmComputer(locals: App.Locals, id: string): Promise<ComputerItem> {
 	const caller = await computersCaller(locals);
-	if (!(await confirmPendingDevice(await owned(caller, id)))) {
+	const device = await owned(caller, id);
+	// The click is the user's proof, and an app cannot show that there was one. The write is pinned
+	// to the mode read here, so a computer that turns to coding agents meanwhile is not confirmed.
+	if (
+		locals.appSignIn &&
+		device.status === "pending" &&
+		machineMode(device.machine) !== "connectors"
+	) {
+		throw problem(
+			"confirm_in_browser",
+			"A computer with coding agents is confirmed in the web interface. Open Cerea in the browser."
+		);
+	}
+	if (!(await confirmPendingDevice(device))) {
 		throw problem("computer_not_pending", "That computer is not waiting for confirmation.");
 	}
 	return reread(caller, id);

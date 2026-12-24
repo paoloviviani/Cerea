@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -275,4 +276,29 @@ func TestWatchDropAllAndLimits(t *testing.T) {
 		t.Fatalf("leases=%d dirs=%d", w.Leases(), w.Dirs())
 	}
 	sk.none(t, 500*time.Millisecond)
+}
+
+func TestWatchLeavesOutItsOwnTempFiles(t *testing.T) {
+	root := t.TempDir()
+	sk := newSink()
+	w := NewWatcher(New(nil), sk.emit)
+	defer w.DropAll()
+	if _, err := w.Watch("ws1", root, "", []string{"."}); err != nil {
+		t.Fatal(err)
+	}
+	var own []string
+	for _, base := range []string{"a.txt", strings.Repeat("n", 250)} {
+		name, err := tempName(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, name, "x")
+		own = append(own, name)
+	}
+	// Someone else's files that look like them are announced.
+	others := []string{".a.txt.galopin-nothex.tmp", "a.galopin-0123456789ab.tmp", ".galopin-0123456789ab.tmp.bak"}
+	for _, name := range others {
+		write(t, root, name, "x")
+	}
+	sk.collect(t, others, own...)
 }

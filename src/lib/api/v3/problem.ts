@@ -27,6 +27,7 @@ export const ERROR_CODES = {
 	worktree_has_changes: { status: 409, title: "The worktree has unsaved work" },
 	computer_busy: { status: 409, title: "The computer's browser is busy" },
 	computer_not_confirmed: { status: 409, title: "The computer is not confirmed yet" },
+	confirm_in_browser: { status: 403, title: "Confirmed only in the web interface" },
 	computer_not_pending: { status: 409, title: "The computer is not waiting for confirmation" },
 	computer_not_for_agents: { status: 409, title: "No coding agents on this computer" },
 	connectors_unavailable: { status: 409, title: "Connectors are not available" },

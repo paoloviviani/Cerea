@@ -67,6 +67,12 @@ func (e *statusError) Error() string { return e.err.Error() }
 // Unwrap exposes the formatted error behind it.
 func (e *statusError) Unwrap() error { return e.err }
 
+// Is says when the 404 is of the session itself, not of something in it.
+func (e *statusError) Is(target error) bool {
+	return target == backend.ErrSessionNotFound && e.status == http.StatusNotFound &&
+		strings.Contains(e.err.Error(), `"SessionNotFoundError"`)
+}
+
 // notFound reports whether err is opencode answering 404.
 func notFound(err error) bool {
 	var se *statusError
@@ -266,6 +272,10 @@ func (b *Backend) ListSessionsComplete(ctx context.Context, workspaceDir string)
 			s := sessionFromMap(info)
 			b.nameUntitled(&s)
 			b.noteSession(s)
+			// The choices GetSession reports, but for a sub-agent's model,
+			// which would take a request for each.
+			ov := b.getOverlay(s.ID)
+			s.ModeID, s.ModelID, s.Effort = ov.ModeID, ov.ModelID, ov.Effort
 			out = append(out, b.withUsage(s))
 		}
 		if env.Cursor.Next == "" || len(env.Data) == 0 {
@@ -351,16 +361,12 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 	return b.withUsage(s), nil
 }
 
-func (b *Backend) RenameSession(ctx context.Context, _ string, sessionID, title string) (backend.Session, error) {
-	var m map[string]any
-	if err := b.doData(ctx, http.MethodPatch, "/api/session/"+url.PathEscape(sessionID), map[string]any{"title": title}, &m); err != nil {
+// RenameSession reads the session back: 2.x answers the PATCH without it.
+func (b *Backend) RenameSession(ctx context.Context, workspaceDir, sessionID, title string) (backend.Session, error) {
+	if err := b.doJSON(ctx, http.MethodPatch, "/api/session/"+url.PathEscape(sessionID), map[string]any{"title": title}, nil); err != nil {
 		return backend.Session{}, err
 	}
-	s := sessionFromMap(sessionInfoV1(m))
-	b.nameUntitled(&s)
-	ov := b.getOverlay(sessionID)
-	s.ModeID, s.ModelID = ov.ModeID, ov.ModelID
-	return b.withUsage(s), nil
+	return b.GetSession(ctx, workspaceDir, sessionID)
 }
 
 func (b *Backend) DeleteSession(ctx context.Context, _ string, sessionID string) error {

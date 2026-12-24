@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 )
 
 // MaxWriteBytes is files.write's cap on the decoded content (PROTOCOL.md §9.3).
@@ -216,6 +217,9 @@ func (s *Service) write(root, rel string, body []byte, baseRevision *string, lim
 // beforePlace runs between the temp file's sync and putting it in place: a seam
 // for tests to land a concurrent change in that window. A no-op in production.
 var beforePlace = func() {}
+
+// ownTemp matches the names tempName makes, and no other.
+var ownTemp = regexp.MustCompile(`^\.(?:.+\.)?galopin-[0-9a-f]{12}\.tmp$`)
 
 // tempName is a fresh hidden name next to the target, for the write's temp file.
 func tempName(base string) (string, error) {

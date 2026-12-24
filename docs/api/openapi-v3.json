@@ -264,7 +264,7 @@
 										"maxLength": 64
 									},
 									"modeId": {
-										"description": "From `GET /agents/engines/modes`.",
+										"description": "From `GET /agents/engines/modes`. Left out, the session starts in `plan`.",
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 120
@@ -10804,7 +10804,7 @@
 		"/api/v3/computers/confirm": {
 			"post": {
 				"operationId": "confirmComputer",
-				"summary": "Confirm a waiting computer: the user's own proof that it is theirs. Ask them to check its name first; never confirm on your own.",
+				"summary": "Confirm a waiting computer: the user's own proof that it is theirs. A computer with coding agents is confirmed only in the web interface: an app gets `confirm_in_browser`, and opens `<issuer>/code` in the browser instead.",
 				"tags": [
 					"computers"
 				],
@@ -10874,7 +10874,7 @@
 						}
 					},
 					"403": {
-						"description": "Codes: forbidden, forbidden_origin.",
+						"description": "Codes: forbidden, confirm_in_browser, forbidden_origin.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -38097,7 +38097,7 @@
 			"get": {
 				"operationId": "downloadWorkspaceFile",
 				"summary": "Download a file, or a folder as a zip, or show a picture.",
-				"description": "Bytes, streamed. `file` and `zip` are attachments; `file` says its length in `Content-Length`. The connection is broken off, short of the length, when the file changes on the computer or the computer is lost: discard what arrived. There are no ranges. `image` answers its `image/*` type, taken from the bytes, and `unsupported_file_type` for anything else.",
+				"description": "Bytes, streamed. `file` and `zip` are attachments; `file` answers the media type the computer gives it, and says its length in `Content-Length`. The connection is broken off, short of the length, when the file changes on the computer or the computer is lost: discard what arrived. There are no ranges. `image` answers its `image/*` type, taken from the bytes, and `unsupported_file_type` for anything else.",
 				"tags": [
 					"agents"
 				],
@@ -38174,7 +38174,7 @@
 							}
 						},
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -43618,7 +43618,7 @@
 					},
 					"pending": {
 						"type": "boolean",
-						"description": "It waits for the user's confirmation (`POST /computers/confirm`)."
+						"description": "It waits for the user's confirmation. For a computer with coding agents (`agents.used`) that is a click in the web interface: open `<issuer>/code` in the browser, with `issuer` from the discovery document, and the `computer` event tells when it is done."
 					},
 					"enrollAgain": {
 						"description": "It must be enrolled again on the computer itself.",
@@ -49190,6 +49190,7 @@
 							"worktree_has_changes",
 							"computer_busy",
 							"computer_not_confirmed",
+							"confirm_in_browser",
 							"computer_not_pending",
 							"computer_not_for_agents",
 							"connectors_unavailable",

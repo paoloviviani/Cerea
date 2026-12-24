@@ -158,8 +158,8 @@ see:
 - **An app that ships galopin** finds its own computer by `machineId`. Nothing starts a pairing over
   the API, as the web starts none: galopin signs in at the identity provider by itself (`galopin
 enroll --cerea … --loopback`, with `GALOPIN_NO_BROWSER=1` to be handed the address), and the
-  computer appears once `galopin run` connects. A coding-agent computer then waits for
-  `POST /computers/confirm`; a connectors one does not, and starts with its shared folders and
+  computer appears once `galopin run` connects. A coding-agent computer then waits for the user's
+  Confirm in the web interface; a connectors one does not, and starts with its shared folders and
   browser off until the user turns them on (`PATCH /connectors`).
 - Without the right to coding agents, `PATCH` of `agents` or `neverReview` answers `forbidden`,
   upgrade answers `upgrade_unavailable`, and a computer the user does not see is `not_found`;
@@ -169,8 +169,9 @@ enroll --cerea … --loopback`, with `GALOPIN_NO_BROWSER=1` to be handed the add
   each way), from the web's cookie session too (ADR 0169 section 6). Reading and `DELETE` do not ask:
   the old Connectors list and removal (`/api/v2/local-connectors`) asked for none. The web's
   `/api/v2/code/` asks it of every call, unchanged.
-- **Confirming from an app** has no browser click behind it: it is as safe as the app's token, held
-  to a sign-in from the last 7 days (ADR 0169: one level of access, computers included).
+- **A computer with coding agents is confirmed only in the web interface.** Confirming is the user's
+  click, and an app cannot show that there was one, so an app gets `confirm_in_browser` and opens
+  `<issuer>/code` in the browser; the `computer` event tells it when the user has confirmed.
 - **`GET /computers?include=agents`** adds `agents.detail`: what the web's session screens read of
   `/api/v2/code/devices` (engines, capabilities, policy, credential, machine id, run mode, cloud
   environment), mapped in `serialize/computerAgent.ts`. Each wire field is sent or named there as

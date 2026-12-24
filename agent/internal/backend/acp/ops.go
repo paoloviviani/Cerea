@@ -128,10 +128,17 @@ func sameDir(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
+// unknownSession is a session this adapter does not hold.
+type unknownSession string
+
+func (id unknownSession) Error() string { return fmt.Sprintf("acp: unknown session %q", string(id)) }
+
+func (unknownSession) Is(target error) bool { return target == backend.ErrSessionNotFound }
+
 func (b *Backend) GetSession(ctx context.Context, workspaceDir, sessionID string) (backend.Session, error) {
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return backend.Session{}, fmt.Errorf("acp: unknown session %q", sessionID)
+		return backend.Session{}, unknownSession(sessionID)
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -205,7 +212,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 func (b *Backend) RenameSession(ctx context.Context, workspaceDir, sessionID, title string) (backend.Session, error) {
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return backend.Session{}, fmt.Errorf("acp: unknown session %q", sessionID)
+		return backend.Session{}, unknownSession(sessionID)
 	}
 	st.mu.Lock()
 	st.title = title
@@ -568,7 +575,7 @@ func (b *Backend) SetMode(ctx context.Context, workspaceDir, sessionID, modeID s
 	}
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return backend.Session{}, fmt.Errorf("acp: unknown session %q", sessionID)
+		return backend.Session{}, unknownSession(sessionID)
 	}
 	st.mu.Lock()
 	configID := st.modeConfigID
@@ -618,7 +625,7 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 	}
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return backend.Session{}, fmt.Errorf("acp: unknown session %q", sessionID)
+		return backend.Session{}, unknownSession(sessionID)
 	}
 	st.mu.Lock()
 	configID := st.modelConfigID
@@ -716,7 +723,7 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir, sessionID, 
 	}
 	st, ok := b.reg.get(sessionID)
 	if !ok {
-		return fmt.Errorf("acp: unknown session %q", sessionID)
+		return unknownSession(sessionID)
 	}
 	if err := b.waitReasserted(ctx, st, decision); err != nil {
 		return err

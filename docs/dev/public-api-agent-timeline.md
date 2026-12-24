@@ -48,7 +48,8 @@ for each event:
   partReset    -> cut the message's parts to `from`
   partStart    -> set parts[index] to the part, with no text
   partDelta    -> append to the part's text
-  partEnd      -> set the part's `complete`
+  partEdit     -> append `edit` to the part's `edits`
+  partEnd      -> set the part's `complete` (and its `edits`, when given)
   tool, plan, backgroundTask, compaction, turnState
                -> in message `messageId`, replace the update with the same type, subtype and id
                   (keep its afterPart), else append it
@@ -67,7 +68,7 @@ answers. Allow 90 s for the headers, and count the 15 s of silence from them.
 
 Only `reset`, `ready` and the last event made of one of the computer's events have an `id`, so a
 connection cut anywhere else resumes from before what it cut. Applying an event twice is harmless
-except `partDelta`, which is why an id is never given in the middle.
+except `partDelta` and `partEdit`, which is why an id is never given in the middle.
 
 A resume sends only what changed, as whole messages, when the server can tell that this gives what
 a fresh load would: since your `lastId` only text and thinking were added. After anything else (a

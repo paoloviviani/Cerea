@@ -21,6 +21,7 @@ import {
 	MOCK_OPENAI_BASE_URL,
 	MOCK_OPENAI_ORIGIN,
 	openComputers,
+	sidebarComputer,
 } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
@@ -212,7 +213,7 @@ test.describe("Auto with a reviewer", () => {
 
 		await page.goto(`${REVIEW_URL}/code`);
 		await openComputers(page);
-		await expect(page.getByText(machine.name)).toBeVisible({ timeout: 90_000 });
+		await expect(sidebarComputer(page, machine.name)).toBeVisible({ timeout: 90_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 		await page.getByLabel("Directory on the computer").fill(machine.workspace);

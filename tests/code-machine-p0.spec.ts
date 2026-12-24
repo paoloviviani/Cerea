@@ -11,7 +11,7 @@
 import { existsSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers, sidebarComputer } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
 test.describe("owned machine agent (P0)", () => {
@@ -54,7 +54,7 @@ test.describe("owned machine agent (P0)", () => {
 		// ── Pair: the machine appears pending; the person confirms it ──────────
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
-		const pending = page.getByText(machine.name);
+		const pending = sidebarComputer(page, machine.name);
 		await expect(pending).toBeVisible({ timeout: 60_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 

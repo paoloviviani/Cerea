@@ -175,6 +175,17 @@ export class NativeClient {
 		);
 	}
 
+	/** A request under the API's base path with the current access token, for what `get` cannot. */
+	api(path: string, init: RequestInit = {}): Promise<Response> {
+		const headers = new Headers(init.headers);
+		headers.set("authorization", `Bearer ${this.held().access_token}`);
+		return fetch(this.at(`${this.discovery.apiBasePath}${path}`), {
+			...init,
+			headers,
+			redirect: "manual",
+		});
+	}
+
 	me(accessToken?: string): Promise<Answer> {
 		return this.get(`${this.discovery.apiBasePath}/me`, accessToken);
 	}
