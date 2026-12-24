@@ -6,7 +6,7 @@
 #5 thread
   {"role":"user","content":"the brief"}
   {"role":"user","content":"more"}
-#6 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#6 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
   {"role":"user","content":"more"}
@@ -29,7 +29,7 @@
   {"role":"user","content":"more"}
 #15 observer-activity "Tool call limit reached — wrapping up"
 #16 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":1,"message":"Tool call limit reached — wrapping up"}
-#17 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+#17 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv","x-session-id":"aaaaaaaaaaaaaaaaaaaaaaaa:01a6c0e4a07bb987"},"timeout":120000,"signal":"user"}
   {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
   {"role":"user","content":"the brief"}
   {"role":"user","content":"more"}

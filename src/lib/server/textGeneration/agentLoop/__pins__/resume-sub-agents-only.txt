@@ -3,7 +3,8 @@
   "timeout": 300000,
   "defaultHeaders": {
     "x-pystino-redaction-summary": "1",
-    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1",
+    "x-session-id": "c0c0c0c0c0c0c0c0c0c0c0c0"
   }
 }
 [2] resumeAnsweredSubAgents {
