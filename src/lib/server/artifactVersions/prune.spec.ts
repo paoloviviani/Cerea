@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
+import { createHash } from "node:crypto";
 
 const env = vi.hoisted(() => ({ values: {} as Record<string, string> }));
 vi.mock("#lib/server/config.ts", async (original) => {
@@ -228,6 +229,8 @@ async function fileChat(contents = ["one", "two", "three"]) {
 	return { owner, chat, refs };
 }
 
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
 const rowsOf = (id: ObjectId) =>
 	collections.codeExecutionOutputs.find({ conversationId: id }).toArray();
 
@@ -362,6 +365,89 @@ describe("which file version is current", () => {
 
 		expect(await prune(owner.user._id, chat._id)).toMatchObject({ deleted: 2, freedFiles: 2 });
 		expect(await remaining(chat._id)).toEqual([refs[1].sha256]);
+	});
+
+	/** The third version as typing kept beside the current second one. */
+	async function makeThirdASideVersion(chatId: ObjectId, currentSha: string) {
+		const current = await collections.codeExecutionOutputs.findOne({
+			conversationId: chatId,
+			sha256: currentSha,
+		});
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: chatId, name: "report.txt", version: 3 },
+			{
+				$set: {
+					sideVersion: true,
+					latestAt: new Date((current?.createdAt.getTime() ?? 0) - 1),
+				},
+			}
+		);
+	}
+
+	const restoreWays = {
+		"a restore": (chatId: ObjectId) => markCurrentVersion(chatId, "report.txt", sha("three")),
+		"an app saving its bytes again": async (chatId: ObjectId) => {
+			await storeDeliverable({
+				conversationId: chatId,
+				name: "report.txt",
+				mime: "text/plain",
+				bytes: Buffer.from("three"),
+				author: "user",
+				appSave: { key: "again", upload: sha("three") },
+			});
+		},
+	};
+
+	for (const [way, makeCurrent] of Object.entries(restoreWays)) {
+		it(`keeps a side version made current by ${way}, on delete and on the sweep`, async () => {
+			for (const run of ["delete", "sweep"] as const) {
+				const { owner, chat, refs } = await fileChat();
+				await makeThirdASideVersion(chat._id, refs[1].sha256);
+				await makeCurrent(chat._id);
+				const row = await collections.codeExecutionOutputs.findOne({
+					conversationId: chat._id,
+					sha256: refs[2].sha256,
+				});
+				expect(row?.sideVersion).toBeUndefined();
+
+				if (run === "delete") await prune(owner.user._id, chat._id);
+				else {
+					await setMaxArtifactVersions(1);
+					await sweepArtifactVersions(new Date(), true);
+				}
+				expect(await remaining(chat._id)).toContain(refs[2].sha256);
+			}
+		});
+	}
+
+	it("keeps a side version that was current before it lost the mark", async () => {
+		const { owner, chat, refs } = await fileChat();
+		await makeThirdASideVersion(chat._id, refs[1].sha256);
+		// A row made current while it still carried the mark.
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: chat._id, sha256: refs[2].sha256 },
+			{ $set: { latestAt: new Date(Date.now() + 1000) } }
+		);
+		await prune(owner.user._id, chat._id);
+		expect(await remaining(chat._id)).toContain(refs[2].sha256);
+	});
+
+	it("counts a side version among the newest by when it was made, in the sweep only", async () => {
+		const { chat, refs } = await fileChat(["one", "two", "three", "typed"]);
+		const current = await collections.codeExecutionOutputs.findOne({
+			conversationId: chat._id,
+			sha256: refs[2].sha256,
+		});
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: chat._id, sha256: refs[3].sha256 },
+			{ $set: { sideVersion: true, latestAt: new Date((current?.createdAt.getTime() ?? 0) - 1) } }
+		);
+
+		await setMaxArtifactVersions(3);
+		expect(await sweepArtifactVersions(new Date(), true)).toBe(1);
+		expect(await remaining(chat._id)).toEqual(
+			[refs[1].sha256, refs[2].sha256, refs[3].sha256].sort()
+		);
 	});
 
 	it("looks again before freeing bytes", async () => {

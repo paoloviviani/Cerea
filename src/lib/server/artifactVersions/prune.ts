@@ -54,6 +54,11 @@ export interface PruneOptions {
 	keep: number;
 	/** Only this text artifact (by identifier) or file (by name). */
 	identifier?: string;
+	/**
+	 * Side versions (the user's typing, kept beside the current one) take a place among the newest
+	 * `keep`, by when they were made. Absent, none of them does: only the current version stays.
+	 */
+	countSide?: boolean;
 	/** The message at the end of the branch the user is looking at; absent: every branch. */
 	leafMessageId?: string;
 }
@@ -145,8 +150,9 @@ type VersionRow = {
 
 /**
  * The stored files of a conversation by what orders them: when each last became current
- * (`latestAt ?? createdAt`), which names are current now, and the side versions, which are kept
- * beside the current one and never count as the newest.
+ * (`latestAt ?? createdAt`), which names are current now, and which are side versions. A side
+ * version's `latestAt` is just before the version it was kept beside, so it is not current unless
+ * it was made so.
  */
 async function storedVersions(conversationId: ObjectId) {
 	const rows = await collections.codeExecutionOutputs
@@ -158,10 +164,7 @@ async function storedVersions(conversationId: ObjectId) {
 	const newest = new Map<string, { key: string; at: number }>();
 	for (const row of rows) {
 		const key = fileKey(row.name, row.sha256);
-		if (row.sideVersion) {
-			side.add(key);
-			continue;
-		}
+		if (row.sideVersion) side.add(key);
 		const at = (row.latestAt ?? row.createdAt).getTime();
 		liveAt.set(key, at);
 		if (at >= (newest.get(row.name)?.at ?? -Infinity)) newest.set(row.name, { key, at });
@@ -244,23 +247,23 @@ export async function pruneConversation(
 			type Version = (typeof live)[number];
 			const key = (v: Version) => fileVersionKey(v.messageId, v.name, v.sha256);
 			const content = (v: Version) => fileKey(v.name, v.sha256);
-			const ranked = live.filter((v) => !stored.side.has(content(v)));
+			const ordinary = live.filter((v) => !stored.side.has(content(v)));
 			const at = (v: Version) => stored.liveAt.get(content(v)) ?? 0;
 			// What this branch shows as current: an older version restored counts.
-			const current = ranked.reduce<Version | undefined>(
+			const current = live.reduce<Version | undefined>(
 				(best, v) => (!best || at(v) >= at(best) ? v : best),
 				undefined
 			);
 			// The record of a file that is current in the chat, whichever branch made it current.
-			const chatCurrent = ranked.findLast((v) => stored.current.has(content(v)));
-			const newest = ranked.slice(-keep);
+			const chatCurrent = live.findLast((v) => stored.current.has(content(v)));
+			const newest = (options.countSide ? live : ordinary).slice(-keep);
 			const staying = new Set([...newest, current, chatCurrent]);
 			for (const v of live.filter((v) => staying.has(v))) {
 				keepers.add(key(v));
 				stillUsed.add(content(v));
 			}
 			if (!targeted || !wanted(artifact.name) || live.length <= keep) continue;
-			if (!newestIsOnScreen(ranked.at(-1)?.messageId) && !newestIsOnScreen(current?.messageId)) {
+			if (!newestIsOnScreen(ordinary.at(-1)?.messageId) && !newestIsOnScreen(current?.messageId)) {
 				continue;
 			}
 			for (const v of live.filter((v) => !staying.has(v))) {
@@ -402,7 +405,7 @@ export async function sweepArtifactVersions(now = new Date(), full?: boolean): P
 	let keptShared = 0;
 	for (const id of ids.values()) {
 		try {
-			const result = await pruneConversation(id, { keep }, now);
+			const result = await pruneConversation(id, { keep, countSide: true }, now);
 			deleted += result.deleted;
 			freedFiles += result.freedFiles;
 			keptShared += result.keptShared;

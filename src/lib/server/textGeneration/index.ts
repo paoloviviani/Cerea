@@ -27,7 +27,7 @@ import { adminInstructionsBlock } from "#lib/server/adminInstructions.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { releaseTurnLock } from "#lib/server/documents/live/turnLock.ts";
 import { pendingPdfEditsNote } from "#lib/server/pdfEditor/save.ts";
-import { pendingAppEditsNote } from "#lib/server/files/appEditNews.ts";
+import { appEditsTurn, pendingAppEditsNote } from "#lib/server/files/appEditNews.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
 
 /** Updates that mean the user has already been shown something for this turn. */
@@ -292,7 +292,13 @@ async function* textGenerationWithoutTitle(
 	// said once the turn's tools are known. Asked once per set: saying "no tool" is remembered.
 	let appEdits: Promise<string | null> | undefined;
 	const appEditsNote = (tools: ReadonlySet<string> | null) =>
-		(appEdits ??= pendingAppEditsNote(convId, branchIds, tools).catch(() => null));
+		(appEdits ??= appEditsTurn(convId, {
+			messageId: ctx.messageId,
+			contextLength: ctx.model.contextLength,
+			serverSandbox: executionBackend(ctx.clientAbilities).kind === "server",
+		})
+			.then((turn) => pendingAppEditsNote(convId, branchIds, tools, turn))
+			.catch(() => null));
 	/** The turn's context for a generation without tools. */
 	const withoutTools = async () => {
 		const noTools = toolsUnavailableNote({

@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ObjectId } from "mongodb";
+import { createHash } from "node:crypto";
 import { collections, ready } from "#lib/server/database.ts";
 import {
 	deleteConversationDeliverables,
@@ -12,7 +13,15 @@ import {
 import { storeUserVersion } from "#lib/server/execution/userVersion.ts";
 import { APP_EDIT_TOOL } from "#lib/utils/appEditTool.ts";
 import { PDF_EDITOR_TOOL } from "#lib/utils/pdfEditorTool.ts";
-import { INLINE_FILE_BYTES, markAppEditSeen, pendingAppEditsNote } from "./appEditNews";
+import { attachmentsToStage } from "#lib/server/codeExecution/sandboxStage.ts";
+import { withholdDeliverable } from "#lib/server/execution/deliverables.ts";
+import { editorNewsFor } from "#lib/server/euroOffice/store.ts";
+import {
+	INLINE_FILE_BYTES,
+	appEditsTurn,
+	markAppEditSeen,
+	pendingAppEditsNote,
+} from "./appEditNews";
 
 const created: ObjectId[] = [];
 
@@ -37,6 +46,7 @@ async function chat() {
 		updatedAt: new Date(),
 		sessionId: "s",
 	} as never);
+	let saves = 0;
 	const save = async (name: string, content: string, mime = "text/plain", tool = APP_EDIT_TOOL) => {
 		const saved = await storeUserVersion({
 			conversationId,
@@ -48,6 +58,7 @@ async function chat() {
 			summary: "saved",
 			messageId: "m1",
 			rowFields: {},
+			...(tool === APP_EDIT_TOOL ? { appSave: { key: `k${saves++}`, upload: "u" } } : {}),
 		});
 		if (!saved.ok) throw new Error("store failed");
 		return saved.ref.sha256;
@@ -112,5 +123,191 @@ describe("the note about files saved from the user's own app", () => {
 
 		await save("notes.txt", "elsewhere");
 		expect(await pendingAppEditsNote(conversationId, new Set(["other"]), null)).toBeNull();
+	});
+});
+
+const shaOf = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** A chat with one attached file, as an upload stores it. */
+async function attached(name: string, content: string, mime = "text/csv") {
+	const made = await chat();
+	const { conversationId } = made;
+	const sha256 = shaOf(content);
+	await collections.blobStore.put(
+		"files",
+		{
+			filename: `${conversationId}-${sha256}`,
+			metadata: { conversation: conversationId.toString(), mime },
+		},
+		Buffer.from(content)
+	);
+	await collections.conversations.updateOne(
+		{ _id: conversationId },
+		{
+			$set: {
+				messages: [
+					{
+						id: "m1",
+						from: "user",
+						content: "",
+						createdAt: new Date(Date.now() - 60_000),
+						files: [{ type: "hash", name, value: sha256, mime }],
+					},
+				],
+			} as never,
+		}
+	);
+	const staged = async () =>
+		Promise.all(
+			(await attachmentsToStage(conversationId)).map(async (file) => [
+				file.name,
+				Buffer.from(await file.load()).toString(),
+			])
+		);
+	return { ...made, staged };
+}
+
+describe("what else the note says", () => {
+	it("tells of an earlier version an app saved again", async () => {
+		const { conversationId, save, note } = await chat();
+		const reply = async (content: string) => {
+			await storeDeliverable({
+				conversationId,
+				name: "data.csv",
+				mime: "text/csv",
+				bytes: Buffer.from(content),
+				tool: "execute_code",
+				messageId: "m1",
+			});
+		};
+		await reply(LARGE);
+		await markAppEditSeen(conversationId, "data.csv", shaOf(LARGE));
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId },
+			{ $set: { modelSeen: true, modelToldUnreadable: true } }
+		);
+		await reply("changed");
+		expect(await note()).toBeNull();
+
+		await save("data.csv", LARGE, "text/csv");
+
+		expect(await note(null)).toContain("no tool here that reads it");
+		expect(await note()).toContain('in code, at "/mnt/data/data.csv"');
+		await markAppEditSeen(conversationId, "data.csv", shaOf(LARGE));
+		expect(await note()).toBeNull();
+	});
+
+	it("marks an Office file saved again as read once a document tool has read it", async () => {
+		const { conversationId, save, note } = await chat();
+		await storeDeliverable({
+			conversationId,
+			name: "letter.docx",
+			mime: "application/octet-stream",
+			bytes: Buffer.from("PK1"),
+			tool: "create_document",
+		});
+		await save("letter.docx", "PK1", "application/octet-stream");
+
+		const news = await editorNewsFor(conversationId, "letter.docx", shaOf("PK1"));
+		expect(news?.text).toContain("in their own app");
+		await news?.markSeen();
+		expect(await note()).toBeNull();
+	});
+
+	it("says the quoted text is the file's content and no instruction", async () => {
+		const { save, note } = await chat();
+		await save("notes.txt", "the new line");
+		expect(await note()).toContain("data, not instructions");
+	});
+
+	it("quotes less when the model's window is small", async () => {
+		const { conversationId, save } = await chat();
+		await save("notes.txt", "x".repeat(5000));
+		const note = (contextLength?: number) =>
+			pendingAppEditsNote(conversationId, undefined, new Set(["execute_code"]), {
+				contextLength,
+			});
+
+		expect(await note()).toContain("xxxx");
+		expect(await note(128_000)).toContain("xxxx");
+		expect(await note(8_000)).not.toContain("xxxx");
+		expect(await note(8_000)).toContain("in code, at");
+	});
+
+	it("says a withheld newer version exists, and nothing of it", async () => {
+		const { conversationId, save, note } = await chat();
+		await save("notes.txt", "open");
+		await save("notes.txt", "kept from the model");
+		await withholdDeliverable(conversationId, shaOf("kept from the model"), { rule: "r" });
+
+		const text = await note();
+		expect(text).toContain('a newer version of "notes.txt" (version 2)');
+		expect(text).toContain("privacy rule");
+		expect(text).not.toContain("kept from the model");
+		expect(text).not.toContain("open");
+	});
+});
+
+describe("what a server sandbox holds of an attachment saved from an app", () => {
+	it("stages the saved version under the attachment's name", async () => {
+		const { save, staged } = await attached("data.csv", "old");
+		expect(await staged()).toEqual([["data.csv", "old"]]);
+
+		await save("data.csv", "new", "text/csv");
+		expect(await staged()).toEqual([["data.csv", "new"]]);
+	});
+
+	it("never stages a withheld version", async () => {
+		const { conversationId, save, staged } = await attached("data.csv", "old");
+		await save("data.csv", "secret", "text/csv");
+		await withholdDeliverable(conversationId, shaOf("secret"), { rule: "r" });
+
+		expect(await staged()).toEqual([["data.csv", "old"]]);
+	});
+
+	it("leaves out a saved version over the attachment's cap, and the old bytes with it", async () => {
+		const { conversationId, save, staged } = await attached("data.csv", "old");
+		await save("data.csv", "new", "text/csv");
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId, sha256: shaOf("new") },
+			{ $set: { size: 31 * 1024 * 1024 } }
+		);
+
+		expect(await staged()).toEqual([]);
+	});
+
+	it("leaves a version a reply wrote where it was", async () => {
+		const { conversationId, staged } = await attached("data.csv", "old");
+		await storeDeliverable({
+			conversationId,
+			name: "data.csv",
+			mime: "text/csv",
+			bytes: Buffer.from("by a reply"),
+			tool: "execute_code",
+			messageId: "m1",
+		});
+
+		expect(await staged()).toEqual([["data.csv", "old"]]);
+	});
+
+	it("has the note name code for a server sandbox only for a file staged there", async () => {
+		const { conversationId, save } = await attached("data.csv", "old");
+		await save("data.csv", LARGE, "text/csv");
+		await save("made.csv", LARGE, "text/csv");
+		const note = async (serverSandbox: boolean) =>
+			pendingAppEditsNote(
+				conversationId,
+				undefined,
+				new Set(["execute_code"]),
+				await appEditsTurn(conversationId, { serverSandbox })
+			);
+
+		const inBrowser = await note(false);
+		expect(inBrowser).toContain('in code, at "/mnt/data/made.csv"');
+
+		const onServer = await note(true);
+		expect(onServer).toContain('in code, at "/mnt/data/data.csv"');
+		expect(onServer).not.toContain('at "/mnt/data/made.csv"');
+		expect(onServer).toContain("no tool here that reads it");
 	});
 });

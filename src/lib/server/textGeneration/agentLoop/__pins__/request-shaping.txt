@@ -45,7 +45,7 @@
       },
       {
         "role": "user",
-        "content": "Do the job.\n\n[Retrieved by the app for this question; not written by the user.]\nRETRIEVED PASSAGE\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC.\n\n[CURRENT PLAN — maintained via the update_plan tool; not written by the user. If it is stale or the request has changed, revise it with update_plan.]\nPLAN (v1 — 0/1 done)\nGoal: Finish the job\n1. [ ] first step"
+        "content": "Do the job.\n\n[Added by the app for this question; not a message from the user.]\nRETRIEVED PASSAGE\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC.\n\n[CURRENT PLAN — maintained via the update_plan tool; not written by the user. If it is stale or the request has changed, revise it with update_plan.]\nPLAN (v1 — 0/1 done)\nGoal: Finish the job\n1. [ ] first step"
       }
     ]
   },
