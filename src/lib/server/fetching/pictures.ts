@@ -118,7 +118,7 @@ export function extractMainPictures(html: string, baseUrl: string): PagePicture[
 	}
 }
 
-/** The labelled block placed after the page's links, within the count and byte caps; "" when empty. */
+/** The labelled block placed before the page's text, within the count and byte caps; "" when empty. */
 export function formatPictures(pictures: PagePicture[]): string {
 	const lines: string[] = [];
 	const header = "Main pictures on this page, as text: address";

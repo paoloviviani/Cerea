@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractMainLinks, formatLinks, MAX_LINKS, MAX_LINKS_BYTES } from "./links";
+import { extractMainLinks, formatLinks, MAX_LINKS, MAX_LINKS_BYTES, parseContent } from "./links";
 
 const BASE = "https://news.example.test/front/";
 
@@ -79,6 +79,7 @@ describe("extractMainLinks", () => {
 	it("returns nothing for a page without links or for junk", () => {
 		expect(extractMainLinks(page("<p>text</p>"), BASE)).toEqual([]);
 		expect(extractMainLinks("", BASE)).toEqual([]);
+		expect(parseContent("plain text, no element", BASE)).toBeNull();
 	});
 });
 
