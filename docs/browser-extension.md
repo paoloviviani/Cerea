@@ -14,8 +14,8 @@ use a browser](browser-use.md); the differences are listed below.
 The extension is not in a browser store. You load it from a folder.
 
 1. In Cerea, open **Resources**, **Connectors**, and choose **Download the extension**. Unzip the
-   file and keep the folder: the browser reads the extension from it. **How to install**, beside the
-   button, shows these steps and the address to sign in with.
+   file into a folder of its own and keep it: the browser reads the extension from there. **How to
+   install**, beside the button, shows these steps and the address to sign in with.
 2. In Chrome open `chrome://extensions`, in Edge `edge://extensions`, and turn on **Developer mode**.
 3. Choose **Load unpacked** and pick the unzipped folder.
 4. When you install it, the browser warns that the extension can use its debugger. That is how the
