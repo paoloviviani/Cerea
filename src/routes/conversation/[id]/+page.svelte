@@ -759,6 +759,10 @@
 			if (resyncAndResend && gone()) {
 				if (uploads) removeUploads(uploads);
 				keepForLater();
+			} else if (resyncAndResend && data.deleted) {
+				// The refresh found the chat deleted: nothing is re-sent, the text goes back.
+				if (uploads) removeUploads(uploads);
+				if (send.text) giveBack(send);
 			} else if (resyncAndResend) {
 				await writeMessage({
 					prompt,
