@@ -65,7 +65,12 @@ import { open, seal } from "./secretBox";
 import { signInAt, signInIsFor } from "./signInRow.ts";
 import { APP_STATE_PREFIX, signedInPage } from "./signedInPage.ts";
 import type { McpConnector, McpRegistration, McpToken } from "#lib/types/McpConnector.ts";
-import { authorizationParams, requestedScopes, sendsResource } from "./providerQuirks";
+import {
+	authorizationParams,
+	offlineAccessNeedsConsentPrompt,
+	requestedScopes,
+	sendsResource,
+} from "./providerQuirks";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { ringConnectors } from "#lib/server/bus/channels.ts";
 import {
@@ -257,11 +262,12 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 		private readonly userId: OwnerKey,
 		private readonly mode: ProviderMode
 	) {
-		// Defined only where `resource` must be left out (Google). Otherwise the
+		// Defined only where `resource` must be left out (Google, Entra ID). Otherwise the
 		// hook is absent, and the SDK sends the stored resource string exactly
 		// as it is (a pathless `https://host` is not rewritten to `https://host/`).
 		const oauth = connector.oauth;
 		if (oauth && !sendsResource(oauth)) this.validateResourceURL = () => Promise.resolve(undefined);
+		this.skipOfflineAccessConsentPrompt = Boolean(oauth && !offlineAccessNeedsConsentPrompt(oauth));
 	}
 
 	get redirectUrl(): string {
@@ -314,10 +320,13 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
 	/**
 	 * RFC 8707, except where the provider does not implement it: returning
-	 * `undefined` leaves `resource` out of every request (Google). Set in the
+	 * `undefined` leaves `resource` out of every request (Google, Entra ID). Set in the
 	 * constructor, for those providers only.
 	 */
 	validateResourceURL?: () => Promise<URL | undefined>;
+
+	/** Set for Entra ID, where `prompt=consent` would lock ordinary users out. */
+	readonly skipOfflineAccessConsentPrompt: boolean;
 
 	discoveryState(): OAuthDiscoveryState {
 		return discoveryStateOf(this.connector);

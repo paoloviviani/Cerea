@@ -19,6 +19,7 @@ directly** in Settings. Waiting files sit above the message box.
 | One file                          | 30 MB                    |
 | One audio file                    | 25 MB (about 25 minutes) |
 | All files of one message          | 90 MB                    |
+| Files in one message              | 500                      |
 | Scanned PDF, pages read as images | first 20                 |
 
 Your administrator can change the scanned-page number.

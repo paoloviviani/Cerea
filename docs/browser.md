@@ -18,7 +18,8 @@ until JavaScript runs. With one, those pages are rendered and read as a user wou
 
 Only HTML is ever rendered. A PDF, Word, Excel, PowerPoint or epub address is fetched as a file and
 read by the same document reader as an attachment, billed to and access-checked for the user. RSS and
-Atom feeds come back as a list of up to 100 items. Internal addresses are refused, including in the
+Atom feeds come back as a list of up to 100 items. A picture (JPEG, PNG, GIF, WebP or AVIF, up to
+10 MB) is saved as a file of the chat. Internal addresses are refused, including in the
 browser's own requests and redirects.
 
 The assistant can also ask for a rendered read (`render`) when a page looks incomplete. That option is
@@ -30,6 +31,8 @@ Limits users hit:
 - Each reply has a limit of 20 fetches. Reading on in the same page does not count.
 - When a page shows a cookie or "pay or accept" wall that cannot be passed, the assistant is told so
   and does not treat the wall as the article.
+- With a page's text the assistant gets up to 40 of its links and 20 of its pictures, as addresses.
+  Each picture it fetches counts as one of the 20 fetches.
 - CAPTCHAs, accounts and subscriptions are not passed.
 
 The browser rejects cookie notices where it recognises them, and removes overlays that remain.

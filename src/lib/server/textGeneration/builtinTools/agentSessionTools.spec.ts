@@ -1690,6 +1690,57 @@ describe("agent_delete", () => {
 		});
 	});
 
+	it("refuses in a turn nobody sent, before anything reaches the computer, and stops nothing", async () => {
+		const session = await started({ status: "busy" });
+		const audited = (await auditRows()).length;
+		const asked = machine.opLog.length;
+		const out = await runAgentSessionTool(
+			AGENT_DELETE_TOOL_NAME,
+			{ deviceId, sessionId: session.id },
+			{ ...ctx(), unattended: true }
+		);
+		expect(errorOf(out)).toContain("only when the user is there to ask");
+		expect(errorOf(out)).toContain("Nothing was stopped or deleted");
+		expect(errorOf(out)).toContain("under Computers");
+		expect(machine.opLog).toHaveLength(asked);
+		expect(await auditRows()).toHaveLength(audited);
+		expect(await rows()).toHaveLength(1);
+		// The same call in a turn the user sent stops it and deletes it.
+		expect(parse(await del(session.id))).toMatchObject({ deleted: true });
+		expect(deletes()).toEqual([session.id]);
+	});
+
+	it.each([["unattended"], ["noDeletes"]] as const)(
+		"is built to refuse when the turn is %s, and so is the helpers delete",
+		async (flag) => {
+			const session = await started();
+			const tools = getEnabledBuiltinTools({
+				conv: { _id: conversationId },
+				toolsEnabled: true,
+				agentSessions: {},
+				delegation: { models: [] },
+				[flag]: true,
+			});
+			const call = async (name: string, args: Record<string, unknown>) => {
+				const tool = tools.find((t) => t.name === name);
+				if (!tool) throw new Error(`${name} is not offered`);
+				const out = await tool.execute(args, {
+					...ctx(),
+					uuid: "u",
+					toolCallId: "c",
+				});
+				return "error" in out ? out.error : "resultText" in out ? out.resultText : "";
+			};
+			expect(await call(AGENT_DELETE_TOOL_NAME, { deviceId, sessionId: session.id })).toContain(
+				"only when the user is there to ask"
+			);
+			expect(await call("helpers", { action: "delete", ids: ["x"] })).toContain(
+				"only when the user is there to ask"
+			);
+			expect(deletes()).toEqual([]);
+		}
+	);
+
 	it("knows a start from the stored card alone", async () => {
 		const session = addSession(machine);
 		await conversationWith(conversationId, card("started", session.id));
