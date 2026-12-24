@@ -26,7 +26,7 @@ import type { ScheduleGrant } from "#lib/types/Schedule.ts";
 import { base } from "#lib/utils/base.ts";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
-import { retried, RefreshLocks, type RefreshLock } from "#lib/server/refreshLock.ts";
+import { retried, RefreshLocks, tokenUseEnd, type RefreshLock } from "#lib/server/refreshLock.ts";
 import { open, seal, sealingAvailable } from "#lib/server/mcp/secretBox.ts";
 import { isRefusal } from "#lib/server/oidcBackchannel.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -233,7 +233,7 @@ export async function saveGrant(
 					$set: {
 						"oauth.token": {
 							value: tokens.access_token,
-							expiresAt: new Date(expiresAt.getTime() - 60_000),
+							expiresAt: tokenUseEnd(expiresAt, now.getTime()),
 						},
 					},
 				}
@@ -265,10 +265,16 @@ const grantLocks = new RefreshLocks<UnstoredGrant>({
 });
 const grantKey = (userId: ObjectId) => `schedule.grant.refresh:${userId.toString()}`;
 
-/** Writes it only over the token it replaced: a login that landed meanwhile keeps its newer one. */
-async function storeGrantTokens(userId: ObjectId, lock: RefreshLock<UnstoredGrant>): Promise<void> {
+/**
+ * Writes it only over the token it replaced: a login that landed meanwhile keeps its newer one, and
+ * the answer is then false.
+ */
+async function storeGrantTokens(
+	userId: ObjectId,
+	lock: RefreshLock<UnstoredGrant>
+): Promise<boolean> {
 	const unstored = lock.unstored;
-	if (!unstored) return;
+	if (!unstored) return true;
 	try {
 		const written = await retried(() =>
 			collections.scheduleGrants.updateOne(
@@ -276,13 +282,15 @@ async function storeGrantTokens(userId: ObjectId, lock: RefreshLock<UnstoredGran
 				{ $set: unstored.set }
 			)
 		);
+		lock.unstored = undefined;
 		if (written.matchedCount === 0) {
 			logger.warn({ userId: userId.toString() }, "schedule_grant_changed_during_refresh");
+			return false;
 		}
-		lock.unstored = undefined;
 	} catch (err) {
 		logger.warn({ err }, "schedule_grant_store_failed");
 	}
+	return true;
 }
 
 async function withUserLock<T>(
@@ -377,11 +385,22 @@ export async function accessTokenFor(
 				}
 				throw err;
 			});
+			/** The grant as it is now, when `ours` could not be written over the one it was refreshed from. */
+			const replacement = async (ours: string) => {
+				const now = await readGrant().catch(async (err) => {
+					if (err instanceof GrantMissingError) await revokeDroppedGrant(ours);
+					throw err;
+				});
+				if (now.refreshSealed !== ours) await revokeDroppedGrant(ours);
+				return now;
+			};
 			if (kept) {
 				// It counts only while the grant still has the token it replaces.
 				if (grant._id.equals(kept.id) && grant.refreshSealed === kept.replaces) {
 					grant = { ...grant, ...kept.set };
-					await storeGrantTokens(userId, lock);
+					if (!(await storeGrantTokens(userId, lock))) {
+						grant = await replacement(kept.set.refreshSealed);
+					}
 				} else {
 					if (grant.refreshSealed !== kept.set.refreshSealed) {
 						await revokeDroppedGrant(kept.set.refreshSealed);
@@ -437,7 +456,12 @@ export async function accessTokenFor(
 					updatedAt: new Date(),
 				},
 			};
-			await storeGrantTokens(userId, lock);
+			if (!(await storeGrantTokens(userId, lock))) {
+				// A newer login: its token, not the one of the chain it replaced.
+				const newer = cached(await replacement(refreshSealed), 0);
+				if (!newer) throw new GrantBusyError();
+				return newer;
+			}
 			return { value: tokens.access_token, expiresAt: accessExpiresAt };
 		},
 		options.lockWaitMs

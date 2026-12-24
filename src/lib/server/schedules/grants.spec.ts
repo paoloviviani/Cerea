@@ -4,7 +4,7 @@
  * already rotated), what a refused grant does, and that the path for an IdP that issues no refresh
  * token is the one it always was.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
@@ -576,6 +576,36 @@ describe("a dead chain, a changed subject, a busy lock and short-lived tokens", 
 		);
 		await findUser(sessions[0].sessionId, undefined, url);
 		expect(idp.calls).toEqual(["rt-1"]);
+	});
+});
+
+describe("short-lived access tokens", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it.each([60, 90])("of %i seconds keep the sign-in, at once and later", async (seconds) => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const { user, sessions } = await login({ refresh: "rt-1", ageMs: seconds * 1000 });
+		const signedInAt = Date.now();
+		for (const after of [0, 40, 50]) {
+			vi.setSystemTime(signedInAt + after * 1000);
+			const found = await findUser(sessions[0].sessionId, undefined, url);
+			expect(found.invalidateSession).toBe(false);
+			expect(found.user?._id.equals(user._id)).toBe(true);
+			expect(found.oauth?.token.expiresAt.getTime()).toBeGreaterThan(Date.now());
+		}
+	});
+
+	it("keep the sign-in when the session's copy has run out and the grant's token is the same", async () => {
+		const { user, sessions } = await login({ refresh: "rt-1" });
+		await collections.sessions.updateOne(
+			{ _id: sessions[0]._id },
+			{ $set: { "oauth.token.expiresAt": new Date(Date.now() - 1000) } }
+		);
+		const found = await findUser(sessions[0].sessionId, undefined, url);
+		expect(found.invalidateSession).toBe(false);
+		expect(found.user?._id.equals(user._id)).toBe(true);
+		expect(found.oauth?.token.value).toBe("at-login");
+		expect(found.oauth?.token.expiresAt.getTime()).toBeGreaterThan(Date.now());
 	});
 });
 
