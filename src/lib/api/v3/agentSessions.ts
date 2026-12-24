@@ -308,7 +308,7 @@ export const deleteAgentEndpoint = defineEndpoint({
 // -- messages and turns -------------------------------------------------------------------------
 
 const PASTED =
-	"Whether the text holds words the user pasted or quoted; leave it out when your app does not track that. The reviewer of Auto mode takes only the user's own words as a request.";
+	"`true` when any of the text was pasted or quoted: the reviewer of Auto mode then does not count requests in it. `false` only when your app watched the input and nothing was. Leave it out when you do not track it: a message of more than one line is then taken as possibly pasted.";
 
 export const sendAgentMessageEndpoint = defineEndpoint({
 	...common,
