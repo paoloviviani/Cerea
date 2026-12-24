@@ -13,9 +13,21 @@ const actions = createRawSnippet(() => ({
 	render: () => `<button type="button">Reload</button>`,
 }));
 
-function mount(props: Record<string, unknown> = {}) {
+/** On a phone the pane slides in: a click on a button that still moves can miss it. */
+async function settled() {
+	const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+	// The slide starts a moment after the render.
+	await frame();
+	await frame();
+	await Promise.all(document.getAnimations().map((animation) => animation.finished));
+	await frame();
+}
+
+async function mount(props: Record<string, unknown> = {}) {
 	sidePane.open = true;
-	return render(SidePane, { label: "Tasks", children, ...props });
+	const screen = await render(SidePane, { label: "Tasks", children, ...props });
+	await settled();
+	return screen;
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -43,7 +55,7 @@ describe("SidePane desktop frame", () => {
 		await expect.element(screen.getByRole("button", { name: "Reload" })).toBeVisible();
 		expect(header.element().getBoundingClientRect().height).toBe(44);
 		await screen.getByRole("button", { name: "Close Tasks" }).click();
-		await vi.waitFor(() => expect(sidePane.open).toBe(false));
+		expect(sidePane.open).toBe(false);
 	});
 
 	it("keeps the view's body fully inside the frame under the header", async () => {
@@ -169,7 +181,7 @@ describe("SidePane on a phone", () => {
 		const screen = await mount({ title: "Files" });
 		sidePane.setViewBack(() => {});
 		await screen.getByRole("button", { name: "Close Tasks" }).click();
-		await vi.waitFor(() => expect(sidePane.open).toBe(false));
+		expect(sidePane.open).toBe(false);
 	});
 
 	it("goes back one step at a time with the arrow, and closes at the root", async () => {
@@ -191,6 +203,7 @@ describe("SidePane on a phone", () => {
 		sidePane.openArtifact("report", null);
 		expect(sidePane.depth).toBe(1);
 		const screen = await render(SidePane, { label: "Tasks", children, title: "Report" });
+		await settled();
 		await screen.getByRole("button", { name: "Back" }).click();
 		expect(sidePane.view).toBe("library");
 		expect(sidePane.open).toBe(true);
