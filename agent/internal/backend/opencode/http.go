@@ -266,6 +266,10 @@ func (b *Backend) ListSessionsComplete(ctx context.Context, workspaceDir string)
 			s := sessionFromMap(info)
 			b.nameUntitled(&s)
 			b.noteSession(s)
+			// The choices GetSession reports, but for a sub-agent's model,
+			// which would take a request for each.
+			ov := b.getOverlay(s.ID)
+			s.ModeID, s.ModelID, s.Effort = ov.ModeID, ov.ModelID, ov.Effort
 			out = append(out, b.withUsage(s))
 		}
 		if env.Cursor.Next == "" || len(env.Data) == 0 {
