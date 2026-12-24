@@ -8,6 +8,7 @@ import {
 	closeAgentFeed,
 	MAX_ASKING,
 	MAX_PER_OWNER,
+	MAX_TITLES,
 	openAgentFeed,
 	REFRESH_MS,
 } from "./agentFeed.ts";
@@ -309,5 +310,28 @@ describe("the agent feed's table", () => {
 		agentFeedEvent("d1", envelope("a", { kind: "error", message: "boom" }));
 		agentFeedEvent("d1", envelope("a", { kind: "status", status: "idle" }));
 		expect(ids()).toEqual([]);
+	});
+
+	it("knows the titles a computer lists, and remembers a bounded number", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [{ ...session("a"), title: "A" }] }))
+		);
+		await settle();
+		const said = () => [...agentFeedOf(["me"]).touched.values()].map((t) => [t.agentId, t.at]);
+		const heard = (id: string, title: string) =>
+			agentFeedEvent("d1", envelope(id, { kind: "session", session: { id, title } as never }));
+
+		heard("a", "A");
+		expect(said()).toEqual([]);
+		heard("b", "B");
+		const [[, first]] = said();
+		heard("b", "B");
+		expect(said()).toEqual([["b", first]]);
+		for (let i = 0; i < MAX_TITLES; i++) heard(`s${i}`, "x");
+		// Forgotten, so it counts as new again.
+		heard("b", "B");
+		expect(said().find(([id]) => id === "b")?.[1]).toBeGreaterThan(first as number);
 	});
 });

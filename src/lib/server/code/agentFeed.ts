@@ -1,6 +1,7 @@
 /**
  * What the event feed (`/api/v3/events`) knows of agent sessions: for each computer on the link,
- * the sessions that are not idle and the asks not yet answered. Ids and states only, in memory:
+ * the sessions that are not idle and the asks not yet answered. In memory, with titles only to
+ * tell that one changed (no title leaves this module):
  * filled from the computer when it connects and kept by its events (the ones `push/watch.ts`
  * sees), so reading it never calls a computer, the gateway or the database. It is right only in
  * the process that holds the link, as everything about a link is.
@@ -17,6 +18,9 @@ export const MAX_PER_OWNER = 1000;
 /** Changes kept while a computer is being asked. */
 const MAX_LOG = 2000;
 const MAX_REMOVED = 200;
+/** Titles remembered for one computer, the least lately heard of going first. */
+export const MAX_TITLES = 1000;
+const MAX_TITLE = 200;
 const MAX_ID = 200;
 /** After a server restart every computer connects at once: this many are asked at a time. */
 export const MAX_ASKING = 8;
@@ -67,6 +71,10 @@ interface Computer {
 	asks: Map<string, Ask>;
 	/** Root sessions that were deleted, as opposed to idle. */
 	removed: Set<string>;
+	/** By session, to tell a new or renamed one from one heard of again. */
+	titles: Map<string, { title: string; root: string }>;
+	/** Root sessions to announce whether or not their state differs, each with when. */
+	touched: Map<string, number>;
 	/** While the computer is asked: what happened meanwhile, to be done again on its answer. */
 	log: Change[] | null;
 	overflowed: boolean;
@@ -89,6 +97,7 @@ const queue = new Set<Computer>();
 const full = new Set<string>();
 let asking = 0;
 let connections = 0;
+let touches = 0;
 
 const askKey = (sessionId: string, id: string) => `${sessionId} ${id}`;
 const fits = (...ids: string[]) => ids.every((id) => id.length <= MAX_ID);
@@ -129,6 +138,36 @@ function put<V>(c: Computer, map: Map<string, V>, key: string, value: V): boolea
 function markRemoved(c: Computer, root: string) {
 	if (c.removed.size >= MAX_REMOVED) c.removed.delete(c.removed.values().next().value as string);
 	c.removed.add(root);
+}
+
+/** Keeps a session's title. True when the session is new or its title differs. */
+function noteTitle(c: Computer, sessionId: string, root: string, title: string): boolean {
+	const kept = title.slice(0, MAX_TITLE);
+	const before = c.titles.get(sessionId);
+	c.titles.delete(sessionId);
+	if (c.titles.size >= MAX_TITLES) c.titles.delete(c.titles.keys().next().value as string);
+	c.titles.set(sessionId, { title: kept, root });
+	return before?.title !== kept;
+}
+
+/** Something of a root session changed that its state does not tell: the feed says it again. */
+function announce(c: Computer, root: string) {
+	c.touched.delete(root);
+	if (c.touched.size >= MAX_REMOVED) c.touched.delete(c.touched.keys().next().value as string);
+	c.touched.set(root, ++touches);
+	ringAgents(c.owner);
+}
+
+/** A session was created or renamed: by the computer's event, or by a rename made here, since not
+ * every engine sends one for that. */
+export function agentFeedSession(
+	deviceId: string,
+	session: { id: string; title: string; rootId?: string },
+	root = session.rootId || session.id
+): void {
+	const c = computers.get(deviceId);
+	if (!c || !fits(session.id, root) || c.removed.has(session.id)) return;
+	if (noteTitle(c, session.id, root, session.title)) announce(c, root);
 }
 
 function setStatus(
@@ -225,6 +264,8 @@ export function agentFeedEvent(deviceId: string, envelope: Envelope): void {
 	const root = envelope.rootSessionId ?? sessionId;
 	if (!fits(sessionId, root)) return;
 	switch (event.kind) {
+		case "session":
+			return agentFeedSession(deviceId, event.session, envelope.rootSessionId ?? undefined);
 		case "status":
 			return change(c, { type: "status", sessionId, root, status: event.status });
 		case "error":
@@ -248,7 +289,13 @@ export function agentFeedEvent(deviceId: string, envelope: Envelope): void {
 /** A session was deleted: it and what hangs under it leave. */
 export function agentFeedForget(deviceId: string, sessionId: string): void {
 	const c = computers.get(deviceId);
-	if (c) change(c, { type: "forget", sessionId });
+	if (!c) return;
+	const root = c.titles.get(sessionId)?.root ?? sessionId;
+	for (const [id, known] of c.titles) {
+		if (id === sessionId || known.root === sessionId) c.titles.delete(id);
+	}
+	change(c, { type: "forget", sessionId });
+	if (fits(root)) announce(c, root);
 }
 
 /** A folder was archived: its sessions leave, and the computer sends no event for that. */
@@ -350,6 +397,8 @@ async function ask(c: Computer): Promise<void> {
 		}
 		for (const s of sessions) {
 			c.removed.delete(s.id);
+			// What an event said meanwhile is newer than the list.
+			if (!c.titles.has(s.id)) noteTitle(c, s.id, s.rootId || s.id, s.title ?? "");
 			// A failure first heard of here may be long past: it is not news.
 			if (s.status === "error" && !c.sessions.has(s.id)) continue;
 			setStatus(c, s.id, s.rootId || s.id, s.status, { workspaceId: s.workspaceId });
@@ -389,6 +438,8 @@ export function openAgentFeed(deviceId: string, owner: ObjectId | string, link: 
 		sessions: new Map(),
 		asks: new Map(),
 		removed: new Set(),
+		titles: new Map(),
+		touched: new Map(),
 		log: null,
 		overflowed: false,
 		wants: new Set(),
@@ -458,6 +509,10 @@ export function agentFeedStates(deviceId: string): ReadonlyMap<string, FeedAgent
 export function agentFeedOf(owners: string[]) {
 	const agents = new Map<string, FeedAgent>();
 	const asks = new Map<string, FeedAsk>();
+	const touched = new Map<
+		string,
+		{ computerId: string; agentId: string; connection: number; at: number }
+	>();
 	for (const [computerId, c] of computers) {
 		if (!owners.includes(c.owner)) continue;
 		for (const { id, sessionId } of c.asks.values()) {
@@ -472,12 +527,20 @@ export function agentFeedOf(owners: string[]) {
 				connection: c.connection,
 			});
 		}
+		for (const [agentId, at] of c.touched) {
+			const { connection } = c;
+			touched.set(`${computerId} ${agentId}`, { computerId, agentId, connection, at });
+		}
 	}
-	return { agents, asks };
+	return { agents, asks, touched };
 }
 
 /** What a session that is no longer listed became: idle, or out of the feed. */
-export function agentFeedLeft({ computerId, agentId, connection }: FeedAgent): "idle" | "gone" {
+export function agentFeedLeft({
+	computerId,
+	agentId,
+	connection,
+}: Omit<FeedAgent, "state">): "idle" | "gone" {
 	const c = computers.get(computerId);
 	return !c || c.connection !== connection || c.removed.has(agentId) ? "gone" : "idle";
 }

@@ -62,6 +62,8 @@ const { agentFeedOf } = await import("#lib/server/code/agentFeed.ts");
 const { keysOfUser } = await import("#lib/server/identity/personKey.ts");
 const { STEP_UP_WINDOW_MS } = await import("#lib/server/code/stepUp.ts");
 const sessionsRoute = await import("../../../../../routes/api/v3/agents/+server.ts");
+const { testRequest, TEST_ORIGIN } = await import("#lib/server/__tests__/testRequest.ts");
+const old = await import("../../../../../routes/api/v2/code/__tests__/forwarder.ts");
 const approvalsRoute = await import("../../../../../routes/api/v3/agents/approvals/+server.ts");
 const workspacesRoute = await import("../../../../../routes/api/v3/workspaces/+server.ts");
 
@@ -491,6 +493,58 @@ describe("agent sessions in the event feed", () => {
 			sessions: ["a", "b", "d"].map((id) => fakeSession(id, { status: "busy" })),
 		});
 		expect(await take(stream, 1)).toEqual([agent(c, "d", "running")]);
+		await quiet(stream);
+	}, 30_000);
+
+	it("says a session again when it is new, renamed or deleted, though its state is the same", async () => {
+		const { m, deviceId: c, sessionId: s } = await computers.machine(owner);
+		await database.collections.sessions.updateMany(
+			{ userId: owner.user._id },
+			{ $set: { authTime: new Date() } }
+		);
+		const token = await appToken(owner);
+		const stream = open(recent(owner));
+		await snapshotOf(stream);
+		const heard = (id: string, title: string, root?: string) =>
+			m.pushEvent(id, { kind: "session", session: fakeSession(id, { title }) }, root);
+
+		// Created, then heard of again unchanged, then renamed by its engine.
+		heard("n", "New");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "idle")]);
+		heard("n", "New");
+		await quiet(stream);
+		heard("n", "Named");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "idle")]);
+
+		// A sub-agent counts for its root, and a running root keeps its state.
+		status(m, "n", "busy");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "running")]);
+		heard("kid", "Task", "n");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "running")]);
+		status(m, "n", "idle");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "idle")]);
+
+		// Renames made here, which this computer sends no event for.
+		m.model.sessions.push(fakeSession("acp"));
+		const input = { computerId: c, agentId: "acp" };
+		expect((await api(sessionsRoute.PATCH, { ...input, name: "One" }, token)).status).toBe(204);
+		expect(await take(stream, 1)).toEqual([agent(c, "acp", "idle")]);
+		const renamed = await testRequest(old.POST, {
+			path: `/api/v2/code/v1/agents/${s}/name?device=${c}`,
+			method: "POST",
+			headers: {
+				cookie: owner.cookie,
+				origin: TEST_ORIGIN,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ name: "Two" }),
+		});
+		expect(renamed.status).toBe(200);
+		expect(await take(stream, 1)).toEqual([agent(c, s, "idle")]);
+
+		// Deleted while idle.
+		expect((await api(sessionsRoute.DELETE, input, token)).status).toBe(204);
+		expect(await take(stream, 1)).toEqual([agent(c, "acp", "gone")]);
 		await quiet(stream);
 	}, 30_000);
 });

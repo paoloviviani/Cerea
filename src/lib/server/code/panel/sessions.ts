@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { error } from "@sveltejs/kit";
 import { autoClassesFor } from "#lib/server/agentReview.ts";
+import { agentFeedSession } from "#lib/server/code/agentFeed.ts";
 import { modelDrivable, modelRefusalMessage } from "#lib/server/code/agentSessions.ts";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import { releaseSession } from "#lib/server/code/chatWake.ts";
@@ -39,6 +40,12 @@ export async function listSessions(
 		link.sessionList(workspaceId ? { workspaceId } : {})
 	);
 	return { sessions, partial: complete === false || fromMemory === true };
+}
+
+/** An ACP engine sends no event for a rename, so the event feed is told here. */
+export async function renameSession(link: MachineLink, sessionId: string, title: string) {
+	const { session } = await callOp(() => link.sessionRename({ sessionId, title }));
+	agentFeedSession(link.deviceId, session);
 }
 
 /** Refuses a model the computer may not drive, before anything is sent for it. */
