@@ -63,6 +63,13 @@ Insert a picture from the menu or toolbar, or paste or drop one into the text. I
 of the chat: PNG, JPEG, GIF or WebP, up to 30 MB. Only you and those you share the chat with can open
 it.
 
+You can also ask the assistant to put a picture in the document, for example the chart it just made or
+a photo you attached. It has to be a file in the chat, for example one you attached or one the
+assistant made. If you later ask for a new version of the chart, ask for the document to be updated
+too: a picture stays as it was placed.
+
+A document takes at most 20 pictures, 20 MB together.
+
 ## Word and PDF
 
 ![The Export menu: Download as Word, Download as PDF, Make a Word file in the chat](assets/screenshots/office-document-export.webp){ loading=lazy }

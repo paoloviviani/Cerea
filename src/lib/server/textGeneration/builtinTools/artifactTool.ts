@@ -9,6 +9,7 @@ import { turnLockKey, withTurnLock } from "#lib/server/execution/turnRows.ts";
 import { lockForAssistantTurn } from "#lib/server/documents/live/turnLock.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { artifactLockTarget } from "#lib/server/artifactEdits/lockTarget.ts";
+import { nameOldPictures, placePictures } from "#lib/server/artifactEdits/placePictures.ts";
 import { ARTIFACT_TOOL_GUIDANCE } from "../artifacts";
 import { markUntrustedResult } from "../untrusted";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
@@ -539,11 +540,36 @@ export function createArtifactTool(params: { turnBlocks?: string[] } = {}): Buil
 			const read = readArtifact(history, pruned, data);
 			return read.ok ? { resultText: read.text } : { error: read.error };
 		}
-		const resolved = resolveArtifactOp(history, data, ctx.messageId ?? "current-turn");
+		const turnId = ctx.messageId ?? "current-turn";
+		const latest = collectArtifacts(history.filter((m) => m.from === "assistant"))
+			.artifacts.get(data.identifier ?? "")
+			?.versions.at(-1);
+		const markdown = (data.command === "create" ? data.type : latest?.type) === "markdown";
+		const files =
+			markdown && ctx.conversationId
+				? { conversationId: ctx.conversationId, messageId: ctx.messageId }
+				: undefined;
+		let args = data;
+		// old_str may name a picture the way the model placed it; the document holds its reference.
+		if (files && latest && data.command === "update" && data.old_str) {
+			args = { ...data, old_str: await nameOldPictures(latest.content, data.old_str, files) };
+		}
+		let resolved = resolveArtifactOp(history, args, turnId);
 		if (!resolved.ok) return { error: resolved.error };
+		let notes: string[] = [];
+		if (files) {
+			const placed = await placePictures(args, latest?.content, files);
+			if (!placed.ok) return { error: placed.error };
+			resolved = resolveArtifactOp(history, placed.args, turnId);
+			if (!resolved.ok) return { error: resolved.error };
+			// Only now that the call is accepted are the pictures' bytes stored.
+			const failed = await placed.store();
+			if (failed) return { error: failed };
+			notes = placed.notes;
+		}
 		turnBlocks.push(resolved.block);
 		return {
-			resultText: resolved.resultText,
+			resultText: [resolved.resultText, ...notes].join("\n"),
 			extraUpdates: [{ type: MessageUpdateType.Stream, token: `\n\n${resolved.block}` }],
 		};
 	}

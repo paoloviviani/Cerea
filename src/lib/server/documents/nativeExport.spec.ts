@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 
@@ -74,6 +75,10 @@ describe("front matter and picture references", () => {
 		expect(pictureReferences(md)).toEqual([PNG, "chat-file:1", "chat-file:2"]);
 	});
 
+	it("sees a picture with brackets in its alt text or a single-quoted title", () => {
+		expect(pictureReferences("![a [1]](x.png) ![b\\]](y.png 'T')")).toEqual(["x.png", "y.png"]);
+	});
+
 	it("rewrites addresses and keeps alt text and titles", () => {
 		expect(rewritePictures('![alt](x.png "t")', (r) => `y-${r}`)).toBe('![alt](y-x.png "t")');
 	});
@@ -97,6 +102,25 @@ describe("preparePictures", () => {
 		expect(out.pictures[0].bytes.equals(png)).toBe(true);
 		await expect(preparePictures("![x](chat-file:9)", resolve)).rejects.toThrow(/not stored/);
 		await expect(preparePictures("![x](chat-file:9)")).rejects.toThrow(/not stored/);
+	});
+
+	it("turns a large opaque WebP into JPEG, a large transparent one into PNG", async () => {
+		const noise = async (channels: 3 | 4) => {
+			const [width, height] = [1200, 1200];
+			const raw = randomBytes(width * height * channels);
+			const webp = await sharp(raw, { raw: { width, height, channels } })
+				.webp({ quality: 60 })
+				.toBuffer();
+			return `![w](data:image/webp;base64,${webp.toString("base64")})`;
+		};
+		const opaque = await preparePictures(await noise(3));
+		expect(opaque.pictures[0]).toMatchObject({ name: "img-1.jpg", mime: "image/jpeg" });
+		expect(opaque.markdown).toBe("![w](img-1.jpg)");
+		expect((await sharp(opaque.pictures[0].bytes).metadata()).format).toBe("jpeg");
+
+		const clear = await preparePictures(await noise(4));
+		expect(clear.pictures[0]).toMatchObject({ name: "img-1.png", mime: "image/png" });
+		expect(clear.pictures[0].bytes.byteLength).toBeGreaterThan(2 * 1024 * 1024);
 	});
 
 	it("turns WebP into PNG for Word", async () => {

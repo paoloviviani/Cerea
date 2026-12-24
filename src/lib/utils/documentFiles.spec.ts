@@ -6,6 +6,7 @@ import {
 	parseFileRef,
 	showFileRefs,
 	withoutFileRefs,
+	withoutUnplacedPictures,
 } from "./documentFiles";
 
 const sha = "0123456789abcdef".repeat(4);
@@ -51,5 +52,26 @@ describe("document file references", () => {
 		expect(withoutFileRefs(`Look: ![the chart](cerea-file:${sha}) done`)).toBe(
 			"Look: the chart done"
 		);
+	});
+
+	it("shows and hides a reference that has a title or brackets in its alt text", () => {
+		const md = `![a [1]](cerea-file:${sha} "t")`;
+		expect(showFileRefs(md, "", "c1")).toBe(`![a [1]](/conversation/c1/output/${sha} "t")`);
+		expect(withoutFileRefs(md)).toBe("a [1]");
+	});
+
+	it("shows the alt text of a picture that only names a file, outside code", () => {
+		const kept = [
+			"```\n![x](chart.png)\n```",
+			"`![x](chart.png)`",
+			"![w](https://example.com/a.png) ![p](//example.com/a.png) ![d](data:image/png;base64,AA)",
+			`![r](cerea-file:${sha}) ![s](/static/a.png)`,
+		].join("\n\n");
+		expect(withoutUnplacedPictures(kept)).toBe(kept);
+		expect(
+			withoutUnplacedPictures(
+				'![Sales](chart.png) ![P](/mnt/data/my photo.jpg) [![L](<a b.png> "t")](u)'
+			)
+		).toBe("Sales P [L](u)");
 	});
 });

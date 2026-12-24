@@ -63,7 +63,7 @@
 	import type { EditFailure } from "#lib/utils/agentArtifactsApi.ts";
 	import { ArtifactEditLink } from "#lib/utils/artifactEditLink.svelte.ts";
 	import DocumentExportMenu from "./DocumentExportMenu.svelte";
-	import { showFileRefs } from "#lib/utils/documentFiles.ts";
+	import { showFileRefs, withoutUnplacedPictures } from "#lib/utils/documentFiles.ts";
 	import { UrlDependency } from "#lib/types/UrlDependency.ts";
 	import { safeInvalidate } from "#lib/utils/safeInvalidate.ts";
 	import { paneHistory } from "#lib/utils/paneHistory.svelte.ts";
@@ -259,8 +259,8 @@
 	// ----- preview source -----
 	// What the preview tab renders: a version — or, before the executed call
 	// has appended its canonical block, a tool-mode draft whose content has
-	// finished streaming. A complete draft's content is byte-identical to the
-	// block the call is about to append, so the preview carries over seamlessly
+	// finished streaming. A complete draft's content is what the call is about to
+	// append (but for pictures named by file, which the server stores as references), so the preview carries over seamlessly
 	// when the real version lands. `identity` keys the live-preview cadence: a
 	// new version (or the draft handover) gets an immediate first paint.
 	// The executed call's canonical block is itself typed in word by word, so a
@@ -1705,8 +1705,8 @@
 						<MarkdownRenderer
 							diagrams
 							content={conversationId
-								? showFileRefs(previewedContent, base, conversationId)
-								: previewedContent}
+								? showFileRefs(withoutUnplacedPictures(previewedContent), base, conversationId)
+								: withoutUnplacedPictures(previewedContent)}
 						/>
 					</div>
 				</div>
