@@ -94,6 +94,8 @@ function resultFilename(id: ObjectId, key: string): string {
 
 /** Store a new entry: the file and its first result. Returns the entry. */
 export async function createToolRun(input: {
+	/** Chosen by a caller that must find the entry again; else a new one. */
+	id?: ObjectId;
 	userId: OwnerKey;
 	tool: ToolRunKind;
 	name: string;
@@ -103,7 +105,7 @@ export async function createToolRun(input: {
 	producedBy?: string;
 	payload: Record<string, unknown>;
 }): Promise<ToolRun> {
-	const _id = new ObjectId();
+	const _id = input.id ?? new ObjectId();
 	const options = normalizeOptions(input.options);
 	const key = resultKey(options);
 	const body = Buffer.from(JSON.stringify(input.payload), "utf-8");

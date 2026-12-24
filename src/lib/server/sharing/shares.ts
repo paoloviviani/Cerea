@@ -34,7 +34,9 @@ export const MAX_ACTIVE_SHARES_PER_USER = 200;
 export class ShareError extends Error {
 	constructor(
 		readonly status: 400 | 403 | 404 | 409 | 413,
-		message: string
+		message: string,
+		/** Which of the two 409s, for a caller that tells them apart. */
+		readonly reason?: "limit"
 	) {
 		super(message);
 	}
@@ -260,7 +262,11 @@ async function insertShare(
 		throw new ShareError(409, "This artifact already has a link.");
 	}
 	if (live.length >= MAX_ACTIVE_SHARES_PER_USER) {
-		throw new ShareError(409, "You have reached the limit of shared links. Revoke some first.");
+		throw new ShareError(
+			409,
+			"You have reached the limit of shared links. Revoke some first.",
+			"limit"
+		);
 	}
 
 	const token = newShareToken();
