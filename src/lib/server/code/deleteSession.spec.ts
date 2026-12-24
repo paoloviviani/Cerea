@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import type { MachineLink } from "#lib/server/code/machines.ts";
+import { collections } from "#lib/server/database.ts";
 import { deleteCodeSession, deleteCodeSessionForPanel, isDeleteUnconfirmed } from "./deleteSession";
 
 const device = (...ids: string[]) => ({
@@ -21,6 +22,32 @@ describe("deleteCodeSession", () => {
 			"s1"
 		);
 		expect(outcome).toBe("deleted");
+	});
+
+	it("forgets the session's chat and connectors, for a next session under the same id", async () => {
+		const goose = device("acp:goose");
+		const row = (sessionId: string) => ({
+			_id: new ObjectId(),
+			userId: goose.userId,
+			deviceId: goose._id.toHexString(),
+			sessionId,
+			off: ["x"],
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		await collections.codeSessionConnectors.insertMany([row("s1"), row("s2")] as never);
+		await collections.agentSessionChats.insertMany([row("s1"), row("s2")] as never);
+		await deleteCodeSession(
+			link(async () => ({ confirmed: true })),
+			goose,
+			"s1"
+		);
+		const mine = { deviceId: goose._id.toHexString() };
+		const left = [
+			...(await collections.codeSessionConnectors.find(mine).toArray()),
+			...(await collections.agentSessionChats.find(mine).toArray()),
+		];
+		expect(left.map((r) => r.sessionId)).toEqual(["s2", "s2"]);
 	});
 
 	it("takes an older galopin's empty answer on opencode only", async () => {

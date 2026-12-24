@@ -321,7 +321,6 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/auto-approval/settings`                                         | GET PUT     | the user's auto-approval settings †  | 3     |
 | `/api/v2/code/auto-approval/test`                                             | POST        | try the reviewer on standard cases † | 3     |
 | `/api/v2/code/review-log`                                                     | GET         | the reviewer's decisions †           | 3     |
-| `/api/v2/code/session-chats`                                                  | GET         | which chat started each session †    | 3     |
 | `/api/v2/code/agents/[id]/stream`                                             | GET, stream | a session's timeline †               | 3     |
 | `/api/v2/code/agents/[id]/usage`                                              | GET         | a session's metered usage †          | 3     |
 | `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments †        | 3     |

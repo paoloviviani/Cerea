@@ -68,7 +68,7 @@ test("each computer is a section with its connectors and its Remove button", asy
 		await expect(box.getByTestId("local-connector")).toHaveCount(1);
 		// An agent computer can be removed here too, and its link opens the Agents panel.
 		await expect(box.getByRole("button", { name: "Remove computer" })).toBeVisible();
-		await expect(box.getByRole("link", { name: "Manage in Agents" })).toHaveAttribute(
+		await expect(box.getByRole("link", { name: "Manage under Computers" })).toHaveAttribute(
 			"href",
 			/\/code$/
 		);

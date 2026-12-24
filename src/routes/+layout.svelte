@@ -107,7 +107,7 @@
 			})
 			.catch((err) => {
 				console.error(err);
-				$error = refusalMessage(err, String(err));
+				$error = refusalMessage(err);
 			});
 	}
 
@@ -118,7 +118,7 @@
 			})
 			.catch((err) => {
 				console.error(err);
-				$error = renameRefusal(err, String(err));
+				$error = renameRefusal(err);
 			});
 	}
 

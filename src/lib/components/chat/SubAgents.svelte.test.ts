@@ -424,4 +424,21 @@ describe("archiving and deleting a helper", () => {
 		await expect.element(screen.getByTestId("subagent-open-transcript")).not.toBeInTheDocument();
 		screen.unmount();
 	});
+
+	it("a helper deleted while its side view is open takes the transcript off the screen", async () => {
+		api.getSubAgentTranscript.mockReset().mockResolvedValue(transcript());
+		sidePane.openSubAgent("u2");
+		const pane = await renderWithApp(
+			SubAgentPane,
+			{ subAgents: [row({ uuid: "u2", answer: "Blue." })] },
+			at
+		);
+		await expect.element(pane.getByText("Looking now.")).toBeVisible();
+		subAgentMarks.markDeleted("u2");
+		await expect
+			.element(pane.getByTestId("subagent-not-kept"))
+			.toMatchTextContent("You deleted the full transcript");
+		await expect.element(pane.getByText("Looking now.")).not.toBeInTheDocument();
+		pane.unmount();
+	});
 });

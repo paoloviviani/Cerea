@@ -46,6 +46,13 @@ describe("chat calls", () => {
 		expect(refusalMessage(new TypeError("offline"), "Failed")).toBe("offline");
 	});
 
+	it("shows an error's words, not its class name, when no fallback is given", () => {
+		// A code whose sentence is not shown as such: the notice falls back to the error itself.
+		const failed = new ApiV3Error(500, { code: "internal", detail: "Could not write." }, "");
+		expect(refusalMessage(failed)).toBe("Could not write.");
+		expect(renameRefusal(failed)).toBe("Could not write.");
+	});
+
 	it("says what a title may be when the contract refuses it", () => {
 		const long = new ApiV3Error(
 			400,

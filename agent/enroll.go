@@ -956,7 +956,7 @@ func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway stri
 			fmt.Fprintf(os.Stderr, "warning: the default workspace was not created (%v): add one in the panel\n", err)
 		}
 	} else if keepID {
-		fmt.Fprintln(os.Stderr, "note: this computer keeps its machine id: Cerea sees the same computer, now with coding agents, and asks you to confirm it under Agents.")
+		fmt.Fprintln(os.Stderr, "note: this computer keeps its machine id: Cerea sees the same computer, now with coding agents, and asks you to confirm it under Computers.")
 	} else if _, err := rotateMachineID(filepath.Dir(opts.creds)); err != nil {
 		return fmt.Errorf("minting a new machine id: %w", err)
 	}

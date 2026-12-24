@@ -28,7 +28,7 @@ import { runWithLocale } from "#lib/server/requestLocale.ts";
 import { safeRequestFields } from "./safeLogFields";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { handlePublicShare, isPublicShareRoute } from "#lib/server/sharing/publicHook.ts";
-import { publicHeaders, signInUncheckedPage } from "#lib/server/sharing/pages.ts";
+import { signInUncheckedResponse } from "#lib/server/sharing/signInUnchecked.ts";
 import {
 	handleDocumentServer,
 	isDocumentServerRoute,
@@ -288,24 +288,6 @@ export function codeReauthResponse(): Response {
 	);
 }
 
-function uncheckedPageResponse(event: RequestEvent): Response {
-	const locale = resolveLocale({
-		cookie: event.cookies.get(LOCALE_COOKIE),
-		acceptLanguage: event.request.headers.get("accept-language"),
-		pseudo: pseudoLocaleEnabled(),
-	});
-	const { html, csp } = runWithLocale(locale, event.url.origin, () =>
-		signInUncheckedPage(`${base}/login`, locale)
-	);
-	return new Response(html, {
-		status: 503,
-		headers: publicHeaders({
-			"Content-Type": "text/html; charset=utf-8",
-			"Content-Security-Policy": csp,
-		}),
-	});
-}
-
 function contentTypeOf(event: RequestEvent): string {
 	return event.request.headers.get("content-type")?.split(";")[0] ?? "";
 }
@@ -557,7 +539,7 @@ async function handleInContext(
 				if (isV3) return problemResponse(new ApiProblem("unavailable", message, { headers }));
 				// A browser loading a page gets one with the way on.
 				const response = event.request.headers.get("accept")?.includes("text/html")
-					? uncheckedPageResponse(event)
+					? signInUncheckedResponse(event, `${base}/login`)
 					: errorResponse(503, message);
 				response.headers.set("retry-after", headers["retry-after"]);
 				return response;

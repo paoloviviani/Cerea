@@ -168,6 +168,28 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 		}
 		return backend.Session{}, fmt.Errorf("acp: session/new: response carried no sessionId")
 	}
+	if b.reg.revive(id) {
+		// An id deleted here and given out again. goose 1.63 keeps an id it closed
+		// closed: session/new answers, and every prompt is then refused with "Session
+		// not found" until the session is loaded.
+		b.infoMu.Lock()
+		canLoad := b.agentCaps.loadSession
+		b.infoMu.Unlock()
+		if canLoad {
+			newParams["sessionId"] = id
+			loaded, err := b.callOpen(callCtx, conn, "session/load", workspaceDir, newParams)
+			if err != nil {
+				if ep != nil {
+					ep.Revoke()
+				}
+				return backend.Session{}, fmt.Errorf("acp: session/load: %w", err)
+			}
+			m = map[string]any{}
+			if err := json.Unmarshal(loaded, &m); err != nil {
+				return backend.Session{}, fmt.Errorf("acp: session/load: parsing response: %w", err)
+			}
+		}
+	}
 	cfg := parseSessionConfig(m, b.cfg.ModelProvider)
 	curMode, curModel := cfg.modeID, cfg.modelID
 	curMode = b.assertMode(ctx, id, curMode)
@@ -240,6 +262,7 @@ func (b *Backend) DeleteSession(ctx context.Context, workspaceDir, sessionID str
 		b.reg.delete(k)
 	}
 	b.att.Forget(sessionID)
+	b.sels.forget(append(kids, sessionID)...)
 	b.diffs.Forget(sessionID)
 	return nil
 }
@@ -451,6 +474,12 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 	// The turn is over: per-call snapshots of edits that never finished go.
 	b.diffs.EndTurn(sessionID)
 
+	st.mu.Lock()
+	deleted := st.deleted
+	st.mu.Unlock()
+	if cur, ok := b.reg.get(sessionID); deleted && ok && cur != st {
+		return // the id is a new session's by now: the old turn's end is not its
+	}
 	st.mu.Lock()
 	st.busy = false
 	finished := b.finishChildrenLocked(st)

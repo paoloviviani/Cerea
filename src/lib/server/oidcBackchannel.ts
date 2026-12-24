@@ -52,7 +52,9 @@ export async function discoverViaInternal(
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (!response.ok) {
-		throw new Error(`OIDC discovery via ${base} failed: HTTP ${response.status}`);
+		throw new Error(`OIDC discovery via ${base} failed: HTTP ${response.status}`, {
+			cause: response,
+		});
 	}
 	const document = (await response.json()) as ServerMetadata;
 	if (String(document.issuer).replace(/\/+$/, "") !== providerUrl.replace(/\/+$/, "")) {
@@ -93,6 +95,35 @@ export async function isRefusal(err: unknown): Promise<boolean> {
 		.json()
 		.catch(() => null);
 	return body?.error === "server_error";
+}
+
+const UNREACHABLE_CODES = new Set([
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+	"ETIMEDOUT",
+	"EHOSTUNREACH",
+	"ENETUNREACH",
+	"UND_ERR_CONNECT_TIMEOUT",
+	"UND_ERR_HEADERS_TIMEOUT",
+	"UND_ERR_SOCKET",
+	"OAUTH_TIMEOUT",
+]);
+
+/**
+ * Whether a request to the identity provider failed because it could not be reached: no connection,
+ * no answer in time, or a 5xx. A refused certificate, a wrong issuer or a 4xx is a configuration
+ * error and answers false.
+ */
+export function isProviderUnreachable(err: unknown): boolean {
+	for (let at = err, depth = 0; at && depth < 5; depth++) {
+		if (at instanceof Response) return at.status >= 500;
+		const { name, code, cause } = at as { name?: string; code?: string; cause?: unknown };
+		if (name === "TimeoutError" || (code && UNREACHABLE_CODES.has(code))) return true;
+		at = cause;
+	}
+	return false;
 }
 
 /** How long one request to the identity provider may take (openid-client 5 gave up after 3.5 s; a slow IdP was seen taking 6-9 s for discovery). */

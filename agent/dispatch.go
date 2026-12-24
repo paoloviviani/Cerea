@@ -344,7 +344,16 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 	case "session.rename":
 		return mc.opSessionRename(ctx, args)
 	case "session.archive", "session.delete":
-		return mc.opSessionDelete(ctx, args)
+		res, operr := mc.opSessionDelete(ctx, args)
+		var a struct {
+			SessionID string `json:"sessionId"`
+		}
+		// Its delegate and report records go too: the next session may get its id.
+		// (session_cleanup calls opSessionDelete and forgets them itself, later.)
+		if operr == nil && mc.agentTools != nil && json.Unmarshal(args, &a) == nil {
+			mc.agentTools.forgetSessions([]string{a.SessionID})
+		}
+		return res, operr
 	case "session.setMode":
 		return mc.opSessionSetMode(ctx, args)
 	case "session.setModel":

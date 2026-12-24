@@ -1,13 +1,14 @@
 /**
  * Which of the caller's chats started, or last prompted, each coding-agent session
- * (`agentSessionChats`, ADR 0106), for `/api/v2/code/session-chats` and
- * `/api/v3/agents/conversations`. The caller has been checked for coding agents. A link whose chat
- * is gone or archived is left out: the session then stands on its own in the list.
+ * (`agentSessionChats`, ADR 0106), for `/api/v3/agents/conversations`. The caller has been checked
+ * for coding agents. A link whose chat is gone or archived is left out: the session then stands on
+ * its own in the list.
  */
 import type { ObjectId } from "mongodb";
-import { authCondition } from "#lib/server/auth.ts";
 import { collections } from "#lib/server/database.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /** A link's place in the order of the pages, which is that of the unique index. */
 export interface SessionChatPosition {
@@ -25,7 +26,7 @@ const BATCH = 200;
 async function rowsAfter(
 	owner: Awaited<ReturnType<typeof ownerFilterValue>>,
 	after: SessionChatPosition | undefined,
-	limit: number | undefined
+	limit: number
 ) {
 	const cursor = collections.agentSessionChats
 		.find({
@@ -44,7 +45,7 @@ async function rowsAfter(
 			sessionId: 1,
 			conversationId: 1,
 		});
-	return (limit ? cursor.sort({ deviceId: 1, sessionId: 1 }).limit(limit) : cursor).toArray();
+	return cursor.sort({ deviceId: 1, sessionId: 1 }).limit(limit).toArray();
 }
 
 async function withLiveChat(
@@ -56,7 +57,7 @@ async function withLiveChat(
 		.find({
 			_id: { $in: rows.map((r) => r.conversationId) },
 			archivedAt: null,
-			...authCondition(locals),
+			...ownerCondition(locals),
 		})
 		.project<{ _id: ObjectId }>({ _id: 1 })
 		.toArray();
@@ -72,15 +73,6 @@ async function withLiveChat(
 				]
 			: []
 	);
-}
-
-/** Every link at once, as the old route answers. */
-export async function sessionChatLinks(
-	locals: App.Locals,
-	userId: ObjectId
-): Promise<SessionChatLink[]> {
-	const owner = await ownerFilterValue(userId);
-	return withLiveChat(locals, await rowsAfter(owner, undefined, undefined));
 }
 
 /**
@@ -110,4 +102,17 @@ export async function sessionChatPage(
 		next:
 			links.length > limit && last ? { deviceId: last.deviceId, sessionId: last.sessionId } : null,
 	};
+}
+
+/** Forget which chat a deleted session belonged to. */
+export async function deleteSessionChats(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionId: string
+): Promise<void> {
+	await collections.agentSessionChats.deleteMany({
+		userId: await ownerFilterValue(userId),
+		deviceId,
+		sessionId,
+	});
 }
