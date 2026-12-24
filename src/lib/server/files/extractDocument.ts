@@ -724,6 +724,8 @@ export async function extractDocument(options: {
 	 * one (`readerSelectsPages`); `pagesSelected` on the result says whether it did.
 	 */
 	pages?: number[];
+	/** Aborted when the caller gives the read up: the call to the reader ends, and this throws. */
+	signal?: AbortSignal;
 }): Promise<Extraction> {
 	// What actually read it, recorded on the result so the document and the
 	// attachment can say so; the fallback case is flagged.
@@ -744,7 +746,7 @@ async function extractDocumentTraced(
 	options: Parameters<typeof extractDocument>[0],
 	trace: { model?: string; fallback: boolean; pagesSelected?: boolean }
 ): Promise<Extraction> {
-	const { bytes, mime, filename, token } = options;
+	const { bytes, mime, filename, token, signal } = options;
 	if (!token) {
 		return {
 			ok: false,
@@ -768,7 +770,7 @@ async function extractDocumentTraced(
 			const baseUrl = directOcrBaseUrl();
 			if (baseUrl) {
 				const model = appConfig.CHAT_OCR_MODEL?.trim() ?? "";
-				return extractDocumentDirect({ bytes, mime, filename, baseUrl, model });
+				return extractDocumentDirect({ bytes, mime, filename, baseUrl, model, signal });
 			}
 			const label = formatLabel(mime);
 			logger.info(
@@ -783,7 +785,7 @@ async function extractDocumentTraced(
 			};
 		}
 		trace.model = reader;
-		return extractViaGateway({ bytes, mime, filename, token, model: reader });
+		return extractViaGateway({ bytes, mime, filename, token, model: reader, signal });
 	}
 
 	const model = picked?.id ?? (await resolveExtractorModel(token));
@@ -822,7 +824,15 @@ async function extractDocumentTraced(
 		const selection =
 			options.pages?.length && mime === "application/pdf" ? options.pages : undefined;
 		if (selection) trace.pagesSelected = true;
-		return extractDocumentDirect({ bytes, mime, filename, baseUrl, model, pages: selection });
+		return extractDocumentDirect({
+			bytes,
+			mime,
+			filename,
+			baseUrl,
+			model,
+			pages: selection,
+			signal,
+		});
 	}
 	// Page images are for the local reader only: a remote OCR model reads a scan
 	// itself, and is never sent the request. The same rule for the fallback below.
@@ -843,6 +853,7 @@ async function extractDocumentTraced(
 		model,
 		pages: selection,
 		imagePages,
+		signal,
 	});
 	if (!first.ok && first.pagesNotSupported && selection) {
 		// A stale card (or none): the gateway named the reason, so this is the one retry that is
@@ -855,7 +866,7 @@ async function extractDocumentTraced(
 			);
 		}
 		trace.pagesSelected = false;
-		first = await extractViaGateway({ bytes, mime, filename, token, model, imagePages });
+		first = await extractViaGateway({ bytes, mime, filename, token, model, imagePages, signal });
 	}
 	if (first.ok || mime !== "application/pdf" || first.kind === "no-credential") return first;
 	// A privacy rule withheld it: the local reader must not get a turn, that
@@ -877,6 +888,7 @@ async function extractDocumentTraced(
 		token,
 		model: local,
 		imagePages: wantsPages ? pdfImagePageLimit() : 0,
+		signal,
 	});
 	if (!fallback.ok) {
 		if (fallback.withheld) return fallback;
@@ -937,8 +949,9 @@ async function extractViaGateway(options: {
 	imagePages?: number;
 	/** 1-based pages to read; only for a reader that honours the selection. */
 	pages?: number[];
+	signal?: AbortSignal;
 }): Promise<Extraction> {
-	const { bytes, mime, filename, token, model, imagePages = 0, pages } = options;
+	const { bytes, mime, filename, token, model, imagePages = 0, pages, signal } = options;
 
 	// A `data:` URI rather than a URL, deliberately: the other form has the
 	// provider fetch the document, which means this deployment never holds it
@@ -963,7 +976,7 @@ async function extractViaGateway(options: {
 					? { page_images: { max_pages: imagePages, long_side: PAGE_IMAGE_LONG_SIDE } }
 					: {}),
 			},
-			{ timeoutMs }
+			{ timeoutMs, signal }
 		);
 		// Pages that are pictures come back beside the pages that are text; put
 		// them back in order. Without any, it is an ordinary answer.
@@ -1020,6 +1033,8 @@ async function extractViaGateway(options: {
 		}
 		return { ok: true, ...extracted };
 	} catch (err) {
+		// Given up by the caller: not a failure of the reader, and no other one gets a turn.
+		signal?.throwIfAborted();
 		if (err instanceof GatewayTimeout) {
 			warnReaderTimeout({ filename, model }, err.elapsedMs, timeoutMs);
 			return {
@@ -1116,8 +1131,9 @@ async function extractDocumentDirect(options: {
 	baseUrl: string;
 	model: string;
 	pages?: number[];
+	signal?: AbortSignal;
 }): Promise<Extraction> {
-	const { bytes, mime, filename, baseUrl, model, pages } = options;
+	const { bytes, mime, filename, baseUrl, model, pages, signal } = options;
 
 	if (!(DIRECT_OCR_MIME_ALLOWLIST as readonly string[]).includes(mime)) {
 		return {
@@ -1145,7 +1161,7 @@ async function extractDocumentDirect(options: {
 	const started = Date.now();
 	try {
 		response = await fetch(`${baseUrl.replace(/\/$/, "")}/ocr`, {
-			signal: AbortSignal.timeout(timeoutMs),
+			signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]),
 			method: "POST",
 			headers: {
 				"content-type": "application/json",
@@ -1158,6 +1174,7 @@ async function extractDocumentDirect(options: {
 			}),
 		});
 	} catch (err) {
+		signal?.throwIfAborted();
 		if (err instanceof Error && err.name === "TimeoutError") {
 			warnReaderTimeout({ filename, model, baseUrl }, Date.now() - started, timeoutMs);
 			return {
@@ -1219,6 +1236,7 @@ async function extractDocumentDirect(options: {
 	try {
 		answer = (await response.json()) as OcrResponse;
 	} catch (err) {
+		signal?.throwIfAborted();
 		logger.warn(
 			{ filename, model, baseUrl, err },
 			"document_extraction_failed: the direct OCR endpoint returned an unreadable response"

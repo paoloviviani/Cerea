@@ -26,14 +26,7 @@ import { ApiProblem } from "./problem.ts";
 const MAX_RUNS_AT_ONCE = 3;
 const running = new Map<string, number>();
 
-/** Does `act` once `signal` aborts, or now if it has; the answer stops listening. */
-function onAbort(signal: AbortSignal | undefined, act: () => void): () => void {
-	if (signal?.aborted) act();
-	else signal?.addEventListener("abort", act, { once: true });
-	return () => signal?.removeEventListener("abort", act);
-}
-
-/** A run whose request was aborted no longer counts, though the reading below goes on. */
+/** `work` ends by itself when the caller's signal aborts, so the place is held exactly as long. */
 async function counted<T>(
 	userId: ObjectId,
 	signal: AbortSignal | undefined,
@@ -47,21 +40,22 @@ async function counted<T>(
 		});
 	}
 	running.set(user, count + 1);
-	let held = true;
-	const leave = () => {
-		if (!held) return;
-		held = false;
+	try {
+		// Nothing of the file is read for a run already given up.
+		signal?.throwIfAborted();
+		return await work();
+	} finally {
 		const left = (running.get(user) ?? 1) - 1;
 		if (left) running.set(user, left);
 		else running.delete(user);
-	};
-	const unlisten = onAbort(signal, leave);
-	try {
-		return await work();
-	} finally {
-		unlisten();
-		leave();
 	}
+}
+
+/** An aborted run has nobody to answer: it is not an unexpected error. */
+function givenUp(err: unknown, signal: AbortSignal | undefined): unknown {
+	return signal?.aborted && err === signal.reason
+		? new ApiProblem("conflict", "The request was given up.")
+		: err;
 }
 
 /** The uploads each tool takes: a message's, and for a transcript a recording. */
@@ -138,7 +132,10 @@ export async function runTool(
 	maxBytes: number,
 	resultKeyOf: () => Promise<string | null>,
 	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>,
-	/** Aborted when the caller gives the run up: it then frees its place and its claim. */
+	/**
+	 * The signal `run` was given, when the caller gives the run up by aborting it: the place and the
+	 * claim are freed once the work has ended.
+	 */
 	signal?: AbortSignal
 ) {
 	const { uploadId, runId } = named;
@@ -179,7 +176,6 @@ export async function runTool(
 		const made = key ? await readToolRunResult(entry, key) : null;
 		const free = key && !made ? await claimToolResult(entry, key) : undefined;
 		if (free === null) throw new ApiProblem("conflict", "This is already being done.");
-		const unlisten = free ? onAbort(signal, () => void free()) : undefined;
 		try {
 			// Read once the claim is held, so that a result made just before is seen.
 			const read = async () => {
@@ -188,8 +184,9 @@ export async function runTool(
 			};
 			const done = made ? await read() : await counted(userId, signal, read);
 			if (done) return done.value;
+		} catch (err) {
+			throw givenUp(err, signal);
 		} finally {
-			unlisten?.();
 			await free?.();
 		}
 	}
@@ -217,6 +214,6 @@ export async function runTool(
 		return value;
 	} catch (err) {
 		await taken.release();
-		throw err;
+		throw givenUp(err, signal);
 	}
 }
