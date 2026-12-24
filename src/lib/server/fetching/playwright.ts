@@ -44,6 +44,7 @@ import {
 import type { Page } from "playwright";
 import { readablePageText } from "./readable";
 import { extractMainLinks } from "./links";
+import { extractMainPictures } from "./pictures";
 import { handleConsent, prepareConsent } from "./consent";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { safeSlice } from "#lib/utils/cutText.ts";
@@ -417,6 +418,7 @@ async function renderPage(url: string): Promise<FetchedPage> {
 			title: title.trim() || null,
 			...(feeds.length > 0 ? { feeds } : {}),
 			links,
+			pictures: extractMainPictures(whole, pageHandle.url()),
 			// Truncated after extraction, not before: truncating the raw page
 			// first can cut the content off before the article even begins, and
 			// extraction is what makes the truncation land somewhere useful.

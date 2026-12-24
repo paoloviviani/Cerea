@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { ObjectId } from "mongodb";
+import sharp from "sharp";
 import { collections, ready } from "#lib/server/database.ts";
 import {
 	isMessageElicitationRequestUpdate,
@@ -469,6 +470,47 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 
 		const conv = await collections.conversations.findOne({ _id: conversationId });
 		expect(conv?.approvedTools ?? []).toEqual([]);
+	});
+
+	it("keeps an approved picture as a file of the chat and lists it", async () => {
+		const conversationId = new ObjectId();
+		await seedConversation(conversationId);
+		const url = "https://unseen.test/photo.jpg";
+		const bytes = await sharp({
+			create: { width: 4, height: 3, channels: 3, background: "red" },
+		})
+			.jpeg()
+			.toBuffer();
+		fetchPageMock.mockResolvedValueOnce({
+			url,
+			title: null,
+			content: "",
+			contentType: "image/jpeg",
+			backend: "direct",
+			picture: { bytes: new Uint8Array(bytes).buffer, mime: "image/jpeg", ext: "jpg" },
+		});
+		const id = await parkToolApproval(conversationId, "accept", {
+			tool: "web_fetch",
+			args: { url },
+			scope: "once",
+		});
+
+		const outcome = await resumeParkedToolCall({
+			viaServer: true,
+			conversationId,
+			elicitationId: id,
+		});
+
+		expect(JSON.stringify(outcome.updates)).toContain("file of this conversation: photo.jpg");
+		expect(outcome.updates).toContainEqual(
+			expect.objectContaining({
+				subtype: "outputs",
+				files: [expect.objectContaining({ name: "photo.jpg" })],
+			})
+		);
+		expect(
+			await collections.codeExecutionOutputs.countDocuments({ conversationId, name: "photo.jpg" })
+		).toBe(1);
 	});
 
 	async function approvedPdf(token: string | undefined) {

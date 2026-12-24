@@ -8,6 +8,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { ObjectId } from "mongodb";
+import { fileTypeFromBuffer } from "file-type";
+import sharp from "sharp";
 
 vi.mock("#lib/server/logger.ts", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -329,7 +331,7 @@ describe("the tool definition is short and points at the skills", () => {
 			      "type": "string",
 			    },
 			    "images": {
-			      "description": "Image files (PNG, JPEG or GIF) the spec uses: names of images in the conversation. An image's \`image\` property is the same name.",
+			      "description": "Image files (PNG, JPEG, GIF, WebP or AVIF) the spec uses: names of images in the conversation. An image's \`image\` property is the same name.",
 			      "items": {
 			        "type": "string",
 			      },
@@ -608,6 +610,31 @@ describe("doc_create", () => {
 		const call = requests.find((r) => r.path === "/v1/create");
 		expect(call?.body).toContain('filename="logo.png"');
 		expect(call?.body).toContain("PNG logo bytes");
+	});
+
+	it.each([
+		{ made: "a WebP photo", alpha: false, sent: "image/jpeg" },
+		{ made: "a WebP with transparency", alpha: true, sent: "image/png" },
+	])("sends $made as $sent, which the service takes, under its own name", async (picture) => {
+		const webp = await sharp({
+			create: {
+				width: 8,
+				height: 6,
+				channels: picture.alpha ? 4 : 3,
+				background: { r: 200, g: 30, b: 30, alpha: 0.5 },
+			},
+		})
+			.webp()
+			.toBuffer();
+		stored.attachments.set(`${conversationId}:sha-logo`, webp);
+		const send = vi.spyOn(FormData.prototype, "append");
+		await (
+			await named(DOC_CREATE_TOOL_NAME)
+		).execute({ format: "docx", spec: SPEC, images: ["logo.png"] }, ctx());
+		const sent = send.mock.calls.find((call) => (call as unknown[])[2] === "logo.png");
+		send.mockRestore();
+		const bytes = new Uint8Array(await (sent?.[1] as unknown as Blob).arrayBuffer());
+		expect((await fileTypeFromBuffer(bytes))?.mime).toBe(picture.sent);
 	});
 
 	it("takes the styles of an uploaded template and records where the file came from", async () => {

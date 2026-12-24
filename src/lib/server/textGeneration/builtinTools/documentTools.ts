@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { fileTypeFromBuffer } from "file-type";
+import sharp from "sharp";
+import { SHARP_INPUT } from "#lib/server/endpoints/images.ts";
 import {
 	CREATE_FORMATS,
 	DOCUMENT_FORMATS,
@@ -610,6 +613,25 @@ async function loadDocument(
 type LoadedImages =
 	{ ok: true; images: Array<{ name: string; bytes: Buffer }> } | { ok: false; error: string };
 
+/**
+ * A picture as the document service takes it: PNG, JPEG and GIF as they are, WebP and AVIF (what
+ * many sites serve, and what an image model may return) redrawn as JPEG, or as PNG when they have
+ * transparency. Anything else goes as it
+ * is, for the service to refuse by name.
+ */
+async function officeImage(bytes: Buffer): Promise<Buffer> {
+	const mime = (await fileTypeFromBuffer(new Uint8Array(bytes)))?.mime;
+	if (mime !== "image/webp" && mime !== "image/avif") return bytes;
+	try {
+		const upright = sharp(bytes, SHARP_INPUT).rotate();
+		const { hasAlpha } = await sharp(bytes, SHARP_INPUT).metadata();
+		return await (hasAlpha ? upright.png() : upright.jpeg({ quality: 90 })).toBuffer();
+	} catch (err) {
+		logger.warn({ err: String(err) }, "document_image_conversion_failed");
+		return bytes;
+	}
+}
+
 /** The image files a call names: attachments, files produced earlier, sandbox outputs. */
 async function loadImages(ctx: BuiltinToolContext, references: unknown): Promise<LoadedImages> {
 	const conversationId = ctx.conversationId;
@@ -625,7 +647,7 @@ async function loadImages(ctx: BuiltinToolContext, references: unknown): Promise
 			branch,
 		});
 		if (!image.ok) return { ok: false, error: image.error };
-		images.push({ name: bareName(reference), bytes: image.bytes });
+		images.push({ name: bareName(reference), bytes: await officeImage(image.bytes) });
 	}
 	return { ok: true, images };
 }
@@ -961,7 +983,7 @@ export function createDocumentBuiltins(
 							images: {
 								type: "array",
 								description:
-									"Image files (PNG, JPEG or GIF) the operations use: names of images in the conversation. " +
+									"Image files (PNG, JPEG, GIF, WebP or AVIF) the operations use: names of images in the conversation. " +
 									"An operation's `image` property is the same name.",
 								items: { type: "string" },
 							},
@@ -1206,7 +1228,7 @@ export function createDocumentBuiltins(
 								images: {
 									type: "array",
 									description:
-										"Image files (PNG, JPEG or GIF) the spec uses: names of images in the conversation. " +
+										"Image files (PNG, JPEG, GIF, WebP or AVIF) the spec uses: names of images in the conversation. " +
 										"An image's `image` property is the same name.",
 									items: { type: "string" },
 								},
@@ -1336,7 +1358,7 @@ export function createDocumentBuiltins(
 							images: {
 								type: "array",
 								description:
-									"Image files (PNG, JPEG or GIF) the values use: names of images in the conversation.",
+									"Image files (PNG, JPEG, GIF, WebP or AVIF) the values use: names of images in the conversation.",
 								items: { type: "string" },
 							},
 						},

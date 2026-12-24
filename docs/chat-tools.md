@@ -23,6 +23,11 @@ The assistant can also **open a page** you pasted or a search found, and read it
 internal network addresses are refused. Some sites stay empty without JavaScript; whether Cerea has a
 browser to read those depends on your deployment.
 
+It can **get pictures** too. Ask for a page with its photos, for example "make a Word document of this
+recipe, with the pictures": each picture it fetches appears in the chat as a file, and it can put it in a
+Word, Excel, PowerPoint or PDF file. You may be asked to allow the addresses it picked from the page;
+**Allow for this chat** covers the rest. SVG drawings are not saved as pictures.
+
 ## Location
 
 **Settings → Application settings → Location** lets the assistant use where you are, for weather, local time and

@@ -26,6 +26,7 @@ import {
 import { ASK_USER_QUESTION_TOOL_NAME, answerToToolResult } from "#lib/server/askUserQuestion.ts";
 import {
 	WEB_FETCH_TOOL_NAME,
+	fetchedPictureUpdate,
 	performFetch,
 } from "#lib/server/textGeneration/builtinTools/webFetchTool.ts";
 import {
@@ -57,6 +58,8 @@ import {
 	SCHEDULE_TOOL_NAME,
 	createScheduleFromApproval,
 } from "#lib/server/textGeneration/builtinTools/scheduleTool.ts";
+import type { PictureOwner } from "#lib/server/textGeneration/builtinTools/fetchedPicture.ts";
+import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
 
 /** One queued (or originally parked) tool-approval call, ready to run or to be denied. */
@@ -84,14 +87,21 @@ const NON_MCP_GATED_TOOLS: Record<
 	(
 		url: string,
 		args: Record<string, unknown>,
-		token?: string
-	) => Promise<{ result: FetchOutcome; finalUrl?: string }>
+		token?: string,
+		/** The chat the call belongs to, where a fetched picture is kept. */
+		owner?: PictureOwner
+	) => Promise<{ result: FetchOutcome; finalUrl?: string; file?: PersistedDeliverableRef }>
 > = {
 	// The token is the approving person's, from their own POST. Where a resume
 	// runs without a request (the sweeper) there is none, and a document fetch
 	// says to approve it again from the conversation rather than returning bytes.
-	[WEB_FETCH_TOOL_NAME]: (url, args, token) =>
-		performFetch(url, { offset: args.offset as number, token, render: args.render === true }),
+	[WEB_FETCH_TOOL_NAME]: (url, args, token, owner) =>
+		performFetch(url, {
+			offset: args.offset as number,
+			token,
+			owner,
+			render: args.render === true,
+		}),
 	[WEB_FETCH_STRUCTURED_TOOL_NAME]: (url) => performAccessibilitySnapshot(url),
 };
 
@@ -304,7 +314,8 @@ async function runApprovedCall(
 				message: `Unknown tool: ${call.tool}`,
 			};
 		}
-		const { result } = await runner(url, call.args, token);
+		const { result, file } = await runner(url, call.args, token, owner);
+		if (file) sideUpdates?.push(fetchedPictureUpdate(file));
 		return "error" in result
 			? {
 					type: MessageUpdateType.Tool,

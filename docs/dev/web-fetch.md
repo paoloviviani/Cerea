@@ -18,6 +18,26 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
   says which address answered, and an approved address covers the toggled spelling. A page that
   advertises a feed gets up to three feed addresses appended.
 
+## Pictures
+
+- An address whose **bytes** are a PNG, JPEG, GIF, WebP or AVIF comes back as `FetchedPage.picture`
+  (`bytes.ts`), over the same guard, 10 MB cap, approval and per-turn limit as a page. SVG stays text.
+- `builtinTools/fetchedPicture.ts` stores the bytes unchanged with `storeDeliverable` (tool
+  `web_fetch`) and the result names the file. The name is the address's last part reduced to letters,
+  digits and `._-`, with the extension of the real format. Another picture of the same name gets `-2`,
+  `-3`: never a version of the first (ADR 0135 would keep only the last of a turn). Naming and storing
+  run one at a time per chat.
+- An approved call stores it on resume (`resumeElicitation.ts` passes the `owner`). A sub-agent has no
+  chat to keep files in and is told to pass the address on. `from_url` of the knowledge tools refuses it.
+- The document service takes PNG, JPEG and GIF only, so `loadImages` (`documentTools.ts`) redraws WebP
+  and AVIF as JPEG, or PNG with transparency, on the way there. The stored file keeps its format.
+- A page's text ends with its main links and then its main pictures (`pictures.ts`, alt text or caption
+  and address), found under `src`, the usual lazy-loading attributes or `srcset`; logos, avatars, icons
+  and anything declared under 100 px are left out. Neither list is trusted: fetching an address from one
+  asks for approval like any address the user did not supply.
+- `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never one that
+  holds the content: themes write `sidebar-right` on `<body>`.
+
 ## Cookie notices (`consent.ts`)
 
 At most about five seconds; a failure never fails the fetch. DuckDuckGo autoconsent (MPL-2.0,
