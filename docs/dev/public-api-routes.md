@@ -260,7 +260,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only                               |
 | `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                                       |
 | `/api/v2/feature-flags`          | GET            | what is on for this user                  | 1                                                       |
-| `/api/v2/usage`                  | GET            | usage and billing report                  | 4                                                       |
+| `/api/v2/usage`                  | GET            | usage and billing report †                | 4                                                       |
 | `/api/v2/export`                 | GET            | download all own data (zip)               | outside: for administrators only, which an app never is |
 | `/api/v2/push`                   | GET POST PATCH | notification devices and choices          | outside: web push                                       |
 | `/api/v2/push/[id]`              | DELETE         | forget a device                           | outside: web push                                       |
@@ -342,8 +342,8 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version               | 4                           |
 | `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer | 4                           |
 | `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                           |
-| `/api/v2/shares`                       | GET POST     | the user's public links            | 4                           |
-| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link            | 4                           |
+| `/api/v2/shares`                       | GET POST     | the user's public links †          | 4                           |
+| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link †          | 4                           |
 | `/api/v2/slides/logo`                  | GET          | the organisation's slide logo      | 4                           |
 | `/api/v2/slides/pdf`                   | GET POST     | slides as PDF                      | 4                           |
 | `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint               | 4                           |
@@ -519,13 +519,13 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Tools
 
-| Route                      | Methods    | For                       | Place |
-| -------------------------- | ---------- | ------------------------- | ----- |
-| `/api/v2/tools/extract`    | POST       | text from a document      | 4     |
-| `/api/v2/tools/speech`     | GET POST   | voices, speech from text  | 4     |
-| `/api/v2/tools/transcribe` | POST       | transcript of a recording | 4     |
-| `/api/v2/tools/runs`       | GET        | history                   | 4     |
-| `/api/v2/tools/runs/[id]`  | GET DELETE | one entry: read, delete   | 4     |
+| Route                      | Methods    | For                         | Place |
+| -------------------------- | ---------- | --------------------------- | ----- |
+| `/api/v2/tools/extract`    | POST       | text from a document †      | 4     |
+| `/api/v2/tools/speech`     | GET POST   | voices, speech from text †  | 4     |
+| `/api/v2/tools/transcribe` | POST       | transcript of a recording † | 4     |
+| `/api/v2/tools/runs`       | GET        | history †                   | 4     |
+| `/api/v2/tools/runs/[id]`  | GET DELETE | one entry: read, delete †   | 4     |
 
 ### Administration
 

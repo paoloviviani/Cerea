@@ -1,6 +1,6 @@
 <!--
 	Usage & billing: every enabled `UsageProvider`'s report
-	(`GET /api/v2/usage`), plus the billing-group selector that used to live on
+	(`GET /api/v3/usage`), plus the billing-group selector that used to live on
 	the Application tab (ADR 0061 — a gateway/bill-to concept, so it belongs
 	here now).
 
@@ -18,6 +18,7 @@
 	import { page } from "$app/state";
 	import { invalidateAll } from "$app/navigation";
 	import { useAPIClient, handleResponse } from "#lib/APIClient.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import UsageBar from "#lib/components/settings/UsageBar.svelte";
@@ -68,8 +69,8 @@
 
 	async function loadUsage() {
 		try {
-			const report = (await client.usage.get().then(handleResponse)) as UsageReport | null;
-			sections = report?.sections ?? [];
+			const report = await apiV3<UsageReport>("/usage");
+			sections = report.sections;
 			summary = summariseQuota(report);
 		} catch {
 			loadError = m["settings.usage.load_failed"]();

@@ -100,7 +100,7 @@ export async function uploadAttachment(
 	signal: AbortSignal,
 	batch: string,
 	/** What it is for, where not a message: the server checks its bytes accordingly. */
-	purpose?: "knowledge"
+	purpose?: "knowledge" | "recording"
 ): Promise<string> {
 	const name = uploadName(file.name);
 	const metadata = [

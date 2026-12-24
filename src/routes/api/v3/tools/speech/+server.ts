@@ -23,7 +23,9 @@ export const POST = apiRoute(createSpeechEndpoint, async ({ event, locals, body 
 	});
 	if (!result.ok) {
 		logger.info({ kind: result.kind, status: result.status }, "tools_speech_failed");
-		const detail = result.gatewayText ? UPSTREAM_FAILED : result.reason;
+		// The web interface shows what the gateway said; an app is not given it.
+		const hidden = result.gatewayText && Boolean(locals.appSignIn);
+		const detail = hidden ? UPSTREAM_FAILED : result.reason;
 		if (result.status === 400 && !result.gatewayText) {
 			throw new ApiProblem("invalid_request", detail);
 		}
