@@ -13,13 +13,13 @@
 import { fileTypeFromBuffer } from "file-type";
 import { documentMime, isExtractableDocument } from "./extractDocument";
 import { textMimeFor } from "./classifyUpload";
+import {
+	KNOWLEDGE_ACCEPTED_LABEL,
+	KNOWLEDGE_REFUSED_MESSAGE,
+	KNOWLEDGE_UTF16_MESSAGE,
+} from "./knowledgeRefusals";
 
-export const KNOWLEDGE_ACCEPTED_LABEL =
-	"PDF, Word, Excel, PowerPoint, OpenDocument, e-books and text files";
-
-export const KNOWLEDGE_REFUSED_MESSAGE =
-	"Images, archives and other binary files can't be added to a knowledge base. " +
-	`Accepted: ${KNOWLEDGE_ACCEPTED_LABEL}.`;
+export { KNOWLEDGE_ACCEPTED_LABEL, KNOWLEDGE_REFUSED_MESSAGE };
 
 /** The share of control bytes a single-byte text may have before it is binary. */
 const MAX_CONTROL_RATIO = 0.01;
@@ -62,9 +62,7 @@ export function isPlainText(bytes: Uint8Array): boolean {
 
 /** Why bytes were refused: an unsupported text encoding is not "binary". */
 export function refusalMessage(bytes: Uint8Array): string {
-	return isUtf16(bytes)
-		? `Text encoding not supported (UTF-16): save as UTF-8. Accepted: ${KNOWLEDGE_ACCEPTED_LABEL}.`
-		: KNOWLEDGE_REFUSED_MESSAGE;
+	return isUtf16(bytes) ? KNOWLEDGE_UTF16_MESSAGE : KNOWLEDGE_REFUSED_MESSAGE;
 }
 
 /**

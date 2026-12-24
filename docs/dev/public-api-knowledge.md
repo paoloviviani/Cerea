@@ -10,6 +10,11 @@ this is what it cannot say.
   a group is reachable is asked of the gateway. A sign-in without one is answered `unavailable`.
 - **Adding a file:** upload it (`/uploads`), then name the upload id. Uploads are up to 30 MB, a
   document up to `maxDocumentBytes`. The same upload or the same bytes again answer the same document.
+- **No search model:** `/knowledge-bases/status` tells (`ready`, `detail`); `me.features` has no
+  field for it, as the answer depends on the models the user may use. Adding, retrying and
+  reindexing answer `unavailable`.
+- **A document's `error`** is one of Cerea's own sentences (`indexErrorForApi`), or one general
+  sentence in place of anything else.
 - **Preparing goes on after the answer:** read the list again until every `status` is `ready` or
   `failed`. A reindex is the same.
 - **What a share dialog offers:** groups are `GET /billing-accounts` (`id` is the group's name, which

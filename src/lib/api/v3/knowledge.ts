@@ -114,7 +114,8 @@ export const getKnowledgeStatusEndpoint = defineEndpoint({
 	name: "getKnowledgeStatus",
 	method: "GET",
 	path: "/api/v3/knowledge-bases/status",
-	summary: "Whether knowledge bases can be used, and the search models to choose among.",
+	summary:
+		"Whether knowledge bases can be used, and the search models to choose among. `me.features.knowledge` says only that they are turned on. Adding, retrying or reindexing documents with no search model to use answers `unavailable`.",
 	errors: BASE,
 	response: z.object({
 		ready: z.boolean().describe("False: nothing can be made searchable; `detail` says why."),

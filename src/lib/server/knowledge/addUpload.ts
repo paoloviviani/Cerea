@@ -1,4 +1,6 @@
 /** A finished upload (`/api/v3/uploads`) as a document of a knowledge base. */
+import { createHash } from "node:crypto";
+import { ObjectId } from "mongodb";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { logger } from "#lib/server/logger.ts";
 import { takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
@@ -10,6 +12,12 @@ import {
 	storeUpload,
 	type Caller,
 } from "./service.ts";
+
+/** One upload added to one base is one document, however many calls ask at once. */
+function documentIdOf(uploadId: string, baseId: ObjectId): ObjectId {
+	const digest = createHash("sha256").update(`${uploadId}:${baseId.toString()}`).digest("hex");
+	return new ObjectId(digest.slice(0, 24));
+}
 
 export async function addUploadedDocument(
 	storeId: string,
@@ -41,7 +49,7 @@ export async function addUploadedDocument(
 				caller,
 				token,
 				{ file_id: stored.id, title },
-				{ background: true }
+				{ background: true, documentId: documentIdOf(uploadId, base._id) }
 			);
 		} catch (err) {
 			await deleteUpload(stored.id, caller).catch((cause) =>

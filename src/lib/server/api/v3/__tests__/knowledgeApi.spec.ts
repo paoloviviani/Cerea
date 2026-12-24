@@ -466,6 +466,110 @@ describe("documents", () => {
 	});
 });
 
+describe("what a failed document says", () => {
+	it("keeps a gateway's own words out of the answer", async () => {
+		const id = await makeBase();
+		const documentId = await addNote(id);
+		await collections.knowledgeDocuments.updateOne(
+			{ _id: new ObjectId(documentId) },
+			{
+				$set: {
+					status: "failed",
+					error: "upstream http://10.0.0.5:8000/v1/embeddings refused the connection",
+				},
+			}
+		);
+		const listed = await ask(owner.app, documents.GET, at(id, "/documents"), { params: { id } });
+		expect(listed.body.items[0].error).toBe(
+			"This document could not be prepared for search. Try again, or ask an administrator."
+		);
+	});
+});
+
+describe("no search model", () => {
+	it("answers unavailable to a note, a file, a retry and a reindex", async () => {
+		vi.spyOn(service.ingestQueue, "start").mockImplementation(() => {});
+		const id = await makeBase();
+		const documentId = await addNote(id);
+		await collections.knowledgeConfig.deleteMany({});
+		await collections.vectorStores.updateMany({}, { $set: { embeddingModel: "" } });
+		const params = { id };
+		for (const res of [
+			await ask(owner.app, notes.POST, at(id, "/documents/text"), {
+				method: "POST",
+				params,
+				body: { text: "x" },
+			}),
+			await ask(owner.app, documents.POST, at(id, "/documents"), {
+				method: "POST",
+				params,
+				body: { uploadId: await upload(owner, "a.txt", "mine") },
+			}),
+			await ask(owner.app, retry.POST, at(id, `/documents/${documentId}/retry`), {
+				method: "POST",
+				params: { id, documentId },
+			}),
+			await ask(owner.app, reindex.POST, at(id, "/reindex"), {
+				method: "POST",
+				params,
+				body: {},
+			}),
+		]) {
+			expect(res.status).toBe(503);
+			expect(res.body.code).toBe("unavailable");
+		}
+		// The old forwarder's status for the same refusal.
+		await expect(
+			service.addText(id, await service.callerFrom({ user: owner.user } as never), "t", {
+				text: "x",
+			})
+		).rejects.toMatchObject({ status: 400 });
+	});
+});
+
+describe("calls made at once", () => {
+	it("makes one document of one upload added twice", async () => {
+		vi.spyOn(service.ingestQueue, "start").mockImplementation(() => {});
+		for (let round = 0; round < 15; round++) {
+			const id = await makeBase();
+			const uploadId = await upload(owner, "a.txt", `round ${round}`);
+			const add = () =>
+				ask(owner.app, documents.POST, at(id, "/documents"), {
+					method: "POST",
+					params: { id },
+					body: { uploadId },
+				});
+			const [first, second] = await Promise.all([add(), add()]);
+			expect([first.status, second.status]).toEqual([201, 201]);
+			expect(second.body.id).toBe(first.body.id);
+			const rows = await collections.knowledgeDocuments
+				.find({ storeId: new ObjectId(id) })
+				.toArray();
+			expect(rows).toHaveLength(1);
+			// The one stored copy the row names, and no other.
+			const copies = await collections.blobStore.find("files", {
+				"metadata.owner": owner.user._id.toString(),
+			});
+			expect(copies).toHaveLength(round + 1);
+			expect(copies.map((copy) => copy.id.toString())).toContain(rows[0].fileId?.toString());
+		}
+	});
+
+	it("keeps a share removed while another is added", async () => {
+		const id = await makeBase();
+		const caller = await service.callerFrom({ user: owner.user } as never);
+		for (let round = 0; round < 25; round++) {
+			await service.addShare(id, caller, { principal_kind: "group", group_name: "old" });
+			await Promise.all([
+				service.addShare(id, caller, { principal_kind: "group", group_name: "$new" }),
+				service.removeShare(id, caller, { kind: "group", principal: "old" }),
+			]);
+			const { data } = await service.listShares(id, caller);
+			expect(data.map((share) => share.principal_id)).toEqual(["$new"]);
+		}
+	});
+});
+
 describe("sharing", () => {
 	it("lets a member read and nothing more, until the share is removed", async () => {
 		const id = await makeBase();

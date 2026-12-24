@@ -3,6 +3,7 @@ import { isHttpError, type RequestEvent } from "@sveltejs/kit";
 import { DOCUMENT_STATUSES } from "#lib/api/v3/knowledge.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { knowledgeEnabled } from "#lib/server/knowledgeEnabled.ts";
+import { indexErrorForApi } from "#lib/server/knowledge/indexError.ts";
 import * as service from "#lib/server/knowledge/service.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ApiProblem } from "./problem.ts";
@@ -52,6 +53,9 @@ export async function knowledge<T>(
 		return await work(await service.callerFrom(locals));
 	} catch (err) {
 		if (err instanceof ApiProblem || isHttpError(err)) throw err;
+		if (err instanceof service.SearchModelMissingError) {
+			throw new ApiProblem("unavailable", err.message);
+		}
 		if (err instanceof service.KnowledgeError) {
 			throw new ApiProblem(CODES[err.status] ?? "internal", err.message);
 		}
@@ -97,7 +101,7 @@ export function toKnowledgeDocument(document: Document) {
 		hasFile: document.file_id !== null,
 		sourceRef: document.source_ref,
 		chunkCount: document.chunk_count,
-		error: document.error,
+		error: indexErrorForApi(document.error, document.filename),
 		readerModelId: document.reader_model,
 		readerFallback: document.reader_fallback,
 	};

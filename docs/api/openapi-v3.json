@@ -17850,7 +17850,7 @@
 		"/api/v3/knowledge-bases/status": {
 			"get": {
 				"operationId": "getKnowledgeStatus",
-				"summary": "Whether knowledge bases can be used, and the search models to choose among.",
+				"summary": "Whether knowledge bases can be used, and the search models to choose among. `me.features.knowledge` says only that they are turned on. Adding, retrying or reindexing documents with no search model to use answers `unavailable`.",
 				"tags": [
 					"knowledge"
 				],
