@@ -282,10 +282,10 @@ describe("ProjectPage tabs", () => {
 		const asked: string[] = [];
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			if (url.includes("/api/v2/artifacts")) {
+			if (url.includes("/api/v3/artifacts")) {
 				asked.push(url);
 				return Response.json({
-					data: [
+					items: [
 						{
 							kind: "file",
 							name: "budget.xlsx",
@@ -295,19 +295,19 @@ describe("ProjectPage tabs", () => {
 							versionCount: 2,
 							conversationId: "c1",
 							conversationTitle: "Budget questions",
-							at: "2026-01-01T00:00:00Z",
-							sha256: "f".repeat(64),
+							updatedAt: "2026-01-01T00:00:00Z",
+							web: { sha256: "f".repeat(64) },
 							size: 2048,
 						},
 					],
-					hasMore: false,
+					nextCursor: null,
 				});
 			}
 			return original(input, init);
 		});
 		await mountExisting(false, "artifacts");
 		await waitForText("budget.xlsx");
-		expect(asked[0]).toContain("project=proj-1");
+		expect(asked[0]).toContain("projectId=proj-1");
 		expect(document.body.querySelector('[data-testid="artifacts-list"]')).not.toBeNull();
 		expect(document.body.querySelector('[data-testid="project-others-count"]')).toBeNull();
 		const tabs = [...document.body.querySelectorAll('nav[aria-label="Project sections"] a')];

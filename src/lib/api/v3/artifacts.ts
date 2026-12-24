@@ -51,6 +51,7 @@ const artifact = z
 				sessionTitle: z.string(),
 			})
 			.optional(),
+		web: webOnly,
 	})
 	.meta({ id: "Artifact" });
 
@@ -142,6 +143,7 @@ const agentVersion = z
 		files: z
 			.array(z.object({ path: z.string(), size: z.number().int() }))
 			.describe("The files kept with a page, beside the main one."),
+		web: webOnly,
 	})
 	.meta({ id: "AgentArtifactVersion" });
 

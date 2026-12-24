@@ -97,7 +97,7 @@ describe("Delete older versions", () => {
 						deleted: 1,
 						keptShared: 1,
 						freedFiles: 0,
-						pruned: [artifactOpKey("m2", 0)],
+						web: { pruned: [artifactOpKey("m2", 0)] },
 					})
 				)
 		);
@@ -111,12 +111,10 @@ describe("Delete older versions", () => {
 			.element(screen.getByText("1 version deleted; 1 kept because they are shared."))
 			.toBeVisible();
 		const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-		expect(url).toContain("/api/v2/artifacts/versions");
-		expect(JSON.parse(String(init.body))).toEqual({
-			conversationId: "conv123456",
-			identifier: "notes",
-			leafMessageId: "m3",
-		});
+		expect(url).toBe(
+			"/api/v3/conversations/conv123456/artifacts/older-versions?identifier=notes&leafId=m3"
+		);
+		expect(init.method).toBe("DELETE");
 		expect(prunedVersions.all.has("m2:0")).toBe(true);
 	});
 

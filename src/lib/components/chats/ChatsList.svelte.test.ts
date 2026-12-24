@@ -191,10 +191,10 @@ describe("ChatsList tabs", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/v2/artifacts")) {
+				if (url.includes("/api/v3/artifacts")) {
 					asked.push(url);
 					return Response.json({
-						data: [
+						items: [
 							{
 								kind: "file",
 								name: "plan.pdf",
@@ -204,12 +204,12 @@ describe("ChatsList tabs", () => {
 								versionCount: 1,
 								conversationId: "a1",
 								conversationTitle: "Trip plan",
-								at: "2026-11-01T10:00:00Z",
-								sha256: "b".repeat(64),
+								updatedAt: "2026-11-01T10:00:00Z",
+								web: { sha256: "b".repeat(64) },
 								size: 10,
 							},
 						],
-						hasMore: false,
+						nextCursor: null,
 					});
 				}
 				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
@@ -218,7 +218,7 @@ describe("ChatsList tabs", () => {
 		);
 		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=artifacts" } });
 		await vi.waitFor(() => expect(text()).toContain("plan.pdf"));
-		expect(asked[0]).toContain("project=none");
+		expect(asked[0]).toContain("projectId=none");
 		expect(document.body.querySelector('[data-testid="chats-list"]')).toBeNull();
 		const tabs = [...document.body.querySelectorAll('nav[aria-label="Chats sections"] a')];
 		expect(tabs[1].getAttribute("aria-current")).toBe("page");

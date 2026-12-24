@@ -18,18 +18,18 @@ export interface AgentEditHooks {
 	canEdit(identifier: string, version: number): AgentEditKind | null;
 	/**
 	 * Write the whole file as edited; `session` is the editor's own, the same for every save of one
-	 * editing session, and `baseSha256` the copy the edit is of (see `baseSha`, then the answer of the
-	 * save before). Resolves with the digest the next save of the session is based on (the same one
+	 * editing session, and `baseVersionId` the version the edit is of (see `baseVersion`, then the answer of the
+	 * save before). Resolves with the version the next save of the session is based on (the same one
 	 * when nothing changed) once the write landed and the new version is in the list; throws an
 	 * `AgentEditRefused` when it did not (the editor stays open with the user's changes).
 	 */
-	save(identifier: string, content: string, session: string, baseSha256: string): Promise<string>;
+	save(identifier: string, content: string, session: string, baseVersionId: string): Promise<string>;
 	/**
-	 * The digest of the copy the version open is (1-based), read when an editor or grid opens: every
+	 * The id of the copy the version open is (1-based), read when an editor or grid opens: every
 	 * save of that editing session is guarded by it (the first) or by what the last save answered,
 	 * never by whatever copy is the newest by then. Null when there is none.
 	 */
-	baseSha(identifier: string, version: number): string | null;
+	baseVersion(identifier: string, version: number): string | null;
 	/**
 	 * Why Edit is not offered where it would be but for the file itself: `csv` for a table the grid
 	 * cannot write back unchanged (another dialect, ragged rows). Null otherwise.

@@ -413,10 +413,11 @@
 	let presentedFileRegistry = $derived(
 		buildPresentedFileRegistry(shownFiles, presentedStore?.kept)
 	);
-	/** A kept file's version is served from Cerea's copy, by its artifact and digest. */
+	/** A kept file's version is served from Cerea's copy, by its artifact and version. */
 	function presentedFileUrl(version: { name: string; sha256: string }): string | undefined {
 		const copy = presentedStore?.copies[version.name];
-		return copy ? agentVersionUrl(copy.id, version.sha256) : undefined;
+		const held = copy?.versions.find((v) => v.sha256 === version.sha256);
+		return copy && held ? agentVersionUrl(copy.id, held.id) : undefined;
 	}
 	/**
 	 * Share link… (ADR 0150 item 3): only a version Cerea holds a copy of. The panel's version
@@ -466,14 +467,12 @@
 	const presentedEdit: AgentEditHooks = {
 		canEdit: (identifier, versionNumber) => editCheck(identifier, versionNumber).kind,
 		editNote: (identifier, versionNumber) => editCheck(identifier, versionNumber).note,
-		baseSha(identifier, versionNumber) {
-			return (
-				presentedStore?.copies[pathOf(identifier)]?.versions[versionNumber - 1]?.sha256 ?? null
-			);
+		baseVersion(identifier, versionNumber) {
+			return presentedStore?.copies[pathOf(identifier)]?.versions[versionNumber - 1]?.id ?? null;
 		},
-		async save(identifier, content, session, baseSha256) {
+		async save(identifier, content, session, baseVersionId) {
 			if (!presentedStore) throw new AgentEditRefused("failed");
-			return presentedStore.saveEdit(pathOf(identifier), content, session, baseSha256);
+			return presentedStore.saveEdit(pathOf(identifier), content, session, baseVersionId);
 		},
 		async reload(identifier) {
 			const shown = [...shownFiles].reverse().find((p) => `show:${p.path}` === identifier);
