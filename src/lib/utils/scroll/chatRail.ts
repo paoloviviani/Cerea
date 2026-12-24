@@ -22,17 +22,20 @@ export function railTickMessages(messages: Message[]): Message[] {
 function excerpt(content: string): string {
 	let out = "";
 	let at = 0;
+	let cut = false;
 	while (at < content.length && out.length < EXCERPT_CHARS) {
 		const open = content.indexOf(THINK_OPEN, at);
 		const end = open < 0 ? content.length : open;
-		out += content.slice(at, Math.min(end, at + EXCERPT_CHARS - out.length));
+		const stop = at + EXCERPT_CHARS - out.length;
+		cut = stop < end;
+		out += content.slice(at, Math.min(end, stop));
 		if (open < 0) break;
 		const close = content.indexOf(THINK_CLOSE, open);
 		if (close < 0) break;
 		at = close + THINK_CLOSE.length;
 	}
 	// A link or picture cut short would show its address, or a picture's data.
-	return out.replace(/!?\[([^\]\n]*)\]\([^)]*$/, "$1");
+	return cut ? out.replace(/!?\[([^\]\n]*)\]\([^)\n]*$/, "$1") : out;
 }
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();

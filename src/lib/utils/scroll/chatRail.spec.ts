@@ -72,7 +72,14 @@ describe("previewText", () => {
 	it("leaves out the address of a link or picture that the excerpt cuts", () => {
 		const picture = `${"word ".repeat(195)}![a plot](data:image/png;base64,${"A".repeat(5000)})`;
 		expect(previewText(picture).endsWith("word a plot")).toBe(true);
-		expect(previewText("see [the log](https://example.org/very")).toBe("see the log");
+		const link = `${"word ".repeat(195)}see [the log](https://example.org/${"a".repeat(100)}`;
+		expect(previewText(link).endsWith("word see the log")).toBe(true);
+	});
+
+	it("keeps an unclosed bracket of a message that is not cut", () => {
+		expect(previewText("see x[0](y and more text\nsecond line")).toBe(
+			"see x[0](y and more text second line"
+		);
 	});
 
 	it("is quick on runs of newlines, dashes and pipes", () => {

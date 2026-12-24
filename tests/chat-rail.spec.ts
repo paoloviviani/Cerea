@@ -157,6 +157,16 @@ test("a tick takes the reader to a message that is not drawn, and back", async (
 	await expect(tick(page, 30)).toBeFocused();
 });
 
+test("a jump to the first turn drawn does not land high", async ({ page, seedConversation }) => {
+	await openLongChat(page, seedConversation, chatOf(200));
+	await noNativeAnchoring(page);
+	// The first one drawn in a freshly opened chat, then the first of a later batch.
+	for (const i of [180, 60]) {
+		await tick(page, i).click();
+		await expectLanded(page, i);
+	}
+});
+
 test("the first question, far above what is drawn, stays put", async ({
 	page,
 	seedConversation,
@@ -326,7 +336,7 @@ for (const anchoring of ["with", "without"]) {
 		if (anchoring === "without") await noNativeAnchoring(page);
 		// Draws everything from here down, so that the next jump is a glide.
 		await tick(page, 60).click();
-		await expect(question(page, 60)).toBeInViewport();
+		await expectLanded(page, 60);
 		// Ctrl+F on the third frame of the glide, noting what is at the top just then.
 		await page.evaluate((container) => {
 			const el = document.querySelector(container) as HTMLElement;

@@ -632,7 +632,9 @@
 			settle();
 		};
 
-		if (turnOf() >= firstDrawn) return land("animate");
+		// The first drawn turn has nothing above it to scroll into, and would land high.
+		const canLand = (turn: number) => turn > firstDrawn || firstDrawn === 0;
+		if (canLand(turnOf())) return land("animate");
 		drawingForJump = true;
 		// A followed view would be taken back to the end by the next reveal.
 		chatScroll.detach();
@@ -640,7 +642,7 @@
 			const turn = turnOf();
 			// Another chat or branch: the message is not here any more.
 			if (turn < 0 || conversationKey !== key) return giveUp();
-			if (turn >= firstDrawn) return land("instant");
+			if (canLand(turn)) return land("instant");
 			revealFrom(batchStart(turns, firstDrawn));
 			frame = requestAnimationFrame(step);
 		};
