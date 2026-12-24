@@ -24,6 +24,20 @@ const where = (userId: ObjectId | string, sessionId = "s1") => ({
 	sessionId,
 });
 
+/** The records among `ids`, without the send's time: what the specs below compare. */
+const originsOf = async (u: ObjectId, deviceId: string, sessionId: string, ids: string[]) => {
+	const { records } = await origins.sessionOrigins(u, deviceId, sessionId);
+	return new Map(
+		ids.flatMap((id) => {
+			const found = records.get(id);
+			if (!found) return [];
+			const rest = { ...found };
+			delete rest.at;
+			return [[id, rest]];
+		})
+	);
+};
+
 /** A row as it was stored before this write path saw the person key. */
 const seed = (userId: ObjectId | string, clientMessageId: string, extra: object = {}) =>
 	dbm.collections.codeMessageOrigins.insertOne({
@@ -62,7 +76,7 @@ describe("with the re-key off", () => {
 			.find({ clientMessageId: "m1" })
 			.toArray();
 		expect(row.userId).toStrictEqual(a._id);
-		const found = await origins.originsOf(a._id, "d1", "s1", ["m1", "m2"]);
+		const found = await originsOf(a._id, "d1", "s1", ["m1", "m2"]);
 		expect([...found.keys()]).toEqual(["m1"]);
 		await origins.deleteSessionOrigins(a._id, "d1", "s1");
 		expect(await stored()).toEqual(["s1:m2:gw-a:typed"]);
@@ -82,7 +96,7 @@ describe("with the re-key on", () => {
 			`s1:old:${a._id}:typed`,
 			`s1:resent:gw-a:command`,
 		]);
-		const found = await origins.originsOf(a._id, "d1", "s1", ["old", "new", "resent"]);
+		const found = await originsOf(a._id, "d1", "s1", ["old", "new", "resent"]);
 		expect(found.size).toBe(3);
 		expect(found.get("resent")?.origin).toBe("command");
 	});
@@ -90,7 +104,7 @@ describe("with the re-key on", () => {
 	it("takes the newest record where both keys hold one message", async () => {
 		await seed(a.gatewayUserId, "m1", { origin: "schedule-model", at: new Date() });
 		await seed(a._id, "m1");
-		const found = await origins.originsOf(a._id, "d1", "s1", ["m1"]);
+		const found = await originsOf(a._id, "d1", "s1", ["m1"]);
 		expect(found.get("m1")?.origin).toBe("schedule-model");
 		await origins.recordPromptOrigin(where(a._id), "m1", { origin: "typed" });
 		expect((await stored()).sort()).toEqual([`s1:m1:${a._id}:typed`, "s1:m1:gw-a:typed"]);
@@ -114,12 +128,12 @@ describe("with the re-key on", () => {
 			await seed(owner, `theirs-${typeof owner}`, { origin: "chat", conversationId });
 		}
 		const ids = ["theirs-object", "theirs-string"];
-		expect((await origins.originsOf(a._id, "d1", "s1", ids)).size).toBe(0);
+		expect((await originsOf(a._id, "d1", "s1", ids)).size).toBe(0);
 		expect(await origins.lastChatOf(a._id, "d1", "s1")).toBeNull();
 		expect(await origins.copySessionOrigins(a._id, "d1", "s1", "fork")).toBe(0);
 		await origins.deleteSessionOrigins(a._id, "d1", "s1");
 		expect(await dbm.collections.codeMessageOrigins.countDocuments({})).toBe(2);
-		expect((await origins.originsOf(b._id, "d1", "s1", ids)).size).toBe(2);
+		expect((await originsOf(b._id, "d1", "s1", ids)).size).toBe(2);
 	});
 
 	it("copies and deletes a session's records under both keys", async () => {
@@ -131,7 +145,7 @@ describe("with the re-key on", () => {
 			conversationId
 		);
 		expect(await origins.copySessionOrigins(a._id, "d1", "s1", "fork")).toBe(2);
-		const fork = await origins.originsOf(a._id, "d1", "fork", ["m1", "m2"]);
+		const fork = await originsOf(a._id, "d1", "fork", ["m1", "m2"]);
 		expect([fork.get("m1")?.origin, fork.get("m2")?.origin]).toEqual(["schedule", "chat"]);
 		expect(await dbm.collections.codeMessageOrigins.countDocuments({ sessionId: "fork" })).toBe(2);
 		await origins.deleteSessionOrigins(a._id, "d1", "s1");
@@ -145,7 +159,7 @@ describe("with the re-key on", () => {
 		const entry = h.entryFor("codeMessageOrigins");
 		const target = await h.seedUser("gw-target");
 		expect(await entry.merge(a._id, target._id)).toBe(2);
-		expect((await origins.originsOf(target._id, "d1", "s1", ["m1", "m2", "m3"])).size).toBe(2);
+		expect((await originsOf(target._id, "d1", "s1", ["m1", "m2", "m3"])).size).toBe(2);
 		expect(await entry.erase(target._id, h.NO_CONVERSATIONS)).toBe(2);
 		expect(await stored()).toEqual(["s1:m3:gw-b:typed"]);
 	});

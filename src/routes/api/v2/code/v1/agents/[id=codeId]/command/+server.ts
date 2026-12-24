@@ -12,6 +12,7 @@ export const POST = codeRoute(agentsCommand, async (ctx) => {
 		arguments: body.arguments,
 		messageId: body.messageId,
 		templateHash: body.templateHash,
+		pasted: body.pasted,
 		attachments: async () =>
 			body.messageId
 				? promptAttachments(

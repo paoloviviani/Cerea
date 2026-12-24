@@ -14,6 +14,7 @@ package opencode
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -895,6 +896,19 @@ func (st *asmState) knownDirs() map[string]bool {
 		st.seen = map[string]bool{}
 	}
 	return st.seen
+}
+
+// sessionDirs is seenDirs and the folders of the sessions events named.
+func (st *asmState) sessionDirs() []string {
+	out := st.seenDirs()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, d := range st.dirs {
+		if !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // seenDirs lists the directories seen so far.

@@ -1493,9 +1493,9 @@
 										"type": "number"
 									},
 									"instructions": {
-										"description": "At most 2000 characters.",
+										"description": "At most 4000 characters.",
 										"type": "string",
-										"maxLength": 2200
+										"maxLength": 4200
 									},
 									"sessionStartStep": {
 										"type": "string",
@@ -1864,7 +1864,7 @@
 									},
 									"instructions": {
 										"type": "string",
-										"maxLength": 2000
+										"maxLength": 4000
 									}
 								},
 								"required": [
@@ -3874,6 +3874,10 @@
 									"native": {
 										"description": "Copy the session itself instead, where the engine can and computer and folder stay the same.",
 										"type": "boolean"
+									},
+									"pasted": {
+										"description": "Whether the text holds words the user pasted or quoted; leave it out when your app does not track that. The reviewer of Auto mode takes only the user's own words as a request.",
+										"type": "boolean"
 									}
 								},
 								"required": [
@@ -4291,6 +4295,10 @@
 										"type": "string",
 										"maxLength": 128,
 										"pattern": "^[A-Za-z0-9_.:~-]+$"
+									},
+									"pasted": {
+										"description": "Whether the text holds words the user pasted or quoted; leave it out when your app does not track that. The reviewer of Auto mode takes only the user's own words as a request.",
+										"type": "boolean"
 									},
 									"uploads": {
 										"description": "Ids from `/uploads`.",
@@ -27869,21 +27877,6 @@
 							"bottom": {
 								"type": "string"
 							},
-							"example": {
-								"type": "object",
-								"properties": {
-									"command": {
-										"type": "string"
-									},
-									"input": {
-										"type": "string"
-									}
-								},
-								"required": [
-									"command",
-									"input"
-								]
-							},
 							"exampleWithContext": {
 								"type": "object",
 								"properties": {
@@ -27904,7 +27897,6 @@
 							"defaultInstructions",
 							"top",
 							"bottom",
-							"example",
 							"exampleWithContext"
 						],
 						"description": "The fixed text around `instructions`, to show the user."

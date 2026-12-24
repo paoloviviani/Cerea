@@ -10,7 +10,7 @@ import (
 
 // The floor, against the real binary (ADR 0097): every agent, built-in or
 // custom, asks galopin for every key, the read-only agents keep their denies,
-// and a custom agent's own allow is closed. If a release changes a built-in
+// and a custom agent's own allow does not let it run unasked. If a release changes a built-in
 // agent, this fails instead of loosening a machine.
 func TestFloorEveryAgentAsksAndReadOnlyAgentsKeepTheirDenies(t *testing.T) {
 	r := newPermRig(t, permRigOpts{
@@ -27,23 +27,17 @@ func TestFloorEveryAgentAsksAndReadOnlyAgentsKeepTheirDenies(t *testing.T) {
 		},
 	})
 	probes := []string{"read", "edit", "bash", "webfetch", "websearch", "codesearch", "glob", "grep", "list", "lsp", "skill", "task", "todowrite", "galopin_probe_tool", "external_directory"}
-	for _, a := range []string{"build", "general", "zed"} {
+	for _, a := range []string{"build", "general"} {
 		rules := r.agentRules(a)
 		for _, k := range probes {
 			got := permrules.Evaluate(rules, k, "src/a.go")
 			if k == "todowrite" && a == "general" {
 				continue // general's own deny is restated by task.ts at the child
 			}
-			if k == "task" && a != "zed" && a != "build" {
+			if k == "task" && a != "build" {
 				// a subagent never starts subagents of its own: the floor restates the deny
 				if got != permrules.Deny {
 					t.Errorf("agent %s key task = %s, want deny", a, got)
-				}
-				continue
-			}
-			if k == "edit" && a == "zed" {
-				if got != permrules.Deny {
-					t.Errorf("zed edit = %s, want its own deny kept", got)
 				}
 				continue
 			}
@@ -76,12 +70,17 @@ func TestFloorEveryAgentAsksAndReadOnlyAgentsKeepTheirDenies(t *testing.T) {
 			t.Errorf("hidden agent %s bash = %s, want deny", a, got)
 		}
 	}
-	// A subagent keeps no literal task/todowrite rule it would not have had:
-	// the child's own denies come from task.ts only when the agent has none.
-	for _, rule := range r.agentRules("explore") {
-		_ = rule
-	}
 	if bs := r.oc.FloorBreaches(); len(bs) != 0 {
-		t.Errorf("floor breaches after the patch: %v", bs)
+		t.Errorf("floor breaches: %v", bs)
 	}
+	// The custom agent: its own bash allow still asks, and its edit deny stands.
+	z := r.session("zed", "zed")
+	r.setMode(z, "ask")
+	r.commandAsks(z, "zed.txt")
+	r.setMode(z, "allow")
+	ask, part, mark := r.try(z, "zed-edit.txt")
+	if ask != nil || !refused(part) || r.exists("zed-edit.txt") {
+		t.Errorf("zed write: ask=%v part=%+v, want its own deny", ask, part)
+	}
+	r.idle(z, mark)
 }

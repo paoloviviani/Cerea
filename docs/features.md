@@ -21,6 +21,7 @@ need the gateway; the rest work with any OpenAI-compatible endpoint.
 - **Your look**: themes, background patterns and language: [Chat basics](chat.md).
 - **Image generation** and **transcription** of recordings _(Pystino)_: [Files, images and
   dictation](attachments.md).
+- **Text to speech** _(Pystino)_, under **Tools**: [Search, tools and helpers](chat-tools.md#tools).
 
 ## Documents
 

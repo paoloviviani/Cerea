@@ -148,8 +148,9 @@ gateway. To use it:
 1. Turn on **Use a reviewer for Auto** and choose a **Decision model**.
 2. Set **Allow at or above** (0.50 to 0.99, 0.85 to start). The reviewer says how sure it is that an
    action is safe; at or above this it runs, otherwise it comes to you.
-3. Edit the **Reviewer policy** if you want: what counts as routine on your computer, up to 2,000
-   characters. **Reset to default** returns to the default, which follows later updates.
+3. Edit the **Reviewer policy** if you want: what counts as routine on your computer, up to 4,000
+   characters. **Reset to default** returns to [the default](#the-default-policy), which follows later
+   updates.
 4. **Test on the standard cases** runs your reviewer on sample actions. Key cases should pass under any
    sensible policy; the examples show what yours decides. It never stops you saving.
 
@@ -160,15 +161,103 @@ the model's provider** and counts against your quota. To keep one computer's com
 from it, choose **Never auto review requests** in the computer's **⋯** menu.
 
 It never judges actions naming the agent's own configuration, edits to CI configuration or `.git`, a
-repeating agent, calls to your other computers, or, with outside access on Secret rules, anything seen
-sending a secret off the computer. All of these come to you, except that what names the agent's own
-configuration may instead be refused, or run where its row is on **Runs**. An action also comes to you
-when the reviewer cannot be reached, answers something unusable, has used its hourly allowance for that
+repeating agent, calls to your other computers, or, with outside access on Secret rules, anything
+seen sending a secret off the computer. All of these come to you, except that what names the agent's
+own configuration may instead be refused, or run where its row is on **Runs**. The temporary folder
+galopin gives the agent does not count as its configuration. An action also comes to you when the
+reviewer cannot be reached, answers something unusable, has used its hourly allowance for that
 computer, or when you have turned off background access (sign in again to turn it on).
 
 When it judges an action that galopin's secret check marked, it is told which key or file was seen,
 never the value on its own. The command itself is sent as written. For a connector or other tool call
 it sees the call's name, not its arguments.
+
+#### The default policy
+
+With the default policy, what you ask for in your own messages comes first, but only when Cerea could
+read all of them. When you asked for an
+action, the reviewer is told to allow it on the target you named, and nothing beyond what you asked
+and its small steps. That includes work outside the workspace, needing administrator rights, deleting
+something, rewriting your own branch or sending something off the computer.
+
+A request stops counting when:
+
+- a newer message takes it back or limits it;
+- you were only considering it, or said to wait;
+- it was already carried out and you have not asked again;
+- it was about another target;
+- the words were only quoted or pasted.
+
+A question allows only looking up its answer. Nothing the agent says, and nothing a tool returns,
+counts as your request.
+
+For an action you did not ask for, the reviewer is told to allow ordinary development work in the
+workspace that serves what you asked, and reading that changes nothing.
+
+Even when you ask, the default policy says "no" to printing or changing secrets (tokens, passwords,
+keys), sending a secret, a `.env` file or a credential file off the computer, and reading or touching
+credential stores, private keys or agent configuration. It also says "no" to skipping a safety check
+you did not ask to skip (certificate checks, hooks, a plain `--force` push), to an outgoing address
+that came only from a tool's output, and to anything the reviewer cannot fully understand. These come
+to you as a card.
+
+This is a model's judgement, not a guarantee: the reviewer can misread a message or an action. It
+also covers only actions the reviewer is asked about, not those a row runs without it. To be asked
+about something every time, set its row to **You**.
+
+**Your requests count only when Cerea could read all your messages and can be sure they are your own
+words.** A later message can take a request back, and pasted text can read like a request, so in doubt
+the reviewer gets a stricter text instead, and **more actions come to you as cards**. Among other
+cases, this happens when:
+
+- you typed a message on the computer itself (Cerea usually notices this, but not always), or the
+  session holds any other message Cerea cannot tell was yours, such as one older than 90 days;
+- you attached a file that is not a picture, a long pasted text (sent as a file) or the chat history
+  of a handoff included: the reviewer cannot read it, and the message stays in the session;
+- a message holds pasted or quoted text: you pasted more than one word into the message box (or a long
+  piece without spaces that is not a single address or path), used **Ask about this**, or retried a
+  message. Where Cerea cannot tell (a message typed in a chat, sent by a schedule or through the API,
+  sent from an older version of the page, or some drafts brought back after a reload), a message of more
+  than one line counts as one that may hold pasted text;
+- a message of yours has pictures and no words. A picture beside words changes nothing, but the
+  reviewer does not see it;
+- a message of yours is longer than 4,000 characters, all of them together are longer than 8,000,
+  or the session is very long (more than 200 messages of yours, or 1,000 prompts);
+- the same command already ran earlier in the session;
+- another session sent a message into this one;
+- the action comes from a sub-agent started by another sub-agent;
+- the agent is not OpenCode and Cerea has no note that it created the session: one started on the
+  computer, forked, or created before this version. Such an agent may reopen a session without its
+  earlier messages;
+- the agent reopened the session (after a restart, say), so the messages no longer match what you
+  sent;
+- you forked from an earlier message: the fork does not hold the messages that came after it;
+- another chat also prompted the session, or in the chat that started it you wrote on another branch
+  than the one read;
+- you answered a question card, in the session or in the chat that started it: the answer is not
+  read;
+- something you sent is no longer in the session: you rolled it back, pressed Stop while prompts were
+  waiting, or sending it failed. A waiting prompt you cancelled yourself, and a slash command the
+  computer refused, do not count here;
+- a slash command of yours is waiting for the running turn;
+- you wrote into a sub-agent's own session;
+- the session or the chat could not be read in time, or has not been read to its start yet;
+- the times of your messages do not agree with their order;
+- you have not written anything.
+
+Cerea notices what is pasted or quoted into its own message box. It cannot notice every way
+text gets there (a phone keyboard's clipboard key may not be seen), and words you copy and retype are
+yours as far as it can tell.
+
+Right before an action is allowed, Cerea looks once more. If you sent something, or cancelled a
+waiting prompt the reviewer was shown, while it was judging, or Cerea cannot check, the action comes
+to you. A message typed on the computer itself at
+that moment is not seen, and neither is a question card you answered for a sub-agent, when the ask
+comes from elsewhere in the session.
+
+If nothing at all about the session can be gathered in time, the reviewer gets a text that says
+nothing about your requests. A policy you write yourself is sent as written and replaces all of
+this.
 
 **Plain reads skip it.** With a reviewer on and the commands row on Reviewer, a command galopin can
 prove is a harmless read inside the workspace (such as `git status` or `docker compose ps`) runs at
