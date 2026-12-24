@@ -14,6 +14,7 @@ import { agentVersionId, toAgentArtifactDto } from "#lib/server/transfer/agentAr
 import type { RegisteredFile } from "#lib/types/FileRegistry.ts";
 import { pageOfArray } from "./arrayPage.ts";
 import { ApiProblem } from "./problem.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 /** A pasted text's mime type: a result named like one can belong to the paste's file. */
 const PASTE_MIME = "application/vnd.chatui.clipboard";
@@ -113,6 +114,7 @@ export async function artifactsPage(
 		{ cursor, limit }
 	);
 	const ids = await fileIds(page.items);
+	const web = isWebSession(locals);
 	return {
 		nextCursor: page.nextCursor,
 		items: page.items.map((item) => ({
@@ -127,6 +129,8 @@ export async function artifactsPage(
 			conversationTitle: item.conversationId ? item.conversationTitle : undefined,
 			size: item.size,
 			...ids(item),
+			// The web page downloads a produced file from the chat's output store, by its digest.
+			web: web && item.kind === "file" ? { sha256: item.sha256 } : undefined,
 			...(item.agent
 				? {
 						versionId: item.versionId,
@@ -144,13 +148,15 @@ export async function artifactsPage(
 	};
 }
 
-export function agentArtifactOut(file: RegisteredFile) {
+/** The web page names a version by its file's digest too: its share links are made by it. */
+export function agentArtifactOut(file: RegisteredFile, web: boolean) {
 	const { id, path, versions } = toAgentArtifactDto(file);
 	return {
 		id,
 		path,
-		versions: versions.map(({ sha256: _, mime, at, files, callIds, ...version }, index) => ({
+		versions: versions.map(({ sha256, mime, at, files, callIds, ...version }, index) => ({
 			...version,
+			web: web ? { sha256 } : undefined,
 			id: agentVersionId(file.versions[index]),
 			type: mime,
 			createdAt: at,

@@ -212,3 +212,20 @@ describe("transcribeFileForUser", () => {
 		expect(mocks.cache.size).toBe(0);
 	});
 });
+
+describe("a run the caller gives up", () => {
+	const input = () => ({ token: "t", bytes: wav(), name: "a.wav" });
+
+	it("hands the signal to the model's call", async () => {
+		const { signal } = new AbortController();
+		await transcribeFileForUser({ ...input(), signal });
+		expect(mocks.transcribe.mock.calls[0][0].signal).toBe(signal);
+	});
+
+	it("reads nothing when already given up", async () => {
+		const signal = AbortSignal.abort();
+		await expect(transcribeFileForUser({ ...input(), signal })).rejects.toBe(signal.reason);
+		expect(mocks.resolve).not.toHaveBeenCalled();
+		expect(mocks.transcribe).not.toHaveBeenCalled();
+	});
+});

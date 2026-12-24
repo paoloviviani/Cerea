@@ -17,7 +17,11 @@ export const GET = apiRoute(listProjectFilesEndpoint, async ({ locals, params, q
 		access.owned
 	);
 	return {
-		...pageByCreation(`project-files:${params.id}`, documents.map(fileItem), query),
+		...pageByCreation(
+			`project-files:${params.id}`,
+			documents.map((file) => fileItem(locals, file)),
+			query
+		),
 		...totals,
 		maxFileBytes: maxFileMb * 1024 * 1024,
 		maxPinnedChars: PROJECT_DOCUMENTS_MAX_CHARS,
@@ -33,7 +37,7 @@ export const POST = apiRoute(addProjectFileEndpoint, async ({ locals, params, bo
 		access.project._id,
 		`project:${access.project._id}:${randomUUID()}`,
 		PROJECT_FILE_MAX_MB * 1024 * 1024,
-		[undefined]
+		[undefined, "knowledge"]
 	);
 	let added = false;
 	try {
@@ -41,10 +45,14 @@ export const POST = apiRoute(addProjectFileEndpoint, async ({ locals, params, bo
 		const file = new File([new Uint8Array(await upload.read())], upload.name, {
 			type: upload.mime,
 		});
-		const result = await projectCall(() => addFileToProject(access, file, locals.token));
+		const result = await projectCall(() => addFileToProject(access, file, locals.token), locals);
 		added = true;
 		await taken.confirm();
-		return { file: fileItem(result.document), count: result.count, usedChars: result.usedChars };
+		return {
+			file: fileItem(locals, result.document),
+			count: result.count,
+			usedChars: result.usedChars,
+		};
 	} finally {
 		if (!added) await taken.release();
 	}

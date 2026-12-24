@@ -34,7 +34,7 @@ export async function addUploadedDocument(
 		base._id,
 		`knowledge:${base._id.toString()}`,
 		MAX_UPLOAD_BYTES,
-		[undefined]
+		[undefined, "knowledge"]
 	);
 	try {
 		const [file] = held.files;

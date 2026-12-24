@@ -370,7 +370,7 @@ test.describe("MCP Apps: rendering @needs-apps-render", () => {
 		await seedAppsConnector(db, session.sessionId);
 		const reports: string[] = [];
 		page.on("request", (req) => {
-			if (req.url().endsWith("/mcp-app/diag")) reports.push(req.postData() ?? "");
+			if (req.url().endsWith("/mcp-apps/reports")) reports.push(req.postData() ?? "");
 		});
 		await runTool(page, mockOpenAI, "show_broken");
 		await allowModelCall(page);

@@ -2,6 +2,7 @@ import { copyAgentArtifactEndpoint, listAgentArtifactsEndpoint } from "#lib/api/
 import { agentRoute } from "#lib/server/api/v3/agentRoute.ts";
 import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
 import { agentArtifactOut } from "#lib/server/api/v3/artifacts.ts";
+import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 import { apiMethodNotAllowed } from "#lib/server/api/v3/route.ts";
 import { copyShown } from "#lib/server/code/panel/artifacts.ts";
 import { listScopeFiles, validRelPath } from "#lib/server/transfer/fileRegistry.ts";
@@ -9,7 +10,7 @@ import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 
 export const GET = agentRoute(
 	listAgentArtifactsEndpoint,
-	async ({ device, deviceId, query: { sessionId, cursor, limit } }) => {
+	async ({ locals, device, deviceId, query: { sessionId, cursor, limit } }) => {
 		const files = await listScopeFiles(device.userId, {
 			kind: "agentSession",
 			deviceId,
@@ -24,7 +25,7 @@ export const GET = agentRoute(
 		return {
 			computerName: device.name,
 			nextCursor: page.nextCursor,
-			items: page.items.map(agentArtifactOut),
+			items: page.items.map((file) => agentArtifactOut(file, isWebSession(locals))),
 		};
 	},
 	// The copies are Cerea's own: they are read whatever became of the computer.
@@ -40,7 +41,9 @@ export const POST = agentRoute(
 			});
 		}
 		const outcome = await copyShown(event, device, shown);
-		return outcome.copied ? { copied: true, artifact: agentArtifactOut(outcome.file) } : outcome;
+		return outcome.copied
+			? { copied: true, artifact: agentArtifactOut(outcome.file, isWebSession(event.locals)) }
+			: outcome;
 	}
 );
 

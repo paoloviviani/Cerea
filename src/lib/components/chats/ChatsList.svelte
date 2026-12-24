@@ -28,7 +28,7 @@
 	import { formatRelativeTime } from "#lib/utils/relativeTime.ts";
 	import { formatDateTime } from "#lib/i18n/format.ts";
 	import { FULL_DATE_TIME } from "#lib/i18n/dateOptions.ts";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import { listProjects } from "#lib/utils/projectsApi.ts";
 	import ChatSnippet from "./ChatSnippet.svelte";
 	import ArtifactsList from "#lib/components/artifacts/ArtifactsList.svelte";
 	import LucideShapes from "~icons/lucide/shapes";
@@ -52,6 +52,9 @@
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 	import { chatDeleted, chatsDeleted } from "#lib/stores/chatSync.ts";
+	import { chatsHeld, mayBeLate, onChatChanges, type ChatChanges } from "#lib/stores/chatFollow.ts";
+	import { headLimit, archivedEarlier, mergeHead } from "#lib/utils/mergeHead.ts";
+	import { reconcileById } from "#lib/utils/reconcileById.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonRows from "#lib/components/skeleton/SkeletonRows.svelte";
@@ -64,6 +67,8 @@
 		updatedAt: Date;
 		/** When the user last talked in it; the list shows this, not `updatedAt`. */
 		lastActivityAt?: Date;
+		/** When it was archived: the order of the Archived list. */
+		archivedAt?: Date;
 		projectId?: string;
 		/** Set when the chat was found by what was said in it. */
 		snippet?: { text: string; spans: [number, number][]; from: "user" | "assistant" };
@@ -253,10 +258,9 @@
 	 * not in the answer (or a failed request) is badged as just "Project" rather than blocking.
 	 */
 	function ensureNames(): Promise<unknown> {
-		namesReady ??= fetch(`${base}/api/v2/projects`, { signal: AbortSignal.timeout(15_000) })
-			.then((response) => (response.ok ? response.json() : { data: [] }))
-			.then(({ data }: { data: ProjectView[] }) => {
-				projectNames = Object.fromEntries(data.map((project) => [project.id, project.name]));
+		namesReady ??= listProjects({ signal: AbortSignal.timeout(15_000) })
+			.then((projects) => {
+				projectNames = Object.fromEntries(projects.map((project) => [project.id, project.name]));
 			})
 			.catch(() => undefined);
 		return namesReady;
@@ -301,6 +305,77 @@
 		} finally {
 			if (mine === generation) loading = false;
 		}
+	}
+
+	/** Chats changed elsewhere. False: the list moved on meanwhile, so try again. */
+	async function follow({ reset, changes }: ChatChanges): Promise<boolean | "failed"> {
+		if (loading) return false;
+		// What leaves this list goes at once; anything else is read.
+		const leaves = ["deleted", archivedTab ? "unarchived" : "archived"];
+		const gone = new Set<string>();
+		let read = reset;
+		for (const [id, kinds] of changes) {
+			const late = !archivedTab && kinds.has("archived") && !kinds.has("deleted") && mayBeLate(id);
+			if (late) read = true;
+			else if (leaves.some((kind) => kinds.has(kind))) gone.add(id);
+			if ([...kinds].some((kind) => !leaves.includes(kind) && kind !== "deleted")) read = true;
+		}
+		if (rows.some((row) => gone.has(String(row.id)))) {
+			rows = rows.filter((row) => !gone.has(String(row.id)));
+		}
+		dropSelectedUnlisted();
+		// A search deeper than one read can cover is left as it is.
+		if (!read || (searching && rows.length > 100)) return true;
+		const mine = generation;
+		const before = rows;
+		let result: Awaited<ReturnType<typeof listChats>>;
+		try {
+			result = await listChats({
+				archived: archivedTab,
+				q: query.trim(),
+				content: withContent,
+				limit: headLimit(rows.length),
+			});
+		} catch {
+			// The list stays, and is read again shortly.
+			return "failed";
+		}
+		if (mine !== generation) return true;
+		if (rows !== before || loading || chatsHeld()) return false;
+		// A search is in an order of its own: the fresh read replaces it. The other lists keep
+		// what was paged in below it, each by its own order.
+		const merged = searching
+			? {
+					rows: reconcileById(
+						rows as (ChatRow & { id: string })[],
+						result.chats as (ChatRow & { id: string })[]
+					) as ChatRow[],
+					nextCursor: result.nextCursor,
+				}
+			: mergeHead<ChatRow>(
+					rows,
+					cursor,
+					{ chats: result.chats, nextCursor: result.nextCursor },
+					archivedTab ? archivedEarlier : undefined
+				);
+		if (merged.rows !== rows) rows = merged.rows;
+		cursor = merged.nextCursor;
+		hasMore = cursor !== null;
+		failure = null;
+		dropSelectedUnlisted();
+		if (rows.some((row) => row.projectId && !(row.projectId in projectNames))) {
+			namesReady = undefined;
+			void ensureNames();
+		}
+		return true;
+	}
+
+	function dropSelectedUnlisted() {
+		const listed = new Set(rows.map((row) => String(row.id)));
+		if (selectedIds.every((id) => listed.has(id))) return;
+		selected = Object.fromEntries(
+			selectedIds.filter((id) => listed.has(id)).map((id) => [id, true as const])
+		);
 	}
 
 	/** The end of the list came into view; the observer repeats until it leaves. */
@@ -362,7 +437,9 @@
 	onMount(() => {
 		searchEl?.focus();
 		void load(true);
+		const stopFollowing = onChatChanges(follow);
 		return () => {
+			stopFollowing();
 			clearTimeout(debounce);
 			clearTimeout(idle);
 		};

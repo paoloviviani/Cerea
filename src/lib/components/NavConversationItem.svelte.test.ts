@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page as browserPage } from "vitest/browser";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import NavConversationItem from "./NavConversationItem.svelte";
+import { chatsHeld } from "#lib/stores/chatFollow.ts";
 import { ACTIVE_GENERATIONS_CONTEXT_KEY } from "#lib/stores/activeGenerations.svelte.ts";
 import {
 	CONVERSATIONS_CONTEXT_KEY,
@@ -123,5 +124,25 @@ describe("NavConversationItem sizes", () => {
 		const row = await rowAt(1200);
 		expect(getComputedStyle(row).fontSize).toBe("15px");
 		expect(row.getBoundingClientRect().height).toBe(36);
+	});
+});
+
+describe("NavConversationItem while renaming", () => {
+	it("holds the lists still until the edit ends", async () => {
+		const screen = await renderWithApp(NavConversationItem, { conv } as never, {
+			page: { params: { id: "other" }, data: { user: { username: "ada" } } },
+			context: new Map<unknown, unknown>([
+				[ACTIVE_GENERATIONS_CONTEXT_KEY, { has: () => false, ids: () => [] }],
+				[CONVERSATIONS_CONTEXT_KEY, newConversationsStore()],
+			]),
+		});
+		const link = document.querySelector('a[href$="/conversation/c1"]') as HTMLElement;
+		link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 }));
+		await vi.waitFor(() => expect(chatsHeld()).toBe(true));
+		(document.querySelector("input") as HTMLInputElement).dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+		);
+		await vi.waitFor(() => expect(chatsHeld()).toBe(false));
+		screen.unmount();
 	});
 });

@@ -282,12 +282,25 @@ describe(
 			const posts: Record<string, unknown>[] = [];
 			const real = window.fetch;
 			vi.spyOn(window, "fetch").mockImplementation((url, init) => {
-				if (!String(url).includes("/api/v2/shares")) return real(url, init);
+				if (String(url).includes("/api/v3/conversations/")) {
+					const version = (digit: string) => ({
+						id: `fver_${digit.repeat(24)}`,
+						name: "report.pdf",
+						contentKey: digit.repeat(64),
+					});
+					return Promise.resolve(
+						Response.json({
+							items: [{ id: "file_1", versions: [version("1"), version("2")] }],
+							nextCursor: null,
+						})
+					);
+				}
+				if (!String(url).includes("/api/v3/shares")) return real(url, init);
 				if (init?.method !== "POST") {
-					return Promise.resolve(Response.json({ enabled: true, data: [] }));
+					return Promise.resolve(Response.json({ enabled: true, items: [], nextCursor: null }));
 				}
 				posts.push(JSON.parse(String(init.body)));
-				return Promise.resolve(Response.json({ message: "no" }, { status: 400 }));
+				return Promise.resolve(Response.json({ detail: "no" }, { status: 400 }));
 			});
 			const screen = await editing({ user: { id: "u" }, artifactSharingEnabled: true });
 			await newerArrives(screen);
@@ -299,7 +312,7 @@ describe(
 			await expect.poll(() => create()?.disabled, slow).toBe(false);
 			await userEvent.click(create() as Element);
 			await expect.poll(() => posts.length, slow).toBe(1);
-			expect(posts[0].sha256).toBe("1".repeat(64));
+			expect(posts[0]).toMatchObject({ fileId: "file_1", versionId: `fver_${"1".repeat(24)}` });
 		});
 
 		for (const [kind, saved, pageCount] of [

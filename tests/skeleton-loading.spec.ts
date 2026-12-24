@@ -231,7 +231,7 @@ for (const vp of VIEWPORTS) {
 		}) => {
 			const userId = await installUserSession(db, session.sessionId);
 			await seedProjects(db, userId, ["Alpha", "Bravo", "Charlie", "Delta"]);
-			await delay(page, /\/api\/v2\/projects$/, 1500);
+			await delay(page, /\/api\/v3\/projects\?/, 1500);
 			await page.goto(`${E2E_APP_BASE}/projects`, { waitUntil: "domcontentloaded" });
 
 			const region = page.locator("[data-region=projects]");
@@ -265,18 +265,19 @@ for (const vp of VIEWPORTS) {
 				instructions: "",
 				knowledgeBaseIds: [],
 				indexPastChats: false,
-				hasMemory: false,
-				retrievalLimit: 6,
-				owned: true,
-				shares: [],
+				hasSearchSpace: false,
+				role: "owner",
+				shared: false,
 				conversationCount: 0,
-				othersCount: 0,
 				updatedAt: now,
 			});
 			await answerInPage(page, [
 				[
-					"/api/v2/projects$",
-					{ data: [project("a".repeat(24), "Alpha"), project("b".repeat(24), "Bravo")] },
+					"/api/v3/projects\\?",
+					{
+						items: [project("a".repeat(24), "Alpha"), project("b".repeat(24), "Bravo")],
+						nextCursor: null,
+					},
 				],
 			]);
 			await page.goto(`${E2E_APP_BASE}/projects`);
@@ -300,7 +301,7 @@ for (const vp of VIEWPORTS) {
 			}
 			await page.goto(`${E2E_APP_BASE}/`);
 			// Only the project names arrive late: the rows must wait for them.
-			await delay(page, /\/api\/v2\/projects$/, 1500);
+			await delay(page, /\/api\/v3\/projects\?/, 1500);
 			await page.goto(`${E2E_APP_BASE}/chats`, { waitUntil: "domcontentloaded" });
 
 			await expect(page.locator("[data-region=chats]")).toBeVisible();
@@ -327,7 +328,7 @@ for (const vp of VIEWPORTS) {
 					});
 				}
 				await page.goto(`${E2E_APP_BASE}/`);
-				await page.route(/\/api\/v2\/projects$/, async (route) => {
+				await page.route(/\/api\/v3\/projects\?/, async (route) => {
 					if (mode === "fails") return route.abort();
 					if (mode === "hangs") return new Promise(() => {});
 					await new Promise((resolve) => setTimeout(resolve, 3500));
@@ -488,7 +489,7 @@ for (const vp of VIEWPORTS) {
 				createdAt: now,
 				updatedAt: now,
 			});
-			await page.route(/\/api\/v2\/gateway\/vector_stores$/, (route) => route.abort());
+			await page.route(/\/api\/v3\/knowledge-bases\?/, (route) => route.abort());
 			await page.goto(`${E2E_APP_BASE}/knowledge/${baseId}`);
 			await expect(page.getByText("Nothing in it yet")).toBeVisible();
 			await page.waitForTimeout(500);
@@ -529,7 +530,7 @@ for (const vp of VIEWPORTS) {
 				createdAt: now,
 				updatedAt: now,
 			});
-			await delay(page, /\/api\/v2\/gateway\/vector_stores\/[0-9a-f]{24}$/, 1500);
+			await delay(page, /\/api\/v3\/knowledge-bases\/[0-9a-f]{24}$/, 1500);
 			await page.goto(`${E2E_APP_BASE}/knowledge/${baseId}`, { waitUntil: "domcontentloaded" });
 
 			const region = page.locator("[data-region=knowledge-detail]");
@@ -567,19 +568,23 @@ for (const vp of VIEWPORTS) {
 			await watchSkeletons(page, "knowledge-detail");
 			const base = {
 				id: String(baseId),
-				created_at: Math.floor(now.getTime() / 1000),
+				createdAt: now.toISOString(),
 				name: "Handbook",
 				description: "",
-				file_counts: { in_progress: 0, completed: 0, failed: 0, total: 0 },
+				documentCounts: { inProgress: 0, completed: 0, failed: 0, total: 0 },
 				dimensions: null,
-				embedding_model: "test-embedding",
+				embeddingModelId: "test-embedding",
+				embeddingModelChosen: false,
+				documentReaderId: null,
+				stale: false,
 				owned: true,
 				role: "owner",
+				project: null,
 			};
 			await answerInPage(page, [
-				[`/api/v2/gateway/vector_stores/${baseId}$`, base],
-				[`/api/v2/gateway/vector_stores/${baseId}/files$`, { data: [] }],
-				["/api/v2/gateway/billing/groups$", { data: [] }],
+				[`/api/v3/knowledge-bases/${baseId}$`, base],
+				[`/api/v3/knowledge-bases/${baseId}/documents$`, { items: [], nextCursor: null }],
+				["/api/v3/billing-accounts$", { items: [], nextCursor: null }],
 			]);
 			await page.goto(`${E2E_APP_BASE}/knowledge/${baseId}`);
 			await expect(page.getByText("Handbook").first()).toBeVisible();

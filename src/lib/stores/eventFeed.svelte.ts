@@ -17,6 +17,7 @@ import { base } from "#lib/utils/base.ts";
 
 export type FeedEvent =
 	| { kind: "resync" }
+	| { kind: "conversation"; conversationId: string; change: string }
 	| { kind: "agent"; computerId: string; agentId: string; state: string }
 	| { kind: "agent_approval"; computerId: string; agentId: string; state: string }
 	| { kind: "computer"; computerId: string }
@@ -40,6 +41,10 @@ const REPLACE_MIN_MS = 3000;
 const REPLACED = "replaced";
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_MS = 60_000;
+/** A reopening waits up to this share longer, so that tabs do not return in the same second. */
+const JITTER = 0.5;
+/** What a `resync` is read after, at most, for the same reason. */
+const RESYNC_SPREAD_MS = 1000;
 
 export const eventFeed = $state({ healthy: false });
 
@@ -85,6 +90,18 @@ let currentSince = 0;
 let replacing: ReturnType<typeof setTimeout> | undefined;
 /** Ends a wait between two connections early. */
 let wake: (() => void) | null = null;
+let resyncing: ReturnType<typeof setTimeout> | undefined;
+
+/** Tells subscribers to read everything, a moment from now. */
+function resync() {
+	if (resyncing) return;
+	const wait = Math.floor(Math.random() * RESYNC_SPREAD_MS);
+	if (!wait) return emit({ kind: "resync" });
+	resyncing = setTimeout(() => {
+		resyncing = undefined;
+		emit({ kind: "resync" });
+	}, wait);
+}
 
 function emit(event: FeedEvent) {
 	for (const { listener } of [...subscriptions]) {
@@ -106,6 +123,8 @@ function close() {
 	connection?.abort();
 	connection = null;
 	clearReplacing();
+	clearTimeout(resyncing);
+	resyncing = undefined;
 	eventFeed.healthy = false;
 	busy.clear();
 }
@@ -204,7 +223,7 @@ function take(raw: string): boolean {
 			for (const agent of agents ?? []) note(agent.computerId, agent.agentId, agent.state);
 			// Without them (an older server, an old sign-in) agents are not announced.
 			eventFeed.healthy = agents !== undefined;
-			emit({ kind: "resync" });
+			resync();
 			return true;
 		}
 		case "reauth_required":
@@ -220,6 +239,11 @@ function take(raw: string): boolean {
 		case "agent_approval": {
 			const { computerId, agentId, state } = data as Record<string, string>;
 			emit({ kind, computerId, agentId, state });
+			break;
+		}
+		case "conversation": {
+			const { conversationId, change } = data as Record<string, string>;
+			emit({ kind, conversationId, change });
 			break;
 		}
 		case "computer":
@@ -301,14 +325,16 @@ async function follow(signal: AbortSignal) {
 		eventFeed.healthy = false;
 		busy.clear();
 		// Nothing was heard for a while: read now rather than at the next tick.
-		if (silent && wasHealthy) emit({ kind: "resync" });
+		if (silent && wasHealthy) resync();
 		const stable = openedAt !== null && Date.now() - openedAt >= STABLE_MS;
 		if (stable) failures = 0;
 		if (attempt.signal.reason === REPLACED) continue;
 		if (!stable) failures += 1;
-		const delay = failures
+		const wait = failures
 			? Math.max(retryAfterMs, Math.min(RETRY_BASE_MS * 2 ** (failures - 1), RETRY_MAX_MS))
 			: REOPEN_MS;
+		// Longer only: a `retry-after` is never cut short.
+		const delay = wait * (1 + Math.random() * JITTER);
 		await new Promise<void>((resolve) => {
 			const done = () => {
 				clearTimeout(pause);

@@ -6,8 +6,8 @@ import { requireProjectAccess } from "#lib/server/projects.ts";
 
 export const POST = apiRoute(retryPastChatsEndpoint, async ({ locals, params }) => {
 	const access = await requireProjectAccess(locals, params.id);
-	const index = await projectCall(() => retryPastChats(access, locals));
-	return pastChatsItem(index, true);
+	const index = await projectCall(() => retryPastChats(access, locals), locals);
+	return pastChatsItem(locals, index, true);
 });
 
 export const fallback = apiMethodNotAllowed;

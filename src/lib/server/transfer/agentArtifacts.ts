@@ -329,6 +329,8 @@ export async function copyVerifiedShow(
 
 /** One version as the browser sees it: no digests of machine files beyond Cerea's own. */
 export interface AgentVersionDto {
+	/** `agentVersionId`. */
+	id: string;
 	sha256: string;
 	size: number;
 	mime: string;
@@ -359,6 +361,7 @@ export function toAgentArtifactDto(file: RegisteredFile): AgentArtifactDto {
 		id: file._id.toHexString(),
 		path: file.path,
 		versions: file.versions.map((v) => ({
+			id: agentVersionId(v),
 			sha256: v.sha256,
 			size: v.size,
 			mime: v.mime,

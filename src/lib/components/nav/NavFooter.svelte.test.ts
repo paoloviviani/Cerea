@@ -1,7 +1,6 @@
 import NavFooter from "./NavFooter.svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import superjson from "superjson";
 import { appReload } from "#lib/utils/appReload.ts";
 import type { UsageReport } from "#lib/types/UsageReport.ts";
 
@@ -21,11 +20,9 @@ describe("NavFooter user menu", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
-				if (String(input).includes("/api/v2/usage")) {
+				if (String(input).includes("/api/v3/usage")) {
 					usageCalls++;
-					return usage === "fail"
-						? new Response("nope", { status: 500 })
-						: new Response(superjson.stringify(usage), { status: 200 });
+					return usage === "fail" ? new Response("nope", { status: 500 }) : Response.json(usage);
 				}
 				return Response.json({});
 			})

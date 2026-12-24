@@ -35,7 +35,12 @@ import type { ProducedFile } from "./attachmentMounter";
 import { AttachmentMounter } from "./attachmentMounter";
 import type { AttachmentSource } from "./attachmentNames";
 import { setAttachmentSource, withAttachmentMounts } from "./attachmentMounts.svelte";
-import { mountConversationFile, mountKnowledgeFile, type KnowledgeFileRef } from "./files";
+import {
+	listKnowledgeFiles,
+	mountConversationFile,
+	mountKnowledgeFile,
+	type KnowledgeFileRef,
+} from "./files";
 import type { MessageFile } from "#lib/types/Message.ts";
 
 const pdf = (value: string, name: string, extracted?: string): AttachmentSource => ({
@@ -59,7 +64,7 @@ let produced: ProducedFile[] = [];
 const served = (url: string) =>
 	url.endsWith("/code-execution/output")
 		? Response.json({ files: produced })
-		: url.endsWith("/content")
+		: url.endsWith("/text")
 			? Response.json({ filename: "notes.md", text: "indexed text" })
 			: new Response(`bytes of ${url.split("/").pop()}`, {
 					headers: { "Content-Length": "20" },
@@ -162,7 +167,46 @@ describe("the mount path's URLs under the deployment's base path", () => {
 		await mountKnowledgeFile(session as never, ref);
 		expect(fetched).toEqual([
 			"/chat/conversation/conv1/output/h1",
-			"/chat/api/v2/gateway/vector_stores/s1/files/d1/content",
+			"/chat/api/v3/knowledge-bases/s1/documents/d1/text",
 		]);
+	});
+});
+
+describe("the knowledge files offered to a code run", () => {
+	it("are the ready documents of every base, past the first page and an unreadable base", async () => {
+		const doc = (id: string, status = "ready") => ({ id, title: id, filename: null, status });
+		const page = (items: unknown[], nextCursor: string | null = null) =>
+			Response.json({ items, nextCursor });
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string) => {
+				if (url.includes("/knowledge-bases?limit=500&cursor=c"))
+					return page([{ id: "s2", name: "B" }]);
+				if (url.includes("/knowledge-bases?"))
+					return page(
+						[
+							{ id: "s1", name: "A" },
+							{ id: "gone", name: "C" },
+						],
+						"c"
+					);
+				if (url.includes("/knowledge-bases/gone/"))
+					return Response.json({ code: "not_found", detail: "No." }, { status: 404 });
+				if (url.includes("/knowledge-bases/s1/")) return page([doc("d1"), doc("d2", "failed")]);
+				return page([doc("d3")]);
+			})
+		);
+		expect((await listKnowledgeFiles()).map((ref) => ref.documentId)).toEqual(["d1", "d3"]);
+	});
+
+	it("says the server's sentence when a document has no text", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({ code: "conflict", detail: "No indexed text yet." }, { status: 409 })
+			)
+		);
+		const ref = { storeId: "s1", storeName: "A", documentId: "d1", title: "t", filename: null };
+		await expect(mountKnowledgeFile(session as never, ref)).rejects.toThrow("No indexed text yet.");
 	});
 });

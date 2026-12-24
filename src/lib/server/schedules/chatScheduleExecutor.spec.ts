@@ -81,6 +81,8 @@ import { scriptedTurn } from "./testTurn";
 import { createConversation } from "#lib/server/conversation/create.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { getBus } from "#lib/server/bus/index.ts";
+import { chatsChannel } from "#lib/server/bus/channels.ts";
 
 await ready;
 
@@ -537,7 +539,12 @@ describe("a run in a new chat", () => {
 describe("a run in a dedicated chat", () => {
 	it("the first run creates the chat, named after the schedule, and stores it on the schedule", async () => {
 		const schedule = await make({ mode: "dedicated", model: "test-model" });
+		const rung = vi.fn();
+		const off = getBus().subscribe(chatsChannel({ userId: person.user._id }), rung);
 		const run = await runNow(person.user._id, schedule._id.toString());
+		off();
+		// Once for the new chat, once for its name, which open windows would otherwise wait for.
+		expect(rung).toHaveBeenCalledTimes(2);
 
 		expect(run.status).toBe("sent");
 		const id = run.result?.ids.conversationId as string;

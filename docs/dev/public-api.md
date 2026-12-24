@@ -188,7 +188,7 @@ enroll --cerea … --loopback`, with `GALOPIN_NO_BROWSER=1` to be handed the add
   gateway with the token of whichever stream started it. It carries the id of the user's own
   computer and no more; what they may see is decided when they read the list. A
   right given or taken away rings nothing: a client reads `/me` and `/computers` again after a
-  reconnect, which the server forces every 10 minutes.
+  reconnect, which the server forces every 8 to 10 minutes.
 - The `computer` event is read from the rows and the machine registry, rung on `computers:{owner}`;
   one computer is reported at most every 5 seconds. Online is what this process's registry holds,
   as in the list.

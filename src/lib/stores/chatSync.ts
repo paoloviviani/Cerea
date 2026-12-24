@@ -10,7 +10,7 @@ import type { useConversationsStore } from "#lib/stores/conversations.svelte.ts"
 
 type Conversations = ReturnType<typeof useConversationsStore> | undefined;
 
-function dropProjectRows(id: string): void {
+export function dropProjectRows(id: string): void {
 	for (const [projectId, rows] of Object.entries(projectsTreeCache.chats)) {
 		if (rows.some((row) => row.id === id)) {
 			projectsTreeCache.chats[projectId] = rows.filter((row) => row.id !== id);

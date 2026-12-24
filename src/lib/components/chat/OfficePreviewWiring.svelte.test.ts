@@ -36,12 +36,12 @@ beforeEach(() => {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			calls.push(url);
-			if (url.includes("/preview")) {
+			if (url.includes("/previews/")) {
 				return previewStatus === 200
 					? new Response(PDF as unknown as BodyInit, {
 							headers: { "Content-Type": "application/pdf" },
 						})
-					: new Response(JSON.stringify({ message: "The converter is busy; try again shortly." }), {
+					: new Response(JSON.stringify({ detail: "The converter is busy; try again shortly." }), {
 							status: previewStatus,
 						});
 			}
@@ -69,7 +69,7 @@ describe("file artifact view", () => {
 				() => expect(screen.baseElement.querySelectorAll(".page canvas").length).toBe(1),
 				{ timeout: 30_000 }
 			);
-			expect(calls).toEqual(["/conversation/c1/code-execution/output/abc/preview"]);
+			expect(calls).toEqual(["/api/v3/conversations/c1/previews/abc"]);
 			// Drawn in the page by pdf.js, not handed to a frame.
 			expect(screen.baseElement.querySelector("iframe")).toBeNull();
 		}
@@ -133,7 +133,7 @@ describe("file artifact view", () => {
 				),
 			{ timeout: 20_000 }
 		);
-		expect(calls.some((c) => c.includes("/preview"))).toBe(false);
+		expect(calls.some((c) => c.includes("/previews/"))).toBe(false);
 		expect(screen.baseElement.querySelector('[data-testid="pptx-slides"] svg')).toBeNull();
 	});
 });
@@ -162,7 +162,7 @@ describe("an attachment", () => {
 		expect(chip).not.toBeNull();
 		chip.click();
 		await vi.waitFor(() => expect(sidePane.preview?.kind).toBe("pdf"));
-		expect(calls).toEqual(["/conversation/c1/output/sha1/preview?name=plan.docx"]);
+		expect(calls).toEqual(["/api/v3/conversations/c1/previews/sha1?name=plan.docx"]);
 		expect(sidePane.preview?.title).toBe("plan.docx");
 	});
 

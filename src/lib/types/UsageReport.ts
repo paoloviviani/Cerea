@@ -1,5 +1,5 @@
 /**
- * The wire shape of `GET /api/v2/usage`, shared between the server-side
+ * The wire shape of `GET /api/v3/usage`, shared between the server-side
  * `UsageProvider` interface (`#lib/server/usage/types.ts`, which re-exports
  * these) and the Usage & billing tab that renders them. Kept outside
  * `#lib/server` because the tab is a client component and needs the same

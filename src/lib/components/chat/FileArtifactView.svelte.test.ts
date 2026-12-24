@@ -265,7 +265,7 @@ describe("FileArtifactView — editing a PDF", () => {
 	it("offers no Edit for an Office document's PDF preview", { timeout: 60_000 }, async () => {
 		app.data = { officePreviewEnabled: true };
 		const edit = await shown({ ...own, version: file("report.docx", "e2".repeat(32)) });
-		expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/preview");
+		expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain("/api/v3/conversations/");
 		expect(edit()).toBeNull();
 	});
 });

@@ -2,6 +2,7 @@ import { createAgentArtifactVersionEndpoint } from "#lib/api/v3/artifacts.ts";
 import { requireAgents } from "#lib/server/api/v3/agentRoute.ts";
 import { agentArtifactOut } from "#lib/server/api/v3/artifacts.ts";
 import { objectIdFrom } from "#lib/server/api/v3/owned.ts";
+import { isWebSession } from "#lib/server/api/v3/serialize/web.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import {
@@ -13,7 +14,11 @@ import { getPairedDevice } from "#lib/server/codeDevices.ts";
 import type { EditRefusal } from "#lib/server/transfer/agentArtifacts.ts";
 
 const GATES: Record<WriteGate, () => ApiProblem> = {
-	off_here: () => new ApiProblem("not_found", "Saving files is not turned on here."),
+	// The web page words this as saving being off, not as a version that is gone.
+	off_here: () =>
+		new ApiProblem("not_found", "Saving files is not turned on here.", {
+			details: { reason: "saving_off" },
+		}),
 	computer_refuses: () =>
 		new ApiProblem("refused_by_computer", "Saving files is off on this computer."),
 	computer_cannot: () =>
@@ -47,7 +52,7 @@ export const POST = apiRoute(
 			session: body.editSession,
 		});
 		if (outcome.saved) {
-			return { saved: true, artifact: agentArtifactOut(outcome.file) };
+			return { saved: true, artifact: agentArtifactOut(outcome.file, isWebSession(locals)) };
 		}
 		if ("gate" in outcome) throw GATES[outcome.gate]();
 		const { reason } = outcome;

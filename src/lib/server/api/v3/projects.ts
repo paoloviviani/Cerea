@@ -1,5 +1,5 @@
 /** `/api/v3/projects`: what a project is sent as, and how its shared code's refusals are answered. */
-import { indexErrorForApi } from "#lib/server/knowledge/indexError.ts";
+import { indexErrorForApi, indexErrorForUser } from "#lib/server/knowledge/indexError.ts";
 import { KnowledgeError, SearchModelMissingError } from "#lib/server/knowledge/service.ts";
 import { knowledgeEnabled } from "#lib/server/knowledgeEnabled.ts";
 import { projectMemoryViews } from "#lib/server/memory/service.ts";
@@ -10,6 +10,7 @@ import type { PastChatsIndex } from "#lib/types/Project.ts";
 import type { ProjectFileView } from "#lib/types/ProjectFile.ts";
 import type { User } from "#lib/types/User.ts";
 import { ApiProblem } from "./problem.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 export async function projectItem(access: ProjectAccess, userId: User["_id"]) {
 	const view = await projectView(access, userId);
@@ -41,13 +42,23 @@ export async function projectItem(access: ProjectAccess, userId: User["_id"]) {
 	};
 }
 
-/** A file as the user sees it: why it failed in Cerea's own words only. */
-export const fileItem = ({ mime, bytes, chatId, ...file }: ProjectFileView) => ({
+/**
+ * Why indexing failed: an app is told it in Cerea's own words only, the web interface (the cookie
+ * session) as it was stored, which may be a provider's.
+ */
+const indexError = (locals: App.Locals, stored: string | null, name?: string) =>
+	isWebSession(locals) ? indexErrorForUser(stored) : indexErrorForApi(stored, name);
+
+/** A file as the user sees it. */
+export const fileItem = (
+	locals: App.Locals,
+	{ mime, bytes, chatId, ...file }: ProjectFileView
+) => ({
 	...file,
 	type: mime,
 	size: bytes,
 	...(chatId ? { conversationId: chatId } : {}),
-	error: indexErrorForApi(file.error, file.name),
+	error: indexError(locals, file.error, file.name),
 });
 
 /** The embedding models to choose among, in the wire's names. */
@@ -61,6 +72,7 @@ export const pastChatsModels = ({
 
 /** The past-chats index, its failure likewise. */
 export const pastChatsItem = (
+	locals: App.Locals,
 	{ models, defaultModel, embeddingModel, embeddingChosen, ...index }: PastChatsIndex,
 	canManage: boolean
 ) => ({
@@ -68,7 +80,7 @@ export const pastChatsItem = (
 	...pastChatsModels({ models, defaultModel }),
 	embeddingModelId: embeddingModel,
 	embeddingModelChosen: embeddingChosen,
-	error: indexErrorForApi(index.error),
+	error: indexError(locals, index.error),
 	canManage,
 });
 
@@ -94,7 +106,7 @@ export function requireOwner({ owned }: ProjectAccess, what: string): void {
 }
 
 /** Runs shared code, answering the knowledge and project-file errors it throws as problems. */
-export async function projectCall<T>(work: () => Promise<T>): Promise<T> {
+export async function projectCall<T>(work: () => Promise<T>, locals?: App.Locals): Promise<T> {
 	try {
 		return await work();
 	} catch (err) {
@@ -113,10 +125,11 @@ export async function projectCall<T>(work: () => Promise<T>): Promise<T> {
 		} as const;
 		const code = codes[err.status as keyof typeof codes];
 		if (code) throw new ApiProblem(code, err.message);
-		// A server's own failure: its words stay here.
+		// A server's own failure: its words stay here, but for the web interface (`locals` given).
+		const web = locals && isWebSession(locals);
 		throw new ApiProblem(
 			err.status === 503 ? "unavailable" : "upstream_error",
-			err instanceof ProjectFileError ? err.message : "The search service did not answer."
+			err instanceof ProjectFileError || web ? err.message : "The search service did not answer."
 		);
 	}
 }

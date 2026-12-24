@@ -44,7 +44,9 @@ describe("CommandPalette", () => {
 		});
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => Response.json({ data: [{ id: "p1", name: "Budget project" }] }))
+			vi.fn(async () =>
+				Response.json({ items: [{ id: "p1", name: "Budget project" }], nextCursor: null })
+			)
 		);
 	});
 

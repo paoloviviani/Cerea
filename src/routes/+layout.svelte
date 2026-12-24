@@ -43,6 +43,7 @@
 	import { requireAuthUser } from "#lib/utils/auth.ts";
 	import { createConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { chatDeleted, chatRenamed } from "#lib/stores/chatSync.ts";
+	import { followChats, readingEverything } from "#lib/stores/chatFollow.ts";
 	import { createActiveGenerationsStore } from "#lib/stores/activeGenerations.svelte.ts";
 	import { projectTitle } from "#lib/stores/projectTitle.ts";
 	import { createNotificationsStore } from "#lib/stores/notifications.svelte.ts";
@@ -212,8 +213,10 @@
 		// A tab or PWA that slept (or lost the network) re-reads what the
 		// server knows — session, conversations — instead of showing a stale,
 		// broken shell until someone reloads.
-		const stopResume = onAppResume(() => void invalidateAll());
+		const stopResume = onAppResume(() => readingEverything(invalidateAll()));
 		cleanups.push(stopChunkWatch, stopResume);
+		// The user's other windows and devices change chats too.
+		if (data.user) cleanups.push(followChats(convsStore));
 		// Measure the window's real height for the shell (see appViewport):
 		// `100dvh` can go stale when an Android PWA returns from the login
 		// Custom Tab, cutting the composer off with no way to scroll it back.

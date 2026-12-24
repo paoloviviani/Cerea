@@ -39,7 +39,7 @@ describe("ChatsList selection", () => {
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = String(input);
 				const method = init?.method ?? "GET";
-				if (url.includes("/api/v2/projects")) return Response.json({ data: [] });
+				if (url.includes("/api/v3/projects")) return Response.json({ items: [], nextCursor: null });
 				if (/\/api\/v3\/conversations\/[^/]+$/.test(url)) {
 					seen.push({ method, url, body: init?.body as string | undefined });
 					return method === "DELETE"

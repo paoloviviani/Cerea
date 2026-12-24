@@ -1,5 +1,7 @@
 import { base } from "#lib/utils/base.ts";
 import { m } from "#lib/paraglide/messages.js";
+import { ApiV3Error } from "#lib/utils/apiV3.ts";
+import { apiV3All } from "#lib/utils/apiV3Pages.ts";
 import { MAX_FILE_BYTES, MOUNT_ROOT } from "./protocol";
 import { formatNumber } from "#lib/i18n/format.ts";
 import type { ExecutionSession } from "./runtime";
@@ -68,8 +70,9 @@ export async function fetchWithinCap(
 		// surface it rather than a bare status code.
 		let detail = "";
 		try {
-			const body = (await response.json()) as { error?: { message?: string } };
-			detail = typeof body.error?.message === "string" ? body.error.message : "";
+			const body = (await response.json()) as { detail?: unknown; error?: { message?: string } };
+			// A problem of `/api/v3`, else the web's own routes' shape.
+			detail = [body.detail, body.error?.message].find((text) => typeof text === "string") ?? "";
 		} catch {
 			// Not JSON; fall back to the status alone.
 		}
@@ -133,28 +136,24 @@ export interface MountedFile {
  * hand the runtime an empty file with a confusing silence behind it.
  */
 export async function listKnowledgeFiles(): Promise<KnowledgeFileRef[]> {
-	const storesResponse = await fetch(`${base}/api/v2/gateway/vector_stores`, {
-		credentials: "same-origin",
-	});
-	if (!storesResponse.ok) {
-		throw new Error(`Could not load the knowledge bases (${storesResponse.status}).`);
+	let stores: Array<{ id: string; name: string }>;
+	try {
+		stores = await apiV3All("/knowledge-bases", 500);
+	} catch (err) {
+		if (!(err instanceof ApiV3Error)) throw err;
+		throw new Error(`Could not load the knowledge bases (${err.status}).`, { cause: err });
 	}
-	const stores = (await storesResponse.json()) as {
-		data: Array<{ id: string; name: string }>;
-	};
 	const refs: KnowledgeFileRef[] = [];
-	for (const store of stores.data) {
-		const docsResponse = await fetch(`${base}/api/v2/gateway/vector_stores/${store.id}/files`, {
-			credentials: "same-origin",
-		});
-		if (!docsResponse.ok) {
+	for (const store of stores) {
+		let docs: Array<{ id: string; title: string; filename: string | null; status: string }>;
+		try {
+			docs = await apiV3All(`/knowledge-bases/${encodeURIComponent(store.id)}/documents`, 500);
+		} catch (err) {
 			// One unreadable base must not sink the whole picker.
-			continue;
+			if (err instanceof ApiV3Error) continue;
+			throw err;
 		}
-		const docs = (await docsResponse.json()) as {
-			data: Array<{ id: string; title: string; filename: string | null; status: string }>;
-		};
-		for (const doc of docs.data) {
+		for (const doc of docs) {
 			if (doc.status !== "ready") continue;
 			refs.push({
 				storeId: store.id,
@@ -178,7 +177,7 @@ export async function mountKnowledgeFile(
 	ref: KnowledgeFileRef
 ): Promise<MountedFile> {
 	const bytes = await fetchWithinCap(
-		`${base}/api/v2/gateway/vector_stores/${ref.storeId}/files/${ref.documentId}/content`
+		`${base}/api/v3/knowledge-bases/${encodeURIComponent(ref.storeId)}/documents/${encodeURIComponent(ref.documentId)}/text`
 	);
 	const body = JSON.parse(new TextDecoder().decode(bytes)) as {
 		filename?: string | null;

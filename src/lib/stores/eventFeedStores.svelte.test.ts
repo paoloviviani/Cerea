@@ -130,6 +130,8 @@ const readsOf = (id: string) => fake.reads.filter((read) => read === id).length;
 beforeEach(() => {
 	vi.useFakeTimers();
 	server = fakeEventFeed();
+	// No spreading of reads and reconnections: the timings here are exact.
+	vi.spyOn(Math, "random").mockReturnValue(0);
 	Object.assign(fake, { reads: [], asks: {}, slowMs: {}, cut: [], trees: [] });
 	Object.assign(fake, { failAsks: {}, failTrees: {}, treeMs: {} });
 	fake.failLists = 0;

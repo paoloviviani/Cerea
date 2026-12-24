@@ -65,7 +65,7 @@ vi.mock("#lib/server/euroOffice/health.ts", async (original) => ({
 vi.mock("#lib/server/office/gotenberg.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/office/gotenberg.ts")>()),
 	isGotenbergEnabled: () => services.gotenberg,
-	convertOfficeToPdf: async () => Buffer.from("%PDF-preview"),
+	convertOfficeToPdf: vi.fn(async () => Buffer.from("%PDF-preview")),
 	convertDeckHtmlToPdf: async () => Buffer.from("%PDF-deck"),
 	convertHtmlToPdf: async () => Buffer.from("%PDF-document"),
 }));
@@ -111,6 +111,7 @@ const { storeDeliverable, withholdDeliverable } =
 const { listConversationFiles } = await import("#lib/server/files/conversationFiles.ts");
 const { createUpload, appendToUpload } = await import("#lib/server/uploads/userUploads.ts");
 const { makeOffice } = await import("#lib/server/euroOffice/testOoxml.ts");
+const { convertOfficeToPdf } = await import("#lib/server/office/gotenberg.ts");
 const { plainPdf, signedPdf } = await import("#lib/server/pdfEditor/testPdfs.ts");
 const { apiFeatures } = await import("#lib/server/api/v3/me.ts");
 const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
@@ -534,6 +535,140 @@ describe("previews", () => {
 		const res = await call(user, "GET", preview, { params: { ...params, versionId: base.id } });
 
 		expect((await res.json()).code).toBe("unavailable");
+	});
+});
+
+describe("a preview found by content", () => {
+	const preview = "conversations/[id]/previews/[contentKey]";
+	const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+	it("serves an attachment and a run's file, to the owner only", async () => {
+		const { user, conv, base, params } = await chat("a.docx", makeOffice("docx", "first"), DOCX);
+		const saved = await storeDeliverable({
+			conversationId: conv._id,
+			userId: user.user._id,
+			name: "made.docx",
+			mime: DOCX,
+			bytes: makeOffice("docx", "made"),
+			tool: "create_document",
+			summary: "made",
+		});
+		if (!saved.ok) throw new Error(saved.error);
+
+		for (const contentKey of [base.contentKey, saved.ref.sha256]) {
+			const at = { params: { id: params.id, contentKey }, query: { name: "a.docx" } };
+			const res = await call(user, "GET", preview, at);
+			expect(res.status).toBe(200);
+			expect(res.headers.get("content-disposition")).toContain("attachment");
+			expect(await res.text()).toBe("%PDF-preview");
+			expect((await call(await makeUser(), "GET", preview, at)).status).toBe(404);
+			expect((await call(null, "GET", preview, at)).status).toBe(401);
+		}
+	});
+
+	/** Stored without the preview Cerea draws in the background, so a test counts only its own. */
+	const stored = async (conversationId: ObjectId, userId: ObjectId, bytes: Buffer) => {
+		services.gotenberg = false;
+		const saved = await storeDeliverable({
+			conversationId,
+			userId,
+			name: "made.docx",
+			mime: DOCX,
+			bytes,
+			tool: "create_document",
+			summary: "made",
+		});
+		services.gotenberg = true;
+		if (!saved.ok) throw new Error(saved.error);
+		return saved.ref.sha256;
+	};
+
+	it("takes an attachment before a file that only once had its bytes", async () => {
+		// Bytes of this test's own: a preview is kept by content, and one already made is not redone.
+		const bytes = makeOffice("docx", `attached ${new ObjectId()}`);
+		const { user, conv, base, params } = await chat("a.docx", bytes, DOCX);
+		const made = await stored(conv._id, user.user._id, makeOffice("docx", "made"));
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: conv._id, sha256: made },
+			{ $set: { earlierShas: [base.contentKey] } }
+		);
+		vi.mocked(convertOfficeToPdf).mockClear();
+
+		const res = await call(user, "GET", preview, {
+			params: { id: params.id, contentKey: base.contentKey },
+			query: { name: "a.docx" },
+		});
+
+		expect(res.status).toBe(200);
+		expect(vi.mocked(convertOfficeToPdf).mock.calls[0]?.[0]).toEqual(bytes);
+	});
+
+	it.each(["attachment", "output"] as const)(
+		"converts nothing of bytes the %s store has withheld",
+		async (where) => {
+			const bytes = makeOffice("docx", "first");
+			const { user, conv, base, params } = await chat("a.docx", bytes, DOCX);
+			await stored(conv._id, user.user._id, bytes);
+			const rule = { rule: "personal-data" };
+			if (where === "output") await withholdDeliverable(conv._id, base.contentKey, rule);
+			else {
+				await collections.blobStore.update(
+					"files",
+					{ filename: `${conv._id}-${base.contentKey}` },
+					{ $set: { "metadata.withheldRule": rule.rule } }
+				);
+			}
+
+			const res = await call(user, "GET", preview, {
+				params: { id: params.id, contentKey: base.contentKey },
+				query: { name: "a.docx" },
+			});
+
+			expect((await res.json()).code).toBe("file_withheld");
+		}
+	);
+
+	it("converts nothing of later bytes that are withheld, asked for by the earlier ones", async () => {
+		const bytes = makeOffice("docx", `later ${new ObjectId()}`);
+		const { user, conv, base, params } = await chat("a.docx", bytes, DOCX);
+		await stored(conv._id, user.user._id, bytes);
+		const earlier = sha256(`earlier ${conv._id}`);
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: conv._id, sha256: base.contentKey },
+			{ $set: { earlierShas: [earlier] } }
+		);
+		await collections.blobStore.update(
+			"files",
+			{ filename: `${conv._id}-${base.contentKey}` },
+			{ $set: { "metadata.withheldRule": "personal-data" } }
+		);
+		vi.mocked(convertOfficeToPdf).mockClear();
+
+		const res = await call(user, "GET", preview, {
+			params: { id: params.id, contentKey: earlier },
+			query: { name: "a.docx" },
+		});
+
+		expect((await res.json()).code).toBe("file_withheld");
+		expect(convertOfficeToPdf).not.toHaveBeenCalled();
+	});
+
+	it("says why there is none", async () => {
+		const { user, base, params } = await chat();
+		const ask = async (contentKey: string) =>
+			(await call(user, "GET", preview, { params: { id: params.id, contentKey } })).json();
+
+		expect((await ask(base.contentKey)).code).toBe("unsupported_file_type");
+		expect((await ask(sha256("nothing"))).code).toBe("not_found");
+		services.gotenberg = false;
+		const docx = await chat("a.docx", makeOffice("docx", "first"), DOCX);
+		const res = await call(docx.user, "GET", preview, {
+			params: { id: docx.params.id, contentKey: docx.base.contentKey },
+		});
+		expect(await res.json()).toMatchObject({
+			code: "unavailable",
+			detail: "Previews are not enabled.",
+		});
 	});
 });
 

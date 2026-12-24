@@ -136,7 +136,7 @@ describe("Speech tool", () => {
 			model: "speech-a",
 			voice: "alto",
 			speed: 1.5,
-			response_format: "mp3",
+			format: "mp3",
 		});
 		await expect
 			.element(view.getByLabelText("Audio of your text"))
@@ -220,7 +220,10 @@ describe("Speech tool", () => {
 	it("shows the server's message for a refused text, and its own for the voice list", async () => {
 		fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
 			Response.json(
-				{ error: init?.method === "POST" ? "Not allowed here." : "getaddrinfo ENOTFOUND gw" },
+				{
+					code: init?.method === "POST" ? "forbidden" : "upstream_error",
+					detail: init?.method === "POST" ? "Not allowed here." : "getaddrinfo ENOTFOUND gw",
+				},
 				{ status: 502 }
 			)
 		);

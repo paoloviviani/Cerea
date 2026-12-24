@@ -28,6 +28,9 @@
 
 <script lang="ts">
 	import { tick, untrack } from "svelte";
+	import type { z } from "zod";
+	import type { callMcpAppToolEndpoint } from "#lib/api/v3/artifacts.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 	import { base } from "#lib/utils/base.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
@@ -72,6 +75,8 @@
 	let { app, conversationId, toolInput, toolResult, pageUrl }: Props = $props();
 
 	const messageSink = getAppMessageSink();
+
+	type CallAnswer = z.output<typeof callMcpAppToolEndpoint.response>;
 
 	/** Page-initiated calls the browser forwards: a lower ceiling than the server's, for kindness. */
 	const CALLS_PER_WINDOW = 20;
@@ -179,7 +184,10 @@
 		].filter((value, index, all) => all.indexOf(value) === index)
 	);
 
-	const url = $derived(pageUrl ?? `${base}/conversation/${conversationId}/mcp-app/${app.sha256}`);
+	// Sent as an attachment: it is only ever read with `fetch`, never opened by its address.
+	const url = $derived(
+		pageUrl ?? `${base}/api/v3/conversations/${conversationId}/mcp-apps/${app.sha256}/content`
+	);
 
 	// The stored page: fetched once per card. Anything wrong (gone, blocked, too large) leaves the
 	// card as it was before apps, with the tool's text result.
@@ -338,58 +346,55 @@
 		structuredContent?: Record<string, unknown>;
 		isError?: boolean;
 	}> {
-		const response = await fetch(`${base}/conversation/${conversationId}/mcp-app/call`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				connector: app.connector,
-				tool: name,
-				arguments: args,
-				...(approvalAnswer ? { approval: approvalAnswer } : {}),
-			}),
-		});
-		const body = (await response.json().catch(() => null)) as {
-			ok?: boolean;
-			result?: {
-				content: unknown[];
-				structuredContent?: Record<string, unknown>;
-				isError?: boolean;
-			};
-			code?: string;
-			message?: string;
-			approval?: { id?: string };
-		} | null;
-		if (response.ok && body?.ok && body.result) return body.result;
-		// The server holds one waiting card per conversation: a second call waits for its turn here.
-		if (response.status === 429 && body?.code === "approval_busy" && !approvalAnswer) {
-			if (
-				busyRetries >= MAX_WAITING_APPROVALS ||
-				approvals.length + busyWaiters >= MAX_WAITING_APPROVALS
-			) {
-				return failure("Too many calls are waiting for the user's answer."); // i18n: server text
+		let answer: CallAnswer;
+		try {
+			answer = await apiV3<CallAnswer>(`/conversations/${conversationId}/mcp-apps/calls`, {
+				method: "POST",
+				body: {
+					connector: app.connector,
+					tool: name,
+					arguments: args,
+					...(approvalAnswer ? { approval: approvalAnswer } : {}),
+				},
+			});
+		} catch (err) {
+			// An answer that is not JSON came from something between the page and the server.
+			if (err instanceof SyntaxError) return failure("The call failed."); // i18n: server text
+			if (!(err instanceof ApiV3Error)) throw err;
+			// The server holds one waiting card per conversation: a second call waits for its turn here.
+			if (err.code === "limit_reached" && !approvalAnswer) {
+				if (
+					busyRetries >= MAX_WAITING_APPROVALS ||
+					approvals.length + busyWaiters >= MAX_WAITING_APPROVALS
+				) {
+					return failure("Too many calls are waiting for the user's answer."); // i18n: server text
+				}
+				busyWaiters += 1;
+				try {
+					await (approvals.length > 0 ? waitForFreeSlot() : new Promise((r) => setTimeout(r, 400)));
+				} finally {
+					busyWaiters -= 1;
+				}
+				return forwardCall(name, args, undefined, busyRetries + 1);
 			}
-			busyWaiters += 1;
-			try {
-				await (approvals.length > 0 ? waitForFreeSlot() : new Promise((r) => setTimeout(r, 400)));
-			} finally {
-				busyWaiters -= 1;
-			}
-			return forwardCall(name, args, undefined, busyRetries + 1);
+			return failure(err.code ? err.message : "The call failed."); // i18n: server text
 		}
-		if (response.status === 409 && body?.code === "approval_required" && body.approval?.id) {
-			const id = body.approval.id;
+		if (answer.status === "done" && answer.result) return answer.result;
+		if (answer.status === "approval_required" && answer.approval?.id) {
+			const id = answer.approval.id;
 			const asked = askApproval(name, args);
 			// Texts below go to the page, not to the user: they are not interface copy.
 			if (!asked) return failure("Too many calls are waiting for the user's answer."); // i18n: server text
-			const answer = await asked;
-			if (answer === "deny") {
+			const choice = await asked;
+			if (choice === "deny") {
 				// Frees the server's one waiting slot; what the page sees does not depend on it.
 				void forwardCall(name, args, { id, choice: "deny" }).catch(() => undefined);
 				return failure("The user denied this call."); // i18n: server text
 			}
-			return forwardCall(name, args, { id, choice: answer });
+			return forwardCall(name, args, { id, choice });
 		}
-		return failure(body?.message ?? "The call failed."); // i18n: server text
+		if (answer.status === "denied") return failure("The user denied this call."); // i18n: server text
+		return failure("The call failed."); // i18n: server text
 	}
 
 	async function onCallTool(params: { name: string; arguments?: Record<string, unknown> }) {
@@ -559,10 +564,9 @@
 				.slice(0, REPORTED_TO_SERVER)
 				.map((d) => ({ kind: d.kind, ...(d.source ? { source: d.source } : {}) }));
 			if (errors.length === 0) return;
-			void fetch(`${base}/conversation/${conversationId}/mcp-app/diag`, {
+			void apiV3(`/conversations/${conversationId}/mcp-apps/reports`, {
 				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ connector: app.connector, uri: app.uri, errors }),
+				body: { connector: app.connector, uri: app.uri, errors },
 			}).catch(() => undefined);
 		}, 1500);
 	}

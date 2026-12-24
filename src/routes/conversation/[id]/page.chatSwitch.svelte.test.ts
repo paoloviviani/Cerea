@@ -825,6 +825,28 @@ describe("the re-send after the server asked for a sync", () => {
 	});
 });
 
+describe("a refused send whose chat the refresh finds deleted", () => {
+	it("puts the text back in the box and removes its uploads", async () => {
+		const { screen, type, attach, box } = await mount();
+		await attach("first.txt");
+		respond = () => parentGone();
+		appNavigation().invalidate.mockImplementation(async () => {
+			await screen.rerender({ data: { ...dataFor("c1"), deleted: true } } as never);
+			return undefined;
+		});
+		type("two");
+		await vi.waitFor(() => expect(appNavigation().invalidate).toHaveBeenCalled());
+		await settle(300);
+		expect(box().value).toBe("two");
+		expect(posts).toHaveLength(1);
+		const removed = vi
+			.mocked(fetch)
+			.mock.calls.filter(([, init]) => init?.method === "DELETE")
+			.map(([url]) => String(url));
+		expect(removed).toEqual([expect.stringMatching(/\/api\/v3\/uploads\/up\d+$/)]);
+	});
+});
+
 /** A turn that fails, with its refresh held: the failed reply offers Continue. */
 async function failedTurn() {
 	const page = await mount();

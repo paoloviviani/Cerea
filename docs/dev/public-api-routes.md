@@ -224,6 +224,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/usage`                                                          | GET                   | quotas and spending                         | 0     |
 | `/api/v3/conversations/[id]/files/[fileId]/versions`                     | POST                  | save a new version of a file                | 0     |
 | `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/preview` | GET                   | PDF preview of an Office file               | 0     |
+| `/api/v3/conversations/[id]/previews/[contentKey]`                       | GET                   | PDF preview of a file, by its content       | 0     |
 | `/api/v3/conversations/[id]/office-editor`                               | POST                  | configuration for the Office editor         | 0     |
 | `/api/v3/conversations/[id]/office-editor/status`                        | GET                   | is the open editor current                  | 0     |
 | `/api/v3/conversations/[id]/office-editor/versions`                      | POST                  | keep the editor's content as a version      | 0     |
@@ -260,7 +261,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/user/app-sign-ins/[id]` | DELETE         | remove a connected app                    | outside: web session only                               |
 | `/api/v2/public-config`          | GET            | deployment's public settings              | 1                                                       |
 | `/api/v2/feature-flags`          | GET            | what is on for this user                  | 1                                                       |
-| `/api/v2/usage`                  | GET            | usage and billing report                  | 4                                                       |
+| `/api/v2/usage`                  | GET            | usage and billing report †                | 4                                                       |
 | `/api/v2/export`                 | GET            | download all own data (zip)               | outside: for administrators only, which an app never is |
 | `/api/v2/push`                   | GET POST PATCH | notification devices and choices          | outside: web push                                       |
 | `/api/v2/push/[id]`              | DELETE         | forget a device                           | outside: web push                                       |
@@ -306,52 +307,52 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Chat files and code in the browser
 
-| Route                                                       | Methods  | For                                 | Place |
-| ----------------------------------------------------------- | -------- | ----------------------------------- | ----- |
-| `/conversation/[id]/output/[sha256]`                        | GET      | download a file, or its thumbnail   | 1     |
-| `/conversation/[id]/withheld-download`                      | GET POST | owner's download of a withheld file | 1     |
-| `/api/fetch-url`                                            | GET      | fetch a URL as an attachment        | 1     |
-| `/api/transcribe`                                           | POST     | dictation                           | 1     |
-| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page †    | 1     |
-| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden †  | 1     |
-| `/conversation/[id]/code-execution/output`                  | GET POST | upload and list a run's files       | 1     |
-| `/conversation/[id]/code-execution/output/[sha256]`         | GET      | download a run's file               | 1     |
-| `/conversation/[id]/code-execution/run-files`               | POST     | attach a run's files to a message   | 1     |
-| `/conversation/[id]/output/[sha256]/preview`                | GET      | PDF preview of an attachment        | 4     |
-| `/conversation/[id]/code-execution/output/[sha256]/preview` | GET      | PDF preview of a run's file         | 4     |
-| `/conversation/[id]/artifact-edit`                          | POST     | edit a document by hand             | 4     |
-| `/conversation/[id]/artifact-edit/image`                    | POST     | add a picture to a document         | 4     |
-| `/conversation/[id]/artifact-export`                        | GET POST | Word or PDF of a document           | 4     |
-| `/conversation/[id]/pdf-edit`                               | GET POST | save an edited PDF as a new version | 4     |
-| `/conversation/[id]/euro-office`                            | POST     | configuration for the Office editor | 4     |
-| `/conversation/[id]/euro-office/snapshot`                   | POST     | save a named version                | 4     |
-| `/conversation/[id]/euro-office/status`                     | GET      | is the open editor current          | 4     |
-| `/conversation/[id]/mcp-app/[sha256]`                       | GET      | an MCP app's stored page            | 4     |
-| `/conversation/[id]/mcp-app/call`                           | POST     | tool call from an MCP app           | 4     |
-| `/conversation/[id]/mcp-app/diag`                           | POST     | report that an app page failed      | 4     |
-| `/api/v2/trackio/status`                                    | GET      | is an experiment dashboard up       | 4     |
+| Route                                                       | Methods  | For                                   | Place |
+| ----------------------------------------------------------- | -------- | ------------------------------------- | ----- |
+| `/conversation/[id]/output/[sha256]`                        | GET      | download a file, or its thumbnail     | 1     |
+| `/conversation/[id]/withheld-download`                      | GET POST | owner's download of a withheld file   | 1     |
+| `/api/fetch-url`                                            | GET      | fetch a URL as an attachment          | 1     |
+| `/api/transcribe`                                           | POST     | dictation                             | 1     |
+| `/conversation/[id]/code-execution`                         | POST     | result of code run in the page †      | 1     |
+| `/conversation/[id]/code-execution/paused`                  | POST     | the page running code was hidden †    | 1     |
+| `/conversation/[id]/code-execution/output`                  | GET POST | upload and list a run's files         | 1     |
+| `/conversation/[id]/code-execution/output/[sha256]`         | GET      | download a run's file                 | 1     |
+| `/conversation/[id]/code-execution/run-files`               | POST     | attach a run's files to a message     | 1     |
+| `/conversation/[id]/output/[sha256]/preview`                | GET      | PDF preview of an attachment †        | 4     |
+| `/conversation/[id]/code-execution/output/[sha256]/preview` | GET      | PDF preview of a run's file †         | 4     |
+| `/conversation/[id]/artifact-edit`                          | POST     | edit a document by hand †             | 4     |
+| `/conversation/[id]/artifact-edit/image`                    | POST     | add a picture to a document †         | 4     |
+| `/conversation/[id]/artifact-export`                        | GET POST | Word or PDF of a document †           | 4     |
+| `/conversation/[id]/pdf-edit`                               | GET POST | save an edited PDF as a new version   | 4     |
+| `/conversation/[id]/euro-office`                            | POST     | configuration for the Office editor † | 4     |
+| `/conversation/[id]/euro-office/snapshot`                   | POST     | save a named version †                | 4     |
+| `/conversation/[id]/euro-office/status`                     | GET      | is the open editor current †          | 4     |
+| `/conversation/[id]/mcp-app/[sha256]`                       | GET      | an MCP app's stored page †            | 4     |
+| `/conversation/[id]/mcp-app/call`                           | POST     | tool call from an MCP app †           | 4     |
+| `/conversation/[id]/mcp-app/diag`                           | POST     | report that an app page failed †      | 4     |
+| `/api/v2/trackio/status`                                    | GET      | is an experiment dashboard up †       | 4     |
 
 ### Artifacts and sharing
 
-| Route                                  | Methods      | For                                | Place                       |
-| -------------------------------------- | ------------ | ---------------------------------- | --------------------------- |
-| `/api/v2/artifacts`                    | GET          | list artifacts                     | 4                           |
-| `/api/v2/artifacts/download`           | GET          | download a text artifact           | 4                           |
-| `/api/v2/artifacts/versions`           | POST         | delete older versions              | 4                           |
-| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files         | 4                           |
-| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version               | 4                           |
-| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer | 4                           |
-| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions              | 4                           |
-| `/api/v2/shares`                       | GET POST     | the user's public links            | 4                           |
-| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link            | 4                           |
-| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo      | 4                           |
-| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF                      | 4                           |
-| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint               | 4                           |
-| `/api/v2/slides/print`                 | POST         | slides as a printable page         | outside: browser print page |
-| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel                   | 4                           |
-| `/s/[token]`                           | GET          | public link's page                 | outside: public share page  |
-| `/s/[token]/doc`                       | GET          | the shared artifact's document     | outside: public share page  |
-| `/s/[token]/file/[...name]`            | GET          | download the shared file           | outside: public share page  |
+| Route                                  | Methods      | For                                  | Place                       |
+| -------------------------------------- | ------------ | ------------------------------------ | --------------------------- |
+| `/api/v2/artifacts`                    | GET          | list artifacts †                     | 4                           |
+| `/api/v2/artifacts/download`           | GET          | download a text artifact †           | 4                           |
+| `/api/v2/artifacts/versions`           | POST         | delete older versions †              | 4                           |
+| `/api/v2/code/artifacts`               | GET POST     | copies of an agent's files †         | 4                           |
+| `/api/v2/code/artifacts/[id]/[sha256]` | GET          | download one version †               | 4                           |
+| `/api/v2/code/artifacts/[id]/edit`     | POST         | write an edit back to the computer † | 4                           |
+| `/api/v2/code/artifacts/[id]/prune`    | POST         | delete older versions †              | 4                           |
+| `/api/v2/shares`                       | GET POST     | the user's public links †            | 4                           |
+| `/api/v2/shares/[id]`                  | PATCH DELETE | change or revoke a link †            | 4                           |
+| `/api/v2/slides/logo`                  | GET          | the organisation's slide logo †      | 4                           |
+| `/api/v2/slides/pdf`                   | GET POST     | slides as PDF †                      | 4                           |
+| `/api/v2/slides/pptx`                  | GET POST     | slides as PowerPoint †               | 4                           |
+| `/api/v2/slides/print`                 | POST         | slides as a printable page           | outside: browser print page |
+| `/api/v2/table/xlsx`                   | GET POST     | a table as Excel †                   | 4                           |
+| `/s/[token]`                           | GET          | public link's page                   | outside: public share page  |
+| `/s/[token]/doc`                       | GET          | the shared artifact's document       | outside: public share page  |
+| `/s/[token]/file/[...name]`            | GET          | download the shared file             | outside: public share page  |
 
 ### Computers, connectors and the browser
 
@@ -492,39 +493,39 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Projects, knowledge, memory and skills
 
-| Route                                                  | Methods          | For                                                    | Place                   |
-| ------------------------------------------------------ | ---------------- | ------------------------------------------------------ | ----------------------- |
-| `/api/v2/projects`                                     | GET POST         | list, create                                           | 4                       |
-| `/api/v2/projects/[id]`                                | GET PATCH DELETE | read, change, delete                                   | 4                       |
-| `/api/v2/projects/[id]/conversations`                  | GET              | own chats in it                                        | 4                       |
-| `/api/v2/projects/[id]/conversations/[conversationId]` | DELETE           | take a chat out                                        | 4                       |
-| `/api/v2/projects/[id]/documents`                      | GET POST         | project files: list, add                               | 4                       |
-| `/api/v2/projects/[id]/documents/[docId]`              | PATCH DELETE     | pin, remove                                            | 4                       |
-| `/api/v2/projects/[id]/documents/[docId]/retry`        | POST             | read a failed file again                               | 4                       |
-| `/api/v2/projects/[id]/memory`                         | GET POST         | shared notes: list, add                                | 4                       |
-| `/api/v2/projects/[id]/memory/[noteId]`                | PATCH DELETE     | change, delete                                         | 4                       |
-| `/api/v2/projects/[id]/past-chats`                     | GET POST         | past-chats index, reindex                              | 4                       |
-| `/api/v2/projects/[id]/past-chats/retry`               | POST             | retry failures                                         | 4                       |
-| `/api/v2/projects/[id]/shares`                         | POST DELETE      | share and unshare                                      | 4                       |
-| `/api/v2/projects/past-chats-models`                   | GET              | embedding models for the index                         | 4                       |
-| `/api/v2/gateway/[...path]`                            | GET POST DELETE  | knowledge bases; billing groups and models for sharing | 4                       |
-| `/api/v2/memory`                                       | GET POST         | list, add                                              | 4                       |
-| `/api/v2/memory/[id]`                                  | PATCH DELETE     | change, delete                                         | 4                       |
-| `/api/v2/skills`                                       | GET POST         | list, add                                              | 4                       |
-| `/api/v2/skills/[id]`                                  | GET PATCH DELETE | read, change, delete                                   | 4                       |
-| `/api/v2/skills/[id]/files/[...path]`                  | GET DELETE       | read, remove a bundled file                            | 4                       |
-| `/api/v2/skills/[id]/restore`                          | POST             | restore a built-in skill (admin)                       | outside: administration |
-| `/api/v2/skills/admin/[name]`                          | GET              | read a deployment skill                                | 4                       |
+| Route                                                  | Methods          | For                                                      | Place                   |
+| ------------------------------------------------------ | ---------------- | -------------------------------------------------------- | ----------------------- |
+| `/api/v2/projects`                                     | GET POST         | list, create †                                           | 4                       |
+| `/api/v2/projects/[id]`                                | GET PATCH DELETE | read, change, delete †                                   | 4                       |
+| `/api/v2/projects/[id]/conversations`                  | GET              | own chats in it †                                        | 4                       |
+| `/api/v2/projects/[id]/conversations/[conversationId]` | DELETE           | take a chat out †                                        | 4                       |
+| `/api/v2/projects/[id]/documents`                      | GET POST         | project files: list, add †                               | 4                       |
+| `/api/v2/projects/[id]/documents/[docId]`              | PATCH DELETE     | pin, remove                                              | 4                       |
+| `/api/v2/projects/[id]/documents/[docId]/retry`        | POST             | read a failed file again †                               | 4                       |
+| `/api/v2/projects/[id]/memory`                         | GET POST         | shared notes: list, add †                                | 4                       |
+| `/api/v2/projects/[id]/memory/[noteId]`                | PATCH DELETE     | change, delete                                           | 4                       |
+| `/api/v2/projects/[id]/past-chats`                     | GET POST         | past-chats index, reindex †                              | 4                       |
+| `/api/v2/projects/[id]/past-chats/retry`               | POST             | retry failures †                                         | 4                       |
+| `/api/v2/projects/[id]/shares`                         | POST DELETE      | share and unshare †                                      | 4                       |
+| `/api/v2/projects/past-chats-models`                   | GET              | embedding models for the index †                         | 4                       |
+| `/api/v2/gateway/[...path]`                            | GET POST DELETE  | knowledge bases; billing groups and models for sharing † | 4                       |
+| `/api/v2/memory`                                       | GET POST         | list, add †                                              | 4                       |
+| `/api/v2/memory/[id]`                                  | PATCH DELETE     | change, delete †                                         | 4                       |
+| `/api/v2/skills`                                       | GET POST         | list, add                                                | 4                       |
+| `/api/v2/skills/[id]`                                  | GET PATCH DELETE | read, change, delete                                     | 4                       |
+| `/api/v2/skills/[id]/files/[...path]`                  | GET DELETE       | read, remove a bundled file                              | 4                       |
+| `/api/v2/skills/[id]/restore`                          | POST             | restore a built-in skill (admin)                         | outside: administration |
+| `/api/v2/skills/admin/[name]`                          | GET              | read a deployment skill †                                | 4                       |
 
 ### Tools
 
-| Route                      | Methods    | For                       | Place |
-| -------------------------- | ---------- | ------------------------- | ----- |
-| `/api/v2/tools/extract`    | POST       | text from a document      | 4     |
-| `/api/v2/tools/speech`     | GET POST   | voices, speech from text  | 4     |
-| `/api/v2/tools/transcribe` | POST       | transcript of a recording | 4     |
-| `/api/v2/tools/runs`       | GET        | history                   | 4     |
-| `/api/v2/tools/runs/[id]`  | GET DELETE | one entry: read, delete   | 4     |
+| Route                      | Methods    | For                         | Place |
+| -------------------------- | ---------- | --------------------------- | ----- |
+| `/api/v2/tools/extract`    | POST       | text from a document †      | 4     |
+| `/api/v2/tools/speech`     | GET POST   | voices, speech from text †  | 4     |
+| `/api/v2/tools/transcribe` | POST       | transcript of a recording † | 4     |
+| `/api/v2/tools/runs`       | GET        | history †                   | 4     |
+| `/api/v2/tools/runs/[id]`  | GET DELETE | one entry: read, delete †   | 4     |
 
 ### Administration
 

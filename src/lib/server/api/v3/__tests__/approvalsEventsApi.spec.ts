@@ -591,9 +591,10 @@ describe("events", () => {
 		const { owner } = await twoUsers();
 		await conversationOf(owner);
 		await conversationOf(owner, { archivedAt: new Date() });
+		await conversationOf(owner, { projectId: new ObjectId() });
 		await vi.waitFor(async () => {
 			const names = (await collections.conversations.indexes()).map((index) => index.name);
-			expect(names).toContain("userId_1_sessionId_1_archivedAt_1_title_1__id_1");
+			expect(names).toContain("userId_1_sessionId_1_archivedAt_1_title_1_projectId_1__id_1");
 		});
 		const find = vi.spyOn(collections.conversations, "find");
 		const stream = open(owner.locals);
@@ -601,8 +602,10 @@ describe("events", () => {
 		const [filter, options] = find.mock.calls[0] as unknown as [object, object];
 		find.mockRestore();
 		stream.stop();
+		// What a move is told by is among what the read takes, and still no document is fetched.
+		expect(options).toMatchObject({ projection: { projectId: 1 } });
 		const plan = await collections.conversations.find(filter, options).explain("executionStats");
-		expect(plan.executionStats).toMatchObject({ nReturned: 2, totalDocsExamined: 0 });
+		expect(plan.executionStats).toMatchObject({ nReturned: 3, totalDocsExamined: 0 });
 	}, 20_000);
 
 	it("rings when a project's chats are deleted with it", async () => {

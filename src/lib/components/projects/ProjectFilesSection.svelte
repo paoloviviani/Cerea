@@ -37,7 +37,13 @@
 		PROJECT_FILE_MAX_MB,
 		PROJECT_FILES_MAX_COUNT,
 	} from "#lib/types/Memory.ts";
-	import type { ProjectFilesPage, ProjectFileView } from "#lib/types/ProjectFile.ts";
+	import { v4 } from "uuid";
+	import type { z } from "zod";
+	import type { listProjectFilesEndpoint } from "#lib/api/v3/projectContent.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+	import { removeUploads, uploadAttachment, uploadsSent } from "#lib/utils/apiUpload.ts";
+	import { allPages, projectPath } from "#lib/utils/projectsApi.ts";
 	import { readDrop } from "#lib/utils/droppedFiles.ts";
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import LucideFileText from "~icons/lucide/file-text";
@@ -46,13 +52,16 @@
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucidePin from "~icons/lucide/pin";
 
+	type FilesPage = z.output<typeof listProjectFilesEndpoint.response>;
+	type ProjectFile = FilesPage["items"][number];
+
 	interface Props {
 		projectId: string;
 	}
 
 	let { projectId }: Props = $props();
 
-	let documents = $state<ProjectFileView[]>([]);
+	let documents = $state<ProjectFile[]>([]);
 	let used = $state(0);
 	let maxFiles = $state(PROJECT_FILES_MAX_COUNT);
 	let maxMb = $state(PROJECT_FILE_MAX_MB);
@@ -70,47 +79,62 @@
 	const warn = $derived(used > PROJECT_DOCUMENTS_WARN_CHARS);
 	const fileCount = $derived(documents.length);
 
-	async function api<T>(
-		path: string,
-		init?: { method?: string; body?: FormData; json?: unknown }
-	): Promise<T> {
-		const response = await fetch(`${base}/api/v2/projects/${projectId}/documents${path}`, {
-			method: init?.method,
-			...(init?.json === undefined
-				? { body: init?.body }
-				: { headers: { "content-type": "application/json" }, body: JSON.stringify(init.json) }),
-		});
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["projects.documents.error_status"]({ status: response.status })
-			);
+	const root = $derived(`${projectPath(projectId)}/files`);
+	const filePath = (doc: ProjectFile) => `${root}/${encodeURIComponent(doc.id)}`;
+
+	/** The server's sentence, or the status where something else answered. */
+	const sentence = (err: unknown, fallback: string) =>
+		errorSentence(err, fallback, (status) => m["projects.documents.error_status"]({ status }));
+
+	const readFiles = () => allPages<FilesPage>(root, 200);
+
+	/** Uploads one file and adds it. */
+	async function add(file: File) {
+		// The upload judges the bytes as a base does: text of any encoding, and an empty file.
+		let uploadId: string;
+		try {
+			uploadId = await uploadAttachment(file, new AbortController().signal, v4(), "knowledge");
+		} catch (err) {
+			if (err instanceof ApiV3Error && err.code === "unsupported_file_type") {
+				throw new Error(`${file.name}: ${err.message}`);
+			}
+			throw err;
 		}
-		return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+		try {
+			const added = await apiV3<{ file: ProjectFile; usedChars: number }>(root, {
+				method: "POST",
+				body: { uploadId },
+			});
+			uploadsSent([uploadId]);
+			return added;
+		} catch (err) {
+			removeUploads([uploadId]);
+			throw err;
+		}
 	}
 
-	function applyPage(page: ProjectFilesPage) {
-		documents = page.documents;
+	function applyPage(page: FilesPage) {
+		documents = page.items;
 		used = page.usedChars;
 		maxFiles = page.maxFiles;
-		maxMb = page.maxFileMb;
+		maxMb = page.maxFileBytes / (1024 * 1024);
 	}
 
 	// A file is read and indexed behind its upload: follow the list until none is preparing.
 	$effect(() => {
 		if (!documents.some((doc) => doc.status === "pending")) return;
 		return visibleInterval(() => {
-			void api<{ data: ProjectFilesPage }>("")
-				.then((page) => applyPage(page.data))
+			void readFiles()
+				.then(applyPage)
 				.catch(() => undefined);
 		}, 3000);
 	});
 
 	onMount(async () => {
 		try {
-			applyPage((await api<{ data: ProjectFilesPage }>("")).data);
+			applyPage(await readFiles());
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.documents.load_failed"]();
+			failure = sentence(err, m["projects.documents.load_failed"]());
 		} finally {
 			loading = false;
 		}
@@ -130,22 +154,13 @@
 				continue;
 			}
 			try {
-				const body = new FormData();
-				body.set("file", file);
-				const added = (
-					await api<{ data: { document: ProjectFileView; usedChars: number } }>("", {
-						method: "POST",
-						body,
-					})
-				).data;
-				documents = [...documents, added.document];
+				const added = await add(file);
+				documents = [...documents, added.file];
 				used = added.usedChars;
 			} catch (err) {
 				refused = [
 					...refused,
-					err instanceof Error
-						? err.message
-						: m["projects.documents.upload_failed"]({ name: file.name }),
+					sentence(err, m["projects.documents.upload_failed"]({ name: file.name })),
 				];
 			}
 		}
@@ -170,15 +185,15 @@
 		void upload(files);
 	}
 
-	async function remove(doc: ProjectFileView) {
+	async function remove(doc: ProjectFile) {
 		if (!confirm(m["projects.documents.remove_confirm"]({ name: doc.name }))) return;
 		failure = null;
 		try {
-			await api(`/${doc.id}`, { method: "DELETE" });
+			await apiV3(filePath(doc), { method: "DELETE" });
 			documents = documents.filter((entry) => entry.id !== doc.id);
 			recount();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.documents.remove_failed"]();
+			failure = sentence(err, m["projects.documents.remove_failed"]());
 		}
 	}
 
@@ -186,27 +201,27 @@
 		used = documents.reduce((sum, entry) => sum + (entry.pinned ? entry.chars : 0), 0);
 	}
 
-	async function pin(doc: ProjectFileView, pinned: boolean) {
+	async function pin(doc: ProjectFile, pinned: boolean) {
 		failure = null;
 		try {
-			const changed = (
-				await api<{ data: ProjectFileView }>(`/${doc.id}`, { method: "PATCH", json: { pinned } })
-			).data;
+			const changed = await apiV3<ProjectFile>(filePath(doc), {
+				method: "PATCH",
+				body: { pinned },
+			});
 			documents = documents.map((entry) => (entry.id === doc.id ? changed : entry));
 			recount();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.documents.pin_failed"]();
+			failure = sentence(err, m["projects.documents.pin_failed"]());
 		}
 	}
 
-	async function retry(doc: ProjectFileView) {
+	async function retry(doc: ProjectFile) {
 		failure = null;
 		try {
-			const changed = (await api<{ data: ProjectFileView }>(`/${doc.id}/retry`, { method: "POST" }))
-				.data;
+			const changed = await apiV3<ProjectFile>(`${filePath(doc)}/retry`, { method: "POST" });
 			documents = documents.map((entry) => (entry.id === doc.id ? changed : entry));
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.documents.pin_failed"]();
+			failure = sentence(err, m["projects.documents.pin_failed"]());
 		}
 	}
 </script>
@@ -355,8 +370,8 @@
 										{doc.mine
 											? m["projects.documents.added_by_assistant_mine"]()
 											: m["projects.documents.added_by_assistant"]({ who: doc.addedBy })}
-										{#if doc.chatId}
-											· <a class="underline" href="{base}/conversation/{doc.chatId}"
+										{#if doc.conversationId}
+											· <a class="underline" href="{base}/conversation/{doc.conversationId}"
 												>{m["projects.documents.from_chat"]()}</a
 											>
 										{/if}
