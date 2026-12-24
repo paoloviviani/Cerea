@@ -112,7 +112,8 @@ test.beforeEach(async ({ page }) => {
  * this element, and scoping locators to it disambiguates rows sharing the
  * same button titles (two workspaces both offer "Start a coding session"). */
 function rowOf(page: Page, text: string): Locator {
-	return page.locator("div.group").filter({ hasText: text });
+	// Not the sidebar list's row of the same session, which has a menu of its own.
+	return page.locator('div.group:not([data-testid="session-list-item"])').filter({ hasText: text });
 }
 
 test("hovering the workspace row moves neither its + nor its kebab, which stays reserved-width while hidden", async ({
