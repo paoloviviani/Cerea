@@ -75,7 +75,7 @@ answer and steps. **Stop** ends the message and every helper with it.
 You can also ask the chat to tidy up: it can archive, restore or delete its helpers and background
 tasks, with the same effect as [in the panel](artifacts.md#archive-or-delete). It asks for no
 confirmation first, and a delete cannot be undone. A scheduled run, or a turn the chat starts by
-itself, can archive but not delete.
+itself, can archive but not delete, also after you approve something in it.
 
 ### What a helper did
 

@@ -16,6 +16,10 @@ func gitRepo(t *testing.T) (*Service, string) {
 	git(t, root, "init", "-q", "-b", "main")
 	git(t, root, "config", "user.name", "Ada")
 	git(t, root, "config", "user.email", "ada@example.test")
+	// A big commit starts git's upkeep in the background, which would still be writing
+	// when the test's folder is removed.
+	git(t, root, "config", "gc.auto", "0")
+	git(t, root, "config", "maintenance.auto", "false")
 	write(t, root, "base", "x\n")
 	git(t, root, "add", ".")
 	git(t, root, "commit", "-q", "-m", "first")

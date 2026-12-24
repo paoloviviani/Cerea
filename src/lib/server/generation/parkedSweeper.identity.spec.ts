@@ -311,6 +311,21 @@ describe("a resumed turn's token", () => {
 		expect(seen.turns).toEqual([{ token: "web-token", sessionId: "web" }]);
 	});
 
+	it("marks the resume of a scheduled or woken turn as one the user did not send", async () => {
+		await webSession(HOUR);
+		await park();
+		await collections.conversations.updateOne(
+			{ _id: conversationId, "messages.id": "a" },
+			{ $set: { "messages.$.scheduledTurn": true } }
+		);
+		const marks: unknown[] = [];
+		seen.during = async (locals) => {
+			marks.push([locals.forSchedule, locals.scheduledRun]);
+		};
+		await sweepParkedCalls();
+		expect(marks).toEqual([[true, undefined]]);
+	});
+
 	it.each([
 		["the web session's has expired", () => webSession(-HOUR)],
 		["the web session's is about to", () => webSession(10_000)],

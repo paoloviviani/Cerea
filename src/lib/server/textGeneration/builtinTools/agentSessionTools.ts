@@ -66,7 +66,8 @@ import { safeSlice } from "#lib/utils/cutText.ts";
  *   the server stored (the conversation's cards and the audit rows), so it needs no approval.
  * - `agent_delete` removes for good a session this conversation started (not one it only
  *   prompted), decided the same way, without approval (owner decision). Running work is stopped
- *   first with `agent_stop`'s code; it says deleted only when the computer confirmed.
+ *   first with `agent_stop`'s code; it says deleted only when the computer confirmed. It refuses
+ *   in a turn the user did not send (a scheduled run, a woken chat).
  * - `agent_start` and `agent_send` act, so they go through the approval policy (ADR 0075, gated
  *   in `toolInvocation.ts` and re-run on the click in `mcp/resumeElicitation.ts`); a scheduled
  *   run on Ask refuses them. Both entry points call `runAgentSessionTool`.
@@ -169,6 +170,8 @@ export interface AgentToolContext {
 	access?: () => Promise<AgentAccess>;
 	/** The turn's: a stop gives up waiting when it fires. */
 	signal?: AbortSignal;
+	/** Nobody sent this turn (a scheduled run, a woken chat): `agent_delete` refuses. */
+	unattended?: boolean;
 }
 
 export type AgentAccess = "granted" | "refused" | "unconfirmed";
@@ -1322,6 +1325,13 @@ async function deleteSession(
 	args: Record<string, unknown>,
 	ctx: AgentToolContext
 ): Promise<ToolOutcome> {
+	if (ctx.unattended) {
+		return {
+			error:
+				"agent_delete works only when the user is there to ask, and they did not start this run. " +
+				"Nothing was stopped or deleted. Tell the user they can ask in the chat, or delete it under Computers.",
+		};
+	}
 	const parsed = targetSchema.safeParse(args);
 	if (!parsed.success) return { error: "agent_delete needs deviceId and sessionId." };
 	const { deviceId, sessionId } = parsed.data;
@@ -1588,7 +1598,7 @@ const noArgs = { type: "object", properties: {}, required: [] as string[] };
 
 /** The six builtins. */
 export function createAgentSessionBuiltins(
-	options: { access?: () => Promise<AgentAccess> } = {}
+	options: { access?: () => Promise<AgentAccess>; unattended?: boolean } = {}
 ): BuiltinTool[] {
 	const targetLine = AGENT_TARGET_LINE;
 
@@ -1602,6 +1612,7 @@ export function createAgentSessionBuiltins(
 					sessionId: ctx.sessionId,
 					signal: ctx.abortSignal,
 					access: options.access,
+					unattended: options.unattended,
 				})
 			);
 	};

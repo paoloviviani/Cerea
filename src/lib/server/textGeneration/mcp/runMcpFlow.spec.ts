@@ -503,6 +503,26 @@ describe("runMcpFlow", () => {
 	});
 });
 
+describe("runMcpFlow and deletes in a turn the user did not send", () => {
+	const built = async (locals: Record<string, unknown>) => {
+		mocks.builtinParams = [];
+		scriptRounds([{ content: "ok" }]);
+		await runFlow({ locals: locals as never });
+		return mocks.builtinParams[0] as { unattended?: boolean; noDeletes?: boolean };
+	};
+
+	it("keeps them off a resumed scheduled or woken turn, which stays attended", async () => {
+		const resumed = await built({ forSchedule: true });
+		expect(resumed.noDeletes).toBe(true);
+		expect(resumed.unattended).toBeUndefined();
+		expect((await built({})).noDeletes).toBeUndefined();
+	});
+
+	it("marks a scheduled or woken turn itself as unattended", async () => {
+		expect((await built({ scheduledRun: { permissionMode: "allow" } })).unattended).toBe(true);
+	});
+});
+
 describe("runMcpFlow never sends a request that ends on an assistant message", () => {
 	const lastRoles = () =>
 		mocks.create.mock.calls.map(
