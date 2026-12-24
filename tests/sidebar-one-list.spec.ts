@@ -123,7 +123,10 @@ test("a link in a dialog keeps client-side navigation while the computers' menus
 	await openShop(page, db, session); // signs in, with agents on
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`${E2E_APP_BASE}/tools`);
-	await page.waitForLoadState("networkidle");
+	// Not "networkidle": the streams of the waiting sessions stay open. The bar is drawn once the
+	// computers have been read, which is when the menus are there.
+	await expect(page.getByTestId("needs-you-inbox")).toBeVisible({ timeout: 30_000 });
+	await page.waitForTimeout(500);
 	await page.evaluate(() => ((window as { kept?: boolean }).kept = true));
 	await page.getByRole("button", { name: /Tools sections:/ }).click();
 	await page.getByRole("link", { name: "Transcription" }).click();

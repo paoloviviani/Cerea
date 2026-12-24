@@ -166,7 +166,10 @@ test.describe("live lists", () => {
 		revealed = true;
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-		await expect(page.getByText("e2e agent")).toBeVisible({ timeout: 10_000 });
+		// The tree's row: the sidebar's list names a session no chat started too.
+		await expect(page.getByTestId("device-rail").getByText("e2e agent")).toBeVisible({
+			timeout: 10_000,
+		});
 	});
 
 	test("a device paired elsewhere appears in the Agents panel without a reload", async ({
