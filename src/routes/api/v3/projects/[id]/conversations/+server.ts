@@ -38,9 +38,9 @@ export const GET = apiRoute(listProjectConversationsEndpoint, async ({ locals, p
 	return {
 		items: page.map(({ id, at, row }) => ({
 			id,
-			title: row.title,
+			title: row.title ?? "",
 			titleByUser: row.titleSource === "user",
-			model: row.model,
+			model: row.model ?? "",
 			updatedAt: row.updatedAt,
 			lastActivityAt: new Date(at),
 		})),

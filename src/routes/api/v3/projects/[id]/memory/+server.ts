@@ -1,11 +1,10 @@
 import { addProjectNoteEndpoint, listProjectNotesEndpoint } from "#lib/api/v3/projectContent.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageByCreation } from "#lib/server/api/v3/arrayPage.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
-import { noteView } from "#lib/server/api/v3/projects.ts";
+import { noteView, noteViews } from "#lib/server/api/v3/projects.ts";
 import {
 	listProjectMemories,
 	MemoryValidationError,
-	projectMemoryViews,
 	rememberForProject,
 } from "#lib/server/memory/service.ts";
 import { memoryEnabled } from "#lib/server/memoryEnabled.ts";
@@ -25,10 +24,10 @@ const requireMemory = () => {
 export const GET = apiRoute(
 	listProjectNotesEndpoint,
 	async ({ locals, params, query }) => {
-		const { project, user, owned } = await requireProjectAccess(locals, params.id);
-		const notes = await projectMemoryViews(project._id, user._id, owned);
+		const access = await requireProjectAccess(locals, params.id);
+		const notes = await noteViews(access, access.user._id);
 		return {
-			...pageOfArray(`project-notes:${params.id}`, notes, (note) => note.id, query),
+			...pageByCreation(`project-notes:${params.id}`, notes, query),
 			maxNotes: PROJECT_MEMORY_MAX_NOTES,
 			maxNoteChars: PROJECT_MEMORY_TEXT_MAX_CHARS,
 			maxPromptChars: PROJECT_MEMORY_BLOCK_MAX_CHARS,

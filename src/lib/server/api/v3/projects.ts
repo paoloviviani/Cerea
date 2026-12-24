@@ -38,9 +38,17 @@ export async function projectItem(access: ProjectAccess, userId: User["_id"]) {
 	};
 }
 
+/** The notes as the user sees them. The conversation behind one is named to its author alone. */
+export async function noteViews(access: ProjectAccess, userId: User["_id"]) {
+	const notes = await projectMemoryViews(access.project._id, userId, access.owned);
+	return notes.map(({ conversationId, ...note }) =>
+		note.mine && conversationId ? { ...note, conversationId } : note
+	);
+}
+
 /** One note as the user sees it; gone since, a 404. */
 export async function noteView(access: ProjectAccess, userId: User["_id"], noteId: string) {
-	const notes = await projectMemoryViews(access.project._id, userId, access.owned);
+	const notes = await noteViews(access, userId);
 	const note = notes.find((entry) => entry.id === noteId);
 	if (!note) throw new ApiProblem("not_found", "No such note.");
 	return note;

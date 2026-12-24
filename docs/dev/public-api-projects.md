@@ -6,7 +6,7 @@
 
 - **Who may do what** is `permissions` on the project, and `canManage` on each file and note. A
   project the user cannot see is `not_found`, never `forbidden`.
-- **A file** is added from an upload (`/uploads`). The upload is taken for that project alone; a
+- **A file** is added from an upload (`/uploads`). An upload serves one add; a
   refused add gives it back. The same bytes twice is `conflict`, so after a lost answer read the list.
 - **A chat** is put into a project with `PATCH /conversations/{id}` (`projectId`).
 - **Notes turned off** (`me.features.memory`) refuse reading, adding and changing as `not_found`;

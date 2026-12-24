@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { addProjectFileEndpoint, listProjectFilesEndpoint } from "#lib/api/v3/projectContent.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageByCreation } from "#lib/server/api/v3/arrayPage.ts";
 import { projectCall } from "#lib/server/api/v3/projects.ts";
 import { addFileToProject, openProjectFiles, projectFilesPage } from "#lib/server/projectFiles.ts";
 import { takeUploadBytes } from "#lib/server/uploads/userUploads.ts";
@@ -12,7 +13,7 @@ export const GET = apiRoute(listProjectFilesEndpoint, async ({ locals, params, q
 	const project = await openProjectFiles(access.project, locals.token);
 	const { documents, ...totals } = await projectFilesPage(project, access.user._id, access.owned);
 	return {
-		...pageOfArray(`project-files:${params.id}`, documents, (file) => file.id, query),
+		...pageByCreation(`project-files:${params.id}`, documents, query),
 		...totals,
 		maxPinnedChars: PROJECT_DOCUMENTS_MAX_CHARS,
 	};
@@ -20,12 +21,12 @@ export const GET = apiRoute(listProjectFilesEndpoint, async ({ locals, params, q
 
 export const POST = apiRoute(addProjectFileEndpoint, async ({ locals, params, body }) => {
 	const access = await requireProjectAccess(locals, params.id);
-	// The claim is the project's, so one upload serves one use.
+	// A key of this call alone, so no other call shares the claim: one upload serves one add.
 	const taken = await takeUploadBytes(
 		access.user._id,
 		[body.uploadId],
 		access.project._id,
-		`project:${access.project._id}`,
+		`project:${access.project._id}:${randomUUID()}`,
 		PROJECT_FILE_MAX_MB * 1024 * 1024
 	);
 	let added = false;
