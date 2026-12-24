@@ -509,13 +509,13 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/projects/[id]/shares`                         | POST DELETE      | share and unshare                                      | 4                       |
 | `/api/v2/projects/past-chats-models`                   | GET              | embedding models for the index                         | 4                       |
 | `/api/v2/gateway/[...path]`                            | GET POST DELETE  | knowledge bases; billing groups and models for sharing | 4                       |
-| `/api/v2/memory`                                       | GET POST         | list, add                                              | 4                       |
-| `/api/v2/memory/[id]`                                  | PATCH DELETE     | change, delete                                         | 4                       |
+| `/api/v2/memory`                                       | GET POST         | list, add †                                            | 4                       |
+| `/api/v2/memory/[id]`                                  | PATCH DELETE     | change, delete †                                       | 4                       |
 | `/api/v2/skills`                                       | GET POST         | list, add                                              | 4                       |
 | `/api/v2/skills/[id]`                                  | GET PATCH DELETE | read, change, delete                                   | 4                       |
 | `/api/v2/skills/[id]/files/[...path]`                  | GET DELETE       | read, remove a bundled file                            | 4                       |
 | `/api/v2/skills/[id]/restore`                          | POST             | restore a built-in skill (admin)                       | outside: administration |
-| `/api/v2/skills/admin/[name]`                          | GET              | read a deployment skill                                | 4                       |
+| `/api/v2/skills/admin/[name]`                          | GET              | read a deployment skill †                              | 4                       |
 
 ### Tools
 
