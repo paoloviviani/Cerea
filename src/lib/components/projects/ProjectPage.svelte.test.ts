@@ -518,6 +518,76 @@ describe("ProjectPage knowledge bases, after creation", () => {
 		expect(seen[1].body).toEqual({ knowledgeBaseIds: [] });
 	});
 
+	/** The share and whatever is read after it answered as given; the rest as usual. */
+	async function shareWith(answer: () => Response, after: () => Response) {
+		stubApi({ project: projectView() });
+		const usual = globalThis.fetch;
+		let shared = false;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			if (url.endsWith("/members") && init?.method === "POST") {
+				shared = true;
+				return answer();
+			}
+			if (shared && /\/api\/v3\/projects\/[^/]+$/.test(url)) return after();
+			return usual(url, init);
+		});
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		await typeInto("#project-share-who", "colleague@example.org");
+		(
+			document.body.querySelector("#project-share-who")?.closest("form") as HTMLFormElement
+		).requestSubmit();
+	}
+
+	it("shows a new member from the share's own answer when the refresh fails", async () => {
+		await shareWith(
+			() => Response.json({ kind: "user", principal: "colleague@example.org" }, { status: 201 }),
+			() => new Response("", { status: 502 })
+		);
+		await waitForText("Added.");
+		expect(text()).toContain("colleague@example.org");
+		expect(text()).not.toContain("Something went wrong");
+	});
+
+	it("says what to give when the share is refused as off the contract", async () => {
+		await shareWith(
+			() =>
+				Response.json(
+					{
+						code: "invalid_request",
+						detail: "The request does not match the contract.",
+						fields: ["body.principal"],
+					},
+					{ status: 400 }
+				),
+			() => Response.json(projectView())
+		);
+		await waitForText("Give either an email address or a group name.");
+		expect(text()).not.toContain("contract");
+	});
+
+	it("names the limit of instructions that are too long", async () => {
+		stubApi({ project: projectView() });
+		const usual = globalThis.fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+			init?.method === "PATCH"
+				? Response.json(
+						{
+							code: "invalid_request",
+							detail: "The request does not match the contract.",
+							fields: ["body.instructions"],
+						},
+						{ status: 400 }
+					)
+				: usual(url, init)
+		);
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		await typeInto("#project-instructions", "Too long");
+		(document.body.querySelector("#project-form") as HTMLFormElement).requestSubmit();
+		await waitForText("The instructions can be at most 20000 characters.");
+	});
+
 	it("offers the groups the user may bill to share with, by name", async () => {
 		stubApi({ project: projectView() });
 		const list = globalThis.fetch;

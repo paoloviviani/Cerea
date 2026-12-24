@@ -3,9 +3,10 @@
  * the web's own routes, as deployment skills are not changed through the public API.
  */
 import { m } from "#lib/paraglide/messages.js";
+import { SKILL_CONTENT_MAX_CHARS } from "#lib/types/Skill.ts";
 import { apiV3, ApiV3Error, type ApiV3Options } from "#lib/utils/apiV3.ts";
 import { apiV3All } from "#lib/utils/apiV3Pages.ts";
-import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+import { accountSentence } from "#lib/utils/accountSentence.ts";
 import { base } from "#lib/utils/base.ts";
 
 export interface SkillRow {
@@ -51,8 +52,14 @@ async function said<T>(work: Promise<T>): Promise<T> {
 		return await work;
 	} catch (err) {
 		if (!(err instanceof ApiV3Error)) throw err;
+		if (err.mismatch && err.fields.includes("body.content")) {
+			throw new Error(m["skills.manager.content_too_long"]({ max: SKILL_CONTENT_MAX_CHARS }), {
+				cause: err,
+			});
+		}
 		const withStatus = (status: number) => m["skills.manager.error_status"]({ status });
-		throw new Error(errorSentence(err, "", withStatus), { cause: err });
+		const noAccount = () => m["app.login_required"]();
+		throw new Error(accountSentence(err, "", noAccount, withStatus), { cause: err });
 	}
 }
 

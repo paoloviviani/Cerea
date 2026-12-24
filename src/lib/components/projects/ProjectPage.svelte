@@ -43,6 +43,7 @@
 		refusalMessage,
 	} from "#lib/utils/chatApi.ts";
 	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+	import { accountSentence } from "#lib/utils/accountSentence.ts";
 	import { delayedLoading } from "#lib/utils/delayedLoading.svelte.ts";
 	import SkeletonBusy from "#lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "#lib/components/skeleton/SkeletonFormRow.svelte";
@@ -63,6 +64,7 @@
 	import DeleteConversationModal from "#lib/components/DeleteConversationModal.svelte";
 	import { useMoveConversation } from "#lib/utils/useMoveConversation.ts";
 	import { projectTitle } from "#lib/stores/projectTitle.ts";
+	import { PROJECT_INSTRUCTIONS_MAX_CHARS } from "#lib/types/Project.ts";
 	import type { listBillingAccountsEndpoint } from "#lib/api/v3/billing.ts";
 	import type { getKnowledgeBaseEndpoint } from "#lib/api/v3/knowledge.ts";
 	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
@@ -194,9 +196,21 @@
 			("conversations" satisfies TabKey)
 	);
 
-	/** The server's sentence, or the status where something else answered. */
-	const sentence = (err: unknown, fallback: string) =>
-		errorSentence(err, fallback, (status) => m["projects.page.error_status"]({ status }));
+	/** The interface's words for a field off the contract, else the server's sentence or the status. */
+	function sentence(err: unknown, fallback: string): string {
+		if (err instanceof ApiV3Error && err.mismatch) {
+			if (err.fields.includes("body.principal")) return m["projects.page.share.invalid"]();
+			if (err.fields.includes("body.instructions")) {
+				return m["projects.page.instructions.too_long"]({ max: PROJECT_INSTRUCTIONS_MAX_CHARS });
+			}
+		}
+		return accountSentence(
+			err,
+			fallback,
+			() => m["app.login_required"](),
+			(status) => m["projects.page.error_status"]({ status })
+		);
+	}
 
 	// The models list, read once the first time the box is ticked while creating.
 	let pastModelsAsked = false;
@@ -454,13 +468,18 @@
 		failure = null;
 		notice = null;
 		try {
-			await apiV3(`${projectPath(project.id)}/members`, {
-				method: "POST",
-				body: { kind: shareKind, principal: shareWith.trim() },
-			});
-			project = await apiV3<ProjectDetail>(projectPath(project.id));
+			const added = await apiV3<ProjectDetail["members"][number]>(
+				`${projectPath(project.id)}/members`,
+				{ method: "POST", body: { kind: shareKind, principal: shareWith.trim() } }
+			);
+			const others = project.members.filter(
+				(entry) => entry.kind !== added.kind || entry.principal !== added.principal
+			);
+			project = { ...project, shared: true, members: [...others, added] };
 			shareWith = "";
 			notice = m["projects.page.share.added"]();
+			// The share is made: a failed refresh leaves the page as it now stands.
+			project = await apiV3<ProjectDetail>(projectPath(project.id)).catch(() => project);
 		} catch (err) {
 			failure = sentence(err, m["projects.page.share.failed"]());
 		} finally {
