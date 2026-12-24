@@ -24,6 +24,9 @@ export interface AgentSessionChat extends Timestamps {
 	workspace: string;
 	/** The `sessionId` of the app whose reply last prompted it (ADR 0169). Absent when the web did since. */
 	appSession?: string;
+	/** The chat stopped the session: its end wakes nothing, but the session is still this chat's.
+	 * Cleared by the next prompt from a chat. */
+	stopped?: boolean;
 }
 
 export type WakeOutcome = "ended" | "failed";

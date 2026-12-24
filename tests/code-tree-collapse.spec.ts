@@ -1,16 +1,18 @@
 /**
- * Collapsible devices and workspace groups in the `/code` sidebar (brief
- * item 1b): collapsed state (per device id, and per device id + workspace
- * id) survives a reload with its compact count badge, a collapsed device's
- * subtree is never fetched, and the active session's own device and
- * workspace always open expanded even when stored as collapsed.
+ * Collapsible devices and workspace groups under Computers in the sidebar:
+ * collapsed state (per device id, and per device id + workspace id) survives
+ * a reload with its compact count badge, and the active session's own device
+ * and workspace always open expanded even when stored as collapsed.
+ *
+ * A collapsed device is still read: the one list below the tree, and the marks
+ * on chats, need the sessions of every computer.
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import superjson from "superjson";
 import type { Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE, E2E_APP_URL } from "./fixtures";
+import { test, expect, E2E_APP_BASE, E2E_APP_URL, openComputers } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
 const apiRoot = `${E2E_APP_URL}/api/v2/code`;
@@ -88,7 +90,7 @@ test.describe("collapsible devices and workspace groups", () => {
 		machineB = null;
 	});
 
-	test("collapse persists with its badge, lazy-loads, and the active session stays expanded", async ({
+	test("collapse persists with its badge, and the active session stays expanded", async ({
 		page,
 		db,
 		session,
@@ -119,7 +121,7 @@ test.describe("collapsible devices and workspace groups", () => {
 		// device A's subtree too (one workspace, "a-repo") — its count is
 		// cached before anything is ever collapsed.
 		await page.goto(`${E2E_APP_BASE}/code?device=${deviceBId}&ws=${wsB1}&agent=${agentB1}`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.locator('a[href*="&agent="]').first()).toBeVisible({ timeout: 10_000 });
 		await expect(page.getByText("a-repo")).toBeVisible();
 
@@ -128,20 +130,8 @@ test.describe("collapsible devices and workspace groups", () => {
 		await page.getByRole("button", { name: `Collapse ${machineA.name}` }).click();
 		await page.getByRole("button", { name: "Collapse b-collapsed" }).click();
 
-		// Watched only from here: requests to A's subtree after the reload below.
-		const requestedDeviceASubtree: string[] = [];
-		page.on("request", (req) => {
-			const url = req.url();
-			if (
-				url.includes(`/api/v3/workspaces?computerId=${deviceAId}`) ||
-				url.includes(`/api/v3/agents?computerId=${deviceAId}`)
-			) {
-				requestedDeviceASubtree.push(url);
-			}
-		});
-
 		await page.reload();
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 
 		// The active session's device (B) and workspace (B1) open expanded —
 		// its agent row is visible without touching either collapse toggle.
@@ -149,26 +139,22 @@ test.describe("collapsible devices and workspace groups", () => {
 			timeout: 5_000,
 		});
 
-		// Device A stays collapsed with its cached workspace-count badge —
-		// the point of persisting `deviceCounts` alongside the collapse set:
-		// a fresh page load never re-fetches A (asserted below), yet its
-		// badge still reads right.
+		// Device A stays collapsed, with its workspace-count badge.
 		await expect(page.getByRole("button", { name: `Expand ${machineA.name}` })).toBeVisible();
 		const aBadge = page.getByTestId("device-collapsed-count").filter({ hasText: "1 workspace" });
 		await expect(aBadge).toBeVisible();
 
-		// Workspace B2 stays collapsed with its cached, live session-count badge.
+		// Workspace B2 stays collapsed with its session-count badge: its session is
+		// not in the tree, only in the list of chats and sessions.
 		await expect(page.getByRole("button", { name: "Expand b-collapsed" })).toBeVisible();
 		const b2Badge = page.getByTestId("workspace-collapsed-count").filter({ hasText: "1 session" });
 		await expect(b2Badge).toBeVisible();
-		await expect(page.locator(`a[href*="ws=${wsB2}"][href*="&agent="]`)).toHaveCount(0);
+		const linkB2 = `a[href*="ws=${wsB2}"][href*="&agent="]`;
+		await expect(page.locator(`${linkB2}[data-testid="session-list-row"]`)).toHaveCount(1);
+		await expect(page.locator(`${linkB2}:not([data-testid="session-list-row"])`)).toHaveCount(0);
 
-		// Give the poll a beat, then assert A's subtree was never requested —
-		// the point of lazy loading (1b).
-		await page.waitForTimeout(1_000);
-		expect(requestedDeviceASubtree).toEqual([]);
-
-		// Expanding A now does fetch it, and shows its own workspace.
+		// Expanding A shows its own workspace.
+		await expect(page.getByText("a-repo")).toHaveCount(0);
 		await page.getByRole("button", { name: `Expand ${machineA.name}` }).click();
 		await expect(page.getByText("a-repo")).toBeVisible({ timeout: 5_000 });
 	});

@@ -25,7 +25,7 @@ export interface LocalMachineView {
 	/** The user switched coding agents off for this computer and may switch them on again. Only sent
 	 * to a user who may use coding agents. */
 	canUseForAgents?: true;
-	/** A cloud environment's computer: deleted from the Agents sidebar, not from here. */
+	/** A cloud environment's computer: deleted from the sidebar (Computers), not from here. */
 	cloud?: true;
 	online: boolean;
 	/** The user's own browser, connected by the Cerea extension (ADR 0149); nothing else runs there. */

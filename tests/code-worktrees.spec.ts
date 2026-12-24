@@ -6,7 +6,7 @@ import { routeComputers } from "./computersStub";
  * debounced autocomplete, CodeNavTree's "New worktree…" action, and
  * WorktreeDialog's create call — are the real ones, with no real machine.
  */
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Page } from "playwright/test";
 import { routeAgents } from "./agentsStub";
 
@@ -55,6 +55,7 @@ test.describe("path suggestions in the Add workspace dialog", () => {
 		});
 
 		await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}`);
+		await openComputers(page);
 		await page.locator("button[title='Add a workspace to this computer']").click();
 
 		const dialog = page.getByRole("dialog");
@@ -101,6 +102,7 @@ test.describe("creating a worktree workspace", () => {
 		});
 
 		await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}`);
+		await openComputers(page);
 
 		await page.getByRole("button", { name: "Workspace actions" }).click();
 		await expect(page.getByRole("menuitem", { name: "New worktree…" })).toBeVisible();

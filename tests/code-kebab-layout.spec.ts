@@ -12,7 +12,7 @@ import { routeComputers } from "./computersStub";
  * glyph, not the vertical one the workspace/session rows used to carry. And
  * a device that already has a workspace still gets a + to add another one.
  */
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Locator, Page } from "playwright/test";
 import { routeAgents } from "./agentsStub";
 
@@ -57,6 +57,7 @@ async function stubCodePanel(page: Page) {
 async function openAgentsPanel(page: Page) {
 	// At this desktop width the panel is beside the page from the start.
 	await page.goto(`${E2E_APP_BASE}/code?device=${DEVICE}`);
+	await openComputers(page);
 }
 
 /** A bounding box or a clear failure — the null return is never useful here. */
@@ -184,9 +185,7 @@ test("the workspace, session and chat kebabs all draw the same horizontal glyph"
 		await dotCenters(rowOf(page, AGENT_TITLE).getByRole("button", { name: "Session actions" }))
 	);
 
-	// Switch back to the chat list — the panel switch at the foot of the
-	// sidebar, not a fresh navigation, so the same page is reused.
-	await page.getByRole("button", { name: "Chats", exact: true }).click();
+	// The chat rows share the sidebar with the machine tree.
 	await expect(page.getByText("a chat row")).toBeVisible();
 	expectHorizontalDots(await dotCenters(page.getByRole("button", { name: "Chat actions" })));
 });

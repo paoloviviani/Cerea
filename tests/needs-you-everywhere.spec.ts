@@ -1,7 +1,7 @@
 import { routeComputers } from "./computersStub";
 /**
  * Agent asks outside /code: the app-wide Needs-you bar, the ask answered on the session's card in
- * the chat that started it, the thin line above that chat's composer, and the sidebar badge.
+ * the chat that started it, the thin line above that chat's composer, and the mark in the sidebar.
  *
  * Hermetic like code-answer.spec.ts: the machine side of /code is stubbed at the network layer
  * (a stateful pending list, answered through the reply route), the conversation is a real stored
@@ -84,13 +84,14 @@ test("asks show on every page, and on the card of the chat that started the sess
 		],
 	});
 
-	// Another page: the app-wide bar, collapsed, then opened; the sidebar badge counts both.
+	// Another page: the app-wide bar, collapsed; in the sidebar, the session's row says so.
 	await page.goto(`${E2E_APP_BASE}/projects`);
 	const bar = page.getByTestId("needs-you-inbox");
 	await expect(bar).toContainText("2 waiting for you", { timeout: 30_000 });
 	await expect(page.getByTestId("needs-you-item")).toHaveCount(0);
-	await expect(page.getByTestId("sidebar-agents-badge").first()).toHaveText("2");
-	await expect(page.getByRole("button", { name: "Agents, 2 need you" }).first()).toBeAttached();
+	await expect(
+		page.getByTestId("session-list-row").filter({ hasText: "chat-started" }).first()
+	).toContainText("Needs you");
 
 	// The chat that started MINE: its ask is on the session's card, with one line above the
 	// composer; the bar keeps the other.

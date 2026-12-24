@@ -56,6 +56,8 @@
 	import Switch from "#lib/components/Switch.svelte";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
 	import { projectsChanged } from "#lib/stores/projectsRevision.ts";
+	import { chatDeleted, projectDeleted } from "#lib/stores/chatSync.ts";
+	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import MoveMenu from "#lib/components/MoveMenu.svelte";
 	import MoveToProjectModal from "#lib/components/MoveToProjectModal.svelte";
 	import DeleteConversationModal from "#lib/components/DeleteConversationModal.svelte";
@@ -397,6 +399,7 @@
 	let othersCount = $state(0);
 
 	const moveConversation = useMoveConversation();
+	const convsStore = useConversationsStore();
 	let moving = $state<ProjectConversation | null>(null);
 	let deleting = $state<ProjectConversation | null>(null);
 
@@ -433,7 +436,7 @@
 		try {
 			await removeConversation(conversation.id);
 			leftProject(conversation);
-			projectsChanged();
+			chatDeleted(convsStore, conversation.id);
 		} catch (err) {
 			failure =
 				err instanceof ApiV3Error && !err.code
@@ -494,7 +497,7 @@
 		} catch (err) {
 			throw new Error(err instanceof Error ? err.message : m["projects.page.delete.failed"]());
 		}
-		projectsChanged();
+		projectDeleted(convsStore, project.id, keepChats);
 		await goto(`${base}/projects`);
 	}
 

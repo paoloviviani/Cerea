@@ -334,3 +334,27 @@ describe("Permissions dialog: no Coordination section", () => {
 		}
 	});
 });
+
+describe("the links in the sheet", () => {
+	it("close it when followed, and not when opened in a new tab", async () => {
+		const onclose = vi.fn();
+		const screen = await mount(RESULT, {
+			mode: "auto",
+			setup: { reviewerAvailable: true, perClass: {} },
+			onclose,
+		} as never);
+		await expect.element(screen.getByTestId("permission-agents-link")).toBeVisible();
+		for (const id of ["permission-agents-link", "permission-review-log-link"]) {
+			const link = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+			// The test page must not navigate.
+			link?.addEventListener("click", (event) => event.preventDefault());
+			link?.dispatchEvent(
+				new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })
+			);
+			const before = onclose.mock.calls.length;
+			link?.click();
+			expect(onclose.mock.calls.length).toBe(before + 1);
+		}
+		expect(onclose).toHaveBeenCalledTimes(2);
+	});
+});

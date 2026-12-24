@@ -47,7 +47,7 @@ browser](browser-use.md). To remove galopin, see [Installing and running galopin
 
 ## Stop using a computer for agents
 
-A computer that also runs coding agents can keep only its connectors: in the Agents sidebar, open the
+A computer that also runs coding agents can keep only its connectors: under **Computers** in the sidebar, open the
 computer's menu and choose **Stop using for agents**. Running sessions and terminals stop, or, if the computer is
 offline, stop when it next connects. Its schedules are switched off, and the computer shows as
 **Connectors only**. Its sessions are not deleted. To turn agents on again, press **Use for agents**
@@ -61,7 +61,7 @@ add coding agents.
 In **Resources → Connectors**, **Remove computer** on the computer's card removes it from Cerea: its
 connectors leave your chats, and it must be enrolled again to come back. On a computer that also runs
 coding agents, removing it ends those agents too. A cloud environment has no button here: delete it in
-the Agents sidebar, which removes its container as well.
+**Computers** in the sidebar, which removes its container as well.
 
 Cerea also asks where you sign in to end that computer's sign-in, also when the computer is off. Whether
 and when that ends it depends on that provider (one without a revocation endpoint is not asked), so if the

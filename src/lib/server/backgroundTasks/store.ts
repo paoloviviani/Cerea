@@ -38,7 +38,7 @@ export class TaskLimitError extends Error {
 	}
 }
 
-/** Tasks of one chat that stay listed; older final ones are dropped by the chat's deletion only. */
+/** Tasks of one chat that are listed, the newest; older ones stay until the chat is deleted. */
 export const MAX_TASKS_PER_CONVERSATION = 50;
 
 export function toView(task: BackgroundTask): BackgroundTaskView {
@@ -123,16 +123,17 @@ export async function getTask(userId: OwnerKey, id: ObjectId): Promise<Backgroun
 	return collections.backgroundTasks.findOne({ _id: id, userId: await ownerFilterValue(userId) });
 }
 
-/** The tasks of one chat, oldest first. */
+/** The newest tasks of one chat, oldest first. */
 export async function listTasks(
 	userId: OwnerKey,
 	conversationId: ObjectId
 ): Promise<BackgroundTask[]> {
-	return collections.backgroundTasks
+	const newest = await collections.backgroundTasks
 		.find({ userId: await ownerFilterValue(userId), conversationId }, { projection: { thread: 0 } })
-		.sort({ createdAt: 1 })
+		.sort({ createdAt: -1 })
 		.limit(MAX_TASKS_PER_CONVERSATION)
-		.toArray() as Promise<BackgroundTask[]>;
+		.toArray();
+	return newest.reverse() as BackgroundTask[];
 }
 
 /** The live run says it is still alive, and learns whether its task is still its own. */

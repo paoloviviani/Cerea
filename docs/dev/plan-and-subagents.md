@@ -107,6 +107,16 @@ erased with it (no TTL, like a background task's thread). It is not the log in
   (`isTurnAlive`) is a 409; the panel offers the menu only once the card reads as finished. The message keeps its card, steps and answer, and
   `nestedAgentCalls` (arguments, no results) expires within its day.
 
+## The `helpers` tool
+
+`builtinTools/helpersTool.ts`, offered where `delegate` is (never to a sub-agent or to code in a
+sandbox): `list`, `archive`, `restore`, `delete` over the chat's sub-agents and, where tasks are on,
+its background tasks, when the user asks. Sub-agents come from the stored `SubAgent` updates of every
+message (all branches, unlike the panel, which lists the visible one) plus the transcript rows of
+calls not yet stored. It uses the panel's own code (`marks.ts`, `backgroundTasks/store.ts`) and
+rules: a working one is refused. No approval card; its wording is in `backgroundTaskPrompt.ts`.
+In a turn nobody sent (a scheduled run or a woken chat, `params.unattended`) `delete` is refused.
+
 ## Approvals
 
 The approval card works by parking the turn and resuming it (`toolApproval.ts`,

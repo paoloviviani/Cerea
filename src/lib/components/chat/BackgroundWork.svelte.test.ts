@@ -11,6 +11,7 @@ import BackgroundTaskPane from "./BackgroundTaskPane.svelte";
 import BackgroundTaskRow from "./BackgroundTaskRow.svelte";
 import { subAgentMarks } from "#lib/stores/subAgentMarks.svelte.ts";
 import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+import { loading } from "#lib/stores/loading.ts";
 import { exportConversation } from "#lib/stores/exportConversation.ts";
 import type { BackgroundTaskDetail, BackgroundTaskView } from "#lib/types/BackgroundTask.ts";
 import type { ScheduleView } from "#lib/types/Schedule.ts";
@@ -296,6 +297,39 @@ describe("A background task's side view", () => {
 
 describe("archiving and deleting a background task", () => {
 	const done = (over: Partial<BackgroundTaskView> = {}) => view({ state: "done", ...over });
+
+	it("reads the tasks again when a turn ends, as the assistant may have changed them", async () => {
+		loading.set(true);
+		api.listChatTasks.mockReset().mockResolvedValue([done()]);
+		const screen = await mount();
+		await expect.element(screen.getByTestId("background-task-row")).toBeInTheDocument();
+		// The assistant archived it during the turn; nothing is working, so nothing polls.
+		api.listChatTasks.mockResolvedValue([done({ archived: true })]);
+		loading.set(false);
+		await expect.element(screen.getByRole("button", { name: "Archived (1)" })).toBeInTheDocument();
+		// Once on opening, once when the turn ended.
+		expect(api.listChatTasks).toHaveBeenCalledTimes(2);
+		screen.unmount();
+	});
+
+	it("keeps an archive error, and leaves the schedules, when a turn ends", async () => {
+		loading.set(true);
+		api.listChatTasks.mockReset().mockResolvedValue([done()]);
+		api.archiveChatTask.mockReset().mockResolvedValue("busy");
+		const screen = await mount();
+		await screen.getByRole("button", { name: "Manage Sky colour" }).click();
+		await screen.getByTestId("entry-archive").click();
+		await expect.element(screen.getByRole("alert")).toBeVisible();
+		const [tasksRead, schedulesRead] = [api.listChatTasks, api.listSchedules].map(
+			(read) => read.mock.calls.length
+		);
+		loading.set(false);
+		await vi.waitFor(() => expect(api.listChatTasks).toHaveBeenCalledTimes(tasksRead + 1));
+		await settled();
+		await expect.element(screen.getByRole("alert")).toBeVisible();
+		expect(api.listSchedules).toHaveBeenCalledTimes(schedulesRead);
+		screen.unmount();
+	});
 
 	it("offers the menu once the task is not working", async () => {
 		api.listChatTasks.mockResolvedValue([view(), done({ id: "t2", title: "Old read" })]);

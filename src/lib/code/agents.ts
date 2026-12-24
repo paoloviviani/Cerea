@@ -1063,3 +1063,12 @@ export async function getAgentGatewayUsage(
 		`/agents/usage?${where(deviceId, { agentId })}${turnQuery(turn, Date.now())}`
 	) as Promise<GatewayUsageResponse>;
 }
+
+/** Which chat started each session, for the sidebar (`/api/v2/code/session-chats`). */
+export async function listSessionChats(): Promise<{
+	links: { deviceId: string; sessionId: string; conversationId: string }[];
+}> {
+	return unwrap(
+		await fetch(`${root()}/session-chats`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
+	);
+}

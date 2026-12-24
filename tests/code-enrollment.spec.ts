@@ -18,7 +18,7 @@ import { routeComputers } from "./computersStub";
  *   machine's own reconnect) appears in the tree once the tab's quiet poll
  *   or its focus refetch runs, with no page reload.
  */
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import type { Page } from "playwright/test";
 import { routeAgent, routeAgents, routeModels, routeModes, routeStream } from "./agentsStub";
 
@@ -31,7 +31,7 @@ const AGENT = "agent_e2e";
  * rail's own "Agents" switch is on — the same click a person makes, not a
  * URL parameter. Every assertion on the device tree needs this first. */
 async function openAgentsPanel(page: Page) {
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 }
 
 const AGENT_SNAPSHOT = {

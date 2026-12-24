@@ -6,7 +6,14 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE, E2E_APP_URL, MOCK_OIDC_ISSUER } from "./fixtures";
+import {
+	test,
+	expect,
+	E2E_APP_BASE,
+	E2E_APP_URL,
+	MOCK_OIDC_ISSUER,
+	openComputers,
+} from "./fixtures";
 import { seedUser } from "./machineHarness";
 import { FakeMachine, type FakeMachineOptions } from "./fake-machine";
 
@@ -36,7 +43,7 @@ async function connectFakeMachine(
 /** Pair the machine, add a workspace and start one session, through the tree. */
 async function pairAndStartSession(page: Page, name: string) {
 	await page.goto(`${E2E_APP_BASE}/code`);
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 	await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 	await page.getByRole("button", { name: "Confirm this computer" }).click();
 	await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
@@ -172,10 +179,10 @@ test.describe("scheduled actions, hermetic", () => {
 
 		// The session the schedule started carries the schedule's marker in the tree.
 		// The old address redirects to the one Schedules page, on its agents filter;
-		// the sidebar is on Chats there until the switch is flipped.
+		// the tree is under the sidebar's Computers branch.
 		await page.goto(`${E2E_APP_BASE}/code?view=schedules`);
 		await expect(page).toHaveURL(/\/tools\/schedules\?kind=agent/);
-		await page.getByTestId("sidebar-view-agents").first().click();
+		await openComputers(page);
 		await expect(page.getByTestId("scheduled-badge").first()).toBeAttached();
 	});
 

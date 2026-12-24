@@ -586,7 +586,7 @@ export interface CodeAgentSession {
 	childSummary?: { children: number; running: number; waiting: number };
 	/** The session that created this one with `session_spawn`, when it did:
 	 * a top-level row that says where it came from, not a subagent. */
-	spawnedBy?: { sessionId: string; title: string };
+	spawnedBy?: { sessionId: string; title: string; computerId?: string };
 }
 
 /** One audited /code action (ADR 0090): who did what, where, never content. */

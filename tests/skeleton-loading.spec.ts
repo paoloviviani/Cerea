@@ -5,7 +5,7 @@
  * The slow endpoint is delayed with `page.route`; the app is reached by client navigation from `/`
  * so the sidebar stays on screen while the page under test loads.
  */
-import { test, expect, seedConversation, E2E_APP_BASE } from "./fixtures.ts";
+import { test, expect, seedConversation, E2E_APP_BASE, openComputers } from "./fixtures.ts";
 import { randomUUID } from "node:crypto";
 import { ObjectId, type Db } from "mongodb";
 import type { Page } from "playwright/test";
@@ -156,7 +156,7 @@ async function connectFakeMachine(sub: string, name: string): Promise<FakeMachin
 
 async function pairAndStartSession(page: Page, name: string) {
 	await page.goto(`${E2E_APP_BASE}/code`);
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 	await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 	await page.getByRole("button", { name: "Confirm this computer" }).click();
 	await page.getByRole("button", { name: "Add a workspace to this computer" }).click();

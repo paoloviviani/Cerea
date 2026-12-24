@@ -129,7 +129,7 @@ export async function confirmLocalMachine(id: string): Promise<void> {
 export async function revokeLocalMachine(id: string): Promise<void> {
 	await call(() => apiV3(`/computers?id=${encodeURIComponent(id)}`, { method: "DELETE" }), {
 		not_found: NO_COMPUTER,
-		conflict: "This is a cloud environment. Delete it from the Agents sidebar.",
+		conflict: "This is a cloud environment. Delete it under Computers in the sidebar.",
 	});
 }
 

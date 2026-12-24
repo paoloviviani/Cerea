@@ -437,7 +437,20 @@
 				})
 			: Promise.resolve();
 
-	async function focusTextarea() {
+	/** A page that opens offers its message box, but not over a field the user is typing in. */
+	async function focusOnArrival() {
+		await focusTextarea(() => {
+			const field = document.activeElement;
+			return (
+				field !== textareaElement &&
+				(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+				// A dialog that navigates is closing: its fields are no longer typed in.
+				!field.closest("[role=dialog]")
+			);
+		});
+	}
+
+	async function focusTextarea(typingElsewhere: () => boolean = () => false) {
 		if (!textareaElement || textareaElement.disabled || isVirtualKeyboard()) return;
 		if (typeof document !== "undefined" && document.activeElement === textareaElement) return;
 
@@ -449,6 +462,7 @@
 		}
 
 		if (!textareaElement || textareaElement.disabled || isVirtualKeyboard()) return;
+		if (typingElsewhere()) return;
 
 		try {
 			textareaElement.focus({ preventScroll: true });
@@ -484,7 +498,7 @@
 	}
 
 	onMount(() => {
-		void focusTextarea();
+		void focusOnArrival();
 		if (typeof document !== "undefined") {
 			document.addEventListener("pagehide", flushDraftPersist);
 			return () => document.removeEventListener("pagehide", flushDraftPersist);
@@ -586,7 +600,7 @@
 		if (shallow && type === "goto") return;
 
 		cancelDictation();
-		void focusTextarea();
+		void focusOnArrival();
 	});
 
 	// Dictation with the browser's speech recognition. The button exists only

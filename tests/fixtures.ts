@@ -449,6 +449,20 @@ export async function waitForHydration(page: Page): Promise<void> {
 }
 
 /**
+ * Open the sidebar's Computers branch (closed until the user opens it): the machine tree, with
+ * pairing and every machine action. Retried because a click before hydration is lost.
+ */
+export async function openComputers(page: Page): Promise<void> {
+	const chevron = page.getByRole("button", { name: /^(Expand|Collapse) Computers$/ });
+	await expect(async () => {
+		if ((await chevron.getAttribute("aria-expanded", { timeout: 1000 })) !== "true") {
+			await chevron.click({ timeout: 1000 });
+		}
+		await expect(chevron).toHaveAttribute("aria-expanded", "true", { timeout: 1000 });
+	}).toPass({ timeout: 20_000 });
+}
+
+/**
  * `goto` and `reload` resolve on the `load` event, which fires while the server-rendered page is
  * already visible but not yet interactive: a click in that gap hits markup with no handler and is
  * lost. (The shell used to hold `load` back with an <img> logo, which hid the race.) The root layout

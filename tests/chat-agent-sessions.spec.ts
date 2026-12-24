@@ -15,7 +15,14 @@ import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import superjson from "superjson";
 import type { Locator, Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE, E2E_APP_URL, type MockOpenAIControl } from "./fixtures";
+import {
+	test,
+	expect,
+	E2E_APP_BASE,
+	E2E_APP_URL,
+	type MockOpenAIControl,
+	openComputers,
+} from "./fixtures";
 import type { ScenarioSelector } from "./mock-openai";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
@@ -68,7 +75,7 @@ test.describe("chat drives agent sessions: real machine", () => {
 		const started = await startMachine({ sub });
 		machine = started;
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByText(started.name)).toBeVisible({ timeout: 90_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();

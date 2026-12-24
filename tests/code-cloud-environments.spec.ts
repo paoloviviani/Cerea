@@ -7,14 +7,14 @@
  * stop, the limit of three (said when pressed), Delete behind its inline confirmation, and the sign-in notice.
  */
 import type { Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { seedUser } from "./machineHarness";
 import type { FakeMachine } from "./fake-machine";
 import { SUB, connectEnvironment, control, managerState, seedGrant } from "./cloudHarness";
 
 async function openPanel(page: Page) {
 	await page.goto(`${E2E_APP_BASE}/code`);
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 }
 
 const createButton = (page: Page) => page.getByTestId("cloud-create").first();

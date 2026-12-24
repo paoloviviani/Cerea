@@ -12,6 +12,7 @@ import {
 	E2E_APP_URL,
 	MOCK_OIDC_ISSUER,
 	type TestSession,
+	openComputers,
 } from "../../tests/fixtures.ts";
 import { seedUser } from "../../tests/machineHarness.ts";
 import { ownerKeys } from "../../src/lib/server/identity/ownerKeys.ts";
@@ -242,7 +243,7 @@ export async function connectFake(
 
 export async function confirmPairing(page: Page, name: string) {
 	await page.goto(`${E2E_APP_BASE}/code`);
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 	await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 	await page.getByRole("button", { name: "Confirm this computer" }).click();
 	await expect(page.getByRole("button", { name: "Confirm this computer" })).toHaveCount(0);

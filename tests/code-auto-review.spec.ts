@@ -20,6 +20,7 @@ import {
 	MOCK_OIDC_ISSUER,
 	MOCK_OPENAI_BASE_URL,
 	MOCK_OPENAI_ORIGIN,
+	openComputers,
 } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
@@ -210,7 +211,7 @@ test.describe("Auto with a reviewer", () => {
 		machine = await startMachine({ sub, cerea: REVIEW_URL });
 
 		await page.goto(`${REVIEW_URL}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByText(machine.name)).toBeVisible({ timeout: 90_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
