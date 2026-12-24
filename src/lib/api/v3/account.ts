@@ -116,7 +116,7 @@ export const createShareEndpoint = defineEndpoint({
 	method: "POST",
 	path: "/api/v3/shares",
 	summary:
-		"Makes a public link to one artifact of the user's: **everyone in the chosen audience who has the address can see a frozen copy of that version**, its title, and the user's name. Nothing else of the chat is shown, and later versions are not until the link is moved to them. An artifact has one live link: a repeat answers `conflict` (the first answer's address cannot be read again, so replace it with `rotate`). Up to 200 live links.",
+		"Makes a public link to one artifact of the user's: **everyone in the chosen audience who has the address can see a frozen copy of that version**, its title, and the user's name. Nothing else of the chat is shown, and later versions are not until the link is moved to them. An artifact has one live link: a repeat answers `conflict` (the first answer's address cannot be read again, so replace it with `rotate`). Up to 200 live links. For an agent's file (`kind` `agent`), an app needs a sign-in from the last 7 days (`reauth_required`).",
 	body: create,
 	maxBodyBytes: 8192,
 	status: 201,
@@ -132,7 +132,7 @@ export const updateShareEndpoint = defineEndpoint({
 	method: "PATCH",
 	path: "/api/v3/shares/{id}",
 	summary:
-		"Changes a link; only the fields sent. A new `audience`, or `rotate`, makes a new address (in `url`) and ends the old one. `toLatest` **shows the artifact's latest version to everyone who has the link**. An expired link can be given a new expiry; a revoked one cannot be brought back.",
+		"Changes a link; only the fields sent. A new `audience`, or `rotate`, makes a new address (in `url`) and ends the old one. `toLatest` **shows the artifact's latest version to everyone who has the link**. An expired link can be given a new expiry; a revoked one cannot be brought back. `toLatest` on a link to an agent's file needs an app to have signed in within the last 7 days (`reauth_required`).",
 	params: shareParams,
 	body: z.object({
 		audience: linkOptions.audience.describe(AUDIENCE),

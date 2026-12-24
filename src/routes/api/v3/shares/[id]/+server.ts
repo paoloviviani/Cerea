@@ -1,8 +1,8 @@
 import { revokeShareEndpoint, updateShareEndpoint } from "#lib/api/v3/account.ts";
 import { objectIdFrom, signedIn } from "#lib/server/api/v3/owned.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
-import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
-import { linkItem, sharing } from "#lib/server/api/v3/shares.ts";
+import { apiMethodNotAllowed, apiRoute, requireRecentSignIn } from "#lib/server/api/v3/route.ts";
+import { isAgentFileLink, linkItem, sharing } from "#lib/server/api/v3/shares.ts";
 import { revokeShare, updateShare } from "#lib/server/sharing/shares.ts";
 import { sharedOnAppOrigin, shareUrl } from "#lib/server/sharing/urls.ts";
 
@@ -12,6 +12,10 @@ export const PATCH = apiRoute(updateShareEndpoint, async ({ locals, params, body
 	const user = signedIn(locals);
 	const id = objectIdFrom(params.id);
 	if (!id) throw noLink();
+	// Moving an agent file's link shows more of it: as for making one.
+	if (body.toLatest && locals.appSignIn && (await isAgentFileLink(user._id, id))) {
+		requireRecentSignIn(locals);
+	}
 	const changed = await sharing(updateShare(user, id, body));
 	return {
 		share: linkItem(changed.listing),

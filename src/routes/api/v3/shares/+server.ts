@@ -3,7 +3,7 @@ import { createShareEndpoint, listSharesEndpoint } from "#lib/api/v3/account.ts"
 import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
 import { objectIdFrom, signedIn } from "#lib/server/api/v3/owned.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
-import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
+import { apiMethodNotAllowed, apiRoute, requireRecentSignIn } from "#lib/server/api/v3/route.ts";
 import { linkItem, sharing } from "#lib/server/api/v3/shares.ts";
 import { requireCodeAgents } from "#lib/server/codeDevices.ts";
 import { sharingEnabled } from "#lib/server/sharing/settings.ts";
@@ -32,6 +32,8 @@ export const POST = apiRoute(createShareEndpoint, async ({ locals, body }) => {
 	const { audience, expiryDays } = body;
 	let making;
 	if (body.kind === "agent") {
+		// An agent's file is behind a recent sign-in; an app is held to it here too.
+		if (locals.appSignIn) requireRecentSignIn(locals);
 		// The same gate as every other route over an agent's files.
 		await requireCodeAgents(locals);
 		making = createAgentShare(user, {

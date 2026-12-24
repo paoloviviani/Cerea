@@ -18,6 +18,10 @@ vi.mock("#lib/server/gatewaySession.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/gatewaySession.ts")>()),
 	gatewaySessionCheck: async () => undefined,
 }));
+vi.mock("#lib/server/codeDevices.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/codeDevices.ts")>()),
+	requireCodeAgents: async () => {},
+}));
 vi.mock("#lib/server/usage/registry.ts", () => ({
 	usageProviders: [{ id: "p", isEnabled: () => state.usageOn, getReport: state.report }],
 }));
@@ -115,6 +119,39 @@ describe("/api/v3/shares", () => {
 		expect((await revoke(who.app, id)).status).toBe(204);
 		expect((await revoke(who.app, id)).status).toBe(404);
 		expect((await list(who.app)).items[0].status).toBe("revoked");
+	});
+
+	it("asks an app for a recent sign-in to show more of an agent's file", async () => {
+		const who = await testCaller();
+		const stale = { authTime: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) };
+		const agent = {
+			kind: "agent",
+			fileId: new ObjectId().toString(),
+			sha256: "a".repeat(64),
+			type: "markdown",
+		};
+		const make = (as: Caller, locals?: Partial<App.Locals>) =>
+			as(shares.POST, "/api/v3/shares", { method: "POST", body: agent, locals });
+		expect((await json(await make(who.app, stale))).code).toBe("reauth_required");
+		// No such file: what matters is that the sign-in did not stop these.
+		expect((await make(who.app)).status).toBe(404);
+		expect((await make(who.web, stale)).status).toBe(404);
+
+		const id = (await json(await create(who.app, textLink(await chatOf(who))))).share.id as string;
+		const move = (body: object) =>
+			who.app(share.PATCH, `/api/v3/shares/${id}`, {
+				method: "PATCH",
+				params: { id },
+				body,
+				locals: stale,
+			});
+		expect((await move({ toLatest: true })).status).toBe(200);
+		await collections.sharedArtifacts.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { agent: { fileId: new ObjectId() } } }
+		);
+		expect((await json(await move({ toLatest: true }))).code).toBe("reauth_required");
+		expect((await move({ expiryDays: 7 })).status).toBe(200);
 	});
 
 	it("pages the list", async () => {
