@@ -226,9 +226,9 @@ describe("GET /api/v3/projects", () => {
 			return listProjectsEndpoint.response.parse(JSON.parse(text));
 		};
 		const first = await page("?limit=1");
-		expect(first.items).toEqual([{ id: given, name: "Given", shared: true, role: "member" }]);
+		expect(first.items).toMatchObject([{ id: given, name: "Given", shared: true, role: "member" }]);
 		const second = await page(`?limit=1&cursor=${first.nextCursor}`);
-		expect(second.items).toEqual([{ id: old, name: "Old", shared: false, role: "owner" }]);
+		expect(second.items).toMatchObject([{ id: old, name: "Old", shared: false, role: "owner" }]);
 		expect(second.nextCursor).toBeNull();
 	});
 

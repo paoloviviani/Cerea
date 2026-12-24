@@ -53,3 +53,37 @@ export function pageById<T>(
 			last && rest.length > page.length ? encodeCursor(list, key, { after: idOf(last) }) : null,
 	};
 }
+
+const creation = z.object({ createdAt: z.string(), id: z.string() });
+
+/**
+ * A page of a list oldest first, the id settling two of one moment. The cursor means "after this
+ * position", so items removed between pages move nothing past it.
+ */
+export function pageByCreation<T extends z.infer<typeof creation>>(
+	list: string,
+	items: readonly T[],
+	{ cursor, limit }: { cursor?: string; limit: number }
+): { items: T[]; nextCursor: string | null } {
+	const order = (a: z.infer<typeof creation>, b: z.infer<typeof creation>) =>
+		a.createdAt < b.createdAt
+			? -1
+			: a.createdAt > b.createdAt
+				? 1
+				: a.id < b.id
+					? -1
+					: a.id > b.id
+						? 1
+						: 0;
+	const after = cursor ? decodeCursor(list, creation, cursor) : null;
+	const rest = items.filter((item) => !after || order(item, after) > 0).sort(order);
+	const page = rest.slice(0, limit);
+	const last = page.at(-1);
+	return {
+		items: page,
+		nextCursor:
+			last && rest.length > page.length
+				? encodeCursor(list, creation, { createdAt: last.createdAt, id: last.id })
+				: null,
+	};
+}
