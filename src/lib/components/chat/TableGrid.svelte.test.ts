@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import TableGrid from "./TableGrid.svelte";
@@ -147,5 +147,44 @@ describe("TableGrid hand editing", () => {
 		// lock is still on, and the note must not vanish with the old grid.
 		const screen = await render(TableGrid, { content: csv, onsave: async () => {}, locked: true });
 		await expect.element(screen.getByTestId("table-locked-note")).toBeInTheDocument();
+	});
+});
+
+describe("TableGrid export to Excel", () => {
+	const realFetch = globalThis.fetch;
+	afterEach(() => {
+		vi.stubGlobal("fetch", realFetch);
+		vi.restoreAllMocks();
+	});
+
+	function stub(tableXlsx: boolean) {
+		const sent: { url: string; body: unknown }[] = [];
+		vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+			if (String(url).endsWith("/api/v3/me")) return Response.json({ features: { tableXlsx } });
+			if (String(url).endsWith("/api/v3/tables/xlsx")) {
+				sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+				return new Response("workbook");
+			}
+			return realFetch(url, init);
+		});
+		return sent;
+	}
+
+	it("asks /me whether it can, and sends the table to the public API", async () => {
+		await page.viewport(1200, 700);
+		const sent = stub(true);
+		vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+		const screen = await render(TableGrid, { content: "A,B\n1,2\n", title: "Stock" });
+		await screen.getByTestId("table-export-excel").click();
+		await vi.waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0].body).toEqual({ content: "A,B\n1,2\n", title: "Stock" });
+	});
+
+	it("offers no export where the server cannot make one", async () => {
+		await page.viewport(1200, 700);
+		stub(false);
+		const screen = await render(TableGrid, { content: "A,B\n1,2\n" });
+		await expect.element(screen.getByTestId("table-grid")).toBeInTheDocument();
+		expect(screen.container.querySelector('[data-testid="table-export-excel"]')).toBeNull();
 	});
 });

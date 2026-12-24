@@ -948,7 +948,7 @@
 
 	/** The organisation logo, from its own small endpoint rather than the page data. */
 	function loadOrgLogo(): Promise<string | undefined> {
-		return cachedLogo("org", () => imageDataUrl(`${base}/api/v2/slides/logo`));
+		return cachedLogo("org", () => imageDataUrl(`${base}/api/v3/slides/logo`));
 	}
 
 	function download() {
