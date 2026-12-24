@@ -542,6 +542,22 @@ describe("paging while removing", () => {
 });
 
 describe("what a failed document says", () => {
+	it("tells the web interface the reason as stored, and an app Cerea's own words", async () => {
+		const id = await makeBase();
+		const documentId = await addNote(id);
+		const reason = "upstream http://10.0.0.5:8000/v1/embeddings refused the connection";
+		await collections.knowledgeDocuments.updateOne(
+			{ _id: new ObjectId(documentId) },
+			{ $set: { status: "failed", error: reason } }
+		);
+		const read = (who: Caller["app"]) =>
+			ask(who, documents.GET, at(id, "/documents"), { params: { id } });
+		expect((await read(owner.web)).body.items[0].error).toBe(reason);
+		expect((await read(owner.app)).body.items[0].error).toBe(
+			"This document could not be prepared for search. Try again, or ask an administrator."
+		);
+	});
+
 	it("keeps a gateway's own words out of the answer", async () => {
 		const id = await makeBase();
 		const documentId = await addNote(id);
