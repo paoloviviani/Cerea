@@ -453,6 +453,28 @@ jobs:
             [ -z "$(ssh -G example.org 2>/dev/null | grep -i ^proxycommand)" ]
             HTTPS_PROXY=http://172.29.240.2:3128 ssh -G example.org 2>/dev/null | grep -qi "^proxycommand cerea-ssh-proxy %h %p"
             cerea-ssh-proxy --active && exit 1 || true'
+      # The real entrypoint, as the container's user, on an empty volume and on one an earlier image
+      # left. With no enrolment code it prepares the browsers and then exits with 3.
+      - name: Smoke test the entrypoint
+        run: |
+          start() {
+            rc=0
+            docker run --rm --network none -u 1000 -v "$1:/home/galopin" galopin-hosted:smoke || rc=$?
+            [ "$rc" -eq 3 ] || { echo "::error::the entrypoint ended with $rc"; return 1; }
+          }
+          look() { docker run --rm --network none -u 1000 -v "$1:/home/galopin" --entrypoint bash galopin-hosted:smoke -ec "$2"; }
+          linked='d=$(echo ~/.cache/ms-playwright/chromium-*); test -L "$d"; test -d "$d/"'
+          docker volume create hosted-empty >/dev/null
+          start hosted-empty
+          look hosted-empty "$linked"
+          docker volume create hosted-old >/dev/null
+          look hosted-old 'o=~/.config/galopin/browser/ms-playwright; mkdir -p "$o/firefox-1"; echo mine > "$o/firefox-1/marker"
+            ln -s /opt/galopin-seed/galopin/browser/ms-playwright/chromium-1 "$o/chromium-1"'
+          start hosted-old
+          look hosted-old "$linked"'
+            [ "$(cat ~/.cache/ms-playwright/firefox-1/marker)" = mine ]
+            test ! -e ~/.config/galopin/browser/ms-playwright'
+          docker volume rm hosted-empty hosted-old >/dev/null
       - name: The galopin.version label matches the release
         run: test "$(docker image inspect -f '{{ index .Config.Labels "galopin.version" }}' galopin-hosted:smoke)" = "${{ steps.ver.outputs.v }}"
       - id: build
