@@ -56,6 +56,7 @@ const { cleanupTestData, createTestConversation } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
 const { takeUploads } = await import("#lib/server/uploads/userUploads.ts");
 const { testCaller } = await import("./appCaller.ts");
+const { toolRunPage } = await import("../tools.ts");
 const { GatewayCallFailed } = await import("#lib/server/gatewayServer.ts");
 const uploads = await import("../../../../../routes/api/v3/uploads/+server.ts");
 const upload = await import("../../../../../routes/api/v3/uploads/[id]/+server.ts");
@@ -454,6 +455,13 @@ describe("/api/v3/tools", () => {
 		expect((await history(who.app, `tool=transcription&cursor=${first.nextCursor}`)).status).toBe(
 			400
 		);
+
+		// The page's load hands the web a first page whose cursor the list takes.
+		const page = await toolRunPage(who.user._id, "extraction", { limit: 2 });
+		const after = await json(
+			await history(who.web, `tool=extraction&limit=2&cursor=${page.nextCursor}`)
+		);
+		expect(after.items.map((item: { id: string }) => item.id)).toEqual([ids[0]]);
 
 		const detail = await json(await entry(who.web, ids[0]));
 		expect(detail).toMatchObject({
