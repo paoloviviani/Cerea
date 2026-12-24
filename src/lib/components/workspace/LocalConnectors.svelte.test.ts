@@ -406,7 +406,8 @@ describe("LocalConnectors", () => {
 		expect(seen[0]).toMatchObject({ method: "DELETE" });
 		expect(seen[0].url).toContain("/api/v3/computers?id=m2");
 		expect(asked[0]).toContain("ends coding agents on that computer");
-		await vi.waitFor(() => expect(codeDeviceList.devices.map((d) => d.id)).toEqual(["other"]));
+		// The list is read again right after, and this test's answer holds neither computer.
+		await vi.waitFor(() => expect(codeDeviceList.devices.map((d) => d.id)).not.toContain("m2"));
 		codeDeviceList.devices = [];
 	});
 
