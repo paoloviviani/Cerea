@@ -198,4 +198,20 @@ func (b *Backend) replyGalopinAsk(workspaceDir, sessionID, requestID string, dec
 	return nil
 }
 
+// dismissAsks refuses every ask of galopin's own held for a session (its turn was stopped), so a
+// late answer cannot run a call of the stopped turn, whether or not the engine aborts that call.
+func (b *Backend) dismissAsks(workspaceDir, sessionID string) {
+	b.tools.mu.Lock()
+	var ids []string
+	for id, pa := range b.tools.asks {
+		if pa.sessionID == sessionID {
+			ids = append(ids, id)
+		}
+	}
+	b.tools.mu.Unlock()
+	for _, id := range ids {
+		_ = b.replyGalopinAsk(workspaceDir, sessionID, id, backend.DecisionReject, "the turn was stopped")
+	}
+}
+
 func isGalopinAsk(id string) bool { return strings.HasPrefix(id, galopinAskPrefix) }

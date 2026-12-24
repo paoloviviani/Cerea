@@ -236,7 +236,10 @@ async function storeDeliverableOnce(
 		await collections.codeExecutionOutputs.updateOne(
 			{ _id: rowId },
 			{
-				$set: { ...(withheld ? { withheld } : {}), ...(appSave ? { latestAt: new Date() } : {}) },
+				$set: {
+					...(withheld ? { withheld } : {}),
+					...(appSave ? { latestAt: await currentFrom(conversationId, name) } : {}),
+				},
 				// The user came back to it: it is theirs now, no reply may rewrite it, it is no side
 				// version, and the assistant has not been told of this.
 				...(appSave
@@ -915,8 +918,22 @@ export async function markCurrentVersion(
 	await collections.codeExecutionOutputs.updateOne(
 		{ conversationId, name, sha256 },
 		// Made current, it is no longer kept beside another.
-		{ $set: { latestAt: new Date() }, $unset: { sideVersion: "" } }
+		{ $set: { latestAt: await currentFrom(conversationId, name) }, $unset: { sideVersion: "" } }
 	);
+}
+
+/**
+ * The time that puts a version of `name` on top: now, or just after the newest one where that is not
+ * later (recorded in the same millisecond, or by a server whose clock is ahead). On a tie the other
+ * version would count as current, and "Delete older versions" would delete this one.
+ */
+async function currentFrom(conversationId: Conversation["_id"], name: string): Promise<Date> {
+	const rows = await collections.codeExecutionOutputs
+		.find({ conversationId, name })
+		.project<{ latestAt?: Date | null; createdAt: Date }>({ latestAt: 1, createdAt: 1 })
+		.toArray();
+	const newest = Math.max(0, ...rows.map((row) => (row.latestAt ?? row.createdAt).getTime()));
+	return new Date(Math.max(Date.now(), newest + 1));
 }
 
 /**
