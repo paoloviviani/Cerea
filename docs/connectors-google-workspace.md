@@ -80,7 +80,7 @@ Under **Google Auth Platform → Clients**, create a client:
 
 ### 4. For Google Chat: a Chat app
 
-Sending messages needs a Chat app in the same project; reading does not. Open **Google Chat API → Manage → Configuration**, enter a name (`Chat MCP`), an avatar URL and a description, turn off **Enable interactive features**, and save. This needs a Google Workspace account.
+Sending messages needs a Chat app in the same project, also after the personal setup; reading does not. Open **Google Chat API → Manage → Configuration**, enter a name (`Chat MCP`), an avatar URL and a description, turn off **Enable interactive features**, and save. This needs a Google Workspace account.
 
 ## Add the connectors in Cerea
 
@@ -89,7 +89,7 @@ Add each product by its URL, for yourself under **Resources → Connectors → A
 1. Enter a name and the server URL from the table above.
 2. Choose **Sign in with my own app details (advanced)** and enter the client ID and secret. On an administrator's connector, these are under **Add app details** once it is added.
 3. In **Scopes**, enter the product's [scopes](#scopes). Don't leave the field empty: Cerea then asks for everything the server offers, which for Gmail includes full access to the mailbox.
-4. Save, choose **Sign in**, and accept Google's consent screen.
+4. Save. Each user, administrators included, then chooses **Sign in** under **Resources → Connectors** and accepts Google's consent screen.
 
 If you change the scopes later, every user has to sign in again.
 
@@ -97,7 +97,7 @@ These servers can't be set in `MCP_SERVERS`, which has no sign-in per user.
 
 ### Scopes
 
-These allow reading and writing. To allow reading only, keep the ones that end in `.readonly`.
+These allow reading and writing. To allow reading only, leave out `gmail.compose`, `drive.file`, `documents`, `spreadsheets`, `presentations`, `calendar.events`, `chat.messages.create` and `tasks`.
 
 **Gmail**
 
@@ -181,7 +181,7 @@ Google's servers ask for approval themselves before sensitive actions, such as s
 
 In a scheduled chat there is nobody to answer. For those, you can add the server with `/mcp/v1self` at the end instead of `/mcp/v1`: it leaves out the tools that always need an answer. The People API has no such address.
 
-At no cost, a Google Cloud project gets up to 5,000 requests a day for each product, shared by all its users ([quotas](https://developers.google.com/workspace/guides/quota-usage-tiers)).
+At no cost, a Google Cloud project gets up to 5,000 requests a day for each product, shared by all its users. Some tools count as several requests ([quotas](https://developers.google.com/workspace/guides/quota-usage-tiers)).
 
 Google Workspace administrators can restrict what agents may do in their organization, and those rules win over a user's approval.
 
@@ -203,7 +203,7 @@ Treat mail, documents and messages as untrusted: they can contain text written t
 
 | Symptom                                         | What to check                                                                                                                     |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Cerea says that no sign-in is needed            | Update Cerea, then use **Check** on the connector. If it still says so, remove the connector and add it again.                    |
+| Cerea says that no sign-in is needed            | Update Cerea, then use **Check** on the connector, or **Re-check** under **Administration → Connectors**.                         |
 | `redirect_uri_mismatch`                         | The redirect URI in Google's client must be exactly the callback address shown in Cerea's form.                                   |
 | Tools are listed, but calls say `invalid token` | Select **Use this client for an AI-powered agent** on the OAuth client. If an existing client doesn't offer it, create a new one. |
 | **Sign in** is disabled                         | The connector has no client ID and secret yet.                                                                                    |
@@ -214,7 +214,7 @@ Treat mail, documents and messages as untrusted: they can contain text written t
 
 ## One server for all of Google Workspace
 
-[`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp) (MIT license, Python) is a community project, not Google's: one server with more than 120 tools for Gmail, Drive, Calendar, Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat and Apps Script. It calls Google's APIs with your own OAuth client, set up as above but with the server's own callback address instead of Cerea's.
+[`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp) (MIT license, Python) is a community project, not Google's: one server with more than 120 tools for Gmail, Drive, Calendar, Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat and Apps Script. It calls Google's APIs with your own OAuth client, set up as above with these differences: use the server's own callback address instead of Cerea's, leave **Use this client for an AI-powered agent** off, and enable the APIs that its [README](https://github.com/taylorwilsdon/google_workspace_mcp#readme) lists for your products. Tasks, Forms and Apps Script each need one that is not in the command above.
 
 - **Fewer tools:** `--tool-tier core`, `extended` or `complete`; `--tools gmail drive calendar` for some products only; `--read-only`.
 - **Google's rules:** from 1 February 2027, Google requires outside AI agents to use its own servers instead of its APIs. Use inside your own organization is exempt. Read Google's [usage tiers and terms](https://developers.google.com/workspace/guides/quota-usage-tiers) before you rely on this server.

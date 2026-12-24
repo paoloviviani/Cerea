@@ -924,8 +924,9 @@
 									<LucidePencil class="size-3" />
 									{m["admin.connectors.edit"]()}
 								</button>
-								{#if connector.auth === "oauth"}
-									<!-- Asks the server again how it signs people in: the repair for a changed address. -->
+								{#if connector.auth === "oauth" || connector.auth === "none"}
+									<!-- Asks the server again how it signs users in: the repair for a changed address,
+									     and for a server that was taken for one without a sign-in. -->
 									<button
 										type="button"
 										onclick={() => recheck(connector, "reprobe")}
@@ -935,6 +936,8 @@
 									>
 										{m["admin.connectors.recheck"]()}
 									</button>
+								{/if}
+								{#if connector.auth === "oauth"}
 									{#if !connector.canAuthorize}
 										<button
 											type="button"

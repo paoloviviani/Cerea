@@ -8,7 +8,7 @@ Which one fits depends on the account:
 
 | You have                                              | Use                                                                        | Needs                                                                                             |
 | ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| A work or school account, and Microsoft's own service | [Work IQ](#work-iq-microsofts-own-server)                                  | A Microsoft 365 administrator; Microsoft bills it by use                                          |
+| A work or school account, and Microsoft's own service | [Work IQ](#work-iq-microsofts-own-server)                                  | A Global Administrator, once; Microsoft bills it by use                                           |
 | A work or school account, without Work IQ             | [Softeria ms-365-mcp-server](#softeria-ms-365-mcp-server)                  | On your computer: nothing else, if your organization allows it. Hosted: an app in Microsoft Entra |
 | A personal account (Outlook.com, Hotmail, Live)       | [Softeria ms-365-mcp-server](#softeria-ms-365-mcp-server) on your computer | Nothing else                                                                                      |
 | A personal account, mail and calendar only            | [outlook-mcp](#personal-accounts-mpalermitioutlook-mcp) on your computer   | Your own app in Azure                                                                             |
@@ -24,16 +24,16 @@ Which one fits depends on the account:
 
 **What it costs.** Use from Cerea is billed in Copilot Credits, also for users who have a Microsoft 365 Copilot licence. An administrator sets a budget for the users in the Microsoft 365 admin center.
 
-**Reading only, by default.** Microsoft blocks creating, changing, deleting and sending until an administrator allows it, under **Agents → Tools → Work IQ MCP → Policy** in the [Microsoft 365 admin center](https://admin.microsoft.com). A change there applies to the whole organization.
+**Reading only, by default.** The permission below covers reading and writing, but Microsoft's policy blocks creating, changing, deleting and sending until an administrator allows it, under **Agents → Tools → Work IQ MCP → Policy** in the [Microsoft 365 admin center](https://admin.microsoft.com). A change there applies to the whole organization and can take 24 hours.
 
 ### Set it up in Microsoft 365
 
-A Microsoft 365 administrator does this once:
+A Global Administrator does this once:
 
 1. [Enable Work IQ](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq) for the organization, with a billing plan that covers the users.
-2. In the [Entra admin center](https://entra.microsoft.com), under **App registrations → New registration**, register an app for this organization only (single tenant). As **Redirect URI**, choose **Web** and enter Cerea's callback address, `https://<your Cerea address>/chat/mcp/callback`. The connector's form in Cerea shows it.
+2. In the [Entra admin center](https://entra.microsoft.com), under **App registrations → New registration**, register an app. Under **Supported account types**, choose accounts in any organization (multitenant): Work IQ sends users to Microsoft's sign-in page for all organizations, which refuses a single-tenant app. If the page offers to allow only certain tenants, allow only yours. As **Redirect URI**, choose **Web** and enter Cerea's callback address, `https://<your Cerea address>/chat/mcp/callback`. The connector's form in Cerea shows it.
 3. Under **API permissions → Add a permission → APIs my organization uses**, search for `fdcc1f02-fc51-4226-8753-f668596af7f7` (Work IQ), and add the delegated permission **WorkIQAgent.Ask**. Then **Grant admin consent**.
-4. Under **Certificates & secrets**, create a client secret and copy its **Value**. Note when it expires: sign-ins stop working then.
+4. Under **Certificates & secrets**, create a client secret and copy its **Value**. Note when it expires: sign-ins stop working then. To change the secret in Cerea, remove the connector and add it again.
 5. Copy the **Application (client) ID** from the app's overview.
 
 ### Add it in Cerea
@@ -49,9 +49,16 @@ Under **Administration → Connectors** for everyone, or **Resources → Connect
    api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask
    ```
 
-4. Save. Each user then chooses **Sign in** and uses their work account.
+4. Save. Each user then chooses **Sign in** under **Resources → Connectors** and uses their work account.
 
-If sign-in fails with `AADSTS50011`, the redirect URI in Entra is not exactly Cerea's callback address.
+If something fails:
+
+| Message                                | What to check                                                                                                                                                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AADSTS50011`                          | The redirect URI in Entra is not exactly Cerea's callback address.                                                                                                                                                              |
+| `AADSTS50194`                          | The app is registered for one organization only. Make it multitenant.                                                                                                                                                           |
+| "Need admin approval"                  | Admin consent is missing: see step 3 above.                                                                                                                                                                                     |
+| Signed in, but reading data is refused | Add Microsoft's [`WorkIQ.Read`](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions) permission in Entra, with consent, and `api://workiq.svc.cloud.microsoft/WorkIQ.Read` to **Scopes**. |
 
 !!! info "The separate mail, calendar and Teams servers"
 
@@ -69,7 +76,7 @@ If sign-in fails with `AADSTS50011`, the redirect URI in Entra is not exactly Ce
 Run it as a [local connector](local-connectors.md), so the sign-in stays on your computer. Sign in once, with the link and code it prints:
 
 ```sh
-npx -y @softeria/ms-365-mcp-server --login
+MS365_MCP_TENANT_ID=consumers npx -y @softeria/ms-365-mcp-server --login
 ```
 
 Then, in galopin's `mcp.json`:
@@ -80,13 +87,14 @@ Then, in galopin's `mcp.json`:
 		"microsoft": {
 			"command": "npx",
 			"args": ["-y", "@softeria/ms-365-mcp-server", "--preset", "mail,calendar,files"],
+			"env": { "MS365_MCP_TENANT_ID": "consumers" },
 			"description": "Outlook mail, calendar and OneDrive"
 		}
 	}
 }
 ```
 
-For a work or school account, add `--org-mode` to both. If your organization refuses the built-in app, register your own in Entra and set `MS365_MCP_CLIENT_ID` and `MS365_MCP_TENANT_ID` under `env`.
+`consumers` is for a personal account; without it, the sign-in ends after about an hour. For a work or school account, leave it out and add `--org-mode` to both. If your organization refuses the built-in app, register your own in Entra and set `MS365_MCP_CLIENT_ID` and `MS365_MCP_TENANT_ID` under `env`.
 
 ### Hosted, for several users
 

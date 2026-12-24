@@ -6,6 +6,7 @@ import {
 	isGoogle,
 	parseScopes,
 	requestedScopes,
+	offlineAccessNeedsConsentPrompt,
 	sendsResource,
 	validateScopes,
 } from "./providerQuirks";
@@ -55,6 +56,19 @@ describe("provider quirks", () => {
 		expect(sendsResource(GOOGLE)).toBe(false);
 		expect(sendsResource(ENTRA)).toBe(false);
 		expect(sendsResource(OTHER)).toBe(true);
+	});
+
+	it("keeps the resource indicator on Entra ID's older endpoints, which need it", () => {
+		expect(
+			sendsResource({
+				tokenEndpoint: "https://login.microsoftonline.com/organizations/oauth2/token",
+			})
+		).toBe(true);
+	});
+
+	it("does not ask for consent again at Entra ID", () => {
+		expect(offlineAccessNeedsConsentPrompt(ENTRA)).toBe(false);
+		expect(offlineAccessNeedsConsentPrompt(OTHER)).toBe(true);
 	});
 
 	it("requests the connector's scopes, else the advertised ones, else none", () => {

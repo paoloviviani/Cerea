@@ -55,15 +55,23 @@ async function json(
 	url: string,
 	fetcher: typeof ssrfSafeFetch = ssrfSafeFetch
 ): Promise<Record<string, unknown> | null> {
+	return (await fetchJson(url, fetcher)).body;
+}
+
+/** `absent` is a plain 404: the address answers and there is nothing there, unlike a failure. */
+async function fetchJson(
+	url: string,
+	fetcher: typeof ssrfSafeFetch
+): Promise<{ body: Record<string, unknown> | null; absent: boolean }> {
 	try {
 		const response = await fetcher(url, {
 			headers: { accept: "application/json", "user-agent": AGENT },
 			signal: AbortSignal.timeout(15_000),
 		});
-		if (!response.ok) return null;
-		return (await response.json()) as Record<string, unknown>;
+		if (!response.ok) return { body: null, absent: response.status === 404 };
+		return { body: (await response.json()) as Record<string, unknown>, absent: false };
 	} catch {
-		return null;
+		return { body: null, absent: false };
 	}
 }
 
@@ -141,12 +149,22 @@ export async function probe(endpoint: string): Promise<Probe> {
 
 	const documents = resourceMetadataUrls(response.headers.get("www-authenticate"), endpoint);
 	let resourceDoc: Record<string, unknown> | null = null;
+	let absent = true;
 	for (const candidate of documents) {
-		resourceDoc = await json(candidate, mcpFetch);
-		if (resourceDoc) break;
+		const found = await fetchJson(candidate, mcpFetch);
+		absent &&= found.absent;
+		// Some servers answer any address with a document of their own: keep
+		// looking for one that names an authorization server.
+		resourceDoc = found.body ?? resourceDoc;
+		if (Array.isArray(found.body?.authorization_servers)) break;
 	}
 	if (!resourceDoc) {
-		if (!challenged) return { auth: "none" };
+		if (!challenged && absent) return { auth: "none" };
+		if (!challenged) {
+			// Not "none": that would turn a working connector into one without a
+			// sign-in because of one failed request.
+			return { auth: "unknown", reason: "its sign-in details could not be read. Try again." };
+		}
 		return {
 			auth: "unknown",
 			// Most often a server that takes an API key or bearer token rather

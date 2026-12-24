@@ -71,6 +71,31 @@ describe("probe", () => {
 		expect(await probe("https://open.googleapis.com/mcp")).toEqual({ auth: "none" });
 	});
 
+	it("does not take a failed request for a server without a sign-in", async () => {
+		answers.set("https://gmailmcp.googleapis.com/mcp/v1", NO_METHOD);
+		answers.set(
+			"https://gmailmcp.googleapis.com/.well-known/oauth-protected-resource/mcp/v1",
+			json({}, 503)
+		);
+		expect(await probe("https://gmailmcp.googleapis.com/mcp/v1")).toMatchObject({
+			auth: "unknown",
+		});
+	});
+
+	it("passes over a document that names no authorization server", async () => {
+		answers.set("https://mcp.example.com/mcp", json({}, 401));
+		answers.set(
+			"https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+			json({ hello: "world" })
+		);
+		answers.set(
+			"https://mcp.example.com/.well-known/oauth-protected-resource",
+			json({ authorization_servers: ["https://auth.example.com"] })
+		);
+		answers.set("https://auth.example.com/.well-known/oauth-authorization-server", json(AS));
+		expect(await probe("https://mcp.example.com/mcp")).toMatchObject({ auth: "oauth" });
+	});
+
 	it("leaves another server that works without an account alone, metadata or not", async () => {
 		answers.set("https://mcp.example.com/mcp", NO_METHOD);
 		answers.set(

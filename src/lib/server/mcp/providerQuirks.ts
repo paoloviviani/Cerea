@@ -94,10 +94,25 @@ export function authorizationParams(oauth: {
  *
  * Entra ID also binds a token to its scopes, and refuses the request
  * (AADSTS9010010) when `resource` is not spelled like the prefix of the scopes,
- * which several of Microsoft's own MCP servers do not manage.
+ * which several of Microsoft's own MCP servers do not manage. Only its v2.0
+ * endpoints: on the older `/oauth2/token`, `resource` is what names the audience.
  */
 export function sendsResource(oauth: { issuer?: string; tokenEndpoint: string }): boolean {
-	return ![oauth.tokenEndpoint, oauth.issuer].some((url) => isGoogle(url) || isEntra(url));
+	if (isGoogle(oauth.tokenEndpoint) || isGoogle(oauth.issuer)) return false;
+	return !(isEntra(oauth.tokenEndpoint) && oauth.tokenEndpoint.includes("/oauth2/v2.0/"));
+}
+
+/**
+ * Whether asking for `offline_access` must also ask for consent again, which is
+ * what the SDK does unless told not to.
+ *
+ * Not at Entra ID: once an administrator has consented for the organization,
+ * `prompt=consent` stops every user who may not consent themselves, and the
+ * refresh token comes without it:
+ * https://learn.microsoft.com/entra/identity-platform/howto-convert-app-to-be-multi-tenant
+ */
+export function offlineAccessNeedsConsentPrompt(oauth: { authorizationEndpoint: string }): boolean {
+	return !isEntra(oauth.authorizationEndpoint);
 }
 
 /**
