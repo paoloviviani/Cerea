@@ -139,7 +139,9 @@ and delete one it started.
   when the computer confirms it: if the engine cannot delete sessions, or refuses, it says the session was not
   deleted, and if the computer does not answer it says it does not know. An older galopin on an engine other
   than opencode cannot confirm a delete; updating it fixes that. Sessions a deleted one had started on its own
-  keep running, and it says so, or says that it could not check.
+  keep running, and it says so, or says that it could not check. A scheduled run, or a turn the chat starts by
+  itself, cannot delete sessions, also after you approve something in it: ask in the chat, or delete them under
+  **Computers**.
 - Starting and sending follow the chat's tool approval setting; listing and reading never ask. A scheduled chat
   set to ask refuses to start or send.
 - It reaches only your computers, needs a sign-in from the last 7 days, and records each start, send, stop and delete.
