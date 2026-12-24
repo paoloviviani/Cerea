@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Open windows now follow chats changed elsewhere.** A chat renamed, moved, archived or deleted in another window or on another device shows so without a reload. Over HTTP/2, every signed-in window holds one event connection to the server. No action needed on update.
+
 ## v0.98.0 — 2026-12-24
 
 Pins: Cerea `0.98.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.48.0`, other images unchanged.

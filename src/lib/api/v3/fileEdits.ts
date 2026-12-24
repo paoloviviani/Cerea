@@ -98,6 +98,38 @@ export const getFileVersionPreviewEndpoint = defineEndpoint({
 	],
 });
 
+export const getContentPreviewEndpoint = defineEndpoint({
+	...common,
+	name: "getContentPreview",
+	method: "GET",
+	path: "/api/v3/conversations/{id}/previews/{contentKey}",
+	summary:
+		"A Word, Excel or PowerPoint file of a chat as a PDF, found by its content: for a file known only by its `contentKey`, as a message's file listing gives it.",
+	params: z.object({ id: z.string(), contentKey }),
+	query: z.object({
+		name: z
+			.string()
+			.max(512)
+			.optional()
+			.describe("The file's name: helps to tell what an attachment is."),
+	}),
+	...bytes,
+	raw: {
+		description: "`unavailable` when the server draws no previews (`serverPreviews` in `/me`).",
+		responseType: "application/pdf",
+		responseHeaders: { "Content-Disposition": "`attachment`." },
+	},
+	errors: [
+		"not_found",
+		"file_withheld",
+		"unsupported_file_type",
+		"file_too_large",
+		"upstream_error",
+		"upstream_timeout",
+		"unavailable",
+	],
+});
+
 export const openOfficeEditorEndpoint = defineEndpoint({
 	...common,
 	name: "openOfficeEditor",
@@ -419,6 +451,7 @@ export const createDiagramEndpoint = defineEndpoint({
 export const fileEditEndpoints: readonly Endpoint[] = [
 	createFileVersionEndpoint,
 	getFileVersionPreviewEndpoint,
+	getContentPreviewEndpoint,
 	openOfficeEditorEndpoint,
 	getOfficeEditorStatusEndpoint,
 	snapshotOfficeEditorEndpoint,

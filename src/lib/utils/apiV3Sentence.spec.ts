@@ -34,6 +34,15 @@ describe("errorSentence", () => {
 		expect(errorSentence(refusal(status, code), "Failed.")).toBe("From the server.");
 	});
 
+	it("never shows the sentence written for an app's author about the contract", () => {
+		const err = new ApiV3Error(
+			400,
+			{ code: "invalid_request", detail: "The request does not match the contract." },
+			"Bad Request"
+		);
+		expect(errorSentence(err, "Failed.")).toBe("This was not accepted. Check what you entered.");
+	});
+
 	it("keeps another error's message, and has a fallback for what is no error", () => {
 		expect(errorSentence(new Error("Offline."), "Failed.")).toBe("Offline.");
 		expect(errorSentence("nothing", "Failed.")).toBe("Failed.");

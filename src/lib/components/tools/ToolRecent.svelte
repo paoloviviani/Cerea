@@ -8,7 +8,9 @@
 	The list is the page's own copy: `upsert` and `remove` keep it in step with what the runner does.
 -->
 <script lang="ts">
-	import { base } from "#lib/utils/base.ts";
+	import type { ToolRunItem } from "#lib/api/v3/tools.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { runView } from "./runViews.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDate, formatNumber } from "#lib/i18n/format.ts";
 	import { formatFileSize } from "#lib/utils/fileBlock.ts";
@@ -19,7 +21,7 @@
 		tool: ToolRunKind;
 		/** `data-testid` prefix. */
 		id: string;
-		initial: { runs: ToolRunView[]; hasMore: boolean };
+		initial: { runs: ToolRunView[]; nextCursor: string | null };
 		/** The entry the runner is working on, marked in the list. */
 		activeId?: string | null;
 		onopen: (run: ToolRunView) => void;
@@ -32,7 +34,7 @@
 	// svelte-ignore state_referenced_locally
 	let runs = $state<ToolRunView[]>(initial.runs);
 	// svelte-ignore state_referenced_locally
-	let hasMore = $state(initial.hasMore);
+	let nextCursor = $state(initial.nextCursor);
 	let confirming = $state<string | null>(null);
 	let busy = $state<string | null>(null);
 	let loadingMore = $state(false);
@@ -52,11 +54,11 @@
 		busy = run.id;
 		failure = null;
 		try {
-			const response = await fetch(`${base}/api/v2/tools/runs/${run.id}`, { method: "DELETE" });
-			// A 404 means it is already gone: the list agrees either way.
-			if (!response.ok && response.status !== 404) {
-				failure = m["tools.recent.delete_failed"]();
-				return;
+			try {
+				await apiV3(`/tools/runs/${encodeURIComponent(run.id)}`, { method: "DELETE" });
+			} catch (err) {
+				// A 404 means it is already gone: the list agrees either way.
+				if (!(err instanceof ApiV3Error && err.status === 404)) throw err;
 			}
 			remove(run.id);
 			confirming = null;
@@ -69,23 +71,17 @@
 	}
 
 	async function more() {
-		const last = runs.at(-1);
-		if (!last || loadingMore) return;
+		if (!nextCursor || loadingMore) return;
 		loadingMore = true;
 		failure = null;
 		try {
-			const response = await fetch(`${base}/api/v2/tools/runs?tool=${tool}&before=${last.id}`);
-			const body = (await response.json().catch(() => null)) as {
-				runs?: ToolRunView[];
-				hasMore?: boolean;
-			} | null;
-			if (!response.ok || !body?.runs) {
-				failure = m["tools.runner.network"]();
-				return;
-			}
+			const query = new URLSearchParams({ tool, cursor: nextCursor });
+			const page = await apiV3<{ items: ToolRunItem[]; nextCursor: string | null }>(
+				`/tools/runs?${query}`
+			);
 			const known = new Set(runs.map((r) => r.id));
-			runs = [...runs, ...body.runs.filter((r) => !known.has(r.id))];
-			hasMore = body.hasMore === true;
+			runs = [...runs, ...page.items.map(runView).filter((r) => !known.has(r.id))];
+			nextCursor = page.nextCursor;
 		} catch {
 			failure = m["tools.runner.network"]();
 		} finally {
@@ -181,7 +177,7 @@
 				</li>
 			{/each}
 		</ul>
-		{#if hasMore}
+		{#if nextCursor}
 			<button
 				type="button"
 				class="{s.SECONDARY} self-start"

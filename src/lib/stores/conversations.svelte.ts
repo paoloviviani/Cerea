@@ -23,7 +23,8 @@
 import { browser } from "$app/env";
 import { getContext, setContext } from "svelte";
 import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
-import { listChats } from "#lib/utils/chatApi.ts";
+import { mergeHead } from "#lib/utils/mergeHead.ts";
+import { listChats, type ChatPage } from "#lib/utils/chatApi.ts";
 
 export const CONVERSATIONS_CONTEXT_KEY = "conversationsStore";
 
@@ -31,6 +32,12 @@ class ConversationsStore {
 	#list = $state<ConvSidebar[]>([]);
 	#titles = $state<Record<string, string>>({});
 	#nextCursor = $state<string | null>();
+	/** Not reactive: it only tells a read that the list moved on while it was out. */
+	#revision = 0;
+
+	get revision(): number {
+		return this.#revision;
+	}
 
 	get list(): ConvSidebar[] {
 		return this.#list;
@@ -43,6 +50,7 @@ class ConversationsStore {
 
 	/** Replace the entire list (called from layout when data.conversations changes). */
 	init(conversations: ConvSidebar[], nextCursor?: string | null): void {
+		this.#revision += 1;
 		this.#list = conversations;
 		this.#nextCursor = nextCursor;
 	}
@@ -59,6 +67,11 @@ class ConversationsStore {
 		if (patch.title !== undefined) this.#titles = { ...this.#titles, [id]: patch.title };
 		const idx = this.#list.findIndex((c) => String(c.id) === id);
 		if (idx === -1) return;
+		// Only a real change: a running chat's title is said again and again.
+		const row = this.#list[idx];
+		if (Object.entries(patch).some(([key, value]) => row[key as keyof ConvSidebar] !== value)) {
+			this.#revision += 1;
+		}
 		this.#list[idx] = { ...this.#list[idx], ...patch };
 	}
 
@@ -69,6 +82,7 @@ class ConversationsStore {
 	 * reaches it.
 	 */
 	setProject(id: string, projectId: string | undefined): void {
+		this.#revision += 1;
 		this.#list = this.#list.map((c) => (String(c.id) === id ? { ...c, projectId } : c));
 	}
 
@@ -77,6 +91,7 @@ class ConversationsStore {
 	 * array, so a sidebar that paged its own copy starts over from this one.
 	 */
 	dropProject(projectId: string, keepChats: boolean): void {
+		this.#revision += 1;
 		this.#list = keepChats
 			? this.#list.map((c) => (c.projectId === projectId ? { ...c, projectId: undefined } : c))
 			: this.#list.filter((c) => c.projectId !== projectId);
@@ -89,12 +104,46 @@ class ConversationsStore {
 
 	/** Remove a conversation by id (optimistic delete). */
 	remove(id: string): void {
+		this.#revision += 1;
 		this.#list = this.#list.filter((c) => String(c.id) !== id);
 	}
 
 	/** Prepend a new conversation to the top of the list. */
 	prepend(conv: ConvSidebar): void {
+		this.#revision += 1;
 		this.#list = [conv, ...this.#list];
+	}
+
+	/** The next page of the list, as the sidebar is scrolled down. */
+	append(conversations: ConvSidebar[], nextCursor: string | null): void {
+		this.#revision += 1;
+		// A list that shifted between pages can hand back a chat already shown: one row per id.
+		const seen = new Set(this.#list.map((c) => String(c.id)));
+		this.#list = [...this.#list, ...conversations.filter((c) => !seen.has(String(c.id)))];
+		this.#nextCursor = nextCursor;
+	}
+
+	/**
+	 * Fold a fresh read of the top of the list into it. Rows paged in below what was read stay, so
+	 * a sidebar scrolled down does not jump.
+	 */
+	follow(head: ChatPage): void {
+		const merged = mergeHead(this.#list, this.#nextCursor, head);
+		for (const chat of head.chats) {
+			const id = String(chat.id);
+			// The project branches prefer this title to their own row's.
+			if (this.#titles[id] !== undefined && this.#titles[id] !== chat.title) {
+				this.#titles = { ...this.#titles, [id]: chat.title };
+			}
+		}
+		if (merged.rows !== this.#list) this.#list = merged.rows;
+		this.#nextCursor = merged.nextCursor;
+	}
+
+	/** A title set here is out of date: whatever lists the chat next says what it is called. */
+	forgetTitle(id: string): void {
+		if (this.#titles[id] === undefined) return;
+		this.#titles = Object.fromEntries(Object.entries(this.#titles).filter(([key]) => key !== id));
 	}
 
 	/**
@@ -106,6 +155,7 @@ class ConversationsStore {
 		if (!browser) return;
 		try {
 			const page = await listChats();
+			this.#revision += 1;
 			this.#list = page.chats;
 			this.#nextCursor = page.nextCursor;
 		} catch (err) {

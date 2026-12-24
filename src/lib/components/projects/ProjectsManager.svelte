@@ -20,7 +20,8 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { page } from "$app/state";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import { deleteProject, listProjects, type Project } from "#lib/utils/projectsApi.ts";
+	import { accountSentence } from "#lib/utils/accountSentence.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import LucidePlus from "~icons/lucide/plus";
 	import LucideMessageSquare from "~icons/lucide/message-square";
@@ -37,7 +38,7 @@
 		(page.data as { knowledgeEnabled?: boolean }).knowledgeEnabled !== false
 	);
 
-	let projects = $state<ProjectView[]>([]);
+	let projects = $state<Project[]>([]);
 	let loading = $state(true);
 	const sk = delayedLoading(() => loading);
 	let failure = $state<string | null>(null);
@@ -53,7 +54,7 @@
 	let selected = $state<Record<string, true>>({});
 	let confirmingDelete = $state(false);
 	const selectedIds = $derived(Object.keys(selected));
-	const ownedProjects = $derived(projects.filter((project) => project.owned));
+	const ownedProjects = $derived(projects.filter((project) => project.role === "owner"));
 
 	function stopSelecting() {
 		selecting = false;
@@ -74,13 +75,7 @@
 		const failed: string[] = [];
 		for (const id of selectedIds) {
 			try {
-				const response = await fetch(
-					`${base}/api/v2/projects/${id}${keepChats ? "?keepChats=1" : ""}`,
-					{
-						method: "DELETE",
-					}
-				);
-				if (!response.ok) throw new Error(String(response.status));
+				await deleteProject(id, keepChats);
 				done.push(id);
 			} catch {
 				failed.push(id);
@@ -106,12 +101,15 @@
 
 	onMount(async () => {
 		try {
-			const response = await fetch(`${base}/api/v2/projects`);
-			if (!response.ok)
-				throw new Error(m["projects.manager.error_status"]({ status: response.status }));
-			projects = ((await response.json()) as { data: ProjectView[] }).data;
+			projects = await listProjects();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.manager.load_failed"]();
+			const withStatus = (status: number) => m["projects.manager.error_status"]({ status });
+			failure = accountSentence(
+				err,
+				m["projects.manager.load_failed"](),
+				() => withStatus(401),
+				withStatus
+			);
 		} finally {
 			loading = false;
 		}
@@ -238,10 +236,10 @@
 									onclick={(event) => {
 										if (!selecting) return;
 										event.preventDefault();
-										if (project.owned) toggle(project.id);
+										if (project.role === "owner") toggle(project.id);
 									}}
 								>
-									<div class="{s.CARD_BODY} {selecting && project.owned ? 'pr-12' : ''}">
+									<div class="{s.CARD_BODY} {selecting && project.role === 'owner' ? 'pr-12' : ''}">
 										<div class="mb-3 min-w-0">
 											<div class="mb-0.5 flex items-center gap-2">
 												<LucideFolderOpen class="size-4 flex-shrink-0 text-ink-faint" />
@@ -266,7 +264,7 @@
 													>{m["projects.manager.past_chats"]()}</span
 												>
 											{/if}
-											{#if !project.owned}
+											{#if project.role !== "owner"}
 												<span class="{s.PILL} {s.PILL_TONES.neutral}"
 													>{m["projects.manager.shared_with_you"]()}</span
 												>
@@ -274,7 +272,7 @@
 										</div>
 									</div>
 								</a>
-								{#if selecting && project.owned}
+								{#if selecting && project.role === "owner"}
 									<input
 										type="checkbox"
 										class="absolute top-3 right-3 size-4"

@@ -1,24 +1,25 @@
-import { base } from "#lib/utils/base.ts";
+import type { z } from "zod";
+import type { deleteOlderArtifactVersionsEndpoint } from "#lib/api/v3/artifacts.ts";
+import { apiV3 } from "#lib/utils/apiV3.ts";
+
+type Answer = z.output<typeof deleteOlderArtifactVersionsEndpoint.response>;
 
 /** What "Delete older versions" answered. Counts only. */
-export interface DeleteOlderResult {
-	deleted: number;
-	keptShared: number;
-	freedFiles: number;
+export type DeleteOlderResult = Omit<Answer, "web"> & {
 	/** Every deleted version of the conversation, as the registries' keys. */
 	pruned: string[];
-}
+};
 
 export async function deleteOlderVersions(input: {
 	conversationId: string;
 	identifier: string;
 	leafMessageId?: string;
 }): Promise<DeleteOlderResult> {
-	const res = await fetch(`${base}/api/v2/artifacts/versions`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(input),
-	});
-	if (!res.ok) throw new Error(`HTTP ${res.status}`);
-	return (await res.json()) as DeleteOlderResult;
+	const params = new URLSearchParams({ identifier: input.identifier });
+	if (input.leafMessageId) params.set("leafId", input.leafMessageId);
+	const { web, ...counts } = await apiV3<Answer>(
+		`/conversations/${input.conversationId}/artifacts/older-versions?${params}`,
+		{ method: "DELETE" }
+	);
+	return { ...counts, pruned: (web?.pruned as string[] | undefined) ?? [] };
 }

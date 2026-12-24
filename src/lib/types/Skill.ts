@@ -14,6 +14,9 @@ import type { OwnerKey } from "#lib/types/OwnerKey.ts";
  * to the model as text, and the model is the one that decides what to do
  * with it, client-side, through the sandbox.
  */
+/** The longest a whole SKILL.md may be. */
+export const SKILL_CONTENT_MAX_CHARS = 100_000;
+
 export interface SkillFile {
 	/** Relative path within the skill folder, always under `scripts/`, `references/` or `assets/`. */
 	path: string;

@@ -1515,7 +1515,9 @@
 						bind:this={editFormEl}
 						onsubmit={(e) => {
 							e.preventDefault();
-							onretry?.({ content: editContentEl?.value, id: message.id });
+							// Refused: the edit stays in its box.
+							if (!onretry) return;
+							onretry({ content: editContentEl?.value, id: message.id });
 							editMsdgId = null;
 						}}
 					>
@@ -1535,7 +1537,7 @@
 									? 'bg-sunken text-ink-faint'
 									: 'bg-sunken text-ink-muted hover:bg-hover hover:text-ink focus:ring-0'}
 								"
-								disabled={loading}
+								disabled={loading || !onretry}
 							>
 								{m["chat.message.send"]()}
 							</button>

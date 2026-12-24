@@ -3,6 +3,8 @@
 	import { onDestroy, onMount } from "svelte";
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
+	import type { Problem } from "#lib/api/v3/problem.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 	import { formatNumber } from "#lib/i18n/format.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 
@@ -61,18 +63,13 @@
 		voicesLoading = !!model;
 		if (!model) return;
 		try {
-			const response = await fetch(
-				`${base}/api/v2/tools/speech?model=${encodeURIComponent(model)}`
+			const body = await apiV3<{ voices: Voice[]; defaultVoice: string | null }>(
+				`/tools/voices?${new URLSearchParams({ model })}`
 			);
-			const body = (await response.json().catch(() => null)) as {
-				voices?: Voice[];
-				defaultVoice?: string | null;
-			} | null;
 			if (request !== voicesRequest) return;
-			if (!response.ok) throw new Error();
-			voices = body?.voices ?? [];
+			voices = body.voices;
 			if (voices.length) {
-				const preferred = voices.find((entry) => entry.id === body?.defaultVoice);
+				const preferred = voices.find((entry) => entry.id === body.defaultVoice);
 				voice = (preferred ?? voices[0]).id;
 			}
 		} catch {
@@ -110,7 +107,7 @@
 		controller = new AbortController();
 		const { signal } = controller;
 		try {
-			const response = await fetch(`${base}/api/v2/tools/speech`, {
+			const response = await fetch(`${base}/api/v3/tools/speech`, {
 				method: "POST",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
@@ -118,13 +115,14 @@
 					model: request.model,
 					voice: request.voice || undefined,
 					speed: request.speed,
-					response_format: format,
+					format,
 				}),
 				signal,
 			});
 			if (!response.ok) {
-				const body = (await response.json().catch(() => null)) as { error?: string } | null;
-				if (!signal.aborted) error = body?.error ?? m["tools.speech.failed"]();
+				const problem = (await response.json().catch(() => null)) as Partial<Problem> | null;
+				const refused = new ApiV3Error(response.status, problem, "");
+				if (!signal.aborted) error = refused.code ? refused.message : m["tools.speech.failed"]();
 				return;
 			}
 			const blob = await response.blob();

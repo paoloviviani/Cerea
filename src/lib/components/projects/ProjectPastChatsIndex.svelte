@@ -15,11 +15,16 @@
 <script lang="ts">
 	import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 	import { onMount } from "svelte";
-	import { base } from "#lib/utils/base.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import EmbeddingModelPicker from "#lib/components/knowledge/EmbeddingModelPicker.svelte";
-	import type { PastChatsIndex } from "#lib/types/Project.ts";
+	import type { z } from "zod";
+	import type { getPastChatsEndpoint } from "#lib/api/v3/projectContent.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+	import { projectPath } from "#lib/utils/projectsApi.ts";
+
+	type PastChats = z.output<typeof getPastChatsEndpoint.response>;
 
 	interface Props {
 		projectId: string;
@@ -31,32 +36,26 @@
 
 	let { projectId, shared = false, enabled = true }: Props = $props();
 
-	let index = $state<(PastChatsIndex & { canManage: boolean }) | null>(null);
+	let index = $state<PastChats | null>(null);
 	let working = $state(false);
 	let failure = $state<string | null>(null);
 
-	const root = $derived(`${base}/api/v2/projects/${projectId}/past-chats`);
+	const root = $derived(`${projectPath(projectId)}/past-chats`);
 
-	async function call(path: string, method: string, body?: unknown) {
+	async function call(path: string, method: "GET" | "POST", body?: unknown) {
 		failure = null;
-		const response = await fetch(`${root}${path}`, {
-			method,
-			...(body === undefined
-				? {}
-				: { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-		});
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(parsed?.message ?? m["projects.past_index.failed_status"]());
-		}
-		index = (await response.json()).data;
+		index = await apiV3<PastChats>(`${root}${path}`, { method, body });
 	}
+
+	/** The server's sentence; a lost sign-in says so. */
+	const sentence = (err: unknown, fallback: string) =>
+		errorSentence(err, fallback, () => m["projects.past_index.failed_status"]());
 
 	onMount(async () => {
 		try {
 			await call("", "GET");
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.past_index.load_failed"]();
+			failure = sentence(err, m["projects.past_index.load_failed"]());
 		}
 	});
 
@@ -66,7 +65,7 @@
 		try {
 			await call(path, "POST", body);
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.past_index.failed_status"]();
+			failure = sentence(err, m["projects.past_index.failed_status"]());
 		} finally {
 			working = false;
 		}
@@ -123,26 +122,26 @@
 						type="button"
 						class={s.SECONDARY}
 						disabled={working || index.state === "none"}
-						onclick={() => run("")}
+						onclick={() => run("", {})}
 					>
 						{m["projects.past_index.reindex"]()}
 					</button>
 				{/if}
 			</div>
-			{#if enabled && (index.embeddingModel || index.models.length > 0 || index.defaultModel)}
+			{#if enabled && (index.embeddingModelId || index.embeddingModelIds.length > 0 || index.defaultEmbeddingModelId)}
 				<EmbeddingModelPicker
 					id="past-chats-embedder"
-					models={index.models}
-					defaultModel={index.defaultModel}
-					value={index.embeddingChosen ? (index.embeddingModel ?? "") : ""}
-					current={index.embeddingModel}
+					models={index.embeddingModelIds}
+					defaultModel={index.defaultEmbeddingModelId}
+					value={index.embeddingModelChosen ? (index.embeddingModelId ?? "") : ""}
+					current={index.embeddingModelId}
 					readonly={!index.canManage}
 					disabled={working}
 					confirmCount={index.indexed + index.indexing + index.failed}
-					onconfirm={(choice) => run("", { embedding_model: choice })}
+					onconfirm={(choice) => run("", { embeddingModelId: choice })}
 				/>
 			{/if}
-			{#if shared && index.embeddingChosen}
+			{#if shared && index.embeddingModelChosen}
 				<p class={s.HINT}>{m["projects.past_index.shared_model_note"]()}</p>
 			{/if}
 			{#if index.state === "failed" && index.error}

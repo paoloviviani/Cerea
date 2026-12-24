@@ -40,8 +40,8 @@ const project = {
 	knowledgeBaseIds: [] as string[],
 	indexPastChats: false,
 	retrievalLimit: 6,
-	owned: true,
-	shares: [] as { kind: "user" | "group"; principal: string }[],
+	role: "owner",
+	shared: false,
 	conversationCount: 2,
 	othersCount: 0,
 	updatedAt: new Date().toISOString(),
@@ -110,8 +110,10 @@ function stubFetch(listed: unknown, existingChats: unknown, createStatus = 200, 
 		vi.fn(async (url: string | URL, init?: RequestInit) => {
 			const href = String(url);
 			const method = init?.method ?? "GET";
-			if (href.endsWith("/api/v2/projects") && method === "GET") {
-				return new Response(JSON.stringify({ data: [project] }), { status: 200 });
+			if (href.includes("/api/v3/projects?") && method === "GET") {
+				return new Response(JSON.stringify({ items: [project], nextCursor: null }), {
+					status: 200,
+				});
 			}
 			if (href.endsWith("/api/v3/conversations") && method === "POST") {
 				posts.push({
@@ -128,8 +130,11 @@ function stubFetch(listed: unknown, existingChats: unknown, createStatus = 200, 
 					{ status: createStatus }
 				);
 			}
-			if (href.includes("/projects/") && href.endsWith("/conversations") && method === "GET") {
-				return new Response(JSON.stringify({ data: existingChats, othersCount }), { status: 200 });
+			if (href.includes("/projects/") && href.includes("/conversations?") && method === "GET") {
+				return new Response(
+					JSON.stringify({ items: existingChats ?? [], nextCursor: null, othersCount }),
+					{ status: 200 }
+				);
 			}
 			if (href.match(/\/api\/v3\/conversations\/(conv-1|conv-42)$/) && method !== "GET") {
 				posts.push({
@@ -228,16 +233,24 @@ describe("ProjectsBranch: a folder never shows what is older than the last chang
 			"fetch",
 			vi.fn(async (url: string | URL) => {
 				const href = String(url);
-				if (href.endsWith("/api/v2/projects")) {
-					return new Response(JSON.stringify({ data: [project] }), { status: 200 });
+				if (href.includes("/api/v3/projects?")) {
+					return new Response(JSON.stringify({ items: [project], nextCursor: null }), {
+						status: 200,
+					});
 				}
-				if (href.endsWith("/conversations")) {
+				if (href.includes("/conversations?")) {
 					chatReads += 1;
 					if (chatReads === 1) {
 						await new Promise<void>((resolve) => releases.push(resolve));
-						return new Response(JSON.stringify({ data: [existingChat] }), { status: 200 });
+						return new Response(
+							JSON.stringify({ items: [existingChat], nextCursor: null, othersCount: 0 }),
+							{ status: 200 }
+						);
 					}
-					return new Response(JSON.stringify({ data: [moved] }), { status: 200 });
+					return new Response(
+						JSON.stringify({ items: [moved], nextCursor: null, othersCount: 0 }),
+						{ status: 200 }
+					);
 				}
 				throw new Error(`unexpected fetch: ${href}`);
 			})
@@ -261,13 +274,18 @@ describe("ProjectsBranch: a folder never shows what is older than the last chang
 			"fetch",
 			vi.fn(async (url: string | URL) => {
 				const href = String(url);
-				if (href.endsWith("/api/v2/projects")) {
-					return new Response(JSON.stringify({ data: [project] }), { status: 200 });
+				if (href.includes("/api/v3/projects?")) {
+					return new Response(JSON.stringify({ items: [project], nextCursor: null }), {
+						status: 200,
+					});
 				}
-				if (href.endsWith("/conversations")) {
+				if (href.includes("/conversations?")) {
 					return failing
 						? new Response("{}", { status: 502 })
-						: new Response(JSON.stringify({ data: [existingChat] }), { status: 200 });
+						: new Response(
+								JSON.stringify({ items: [existingChat], nextCursor: null, othersCount: 0 }),
+								{ status: 200 }
+							);
 				}
 				throw new Error(`unexpected fetch: ${href}`);
 			})
@@ -657,7 +675,7 @@ describe("ProjectsBranch: deleting the project of the chat on screen", () => {
 		stubFetch(undefined, [existingChat]);
 		const answer = globalThis.fetch;
 		vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) =>
-			init?.method === "DELETE" && String(url).includes("/api/v2/projects/")
+			init?.method === "DELETE" && String(url).includes("/api/v3/projects/")
 				? new Response("{}", { status: 200 })
 				: answer(url, init)
 		);

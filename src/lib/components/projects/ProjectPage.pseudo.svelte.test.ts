@@ -28,10 +28,11 @@ const PROJECT = {
 	instructions: "",
 	knowledgeBaseIds: ["a".repeat(24)],
 	indexPastChats: true,
-	hasMemory: false,
+	hasSearchSpace: false,
 	retrievalLimit: 6,
-	owned: true,
-	shares: [{ kind: "user", principal: "ana@example.org" }],
+	role: "owner",
+	shared: true,
+	members: [{ kind: "user", principal: "ana@example.org" }],
 	conversationCount: 1,
 	othersCount: 0,
 	updatedAt: "2026-01-01T00:00:00.000Z",
@@ -45,73 +46,67 @@ function stubApi() {
 			if (url.includes("/api/v3/connectors")) return Response.json({ items: [], nextCursor: null });
 			if (url.endsWith("/past-chats"))
 				return Response.json({
-					data: {
-						state: "indexed",
-						indexed: 4,
-						indexing: 0,
-						failed: 0,
-						error: null,
-						canManage: true,
-						embeddingModel: "bge-m3",
-						embeddingChosen: false,
-						models: ["bge-m3", "e5-large"],
-						defaultModel: "bge-m3",
-					},
+					state: "indexed",
+					indexed: 4,
+					indexing: 0,
+					failed: 0,
+					error: null,
+					canManage: true,
+					embeddingModelId: "bge-m3",
+					embeddingModelChosen: false,
+					embeddingModelIds: ["bge-m3", "e5-large"],
+					defaultEmbeddingModelId: "bge-m3",
 				});
-			if (url.includes("/api/v2/gateway/vector_stores"))
+			if (url.includes("/api/v3/knowledge-bases"))
 				return Response.json({
-					data: [
-						{ id: "a".repeat(24), name: "Call texts", file_counts: { completed: 3 }, owned: true },
+					nextCursor: null,
+					items: [
+						{
+							id: "a".repeat(24),
+							name: "Call texts",
+							documentCounts: { completed: 3 },
+							owned: true,
+						},
 						{
 							id: "b".repeat(24),
 							name: "Past proposals",
-							file_counts: { completed: 9 },
+							documentCounts: { completed: 9 },
 							owned: false,
 						},
 					],
 				});
-			if (url.includes("/api/v2/gateway/billing/groups")) return Response.json({ data: [] });
-			if (/\/documents$/.test(url))
+			if (url.includes("/api/v3/billing-accounts"))
+				return Response.json({ items: [], nextCursor: null });
+			if (/\/files\?limit=200$/.test(url))
 				return Response.json({
-					data: {
-						documents: [
-							{
-								id: "d1",
-								name: "call.pdf",
-								status: "ready",
-								chars: 1200,
-								addedBy: "x",
-							},
-						],
-						usedChars: 1200,
-					},
+					items: [{ id: "d1", name: "call.pdf", status: "ready", chars: 1200, addedBy: "x" }],
+					nextCursor: null,
+					usedChars: 1200,
+					maxFiles: 200,
+					maxFileBytes: 20 * 1024 * 1024,
 				});
-			if (/\/memory$/.test(url))
+			if (/\/memory\?limit=100$/.test(url))
 				return Response.json({
-					data: {
-						notes: [
-							{
-								id: "n1",
-								text: "Staging resets on Monday",
-								source: "user",
-								author: "x",
-								createdAt: "2026-01-01T00:00:00.000Z",
-							},
-						],
-					},
-				});
-			if (/\/conversations$/.test(url))
-				return Response.json({
-					data: [
+					items: [
 						{
-							id: "c1",
-							title: "Budget questions",
-							model: "m",
-							updatedAt: "2026-01-01T00:00:00Z",
+							id: "n1",
+							text: "Staging resets on Monday",
+							source: "user",
+							author: "x",
+							createdAt: "2026-01-01T00:00:00.000Z",
 						},
 					],
+					nextCursor: null,
 				});
-			if (/\/api\/v2\/projects\/[^/]+$/.test(url)) return Response.json(PROJECT);
+			if (/\/conversations\?limit=200$/.test(url))
+				return Response.json({
+					items: [
+						{ id: "c1", title: "Budget questions", model: "m", updatedAt: "2026-01-01T00:00:00Z" },
+					],
+					nextCursor: null,
+					othersCount: 0,
+				});
+			if (/\/api\/v3\/projects\/[^/]+$/.test(url)) return Response.json(PROJECT);
 			throw new Error(`unexpected fetch: ${url}`);
 		})
 	);

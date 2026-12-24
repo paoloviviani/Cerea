@@ -78,6 +78,7 @@ function listed(chat: Summary): ListedChat {
 		model: chat.model || undefined,
 		updatedAt: new Date(chat.updatedAt),
 		lastActivityAt: new Date(chat.lastActivityAt),
+		...(chat.archivedAt ? { archivedAt: new Date(chat.archivedAt) } : {}),
 		...(chat.projectId ? { projectId: chat.projectId } : {}),
 		...(chat.titleByUser ? { titleByUser: true as const } : {}),
 		...(chat.unread ? { unread: true as const } : {}),
@@ -104,6 +105,8 @@ export async function listChats(
 	options: {
 		cursor?: string | null;
 		archived?: boolean;
+		/** At most 100. */
+		limit?: number;
 		q?: string;
 		/** With `q`: search what was said too, not only the titles. */
 		content?: boolean;
@@ -111,10 +114,11 @@ export async function listChats(
 		origin?: string;
 	} = {}
 ): Promise<ChatPage> {
-	const { cursor, archived, q, content, fetch, origin } = options;
+	const { cursor, archived, limit, q, content, fetch, origin } = options;
 	const query = new URLSearchParams();
 	if (cursor) query.set("cursor", cursor);
 	if (archived) query.set("archived", "true");
+	if (limit) query.set("limit", String(limit));
 	if (q) {
 		query.set("q", q);
 		// The API searches the text unless told not to.

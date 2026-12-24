@@ -30,7 +30,11 @@
 	import type { Snippet } from "svelte";
 	import type { ToolRunKind, ToolRunOptions, ToolRunView } from "#lib/types/ToolRun.ts";
 	import ToolRecent from "./ToolRecent.svelte";
-	import { base } from "#lib/utils/base.ts";
+	import { v4 } from "uuid";
+	import type { ExtractionItem, ToolRunDetailItem, TranscriptItem } from "#lib/api/v3/tools.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { removeUploads, uploadAttachment, uploadsSent } from "#lib/utils/apiUpload.ts";
+	import { runView, shownResult } from "./runViews.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatNumber } from "#lib/i18n/format.ts";
 	import { downloadTextAsFile, formatFileSize } from "#lib/utils/fileBlock.ts";
@@ -41,8 +45,8 @@
 	import LucideCopy from "~icons/lucide/copy";
 
 	interface Props {
-		/** The API route, below `/api/v2/tools/`. */
-		endpoint: "transcribe" | "extract";
+		/** The API route, below `/api/v3/tools/`. */
+		endpoint: "transcripts" | "extractions";
 		/** The `accept` of the file input: types and extensions the picker offers. */
 		accept: string;
 		maxBytes: number;
@@ -53,12 +57,12 @@
 		/** Which history this runner's entries belong to. */
 		tool: ToolRunKind;
 		/** The first page of the user's history, from the page's load. */
-		history: { runs: ToolRunView[]; hasMore: boolean };
+		history: { runs: ToolRunView[]; nextCursor: string | null };
 		/** Put an opened entry's options back in the tool's fields. */
 		restore?: (options: ToolRunOptions) => void;
 		/** The extra fields (language, pages, a model...) as a form row. */
 		fields?: Snippet<[{ file: File | null; run: ToolRunView | null; busy: boolean }]>;
-		/** What to send beside the file: the tool's field values. */
+		/** What to send beside the file: the tool's field values, under the API's names. */
 		values?: () => Record<string, string>;
 		/** What the result says beyond the text (length, reader, a note). */
 		notes?: Snippet<[RunnerResult]>;
@@ -127,35 +131,47 @@
 		failure = null;
 		result = null;
 		controller = new AbortController();
-		const form = new FormData();
-		if (file) form.set("file", file);
-		else if (activeRun) form.set("runId", activeRun.id);
-		for (const [key, value] of Object.entries(values?.() ?? {})) {
-			if (value) form.set(key, value);
-		}
+		const { signal } = controller;
+		let uploadId: string | undefined;
 		try {
-			const response = await fetch(`${base}/api/v2/tools/${endpoint}`, {
+			const source = file
+				? {
+						uploadId: (uploadId = await uploadAttachment(
+							file,
+							signal,
+							v4(),
+							endpoint === "transcripts" ? "recording" : undefined
+						)),
+					}
+				: { runId: activeRun?.id };
+			const body: Record<string, string | undefined> = { ...source };
+			for (const [key, value] of Object.entries(values?.() ?? {})) {
+				if (value) body[key] = value;
+			}
+			const answer = await apiV3<ExtractionItem | TranscriptItem>(`/tools/${endpoint}`, {
 				method: "POST",
-				body: form,
-				signal: controller.signal,
+				body,
+				signal,
 			});
-			const body = (await response.json().catch(() => null)) as
-				(RunnerResult & { error?: string }) | { error?: string } | null;
-			if (!response.ok || !body || typeof (body as RunnerResult).text !== "string") {
-				failure = (body && "error" in body && body.error) || m["tools.runner.network"]();
-			} else {
-				result = body as RunnerResult;
-				if (result.run) {
-					// The file now lives in its entry: the page works on that, not on the picker's copy.
-					activeRun = result.run;
-					recent?.upsert(result.run);
-					file = null;
-					if (input) input.value = "";
-				}
+			if (typeof answer?.text !== "string") throw new Error();
+			result = shownResult(answer);
+			if (answer.run) {
+				// The file now lives in its entry: the page works on that, not on the picker's copy.
+				uploadsSent(uploadId ? [uploadId] : []);
+				uploadId = undefined;
+				activeRun = runView(answer.run);
+				recent?.upsert(activeRun);
+				file = null;
+				if (input) input.value = "";
 			}
 		} catch (err) {
-			if ((err as Error).name !== "AbortError") failure = m["tools.runner.network"]();
+			// The server's sentence, where it gave one: not a proxy's or the browser's.
+			if (!signal.aborted) {
+				failure = err instanceof ApiV3Error && err.code ? err.message : m["tools.runner.network"]();
+			}
 		} finally {
+			// Nothing was kept: nothing is left behind.
+			if (uploadId) removeUploads([uploadId]);
 			busy = false;
 		}
 	}
@@ -173,27 +189,18 @@
 		if (busy) return;
 		failure = null;
 		try {
-			const response = await fetch(`${base}/api/v2/tools/runs/${run.id}`);
-			const body = (await response.json().catch(() => null)) as {
-				run?: ToolRunView;
-				result?: (RunnerResult & { key: string }) | null;
-				error?: string;
-			} | null;
-			if (!response.ok || !body?.run) {
-				failure = body?.error ?? m["tools.runner.network"]();
-				if (response.status === 404) recent?.remove(run.id);
-				return;
-			}
+			const body = await apiV3<ToolRunDetailItem>(`/tools/runs/${encodeURIComponent(run.id)}`);
 			file = null;
 			if (input) input.value = "";
-			activeRun = body.run;
-			result = body.result ?? null;
+			activeRun = runView(body.run);
+			result = body.result ? shownResult(body.result) : null;
 			if (!body.result) failure = m["tools.recent.unreadable"]();
-			const shownKey = body.result?.key ?? body.run.results.at(-1)?.key;
-			const options = body.run.results.find((r) => r.key === shownKey)?.options;
+			const shownKey = body.result?.key ?? activeRun.results.at(-1)?.key;
+			const options = activeRun.results.find((r) => r.key === shownKey)?.options;
 			if (options) restore?.(options);
-		} catch {
-			failure = m["tools.runner.network"]();
+		} catch (err) {
+			failure = err instanceof ApiV3Error && err.code ? err.message : m["tools.runner.network"]();
+			if (err instanceof ApiV3Error && err.status === 404) recent?.remove(run.id);
 		}
 	}
 

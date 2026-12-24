@@ -13,7 +13,7 @@ export const PATCH = apiRoute(updateProjectFileEndpoint, async ({ locals, params
 		setFilePinned({ project, id: params.fileId, pinned: body.pinned, userId: user._id, owned })
 	);
 	const [view] = await projectFileViews([row], user._id, owned);
-	return fileItem(view);
+	return fileItem(locals, view);
 });
 
 export const DELETE = apiRoute(deleteProjectFileEndpoint, async ({ locals, params }) => {

@@ -8,6 +8,7 @@ import { defineEndpoint, type Endpoint } from "./define.ts";
 import { pageOf, pageQuery } from "./pagination.ts";
 import { openEnum } from "./schema.ts";
 import { MEMORY_TEXT_MAX_CHARS } from "#lib/types/Memory.ts";
+import { SKILL_CONTENT_MAX_CHARS } from "#lib/types/Skill.ts";
 
 /** The largest zip of a skill; the server's limit for a request is what bounds it. */
 export const SKILL_IMPORT_MAX_REQUEST_BYTES = 15 * 1024 * 1024;
@@ -59,7 +60,7 @@ const content = z
 	.string()
 	.trim()
 	.min(1)
-	.max(100_000)
+	.max(SKILL_CONTENT_MAX_CHARS)
 	.describe("A whole SKILL.md, its `name` and `description` frontmatter included.");
 const filePath = z.string().min(1).max(1024).describe("One of the skill's `files`.");
 const text = z.string().trim().min(1).max(MEMORY_TEXT_MAX_CHARS);

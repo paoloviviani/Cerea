@@ -60,7 +60,13 @@
 	import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 	import { chatDeleted, chatRenamed, projectDeleted } from "#lib/stores/chatSync.ts";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar.ts";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
+	import {
+		deleteProject,
+		listProjects,
+		projectPath,
+		type Project,
+	} from "#lib/utils/projectsApi.ts";
 	import DeleteProjectModal from "../projects/DeleteProjectModal.svelte";
 	import LucideFolder from "~icons/lucide/folder";
 	import LucideSettings from "~icons/lucide/settings";
@@ -100,9 +106,7 @@
 	async function loadProjects() {
 		const read = ++projectsRead;
 		try {
-			const response = await fetch(`${base}/api/v2/projects`);
-			if (!response.ok) throw new Error(String(response.status));
-			const listed = ((await response.json()) as { data: ProjectView[] }).data;
+			const listed = await listProjects();
 			if (read !== projectsRead) return;
 			// Folded in place: unchanged rows keep their objects, so nothing redraws.
 			const merged = reconcileById(cache.projects, listed);
@@ -173,7 +177,7 @@
 		else if (cache.open) void refreshVisible();
 	}
 
-	async function toggleFolder(project: ProjectView) {
+	async function toggleFolder(project: Project) {
 		const next = !cache.expanded[project.id];
 		cache.expanded = { ...cache.expanded, [project.id]: next };
 		rememberOpen();
@@ -185,17 +189,15 @@
 	async function loadChats(projectId: string) {
 		const read = (chatsRead[projectId] = (chatsRead[projectId] ?? 0) + 1);
 		try {
-			const response = await fetch(`${base}/api/v2/projects/${projectId}/conversations`);
-			if (!response.ok) throw new Error(String(response.status));
-			const listed = (await response.json()) as {
-				data: ProjectConversation[];
-				othersCount?: number;
-			};
+			// One page: the folder lists the latest 200 chats.
+			const listed = await apiV3<{ items: ProjectConversation[]; othersCount: number }>(
+				`${projectPath(projectId)}/conversations?limit=200`
+			);
 			if (read !== chatsRead[projectId]) return;
 			const prev = cache.chats[projectId];
-			const merged = prev ? reconcileById(prev, listed.data) : listed.data;
+			const merged = prev ? reconcileById(prev, listed.items) : listed.items;
 			if (merged !== prev) cache.chats[projectId] = merged;
-			const othersCount = listed.othersCount ?? 0;
+			const othersCount = listed.othersCount;
 			if (cache.others[projectId] !== othersCount) cache.others[projectId] = othersCount;
 			cache.chatsFetchedAt[projectId] = Date.now();
 			if (chatsFailed[projectId]) chatsFailed = { ...chatsFailed, [projectId]: false };
@@ -209,7 +211,7 @@
 	}
 
 	/** A sidebar chat was dropped on a project's row: move it in. */
-	async function dropOn(project: ProjectView) {
+	async function dropOn(project: Project) {
 		const dragged = chatDrag.current;
 		chatDrag.current = null;
 		if (!dragged || dragged.projectId === project.id) return;
@@ -244,7 +246,7 @@
 	 * The model is the one a plain new chat would use: the person's active
 	 * model, or the first in the list.
 	 */
-	async function startChat(project: ProjectView) {
+	async function startChat(project: Project) {
 		if (starting) return;
 		const models: { id: string }[] = page.data.models ?? [];
 		if (models.length === 0) return;
@@ -380,7 +382,7 @@
 	 * what goes (its chats unless kept, notes, files, past-chats base) and what
 	 * is kept (attached knowledge bases, other members' chats).
 	 */
-	let deleting = $state<ProjectView | null>(null);
+	let deleting = $state<Project | null>(null);
 
 	/** Whether the chat on screen is one of this project's. */
 	function openChatIn(projectId: string): boolean {
@@ -394,14 +396,10 @@
 		);
 	}
 
-	async function destroy(project: ProjectView, keepChats: boolean) {
+	async function destroy(project: Project, keepChats: boolean) {
 		busy = true;
 		try {
-			const response = await fetch(
-				`${base}/api/v2/projects/${project.id}${keepChats ? "?keepChats=1" : ""}`,
-				{ method: "DELETE" }
-			);
-			if (!response.ok) throw new Error(String(response.status));
+			await deleteProject(project.id, keepChats);
 			const leaving = !keepChats && openChatIn(project.id);
 			delete cache.expanded[project.id];
 			rememberOpen();
@@ -499,7 +497,7 @@
 									<LucideSettings class="size-3.5" />
 									{m["nav.projects.settings"]()}
 								</button>
-								{#if project.owned}
+								{#if project.role === "owner"}
 									<button
 										type="button"
 										role="menuitem"

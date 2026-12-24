@@ -6,10 +6,17 @@ import {
 	isGotenbergEnabled,
 	officeFileName,
 } from "#lib/server/office/gotenberg.ts";
-import { getOrCreatePreview, previewOwner } from "#lib/server/office/previewStore.ts";
+import { getOrCreatePreview, previewOwner, sourceSha256 } from "#lib/server/office/previewStore.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
-import { findVersionContent } from "./conversationFiles";
-import { PROTECTIVE_HEADERS } from "./downloadFile";
+import { digestWithheld, findVersionContent } from "./conversationFiles";
+import type { WithheldByPrivacy } from "#lib/types/Message.ts";
+import { PROTECTIVE_HEADERS, downloadFile, withheldMessage } from "./downloadFile";
+import { fromWeb } from "#lib/server/api/v3/fromWeb.ts";
+import { previewResponse } from "#lib/server/office/previewResponse.ts";
+import {
+	WithheldDeliverableError,
+	downloadDeliverable,
+} from "#lib/server/execution/deliverables.ts";
 
 /** What each failure of the converter is to a client, in words of our own. */
 const FAILURES: Record<string, [ErrorCode, string]> = {
@@ -72,4 +79,65 @@ export async function versionPreview(
 		];
 		throw new ApiProblem(code, detail);
 	}
+}
+
+/** The status `previewResponse` answers a failure with, as a code here. */
+const PREVIEW_STATUS: Record<number, ErrorCode> = {
+	404: "unavailable",
+	413: "file_too_large",
+	415: "unsupported_file_type",
+	422: "unsupported_file_type",
+	502: "upstream_error",
+	503: "unavailable",
+	504: "upstream_timeout",
+};
+
+/**
+ * The PDF of a file a run saved or a message carries, found by its content as the web's two
+ * preview addresses do: the web holds no version ids for what its messages list.
+ */
+export async function contentPreview(
+	conversationId: ObjectId,
+	contentKey: string,
+	options: { name?: string; signal: AbortSignal }
+): Promise<Response> {
+	const refused = (rule: WithheldByPrivacy) =>
+		new ApiProblem("file_withheld", withheldMessage(rule));
+	const withheld = await digestWithheld({ _id: conversationId }, contentKey);
+	if (withheld) throw refused(withheld);
+	const output = (exact: boolean) =>
+		downloadDeliverable(conversationId, contentKey, { exact }).catch((err: unknown) => {
+			if (err instanceof WithheldDeliverableError) throw refused(err.withheld);
+			throw err;
+		});
+	// The file that has these bytes now, else the attachment, and only then a file that once had them.
+	let saved = await output(true);
+	let attached: Awaited<ReturnType<typeof downloadFile>> | undefined;
+	if (!saved) {
+		try {
+			attached = await fromWeb(() => downloadFile(contentKey, conversationId, { raw: true }));
+		} catch (err) {
+			if (!(err instanceof ApiProblem) || err.code !== "not_found") throw err;
+			saved = await output(false);
+			if (!saved) throw err;
+			// These are not the bytes asked for, so the rule on their own digest holds too.
+			const rule = await digestWithheld({ _id: conversationId }, sourceSha256(saved.buffer));
+			if (rule) throw refused(rule);
+		}
+	}
+	const mime = saved?.mime ?? attached?.mime;
+	const name = mime ? officeFileName(mime, options.name ?? saved?.name) : undefined;
+	const bytes = saved?.buffer ?? attached?.bytes;
+	if (!name || !bytes) {
+		throw new ApiProblem("unsupported_file_type", "This file is not an Office document.");
+	}
+	const response = await previewResponse({
+		bytes,
+		name,
+		owner: previewOwner(saved ? "out" : "att", conversationId.toString(), contentKey),
+		signal: options.signal,
+	});
+	if (response.ok) return response;
+	const { message } = (await response.json()) as { message: string };
+	throw new ApiProblem(PREVIEW_STATUS[response.status] ?? "upstream_error", message);
 }

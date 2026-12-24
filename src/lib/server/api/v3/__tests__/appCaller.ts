@@ -12,6 +12,8 @@ export interface CallOptions {
 	headers?: Record<string, string>;
 	/** What the handler sees beyond what the hook found. */
 	locals?: Partial<App.Locals>;
+	/** Aborting it is the caller giving the request up. */
+	signal?: AbortSignal;
 }
 
 /** A user with a web cookie and an app's token, and a way to call a route as either or neither. */
@@ -24,13 +26,14 @@ export async function testCaller() {
 		(
 			handler: RequestHandler,
 			path: string,
-			{ method, params, body, locals, ...extra }: CallOptions = {}
+			{ method, params, body, locals, signal, ...extra }: CallOptions = {}
 		) =>
 			testRequest(handler, {
 				path,
 				method,
 				params,
 				locals,
+				signal,
 				routeId: routeIdFor(path, params) as never,
 				headers: {
 					...headers,
@@ -52,6 +55,8 @@ export async function testCaller() {
 		app: call({ authorization: `Bearer ${accessToken}` }),
 		web: call({ cookie, origin: TEST_ORIGIN }),
 		signedOut: call({}),
+		/** For a request that sends the cookie with other headers than a page does. */
+		cookie,
 	};
 }
 

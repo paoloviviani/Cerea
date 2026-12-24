@@ -1,8 +1,8 @@
-import { base } from "#lib/utils/base.ts";
+import { documentEditorCall, savedDocumentVersion } from "#lib/utils/documentEditorApi.ts";
 import type { ArtifactEdit } from "#lib/types/Message.ts";
 
 /**
- * The client side of the artifact-edit protocol (`routes/conversation/[id]/artifact-edit`) for an
+ * The client side of the artifact-edit protocol (`/conversations/{id}/documents`, `documentEditorApi.ts`) for an
  * editor that is not the Markdown one (the table grid): it says "an editor is open" with a heartbeat,
  * learns of the assistant's turn lock from the answer, saves a hand edit as a `user` version, and
  * acknowledges the lock once the editor has saved. The Markdown editor does the same inline
@@ -16,7 +16,7 @@ export class ArtifactEditLink {
 	readonly key = crypto.randomUUID();
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#stopped = false;
-	#url: string;
+	#conversationId: string;
 	#identifier: string;
 
 	constructor(
@@ -24,17 +24,16 @@ export class ArtifactEditLink {
 		identifier: string,
 		private intervalMs = 1500
 	) {
-		this.#url = `${base}/conversation/${conversationId}/artifact-edit`;
+		this.#conversationId = conversationId;
 		this.#identifier = identifier;
 	}
 
-	#post(body: Record<string, unknown>, keepalive = false) {
-		return fetch(this.#url, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ identifier: this.#identifier, key: this.key, ...body }),
-			keepalive,
-		});
+	#post(action: "beat" | "ack" | "close", keepalive = false) {
+		return documentEditorCall(
+			this.#conversationId,
+			{ action, identifier: this.#identifier, key: this.key },
+			keepalive
+		);
 	}
 
 	/** Starts the heartbeat. */
@@ -46,7 +45,7 @@ export class ArtifactEditLink {
 	async #beat() {
 		if (this.#stopped) return;
 		try {
-			const res = await this.#post({ action: "beat" });
+			const res = await this.#post("beat");
 			if (!res.ok) return;
 			const state = (await res.json()) as { locked: boolean };
 			if (state.locked && !this.locked) this.locked = true;
@@ -61,7 +60,7 @@ export class ArtifactEditLink {
 
 	/** Says the editor has nothing more to save: the assistant may go on. */
 	async ack() {
-		await this.#post({ action: "ack" }).catch(() => undefined);
+		await this.#post("ack").catch(() => undefined);
 	}
 
 	/**
@@ -76,21 +75,17 @@ export class ArtifactEditLink {
 		beforeAssistant?: boolean;
 	}): Promise<ArtifactEdit | null> {
 		// The editing session is the grid's own: one version per session, whoever beats.
-		const res = await fetch(this.#url, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				action: "save",
-				identifier: this.#identifier,
-				key: args.session,
-				messageId: args.messageId,
-				baseVersion: args.baseVersion,
-				content: args.content,
-				...(args.beforeAssistant ? { beforeAssistant: true } : {}),
-			}),
+		const res = await documentEditorCall(this.#conversationId, {
+			action: "save",
+			identifier: this.#identifier,
+			key: args.session,
+			messageId: args.messageId,
+			baseVersion: args.baseVersion,
+			content: args.content,
+			...(args.beforeAssistant ? { beforeAssistant: true } : {}),
 		});
 		if (!res.ok) throw new Error(String(res.status));
-		const body = (await res.json()) as { unchanged: boolean; edit: ArtifactEdit };
+		const body = await savedDocumentVersion(res);
 		return body.unchanged ? null : body.edit;
 	}
 
@@ -98,6 +93,6 @@ export class ArtifactEditLink {
 	stop(keepalive = false) {
 		this.#stopped = true;
 		clearInterval(this.#timer);
-		void this.#post({ action: "close" }, keepalive).catch(() => undefined);
+		void this.#post("close", keepalive).catch(() => undefined);
 	}
 }

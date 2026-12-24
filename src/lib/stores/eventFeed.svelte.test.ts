@@ -31,12 +31,15 @@ beforeEach(() => {
 	Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
 	hidden = false;
 	heard.length = 0;
+	// The spreading of reads and reconnections is at its least; the tests that are about it say.
+	vi.spyOn(Math, "random").mockReturnValue(0);
 	resetCodeReauth();
 	resetAppResume();
 	server = fakeEventFeed();
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	releases.splice(0).forEach((release) => release());
 	Reflect.deleteProperty(document, "hidden");
 	vi.useRealTimers();
@@ -224,6 +227,34 @@ describe("the one event stream", () => {
 		expect(eventFeed.healthy).toBe(false);
 		expect(heard).toEqual([{ kind: "resync" }, { kind: "resync" }]);
 		await tick(1000);
+		expect(server.state.attempts).toBe(2);
+	});
+
+	it("spreads the reopening and the read after it", async () => {
+		vi.mocked(Math.random).mockReturnValue(0.8);
+		listen();
+		await tick();
+		server.snapshot();
+		await tick(700);
+		expect(heard).toEqual([]);
+		await tick(100);
+		expect(heard).toEqual([{ kind: "resync" }]);
+		await tick(15_000);
+		server.end();
+		// 1 s and 0.8 of half of it again.
+		await tick(1300);
+		expect(server.state.attempts).toBe(1);
+		await tick(100);
+		expect(server.state.attempts).toBe(2);
+	});
+
+	it("spreads the wait after a failure", async () => {
+		vi.mocked(Math.random).mockReturnValue(1);
+		server.state.refuse = { status: 502 };
+		listen();
+		await tick(2900);
+		expect(server.state.attempts).toBe(1);
+		await tick(100);
 		expect(server.state.attempts).toBe(2);
 	});
 

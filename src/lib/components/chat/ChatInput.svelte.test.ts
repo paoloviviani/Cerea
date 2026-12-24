@@ -88,8 +88,8 @@ function stubFetch(
 			const href = String(url);
 			const method = init?.method ?? "GET";
 			calls.push({ method, url: href, body: init?.body ? JSON.parse(String(init.body)) : null });
-			if (href.endsWith("/api/v2/gateway/vector_stores") && method === "GET") {
-				return new Response(JSON.stringify({ data: stores }), { status: 200 });
+			if (href.includes("/api/v3/knowledge-bases?") && method === "GET") {
+				return Response.json({ items: stores, nextCursor: null });
 			}
 			if (href.includes(LIST_URL) && method === "GET") {
 				const status = overrides.connectorsStatus ?? 200;

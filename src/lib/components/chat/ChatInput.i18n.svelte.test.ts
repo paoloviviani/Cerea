@@ -32,11 +32,7 @@ beforeEach(() => {
 	allMcpServers.set([]);
 	vi.stubGlobal(
 		"fetch",
-		vi.fn(async (url: string | URL) =>
-			String(url).endsWith("/vector_stores")
-				? new Response(JSON.stringify({ data: [] }), { status: 200 })
-				: new Response(JSON.stringify({ data: [] }), { status: 200 })
-		)
+		vi.fn(async () => Response.json({ items: [], data: [], nextCursor: null }))
 	);
 	usePseudoLocale();
 });

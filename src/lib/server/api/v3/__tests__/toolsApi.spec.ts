@@ -56,6 +56,7 @@ const { cleanupTestData, createTestConversation } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
 const { takeUploads } = await import("#lib/server/uploads/userUploads.ts");
 const { testCaller } = await import("./appCaller.ts");
+const { toolRunPage } = await import("../tools.ts");
 const { GatewayCallFailed } = await import("#lib/server/gatewayServer.ts");
 const uploads = await import("../../../../../routes/api/v3/uploads/+server.ts");
 const upload = await import("../../../../../routes/api/v3/uploads/[id]/+server.ts");
@@ -306,6 +307,107 @@ describe("/api/v3/tools", () => {
 		expect((await extract(who.app, { uploadId: ids[3] })).status).toBe(200);
 	});
 
+	it("holds a cleared run's place and claim until its work has ended", async () => {
+		const who = await testCaller();
+		const ids: string[] = [];
+		for (let i = 0; i < 4; i++) ids.push(await uploaded(who.app, PDF, `${i}.pdf`));
+		// A stored file to run again: the claim on its result.
+		const stored = ids[3];
+		await extract(who.app, { uploadId: stored });
+		state.extract.mockClear();
+		const signals: AbortSignal[] = [];
+		const ends: (() => void)[] = [];
+		// Ends some time after the abort, as a call being torn down does.
+		const held = ({ signal }: { signal: AbortSignal }) =>
+			new Promise((_, reject) => {
+				signals.push(signal);
+				ends.push(() => reject(signal.reason));
+			});
+		for (let i = 0; i < 3; i++) state.extract.mockImplementationOnce(held);
+		const cleared = new AbortController();
+		const from = (body: unknown) =>
+			who.web(extractions.POST, "/api/v3/tools/extractions", {
+				method: "POST",
+				body,
+				signal: cleared.signal,
+			});
+		const calls = [
+			from({ runId: stored, pages: "1" }),
+			from({ uploadId: ids[0] }),
+			from({ uploadId: ids[1] }),
+		];
+		await vi.waitFor(() => expect(ends).toHaveLength(3));
+
+		cleared.abort();
+		expect(signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
+		const again = () => extract(who.web, { runId: stored, pages: "1" });
+		expect((await json(await again())).code).toBe("conflict");
+		expect((await json(await extract(who.web, { uploadId: ids[2] }))).code).toBe("rate_limited");
+		expect(state.extract).toHaveBeenCalledTimes(3);
+
+		ends.forEach((end) => end());
+		await Promise.all(calls);
+		expect((await again()).status).toBe(200);
+		// The upload of a cleared run stays, to be sent again.
+		expect((await extract(who.web, { uploadId: ids[0] })).status).toBe(200);
+
+		state.extract.mockClear();
+		expect((await from({ uploadId: ids[2] })).status).toBe(409);
+		expect(state.extract).not.toHaveBeenCalled();
+	});
+
+	it("gives an app's run no signal: it goes on when the connection is lost", async () => {
+		const who = await testCaller();
+		const id = await uploaded(who.app, PDF);
+		const lost = new AbortController();
+		lost.abort();
+		const res = await who.app(extractions.POST, "/api/v3/tools/extractions", {
+			method: "POST",
+			body: { uploadId: id },
+			signal: lost.signal,
+		});
+		expect(res.status).toBe(200);
+		expect(state.extract.mock.calls[0][0].signal).toBeUndefined();
+
+		const sound = await uploaded(who.app, PDF, "b.pdf");
+		const open = new AbortController();
+		await who.web(transcripts.POST, "/api/v3/tools/transcripts", {
+			method: "POST",
+			body: { uploadId: sound },
+			signal: open.signal,
+		});
+		expect(state.transcribe.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
+	});
+
+	it("keeps gateway words from a session that is not the web's", async () => {
+		const who = await testCaller();
+		const failed = {
+			ok: false as const,
+			kind: "refused",
+			status: 400,
+			reason: "raw upstream words",
+			gatewayText: true,
+		};
+		state.extract.mockResolvedValue(failed);
+		state.transcribe.mockResolvedValue(failed);
+		state.synthesize.mockResolvedValue(failed);
+		const file = await uploaded(who.app, PDF);
+		const sound = await uploaded(who.app, PDF, "b.pdf");
+		const not = { locals: { ...who.locals, token: "t", webSession: false } };
+		for (const [handler, path, body] of [
+			[extractions.POST, "extractions", { uploadId: file }],
+			[transcripts.POST, "transcripts", { uploadId: sound }],
+			[speech.POST, "speech", { input: "x" }],
+		] as const) {
+			const res = await who.web(handler, `/api/v3/tools/${path}`, {
+				method: "POST",
+				body,
+				...not,
+			});
+			expect(await res.text()).not.toContain("raw upstream words");
+		}
+	});
+
 	it("frees the upload when the reader fails, and quotes no gateway text", async () => {
 		const who = await testCaller();
 		const id = await uploaded(who.app, PDF);
@@ -454,6 +556,13 @@ describe("/api/v3/tools", () => {
 		expect((await history(who.app, `tool=transcription&cursor=${first.nextCursor}`)).status).toBe(
 			400
 		);
+
+		// The page's load hands the web a first page whose cursor the list takes.
+		const page = await toolRunPage(who.user._id, "extraction", { limit: 2 });
+		const after = await json(
+			await history(who.web, `tool=extraction&limit=2&cursor=${page.nextCursor}`)
+		);
+		expect(after.items.map((item: { id: string }) => item.id)).toEqual([ids[0]]);
 
 		const detail = await json(await entry(who.web, ids[0]));
 		expect(detail).toMatchObject({

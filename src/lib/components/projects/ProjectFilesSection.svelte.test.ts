@@ -9,20 +9,24 @@ import { page } from "vitest/browser";
 
 import ProjectFilesSection from "./ProjectFilesSection.svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
-import type { ProjectFilesPage, ProjectFileView } from "#lib/types/ProjectFile.ts";
+import type { z } from "zod";
+import type { listProjectFilesEndpoint } from "#lib/api/v3/projectContent.ts";
+
+type FilesPage = z.input<typeof listProjectFilesEndpoint.response>;
+type ProjectFile = FilesPage["items"][number];
 
 const PROJECT = "691111111111111111111aaa";
-const ROOT = `/api/v2/projects/${PROJECT}/documents`;
+const ROOT = `/api/v3/projects/${PROJECT}/files`;
 
-let files: ProjectFileView[] = [];
+let files: ProjectFile[] = [];
 let calls: { url: string; method: string; body?: unknown }[] = [];
 
-function file(id: string, name: string, extra: Partial<ProjectFileView> = {}): ProjectFileView {
+function file(id: string, name: string, extra: Partial<ProjectFile> = {}): ProjectFile {
 	return {
 		id,
 		name,
-		mime: "text/plain",
-		bytes: 100,
+		type: "text/plain",
+		size: 100,
 		chars: 100,
 		status: "ready",
 		error: null,
@@ -37,30 +41,32 @@ function file(id: string, name: string, extra: Partial<ProjectFileView> = {}): P
 	};
 }
 
-const pageOf = (): ProjectFilesPage => ({
-	documents: files,
+const pageOf = (): FilesPage => ({
+	items: files,
+	nextCursor: null,
 	usedChars: files.reduce((sum, f) => sum + (f.pinned ? f.chars : 0), 0),
+	maxPinnedChars: 100_000,
 	count: files.length,
 	maxFiles: 200,
-	maxFileMb: 20,
+	maxFileBytes: 20 * 1024 * 1024,
 });
 
-function installFetch(onPatch?: (row: ProjectFileView) => Response | undefined) {
+function installFetch(onPatch?: (row: ProjectFile) => Response | undefined) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
 			const method = init?.method ?? "GET";
 			const body = init?.body && typeof init.body === "string" ? JSON.parse(init.body) : undefined;
 			calls.push({ url, method, body });
-			if (url.endsWith(ROOT) && method === "GET") return Response.json({ data: pageOf() });
+			if (url.endsWith(`${ROOT}?limit=200`) && method === "GET") return Response.json(pageOf());
 			if (url.includes("/past-chats")) return new Response("null", { status: 404 });
-			const match = url.match(/\/documents\/([0-9a-f]{24})(\/retry)?$/);
+			const match = url.match(/\/files\/([0-9a-f]{24})(\/retry)?$/);
 			const row = match && files.find((entry) => entry.id === match[1]);
 			if (row && method === "PATCH") {
 				const refused = onPatch?.(row);
 				if (refused) return refused;
 				row.pinned = body.pinned;
-				return Response.json({ data: row });
+				return Response.json(row);
 			}
 			if (row && method === "DELETE") {
 				files = files.filter((entry) => entry.id !== row.id);
@@ -69,7 +75,7 @@ function installFetch(onPatch?: (row: ProjectFileView) => Response | undefined) 
 			if (row && match?.[2] && method === "POST") {
 				row.status = "pending";
 				row.error = null;
-				return Response.json({ data: row });
+				return Response.json(row);
 			}
 			return new Response("null", { status: 404 });
 		})
@@ -145,7 +151,7 @@ describe("ProjectFilesSection", () => {
 				origin: "assistant",
 				mine: true,
 				addedBy: "Olga Owner",
-				chatId: "691111111111111111111bbb",
+				conversationId: "691111111111111111111bbb",
 			}),
 			file("691111111111111111111122", "Glossary.md", {
 				origin: "assistant",
@@ -186,7 +192,7 @@ describe("ProjectFilesSection", () => {
 			calls.some(
 				(c) =>
 					c.method === "PATCH" &&
-					c.url.endsWith("/documents/691111111111111111111114") &&
+					c.url.endsWith("/files/691111111111111111111114") &&
 					(c.body as { pinned: boolean }).pinned === true
 			)
 		).toBe(true);
@@ -197,7 +203,10 @@ describe("ProjectFilesSection", () => {
 	it("shows the server's refusal when a pin would pass the budget", async () => {
 		installFetch(() =>
 			Response.json(
-				{ message: "Pinning this file would bring the pinned files past the 100,000 limit." },
+				{
+					code: "limit_reached",
+					detail: "Pinning this file would bring the pinned files past the 100,000 limit.",
+				},
 				{ status: 413 }
 			)
 		);
@@ -220,9 +229,7 @@ describe("ProjectFilesSection", () => {
 		await page.getByRole("button", { name: "Remove other.md" }).click();
 		await vi.waitFor(() => expect(shown("other.md")).toBe(false));
 		expect(
-			calls.some(
-				(c) => c.method === "DELETE" && c.url.endsWith("/documents/691111111111111111111112")
-			)
+			calls.some((c) => c.method === "DELETE" && c.url.endsWith("/files/691111111111111111111112"))
 		).toBe(true);
 	});
 
@@ -238,13 +245,13 @@ describe("ProjectFilesSection", () => {
 			];
 			await mount();
 			await vi.waitFor(() => expect(shown("Preparing")).toBe(true));
-			const before = calls.filter((c) => c.method === "GET" && c.url.endsWith(ROOT)).length;
+			const before = calls.filter((c) => c.method === "GET" && c.url.startsWith(`${ROOT}?`)).length;
 			files[0] = { ...files[0], status: "ready", hasText: true, chars: 300 };
 			await vi.advanceTimersByTimeAsync(3100);
 			await vi.waitFor(() => expect(shown("300 characters")).toBe(true));
 			expect(shown("Preparing")).toBe(false);
 			expect(
-				calls.filter((c) => c.method === "GET" && c.url.endsWith(ROOT)).length
+				calls.filter((c) => c.method === "GET" && c.url.startsWith(`${ROOT}?`)).length
 			).toBeGreaterThan(before);
 		} finally {
 			vi.useRealTimers();
@@ -277,5 +284,91 @@ describe("ProjectFilesSection", () => {
 		zone.dispatchEvent(event);
 		await vi.waitFor(() => expect(shown("Folders can't be added")).toBe(true));
 		expect(calls.some((c) => c.method === "POST")).toBe(false);
+	});
+
+	/** The upload and the add; `upload` and `add` answer in place of the usual. */
+	function installAdd({ upload, add }: { upload?: Response; add?: Response } = {}) {
+		const list = globalThis.fetch;
+		const purposes: string[] = [];
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			const method = init?.method ?? "GET";
+			if (url.endsWith("/api/v3/uploads") && method === "POST") {
+				const metadata = new Headers(init?.headers).get("upload-metadata") ?? "";
+				purposes.push(atob(/purpose ([^,]+)/.exec(metadata)?.[1] ?? ""));
+				return new Response(null, {
+					status: 201,
+					headers: { location: "/api/v3/uploads/up1" },
+				});
+			}
+			if (url.includes("/api/v3/uploads/")) {
+				calls.push({ url, method });
+				return method === "PATCH" && upload ? upload : new Response(null, { status: 204 });
+			}
+			if (url.endsWith(ROOT) && method === "POST") {
+				calls.push({ url, method, body: JSON.parse(String(init?.body)) });
+				const row = file("691111111111111111111131", "data.bin", { status: "pending" });
+				return add ?? Response.json({ file: row, count: 1, usedChars: 0 }, { status: 201 });
+			}
+			return list(url, init);
+		});
+		return purposes;
+	}
+
+	const pick = (name: string) => {
+		const input = document.querySelector(
+			'[data-testid="project-documents-input"]'
+		) as HTMLInputElement;
+		const data = new DataTransfer();
+		data.items.add(new File(["x"], name));
+		input.files = data.files;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	};
+
+	it("adds a file from an upload checked as a document", async () => {
+		files = [];
+		const purposes = installAdd();
+		await mount();
+		await vi.waitFor(() => expect(shown("No files yet")).toBe(true));
+		pick("data.bin");
+		await vi.waitFor(() => expect(shown("Project files (1)")).toBe(true));
+		expect(purposes).toEqual(["knowledge"]);
+		expect(calls.find((c) => c.url.endsWith(ROOT) && c.method === "POST")?.body).toEqual({
+			uploadId: "up1",
+		});
+		expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+	});
+
+	it("says what a project takes when the upload refuses the file", async () => {
+		files = [];
+		installAdd({
+			upload: Response.json(
+				{ code: "unsupported_file_type", detail: "Images and archives can't be added." },
+				{ status: 415 }
+			),
+		});
+		await mount();
+		await vi.waitFor(() => expect(shown("No files yet")).toBe(true));
+		pick("data.zip");
+		await vi.waitFor(() =>
+			expect(shown("data.zip: Images and archives can't be added.")).toBe(true)
+		);
+		expect(calls.some((c) => c.url.endsWith(ROOT) && c.method === "POST")).toBe(false);
+	});
+
+	it("shows the server's sentence for a refused add, and gives the upload up", async () => {
+		files = [];
+		installAdd({
+			add: Response.json(
+				{ code: "conflict", detail: "That file is already in this project." },
+				{ status: 409 }
+			),
+		});
+		await mount();
+		await vi.waitFor(() => expect(shown("No files yet")).toBe(true));
+		pick("twice.txt");
+		await vi.waitFor(() => expect(shown("That file is already in this project.")).toBe(true));
+		await vi.waitFor(() =>
+			expect(calls.some((c) => c.method === "DELETE" && c.url.endsWith("/uploads/up1"))).toBe(true)
+		);
 	});
 });

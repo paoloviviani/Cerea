@@ -16,6 +16,7 @@ import { useConversationsStore } from "#lib/stores/conversations.svelte.ts";
 import { useNotificationsStore } from "#lib/stores/notifications.svelte.ts";
 import { projectsChanged } from "#lib/stores/projectsRevision.ts";
 import { chatsChanged } from "#lib/stores/codeSessionChats.svelte.ts";
+import { archivedHere } from "#lib/stores/chatFollow.ts";
 
 export function useArchiveConversation() {
 	const convs = useConversationsStore();
@@ -24,6 +25,7 @@ export function useArchiveConversation() {
 	/** The request alone, no toast: `null` when it failed. */
 	async function patch(id: string, archived: boolean): Promise<{ leftProject: boolean } | null> {
 		try {
+			archivedHere(id, archived);
 			const chat = await changeChat(id, { archived });
 			// An archived chat's sessions stand on their own; unarchived, they are its again.
 			chatsChanged();

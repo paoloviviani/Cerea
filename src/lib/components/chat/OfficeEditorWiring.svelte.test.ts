@@ -3,6 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { tick } from "svelte";
 import { minimalPdf } from "#lib/utils/minimalPdf.ts";
+import { runFiles } from "#lib/stores/runFiles.svelte.ts";
 
 const state = vi.hoisted(() => ({
 	data: { euroOfficeEnabled: true } as Record<string, unknown>,
@@ -28,6 +29,8 @@ let statusAnswer: "ok" | "signed-out" = "ok";
 let sessionKeptBoth = false;
 let assistantWorking = false;
 let destroyed = 0;
+let savedByEditor: unknown[] = [];
+const statusAsked: string[] = [];
 
 const VERSION = {
 	name: "report.docx",
@@ -64,6 +67,8 @@ beforeEach(() => {
 	sessionKeptBoth = false;
 	assistantWorking = false;
 	destroyed = 0;
+	savedByEditor = [];
+	statusAsked.length = 0;
 	state.data = { euroOfficeEnabled: true };
 	// The editor script is the server's: a stand-in `DocsAPI` that reports ready.
 	(window as unknown as { DocsAPI: unknown }).DocsAPI = {
@@ -82,7 +87,7 @@ beforeEach(() => {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
-			if (url.endsWith("/euro-office")) {
+			if (url.endsWith("/office-editor")) {
 				sessions.push({ url, body: JSON.parse(String(init?.body)) });
 				return sessionStatus === 200
 					? new Response(
@@ -90,13 +95,15 @@ beforeEach(() => {
 								apiUrl: "http://office.test/api.js",
 								config: { document: { key: "k" }, editorConfig: { mode: "edit" }, type: "desktop" },
 								mode: assistantWorking ? "view" : "edit",
+								sessionContentKey: JSON.parse(String(init?.body)).contentKey,
 								assistantWorking,
 								keptBoth: sessionKeptBoth,
 							})
 						)
 					: new Response("{}", { status: sessionStatus });
 			}
-			if (url.includes("/euro-office/status")) {
+			if (url.includes("/office-editor/status")) {
+				statusAsked.push(url);
 				if (statusAnswer === "signed-out") {
 					// What a sign-in that has ended looks like to a fetch: a redirect to the sign-in page.
 					const redirected = new Response("<html>sign in</html>", {
@@ -110,7 +117,8 @@ beforeEach(() => {
 						shownOwn: true,
 						own: true,
 						latest: null,
-						update: null,
+						updates: savedByEditor,
+						sideKept: [],
 						assistantWorking,
 					}),
 					{ headers: { "Content-Type": "application/json" } }
@@ -144,7 +152,7 @@ describe("FileArtifactView with an Office editor connected", () => {
 		expect(sessions).toHaveLength(1);
 		expect(sessions[0].body).toMatchObject({
 			name: "report.docx",
-			sha256: VERSION.sha256,
+			contentKey: VERSION.sha256,
 			messageId: "m1",
 			mode: "view",
 			mobile: false,
@@ -154,7 +162,7 @@ describe("FileArtifactView with an Office editor connected", () => {
 		await screen.getByTestId("office-editor-edit").click();
 		await expect.poll(() => sessions.length).toBe(2);
 		expect(sessions[1].body).toMatchObject({
-			sha256: VERSION.sha256,
+			contentKey: VERSION.sha256,
 			mode: "edit",
 		});
 		await expect
@@ -165,6 +173,34 @@ describe("FileArtifactView with an Office editor connected", () => {
 		await expect.poll(() => sessions.length).toBe(3);
 		expect(sessions[2].body.mode).toBe("view");
 		expect(opened).toHaveLength(3);
+	});
+
+	it("asks the public API what the editor saved, and lists the versions on their answers", async () => {
+		const add = vi.spyOn(runFiles, "add");
+		savedByEditor = [
+			{
+				messageId: "m2",
+				runKey: "editor:1",
+				files: [{ name: "report.docx", size: 4, contentKey: "b".repeat(64) }],
+			},
+		];
+		await render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await expect.poll(() => add.mock.calls.length, { timeout: 8000 }).toBeGreaterThan(0);
+		expect(statusAsked[0]).toContain(
+			`/api/v3/conversations/c1/office-editor/status?name=report.docx&sessionContentKey=${VERSION.sha256}&shownContentKey=${VERSION.sha256}`
+		);
+		expect(add).toHaveBeenCalledWith(
+			"m2",
+			expect.objectContaining({
+				runKey: "editor:1",
+				files: [{ name: "report.docx", size: 4, sha256: "b".repeat(64) }],
+			})
+		);
 	});
 
 	it("offers Full and Text view only, no reading-first checkbox, in reading and in editing", async () => {

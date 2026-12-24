@@ -508,16 +508,25 @@ function waitForHydrationAfterNavigation(page: Page): void {
  * sidebar sends it to a login that does not exist in the hermetic stack.
  */
 export async function stubCodeStatus(page: Page): Promise<void> {
-	await page.route(CODE_STATUS_GLOB, (route) =>
-		route.fulfill({
-			contentType: "application/json",
-			body: JSON.stringify({
-				user: { id: "e2e" },
-				recentSignInUntil: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-				features: { agents: true },
-			}),
-		})
-	);
+	// Only the sign-in and the agents are stood in for: other screens read the rest of `/me`.
+	await page.route(CODE_STATUS_GLOB, async (route) => {
+		// Refused for a session that signs in nobody, and then there is no rest to keep. Nor is
+		// there any when the test ends while the request is out.
+		const me = (await route
+			.fetch()
+			.then((response) => (response.ok() ? response.json() : {}))
+			.catch(() => ({}))) as { user?: unknown; features?: Record<string, boolean> };
+		await route
+			.fulfill({
+				json: {
+					...me,
+					user: me.user ?? { id: "e2e" },
+					recentSignInUntil: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+					features: { ...me.features, agents: true },
+				},
+			})
+			.catch(() => {});
+	});
 }
 
 /**

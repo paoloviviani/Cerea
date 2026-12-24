@@ -3,10 +3,11 @@ import { isHttpError, type RequestEvent } from "@sveltejs/kit";
 import { DOCUMENT_STATUSES } from "#lib/api/v3/knowledge.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
 import { knowledgeEnabled } from "#lib/server/knowledgeEnabled.ts";
-import { indexErrorForApi } from "#lib/server/knowledge/indexError.ts";
+import { indexErrorForApi, indexErrorForUser } from "#lib/server/knowledge/indexError.ts";
 import * as service from "#lib/server/knowledge/service.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ApiProblem } from "./problem.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 /**
  * As the old forwarder: off is a 404, and every call needs the user's gateway token, as who may
@@ -91,7 +92,8 @@ export function toKnowledgeBase(store: Store) {
 	};
 }
 
-export function toKnowledgeDocument(document: Document) {
+/** Why it failed is told to an app in Cerea's own words only, to the web interface as stored. */
+export function toKnowledgeDocument(locals: App.Locals, document: Document) {
 	return {
 		id: document.id,
 		createdAt: new Date(document.created_at),
@@ -101,7 +103,9 @@ export function toKnowledgeDocument(document: Document) {
 		hasFile: document.file_id !== null,
 		sourceRef: document.source_ref,
 		chunkCount: document.chunk_count,
-		error: indexErrorForApi(document.error, document.filename),
+		error: isWebSession(locals)
+			? indexErrorForUser(document.error)
+			: indexErrorForApi(document.error, document.filename),
 		documentReaderId: document.reader_model,
 		readerFallback: document.reader_fallback,
 	};

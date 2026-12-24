@@ -27,6 +27,7 @@ import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { ringChatsOfRow } from "#lib/server/bus/channels.ts";
 import { deleteDerived } from "#lib/server/knowledge/deleteDerived.ts";
 import { indexConversation, requireProjectAccess } from "#lib/server/projects.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
@@ -35,7 +36,12 @@ import type { User } from "#lib/types/User.ts";
 
 /** Clear `projectId` and drop the transcript from the project's memory. */
 export async function detachConversation(conversationId: Conversation["_id"]): Promise<void> {
+	const row = await collections.conversations.findOne(
+		{ _id: conversationId },
+		{ projection: { userId: 1, sessionId: 1 } }
+	);
 	await collections.conversations.updateOne({ _id: conversationId }, { $unset: { projectId: "" } });
+	if (row) ringChatsOfRow(row);
 	await deleteDerived({ conversationId }).catch((err) =>
 		logger.warn({ err, conversationId }, "project_detach_transcript_cleanup_failed")
 	);
@@ -119,6 +125,7 @@ export async function moveConversationToProject(options: {
 		{ _id: conversation._id },
 		{ $set: { projectId: project._id }, $unset: { archivedAt: "" } }
 	);
+	ringChatsOfRow(conversation);
 	if (current) {
 		await deleteDerived({ conversationId: conversation._id }).catch((err) =>
 			logger.warn(

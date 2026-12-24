@@ -1018,4 +1018,24 @@ describe("the purpose of an upload", () => {
 			(await collections.transferTickets.findOne({ _id: new ObjectId(idOf(res)) }))?.userUpload
 		).toMatchObject({ purpose: "code_output" });
 	});
+
+	it("takes an empty file as a document only, and checks it like any other", async () => {
+		const user = await createTestUser();
+		const withPurpose = (purpose: string) =>
+			call(list.POST, "POST", null, {
+				cookie: user.cookie,
+				...TUS,
+				"upload-length": "0",
+				"upload-metadata": `${meta("empty.txt", "")},purpose ${Buffer.from(purpose).toString("base64")}`,
+			});
+		for (const purpose of ["message", "recording", "code_output"]) {
+			const refused = await withPurpose(purpose);
+			expect(refused.status).toBe(400);
+			expect((await refused.json()).detail).toBe("This file is empty.");
+		}
+		const res = await withPurpose("knowledge");
+		expect(res.status).toBe(201);
+		const got = await call(one.GET, "GET", idOf(res), { cookie: user.cookie });
+		expect(await got.json()).toMatchObject({ state: "ready", size: 0 });
+	});
 });
