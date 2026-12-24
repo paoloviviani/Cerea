@@ -18,10 +18,14 @@ export const GET = apiRoute(
 	({ locals, params, query }) =>
 		knowledge(async (caller) => {
 			const { data } = await listDocuments(params.id, caller);
-			return pageByCreation(`knowledge-documents:${params.id}`, data.map(toKnowledgeDocument), {
-				...query,
-				newestFirst: true,
-			});
+			return pageByCreation(
+				`knowledge-documents:${params.id}`,
+				data.map((document) => toKnowledgeDocument(locals, document)),
+				{
+					...query,
+					newestFirst: true,
+				}
+			);
 		}, locals),
 	{ before: requireKnowledge }
 );
@@ -31,7 +35,7 @@ export const POST = apiRoute(
 	({ locals, params, body }) =>
 		knowledge(async (caller) => {
 			const added = await addUploadedDocument(params.id, caller, tokenOf(locals), body);
-			return toKnowledgeDocument(added);
+			return toKnowledgeDocument(locals, added);
 		}, locals),
 	{ before: requireKnowledge }
 );

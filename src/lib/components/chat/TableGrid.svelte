@@ -9,9 +9,8 @@
 		serializeCsv,
 	} from "#lib/utils/csv.ts";
 	import { escapeHTML } from "#lib/utils/markedLight.ts";
-	import { apiV3, apiV3Response } from "#lib/utils/apiV3.ts";
-	import type { z } from "zod";
-	import type { meEndpoint } from "#lib/api/v3/me.ts";
+	import { apiV3Response } from "#lib/utils/apiV3.ts";
+	import { meAnswer } from "#lib/utils/meAnswer.ts";
 	import { AgentEditRefused, agentEditMessage } from "#lib/utils/agentEdit.ts";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
 
@@ -221,7 +220,7 @@
 	let xlsxBusy = $state(false);
 	let xlsxFailed = $state(false);
 	onMount(() => {
-		apiV3<z.infer<typeof meEndpoint.response>>("/me")
+		meAnswer()
 			.then(({ features }) => (xlsxAvailable = features.tableXlsx === true))
 			.catch(() => (xlsxAvailable = false));
 	});

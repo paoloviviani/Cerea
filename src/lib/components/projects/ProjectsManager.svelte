@@ -21,7 +21,7 @@
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { page } from "$app/state";
 	import { deleteProject, listProjects, type Project } from "#lib/utils/projectsApi.ts";
-	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+	import { accountSentence } from "#lib/utils/accountSentence.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import LucidePlus from "~icons/lucide/plus";
 	import LucideMessageSquare from "~icons/lucide/message-square";
@@ -103,8 +103,12 @@
 		try {
 			projects = await listProjects();
 		} catch (err) {
-			failure = errorSentence(err, m["projects.manager.load_failed"](), (status) =>
-				m["projects.manager.error_status"]({ status })
+			const withStatus = (status: number) => m["projects.manager.error_status"]({ status });
+			failure = accountSentence(
+				err,
+				m["projects.manager.load_failed"](),
+				() => withStatus(401),
+				withStatus
 			);
 		} finally {
 			loading = false;

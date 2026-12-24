@@ -13,7 +13,7 @@ export const POST = apiRoute(
 	({ locals, params }) =>
 		knowledge(async (caller) => {
 			const document = await retryDocument(params.id, params.documentId, caller, tokenOf(locals));
-			return toKnowledgeDocument(document);
+			return toKnowledgeDocument(locals, document);
 		}, locals),
 	{ before: requireKnowledge }
 );

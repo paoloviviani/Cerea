@@ -19,7 +19,7 @@ export const POST = apiRoute(
 				{ text: body.text, title: body.title, source_ref: body.sourceRef },
 				{ background: true }
 			);
-			return toKnowledgeDocument(added);
+			return toKnowledgeDocument(locals, added);
 		}, locals),
 	{ before: requireKnowledge }
 );

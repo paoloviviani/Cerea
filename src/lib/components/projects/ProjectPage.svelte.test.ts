@@ -70,14 +70,14 @@ function projectView(overrides: Partial<ProjectView> = {}): ProjectView {
 }
 
 const STORES = [
-	{ id: "a".repeat(24), name: "Call texts", file_counts: { completed: 3 }, owned: true },
-	{ id: "b".repeat(24), name: "Past proposals", file_counts: { completed: 9 }, owned: false },
+	{ id: "a".repeat(24), name: "Call texts", documentCounts: { completed: 3 }, owned: true },
+	{ id: "b".repeat(24), name: "Past proposals", documentCounts: { completed: 9 }, owned: false },
 	{
 		id: "d".repeat(24),
 		name: "Chats of Annual report",
-		file_counts: { completed: 5 },
+		documentCounts: { completed: 5 },
 		owned: true,
-		memory_of: { project_id: "proj-2", project_name: "Annual report" },
+		project: { id: "proj-2", name: "Annual report" },
 	},
 ];
 
@@ -126,8 +126,8 @@ function stubApi(
 			if (url.includes(LIST_URL) && method === "GET") {
 				return connectorListing(options.connectors ?? [CONN_ON(), CONN_OFF()]);
 			}
-			if (url.includes("/api/v2/gateway/vector_stores") && method === "GET") {
-				return Response.json({ data: STORES });
+			if (url.includes("/api/v3/knowledge-bases") && method === "GET") {
+				return Response.json({ items: STORES, nextCursor: null });
 			}
 			if (url.endsWith("/api/v3/projects/past-chats-models") && method === "GET") {
 				return Response.json({
@@ -135,7 +135,8 @@ function stubApi(
 					defaultEmbeddingModelId: "default-embed",
 				});
 			}
-			if (url.includes("/api/v2/gateway/billing/groups")) return Response.json({ data: [] });
+			if (url.includes("/api/v3/billing-accounts"))
+				return Response.json({ items: [], nextCursor: null });
 			if (/\/projects\/[^/]+\/files\?limit=200$/.test(url) && method === "GET") {
 				return Response.json({
 					items: [],
@@ -515,6 +516,101 @@ describe("ProjectPage knowledge bases, after creation", () => {
 		byLabel("Unlink Call texts")?.click();
 		await vi.waitFor(() => expect(seen).toHaveLength(2));
 		expect(seen[1].body).toEqual({ knowledgeBaseIds: [] });
+	});
+
+	/** The share and whatever is read after it answered as given; the rest as usual. */
+	async function shareWith(answer: () => Response, after: () => Response) {
+		stubApi({ project: projectView() });
+		const usual = globalThis.fetch;
+		let shared = false;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			if (url.endsWith("/members") && init?.method === "POST") {
+				shared = true;
+				return answer();
+			}
+			if (shared && /\/api\/v3\/projects\/[^/]+$/.test(url)) return after();
+			return usual(url, init);
+		});
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		await typeInto("#project-share-who", "colleague@example.org");
+		(
+			document.body.querySelector("#project-share-who")?.closest("form") as HTMLFormElement
+		).requestSubmit();
+	}
+
+	it("shows a new member from the share's own answer when the refresh fails", async () => {
+		await shareWith(
+			() => Response.json({ kind: "user", principal: "colleague@example.org" }, { status: 201 }),
+			() => new Response("", { status: 502 })
+		);
+		await waitForText("Added.");
+		expect(text()).toContain("colleague@example.org");
+		expect(text()).not.toContain("Something went wrong");
+	});
+
+	it("says what to give when the share is refused as off the contract", async () => {
+		await shareWith(
+			() =>
+				Response.json(
+					{
+						code: "invalid_request",
+						detail: "The request does not match the contract.",
+						fields: ["body.principal"],
+					},
+					{ status: 400 }
+				),
+			() => Response.json(projectView())
+		);
+		await waitForText("Give either an email address or a group name.");
+		expect(text()).not.toContain("contract");
+	});
+
+	it("names the limit of instructions that are too long", async () => {
+		stubApi({ project: projectView() });
+		const usual = globalThis.fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+			init?.method === "PATCH"
+				? Response.json(
+						{
+							code: "invalid_request",
+							detail: "The request does not match the contract.",
+							fields: ["body.instructions"],
+						},
+						{ status: 400 }
+					)
+				: usual(url, init)
+		);
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		await typeInto("#project-instructions", "Too long");
+		(document.body.querySelector("#project-form") as HTMLFormElement).requestSubmit();
+		await waitForText("The instructions can be at most 20000 characters.");
+	});
+
+	it("offers the groups the user may bill to share with, by name", async () => {
+		stubApi({ project: projectView() });
+		const list = globalThis.fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+			url.includes("/api/v3/billing-accounts")
+				? Response.json({
+						items: [{ id: "research", name: "The research group", isDefault: true, current: true }],
+						nextCursor: null,
+					})
+				: list(url, init)
+		);
+		await mountExisting(false, "settings");
+		await waitForText("Sharing");
+		const kind = document.body.querySelector("#project-share-kind") as HTMLSelectElement;
+		kind.value = "group";
+		kind.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => {
+			const options = [...document.body.querySelectorAll("select#project-share-who option")];
+			expect(options.map((o) => [(o as HTMLOptionElement).value, o.textContent])).toContainEqual([
+				"research",
+				"research",
+			]);
+		});
 	});
 
 	it("never offers a project's own space as a base to link", async () => {

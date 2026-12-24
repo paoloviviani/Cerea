@@ -24,7 +24,7 @@
 	import { base } from "#lib/utils/base.ts";
 	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
-	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+	import { accountSentence } from "#lib/utils/accountSentence.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
@@ -71,7 +71,12 @@
 
 	const sentence = (err: unknown, fallback: string) =>
 		err instanceof ApiV3Error
-			? errorSentence(err, fallback, (status) => m["memory.manager.error_status"]({ status }))
+			? accountSentence(
+					err,
+					fallback,
+					() => m["app.login_required"](),
+					(status) => m["memory.manager.error_status"]({ status })
+				)
 			: err instanceof Error
 				? err.message
 				: fallback;

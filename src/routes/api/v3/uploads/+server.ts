@@ -11,7 +11,6 @@ export const POST = apiRoute(createUploadEndpoint, async ({ event, locals }) => 
 	const invalid = (field: string, detail: string) =>
 		new ApiProblem("invalid_request", detail, { fields: [`headers.${field}`] });
 	const size = byteCount(request, "Upload-Length");
-	if (size === 0) throw invalid("upload-length", "An empty file cannot be sent with a message.");
 	const metadata = request.headers.get("upload-metadata") ?? "";
 	const values = parseMetadata(metadata);
 	const name = values.get("filename") ?? "";
@@ -35,6 +34,10 @@ export const POST = apiRoute(createUploadEndpoint, async ({ event, locals }) => 
 			"upload-metadata",
 			"The purpose is message, code_output, recording or knowledge."
 		);
+	}
+	// A base takes an empty text file, and the other purposes take none.
+	if (size === 0 && purpose !== "knowledge") {
+		throw invalid("upload-length", "This file is empty.");
 	}
 	if (metadata.length > 4096) throw invalid("upload-metadata", "Upload-Metadata is too long.");
 

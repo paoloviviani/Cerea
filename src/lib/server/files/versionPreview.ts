@@ -8,7 +8,8 @@ import {
 } from "#lib/server/office/gotenberg.ts";
 import { getOrCreatePreview, previewOwner } from "#lib/server/office/previewStore.ts";
 import type { ErrorCode } from "#lib/api/v3/problem.ts";
-import { findVersionContent } from "./conversationFiles";
+import { digestWithheld, findVersionContent } from "./conversationFiles";
+import type { WithheldByPrivacy } from "#lib/types/Message.ts";
 import { PROTECTIVE_HEADERS, downloadFile, withheldMessage } from "./downloadFile";
 import { fromWeb } from "#lib/server/api/v3/fromWeb.ts";
 import { previewResponse } from "#lib/server/office/previewResponse.ts";
@@ -100,15 +101,27 @@ export async function contentPreview(
 	contentKey: string,
 	options: { name?: string; signal: AbortSignal }
 ): Promise<Response> {
-	const saved = await downloadDeliverable(conversationId, contentKey).catch((err: unknown) => {
-		if (err instanceof WithheldDeliverableError) {
-			throw new ApiProblem("file_withheld", withheldMessage(err.withheld));
+	const refused = (rule: WithheldByPrivacy) =>
+		new ApiProblem("file_withheld", withheldMessage(rule));
+	const withheld = await digestWithheld({ _id: conversationId }, contentKey);
+	if (withheld) throw refused(withheld);
+	const output = (exact: boolean) =>
+		downloadDeliverable(conversationId, contentKey, { exact }).catch((err: unknown) => {
+			if (err instanceof WithheldDeliverableError) throw refused(err.withheld);
+			throw err;
+		});
+	// The file that has these bytes now, else the attachment, and only then a file that once had them.
+	let saved = await output(true);
+	let attached: Awaited<ReturnType<typeof downloadFile>> | undefined;
+	if (!saved) {
+		try {
+			attached = await fromWeb(() => downloadFile(contentKey, conversationId, { raw: true }));
+		} catch (err) {
+			if (!(err instanceof ApiProblem) || err.code !== "not_found") throw err;
+			saved = await output(false);
+			if (!saved) throw err;
 		}
-		throw err;
-	});
-	const attached = saved
-		? undefined
-		: await fromWeb(() => downloadFile(contentKey, conversationId, { raw: true }));
+	}
 	const mime = saved?.mime ?? attached?.mime;
 	const name = mime ? officeFileName(mime, options.name ?? saved?.name) : undefined;
 	const bytes = saved?.buffer ?? attached?.bytes;

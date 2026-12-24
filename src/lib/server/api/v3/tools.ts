@@ -26,7 +26,19 @@ import { ApiProblem } from "./problem.ts";
 const MAX_RUNS_AT_ONCE = 3;
 const running = new Map<string, number>();
 
-async function counted<T>(userId: ObjectId, work: () => Promise<T>): Promise<T> {
+/** Does `act` once `signal` aborts, or now if it has; the answer stops listening. */
+function onAbort(signal: AbortSignal | undefined, act: () => void): () => void {
+	if (signal?.aborted) act();
+	else signal?.addEventListener("abort", act, { once: true });
+	return () => signal?.removeEventListener("abort", act);
+}
+
+/** A run whose request was aborted no longer counts, though the reading below goes on. */
+async function counted<T>(
+	userId: ObjectId,
+	signal: AbortSignal | undefined,
+	work: () => Promise<T>
+): Promise<T> {
 	const user = userId.toString();
 	const count = running.get(user) ?? 0;
 	if (count >= MAX_RUNS_AT_ONCE) {
@@ -35,12 +47,20 @@ async function counted<T>(userId: ObjectId, work: () => Promise<T>): Promise<T> 
 		});
 	}
 	running.set(user, count + 1);
-	try {
-		return await work();
-	} finally {
+	let held = true;
+	const leave = () => {
+		if (!held) return;
+		held = false;
 		const left = (running.get(user) ?? 1) - 1;
 		if (left) running.set(user, left);
 		else running.delete(user);
+	};
+	const unlisten = onAbort(signal, leave);
+	try {
+		return await work();
+	} finally {
+		unlisten();
+		leave();
 	}
 }
 
@@ -117,7 +137,9 @@ export async function runTool(
 	web: boolean,
 	maxBytes: number,
 	resultKeyOf: () => Promise<string | null>,
-	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>
+	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>,
+	/** Aborted when the caller gives the run up: it then frees its place and its claim. */
+	signal?: AbortSignal
 ) {
 	const { uploadId, runId } = named;
 	if (Boolean(uploadId) === Boolean(runId)) {
@@ -157,15 +179,17 @@ export async function runTool(
 		const made = key ? await readToolRunResult(entry, key) : null;
 		const free = key && !made ? await claimToolResult(entry, key) : undefined;
 		if (free === null) throw new ApiProblem("conflict", "This is already being done.");
+		const unlisten = free ? onAbort(signal, () => void free()) : undefined;
 		try {
 			// Read once the claim is held, so that a result made just before is seen.
 			const read = async () => {
 				const stored = await storedSource(userId, earlier, tool);
 				return stored ? { value: await answer(stored) } : undefined;
 			};
-			const done = made ? await read() : await counted(userId, read);
+			const done = made ? await read() : await counted(userId, signal, read);
 			if (done) return done.value;
 		} finally {
+			unlisten?.();
 			await free?.();
 		}
 	}
@@ -185,7 +209,7 @@ export async function runTool(
 	);
 	try {
 		const [file] = taken.files;
-		const value = await counted(userId, async () =>
+		const value = await counted(userId, signal, async () =>
 			answer({ run: null, bytes: await file.read(), name: file.name }, new ObjectId(earlier))
 		);
 		// Nothing kept: the upload stays, to be sent again.

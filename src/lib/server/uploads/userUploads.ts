@@ -179,7 +179,7 @@ export async function createUpload(
 	}
 
 	return inTurn(userId, async () => {
-		const minted = await mintUploadTicket({ userId, maxSize: input.size });
+		const minted = await mintUploadTicket({ userId, maxSize: Math.max(input.size, 1) });
 		const _id = new ObjectId(minted.id);
 		const web = !input.appSignInId;
 		const expiresAt = new Date(Date.now() + (web ? WEB_UPLOAD_TTL_MS : UPLOAD_TTL_MS));

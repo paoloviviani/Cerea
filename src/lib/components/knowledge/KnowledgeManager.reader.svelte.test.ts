@@ -242,3 +242,36 @@ describe("the reader a document was read with", () => {
 		expect(fallback?.textContent).toContain("not available to you");
 	});
 });
+
+describe("the list of readers", () => {
+	const readerReads = () =>
+		vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/document-readers")).length;
+	const statusReads = () =>
+		vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/knowledge-bases/status"))
+			.length;
+
+	it("is read when the screen opens, not at every poll", async () => {
+		await open({
+			documents: [{ id: "p1", status: "pending", hasFile: true, title: "report.pdf" }],
+		});
+		await vi.waitFor(() => expect(statusReads()).toBeGreaterThan(1), { timeout: 8_000 });
+		expect(readerReads()).toBe(1);
+	});
+
+	it("keeps what it had when a later read fails", async () => {
+		await open();
+		const usual = vi.mocked(fetch).getMockImplementation() as typeof fetch;
+		vi.mocked(fetch).mockImplementation(async (url, init) =>
+			String(url).includes("/document-readers")
+				? new Response("", { status: 502 })
+				: usual(url, init)
+		);
+		byText("All knowledge bases")?.click();
+		await vi.waitFor(() => expect(readerReads()).toBe(2));
+		await vi.waitFor(() => expect(document.body.textContent).toContain("Handbook"));
+		buttons()
+			.find((b) => b.textContent?.includes("Handbook"))
+			?.click();
+		await vi.waitFor(() => expect(select("kb-reader-current")?.options).toHaveLength(4));
+	});
+});

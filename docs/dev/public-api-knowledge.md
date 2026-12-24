@@ -14,8 +14,9 @@ this is what it cannot say.
 - **No search model:** `/knowledge-bases/status` tells (`ready`, `detail`); `me.features` has no
   field for it, as the answer depends on the models the user may use. Adding, retrying and
   reindexing answer `unavailable`.
-- **A document's `error`** is one of Cerea's own sentences (`indexErrorForApi`), or one general
-  sentence in place of anything else.
+- **A document's `error`**, to an app, is one of Cerea's own sentences (`indexErrorForApi`), or one
+  general sentence in place of anything else. The web interface's session gets it as the screen
+  always showed it (`indexErrorForUser`), which may be a reader's or a provider's words.
 - **Preparing goes on after the answer:** read the list again until every `status` is `ready` or
   `failed`. A reindex is the same.
 - **What a share dialog offers:** groups are `GET /billing-accounts` (`id` is the group's name, which

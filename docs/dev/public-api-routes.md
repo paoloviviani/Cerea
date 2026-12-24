@@ -494,29 +494,29 @@ WebSocket upgrades are not route files, so the check does not cover them.
 
 ### Projects, knowledge, memory and skills
 
-| Route                                                  | Methods          | For                                                    | Place                   |
-| ------------------------------------------------------ | ---------------- | ------------------------------------------------------ | ----------------------- |
-| `/api/v2/projects`                                     | GET POST         | list, create †                                         | 4                       |
-| `/api/v2/projects/[id]`                                | GET PATCH DELETE | read, change, delete †                                 | 4                       |
-| `/api/v2/projects/[id]/conversations`                  | GET              | own chats in it †                                      | 4                       |
-| `/api/v2/projects/[id]/conversations/[conversationId]` | DELETE           | take a chat out †                                      | 4                       |
-| `/api/v2/projects/[id]/documents`                      | GET POST         | project files: list, add †                             | 4                       |
-| `/api/v2/projects/[id]/documents/[docId]`              | PATCH DELETE     | pin, remove                                            | 4                       |
-| `/api/v2/projects/[id]/documents/[docId]/retry`        | POST             | read a failed file again †                             | 4                       |
-| `/api/v2/projects/[id]/memory`                         | GET POST         | shared notes: list, add †                              | 4                       |
-| `/api/v2/projects/[id]/memory/[noteId]`                | PATCH DELETE     | change, delete                                         | 4                       |
-| `/api/v2/projects/[id]/past-chats`                     | GET POST         | past-chats index, reindex †                            | 4                       |
-| `/api/v2/projects/[id]/past-chats/retry`               | POST             | retry failures †                                       | 4                       |
-| `/api/v2/projects/[id]/shares`                         | POST DELETE      | share and unshare †                                    | 4                       |
-| `/api/v2/projects/past-chats-models`                   | GET              | embedding models for the index †                       | 4                       |
-| `/api/v2/gateway/[...path]`                            | GET POST DELETE  | knowledge bases; billing groups and models for sharing | 4                       |
-| `/api/v2/memory`                                       | GET POST         | list, add †                                            | 4                       |
-| `/api/v2/memory/[id]`                                  | PATCH DELETE     | change, delete †                                       | 4                       |
-| `/api/v2/skills`                                       | GET POST         | list, add                                              | 4                       |
-| `/api/v2/skills/[id]`                                  | GET PATCH DELETE | read, change, delete                                   | 4                       |
-| `/api/v2/skills/[id]/files/[...path]`                  | GET DELETE       | read, remove a bundled file                            | 4                       |
-| `/api/v2/skills/[id]/restore`                          | POST             | restore a built-in skill (admin)                       | outside: administration |
-| `/api/v2/skills/admin/[name]`                          | GET              | read a deployment skill †                              | 4                       |
+| Route                                                  | Methods          | For                                                      | Place                   |
+| ------------------------------------------------------ | ---------------- | -------------------------------------------------------- | ----------------------- |
+| `/api/v2/projects`                                     | GET POST         | list, create †                                           | 4                       |
+| `/api/v2/projects/[id]`                                | GET PATCH DELETE | read, change, delete †                                   | 4                       |
+| `/api/v2/projects/[id]/conversations`                  | GET              | own chats in it †                                        | 4                       |
+| `/api/v2/projects/[id]/conversations/[conversationId]` | DELETE           | take a chat out †                                        | 4                       |
+| `/api/v2/projects/[id]/documents`                      | GET POST         | project files: list, add †                               | 4                       |
+| `/api/v2/projects/[id]/documents/[docId]`              | PATCH DELETE     | pin, remove                                              | 4                       |
+| `/api/v2/projects/[id]/documents/[docId]/retry`        | POST             | read a failed file again †                               | 4                       |
+| `/api/v2/projects/[id]/memory`                         | GET POST         | shared notes: list, add †                                | 4                       |
+| `/api/v2/projects/[id]/memory/[noteId]`                | PATCH DELETE     | change, delete                                           | 4                       |
+| `/api/v2/projects/[id]/past-chats`                     | GET POST         | past-chats index, reindex †                              | 4                       |
+| `/api/v2/projects/[id]/past-chats/retry`               | POST             | retry failures †                                         | 4                       |
+| `/api/v2/projects/[id]/shares`                         | POST DELETE      | share and unshare †                                      | 4                       |
+| `/api/v2/projects/past-chats-models`                   | GET              | embedding models for the index †                         | 4                       |
+| `/api/v2/gateway/[...path]`                            | GET POST DELETE  | knowledge bases; billing groups and models for sharing † | 4                       |
+| `/api/v2/memory`                                       | GET POST         | list, add †                                              | 4                       |
+| `/api/v2/memory/[id]`                                  | PATCH DELETE     | change, delete †                                         | 4                       |
+| `/api/v2/skills`                                       | GET POST         | list, add                                                | 4                       |
+| `/api/v2/skills/[id]`                                  | GET PATCH DELETE | read, change, delete                                     | 4                       |
+| `/api/v2/skills/[id]/files/[...path]`                  | GET DELETE       | read, remove a bundled file                              | 4                       |
+| `/api/v2/skills/[id]/restore`                          | POST             | restore a built-in skill (admin)                         | outside: administration |
+| `/api/v2/skills/admin/[name]`                          | GET              | read a deployment skill †                                | 4                       |
 
 ### Tools
 

@@ -219,6 +219,30 @@ type Attached = {
 	inlineSize?: number;
 };
 
+/** A privacy rule that refused these bytes anywhere in the chat refuses them everywhere. */
+function withheldDigests(
+	attached: Attached[],
+	stored: Awaited<ReturnType<typeof storedAttachments>>,
+	rows: { sha256: string; withheld?: WithheldByPrivacy }[]
+): Map<string, WithheldByPrivacy> {
+	const withheld = new Map<string, WithheldByPrivacy>();
+	for (const a of attached) if (a.file.withheld) withheld.set(a.sha256, a.file.withheld);
+	for (const [hash, blob] of stored) if (blob.withheld) withheld.set(hash, blob.withheld);
+	for (const row of rows) if (row.withheld) withheld.set(row.sha256, row.withheld);
+	return withheld;
+}
+
+/** The rule that withheld these bytes, from a message, the attachment store or a run's rows. */
+export async function digestWithheld(
+	conversation: OwnedConversation,
+	sha256: string
+): Promise<WithheldByPrivacy | undefined> {
+	const loaded = await load(conversation);
+	if (!loaded) return undefined;
+	const stored = await storedAttachments(conversation._id.toString(), [sha256]);
+	return withheldDigests(attachmentsOf(loaded.messages ?? []), stored, loaded.rows).get(sha256);
+}
+
 /** Every attachment of the chat, in message order. */
 function attachmentsOf(messages: LoadedMessage[]): Attached[] {
 	return messages.flatMap((message) => {
@@ -351,11 +375,7 @@ async function buildIndex(
 	const branch = options.leafId ? branches.get(options.leafId) : undefined;
 	const branchPlan = plans.of(options.leafId);
 
-	// A privacy rule that refused these bytes anywhere in the chat refuses them everywhere.
-	const withheld = new Map<string, WithheldByPrivacy>();
-	for (const a of attached) if (a.file.withheld) withheld.set(a.sha256, a.file.withheld);
-	for (const [hash, blob] of stored) if (blob.withheld) withheld.set(hash, blob.withheld);
-	for (const row of rows) if (row.withheld) withheld.set(row.sha256, row.withheld);
+	const withheld = withheldDigests(attached, stored, rows);
 	const withheldFor = (sha256: string) => {
 		const rule = withheld.get(sha256);
 		return rule ? { withheld: rule } : {};

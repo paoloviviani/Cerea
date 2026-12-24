@@ -1,8 +1,9 @@
 /** The web interface's calls to the public API (ADR 0169, docs/dev/public-api.md). */
-import type { ErrorCode, Problem } from "#lib/api/v3/problem.ts";
+import { CONTRACT_MISMATCH, type ErrorCode, type Problem } from "#lib/api/v3/problem.ts";
+import { m } from "#lib/paraglide/messages.js";
 import { base } from "#lib/utils/base.ts";
 
-/** A refused call. `message` is the server's own sentence, fit to show. */
+/** A refused call. `message` is fit to show: the server's sentence, or the interface's own. */
 export class ApiV3Error extends Error {
 	readonly status: number;
 	/** Undefined when something other than Cerea answered, such as a proxy. */
@@ -11,9 +12,14 @@ export class ApiV3Error extends Error {
 	readonly fields: string[];
 	/** More about the refusal, for the codes that document it, such as `file_changed`'s `revision`. */
 	readonly details: Record<string, unknown>;
+	/** The request was off the contract: a screen that knows the field says which. */
+	readonly mismatch: boolean;
 
 	constructor(status: number, problem: Partial<Problem> | null, fallback: string) {
-		super(problem?.detail || fallback || `status ${status}`);
+		const mismatch = problem?.detail === CONTRACT_MISMATCH;
+		// That sentence is for an app's author.
+		super(mismatch ? m["app.not_saved"]() : problem?.detail || fallback || `status ${status}`);
+		this.mismatch = mismatch;
 		this.name = "ApiV3Error";
 		this.status = status;
 		this.code = problem?.code as ErrorCode | undefined;

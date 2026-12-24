@@ -207,9 +207,10 @@ async function chat(owner: Caller, projectId: string, title: string, at: number,
 	return _id.toString();
 }
 
-async function upload(who: Caller, name: string, content: string | Buffer) {
+async function upload(who: Caller, name: string, content: string | Buffer, purpose?: "knowledge") {
 	const bytes = Buffer.from(content);
 	const { id } = await createUpload(who.user._id, {
+		...(purpose ? { purpose } : {}),
 		name,
 		type: "text/plain",
 		size: bytes.length,
@@ -561,6 +562,14 @@ describe("a project's files", () => {
 		const shown = web.body.items.find((f: { id: string }) => f.id === theirs.fileId).error;
 		expect(shown).toBeTruthy();
 		expect(shown).not.toBe(UNKNOWN_INDEX_ERROR);
+		// A session the hook did not mark as the web's is told what an app is told.
+		const unmarked = await send(owner.web, routes.files.GET, {
+			params,
+			locals: { webSession: false },
+		});
+		expect(unmarked.body.items.find((f: { id: string }) => f.id === theirs.fileId).error).toBe(
+			UNKNOWN_INDEX_ERROR
+		);
 
 		const remove = (who: As, fileId: string) =>
 			send(who, routes.file.DELETE, { params: { id, fileId } });
@@ -610,6 +619,21 @@ describe("a project's files", () => {
 	it("takes text that is not UTF-8 when the upload declared it text", async () => {
 		const { owner, id } = await setup();
 		await addFile(owner, id, "latin.txt", Buffer.from("café, señor", "latin1"));
+	});
+
+	it("takes an empty or non-UTF-8 text file uploaded as a document", async () => {
+		const { owner, id } = await setup();
+		for (const [name, bytes] of [
+			["empty.txt", Buffer.alloc(0)],
+			["latin.csv", Buffer.from("café, señor", "latin1")],
+		] as const) {
+			const uploadId = await upload(owner, name, bytes, "knowledge");
+			const added = await send(owner.app, routes.files.POST, {
+				params: { id },
+				body: { uploadId },
+			});
+			expect(added.status, JSON.stringify(added.body)).toBe(201);
+		}
 	});
 
 	it("gives the upload back when the project refuses the file", async () => {

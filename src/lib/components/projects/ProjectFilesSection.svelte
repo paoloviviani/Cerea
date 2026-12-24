@@ -40,7 +40,6 @@
 	import { v4 } from "uuid";
 	import type { z } from "zod";
 	import type { listProjectFilesEndpoint } from "#lib/api/v3/projectContent.ts";
-	import { KNOWLEDGE_REFUSED_MESSAGE } from "#lib/constants/knowledgeRefusals.ts";
 	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { removeUploads, uploadAttachment, uploadsSent } from "#lib/utils/apiUpload.ts";
@@ -91,14 +90,13 @@
 
 	/** Uploads one file and adds it. */
 	async function add(file: File) {
-		// Declared as text, so that the upload takes text of any encoding: the project judges the bytes.
-		const typed = new File([file], file.name, { type: "text/plain" });
+		// The upload judges the bytes as a base does: text of any encoding, and an empty file.
 		let uploadId: string;
 		try {
-			uploadId = await uploadAttachment(typed, new AbortController().signal, v4());
+			uploadId = await uploadAttachment(file, new AbortController().signal, v4(), "knowledge");
 		} catch (err) {
 			if (err instanceof ApiV3Error && err.code === "unsupported_file_type") {
-				throw new Error(`${file.name}: ${KNOWLEDGE_REFUSED_MESSAGE}`);
+				throw new Error(`${file.name}: ${err.message}`);
 			}
 			throw err;
 		}

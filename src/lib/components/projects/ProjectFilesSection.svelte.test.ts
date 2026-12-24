@@ -289,12 +289,12 @@ describe("ProjectFilesSection", () => {
 	/** The upload and the add; `upload` and `add` answer in place of the usual. */
 	function installAdd({ upload, add }: { upload?: Response; add?: Response } = {}) {
 		const list = globalThis.fetch;
-		const types: string[] = [];
+		const purposes: string[] = [];
 		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 			const method = init?.method ?? "GET";
 			if (url.endsWith("/api/v3/uploads") && method === "POST") {
 				const metadata = new Headers(init?.headers).get("upload-metadata") ?? "";
-				types.push(atob(/filetype ([^,]+)/.exec(metadata)?.[1] ?? ""));
+				purposes.push(atob(/purpose ([^,]+)/.exec(metadata)?.[1] ?? ""));
 				return new Response(null, {
 					status: 201,
 					headers: { location: "/api/v3/uploads/up1" },
@@ -311,7 +311,7 @@ describe("ProjectFilesSection", () => {
 			}
 			return list(url, init);
 		});
-		return types;
+		return purposes;
 	}
 
 	const pick = (name: string) => {
@@ -324,14 +324,14 @@ describe("ProjectFilesSection", () => {
 		input.dispatchEvent(new Event("change", { bubbles: true }));
 	};
 
-	it("adds a file from an upload declared as text", async () => {
+	it("adds a file from an upload checked as a document", async () => {
 		files = [];
-		const types = installAdd();
+		const purposes = installAdd();
 		await mount();
 		await vi.waitFor(() => expect(shown("No files yet")).toBe(true));
 		pick("data.bin");
 		await vi.waitFor(() => expect(shown("Project files (1)")).toBe(true));
-		expect(types).toEqual(["text/plain"]);
+		expect(purposes).toEqual(["knowledge"]);
 		expect(calls.find((c) => c.url.endsWith(ROOT) && c.method === "POST")?.body).toEqual({
 			uploadId: "up1",
 		});
@@ -342,7 +342,7 @@ describe("ProjectFilesSection", () => {
 		files = [];
 		installAdd({
 			upload: Response.json(
-				{ code: "unsupported_file_type", detail: "Something about attachments." },
+				{ code: "unsupported_file_type", detail: "Images and archives can't be added." },
 				{ status: 415 }
 			),
 		});
@@ -350,7 +350,7 @@ describe("ProjectFilesSection", () => {
 		await vi.waitFor(() => expect(shown("No files yet")).toBe(true));
 		pick("data.zip");
 		await vi.waitFor(() =>
-			expect(shown("data.zip: Images, archives and other binary files can't be added")).toBe(true)
+			expect(shown("data.zip: Images and archives can't be added.")).toBe(true)
 		);
 		expect(calls.some((c) => c.url.endsWith(ROOT) && c.method === "POST")).toBe(false);
 	});

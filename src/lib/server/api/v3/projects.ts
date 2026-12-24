@@ -10,6 +10,7 @@ import type { PastChatsIndex } from "#lib/types/Project.ts";
 import type { ProjectFileView } from "#lib/types/ProjectFile.ts";
 import type { User } from "#lib/types/User.ts";
 import { ApiProblem } from "./problem.ts";
+import { isWebSession } from "./serialize/web.ts";
 
 export async function projectItem(access: ProjectAccess, userId: User["_id"]) {
 	const view = await projectView(access, userId);
@@ -46,7 +47,7 @@ export async function projectItem(access: ProjectAccess, userId: User["_id"]) {
  * session) as it was stored, which may be a provider's.
  */
 const indexError = (locals: App.Locals, stored: string | null, name?: string) =>
-	locals.appSignIn ? indexErrorForApi(stored, name) : indexErrorForUser(stored);
+	isWebSession(locals) ? indexErrorForUser(stored) : indexErrorForApi(stored, name);
 
 /** A file as the user sees it. */
 export const fileItem = (
@@ -125,7 +126,7 @@ export async function projectCall<T>(work: () => Promise<T>, locals?: App.Locals
 		const code = codes[err.status as keyof typeof codes];
 		if (code) throw new ApiProblem(code, err.message);
 		// A server's own failure: its words stay here, but for the web interface (`locals` given).
-		const web = locals && !locals.appSignIn;
+		const web = locals && isWebSession(locals);
 		throw new ApiProblem(
 			err.status === 503 ? "unavailable" : "upstream_error",
 			err instanceof ProjectFileError || web ? err.message : "The search service did not answer."

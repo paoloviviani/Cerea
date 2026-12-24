@@ -31,7 +31,7 @@
 	} from "#lib/api/v3/knowledge.ts";
 	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
 	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
-	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
+	import { accountSentence } from "#lib/utils/accountSentence.ts";
 	import { removeUploads, uploadAttachment, uploadsSent } from "#lib/utils/apiUpload.ts";
 	import { randomUUID } from "#lib/utils/randomUuid.ts";
 	import LucidePlus from "~icons/lucide/plus";
@@ -70,7 +70,9 @@
 	};
 
 	const sentence = (err: unknown, fallback: string) =>
-		err instanceof ApiV3Error ? errorSentence(err, fallback) : fallback;
+		err instanceof ApiV3Error
+			? accountSentence(err, fallback, () => m["app.login_required"]())
+			: fallback;
 
 	const one = (id: string) => `/knowledge-bases/${encodeURIComponent(id)}`;
 	const documentPath = (id: string, documentId: string) =>
@@ -79,13 +81,21 @@
 	const listStores = () => apiV3All<KnowledgeBase>("/knowledge-bases", 500);
 	const listDocuments = (id: string) => apiV3All<KnowledgeDocument>(`${one(id)}/documents`, 500);
 
+	/** The document readers, read when the screen opens: the gateway is not asked at every poll. */
+	let readerIds: string[] = [];
+	async function readReaders(): Promise<void> {
+		try {
+			const readers = await apiV3All<{ id: string }>("/document-readers", 200);
+			readerIds = readers.map((reader) => reader.id);
+		} catch {
+			// What was read before stays offered; with nothing, only the default.
+		}
+	}
+
 	async function getStatus(): Promise<KnowledgeStatus> {
-		const [state, readers] = await Promise.all([
-			apiV3<z.output<typeof getKnowledgeStatusEndpoint.response>>("/knowledge-bases/status"),
-			// Without them only the default is offered.
-			apiV3All<{ id: string }>("/document-readers", 200).catch(() => []),
-		]);
-		return { ...state, readerIds: readers.map((reader) => reader.id) };
+		const state =
+			await apiV3<z.output<typeof getKnowledgeStatusEndpoint.response>>("/knowledge-bases/status");
+		return { ...state, readerIds };
 	}
 
 	/** Uploaded first, then named: an upload no document takes is given up. */
@@ -138,9 +148,9 @@
 	async function load() {
 		if (view === "list") failure = null;
 		try {
-			const [listed, state] = await Promise.all([listStores(), getStatus()]);
+			const [listed, state] = await Promise.all([listStores(), getStatus(), readReaders()]);
 			allStores = listed;
-			status = state;
+			status = { ...state, readerIds };
 		} catch (err) {
 			if (view === "list") failure = sentence(err, m["knowledge.manager.unreachable"]());
 		} finally {
