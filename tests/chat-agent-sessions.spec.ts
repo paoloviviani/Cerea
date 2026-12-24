@@ -22,6 +22,7 @@ import {
 	E2E_APP_URL,
 	type MockOpenAIControl,
 	openComputers,
+	sidebarComputer,
 } from "./fixtures";
 import type { ScenarioSelector } from "./mock-openai";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
@@ -76,7 +77,7 @@ test.describe("chat drives agent sessions: real machine", () => {
 		machine = started;
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
-		await expect(page.getByText(started.name)).toBeVisible({ timeout: 90_000 });
+		await expect(sidebarComputer(page, started.name)).toBeVisible({ timeout: 90_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 		await page.getByLabel("Directory on the computer").fill(started.workspace);

@@ -20,6 +20,7 @@ import {
 	E2E_APP_URL,
 	MOCK_OIDC_ISSUER,
 	openComputers,
+	sidebarComputer,
 } from "./fixtures";
 import type { MockOpenAIControl } from "./fixtures";
 import type { ScenarioSelector } from "./mock-openai";
@@ -91,7 +92,7 @@ test.describe("chat picks up when an agent session ends", () => {
 
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
-		await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+		await expect(sidebarComputer(page, name)).toBeVisible({ timeout: 15_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 		await page.getByLabel("Directory on the computer").fill("/repo");

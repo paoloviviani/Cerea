@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers, sidebarComputer } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
 const A_BEFORE = Array.from({ length: 12 }, (_, i) => `line ${String(i + 1).padStart(2, "0")}`);
@@ -74,7 +74,7 @@ test.describe("change review", () => {
 		// ── Pair, add the workspace, start a session ───────────────────────────
 		await page.goto(`${E2E_APP_BASE}/code`);
 		await openComputers(page);
-		await expect(page.getByText(machine.name)).toBeVisible({ timeout: 60_000 });
+		await expect(sidebarComputer(page, machine.name)).toBeVisible({ timeout: 60_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
 		await page.getByLabel("Directory on the computer").fill(ws);
