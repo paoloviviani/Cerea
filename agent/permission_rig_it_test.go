@@ -75,6 +75,11 @@ type permRigOpts struct {
 	// noFloor starts opencode with no permission floor and galopin with no
 	// permission state (the baseline for the latency measurement).
 	noFloor bool
+	// noBackground is a machine without subagents (--no-background-subagents).
+	noBackground bool
+	// projectConfig lets opencode load a repository's own configuration (enroll's
+	// --allow-project-config).
+	projectConfig bool
 	// preStart runs before opencode starts, with the rig's scratch root (its
 	// config home is <root>/config).
 	preStart func(root string)
@@ -144,7 +149,7 @@ func newPermRig(t *testing.T, o permRigOpts) *permRig {
 	cfgOC := backendopencode.Config{
 		ConfigPath: configPath, Env: env, StateDir: r.stateDir, Port: r.port, Password: r.password,
 		OverlayPath: filepath.Join(r.stateDir, "opencode-overlay.json"), TmpDir: filepath.Join(itTmpDir(t), "oc-tmp"),
-		Permissions: permLayers(o, r.live), BackgroundSubagents: true, StartupTimeout: 90 * time.Second, Logf: t.Logf,
+		Permissions: permLayers(o, r.live), BackgroundSubagents: !o.noBackground, ProjectConfig: o.projectConfig, StartupTimeout: 90 * time.Second, Logf: t.Logf,
 	}
 	if o.tools {
 		cfgOC.ToolsDir = filepath.Join(r.stateDir, "opencode-tools")

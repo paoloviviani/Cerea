@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -89,6 +90,7 @@ const fakeAgents = `{"data":[
 func newPermFake(t *testing.T, layers func() permrules.Layers) (*Backend, *permFake) {
 	t.Helper()
 	f := &permFake{}
+	state := t.TempDir()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		var parsed map[string]any
@@ -96,6 +98,9 @@ func newPermFake(t *testing.T, layers func() permrules.Layers) (*Backend, *permF
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		switch {
+		case r.URL.Path == "/api/plugin":
+			// the folder lists galopin's permission plugin
+			_, _ = io.WriteString(w, `{"data":[{"id":"galopin-floor","source":{"type":"local","path":"`+filepath.Join(state, "opencode-floor")+`"},"state":{"status":"active"}}]}`)
 		case r.URL.Path == "/api/agent":
 			if f.agents != "" {
 				_, _ = io.WriteString(w, f.agents)
@@ -148,7 +153,7 @@ func newPermFake(t *testing.T, layers func() permrules.Layers) (*Backend, *permF
 	t.Cleanup(srv.Close)
 	host, portStr, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
 	port, _ := strconv.Atoi(portStr)
-	return New(Config{Hostname: host, Port: port, Password: "x", Permissions: layers}), f
+	return New(Config{Hostname: host, Port: port, Password: "x", StateDir: state, Permissions: layers}), f
 }
 
 func ceilingAsk(keys ...string) func() permrules.Layers {
@@ -344,7 +349,7 @@ func TestFloorConfigMergesOverThePinnedContent(t *testing.T) {
 		"permission": map[string]any{"read": "allow"},
 		"agent":      map[string]any{"build": map[string]any{"model": "pystino/m"}},
 	}
-	body, err := floorBackend(true).floorConfig(base, nil, nil)
+	body, err := floorBackend(true).floorConfig(base, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

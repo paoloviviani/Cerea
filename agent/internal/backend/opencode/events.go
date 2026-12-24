@@ -109,6 +109,10 @@ func (b *Backend) streamOnce(ctx context.Context, out chan<- backend.BackendEven
 	// A reconnect (opencode restarted, or the stream broke) may have missed events: every
 	// session galopin knows is asked to re-read its transcript and state.
 	b.resyncKnownSessions(out)
+	// A change of plugins may be among them: folders with running turns are checked again.
+	for _, dir := range b.asm.sessionDirs() {
+		b.recheckFloor(dir)
+	}
 
 	// Lines are read with a bounded reader, not bufio.Scanner: a tool part
 	// carries its images inline as data: URLs, so one message.part.updated
@@ -131,7 +135,7 @@ func (b *Backend) streamOnce(ctx context.Context, out chan<- backend.BackendEven
 		}
 		raw := strings.Join(dataLines, "\n")
 		dataLines = nil
-		b.handleSSEData(raw, out)
+		b.handleSSEData(ctx, raw, out)
 	}
 	for {
 		if ctx.Err() != nil {
@@ -171,7 +175,7 @@ type sseFrame struct {
 	Data map[string]any `json:"data"`
 }
 
-func (b *Backend) handleSSEData(raw string, out chan<- backend.BackendEvent) {
+func (b *Backend) handleSSEData(ctx context.Context, raw string, out chan<- backend.BackendEvent) {
 	var frame sseFrame
 	if json.Unmarshal([]byte(raw), &frame) != nil || frame.Type == "" {
 		return
@@ -196,7 +200,7 @@ func (b *Backend) handleSSEData(raw string, out chan<- backend.BackendEvent) {
 			b.asm.dirs[sid] = dir
 			b.asm.mu.Unlock()
 		} else {
-			dir = b.sessionDir(sid)
+			dir = b.sessionDir(ctx, sid)
 		}
 	}
 	// A session's agent or model changed by something other than galopin's own write (a command
@@ -213,12 +217,16 @@ func (b *Backend) handleSSEData(raw string, out chan<- backend.BackendEvent) {
 		}
 		b.selMu.Unlock()
 	}
+	if frame.Type == "plugin.updated" {
+		b.recheckFloor(dir)
+		return
+	}
 	if frame.Type == "session.created" || frame.Type == "session.renamed" {
 		b.noteDir(dir)
 	}
 	if frame.Type == "session.renamed" && sid != "" {
 		// the 1.x session.updated carried the whole session: read it
-		if info := b.fetchSessionInfo(sid); info != nil {
+		if info := b.fetchSessionInfo(ctx, sid); info != nil {
 			for _, be := range b.translateEvent(dir, "session.updated", map[string]any{"info": info}) {
 				out <- be
 			}

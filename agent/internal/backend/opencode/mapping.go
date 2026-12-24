@@ -272,6 +272,7 @@ func permissionFromMap(m map[string]any) backend.PermissionRequest {
 		}
 	}
 	if md := getMap(m, "metadata"); md != nil {
+		delete(md, "galopinAsk") // the permission plugin's own mark
 		req.Metadata = md
 	}
 	if tool != nil {

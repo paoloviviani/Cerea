@@ -436,6 +436,9 @@ func (at *agentTools) coordSpawn(ctx context.Context, a coordArgs) (any, *link.O
 	if !ruleHost {
 		return nil, at.coordRefuse(op, a, "unsupported", "this computer's agent cannot start a session on Ask, so it takes none from another computer")
 	}
+	if err := at.mc.checkSend(ctx, w.Path); err != nil {
+		return nil, at.coordRefuse(op, a, "backend", "no session was created: %v", err)
+	}
 	child, err := at.mc.back.CreateSession(ctx, w.Path, backend.CreateSessionOptions{
 		Title: full, ModeID: mode,
 		SpawnedBy: &backend.SpawnedBy{

@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -141,7 +142,7 @@ func TestAShellAsksWorkdirComesFromTheToolInput(t *testing.T) {
 	out := make(chan backend.BackendEvent, 8)
 	frame := func(typ string, data map[string]any) {
 		raw, _ := json.Marshal(map[string]any{"id": "evt", "created": 1, "type": typ, "location": map[string]any{"directory": "/ws"}, "data": data})
-		b.handleSSEData(string(raw), out)
+		b.handleSSEData(context.Background(), string(raw), out)
 	}
 	frame("session.tool.input.started", map[string]any{"sessionID": "s", "assistantMessageID": "m", "id": "c", "name": "shell"})
 	frame("session.tool.called", map[string]any{"sessionID": "s", "assistantMessageID": "m", "id": "c",

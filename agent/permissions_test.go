@@ -22,7 +22,7 @@ import (
 
 // ruleBackend is a Backend with a permission surface: replies are recorded,
 // rules canned, a selector (mode and exceptions) held per root session, and
-// every call RestartForPolicy, EnsureRules and ApplyChildRules receives is kept.
+// every call EnsureRules and ApplyChildRules receives is kept.
 type ruleBackend struct {
 	*fakeBackend
 	mu       sync.Mutex

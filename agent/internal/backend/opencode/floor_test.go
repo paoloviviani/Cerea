@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func hasRule(rs []map[string]string, action, resource, effect string) bool {
 }
 
 func TestFloorContentShape(t *testing.T) {
-	body, err := floorBackend(true).floorConfig(nil, nil, nil)
+	body, err := floorBackend(true).floorConfig(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,14 +112,14 @@ func TestFloorContentShape(t *testing.T) {
 }
 
 func TestFloorDeniesSubagentsWhenBackgroundIsNotAllowed(t *testing.T) {
-	body, err := floorBackend(false).floorConfig(nil, nil, nil)
+	body, err := floorBackend(false).floorConfig(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !hasRule(topLevel(t, body), "subagent", "*", "deny") {
 		t.Errorf("a machine without background subagents must deny the subagent tool: %s", body)
 	}
-	allowed, _ := floorBackend(true).floorConfig(nil, nil, nil)
+	allowed, _ := floorBackend(true).floorConfig(nil, nil)
 	if hasRule(topLevel(t, allowed), "subagent", "*", "deny") {
 		t.Errorf("the top level names subagent on a machine that allows them: %s", allowed)
 	}
@@ -132,36 +133,21 @@ func rules(rs ...string) []permrules.Rule {
 	return out
 }
 
-func TestBreachesAndCustomAgentPatch(t *testing.T) {
-	zed := agentInfo{Name: "zed", Permission: rules(
+func TestBreachesInTheConfigFloor(t *testing.T) {
+	loose := agentInfo{Name: "explore", Permission: rules(
 		"*", "*", "ask", "bash", "*", "allow", "edit", "*", "deny", "webfetch", "https://ok/*", "allow")}
-	safe := agentInfo{Name: "safe", Permission: rules("*", "*", "ask", "external_directory", "/tmp/*", "allow")}
-	build := agentInfo{Name: "build", Native: true, Permission: rules("*", "*", "ask")}
-	br := findBreaches([]agentInfo{zed, safe, build})
+	safe := agentInfo{Name: "general", Permission: rules("*", "*", "ask", "external_directory", "/tmp/*", "allow")}
+	build := agentInfo{Name: "build", Permission: rules("*", "*", "ask")}
+	br := findBreaches([]agentInfo{loose, safe, build})
 	got := map[string]bool{}
 	for _, b := range br {
 		got[b.Agent+":"+b.Key] = true
 	}
-	if !got["zed:bash"] || !got["zed:webfetch https://ok/*"] {
-		t.Errorf("breaches = %v, want zed's bash and webfetch allows", br)
+	if !got["explore:bash"] || !got["explore:webfetch https://ok/*"] || got["explore:edit"] {
+		t.Errorf("breaches = %v, want explore's bash and webfetch allows", br)
 	}
-	if got["safe:external_directory /tmp/*"] || got["build:bash"] {
+	if got["general:external_directory /tmp/*"] || got["build:bash"] {
 		t.Errorf("breaches = %v: opencode's own safe dirs and a clean agent are not breaches", br)
-	}
-	patch := customAgentPatch([]agentInfo{zed, safe, build})
-	if len(patch) != 1 || patch["zed"] == nil {
-		t.Fatalf("patch = %v, want zed only", patch)
-	}
-	b, _ := json.Marshal(patch)
-	s := string(b)
-	if !strings.Contains(s, `{"action":"shell","effect":"ask","resource":"*"}`) || !strings.Contains(s, `{"action":"edit","effect":"deny","resource":"*"}`) {
-		t.Errorf("patch %s must ask for shell and keep the edit deny", s)
-	}
-	if strings.Contains(s, `"effect":"allow"`) {
-		t.Errorf("patch %s restates an allow", s)
-	}
-	if !strings.Contains(s, `{"action":"webfetch","effect":"ask","resource":"*"},{"action":"webfetch","effect":"ask","resource":"https://ok/*"}`) {
-		t.Errorf("patch %s: a pattern allow must become an ask under a catch-all ask", s)
 	}
 }
 
@@ -175,19 +161,20 @@ func TestFileDenyStandsUnderTheFloor(t *testing.T) {
 	if !d["edit"] || d["bash"] || d["read"] {
 		t.Fatalf("fileDenies = %v, want only edit", d)
 	}
-	body, _ := floorBackend(true).floorConfig(nil, nil, d)
+	body, _ := floorBackend(true).floorConfig(nil, d)
 	top := topLevel(t, body)
 	if !hasRule(top, "edit", "*", "deny") || hasRule(top, "edit", "*", "ask") {
 		t.Errorf("the owner's file deny did not survive the floor: %s", body)
 	}
 }
 
-// A custom agent's own `* ask` or `subagent * ask` cannot reopen what the machine denies: each
-// block ends with Code Mode and (when background subagents are off) the subagent tool denied.
+// An agent's own `* ask` or `subagent * ask` cannot reopen what the machine denies: each
+// built-in block ends with Code Mode and (when background subagents are off) the subagent
+// tool denied, and the permission plugin denies the same for every other agent
+// (project_agents_it_test.go proves it against the binary).
 func TestEveryAgentBlockEndsWithTheMachineDenies(t *testing.T) {
 	b := floorBackend(false)
-	patch := map[string]any{"zed": map[string]any{"permissions": []rule{mk("*", "*", "ask"), mk("task", "*", "ask")}}}
-	body, err := b.floorConfig(nil, patch, map[string]bool{"edit": true})
+	body, err := b.floorConfig(nil, map[string]bool{"edit": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +186,7 @@ func TestEveryAgentBlockEndsWithTheMachineDenies(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"build", "plan", "explore", "general", "zed", "title"} {
+	for _, name := range []string{"build", "plan", "explore", "general", "title"} {
 		p := got.Agents[name].Permissions
 		if len(p) == 0 {
 			t.Errorf("no block for %s", name)
@@ -213,6 +200,21 @@ func TestEveryAgentBlockEndsWithTheMachineDenies(t *testing.T) {
 				break
 			}
 		}
+	}
+	if d := machineDenies(b.cfg, map[string]bool{"edit": true, "bash": true}); strings.Join(d, " ") != "execute task bash edit" {
+		t.Errorf("the plugin denies %v", d)
+	}
+	// the plugin file names them as opencode 2 does
+	cfg := Config{StateDir: t.TempDir()}
+	dir, err := writeFloorPlugin(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if js, _ := os.ReadFile(filepath.Join(dir, "index.js")); !strings.Contains(string(js), `const denied = new Set(["execute","subagent"]);`) {
+		t.Errorf("the plugin file does not deny by opencode 2's names")
+	}
+	if d := machineDenies(floorBackend(true).cfg, nil); strings.Join(d, " ") != "execute" {
+		t.Errorf("the plugin denies %v on a machine with subagents and no file denies", d)
 	}
 }
 
