@@ -202,6 +202,13 @@ func backendErr(err error) *link.OpError {
 	if errors.Is(err, backend.ErrSessionBusy) {
 		return opErrf("invalid", "%v", err)
 	}
+	if errors.Is(err, backend.ErrSessionNotFound) {
+		// The reason tells this from an id galopin does not track, which may
+		// only mean it has not listed it yet.
+		gone := notFound("session")
+		gone.Details = map[string]any{"reason": "session_gone"}
+		return gone
+	}
 	return opErrf("backend", "%v", err)
 }
 

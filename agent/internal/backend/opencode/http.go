@@ -67,6 +67,12 @@ func (e *statusError) Error() string { return e.err.Error() }
 // Unwrap exposes the formatted error behind it.
 func (e *statusError) Unwrap() error { return e.err }
 
+// Is says when the 404 is of the session itself, not of something in it.
+func (e *statusError) Is(target error) bool {
+	return target == backend.ErrSessionNotFound && e.status == http.StatusNotFound &&
+		strings.Contains(e.err.Error(), `"SessionNotFoundError"`)
+}
+
 // notFound reports whether err is opencode answering 404.
 func notFound(err error) bool {
 	var se *statusError

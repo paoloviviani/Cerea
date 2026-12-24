@@ -41,6 +41,19 @@ describe("readableBackendMessage", () => {
 });
 
 describe("lookUpSession", () => {
+	it("takes the engine's own word that a session is gone", async () => {
+		const gone = new OpError("not_found", "session not found", { reason: "session_gone" });
+		const looked = await lookUpSession(
+			{
+				sessionGet: () => Promise.reject(gone),
+				// An engine that did not list would otherwise leave it unknown.
+				sessionList: async () => ({ sessions: [], complete: false }),
+			},
+			"ses_1"
+		);
+		expect(looked).toEqual({ state: "gone" });
+	});
+
 	const untracked = () => Promise.reject(new OpError("not_found", "session not found"));
 	const session = { id: "ses_1" } as Session;
 	const link = (over: Partial<Parameters<typeof lookUpSession>[0]>) => ({

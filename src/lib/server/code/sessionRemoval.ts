@@ -7,8 +7,8 @@ import { OpError, type Session } from "#lib/types/machineProtocol.ts";
  * the user asked for, not a failure. galopin goes on tracking a session deleted
  * elsewhere, so the usual answer is the backend's own refusal passed on as a `backend`
  * error: opencode's `SessionNotFoundError` / a 404, or ACP's `unknown session`.
- * `not_found` only says galopin does not track the id: see `lookUpSession` before
- * acting on it.
+ * `not_found` with no reason only says galopin does not track the id: see `lookUpSession`
+ * before acting on it.
  */
 export function isSessionAlreadyGone(err: unknown): boolean {
 	if (!(err instanceof OpError)) return false;
@@ -63,9 +63,10 @@ export async function lookUpSession(
 export const isListingIncomplete = (err: unknown): boolean =>
 	err instanceof OpError && err.details?.reason === "listing_incomplete";
 
-/** The answer that says only that galopin does not track the id. */
+/** The answer that says only that galopin does not track the id: not the `not_found` whose reason
+ * is `session_gone`, which is the engine's own word that it has no such session. */
 export const isUntracked = (err: unknown): boolean =>
-	err instanceof OpError && err.code === "not_found";
+	err instanceof OpError && err.code === "not_found" && err.details?.reason !== "session_gone";
 
 /**
  * A backend refusal as a sentence a user can read: the raw

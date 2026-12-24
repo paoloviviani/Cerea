@@ -19,6 +19,7 @@ import { getPairedDevice } from "#lib/server/codeDevices.ts";
 import { HANDOFF_TITLE_PREFIX, type CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { Session } from "#lib/types/machineProtocol.ts";
 import { callOp } from "./errors.ts";
+import { panelRefusal } from "./refusal.ts";
 import { requireDrivable } from "./sessions.ts";
 
 export interface HandoffInput {
@@ -80,7 +81,7 @@ export async function handoffSession(
 		targetLink === link &&
 		(!body.workspaceId || body.workspaceId === sourceSession.workspaceId)
 	) {
-		// Only the fork itself may fall back (404: this machine cannot fork natively). Once a fork
+		// Only the fork itself may fall back (this machine cannot fork natively). Once a fork
 		// exists, a later step that fails removes it again, so no second session is ever made by the
 		// handoff below.
 		let forked: { session: Session } | null = null;
@@ -93,8 +94,8 @@ export async function handoffSession(
 				})
 			);
 		} catch (err) {
-			const status = (err as { status?: unknown } | null)?.status;
-			if (status !== 404) throw err;
+			// Not any 404: a session that is gone must not be carried into a new one.
+			if (panelRefusal(err)?.code !== "not_supported_by_computer") throw err;
 		}
 		if (forked) {
 			const fork = forked.session;
