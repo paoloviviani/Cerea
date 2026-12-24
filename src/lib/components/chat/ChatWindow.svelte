@@ -969,6 +969,7 @@
 		showPlaceholder={showPendingPlaceholder}
 		conversationKey={page.params?.id}
 		drawNewestOnly
+		rail
 		{onretry}
 		onchangeeffort={changeEffort}
 		{providerRecovery}

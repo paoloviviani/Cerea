@@ -25,6 +25,12 @@ agent panel does not and mounts everything). The rules are in
 Anything positional in the column (turn indexes given to `chatScroll`, "last
 turn") counts the drawn turns, not all of them.
 
+The message rail (`ChatRail.svelte`, the column's `rail` prop) has a tick for
+every message the user wrote, drawn or not, taken from the messages. A jump to
+an undrawn one draws a batch per frame down to it (`jumpToMessage`), lands
+without a glide and holds the view. It looks for the current tick among the
+drawn messages, on scroll and when they change, never per token.
+
 **When you add a card to a message:** do not rely on it being mounted for
 something that must happen whether or not the user scrolls to it. Derive that
 from the messages (as the artifact and file registries do), or add its open

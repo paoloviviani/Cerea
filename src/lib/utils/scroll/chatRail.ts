@@ -1,0 +1,109 @@
+/**
+ * What the chat's message rail shows (ChatRail.svelte): which messages get a
+ * tick, and the text of a tick's preview.
+ */
+
+import type { Message } from "#lib/types/Message.ts";
+import { THINK_CLOSE, THINK_OPEN } from "#lib/utils/thinkTags.ts";
+
+/** Fewer ticks than this and there is nothing to jump around. */
+export const RAIL_MIN_TICKS = 3;
+
+/** How much of a message the preview looks at: far more than three lines. */
+const EXCERPT_CHARS = 1000;
+const LABEL_CHARS = 80;
+
+/** Every message the user wrote, of the whole path. `wake` is Cerea's own writing. */
+export function railTickMessages(messages: Message[]): Message[] {
+	return messages.filter((message) => message.from === "user" && message.origin !== "wake");
+}
+
+/** The start of the text without its think blocks, reading no further than needed. */
+function excerpt(content: string): string {
+	let out = "";
+	let at = 0;
+	while (at < content.length && out.length < EXCERPT_CHARS) {
+		const open = content.indexOf(THINK_OPEN, at);
+		const end = open < 0 ? content.length : open;
+		out += content.slice(at, Math.min(end, at + EXCERPT_CHARS - out.length));
+		if (open < 0) break;
+		const close = content.indexOf(THINK_CLOSE, open);
+		if (close < 0) break;
+		at = close + THINK_CLOSE.length;
+	}
+	return out;
+}
+
+/** A message as one run of plain words. */
+export function previewText(content: string): string {
+	return (
+		excerpt(content)
+			// Code fences (the code stays) and the rule under a table's header.
+			.replace(/^\s*(?:```|~~~).*$/gm, "")
+			.replace(/^\s*\|?[\s:|-]*-{3}[\s:|-]*$/gm, "")
+			.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d{1,9}[.)])\s+/gm, "")
+			.replace(/\*\*|__(?!\w)|(?<!\w)__|~~|`/g, "")
+			// A single asterisk only around words, so that `2 * 3` stays.
+			.replace(/(?<![\w*])\*(?=\S)([^*\n]*[^\s*])\*(?![\w*])/g, "$1")
+			.replace(/\|/g, " ")
+			.replace(/\s+/g, " ")
+			.trim()
+	);
+}
+
+/** The question of a tick: its words, or else the names of its files. */
+export function questionText(message: Message): string {
+	return previewText(message.content) || (message.files ?? []).map((file) => file.name).join(", ");
+}
+
+/** The question cut to the length of a button's label. */
+export function labelText(question: string): string {
+	return question.length > LABEL_CHARS ? `${question.slice(0, LABEL_CHARS).trimEnd()}…` : question;
+}
+
+/** The start of the answer to the message `id`: the first answer of its turn
+ * that has words. Empty while there are none. */
+export function answerText(messages: Message[], id: Message["id"]): string {
+	const at = messages.findIndex((message) => message.id === id);
+	if (at < 0) return "";
+	for (let i = at + 1; i < messages.length && messages[i].from !== "user"; i++) {
+		if (messages[i].from !== "assistant") continue;
+		const text = previewText(messages[i].content);
+		if (text) return text;
+	}
+	return "";
+}
+
+/** The last of `count` elements, in vertical order, whose top is at or above
+ * `line`, or -1. Measures only a handful of them. */
+export function lastAtOrAbove(count: number, topOf: (i: number) => number, line: number): number {
+	let low = 0;
+	let high = count;
+	while (low < high) {
+		const mid = (low + high) >> 1;
+		if (topOf(mid) <= line) low = mid + 1;
+		else high = mid;
+	}
+	return low - 1;
+}
+
+/**
+ * The tick of the turn being read, as an index into `ticks`. `drawn` are the ids
+ * of the user messages on the page, in order, and `last` the index in it of the
+ * last one at or above the reading line. With none there, it is the tick before
+ * the first one drawn.
+ */
+export function currentTick(ticks: Message["id"][], drawn: Message["id"][], last: number): number {
+	const tickOf = new Map(ticks.map((id, i) => [id, i]));
+	for (let i = last; i >= 0; i--) {
+		const tick = tickOf.get(drawn[i]);
+		if (tick !== undefined) return tick;
+	}
+	for (const id of drawn) {
+		const tick = tickOf.get(id);
+		if (tick !== undefined) return Math.max(0, tick - 1);
+	}
+	return ticks.length - 1;
+}

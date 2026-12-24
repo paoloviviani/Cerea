@@ -190,6 +190,11 @@ A long chat opens on its newest messages, and older ones appear as you scroll up
 Mac) brings in all of them. Find from the browser's menu, printing and **Select all** cover only the
 messages shown so far, so press Ctrl+F first.
 
+On a wide screen, a chat with three or more of your messages has a thin column of short lines at its
+right edge, one for each message you wrote. Point at a line to see the question and the start of the
+answer, and click it to go there. With the keyboard, Tab reaches the column, the arrow keys move
+along it and Enter goes to the message.
+
 ## Tool approvals
 
 ![An approval card in a chat: what the tool wants to do, with Deny on the left and Allow for this chat and Allow once on the right.](assets/screenshots/chat-approval-card.webp)

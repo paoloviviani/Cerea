@@ -95,8 +95,8 @@ const SPRING_SNAP_PX = 0.75;
 /** Minimum spring speed so long tails converge instead of crawling. */
 const SPRING_MIN_PX_PER_MS = 0.2;
 /** Animated moves longer than this teleport most of the way first. */
-const LONG_JUMP_PX = 2500;
-const LONG_JUMP_LANDING_PX = 1200;
+export const LONG_JUMP_PX = 2500;
+export const LONG_JUMP_LANDING_PX = 1200;
 
 interface Animation {
 	/** Live target — re-read every frame so streaming growth retargets the spring. */
