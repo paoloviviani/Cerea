@@ -17,6 +17,7 @@ import type { FetchedPage } from "./index";
 import { fetchBytes, pageFromBytes } from "./bytes";
 import { extractArticle } from "./readable";
 import { extractMainLinks } from "./links";
+import { extractMainPictures } from "./pictures";
 import { discoverFeeds, mayBeFeed, parseFeed } from "./feed";
 
 export async function fetchDirect(url: string): Promise<FetchedPage> {
@@ -33,7 +34,7 @@ export async function fetchDirectDetailed(
 	url: string
 ): Promise<{ page: FetchedPage; raw: FetchedPage }> {
 	const raw = await pageFromBytes(await fetchBytes(url), "direct");
-	if (raw.document) return { page: raw, raw };
+	if (raw.document || raw.picture) return { page: raw, raw };
 	if (!/html/i.test(raw.contentType)) {
 		// A feed is a list of items, not 90 KB of XML. Not a feed, or not well
 		// formed: the body as delivered, as before.
@@ -55,6 +56,7 @@ export async function fetchDirectDetailed(
 	// From the whole page: the extracted article drops the headlines a front page is made of.
 	const links = extractMainLinks(raw.content, raw.url);
 	raw.links = links;
+	raw.pictures = extractMainPictures(raw.content, raw.url);
 	const article = extractArticle(raw.content, raw.url);
 	const page = article
 		? {

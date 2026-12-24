@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 
 const contentFetch = vi.fn();
 vi.mock("#lib/server/urlSafety.ts", () => ({
@@ -14,6 +15,7 @@ vi.mock("#lib/server/files/extractDocument.ts", async () => {
 });
 
 const { fetchDirect } = await import("./direct");
+const { MAX_BYTES } = await import("./bytes");
 
 function respond(body: string, contentType: string, url = "https://x.test/f") {
 	const response = new Response(body, { headers: { "content-type": contentType } });
@@ -30,6 +32,41 @@ describe("direct fetch headers", () => {
 		const headers = contentFetch.mock.calls[0][1].headers;
 		expect(headers["accept-language"]).toBe("en-US,en;q=0.9");
 		expect(headers["user-agent"]).toBe("Cerea-Chat-Fetcher/1.0");
+	});
+});
+
+const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } })
+	.png()
+	.toBuffer();
+
+describe("direct fetch of pictures", () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	const respondBytes = (bytes: Uint8Array<ArrayBuffer>, contentType: string) =>
+		contentFetch.mockResolvedValue(
+			new Response(bytes, { headers: { "content-type": contentType } })
+		);
+
+	it("hands a picture back as bytes, whatever type the server names", async () => {
+		respondBytes(new Uint8Array(png), "application/octet-stream");
+		const page = await fetchDirect("https://x.test/a.jpg");
+		expect(page.picture).toMatchObject({ mime: "image/png", ext: "png" });
+		expect(Buffer.from(page.picture?.bytes ?? new ArrayBuffer(0)).equals(png)).toBe(true);
+		expect(page.content).toBe("");
+	});
+
+	it("refuses a picture over the size limit instead of keeping a part of it", async () => {
+		const big = new Uint8Array(MAX_BYTES + 1);
+		big.set(png);
+		respondBytes(big, "image/png");
+		await expect(fetchDirect("https://x.test/a.png")).rejects.toThrow("larger than 10 MB");
+	});
+
+	it("reads an SVG as the text it is, and an error page named .jpg as a page", async () => {
+		respond("<svg xmlns='http://www.w3.org/2000/svg'><text>hi</text></svg>", "image/svg+xml");
+		expect((await fetchDirect("https://x.test/a.svg")).picture).toBeUndefined();
+		respond("<html><body>Not found here</body></html>", "image/jpeg");
+		expect((await fetchDirect("https://x.test/a.jpg")).content).toContain("Not found here");
 	});
 });
 

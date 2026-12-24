@@ -3,6 +3,7 @@ import { fetchPage } from "#lib/server/fetching/index.ts";
 import { readablePageText } from "#lib/server/fetching/readable.ts";
 import { detectGate, type GateKind } from "#lib/server/fetching/pageQuality.ts";
 import { extractMainLinks, formatLinks } from "#lib/server/fetching/links.ts";
+import { extractMainPictures, formatPictures } from "#lib/server/fetching/pictures.ts";
 import { extractDocument } from "#lib/server/files/extractDocument.ts";
 import { logger } from "#lib/server/logger.ts";
 import {
@@ -16,7 +17,15 @@ import {
 import { canonicalUrl, isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { toggleTrailingSlash } from "#lib/server/fetching/status.ts";
 import { isPermanentFetchFailure } from "#lib/server/fetching/failure.ts";
-import type { BuiltinTool, PageReads } from "./types";
+import type { BuiltinTool, BuiltinToolResult, PageReads } from "./types";
+import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
+import {
+	MessageCodeExecutionUpdateType,
+	MessageUpdateType,
+	type MessageUpdate,
+} from "#lib/types/MessageUpdate.ts";
+import { randomUUID } from "node:crypto";
+import { keepFetchedPicture, type PictureOwner } from "./fetchedPicture";
 import { tokenNow, type FreshToken } from "../utils/freshAuth";
 
 // A page is useful only after its markup, navigation, and boilerplate have
@@ -74,6 +83,8 @@ export type FetchOutcome = { resultText: string } | { error: string };
 
 export interface FetchedPage {
 	result: FetchOutcome;
+	/** The picture this fetch added to the chat's files, for the message's file list. */
+	file?: PersistedDeliverableRef;
 	/** Absent on failure. The page's own final URL after redirects, canonicalized. */
 	finalUrl?: string;
 	/**
@@ -109,6 +120,8 @@ export interface PerformFetchOptions {
 	 * Absent means no persistent cache (the approval-resume path, tests).
 	 */
 	persist?: CacheScope;
+	/** The chat a picture is kept in. Without a conversation a picture cannot be kept, and the result says so. */
+	owner?: PictureOwner;
 	/** Read the page in the browser, skipping the direct attempt (only when the renderer is available). */
 	render?: boolean;
 	/**
@@ -126,6 +139,16 @@ function extractionFailure(kind: string, status: number | undefined): "permanent
 		return [401, 408, 425, 429].includes(status ?? 0) ? "temporary" : "permanent";
 	}
 	return "temporary";
+}
+
+/** The update that lists a fetched picture among the message's files, like any file a tool makes. */
+export function fetchedPictureUpdate(file: PersistedDeliverableRef): MessageUpdate {
+	return {
+		type: MessageUpdateType.CodeExecution,
+		subtype: MessageCodeExecutionUpdateType.Outputs,
+		runKey: `${WEB_FETCH_TOOL_NAME}:${randomUUID()}`,
+		files: [file],
+	};
 }
 
 /** A cache that is only an optimisation must never fail the fetch it serves. */
@@ -176,7 +199,8 @@ export function chunkOf(page: ReadablePage, offset: number): FetchOutcome {
  * chunk, and report errors identically.
  *
  * A document (PDF, Word, ...) goes through `extractDocument`, the reader an
- * attached file uses, never through the HTML text path.
+ * attached file uses, never through the HTML text path. A picture becomes a file
+ * of the chat, and the result names it.
  */
 export async function performFetch(
 	url: string,
@@ -188,6 +212,7 @@ export async function performFetch(
 		const render = options.render === true;
 		const cacheKey = fetchCacheKey(url, render);
 		let page = options.cache?.get(cacheKey);
+		let file: PersistedDeliverableRef | undefined;
 		if (!page) {
 			// A forced render is asked for because what was read before was not
 			// enough: the stored text of the same URL is not the answer.
@@ -202,7 +227,18 @@ export async function performFetch(
 				const fetched = await fetchPage(url, { render });
 				const finalUrl = canonicalUrl(fetched.url) ?? url;
 				const contentHash = sha256Hex(fetched.document ? fetched.document.bytes : fetched.content);
-				if (stored && stored.contentHash === contentHash) {
+				if (fetched.picture) {
+					const kept = await keepFetchedPicture(fetched.picture, finalUrl, options.owner);
+					if ("error" in kept) return { result: { error: kept.error }, failure: "permanent" };
+					file = kept.ref;
+					// Kept for the turn only: a later one fetches it again, as its file may have expired.
+					page = {
+						title: kept.name,
+						finalUrl,
+						text: kept.note,
+						...(fetched.note ? { note: fetched.note } : {}),
+					};
+				} else if (stored && stored.contentHash === contentHash) {
 					logger.debug({ url, hit: "hash" }, "web_fetch_cache_hit");
 					page = { title: stored.title, finalUrl: stored.finalUrl, text: stored.text };
 					if (options.persist) await quietly("refresh", refreshCachedFetch(options.persist, url));
@@ -265,6 +301,10 @@ export async function performFetch(
 					if (!fetched.document && !fetched.feed) {
 						const links = formatLinks(fetched.links ?? extractMainLinks(fetched.content, finalUrl));
 						if (links) text += `\n\n${links}`;
+						const pictures = formatPictures(
+							fetched.pictures ?? extractMainPictures(fetched.content, finalUrl)
+						);
+						if (pictures) text += `\n\n${pictures}`;
 					}
 					page = { title, finalUrl, text, ...(fetched.note ? { note: fetched.note } : {}) };
 					if (options.persist) {
@@ -287,7 +327,11 @@ export async function performFetch(
 			const other = page.note ? toggleTrailingSlash(url) : null;
 			if (other) options.cache?.set(fetchCacheKey(other, render), page);
 		}
-		return { result: chunkOf(page, offset), finalUrl: page.finalUrl };
+		return {
+			result: chunkOf(page, offset),
+			finalUrl: page.finalUrl,
+			...(file ? { file } : {}),
+		};
 	} catch (error) {
 		return {
 			result: {
@@ -324,13 +368,14 @@ export function webFetchNeedsApproval(
 }
 
 const WEB_FETCH_BASE_DESCRIPTION =
-	"Read a web page or a document (PDF, Word, Excel, PowerPoint, epub). Long content arrives in " +
+	"Read a web page or a document (PDF, Word, Excel, PowerPoint, epub), or get a picture (JPEG, PNG, GIF, WebP, AVIF): " +
+	"the picture becomes a file of this conversation, under the name the result gives. Long content arrives in " +
 	"chunks: when the result ends with a note that more remains, call again with the same url and " +
-	"the offset it names to continue. A web page's main links (text and address) follow its text, so a link can be picked from there; reading a listed link is a new page the user may be asked to approve. The URL must have been provided by the user, returned by web_search, or approved.";
+	"the offset it names to continue. A web page's main links and pictures (text and address) follow its text, so one can be picked from there; fetching a listed address is a new fetch the user may be asked to approve. The URL must have been provided by the user, returned by web_search, or approved.";
 
 const WEB_FETCH_BASE_PREPROMPT =
 	"WEB FETCH: Read one specific page only after the user supplied its URL or web_search returned it. " +
-	"Use web_search first to discover pages. PDFs and other documents can be read too. Long content arrives in chunks: " +
+	"Use web_search first to discover pages. PDFs and other documents can be read too, and pictures fetched to use in a file: fetch each one's own address. Long content arrives in chunks: " +
 	"read on by calling again with the same url and the offset the result names. Cite the URL you read.";
 
 /**
@@ -436,8 +481,9 @@ export function createWebFetchBuiltin(
 		offset: number,
 		render: boolean,
 		key: string,
-		freshToken: FreshToken | undefined
-	): Promise<FetchOutcome> => {
+		freshToken: FreshToken | undefined,
+		owner: PictureOwner
+	): Promise<BuiltinToolResult> => {
 		const known = cache.has(key) || readBefore.has(key);
 		// A page read before a pause costs no new use, but what has failed since still counts.
 		const failed = cache.has(key) ? undefined : failures.get(key);
@@ -457,11 +503,12 @@ export function createWebFetchBuiltin(
 			pageReads.used += 1;
 		}
 
-		const { result, finalUrl, failure } = await performFetch(requested, {
+		const { result, file, finalUrl, failure } = await performFetch(requested, {
 			offset,
 			token: await tokenNow(params.token, freshToken),
 			cache,
 			persist: params.persist,
+			owner,
 			render,
 			renderAvailable,
 		});
@@ -475,7 +522,7 @@ export function createWebFetchBuiltin(
 				permanent: failure === "permanent",
 			});
 		}
-		return result;
+		return file ? { ...result, extraUpdates: [fetchedPictureUpdate(file)] } : result;
 	};
 
 	return {
@@ -524,7 +571,13 @@ export function createWebFetchBuiltin(
 			const key = fetchCacheKey(requested, render);
 			const mine = (inFlight.get(key) ?? Promise.resolve())
 				.catch(() => undefined)
-				.then(() => read(requested, offset, render, key, ctx?.freshToken));
+				.then(() =>
+					read(requested, offset, render, key, ctx?.freshToken, {
+						conversationId: ctx?.conversationId,
+						userId: ctx?.userId,
+						messageId: ctx?.messageId,
+					})
+				);
 			inFlight.set(key, mine);
 			try {
 				return await mine;
