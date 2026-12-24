@@ -218,31 +218,129 @@ async function mount() {
 	return { screen, allow, stop, calls };
 }
 
+async function open(data: ReturnType<typeof dataFor>) {
+	setPage({ params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} });
+	const screen = await renderWithApp(ConversationPage, { data } as never, {
+		page: { params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} },
+		context: new Map<unknown, unknown>([
+			["settings", writable({ directPaste: false, activeModel: "m", streamingMode: "raw" })],
+			[CONVERSATIONS_CONTEXT_KEY, newConversationsStore()],
+			[ACTIVE_GENERATIONS_CONTEXT_KEY, new ActiveGenerationsStore()],
+		]),
+	});
+	const stopButton = () => screen.container.querySelector(".stop-generating-btn");
+	/** What the page's load answers once the chat is gone. */
+	const deleted = (now = data) => screen.rerender({ data: { ...now, deleted: true } } as never);
+	return { screen, stopButton, deleted };
+}
+
+/** The server's answer for a chat that is not there. */
+const notThere = (status = 404) =>
+	Response.json(status === 404 ? { code: "not_found" } : {}, { status });
+
+/** Answers the chat's own address with `answer`, and everything else as before. */
+function chatAnswers(answer: () => Response) {
+	const rest = vi.mocked(fetch).getMockImplementation() as typeof fetch;
+	let asked = 0;
+	vi.mocked(fetch).mockImplementation(async (input, init) => {
+		if (!String(input).endsWith("/conversations/c1")) return rest(input, init);
+		asked++;
+		return answer();
+	});
+	return () => asked;
+}
+
 describe("a chat deleted elsewhere while its reply streams", () => {
-	it("stops generating, says so, and keeps the text", async () => {
-		const data = dataFor(treeWith([running], { content: "half a reply" }));
-		setPage({ params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} });
-		const store = newConversationsStore();
-		const screen = await renderWithApp(ConversationPage, { data } as never, {
-			page: { params: { id: "c1" }, route: { id: "/conversation/[id]" }, data: {} },
-			context: new Map<unknown, unknown>([
-				["settings", writable({ directPaste: false, activeModel: "m", streamingMode: "raw" })],
-				[CONVERSATIONS_CONTEXT_KEY, store],
-				[ACTIVE_GENERATIONS_CONTEXT_KEY, new ActiveGenerationsStore()],
-			]),
-		});
-		const stopButton = () => screen.container.querySelector(".stop-generating-btn");
+	const data = () => dataFor(treeWith([running], { content: "half a reply" }));
+
+	it("stops generating once the chat no longer answers, says so, and keeps the text", async () => {
+		const { screen, stopButton, deleted } = await open(data());
 		await vi.waitFor(() => expect(stopButton()).not.toBeNull());
 		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(1));
-		// What the page's load answers once the chat is gone.
+		chatAnswers(() => notThere());
 		appNavigation().invalidate.mockImplementation(async () => {
-			await screen.rerender({ data: { ...data, deleted: true } } as never);
+			await deleted();
 		});
 		error.set(undefined);
-		FakeReplyStream.opened[0].emit("end", { status: "done" });
-		await vi.waitFor(() => expect(stopButton()).toBeNull());
+		// The server closes the stream; the browser's own reconnection is answered 404.
+		FakeReplyStream.opened[0].fail("lost");
+		FakeReplyStream.opened[0].fail("refused");
+		await vi.waitFor(() => expect(stopButton()).toBeNull(), { timeout: 8000 });
 		expect(get(error)).toBe("This chat was deleted.");
 		await expect.element(screen.getByText("half a reply")).toBeInTheDocument();
+		expect(FakeReplyStream.opened).toHaveLength(1);
+		screen.unmount();
+	}, 20_000);
+
+	it("does not take a proxy's 404 for a deletion", async () => {
+		const { screen, stopButton } = await open(data());
+		await vi.waitFor(() => expect(FakeReplyStream.opened).toHaveLength(1));
+		const asked = chatAnswers(() => new Response("Not Found", { status: 404 }));
+		FakeReplyStream.opened[0].fail("refused");
+		await vi.waitFor(() => expect(asked()).toBe(1), { timeout: 8000 });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(appNavigation().invalidate).not.toHaveBeenCalled();
+		expect(stopButton()).not.toBeNull();
+		screen.unmount();
+	}, 20_000);
+
+	it("stops a reply that a later load brings", async () => {
+		const done = dataFor(treeWith([], { content: "done", interrupted: true }));
+		const { screen, stopButton, deleted } = await open(done);
+		await deleted();
+		await deleted(data());
+		await expect.element(screen.getByText("half a reply")).toBeInTheDocument();
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(stopButton()).toBeNull();
+		expect(FakeReplyStream.opened).toHaveLength(0);
+		screen.unmount();
+	});
+});
+
+describe("after a chat was deleted elsewhere", () => {
+	const answered = () =>
+		dataFor(
+			treeWith([{ type: "finalAnswer", text: "done" }], { content: "done", interrupted: true })
+		);
+	const button = (screen: Awaited<ReturnType<typeof open>>["screen"], selector: string) =>
+		screen.container.querySelector<HTMLButtonElement>(selector);
+
+	it("sends nothing, and keeps the text in the box", async () => {
+		const { screen, stopButton, deleted } = await open(answered());
+		const box = screen.container.querySelector("textarea") as HTMLTextAreaElement;
+		await userEvent.fill(box, "another question");
+		await deleted();
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(box.value).toBe("another question");
+		expect(box.disabled).toBe(false);
+		expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+		expect(stopButton()).toBeNull();
+		const send = button(screen, 'button[name="submit"]');
+		expect(send?.disabled).toBe(true);
+		expect(send?.title).toBe("This chat was deleted.");
+		expect(screen.container.querySelector("#chat-deleted-reason")?.textContent?.trim()).toBe(
+			"This chat was deleted."
+		);
+		expect(button(screen, '[data-testid="msg-action-retry"]')).toBeNull();
+		expect(button(screen, 'button[title="Edit"]')).toBeNull();
+		screen.unmount();
+	});
+
+	it("keeps an edit that was open", async () => {
+		const { screen, deleted } = await open(answered());
+		await vi.waitFor(() => expect(button(screen, 'button[title="Edit"]')).not.toBeNull());
+		button(screen, 'button[title="Edit"]')?.click();
+		const edit = () => [...screen.container.querySelectorAll("textarea")].find((t) => t.required);
+		await vi.waitFor(() => expect(edit()).toBeDefined());
+		await userEvent.fill(edit() as HTMLTextAreaElement, "save it elsewhere");
+		await deleted();
+		const form = edit()?.closest("form") as HTMLFormElement;
+		expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+		form.requestSubmit();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(edit()?.value).toBe("save it elsewhere");
 		screen.unmount();
 	});
 });

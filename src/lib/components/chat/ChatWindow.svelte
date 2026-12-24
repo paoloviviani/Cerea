@@ -142,6 +142,8 @@
 		}) => void;
 		onshowAlternateMsg?: (payload: { id: Message["id"] }) => void;
 		draft?: string;
+		/** The chat was deleted elsewhere: nothing more can be sent, edited or retried. */
+		deleted?: boolean;
 		/**
 		 * A fresh send's text, set by the page when the send fails: the
 		 * optimistic message sits in the thread with a retry, and the text
@@ -191,6 +193,7 @@
 		preprompt = undefined,
 		files = $bindable([]),
 		draft = $bindable(""),
+		deleted = false,
 		sendFailedText = $bindable<string | null>(null),
 		modelGoneMessage = $bindable<string | null>(null),
 		chatModelId,
@@ -447,8 +450,8 @@
 
 	const handleSubmit = () => {
 		// Never while the microphone is live: the words are still arriving.
-		if (requireAuthUser() || loading || (!draft && !files.length) || isTranscribing || isRecording)
-			return;
+		if (deleted || requireAuthUser() || loading || (!draft && !files.length)) return;
+		if (isTranscribing || isRecording) return;
 		tap();
 		column?.notifySend();
 		lastSentDictated = dictated;
@@ -559,9 +562,9 @@
 	// Preview "ask to fix" buttons (artifact panel footer, fullscreen preview
 	// modals) send their message directly instead of prefilling the composer.
 	// Bypasses the draft on purpose: a half-typed message must survive the click.
-	let canSendFix = $derived(!isReadOnly && !lastIsError);
+	let canSendFix = $derived(!isReadOnly && !deleted && !lastIsError);
 	function sendFixRequest(text: string): boolean {
-		if (requireAuthUser() || loading) return false;
+		if (deleted || requireAuthUser() || loading) return false;
 		tap();
 		column?.notifySend();
 		// Queued attachments belong to the user's next message, not to this
@@ -802,7 +805,7 @@
 		[...messages].reverse().find((message) => message.from === "assistant")?.id
 	);
 	let providerRecovery = $derived<ProviderRecovery | undefined>(
-		isReadOnly
+		isReadOnly || deleted
 			? undefined
 			: {
 					modelName: modelLabel(currentModel),
@@ -969,8 +972,8 @@
 		showPlaceholder={showPendingPlaceholder}
 		conversationKey={page.params?.id}
 		drawNewestOnly
-		{onretry}
-		onchangeeffort={changeEffort}
+		onretry={deleted ? undefined : onretry}
+		onchangeeffort={deleted ? undefined : changeEffort}
 		{providerRecovery}
 		{onshowAlternateMsg}
 		centerIntroWhenEmpty
@@ -1124,6 +1127,11 @@
 							{m["chat.window.model_gone_switch"]()}
 						</button>
 					</div>
+				{/if}
+				{#if deleted}
+					<p id="chat-deleted-reason" class="mb-2 px-1 text-sm text-ink-muted">
+						{m["chat.page.deleted_elsewhere"]()}
+					</p>
 				{/if}
 				<form
 					tabindex="-1"
@@ -1308,10 +1316,13 @@
 								: 'size-8'} btn self-end rounded-full transition-colors focus-visible:shadow-focus {(!draft &&
 								!files.length) ||
 							isReadOnly ||
+							deleted ||
 							isTranscribing
 								? 'bg-sunken text-ink-faint'
 								: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
-							disabled={(!draft && !files.length) || isReadOnly || isTranscribing}
+							disabled={(!draft && !files.length) || isReadOnly || deleted || isTranscribing}
+							aria-describedby={deleted ? "chat-deleted-reason" : undefined}
+							title={deleted ? m["chat.page.deleted_elsewhere"]() : undefined}
 							type="submit"
 							aria-label={m["chat.window.send"]()}
 							name="submit"

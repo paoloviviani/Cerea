@@ -24,7 +24,7 @@ const run = (fetch: typeof globalThis.fetch) =>
 
 const there: typeof fetch = async (input) =>
 	Response.json(String(input).includes("/messages") ? { items: [] } : chat);
-const gone: typeof fetch = async () => Response.json({}, { status: 404 });
+const gone: typeof fetch = async () => Response.json({ code: "not_found" }, { status: 404 });
 
 describe("a chat deleted elsewhere while it is open", () => {
 	afterEach(() => (page.params = { id: "c1" }));
@@ -39,5 +39,11 @@ describe("a chat deleted elsewhere while it is open", () => {
 		// Coming to it from another page goes home, as for any chat that is not there.
 		page.params = { id: "other" };
 		await expect(run(gone)).rejects.toMatchObject({ status: 302 });
+	});
+
+	it("does not take a 404 that is not the API's for a deletion", async () => {
+		await run(there);
+		const proxy: typeof fetch = async () => new Response("Not Found", { status: 404 });
+		await expect(run(proxy)).rejects.toMatchObject({ status: 302 });
 	});
 });

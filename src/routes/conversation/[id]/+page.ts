@@ -32,7 +32,7 @@ export const load: PageLoad = async ({ params, depends, fetch, url }) => {
 		return data;
 	} catch (err) {
 		// Deleted elsewhere while open: a re-read keeps the page as it is, with the user's text.
-		const gone = err instanceof ApiV3Error && err.status === 404;
+		const gone = err instanceof ApiV3Error && err.status === 404 && err.code === "not_found";
 		if (browser && gone && shown?.id === params.id && page.params.id === params.id) {
 			return { ...shown.data, deleted: true };
 		}

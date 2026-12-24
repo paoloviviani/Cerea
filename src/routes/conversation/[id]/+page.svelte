@@ -392,6 +392,8 @@
 		/** Those already up. */
 		resendUploads?: string[];
 	}): Promise<void> {
+		// A deleted chat takes nothing more.
+		if (data.deleted) return;
 		const sendConvId = convId;
 		// This send's attachments: any added while it waits belong to the next message. A retry,
 		// or an edit takes none: what is in the composer is for the next message.
@@ -442,6 +444,11 @@
 			if (gone()) {
 				sends.delete(send);
 				return keepForLater();
+			}
+			// The refresh found the chat deleted: the text goes back in the box.
+			if (data.deleted) {
+				sends.delete(send);
+				return giveBack(send);
 			}
 		}
 		explicitMessageId = serverIdFor(explicitMessageId, before);
@@ -794,7 +801,7 @@
 	// keeps the same connection, and the sweeper's resumed run continues the same sequence —
 	// there is no new identity to discover.
 	async function reattachToRun() {
-		if (!browser || owner || reattachController) return;
+		if (!browser || owner || reattachController || data.deleted) return;
 		const reply = replyToFollow();
 		if (!reply || reply === refused || !reply.generationId || !isTurnSubscribable(reply)) {
 			return;
@@ -959,7 +966,10 @@
 					// sign-in that ended or a chat that is gone does go home.
 					await apiV3(`/conversations/${encodeURIComponent(id)}`);
 				} catch (err) {
-					const gone = err instanceof ApiV3Error && (err.status === 401 || err.status === 404);
+					// A 404 without the API's code, as a proxy's, says nothing about the chat.
+					const gone =
+						err instanceof ApiV3Error &&
+						(err.status === 401 || (err.status === 404 && err.code === "not_found"));
 					if (!gone) return reloadLater(id);
 				}
 				await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
@@ -1273,14 +1283,12 @@
 	});
 
 	// Deleted elsewhere while open: nothing more comes for a reply that was running. The page
-	// and the text in it stay.
+	// and the text in it stay. Every later load stops replies again; the notice is said once.
 	let toldDeleted = "";
 	$effect(() => {
 		if (!data.deleted) return;
 		const id = convId;
 		untrack(() => {
-			if (toldDeleted === id) return;
-			toldDeleted = id;
 			reattachController?.abort();
 			reattachController = undefined;
 			clearTimeout(reattachRetryTimer);
@@ -1289,6 +1297,8 @@
 			}
 			pending = false;
 			$loading = false;
+			if (toldDeleted === id) return;
+			toldDeleted = id;
 			$error = m["chat.page.deleted_elsewhere"]();
 		});
 	});
@@ -1440,6 +1450,7 @@
 	bind:draft
 	bind:knowledgeBases
 	bind:autoApproveTools
+	deleted={data.deleted}
 	conversationEffort={data.reasoningEffort}
 	onmessage={onMessage}
 	onretry={onRetry}
