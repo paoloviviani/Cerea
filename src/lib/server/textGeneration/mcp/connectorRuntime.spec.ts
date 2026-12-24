@@ -201,6 +201,20 @@ describe("load_tools", () => {
 	});
 });
 
+describe("a call to a tool no connector is known to offer", () => {
+	it("opens nothing, and names the connectors whose tools were never listed", async () => {
+		const { runtime, mapping } = setup([
+			connector("maps"),
+			connector("files on laptop", { toolNames: [] }),
+		]);
+		expect(await runtime.loadForCalls(["read_file"])).toEqual([
+			{ name: "read_file", status: "not loaded", candidates: ["files on laptop"] },
+		]);
+		expect(mapping).toEqual({});
+		expect(runtime.loadedKeys()).toEqual([]);
+	});
+});
+
 describe("the list of connectors the assistant can load", () => {
 	it("has one line each, skips always loaded ones, and does not change when one is loaded", () => {
 		const list = [

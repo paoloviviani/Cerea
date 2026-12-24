@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { error } from "@sveltejs/kit";
 import { autoClassesFor } from "#lib/server/agentReview.ts";
+import { forgetEarlierSession } from "#lib/server/code/reusedSessionId.ts";
 import { agentFeedSession } from "#lib/server/code/agentFeed.ts";
 import { modelDrivable, modelRefusalMessage } from "#lib/server/code/agentSessions.ts";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
@@ -94,6 +95,7 @@ export async function createSession(
 			...(input.title ? { title: input.title } : {}),
 		})
 	);
+	await forgetEarlierSession(device.userId, deviceId, session.id);
 	// Cerea created it: the reviewer then knows no words reached it before Cerea's (ADR 0156).
 	await recordSessionCreated({ userId: device.userId, deviceId, sessionId: session.id });
 	return session;

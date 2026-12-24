@@ -105,7 +105,7 @@ describe("AgentSessionRow", () => {
 			.element(screen.getByTestId("agent-session-row-state"))
 			.toMatchTextContent("Working");
 		await expect
-			.element(screen.getByRole("link", { name: /Open .* in Agents/ }))
+			.element(screen.getByRole("link", { name: /Open session/ }))
 			.toHaveAttribute("href", "/code?device=d1&ws=w1&agent=ses%201");
 	});
 

@@ -96,7 +96,7 @@ above the box as **Waiting for the agent to finish**, and you can cancel it unti
 A chat that started or prompted a session shows a card for it. **Follow here** opens the session beside
 the chat (over it on a phone): its transcript, what it asks, **Stop**, and a message box that writes to the
 agent. The chat stays where it was; **Close panel** on the card closes it again. Files, changes and the terminal are on the Agents page, with
-**Open in Agents**. An approval or question is answered on the newest card of the session, or in the side
+**Open session**. An approval or question is answered on the newest card of the session, or in the side
 panel while it is open.
 
 ## Needs you and notifications

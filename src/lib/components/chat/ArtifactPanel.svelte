@@ -259,8 +259,8 @@
 	// ----- preview source -----
 	// What the preview tab renders: a version — or, before the executed call
 	// has appended its canonical block, a tool-mode draft whose content has
-	// finished streaming. A complete draft's content is byte-identical to the
-	// block the call is about to append, so the preview carries over seamlessly
+	// finished streaming. A complete draft's content is what the call is about to
+	// append (but for pictures named by file, which the server stores as references), so the preview carries over seamlessly
 	// when the real version lands. `identity` keys the live-preview cadence: a
 	// new version (or the draft handover) gets an immediate first paint.
 	// The executed call's canonical block is itself typed in word by word, so a

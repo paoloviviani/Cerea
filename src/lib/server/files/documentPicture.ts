@@ -1,7 +1,7 @@
 /** The bytes a document's `cerea-file:` reference names: a picture of this chat, and no other file. */
 import type { ObjectId } from "mongodb";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
-import { DOCUMENT_PICTURES } from "#lib/server/artifactEdits/documentFile.ts";
+import { PICTURE_MIMES } from "#lib/utils/documentFiles.ts";
 import { attachmentDisposition } from "./contentDisposition";
 import { downloadFile, PROTECTIVE_HEADERS } from "./downloadFile";
 
@@ -15,7 +15,7 @@ export async function documentPicture(conversationId: ObjectId, sha256: string):
 		if (err?.status === 404) throw none();
 		throw err;
 	});
-	if (!file.bytes || !DOCUMENT_PICTURES.has(file.mime)) throw none();
+	if (!file.bytes || !PICTURE_MIMES.has(file.mime)) throw none();
 	return new Response(new Uint8Array(file.bytes), {
 		headers: {
 			...PROTECTIVE_HEADERS,

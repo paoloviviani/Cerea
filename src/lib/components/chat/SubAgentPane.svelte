@@ -58,12 +58,12 @@
 			const next = await (held
 				? getSubAgentTranscript(chat, id, held)
 				: getSubAgentTranscript(chat, id));
-			if (id !== sidePane.subAgentUuid) return;
+			if (id !== sidePane.subAgentUuid || subAgentMarks.isDeleted(id)) return;
 			// A read that finds nothing does not take away what an earlier one showed.
 			if (next !== "unchanged" && (next || !transcript)) transcript = next;
 			failed = false;
 		} catch {
-			if (id !== sidePane.subAgentUuid) return;
+			if (id !== sidePane.subAgentUuid || subAgentMarks.isDeleted(id)) return;
 			failed = true;
 		}
 		loaded = true;
@@ -81,12 +81,14 @@
 		});
 	});
 
-	// Read on opening and at every change of state; while it works, on a clock too.
+	// Read on opening, at every change of state and on deletion (`load` then drops what is shown);
+	// while it works, on a clock too.
 	$effect(() => {
 		if (!(shown && conversationId && uuid)) return;
 		const chat = conversationId;
 		const id = uuid;
 		const now = phase;
+		void subAgentMarks.isDeleted(id);
 		untrack(() => void load(chat, id));
 		let settling = 0;
 		let retries = 0;

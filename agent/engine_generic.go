@@ -121,6 +121,7 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		// file's base URL is galopin's proxy) is a gateway model; one of any other
 		// provider is local, and the free-model gate refuses it.
 		cfg.ModelProvider = gooseModelProvider(home)
+		cfg.Models = func() []backend.Model { return gooseConfiguredModels(home) }
 	case "vibe-config-toml":
 		// Only a model whose config.toml entry names galopin's proxy as its provider is
 		// a gateway model (engine list and session-reported models alike).

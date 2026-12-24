@@ -1,9 +1,8 @@
 /**
- * `GET /api/v3/agents/conversations`: who gets through, that it gives the links the old route
- * gives, and that its pages lose and repeat nothing.
+ * `GET /api/v3/agents/conversations`: who gets through, which links it gives, and that its pages
+ * lose and repeat nothing. Chats and links are keyed by the person key (ADR 0161), as stored.
  */
 import { ObjectId } from "mongodb";
-import superjson from "superjson";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted(() => ({ on: true, access: true }));
@@ -39,7 +38,7 @@ const db = () => database.collections;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { appToken, call, conversationOf, twoUsers } = await import("./apiHarness.ts");
 const route = await import("../../../../../routes/api/v3/agents/conversations/+server.ts");
-const old = await import("../../../../../routes/api/v2/code/session-chats/+server.ts");
+const { writeOwnerKey } = await import("#lib/server/identity/personKey.ts");
 
 type User = Awaited<ReturnType<typeof twoUsers>>["owner"];
 type Item = { computerId: string; agentId: string; conversationId: string };
@@ -55,6 +54,13 @@ beforeEach(async () => {
 	flags.on = true;
 	flags.access = true;
 	({ owner, stranger } = await twoUsers());
+	for (const user of [owner, stranger]) {
+		user.user.gatewayUserId = `gw-${user.user._id}`;
+		await db().users.updateOne(
+			{ _id: user.user._id },
+			{ $set: { gatewayUserId: user.user.gatewayUserId } }
+		);
+	}
 	await db().sessions.updateMany({ userId: owner.user._id }, { $set: { authTime: new Date() } });
 });
 
@@ -63,11 +69,15 @@ afterEach(async () => {
 	await cleanupTestData();
 });
 
+async function keyedChat(user: User, extra: object = {}) {
+	return conversationOf(user, { userId: await writeOwnerKey(user.user._id), ...extra });
+}
+
 async function link(user: User, computerId: string, agentId: string, chat?: ObjectId) {
-	const conversationId = chat ?? (await conversationOf(user));
+	const conversationId = chat ?? (await keyedChat(user));
 	await db().agentSessionChats.insertOne({
 		_id: new ObjectId(),
-		userId: user.user._id,
+		userId: await writeOwnerKey(user.user._id),
 		deviceId: computerId,
 		sessionId: agentId,
 		conversationId,
@@ -140,32 +150,17 @@ describe("who gets through", () => {
 });
 
 describe("the links", () => {
-	it("are the old route's: the caller's own, to chats that are there and not archived", async () => {
+	it("are the caller's own, to chats that are there and not archived", async () => {
+		expect(await writeOwnerKey(owner.user._id)).toBe(owner.user.gatewayUserId);
 		await link(owner, "d1", "live");
 		await link(owner, "d2", "live");
 		await link(owner, "d1", "deleted", new ObjectId());
-		await link(owner, "d1", "archived", await conversationOf(owner, { archivedAt: new Date() }));
-		await link(owner, "d1", "not-mine", await conversationOf(stranger));
+		await link(owner, "d1", "archived", await keyedChat(owner, { archivedAt: new Date() }));
+		await link(owner, "d1", "not-mine", await keyedChat(stranger));
 		await link(stranger, "d1", "theirs");
 
 		const res = await list(owner);
 		expect(names(res.body.items)).toEqual(["d1:live", "d2:live"]);
-
-		const before = await old.GET({
-			locals: { user: owner.user, sessionId: owner.locals.sessionId },
-		} as never);
-		const links = superjson.parse<{
-			links: { deviceId: string; sessionId: string; conversationId: string }[];
-		}>(await before.text()).links;
-		expect(
-			links
-				.map((l) => ({
-					computerId: l.deviceId,
-					agentId: l.sessionId,
-					conversationId: l.conversationId,
-				}))
-				.sort((a, b) => a.computerId.localeCompare(b.computerId))
-		).toEqual(res.body.items);
 	});
 });
 
@@ -190,12 +185,13 @@ describe("pages", () => {
 	it("reads many left-out links in batches, whatever the limit", async () => {
 		const live = [0, 1, 199, 200, 201, 650, 999];
 		const id = (n: number) => `s${String(n).padStart(3, "0")}`;
-		const liveChat = await conversationOf(owner);
-		const archived = await conversationOf(owner, { archivedAt: new Date() });
+		const liveChat = await keyedChat(owner);
+		const archived = await keyedChat(owner, { archivedAt: new Date() });
+		const ownerKey = await writeOwnerKey(owner.user._id);
 		await db().agentSessionChats.insertMany(
 			Array.from({ length: 1000 }, (_, n) => ({
 				_id: new ObjectId(),
-				userId: owner.user._id,
+				userId: ownerKey,
 				deviceId: "d1",
 				sessionId: id(n),
 				conversationId: live.includes(n) ? liveChat : archived,

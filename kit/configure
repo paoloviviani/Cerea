@@ -2987,7 +2987,7 @@ def check_values(values: dict, report: Report) -> None:
                 "(SANDBOX_EXEC_ENABLED=false): run ./configure --cloud-environments local"
             )
         report.notes.append(
-            "cloud environments: local (hosted galopin in gVisor on this host; users create one from the Agents panel)"
+            "cloud environments: local (hosted galopin in gVisor on this host; users create one under Computers)"
             + ("; one manager serves code execution too" if mode == "local" else "; code execution is off on this manager")
         )
     elif cloud == "remote":

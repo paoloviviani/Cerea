@@ -145,7 +145,7 @@ never returns the current one. Switched off, nothing is deleted, but transcripts
 ### Coding sessions
 
 A project has no coding-agent settings. The assistant picks the computer and workspace from the
-conversation, and each session it starts leaves a card with **Follow here** and **Open in Agents**.
+conversation, and each session it starts leaves a card with **Follow here** and **Open session**.
 See [Delegating work](agent-delegation.md).
 
 ## Sharing

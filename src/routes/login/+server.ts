@@ -3,8 +3,8 @@ import {
 	clearLoginRetryCookie,
 	hasLoginRetryCookie,
 	sanitizeReturnPath,
-	triggerOauthFlow,
 } from "#lib/server/auth.ts";
+import { signInUncheckedResponse, startSignIn } from "#lib/server/sharing/signInUnchecked.ts";
 import { base } from "#lib/utils/base.ts";
 
 export async function GET(event) {
@@ -20,5 +20,6 @@ export async function GET(event) {
 			error(400, "Sign-in could not be completed. Open the app again to sign in.");
 		}
 	}
-	return await triggerOauthFlow(event);
+	// The link asks for this same address again, so a return path is kept.
+	return startSignIn(event, () => signInUncheckedResponse(event, `${url.pathname}${url.search}`));
 }
