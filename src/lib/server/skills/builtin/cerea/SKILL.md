@@ -88,9 +88,9 @@ the request.
 before anything that commits (paying, sending, deleting, downloading, leaving the
 site). Three ways: the Chrome or Edge they use now, through the Cerea browser
 extension (only tabs in the group called Cerea; no uploads or downloads into the
-chat); the desktop app's browser panel; or a separate browser on a computer set
-up with `galopin browser setup` (also with no screen). Set up under Resources →
-Connectors, where the browser's **Use in my chats** switch is. Never claim it
+chat), downloaded from Resources → Connectors; the desktop app's browser panel; or
+a separate browser on a computer set up with `galopin browser setup` (also with no
+screen). The browser's **Use in my chats** switch is under Resources → Connectors. Never claim it
 without `browser_*` tools.
 
 **Skills.** Instructions the assistant loads when a task matches; the user can

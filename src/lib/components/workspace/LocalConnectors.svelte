@@ -29,12 +29,14 @@
 	import { base } from "#lib/utils/base.ts";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import * as s from "#lib/components/overlay/styles.ts";
+	import { browser } from "$app/env";
+	import { isHandheld } from "#lib/utils/isHandheld.ts";
 	import LocalConnectorCard from "#lib/components/mcp/LocalConnectorCard.svelte";
 	import { connectors, refreshConnectors } from "#lib/stores/mcpConnectors.ts";
 	import CopyToClipBoardBtn from "#lib/components/CopyToClipBoardBtn.svelte";
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte.ts";
 	import { onAppResume } from "#lib/utils/appResume.ts";
-	import { buildConnectorsCommands, GALOPIN_BIN } from "#lib/codeEnrollCommand.ts";
+	import { buildConnectorsCommands } from "#lib/codeEnrollCommand.ts";
 	import {
 		LocalConnectorsApiError,
 		confirmLocalMachine,
@@ -79,12 +81,12 @@
 		page.data.localConnectorsDenied ?? null
 	);
 
-	/** Browser use (ADR 0116): the card that sets up a browser on a connectors computer. */
-	const BROWSER_DOCS_URL = "https://paoloviviani.github.io/Cerea/docs/browser-use/";
+	/** Browser use (ADR 0116): the card that offers the browser extension (ADR 0149). */
 	const showBrowserCard = $derived(Boolean(page.data.browserUseEnabled) && !denied);
 	const EXTENSION_DOCS_URL = "https://paoloviviani.github.io/Cerea/docs/browser-extension/";
-	const browserSetup = `${GALOPIN_BIN} browser setup`;
-	const browserEnable = `${GALOPIN_BIN} browser enable`;
+	const EXTENSION_DOWNLOAD = `${base}/api/v2/browser-extension/download`;
+	/** A phone or a tablet cannot load an extension, so the download is no use there. */
+	const handheld = browser && isHandheld(navigator);
 
 	let machines = $state<LocalMachineView[]>([]);
 	let loading = $state(true);
@@ -131,7 +133,7 @@
 	/** The how-to is the page until a connectors machine is paired. */
 	const hasMachine = $derived(paired.some((m) => m.mode === "connectors" && !m.extension));
 	let showAdd = $state(false);
-	let showBrowserSetup = $state(false);
+	let showInstall = $state(false);
 	let showHowto = $state(false);
 
 	let epoch = 0;
@@ -286,18 +288,6 @@ loginctl enable-linger "$USER"`;
 		target="_blank"
 		rel="noopener noreferrer">{text}</a
 	>{/snippet}
-{#snippet nodeLink(text: string)}<a
-		class="text-accent hover:underline"
-		href="https://nodejs.org/en/download"
-		target="_blank"
-		rel="noopener noreferrer">{text}</a
-	>{/snippet}
-{#snippet extensionLink(text: string)}<a
-		class="text-accent underline"
-		href={EXTENSION_DOCS_URL}
-		target="_blank"
-		rel="noopener noreferrer">{text}</a
-	>{/snippet}
 {#snippet reauthLink(text: string)}<a class="underline" href={reauthHref}>{text}</a>{/snippet}
 {#snippet code(text: string, testid?: string)}
 	<div class="flex items-center gap-2 rounded-lg border border-line bg-surface p-3">
@@ -312,9 +302,9 @@ loginctl enable-linger "$USER"`;
 {/snippet}
 
 {#snippet step(n: number, title: string)}
-	<p class="{s.LABEL} mt-5 mb-2 flex items-center gap-2">
+	<p class="{s.LABEL} mt-5 mb-2 flex items-start gap-2">
 		<span
-			class="flex size-5 items-center justify-center rounded-full bg-accent-subtle text-xs font-semibold text-accent"
+			class="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-xs font-semibold text-accent"
 			>{n}</span
 		>
 		{title}
@@ -445,44 +435,54 @@ loginctl enable-linger "$USER"`;
 	<div class="rounded-lg border border-line bg-surface p-4 sm:p-6" data-testid="local-browser-card">
 		<h3 class="{s.CARD_TITLE} !whitespace-normal">{m["workspace.local.browser.title"]()}</h3>
 		<p class="{s.SUBTITLE} mt-1 break-words">{m["workspace.local.browser.intro"]()}</p>
-		<p class="mt-2 text-xs text-ink-muted" data-testid="local-browser-extension">
-			<Rich parts={m["workspace.local.extension.hint"].parts()} tags={{ link: extensionLink }} />
-		</p>
+		<p class="mt-1 text-xs text-ink-muted">{m["workspace.local.browser.requires"]()}</p>
 
-		<button
-			type="button"
-			class="{s.SECONDARY} mt-3"
-			aria-expanded={showBrowserSetup}
-			data-testid="local-browser-toggle"
-			onclick={() => (showBrowserSetup = !showBrowserSetup)}
-		>
-			{showBrowserSetup ? m["workspace.local.hide"]() : m["workspace.local.browser.setup_show"]()}
-		</button>
-		{#if showBrowserSetup}
-			<div data-testid="local-browser-setup-steps">
-				{@render step(1, m["workspace.local.browser.step_install"]())}
-				{@render code(commands.install, "local-browser-install")}
-				{@render step(2, m["workspace.local.browser.step_enroll"]())}
-				{@render code(commands.enroll, "local-browser-enroll")}
-				<details class="mt-2 text-xs text-ink-muted" data-testid="local-browser-older">
-					<summary class="cursor-pointer">{m["code.pair.older_galopin"]()}</summary>
-					<p class="mt-2">{m["code.pair.older_galopin_note"]()}</p>
-					<div class="mt-2">{@render code(commands.enrollExplicit, "local-browser-explicit")}</div>
-				</details>
-				{@render step(3, m["workspace.local.browser.step_setup"]())}
-				{@render code(`${browserSetup}\n${browserEnable}`, "local-browser-setup")}
-				<p class="mt-1 text-xs text-ink-muted">
-					<Rich parts={m["workspace.local.browser.note_node"].parts()} tags={{ link: nodeLink }} />
-				</p>
-				{@render step(4, m["workspace.local.browser.step_run"]())}
-				{@render code(commands.run, "local-browser-run")}
-				<p class="mt-2 text-xs text-ink-muted">{m["workspace.local.browser.note_have"]()}</p>
+		{#if handheld}
+			<p class="mt-3 text-sm text-ink" data-testid="local-browser-handheld">
+				{m["workspace.local.browser.handheld"]()}
+			</p>
+		{/if}
+		<div class="mt-3 flex flex-wrap items-center gap-2">
+			{#if !handheld}
+				<a
+					class="{s.PRIMARY} !pl-3"
+					href={EXTENSION_DOWNLOAD}
+					download
+					data-sveltekit-reload
+					data-testid="local-browser-download"
+				>
+					{m["workspace.local.browser.download"]()}
+				</a>
+			{/if}
+			<button
+				type="button"
+				class={s.SECONDARY}
+				aria-expanded={showInstall}
+				data-testid="local-browser-toggle"
+				onclick={() => (showInstall = !showInstall)}
+			>
+				{showInstall ? m["workspace.local.hide"]() : m["workspace.local.browser.install_show"]()}
+			</button>
+		</div>
+		{#if showInstall}
+			<div data-testid="local-browser-install-steps">
+				{@render step(1, m["workspace.local.browser.step_unzip"]())}
+				{@render step(2, m["workspace.local.browser.step_extensions"]())}
+				<div class="space-y-2">
+					{@render code("chrome://extensions", "local-browser-chrome")}
+					{@render code("edge://extensions", "local-browser-edge")}
+				</div>
+				{@render step(3, m["workspace.local.browser.step_load"]())}
+				{@render step(4, m["workspace.local.browser.step_sign_in"]())}
+				{@render code(origin, "local-browser-address")}
+				<p class="mt-1 text-xs text-ink-muted">{m["workspace.local.browser.appears"]()}</p>
+				<p class="mt-4 text-xs text-ink-muted">{m["workspace.local.browser.note_update"]()}</p>
 				<p class="mt-1 text-xs">
 					<a
 						class="text-accent underline"
-						href={BROWSER_DOCS_URL}
+						href={EXTENSION_DOCS_URL}
 						target="_blank"
-						rel="noopener noreferrer">{m["workspace.local.browser.more"]()}</a
+						rel="noopener noreferrer">{m["workspace.local.browser.guide"]()}</a
 					>
 				</p>
 			</div>
