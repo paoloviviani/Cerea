@@ -73,7 +73,10 @@
 	import ProjectFilesSection from "./ProjectFilesSection.svelte";
 	import ProjectPastChatsIndex from "./ProjectPastChatsIndex.svelte";
 	import EmbeddingModelPicker from "#lib/components/knowledge/EmbeddingModelPicker.svelte";
-	import type { ProjectView } from "#lib/types/Project.ts";
+	import type { z } from "zod";
+	import type { pastChatsModelsEndpoint } from "#lib/api/v3/projectContent.ts";
+	import { apiV3 } from "#lib/utils/apiV3.ts";
+	import { deleteProject, projectPath, type ProjectDetail } from "#lib/utils/projectsApi.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import LucidePlus from "~icons/lucide/plus";
 	import LucideTrash2 from "~icons/lucide/trash-2";
@@ -85,6 +88,8 @@
 	import LucideFolderOpen from "~icons/lucide/folder-open";
 	import LucideShapes from "~icons/lucide/shapes";
 	import ArtifactsList from "#lib/components/artifacts/ArtifactsList.svelte";
+
+	type PastModels = z.output<typeof pastChatsModelsEndpoint.response>;
 
 	interface ProjectConversation {
 		id: string;
@@ -137,7 +142,7 @@
 	// svelte-ignore state_referenced_locally
 	const creating = id === undefined;
 
-	let project = $state<ProjectView | null>(null);
+	let project = $state<ProjectDetail | null>(null);
 	let conversations = $state<ProjectConversation[]>([]);
 	let stores = $state<VectorStore[]>([]);
 	let groups = $state<BillableGroup[]>([]);
@@ -156,7 +161,7 @@
 	let indexPastChats = $state(false);
 	// Creating only: the past-chats embedder is chosen up front ("" = default).
 	let pastEmbedding = $state("");
-	let pastModels = $state<{ models: string[]; defaultModel: string | null } | null>(null);
+	let pastModels = $state<PastModels | null>(null);
 	let retrievalLimit = $state("6");
 	let defaultWebSearch = $state(false);
 
@@ -164,7 +169,7 @@
 	let shareKind = $state<"user" | "group">("user");
 	let kbSearch = $state("");
 
-	const owned = $derived(creating || project?.owned === true);
+	const owned = $derived(creating || project?.role === "owner");
 
 	/**
 	 * The tab and the address are one thing, as in the workspace panel:
@@ -185,37 +190,21 @@
 			("conversations" satisfies TabKey)
 	);
 
-	async function api<T>(
-		path: string,
-		init?: { method?: string; headers?: Record<string, string>; body?: string }
-	): Promise<T> {
-		const response = await fetch(`${base}/api/v2${path}`, init);
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["projects.page.error_status"]({ status: response.status })
-			);
-		}
-		return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
-	}
+	/** The server's sentence, or the status where something else answered. */
+	const sentence = (err: unknown, fallback: string) =>
+		errorSentence(err, fallback, (status) => m["projects.page.error_status"]({ status }));
 
 	// The models list, read once the first time the box is ticked while creating.
 	let pastModelsAsked = false;
 	$effect(() => {
 		if (!creating || !indexPastChats || pastModelsAsked) return;
 		pastModelsAsked = true;
-		void api<{ data: { models: string[]; defaultModel: string | null } }>(
-			"/projects/past-chats-models"
-		)
-			.then((result) => (pastModels = result.data))
+		void apiV3<PastModels>("/projects/past-chats-models")
+			.then((result) => (pastModels = result))
 			.catch(() => undefined);
 	});
 
-	function json(body: unknown, method = "POST") {
-		return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-	}
-
-	function seed(from: ProjectView | null) {
+	function seed(from: ProjectDetail | null) {
 		name = from?.name ?? "";
 		description = from?.description ?? "";
 		instructions = from?.instructions ?? "";
@@ -242,18 +231,19 @@
 		try {
 			if (!creating) {
 				const [detail, listed] = await Promise.all([
-					api<ProjectView>(`/projects/${id}`),
-					api<{ data: ProjectConversation[]; othersCount: number }>(
-						`/projects/${id}/conversations`
+					apiV3<ProjectDetail>(projectPath(id as string)),
+					// One page: the list shows the latest 200 chats.
+					apiV3<{ items: ProjectConversation[]; othersCount: number }>(
+						`${projectPath(id as string)}/conversations?limit=200`
 					),
 				]);
 				project = detail;
-				conversations = listed.data;
-				othersCount = listed.othersCount ?? 0;
+				conversations = listed.items;
+				othersCount = listed.othersCount;
 				seed(detail);
 			}
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.page.open_failed"]();
+			failure = sentence(err, m["projects.page.open_failed"]());
 		} finally {
 			loading = false;
 		}
@@ -305,7 +295,7 @@
 			knowledgeBaseIds: attached,
 			indexPastChats,
 			...(creating && indexPastChats && pastEmbedding
-				? { pastChatsEmbeddingModel: pastEmbedding }
+				? { pastChatsEmbeddingModelId: pastEmbedding }
 				: {}),
 			retrievalLimit: Number(retrievalLimit) || 6,
 			defaultWebSearch,
@@ -320,17 +310,23 @@
 		saved = false;
 		try {
 			if (creating) {
-				const created = await api<ProjectView>("/projects", json(fields()));
+				const created = await apiV3<ProjectDetail>("/projects", {
+					method: "POST",
+					body: fields(),
+				});
 				projectsChanged();
 				await goto(`${base}/projects/${created.id}`, { replace: true });
 			} else {
-				project = await api<ProjectView>(`/projects/${id}`, json(fields(), "PATCH"));
+				project = await apiV3<ProjectDetail>(projectPath(id as string), {
+					method: "PATCH",
+					body: fields(),
+				});
 				seed(project);
 				saved = true;
 				projectsChanged();
 			}
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.page.save_failed"]();
+			failure = sentence(err, m["projects.page.save_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -359,14 +355,14 @@
 		busy = true;
 		failure = null;
 		try {
-			project = await api<ProjectView>(
-				`/projects/${id}`,
-				json({ knowledgeBaseIds: next }, "PATCH")
-			);
+			project = await apiV3<ProjectDetail>(projectPath(id as string), {
+				method: "PATCH",
+				body: { knowledgeBaseIds: next },
+			});
 			projectsChanged();
 		} catch (err) {
 			attached = before;
-			failure = err instanceof Error ? err.message : m["projects.page.kb.change_failed"]();
+			failure = sentence(err, m["projects.page.kb.change_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -454,18 +450,15 @@
 		failure = null;
 		notice = null;
 		try {
-			project = await api<ProjectView>(
-				`/projects/${project.id}/shares`,
-				json(
-					shareKind === "user"
-						? { kind: "user", email: shareWith.trim() }
-						: { kind: "group", name: shareWith.trim() }
-				)
-			);
+			await apiV3(`${projectPath(project.id)}/members`, {
+				method: "POST",
+				body: { kind: shareKind, principal: shareWith.trim() },
+			});
+			project = await apiV3<ProjectDetail>(projectPath(project.id));
 			shareWith = "";
 			notice = m["projects.page.share.added"]();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.page.share.failed"]();
+			failure = sentence(err, m["projects.page.share.failed"]());
 		} finally {
 			busy = false;
 		}
@@ -475,12 +468,12 @@
 		if (!project) return;
 		busy = true;
 		try {
-			project = await api<ProjectView>(
-				`/projects/${project.id}/shares?kind=${kind}&principal=${encodeURIComponent(principal)}`,
+			project = await apiV3<ProjectDetail>(
+				`${projectPath(project.id)}/members?kind=${kind}&principal=${encodeURIComponent(principal)}`,
 				{ method: "DELETE" }
 			);
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["projects.page.share.remove_failed"]();
+			failure = sentence(err, m["projects.page.share.remove_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -491,11 +484,9 @@
 	async function destroy(keepChats: boolean) {
 		if (!project) return;
 		try {
-			await api(`/projects/${project.id}${keepChats ? "?keepChats=1" : ""}`, {
-				method: "DELETE",
-			});
+			await deleteProject(project.id, keepChats);
 		} catch (err) {
-			throw new Error(err instanceof Error ? err.message : m["projects.page.delete.failed"]());
+			throw new Error(sentence(err, m["projects.page.delete.failed"]()));
 		}
 		projectDeleted(convsStore, project.id, keepChats);
 		await goto(`${base}/projects`);
@@ -552,7 +543,9 @@
 		...(!creating && project && knowledgeOn
 			? [{ id: "project-advanced", label: m["projects.page.advanced"]() }]
 			: []),
-		...(project?.owned ? [{ id: "project-danger", label: m["projects.page.danger.title"]() }] : []),
+		...(project?.role === "owner"
+			? [{ id: "project-danger", label: m["projects.page.danger.title"]() }]
+			: []),
 	]);
 </script>
 
@@ -857,11 +850,11 @@
 										/>
 										<p class={s.HINT}>{m["projects.page.limit.hint"]()}</p>
 									</div>
-									{#if creating && indexPastChats && pastModels && (pastModels.models.length > 0 || pastModels.defaultModel)}
+									{#if creating && indexPastChats && pastModels && (pastModels.embeddingModelIds.length > 0 || pastModels.defaultEmbeddingModelId)}
 										<EmbeddingModelPicker
 											id="past-chats-embedder"
-											models={pastModels.models}
-											defaultModel={pastModels.defaultModel}
+											models={pastModels.embeddingModelIds}
+											defaultModel={pastModels.defaultEmbeddingModelId}
 											bind:value={pastEmbedding}
 											disabled={busy}
 										/>
@@ -889,7 +882,7 @@
 						{/if}
 					</SettingsSection>
 
-					{#if project?.owned}
+					{#if project?.role === "owner"}
 						<SettingsSection id="project-share" title={m["projects.page.share.title"]()}>
 							<form
 								class="grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-end"
@@ -938,9 +931,9 @@
 								</button>
 							</form>
 
-							{#if project.shares.length > 0}
+							{#if project.members.length > 0}
 								<ul class="mt-3 divide-y divide-line">
-									{#each project.shares as entry (entry.kind + entry.principal)}
+									{#each project.members as entry (entry.kind + entry.principal)}
 										<li class="flex min-h-11 items-center justify-between gap-2 py-1.5 text-sm">
 											<span class="min-w-0 truncate">
 												{entry.principal}
@@ -995,7 +988,7 @@
 							{#key project.id}
 								<ProjectPastChatsIndex
 									projectId={project.id}
-									shared={project.shares.length > 0}
+									shared={project.members.length > 0}
 									enabled
 								/>
 							{/key}
@@ -1021,7 +1014,7 @@
 					/>
 				{/if}
 
-				{#if project?.owned}
+				{#if project?.role === "owner"}
 					<section
 						id="project-danger"
 						aria-labelledby="project-danger-title"
@@ -1074,7 +1067,7 @@
 										{m["projects.page.chats.bases"]({ count: attached.length })}
 										{#if project.indexPastChats}{m["projects.page.chats.past_searchable"]()}{/if}
 									{/if}
-									{#if !project.owned}{m["projects.page.chats.shared"]()}{/if}
+									{#if project.role !== "owner"}{m["projects.page.chats.shared"]()}{/if}
 								</p>
 							</div>
 						</div>
