@@ -19,6 +19,20 @@ import { refused, type RunOutcome, type ToolSource } from "./source.ts";
 
 const LANGUAGE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/;
 
+/**
+ * The model a call would use and the options its result is kept by: picking the default and picking
+ * it by name are the same result.
+ */
+export async function transcriptionOptions(
+	token: string | undefined,
+	asked: { model?: string; language?: string }
+) {
+	const resolved =
+		asked.model?.trim() || (token ? (await resolveTranscriptionModel(token)).model : null);
+	const options = normalizeOptions({ model: resolved ?? "", language: asked.language });
+	return { resolved, options };
+}
+
 export async function runTranscription(input: {
 	userId: OwnerKey;
 	token: string | undefined;
@@ -53,10 +67,7 @@ export async function runTranscription(input: {
 		}
 	}
 
-	// The model the call would use, so the stored result is looked up (and kept) by it: picking the
-	// default and picking it by name are the same result.
-	const resolved = model || (token ? (await resolveTranscriptionModel(token)).model : null);
-	const options = normalizeOptions({ model: resolved ?? "", language });
+	const { resolved, options } = await transcriptionOptions(token, input);
 	if (run && resolved) {
 		const stored = await readToolRunResult(run, resultKey(options));
 		if (stored) {

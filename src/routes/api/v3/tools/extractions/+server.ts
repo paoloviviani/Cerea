@@ -3,19 +3,29 @@ import { MAX_ATTACHMENT_BYTES } from "#lib/constants/mime.ts";
 import { signedIn } from "#lib/server/api/v3/owned.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { runTool } from "#lib/server/api/v3/tools.ts";
-import { runExtraction } from "#lib/server/tools/extraction.ts";
+import { extractionOptions, runExtraction } from "#lib/server/tools/extraction.ts";
+import { resultKey } from "#lib/server/tools/runs.ts";
 
 export const POST = apiRoute(createExtractionEndpoint, async ({ locals, body }) => {
 	const user = signedIn(locals);
-	const value = await runTool(user._id, "extraction", body, MAX_ATTACHMENT_BYTES, (source, newId) =>
-		runExtraction({
-			userId: user._id,
-			token: locals.token,
-			source,
-			newId,
-			pages: body.pages,
-			reader: body.reader,
-		})
+	const value = await runTool(
+		user._id,
+		"extraction",
+		body,
+		MAX_ATTACHMENT_BYTES,
+		async () => {
+			const asked = extractionOptions(body.pages, body.reader);
+			return asked.ok ? resultKey(asked.options) : null;
+		},
+		(source, newId) =>
+			runExtraction({
+				userId: user._id,
+				token: locals.token,
+				source,
+				newId,
+				pages: body.pages,
+				reader: body.reader,
+			})
 	);
 	return value as unknown as ExtractionItem;
 });

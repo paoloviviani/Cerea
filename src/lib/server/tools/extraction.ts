@@ -19,6 +19,19 @@ import {
 } from "./runs.ts";
 import { refused, type RunOutcome, type ToolSource } from "./source.ts";
 
+/** The pages asked for, and the options a result of this read is kept by. */
+export function extractionOptions(pages: string | undefined, reader: string | undefined) {
+	const parsed = parsePages(pages, EXTRACT_MAX_SELECTED_PAGES);
+	if (!parsed.ok) return parsed;
+	// The stored result is keyed by what was asked: the reader as picked ("" = the default) and the
+	// pages as a sorted list, so "2-3" and "3, 2" are the same read.
+	const options = normalizeOptions({
+		model: reader,
+		pages: parsed.pages ? [...new Set(parsed.pages)].sort((x, y) => x - y).join(",") : "",
+	});
+	return { ok: true as const, pages: parsed.pages, options };
+}
+
 export async function runExtraction(input: {
 	userId: OwnerKey;
 	token: string | undefined;
@@ -30,7 +43,7 @@ export async function runExtraction(input: {
 }): Promise<RunOutcome> {
 	const { userId, token, source } = input;
 	const { run, bytes, name } = source;
-	const parsed = parsePages(input.pages, EXTRACT_MAX_SELECTED_PAGES);
+	const parsed = extractionOptions(input.pages, input.reader);
 	if (!parsed.ok) {
 		return refused(
 			400,
@@ -52,12 +65,7 @@ export async function runExtraction(input: {
 		}
 	}
 
-	// The stored result is keyed by what was asked: the reader as picked ("" = the default) and the
-	// pages as a sorted list, so "2-3" and "3, 2" are the same read.
-	const options = normalizeOptions({
-		model: reader,
-		pages: parsed.pages ? [...new Set(parsed.pages)].sort((x, y) => x - y).join(",") : "",
-	});
+	const { options } = parsed;
 	if (run) {
 		const stored = await readToolRunResult(run, resultKey(options));
 		if (stored) {

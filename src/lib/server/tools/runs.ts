@@ -9,7 +9,7 @@
  * (JSON), neither a name any attachment route resolves. Everything here takes the owner and answers
  * "not found" for another user's entry, so a caller cannot tell which ids exist.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { deleteConversationAttachments } from "#lib/server/files/deleteConversationAttachments.ts";
@@ -29,6 +29,9 @@ import { safeSlice } from "#lib/utils/cutText.ts";
 export const TOOL_RUNS_PAGE_SIZE = 20;
 /** Results one entry keeps (one per option combination); the oldest go past it. */
 export const TOOL_RUN_MAX_RESULTS = 20;
+/** A claim on a result that was not refreshed for this long is free again. */
+const CLAIM_STALE_MS = 2 * 60 * 1000;
+const CLAIM_BEAT_MS = 30 * 1000;
 
 export function toolRunOwnerKey(id: ObjectId | string): string {
 	return `tool:${id.toString()}`;
@@ -219,6 +222,35 @@ export async function addToolRunResult(
 	for (const old of all.slice(0, past)) stale.push(...(await resultBlobIds(run._id, old.key)));
 	await collections.blobStore.deleteMany("files", stale).catch(() => undefined);
 	return { ...run, results: all.slice(past), updatedAt };
+}
+
+/**
+ * Holds one result of an entry while it is being made, so that the same one is not made twice at
+ * once. Null when another call holds it, else what frees it.
+ */
+export async function claimToolResult(
+	run: ToolRun,
+	key: string
+): Promise<(() => Promise<void>) | null> {
+	const token = randomUUID();
+	const claim = `running.${key}`;
+	const { matchedCount } = await collections.toolRuns.updateOne(
+		{ _id: run._id, [`${claim}.at`]: { $not: { $gt: new Date(Date.now() - CLAIM_STALE_MS) } } },
+		{ $set: { [claim]: { token, at: new Date() } } }
+	);
+	if (!matchedCount) return null;
+	const mine = { _id: run._id, [`${claim}.token`]: token };
+	const beat = setInterval(() => {
+		void collections.toolRuns
+			.updateOne(mine, { $set: { [`${claim}.at`]: new Date() } })
+			.catch((err) => logger.warn({ err }, "tool_claim_refresh_failed"));
+	}, CLAIM_BEAT_MS);
+	return async () => {
+		clearInterval(beat);
+		await collections.toolRuns
+			.updateOne(mine, { $unset: { [claim]: "" } })
+			.catch((err) => logger.warn({ err }, "tool_claim_release_failed"));
+	};
 }
 
 /** An entry of this user, or null (also for somebody else's, or a malformed id). */

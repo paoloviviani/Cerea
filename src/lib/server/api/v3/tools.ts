@@ -1,7 +1,7 @@
 /** What only `/api/v3/tools` needs: the file from an upload or the history, and its refusals. */
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
-import { getToolRun, toView } from "#lib/server/tools/runs.ts";
+import { claimToolResult, getToolRun, readToolRunResult, toView } from "#lib/server/tools/runs.ts";
 import {
 	GONE_ENTRY,
 	storedSource,
@@ -48,13 +48,15 @@ export const entryItem = (run: ToolRun) => runItem(toView(run));
 /**
  * Runs a tool on the file a call names, and answers its result in the wire's names. An upload's
  * history entry takes the upload's id, so that the same call again finds the entry instead of
- * being billed again; the upload is held meanwhile, and freed if nothing came of it.
+ * being billed again; the upload is held meanwhile, and freed if nothing was kept. On an entry, the
+ * result being made is held the same way, by `resultKeyOf`.
  */
 export async function runTool(
 	userId: ObjectId,
 	tool: ToolRunKind,
 	named: { uploadId?: string; runId?: string },
 	maxBytes: number,
+	resultKeyOf: () => Promise<string | null>,
 	run: (source: ToolSource, newId?: ObjectId) => Promise<RunOutcome>
 ) {
 	const { uploadId, runId } = named;
@@ -85,8 +87,21 @@ export async function runTool(
 	};
 
 	const earlier = runId ?? uploadId ?? "";
-	const stored = await storedSource(userId, earlier, tool);
-	if (stored) return answer(stored);
+	const entry = await getToolRun(userId, earlier, tool);
+	if (entry) {
+		const key = await resultKeyOf();
+		// A stored result costs nothing to answer: only making one is held.
+		const made = key ? await readToolRunResult(entry, key) : null;
+		const free = key && !made ? await claimToolResult(entry, key) : undefined;
+		if (free === null) throw new ApiProblem("conflict", "This is already being done.");
+		try {
+			// Read once the claim is held, so that a result made just before is seen.
+			const stored = await storedSource(userId, earlier, tool);
+			if (stored) return await answer(stored);
+		} finally {
+			await free?.();
+		}
+	}
 	if (runId) throw new ApiProblem("not_found", GONE_ENTRY);
 	if (await getToolRun(userId, earlier)) {
 		throw new ApiProblem("conflict", "This upload was already used.");

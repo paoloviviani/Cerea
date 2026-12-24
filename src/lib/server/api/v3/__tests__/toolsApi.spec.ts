@@ -251,6 +251,29 @@ describe("/api/v3/tools", () => {
 		expect((await json(await extract(who.app, { runId: id, pages: "2" }))).cached).toBe(false);
 	});
 
+	it("makes one result once, and keeps all that are made at once", async () => {
+		const who = await testCaller();
+		const id = await uploaded(who.app, PDF);
+		await extract(who.app, { uploadId: id });
+		const done = await state.extract();
+		state.extract.mockClear();
+		const waiting: (() => void)[] = [];
+		state.extract.mockImplementation(
+			() => new Promise((resolve) => waiting.push(() => resolve(done)))
+		);
+		const calls = ["1", "1", "2", "3"].map((pages) => extract(who.app, { runId: id, pages }));
+		// Every call that reaches the reader is left running until the other was refused.
+		const refused = await Promise.race(calls);
+		expect((await json(refused)).code).toBe("conflict");
+		await vi.waitFor(() => expect(waiting).toHaveLength(3));
+		waiting.forEach((finish) => finish());
+		const statuses = (await Promise.all(calls)).map((res) => res.status);
+		expect(statuses.sort()).toEqual([200, 200, 200, 409]);
+		expect(state.extract).toHaveBeenCalledTimes(3);
+		expect((await json(await entry(who.app, id))).run.results).toHaveLength(4);
+		expect((await json(await extract(who.app, { runId: id, pages: "1" }))).cached).toBe(true);
+	});
+
 	it("frees the upload when the reader fails, and quotes no gateway text", async () => {
 		const who = await testCaller();
 		const id = await uploaded(who.app, PDF);

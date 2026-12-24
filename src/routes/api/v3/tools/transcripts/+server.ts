@@ -4,7 +4,8 @@ import { signedIn } from "#lib/server/api/v3/owned.ts";
 import { apiMethodNotAllowed, apiRoute } from "#lib/server/api/v3/route.ts";
 import { runTool } from "#lib/server/api/v3/tools.ts";
 import { billToHeader } from "#lib/server/billTo.ts";
-import { runTranscription } from "#lib/server/tools/transcription.ts";
+import { resultKey } from "#lib/server/tools/runs.ts";
+import { runTranscription, transcriptionOptions } from "#lib/server/tools/transcription.ts";
 
 export const POST = apiRoute(createTranscriptEndpoint, async ({ locals, body }) => {
 	const user = signedIn(locals);
@@ -13,6 +14,7 @@ export const POST = apiRoute(createTranscriptEndpoint, async ({ locals, body }) 
 		"transcription",
 		body,
 		MAX_AUDIO_ATTACHMENT_BYTES,
+		async () => resultKey((await transcriptionOptions(locals.token, body)).options),
 		(source, newId) =>
 			runTranscription({
 				userId: user._id,
