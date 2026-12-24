@@ -255,7 +255,9 @@ export const startAgentEndpoint = defineEndpoint({
 		...ofComputer,
 		workspaceId: agentsCreate.body.shape.workspaceId,
 		engineId: agentsCreate.body.shape.provider.describe("From `GET /agents/engines`."),
-		modeId: agentsCreate.body.shape.modeId.describe("From `GET /agents/engines/modes`."),
+		modeId: agentsCreate.body.shape.modeId.describe(
+			"From `GET /agents/engines/modes`. Left out, the session starts in `plan`."
+		),
 		modelId: agentsCreate.body.shape.modelId.describe("From `GET /agents/engines/models`."),
 		title: agentsCreate.body.shape.title,
 	}),

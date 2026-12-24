@@ -264,7 +264,7 @@
 										"maxLength": 64
 									},
 									"modeId": {
-										"description": "From `GET /agents/engines/modes`.",
+										"description": "From `GET /agents/engines/modes`. Left out, the session starts in `plan`.",
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 120
@@ -23500,7 +23500,7 @@
 			"get": {
 				"operationId": "downloadWorkspaceFile",
 				"summary": "Download a file, or a folder as a zip, or show a picture.",
-				"description": "Bytes, streamed. `file` and `zip` are attachments; `file` says its length in `Content-Length`. The connection is broken off, short of the length, when the file changes on the computer or the computer is lost: discard what arrived. There are no ranges. `image` answers its `image/*` type, taken from the bytes, and `unsupported_file_type` for anything else.",
+				"description": "Bytes, streamed. `file` and `zip` are attachments; `file` answers the media type the computer gives it, and says its length in `Content-Length`. The connection is broken off, short of the length, when the file changes on the computer or the computer is lost: discard what arrived. There are no ranges. `image` answers its `image/*` type, taken from the bytes, and `unsupported_file_type` for anything else.",
 				"tags": [
 					"agents"
 				],
@@ -23577,7 +23577,7 @@
 							}
 						},
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
