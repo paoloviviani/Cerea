@@ -79,8 +79,9 @@ The kit's proxy handles these. If you put your own in front:
   stream, so lists of sessions and approvals update more slowly.
 - For native apps, also pass `/chat/app-sign-in` and `/chat/mcp/signed-in`, and the `Authorization`
   and `Last-Event-ID` headers.
-- Pass `/chat/api/v2/browser-extension/config` and `/chat/api/v2/code/browser`, with WebSocket
-  upgrades, and add no `X-Frame-Options` or framing policy of your own to them.
+- Pass `/chat/api/v2/browser-extension/config`, `/chat/api/v2/browser-extension/download` and
+  `/chat/api/v2/code/browser`, the last with WebSocket upgrades, and add no `X-Frame-Options` or
+  framing policy of your own to them.
 - Set `PUBLIC_ORIGIN` to the address users type, or pass the original `Host`: writes from any other
   address are refused.
 - Pass the terminals' WebSockets, `/chat/api/v2/code/terminal` and `/chat/api/v3/terminals/connect`,

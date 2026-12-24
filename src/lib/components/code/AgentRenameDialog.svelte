@@ -8,6 +8,7 @@
 	dialogs are the same gesture on different rows.
 -->
 <script lang="ts">
+	import { onDestroy } from "svelte";
 	import { m } from "#lib/paraglide/messages.js";
 	import Modal from "#lib/components/Modal.svelte";
 	import LucideCodeXml from "~icons/lucide/code-xml";
@@ -20,8 +21,9 @@
 		deviceId: string;
 		agent: CodeAgentSession;
 		onclose: () => void;
-		/** Fired only after the daemon answered; the caller redraws from it. */
-		onrenamed: () => void;
+		/** Fired only after the daemon answered; the caller redraws from it.
+		 * Names the computer: the dialog may have been dismissed meanwhile. */
+		onrenamed: (deviceId: string) => void;
 	}
 
 	let { deviceId, agent, onclose, onrenamed }: Props = $props();
@@ -35,15 +37,21 @@
 	let busy = $state(false);
 	let failure = $state<string | null>(null);
 
+	// Dismissed while the answer was on its way: the caller may show another
+	// dialog by then, and closing would take that one down.
+	let gone = false;
+	onDestroy(() => (gone = true));
+
 	async function handleRename() {
 		const next = name.trim();
 		if (!next || busy) return;
 		busy = true;
 		failure = null;
 		try {
-			await renameAgent(deviceId, agent.id, next);
-			onrenamed();
-			onclose();
+			const renamedOn = deviceId;
+			await renameAgent(renamedOn, agent.id, next);
+			onrenamed(renamedOn);
+			if (!gone) onclose();
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["code.agent_rename.could_not"]();
 		} finally {

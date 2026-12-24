@@ -31,8 +31,10 @@ All of them need browser use turned on by your administrator, and permission to 
 
 ### Your own Chrome or Edge
 
-Load the [Cerea browser extension](browser-extension.md) and sign in from its side panel. The
-assistant can use only the tabs in one tab group, called **Cerea**.
+In Cerea, open **Resources**, **Connectors**. The **Let the assistant use your browser** card has
+**Download the extension** and the install steps ([Cerea browser extension](browser-extension.md)).
+Load it, then sign in from its side panel. The assistant can use only the tabs in one tab group,
+called **Cerea**.
 
 ### The desktop app's panel
 
@@ -43,11 +45,14 @@ assistant.
 
 ### A separate browser, with galopin
 
-This works on a Mac or on Linux, with or without a screen. You need Node.js 22.18 or newer
+Use this for a computer without a screen, for downloads and uploads, or if you do not use Chrome or
+Edge. It works on a Mac or on Linux, with or without a screen. You need Node.js 22.18 or newer
 ([nodejs.org](https://nodejs.org), or your package manager).
 
-In Cerea, open **Resources**, **Connectors**. The **Use the browser on your computer** card shows the
-commands for your deployment (**Set up a browser**). Run them on the computer:
+Run these commands on the computer, with your Cerea's address in place of
+`https://cerea.example.org`. **Resources**, **Connectors** shows the first two with your address
+filled in, under **Connect a computer** (**Set up a computer**, or **Add a computer** once you have
+one).
 
 ```sh
 curl -fsSL 'https://cerea.example.org/galopin/install.sh' | sh
