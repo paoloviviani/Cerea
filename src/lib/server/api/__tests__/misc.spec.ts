@@ -19,10 +19,7 @@ const configState = vi.hoisted(() => ({
 
 // Only the title model row reads the catalogue here.
 vi.mock("#lib/server/models.ts", () => ({
-	models: [
-		{ id: "open", name: "open", isPublic: true },
-		{ id: "closed", name: "closed", isPublic: false },
-	],
+	models: [{ id: "open", name: "open" }],
 }));
 
 vi.mock("#lib/server/config.ts", async (importOriginal) => {
@@ -103,9 +100,9 @@ describe("GET /api/v2/feature-flags", () => {
 	});
 
 	it.each([
-		["a public title model", "open", true, "open"],
+		["a title model", "open", true, "open"],
 		["Automatic", "", true, null],
-		["a title model that is not public", "closed", true, null],
+		["a title model no longer listed", "gone", true, null],
 		["summarization off", "open", false, null],
 	])("reports the task model for %s", async (_case, titleModel, summarization, expected) => {
 		configState.titleModel = titleModel;

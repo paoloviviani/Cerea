@@ -37,8 +37,8 @@ beforeAll(async () => {
 				JSON.stringify({
 					object: "list",
 					data: [
-						{ id: "acme/fast-1", display_name: "Fast summariser", kind: "chat", is_public: true },
-						{ id: "acme/unnamed", kind: "chat", is_public: false },
+						{ id: "acme/fast-1", display_name: "Fast summariser", kind: "chat" },
+						{ id: "acme/unnamed", kind: "chat" },
 						// What the real gateway sends for an unnamed model: its ModelCard has
 						// `display_name: str | None`, serialized as null. 0.15.5 parsed only
 						// absent-or-string, so this one card failed the whole listing and the
@@ -73,15 +73,6 @@ beforeAll(async () => {
 });
 
 describe("buildModels against a gateway that names its models", () => {
-	it("carries is_public, and leaves it unknown when absent or null", () => {
-		const flag = (id: string) => built.find((m) => m.id === id)?.isPublic;
-		expect(["acme/fast-1", "acme/unnamed", "acme/null-name"].map(flag)).toEqual([
-			true,
-			false,
-			undefined,
-		]);
-	});
-
 	it("uses the display name a picker shows, and keeps the id as the id", () => {
 		const model = built.find((m) => m.id === "acme/fast-1");
 		expect(model?.displayName).toBe("Fast summariser");

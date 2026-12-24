@@ -53,7 +53,7 @@ Set the fallback model for reasoning summaries:
 TASK_MODEL=meta-llama/Llama-3.1-8B-Instruct
 ```
 
-Chat titles are written by each chat's own model, or by the public model set in `TITLE_MODEL`.
+Chat titles are written by each chat's own model, or by the model set in `TITLE_MODEL`.
 
 ## Voice Transcription
 

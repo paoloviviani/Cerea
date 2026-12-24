@@ -1,6 +1,5 @@
 <!--
-	The model that writes chat titles. Only public models are offered; Automatic
-	uses each chat's own model.
+	The model that writes chat titles. Automatic uses each chat's own model.
 	A section of the Assistant tab (`/admin/assistant#titles`).
 -->
 <script lang="ts">
@@ -14,7 +13,6 @@
 
 	type Status = {
 		model: string | null;
-		unused_model: string | null;
 		available_models: { id: string; name: string; reasoning: boolean }[];
 		configurable: boolean;
 	};
@@ -22,7 +20,6 @@
 	let model = $state("");
 	let savedModel = $state("");
 	let available = $state<Status["available_models"]>([]);
-	let unusedModel = $state<string | null>(null);
 	let configurable = $state(true);
 	let loading = $state(true);
 	const sk = delayedLoading(() => loading);
@@ -34,7 +31,6 @@
 
 	function apply(data: Status) {
 		available = data.available_models;
-		unusedModel = data.unused_model;
 		configurable = data.configurable;
 		savedModel = data.model ?? "";
 		model = savedModel;
@@ -121,11 +117,6 @@
 			<p class="text-xs text-ink-faint" data-testid="title-model-hint">
 				{m["admin.titles.hint"]()}
 			</p>
-			{#if unusedModel}
-				<p class="text-xs text-ink-muted" data-testid="title-model-unused">
-					{m["admin.titles.unused"]({ model: unusedModel })}
-				</p>
-			{/if}
 			{#if !configurable}
 				<p class="text-xs text-ink-faint">{m["admin.titles.env_only"]()}</p>
 			{/if}

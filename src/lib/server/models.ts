@@ -120,8 +120,6 @@ const modelConfig = z.object({
 	artifactsMode: z.enum(["tool", "tags"]).optional(),
 	/** A model the user added with their own key (gateway BYOK, id `my/<name>`). */
 	byok: z.boolean().optional(),
-	/** The gateway's `is_public`: granted to every user. Absent when it does not say. */
-	isPublic: z.boolean().optional(),
 	unlisted: z.boolean().default(false),
 	embeddingModel: z.never().optional(),
 	/** Used to enable/disable system prompt usage */
@@ -221,8 +219,6 @@ const listSchema = z
 				// Gateway BYOK: true on a user's own-key model (id `my/<name>`); absent or
 				// null on deployment models. Nullish like every gateway field.
 				byok: z.boolean().nullish(),
-				// Pystino: the model (or alias, which has its own flag) is open to every user.
-				is_public: z.boolean().nullish(),
 			})
 		),
 	})
@@ -371,7 +367,6 @@ const toModelConfig = (
 		displayName: m.display_name?.trim() || m.id,
 		description: m.description ?? undefined,
 		byok: m.byok === true ? true : undefined,
-		isPublic: m.is_public ?? undefined,
 		providers: m.providers ?? undefined,
 		contextLength,
 		// Derived, not opted into: see reasoningPolicy.ts. A MODELS override
