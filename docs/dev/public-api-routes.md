@@ -184,6 +184,25 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/workspaces/git/commit`                                          | POST                  | commit                                      | 3     |
 | `/api/v3/terminals`                                                      | GET POST PATCH DELETE | list, open, rename, close terminals         | 3     |
 | `/api/v3/terminals/ticket`                                               | POST                  | single-use ticket to connect                | 3     |
+| `/api/v3/knowledge-bases`                                                | GET POST              | knowledge bases: list, create               | 0     |
+| `/api/v3/knowledge-bases/status`                                         | GET                   | whether usable, search models               | 0     |
+| `/api/v3/knowledge-bases/[id]`                                           | GET PATCH DELETE      | read, change the reader, delete             | 0     |
+| `/api/v3/knowledge-bases/[id]/documents`                                 | GET POST              | documents: list, add an upload              | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/text`                            | POST                  | add a note                                  | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]`                    | DELETE                | remove a document                           | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/retry`              | POST                  | prepare a failed one again                  | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/reread`             | POST                  | read the file again                         | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/text`               | GET                   | the text that was read                      | 0     |
+| `/api/v3/knowledge-bases/[id]/documents/[documentId]/content`            | GET                   | the original file                           | 0     |
+| `/api/v3/knowledge-bases/[id]/search`                                    | POST                  | search one base                             | 0     |
+| `/api/v3/knowledge-bases/[id]/reindex`                                   | POST                  | prepare every document again                | 0     |
+| `/api/v3/knowledge-bases/[id]/shares`                                    | GET POST DELETE       | sharing: list, add, remove                  | 0     |
+| `/api/v3/memories`                                                       | GET POST              | memory: list, add                           | 0     |
+| `/api/v3/memories/[id]`                                                  | PATCH DELETE          | change, delete                              | 0     |
+| `/api/v3/skills`                                                         | GET POST              | skills: list, add                           | 0     |
+| `/api/v3/skills/import`                                                  | POST                  | add from a zip                              | 0     |
+| `/api/v3/skills/[id]`                                                    | GET PATCH DELETE      | read, change, delete                        | 0     |
+| `/api/v3/skills/[id]/files`                                              | GET DELETE            | read, remove a bundled file                 | 0     |
 
 ### Sign-in and account
 

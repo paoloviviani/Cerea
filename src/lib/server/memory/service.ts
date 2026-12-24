@@ -52,6 +52,9 @@ export {
 /** A rejected write, with a message meant to be read by a person or a model. */
 export class MemoryValidationError extends Error {}
 
+/** The one refusal of a write that is about the store, not the text. */
+export class MemoryFullError extends MemoryValidationError {}
+
 export function memoryView(memory: Memory): MemoryView {
 	return {
 		id: memory._id.toString(),
@@ -201,7 +204,7 @@ async function rememberIn(
 	}
 
 	if (existing.length >= scope.maxItems) {
-		throw new MemoryValidationError(
+		throw new MemoryFullError(
 			`${scope.store} is full (${scope.maxItems} ${scope.plural}). Forget something before remembering more.`
 		);
 	}
