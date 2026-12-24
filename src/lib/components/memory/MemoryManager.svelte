@@ -22,6 +22,9 @@
 	import SkeletonRows from "#lib/components/skeleton/SkeletonRows.svelte";
 	import { onMount } from "svelte";
 	import { base } from "#lib/utils/base.ts";
+	import { apiV3, ApiV3Error } from "#lib/utils/apiV3.ts";
+	import { apiV3All } from "#lib/utils/apiV3Pages.ts";
+	import { errorSentence } from "#lib/utils/apiV3Sentence.ts";
 	import { m } from "#lib/paraglide/messages.js";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import { useSettingsStore } from "#lib/stores/settings.ts";
@@ -66,31 +69,20 @@
 		new Set(memories.map((_, index) => index).filter((index) => !budget.included.includes(index)))
 	);
 
-	// The init shape is spelled out rather than typed `RequestInit`: the lint
-	// config has no DOM globals, and the three fields any call here uses are
-	// the same three `SkillsManager` names.
-	async function api<T>(
-		path: string,
-		init?: { method?: string; headers?: Record<string, string>; body?: string }
-	): Promise<T> {
-		const response = await fetch(`${base}/api/v2/memory${path}`, init);
-		if (!response.ok) {
-			const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-			throw new Error(
-				parsed?.message ?? m["memory.manager.error_status"]({ status: response.status })
-			);
-		}
-		return response.status === 204 ? (undefined as T) : await response.json();
-	}
+	const sentence = (err: unknown, fallback: string) =>
+		err instanceof ApiV3Error
+			? errorSentence(err, fallback, (status) => m["memory.manager.error_status"]({ status }))
+			: err instanceof Error
+				? err.message
+				: fallback;
 
 	async function load() {
 		loading = true;
 		failure = null;
 		try {
-			const body = await api<{ data: { memories: MemoryView[] } }>("");
-			memories = body.data.memories;
+			memories = await apiV3All<MemoryView>("/memories", 200);
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["memory.manager.load_failed"]();
+			failure = sentence(err, m["memory.manager.load_failed"]());
 		} finally {
 			loading = false;
 		}
@@ -107,18 +99,15 @@
 		busy = true;
 		failure = null;
 		try {
-			const body = await api<{ data: MemoryView }>("", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ text }),
-			});
+			const added = await apiV3<MemoryView>("/memories", { method: "POST", body: { text } });
 			// Appended rather than reloaded: the list is chronological and this
 			// is the newest, so the order is already known.
-			memories = [...memories, body.data];
+			// One already there is answered as it is.
+			memories = [...memories.filter((row) => row.id !== added.id), added];
 			draft = "";
 			adding = false;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["memory.manager.add_failed"]();
+			failure = sentence(err, m["memory.manager.add_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -130,15 +119,14 @@
 		busy = true;
 		failure = null;
 		try {
-			const body = await api<{ data: MemoryView }>(`/${id}`, {
+			const saved = await apiV3<MemoryView>(`/memories/${encodeURIComponent(id)}`, {
 				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ text }),
+				body: { text },
 			});
-			memories = memories.map((memory) => (memory.id === id ? body.data : memory));
+			memories = memories.map((memory) => (memory.id === id ? saved : memory));
 			editingId = null;
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["memory.manager.edit_failed"]();
+			failure = sentence(err, m["memory.manager.edit_failed"]());
 		} finally {
 			busy = false;
 		}
@@ -152,11 +140,11 @@
 		busy = true;
 		failure = null;
 		try {
-			await api<void>(`/${memory.id}`, { method: "DELETE" });
+			await apiV3(`/memories/${encodeURIComponent(memory.id)}`, { method: "DELETE" });
 			memories = memories.filter((row) => row.id !== memory.id);
 			if (openId === memory.id) closeMemory();
 		} catch (err) {
-			failure = err instanceof Error ? err.message : m["memory.manager.delete_failed"]();
+			failure = sentence(err, m["memory.manager.delete_failed"]());
 		} finally {
 			busy = false;
 		}

@@ -35,23 +35,26 @@ function installFetch() {
 				method,
 				body: init?.body ? (JSON.parse(init.body) as unknown) : undefined,
 			});
-			if (url.endsWith("/api/v2/memory")) {
+			if (url.includes("/api/v3/memories?") || url.endsWith("/api/v3/memories")) {
 				if (method === "POST") {
 					const parsed = JSON.parse(init?.body as string) as { text: string };
 					const created = fact(`69${String(nextId++).padStart(22, "0")}`, parsed.text, "user");
 					memories.push(created);
-					return Response.json({ data: created }, { status: 201 });
+					return Response.json(created, { status: 201 });
 				}
-				return Response.json({ data: { memories, enabled: true } });
+				// Two to a page, as a long list comes: the screen shows every page.
+				const from = Number(new URL(url, "http://x").searchParams.get("cursor") ?? 0);
+				const next = from + 2 < memories.length ? String(from + 2) : null;
+				return Response.json({ items: memories.slice(from, from + 2), nextCursor: next });
 			}
-			const match = url.match(/\/api\/v2\/memory\/([0-9a-f]{24})$/);
+			const match = url.match(/\/api\/v3\/memories\/([0-9a-f]{24})$/);
 			if (match) {
 				const row = memories.find((entry) => entry.id === match[1]);
 				if (!row) return new Response("null", { status: 404 });
 				if (method === "PATCH") {
 					const parsed = JSON.parse(init?.body as string) as { text: string };
 					row.text = parsed.text;
-					return Response.json({ data: row });
+					return Response.json(row);
 				}
 				if (method === "DELETE") {
 					memories = memories.filter((entry) => entry.id !== row.id);
@@ -108,7 +111,7 @@ describe("MemoryManager", () => {
 			calls.some(
 				(call) =>
 					call.method === "POST" &&
-					call.url.endsWith("/api/v2/memory") &&
+					call.url.endsWith("/api/v3/memories") &&
 					(call.body as { text?: string } | undefined)?.text === "Speaks Italian."
 			)
 		).toBe(true);
@@ -132,7 +135,7 @@ describe("MemoryManager", () => {
 			calls.some(
 				(call) =>
 					call.method === "PATCH" &&
-					call.url.endsWith("/api/v2/memory/691111111111111111111111") &&
+					call.url.endsWith("/api/v3/memories/691111111111111111111111") &&
 					(call.body as { text?: string } | undefined)?.text === "Prefers long answers."
 			)
 		).toBe(true);
@@ -149,7 +152,7 @@ describe("MemoryManager", () => {
 		expect(
 			calls.some(
 				(call) =>
-					call.method === "DELETE" && call.url.endsWith("/api/v2/memory/691111111111111111111111")
+					call.method === "DELETE" && call.url.endsWith("/api/v3/memories/691111111111111111111111")
 			)
 		).toBe(true);
 	});
@@ -228,10 +231,29 @@ describe("MemoryManager", () => {
 		expect(
 			calls.some(
 				(call) =>
-					call.method === "DELETE" && call.url.endsWith("/api/v2/memory/691111111111111111111111")
+					call.method === "DELETE" && call.url.endsWith("/api/v3/memories/691111111111111111111111")
 			)
 		).toBe(true);
 		expect(page.getByText("Prefers concise answers.").elements()).toHaveLength(0);
+	});
+
+	it("shows the server's sentence when a fact cannot be added", async () => {
+		await vi.waitFor(() =>
+			expect(page.getByText("Prefers concise answers.").elements()).not.toHaveLength(0)
+		);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({ code: "limit_reached", detail: "Memory is full." }, { status: 409 })
+			)
+		);
+		await page.getByRole("button", { name: "Add memory" }).first().click();
+		await vi.waitFor(() => expect(document.querySelector("#memory-draft")).not.toBeNull());
+		const box = document.querySelector("#memory-draft") as HTMLTextAreaElement;
+		box.value = "One more.";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		await page.getByRole("button", { name: "Save" }).click();
+		await expect.element(page.getByRole("alert")).toHaveTextContent("Memory is full.");
 	});
 
 	it("shows the off notice — and that nothing is sent — when the switch is off", async () => {
