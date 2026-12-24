@@ -421,7 +421,10 @@ async function plan(
 			// An app's send is refused under a reply that is still live, however far up.
 			if (isAppSessionId(row.sessionId)) {
 				const running = await (live ??= liveReplies(conversationId));
-				if ([...(reply.ancestors ?? []), reply.id].some((id) => running.has(id))) break;
+				if ([...(reply.ancestors ?? []), reply.id].some((id) => running.has(id))) {
+					if (ready.length) break;
+					continue;
+				}
 			}
 			parentId = reply.id;
 			ready.push(row);
@@ -449,12 +452,17 @@ const UNSENT = {
 	stopped: "",
 } as const;
 
-/** Back to waiting, for the next pass to look at again. */
+/** Back to waiting, for the next pass to look at again; held where Stop came meanwhile. */
 async function requeue(filter: Parameters<typeof collections.waitingMessages.updateMany>[0]) {
-	await collections.waitingMessages.updateMany(filter, {
-		$set: { state: "waiting", updatedAt: new Date() },
-		$unset: UNSENT,
-	});
+	await collections.waitingMessages.updateMany(filter, [
+		{
+			$set: {
+				state: { $cond: [{ $eq: ["$stopped", true] }, "held", "waiting"] },
+				updatedAt: new Date(),
+			},
+		},
+		{ $unset: Object.keys(UNSENT) },
+	]);
 }
 
 /** Claims the next batch of a chat that is ready, with the ids it will be sent with. */
@@ -519,10 +527,7 @@ async function recoverLeaderless(conversationId: ObjectId): Promise<void> {
 			{ limit: 1 }
 		);
 		if (led) continue;
-		const sent = await collections.conversations.countDocuments(
-			{ _id: conversationId, "messages.id": row.messageId },
-			{ limit: 1 }
-		);
+		const sent = row.messageId && (await isInChat(conversationId, row.messageId));
 		if (!sent) await requeue({ _id: row._id, state: "sending" });
 		else {
 			const now = new Date();
@@ -535,6 +540,12 @@ async function recoverLeaderless(conversationId: ObjectId): Promise<void> {
 		await ring(row);
 	}
 }
+
+const isInChat = async (conversationId: ObjectId, messageId: string) =>
+	(await collections.conversations.countDocuments(
+		{ _id: conversationId, "messages.id": messageId },
+		{ limit: 1 }
+	)) > 0;
 
 const batchOf = (conversationId: ObjectId, replyId: string) =>
 	collections.waitingMessages
@@ -585,7 +596,10 @@ function held(rows: WaitingMessage[]) {
 	};
 }
 
+/** Holds a batch, unless the call it was taken over from did get its message into the chat. */
 async function holdBatch(rows: WaitingMessage[], refusal?: WaitingMessage["refusal"]) {
+	const { conversationId, messageId } = held(rows).leader;
+	if (messageId && (await isInChat(conversationId, messageId))) return finishSent(rows);
 	const { followers, lead } = held(rows);
 	const update = {
 		$set: { state: "held" as const, updatedAt: new Date(), ...(refusal ? { refusal } : {}) },
@@ -666,6 +680,7 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 			const { followers, lead } = held(rows);
 			await requeue(followers);
 			await requeue(lead);
+			await ring(leader);
 			return;
 		}
 		logger.info({ conversationId: conversationId.toString(), code }, "waiting_send_refused: held");
@@ -673,6 +688,13 @@ async function send(rows: WaitingMessage[], sender?: WaitingSender): Promise<voi
 	} finally {
 		stopBeat();
 	}
+	await finishSent(rows);
+}
+
+/** A batch whose message is in the chat: says so, and lets what waited behind it follow. */
+async function finishSent(rows: WaitingMessage[]): Promise<void> {
+	const { leader } = held(rows);
+	const { conversationId, replyId, parentId } = leader;
 	const now = new Date();
 	const sent = {
 		$set: { state: "sent" as const, doneAt: now, updatedAt: now },

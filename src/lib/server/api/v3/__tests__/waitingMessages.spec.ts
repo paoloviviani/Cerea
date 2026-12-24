@@ -23,6 +23,12 @@ vi.mock("#lib/server/auth.ts", async (original) => ({
 	loginEnabled: true,
 }));
 
+// Watched, so that a spec can wait out the delivery a run starts as it ends.
+vi.mock("#lib/server/generation/waitingMessages.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/generation/waitingMessages.ts")>();
+	return { ...real, deliver: vi.fn(real.deliver) };
+});
+
 const database = await import("#lib/server/database.ts");
 await database.ready;
 const { collections } = database;
@@ -196,6 +202,11 @@ async function left(extra: Body = {}) {
 	const made = await chat();
 	const { replyId } = await send(made.id);
 	await over(replyId);
+	// The reply is stored as over before its run looks for what waits: that must not find the row.
+	const delivery = vi.mocked(deliver);
+	const own = () => delivery.mock.calls.findIndex(([id]) => id.equals(made._id));
+	await vi.waitFor(() => expect(own()).toBeGreaterThanOrEqual(0));
+	await delivery.mock.results[own()].value;
 	return { ...made, replyId, messageId: await row(made._id, replyId, extra) };
 }
 
@@ -720,6 +731,80 @@ describe("delivery", () => {
 
 		await vi.waitFor(async () => expect(await list(id)).toEqual([]));
 		expect(await userTexts(id)).toEqual(["First", "Then this"]);
+	});
+});
+
+describe("what a delivery leaves behind", () => {
+	const appRow = async () => {
+		await appToken(owner);
+		const signIn = await collections.appSignIns.findOne({});
+		return { sessionId: `${APP_SESSION_PREFIX}${signIn?._id}` };
+	};
+
+	it.each(["the same branch", "another branch"])(
+		"sends a web message behind an app's one that has to wait, on %s",
+		async (branch) => {
+			const app = await appRow();
+			const { id, _id, root } = await chat();
+			const { replyId } = await send(id);
+			await over(replyId);
+			const under = await send(id, { parentId: replyId, text: "Under it" });
+			await over(under.replyId);
+			let other = under.replyId;
+			if (branch === "another branch") {
+				const beside = await send(id, { parentId: root, text: "Beside it" });
+				await over(beside.replyId);
+				other = beside.replyId;
+			}
+			await park(_id, replyId);
+			await row(_id, under.replyId, app);
+			await row(_id, other, { text: "From the web", createdAt: new Date(Date.now() + 1000) });
+
+			await deliver(_id);
+
+			await vi.waitFor(async () => expect(await userTexts(id)).toContain("From the web"));
+			expect(await userTexts(id)).not.toContain("Then this");
+		}
+	);
+
+	it("holds a batch put back to wait that Stop had marked", async () => {
+		const { id, _id } = await left({
+			state: "sending",
+			messageId: uuid(),
+			replyId: uuid(),
+			holder: "dead",
+			leaseUntil: new Date(0),
+			stopped: true,
+		});
+
+		await deliver(_id);
+
+		expect((await list(id))[0].state).toBe("held");
+		expect(await userTexts(id)).toEqual(["First"]);
+	});
+
+	it("calls a batch taken over sent, not held, when its message is in the chat", async () => {
+		const made = await left();
+		const there = (await conversation(made.id)).find((m) => m.from === "user")?.id;
+		await collections.waitingMessages.updateMany(
+			{},
+			{
+				$set: {
+					state: "sending",
+					leader: true,
+					messageId: there,
+					replyId: uuid(),
+					parentId: made.replyId,
+					holder: "dead",
+					leaseUntil: new Date(0),
+					attempts: 100,
+				},
+			}
+		);
+
+		await deliver(made._id);
+
+		expect((await rows())[0].state).toBe("sent");
 	});
 });
 

@@ -14,10 +14,8 @@
 	import { beforeNavigate, goto } from "$app/navigation";
 	import {
 		chatDraftKey,
-		clearSentComposerDraft,
-		isSentDraft,
+		dropUnsentDraft,
 		keepUnsentSendAsDraft,
-		readComposerDraft,
 		restoresSendText,
 		writeComposerDraft,
 	} from "#lib/utils/composerDraft.ts";
@@ -304,16 +302,8 @@
 		send.kept = undefined;
 		const key = chatDraftKey(send.chat);
 		const here = !destroyed && page.params.id === send.chat;
-		const now = here ? draft : (readComposerDraft(key) ?? "");
-		// Text typed since was put after it.
-		if (now.startsWith(`${sent}\n\n`)) {
-			const rest = now.slice(sent.length + 2);
-			writeComposerDraft(key, rest);
-			if (here) draft = rest;
-			return;
-		}
-		clearSentComposerDraft(key, sent);
-		if (here && isSentDraft(now, sent)) draft = "";
+		const rest = dropUnsentDraft(key, sent, here ? draft : undefined);
+		if (here) draft = rest;
 	}
 
 	/**
@@ -1156,6 +1146,7 @@
 	/** Puts what did not go back in the box, ahead of anything typed since. */
 	function returnToBox(chat: string, returned: Returned) {
 		const here = showing(chat);
+		if (returned.replaces) dropKept({ chat, kept: returned.replaces });
 		if (returned.text) {
 			const kept = keepUnsentSendAsDraft(
 				chatDraftKey(chat),
@@ -1201,6 +1192,15 @@
 		if (!waitsFor) {
 			draft = content;
 			if (opts?.dictated) dictatedDraft = true;
+			return;
+		}
+		// Over already, stopped or failed, while another branch runs: nothing will end it.
+		const reply = sending ? undefined : messages.find((m) => m.id === waitsFor);
+		if (
+			reply &&
+			(reply.interrupted || turnStateOf(reply)?.state === "failed" || streamErrorOf(reply))
+		) {
+			void writeMessage({ prompt: content, dictated: opts?.dictated === true });
 			return;
 		}
 		const taken = [...files];
