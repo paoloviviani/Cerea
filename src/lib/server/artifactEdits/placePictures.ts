@@ -1,9 +1,10 @@
 /**
  * Pictures the assistant puts in a native document (the `artifact` tool). The model writes
  * `![alt](chart.png)`, naming a file of the chat; the document stores the same reference the
- * editor's pictures use (`cerea-file:<sha256>`, `utils/documentFiles.ts`). Only addresses are
- * rewritten, to a hash: alt text and title stay exactly as written. An AVIF file is converted first
- * (the editor and the exports do not take it), so its reference is the converted bytes' hash.
+ * editor's pictures use (`cerea-file:<sha256>`, `utils/documentFiles.ts`). Pictures are read line
+ * by line, as the exporter reads them, and written back in the one form every reader takes. An AVIF
+ * file is converted first (the editor and the exports do not take it), so its reference is the
+ * converted bytes' hash.
  */
 import type { ObjectId } from "mongodb";
 import { fileTypeFromBuffer } from "file-type";
@@ -29,20 +30,18 @@ import {
 	MAX_TOTAL_PICTURE_BYTES,
 } from "#lib/server/documents/nativeExport.ts";
 import {
-	PictureScanError,
-	findPictures,
-	replaceAddresses,
-	type PictureSpan,
-} from "#lib/server/documents/markdownPictures.ts";
-import {
 	findConversationFile,
 	listFileVersions,
 } from "#lib/server/textGeneration/builtinTools/conversationFiles.ts";
 import { FILE_REF_SCHEME, PICTURE_MIMES, fileRef, parseFileRef } from "#lib/utils/documentFiles.ts";
+import { safeSlice } from "#lib/utils/cutText.ts";
 import { MOUNT_ROOT, OUTPUT_ROOT } from "#lib/utils/execution/protocol.ts";
 
 /** How many of the chat's pictures a note lists. */
 const MAX_LISTED = 20;
+
+/** The longest alt text the document service reads (`_IMG` in its `spec.py`). */
+const MAX_ALT = 300;
 
 /** A file of the chat that can be named: what a document holds, or AVIF, converted on placement. */
 const placeable = (mime: string) => PICTURE_MIMES.has(mime) || mime === "image/avif";
@@ -92,14 +91,143 @@ async function exists(named: Named, files: Files, branch: ReadonlySet<string> | 
 	);
 }
 
-/** `findPictures` for the assistant's text; undefined when the text is past what is parsed. */
-function scan(markdown: string): PictureSpan[] | undefined {
-	try {
-		return findPictures(markdown, { spacedNames: true });
-	} catch (err) {
-		if (err instanceof PictureScanError) return undefined;
-		throw err;
+/** A picture written on one line; the offsets are into the whole text. */
+export interface Picture {
+	start: number;
+	end: number;
+	addressStart: number;
+	addressEnd: number;
+	/** The address without angle brackets and backslash escapes. */
+	address: string;
+	alt: string;
+	/** With its quotes; empty when there is none. */
+	title: string;
+}
+
+/**
+ * `![alt](address "title")`. Every repetition is bounded and a character can be read one way only,
+ * so the time stays linear in the line. An alt text may hold one level of brackets, but no link or
+ * picture: of a picture in a picture only the inner one is read.
+ */
+const PICTURE =
+	/!\[((?:\\.|[^[\]\\\n\r]|\[(?:\\.|[^[\]\\\n\r]){0,1000}\](?!\()){0,1000})\]\(([ \t]{0,100}<[^<>\n\r]{1,500}>[ \t]{0,500}|(?:\\.|[^()<>"\\\n\r]|\((?:\\.|[^()<>"\\\n\r]){0,500}\)){1,500})(?:("(?:\\[^"\n\r]|[^"\\\n\r]){0,300}")[ \t]{0,100})?\)/g;
+
+/** Whether an odd number of backslashes stands before `at`. */
+function escaped(text: string, at: number): boolean {
+	let slashes = 0;
+	while (text[at - slashes - 1] === "\\") slashes++;
+	return slashes % 2 === 1;
+}
+
+/** The line with its inline code spans blanked out, at the same length. */
+function withoutCode(line: string): string {
+	if (!line.includes("`")) return line;
+	const runs = [...line.matchAll(/`+/g)].map((run) => {
+		// An escaped backtick is text: the run opens with the ones after it.
+		const skipped = escaped(line, run.index) ? 1 : 0;
+		return { at: run.index + skipped, size: run[0].length - skipped, length: run[0].length };
+	});
+	/** For each run, the next one that can close it. */
+	const closer: Array<number | undefined> = [];
+	const later = new Map<number, number>();
+	for (let i = runs.length - 1; i >= 0; i--) {
+		closer[i] = later.get(runs[i].size);
+		later.set(runs[i].length, i);
 	}
+	let out = "";
+	let copied = 0;
+	for (let i = 0; i < runs.length; i++) {
+		const close = closer[i];
+		if (close === undefined) continue;
+		const end = runs[close].at + runs[close].size + (runs[close].length - runs[close].size);
+		const start = runs[i].at;
+		out += line.slice(copied, start) + "_".repeat(end - start);
+		copied = end;
+		i = close;
+	}
+	return out + line.slice(copied);
+}
+
+/**
+ * The pictures of a Markdown text as the placement sees them: line by line like the exporter
+ * (`nativeExport.ts`), outside fenced blocks and single-line code spans. Reference-style pictures
+ * and pictures broken over lines are not seen.
+ */
+export function picturesIn(markdown: string): Picture[] {
+	const pictures: Picture[] = [];
+	let fenced = false;
+	let offset = 0;
+	for (const line of markdown.split("\n")) {
+		const lineStart = offset;
+		offset += line.length + 1;
+		if (/^\s*(```|~~~)/.test(line)) {
+			fenced = !fenced;
+			continue;
+		}
+		if (fenced || !line.includes("](")) continue;
+		const masked = withoutCode(line);
+		for (const match of masked.matchAll(PICTURE)) {
+			if (escaped(masked, match.index)) continue;
+			const [, alt, destination, title = ""] = match;
+			const from = match.index + 2 + alt.length + 2;
+			const written = line.slice(from, from + destination.length);
+			// A title stands apart from the address.
+			if (title && !/[ \t]$/.test(written)) continue;
+			const trimmed = written.trim();
+			if (!trimmed) continue;
+			const addressStart = lineStart + from + written.indexOf(trimmed);
+			const titleStart = from + destination.length;
+			pictures.push({
+				start: lineStart + match.index,
+				end: lineStart + match.index + match[0].length,
+				addressStart,
+				addressEnd: addressStart + trimmed.length,
+				address: (trimmed.startsWith("<") ? trimmed.slice(1, -1) : trimmed).replace(
+					/\\([!-/:-@[-`{-~])/g,
+					"$1"
+				),
+				alt: line.slice(match.index + 2, match.index + 2 + alt.length),
+				title: line.slice(titleStart, titleStart + title.length),
+			});
+		}
+	}
+	return pictures;
+}
+
+/** The one form every reader takes: no brackets in the alt text, nothing round the address. */
+function written(picture: Picture, ref: string): string {
+	const alt = picture.alt.replace(/\\(.)|[[\]]/g, (all, after: string | undefined) => {
+		const char = after ?? all;
+		if (char === "[") return "(";
+		return char === "]" ? ")" : all;
+	});
+	// A cut must not leave a backslash that would escape the closing bracket.
+	const short = alt.length > MAX_ALT ? safeSlice(alt, 0, MAX_ALT).replace(/\\+$/, "") : alt;
+	return `![${short}](${ref}${picture.title ? ` ${picture.title}` : ""})`;
+}
+
+/**
+ * The part of `markdown` from `from` to `to`, each picture whose address lies in it written with the
+ * reference `refOf` gives; only the address changes when the picture reaches outside the part.
+ */
+function withRefs(
+	markdown: string,
+	pictures: readonly Picture[],
+	refOf: (picture: Picture) => string | undefined,
+	{ from = 0, to = markdown.length, addressOnly = false } = {}
+): string {
+	let out = "";
+	let copied = from;
+	for (const picture of pictures) {
+		if (picture.addressStart < from || picture.addressEnd > to) continue;
+		const ref = refOf(picture);
+		if (ref === undefined) continue;
+		const whole = !addressOnly && picture.start >= from && picture.end <= to;
+		const start = whole ? picture.start : picture.addressStart;
+		out += markdown.slice(copied, start) + (whole ? written(picture, ref) : ref);
+		copied = whole ? picture.end : picture.addressEnd;
+	}
+	return out + markdown.slice(copied, to);
 }
 
 /**
@@ -124,9 +252,9 @@ async function hashesOf(name: string, files: Files, branch: ReadonlySet<string> 
  */
 export async function nameOldPictures(latest: string, oldStr: string, files: Files) {
 	if (latest.includes(oldStr)) return oldStr;
-	const pictures = scan(oldStr) ?? [];
+	const pictures = picturesIn(oldStr);
 	const branch = await branchOf(files.conversationId, files.messageId);
-	const refs = new Map<PictureSpan, string>();
+	const refs = new Map<Picture, string>();
 	for (const picture of pictures) {
 		for (const named of namedFile(picture.address)) {
 			// Any hash the name has had may be the one that was placed.
@@ -138,7 +266,12 @@ export async function nameOldPictures(latest: string, oldStr: string, files: Fil
 			break;
 		}
 	}
-	return replaceAddresses(oldStr, pictures, (picture) => refs.get(picture));
+	const refOf = (picture: Picture) => refs.get(picture);
+	const asPlaced = withRefs(oldStr, pictures, refOf);
+	// A document written by hand may keep the brackets or the spacing the placement would not.
+	return latest.includes(asPlaced)
+		? asPlaced
+		: withRefs(oldStr, pictures, refOf, { addressOnly: true });
 }
 
 /** An AVIF picture as JPEG, or as PNG when it is transparent; undefined when it cannot be read. */
@@ -171,19 +304,11 @@ type Placed<A> =
 
 const megabytes = (bytes: number) => `${Math.floor(bytes / (1024 * 1024))} MB`;
 
-const isData = (address: string) => /^data:/i.test(address);
+/** The hashes of the stored pictures a text refers to. */
+const referencedIn = (markdown: string) =>
+	new Set(Array.from(markdown.matchAll(/cerea-file:([0-9a-f]{64})/g), (match) => match[1]));
 
-/** What the document stores for an address: a chat file's hash, or a `data:` image itself. */
-const storedKey = (address: string) =>
-	parseFileRef(address) ?? (isData(address) ? address : undefined);
-
-const dataSize = (address: string) =>
-	Buffer.byteLength(address.slice(address.indexOf(",") + 1), "base64");
-
-/**
- * The exports' own limits over the stored pictures the document would have (web addresses are not
- * stored and do not count), applied only when the call adds one.
- */
+/** The exports' own limits over the stored pictures, applied only when the call adds one. */
 function pictureLimits(had: ReadonlySet<string>) {
 	const sizes = new Map<string, number>();
 	let total = 0;
@@ -332,54 +457,37 @@ export async function placePictures<
 	const at = update ? (latest ?? "").indexOf(args.old_str ?? "") : 0;
 	const before = update ? (latest ?? "").slice(0, at) : "";
 	const after = update ? (latest ?? "").slice(at + (args.old_str ?? "").length) : "";
-
-	const all = scan(before + text + after);
-	const old = scan(latest ?? "");
-	if (!all || !old) {
-		return {
-			ok: true,
-			args,
-			notes: [`no picture was placed: ${new PictureScanError().message}`],
-			store: async () => undefined,
-		};
-	}
-	const inNewText = (p: PictureSpan) =>
-		p.addressStart >= before.length && p.addressEnd <= before.length + text.length;
+	const whole = before + text + after;
+	const inNewText = { from: before.length, to: before.length + text.length };
 
 	const conversationId = files.conversationId.toString();
-	const had = new Set(old.flatMap((p) => storedKey(p.address) ?? []));
+	const had = referencedIn(latest ?? "");
 	const limits = pictureLimits(had);
-	const inDocument = all.flatMap((p) => (storedKey(p.address) ? [p.address] : []));
-	const stored = await storedSizes(
-		inDocument.flatMap((address) => parseFileRef(address) ?? []),
-		conversationId
-	);
-	const sizeOf = (address: string) =>
-		isData(address) ? dataSize(address) : (stored.get(parseFileRef(address) ?? "") ?? 0);
-	for (const address of inDocument) {
-		const key = storedKey(address) ?? address;
-		if (had.has(key)) limits.keep(key, sizeOf(address));
+	const referenced = [...referencedIn(whole)];
+	const sizes = await storedSizes(referenced, conversationId);
+	const sizeOf = (sha256: string) => sizes.get(sha256) ?? 0;
+	for (const sha256 of referenced) {
+		if (had.has(sha256)) limits.keep(sha256, sizeOf(sha256));
+	}
+	// What the new text already spells out counts first: it needs no reading.
+	for (const sha256 of referenced) {
+		const problem = limits.add(sha256, sizeOf(sha256), fileRef(sha256));
+		if (problem) return { ok: false, error: problem };
 	}
 
-	const pictures = all.filter(inNewText);
+	const all = picturesIn(whole);
+	const pictures = all.filter(
+		(p) => p.addressStart >= inNewText.from && p.addressEnd <= inNewText.to
+	);
 	/** The reference each address of the new text becomes; each distinct one is looked at once. */
 	const refs = new Map<string, string>();
 	const seen = new Set<string>();
-	// What the new text already spells out counts first: it needs no reading.
 	for (const { address } of pictures) {
-		if (seen.has(address)) continue;
-		if (address.startsWith(FILE_REF_SCHEME)) {
-			seen.add(address);
-			const problem = await badReference(address, latest, files.conversationId);
-			if (problem) return { ok: false, error: problem };
-			// Written back bare: `<cerea-file:...>` would not be read by the page.
-			refs.set(address, address);
-		}
-		const key = storedKey(address);
-		if (!key) continue;
+		if (seen.has(address) || !address.startsWith(FILE_REF_SCHEME)) continue;
 		seen.add(address);
-		const problem = limits.add(key, sizeOf(address), address.slice(0, 90));
+		const problem = await badReference(address, latest, files.conversationId);
 		if (problem) return { ok: false, error: problem };
+		refs.set(address, address);
 	}
 
 	const branch = pictures.length
@@ -427,11 +535,7 @@ export async function placePictures<
 		);
 	}
 
-	const next = replaceAddresses(before + text + after, pictures, (p) => refs.get(p.address)).slice(
-		before.length,
-		// Only the new text changed, so what follows it is as long as it was.
-		after.length ? -after.length : undefined
-	);
+	const next = withRefs(whole, all, (p) => refs.get(p.address), inNewText);
 
 	const notes = placedNotes;
 	if (unknown.size > 0) notes.push(await unknownNote([...unknown], files));

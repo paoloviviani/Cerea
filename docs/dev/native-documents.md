@@ -103,20 +103,18 @@ The assistant places a picture by naming a file of the chat: `![alt](chart.png)`
 `/mnt/data/<name>` or `/mnt/output/<name>` (`artifactEdits/placePictures.ts`, `markdown` only).
 Before the block is stored the address becomes the reference; alt text and title stay.
 
-- **One finder**, server only: `documents/markdownPictures.ts`, used by the placement and by the
-  exports (`pictureReferences`, `rewritePictures`). It is `mdast-util-from-markdown` with GFM tables
-  (MIT), so code, HTML, quotes, lists, escapes and titles are read as they are drawn; only the
-  address changes, also for a picture inside another's alt text. Reference-style pictures are not
-  listed. For the assistant's text it also takes `![a](my chart.png)` (not CommonMark): only in plain
-  text, on one line, with a picture's extension. A reader sees such an address as text.
-- **Bounds**: emphasis is off (it decides no picture and its resolution is quadratic), long `data:`
-  payloads are swapped for a stand-in while parsing, and a text with more than 2000 `](`, quotes or
-  lists nested over 100 deep, or deeply nested pictures is not parsed. Then nothing is placed (the
-  tool result says so) and an export is refused.
+- **Reading the pictures** (`picturesIn`): line by line like the exporter, outside fenced blocks
+  and single-line code spans, one bounded regular expression per line. It does **not** see
+  reference-style pictures (`![a][b]`), a picture broken over lines, a title with `\"` in it, or
+  the outer one of a picture in a picture; those stay as written. It does read indented code and
+  HTML comments. The exporter keeps its own, narrower expression.
+- A placed picture is written as `![alt](cerea-file:<hash>)` or with `"title"`: nothing round the
+  address, brackets in the alt text turned into parentheses, so the reading view, the exports, the
+  Word service and shared pages all take it. An accepted hand-written reference is rewritten the
+  same way. In an `update` where only the address is new, only the address changes.
 - Lookup is `findConversationFile` (this chat, this branch, withheld files refused). Bytes equal to
   a withheld attachment are refused under any name. The bytes decide the type. A produced file is
-  copied to the attachment store, because deliverables expire. An accepted `<cerea-file:...>` is
-  written back without brackets.
+  copied to the attachment store, because deliverables expire.
 - AVIF is converted on placement, because the editor and the exports do not take it: JPEG
   (quality 90) when opaque, PNG when something shows through, orientation applied. The converted
   bytes give the hash, count against the limits and are what is stored; a damaged file is an
@@ -128,15 +126,14 @@ Before the block is stored the address becomes the reference; alt text and title
 - A sandbox path that does not resolve is an error. A bare name that is no file of the chat
   stays as written (a README's `logo.png`) and the result says so. Folder paths, web and
   `data:` addresses are never touched.
-- The exports' limits (stored and `data:` pictures; web addresses do not count) apply when a call
-  adds a picture, so a document already over them can still be edited. Each name is resolved once,
-  and the call is refused before reading a file that the stored records say cannot fit.
+- The exports' limits (20 and 20 MB, over the distinct `cerea-file:` references; `data:` and web
+  addresses are left to the exports) apply when a call adds one, so a document
+  already over them can still be edited. Each name is resolved once, and the call is refused before reading a file that the stored records say cannot fit.
 - In `update`, an `old_str` that names a picture by file also matches its reference, including the
   hash a file had before it was remade in the same turn (`earlierShas`).
 - A later version of the file is picked up only when it is named again.
 - The reading view shows the alt text of an address that only names a file (`safeLinkTarget`
-  refuses relative names and `/mnt/data/`, `/mnt/output/`). A name with spaces shows as typed until
-  the call has placed it.
+  refuses relative names and `/mnt/data/`, `/mnt/output/`).
 
 ## Tests
 
@@ -146,8 +143,7 @@ Before the block is stored the address becomes the reference; alt text and title
   its reference, the toolbar is named and operable from the keyboard.
 - `src/lib/server/artifactEdits/artifactEdits.spec.ts`, `documents/live/turnLock.spec.ts`:
   versions and the lock, real Mongo.
-- `artifactEdits/placePictures.spec.ts`, `documents/markdownPictures.spec.ts`: placing, limits,
-  withholding, and the finder with its timing bounds.
+- `artifactEdits/placePictures.spec.ts`: reading (with its timing), placing, limits, withholding.
 - `src/lib/utils/editorLicences.spec.ts`: every package in the editor's dependency closure has
   an OSI-approved licence.
 - `tests/native-editor.spec.ts` (e2e, desktop and a phone viewport): edit, versions, lock,

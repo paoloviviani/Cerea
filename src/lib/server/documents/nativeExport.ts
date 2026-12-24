@@ -29,12 +29,6 @@ import {
 	markdownToHtml,
 } from "#lib/server/office/gotenberg.ts";
 import { embedDiagrams, type DiagramRenderer } from "#lib/server/documents/diagrams.ts";
-import {
-	PictureScanError,
-	findPictures,
-	replaceAddresses,
-	type PictureSpan,
-} from "#lib/server/documents/markdownPictures.ts";
 
 /** Pictures in one document (the document service's own cap). */
 export const MAX_PICTURES = 20;
@@ -76,6 +70,7 @@ export interface PreparedPicture {
 	mime: "image/png" | "image/jpeg" | "image/gif";
 }
 
+const IMAGE_RE = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?((?:\s+"[^"]*")?)\s*\)/g;
 const DATA_IMAGE_RE = /^data:image\/([A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/=]*)$/;
 const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" } as const;
 
@@ -89,26 +84,32 @@ export function stripFrontMatter(markdown: string): string {
 	return markdown;
 }
 
-function picturesOf(markdown: string): PictureSpan[] {
-	try {
-		return findPictures(markdown);
-	} catch (err) {
-		if (err instanceof PictureScanError) throw new ExportError("too_large", err.message);
-		throw err;
-	}
-}
-
-/** The distinct picture references of a Markdown text, in order. */
+/** The distinct picture references of a Markdown text, in order; fenced code is skipped. */
 export function pictureReferences(markdown: string): string[] {
-	return [...new Set(picturesOf(markdown).map((p) => p.address))].filter(Boolean);
+	const seen = new Set<string>();
+	rewritePictures(markdown, (ref) => {
+		seen.add(ref);
+		return ref;
+	});
+	return [...seen];
 }
 
-/** `markdown` with each picture's address replaced by `swap(address)`; nothing else changes. */
+/** `markdown` with each picture's address replaced by `swap(address)`; code fences are left alone. */
 export function rewritePictures(markdown: string, swap: (reference: string) => string): string {
-	return replaceAddresses(markdown, picturesOf(markdown), ({ address }) => {
-		const next = address ? swap(address) : address;
-		return next === address ? undefined : next;
-	});
+	let fenced = false;
+	return markdown
+		.split("\n")
+		.map((line) => {
+			if (/^\s*(```|~~~)/.test(line)) {
+				fenced = !fenced;
+				return line;
+			}
+			if (fenced) return line;
+			return line.replace(IMAGE_RE, (_all, alt: string, url: string, title: string) => {
+				return `![${alt}](${swap(url)}${title ?? ""})`;
+			});
+		})
+		.join("\n");
 }
 
 type Sniffed = "png" | "jpeg" | "gif" | "webp" | "svg" | "other";
@@ -182,10 +183,9 @@ async function fetchPicture(
 }
 
 /**
- * Every picture of the Markdown, fetched, checked and brought to PNG, JPEG or GIF (WebP becomes PNG, or JPEG
- * when it is opaque and its PNG is over 2 MB), named
- * `img-N.ext`. Throws `ExportError` for an address on the web, a missing or damaged picture, an SVG, or too
- * many or too large pictures.
+ * Every picture of the Markdown, fetched, checked and brought to PNG, JPEG or GIF (WebP becomes PNG,
+ * or JPEG when it is opaque and its PNG is over 2 MB), named `img-N.ext`. Throws `ExportError` for an
+ * address on the web, a missing or damaged picture, an SVG, or too many or too large pictures.
  */
 export async function preparePictures(
 	markdown: string,

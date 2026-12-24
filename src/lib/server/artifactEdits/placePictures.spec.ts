@@ -20,6 +20,9 @@ const { createArtifactTool } =
 	await import("#lib/server/textGeneration/builtinTools/artifactTool.ts");
 const { collectArtifacts } = await import("#lib/utils/artifacts.ts");
 const { withholdStoredFile } = await import("#lib/server/files/withholdRefusedImages.ts");
+const { picturesIn } = await import("#lib/server/artifactEdits/placePictures.ts");
+const { pictureReferences } = await import("#lib/server/documents/nativeExport.ts");
+const { showFileRefs, withoutFileRefs } = await import("#lib/utils/documentFiles.ts");
 
 beforeAll(async () => {
 	await ready;
@@ -155,7 +158,7 @@ describe("placing a picture by file name", () => {
 				`![a](${ref(bytes)})`,
 				`![b](${ref(bytes)})`,
 				`![c](${ref(bytes)})`,
-				`![d [x]](${ref(bytes)} "A title")`,
+				`![d (x)](${ref(bytes)} "A title")`,
 			].join("\n")
 		);
 	});
@@ -164,7 +167,7 @@ describe("placing a picture by file name", () => {
 		const id = await chat([["a.png", png("a")]]);
 		const kept = [
 			"```md\n![x](a.png)\n```",
-			"~~~~\n```\n![x](/mnt/data/missing.png)\n~~~~",
+			"~~~\n![x](/mnt/data/missing.png)\n~~~",
 			"Write `![x](a.png)` or ``![x](a.png) ` `` to place one.",
 			"![web](https://example.org/a.png)",
 			"![inline](data:image/png;base64,AAAA)",
@@ -414,65 +417,150 @@ describe("update", () => {
 	});
 });
 
-describe("reading the Markdown as a parser does", () => {
+describe("the forms a picture is read in", () => {
 	const photo = png("parsed");
-	const shown = `![x](${ref(photo)})`;
+	const h = () => ref(photo);
 
 	async function created(markdown: string, name = "a.png") {
 		const id = await chat([[name, photo]]);
 		const t = tool(id);
 		const result = await t.create(markdown);
 		expect(result.error).toBeUndefined();
-		return { content: t.content(), result };
+		return { content: t.content(), result, id };
 	}
 
-	it("places a picture inside another picture's alt text, and both stay whole", async () => {
-		const [outer, inner] = [png("outer"), png("inner")];
-		const id = await chat([
-			["outer.png", outer],
-			["inner.png", inner],
-		]);
-		const t = tool(id);
-		await t.create("![a ![b](inner.png)](outer.png) end");
-		expect(t.content()).toBe(`![a ![b](${ref(inner)})](${ref(outer)}) end`);
-	});
-
 	it.each([
-		["a CRLF fence", "```\r\n![x](a.png)\r\n```\r\n\r\n![x](a.png)", 1],
-		["indented code", "Text\n\n    ![x](a.png)\n\n![x](a.png)", 1],
-		["an HTML comment", "<!--\n![x](a.png)\n-->\n\n![x](a.png)", 1],
-	])("leaves %s as it is", async (_what, markdown, placed) => {
+		["a bracketed address", "![x](<a.png>)", "![x]($)"],
+		["spaces round the address", "![x](  a.png  )", "![x]($)"],
+		["a title", '![x]( <a.png>  "T (1)"  )', '![x]($ "T (1)")'],
+		["a bracketed alt", "![a [1] \\[2\\]](a.png)", "![a (1) (2)]($)"],
+		["a picture after <br>", "Text<br>![x](a.png)", "Text<br>![x]($)"],
+		["an indented picture", "Text\n\n    ![x](a.png)", "Text\n\n    ![x]($)"],
+		["stray backticks in two list items", "- a ` tick\n- ![x](a.png) `", "- a ` tick\n- ![x]($) `"],
+		["a lone backtick run", "``` x ![x](a.png) `", "``` x ![x](a.png) `"],
+		["an escaped backtick", "\\` ![x](a.png) `", "\\` ![x]($) `"],
+		["code in the alt text", "![use `f(x)`](a.png)", "![use `f(x)`]($)"],
+		["an escaped exclamation mark", "\\![x](a.png)", "\\![x](a.png)"],
+		["a title with escaped quotes", '![x](a.png "say \\"hi\\"")', '![x](a.png "say \\"hi\\"")'],
+		["a picture broken over lines", "![two\nlines](a.png)", "![two\nlines](a.png)"],
+		[
+			"a CRLF fence",
+			"```\r\n![x](a.png)\r\n```\r\n\r\n![x](a.png)\r\n",
+			"```\r\n![x](a.png)\r\n```\r\n\r\n![x]($)\r\n",
+		],
+		["a picture in a picture", "![a ![b](a.png)](a.png) end", "![a ![b]($)](a.png) end"],
+	])("reads %s", async (_what, markdown, expected) => {
 		const { content } = await created(markdown);
-		const last = markdown.lastIndexOf("a.png");
-		expect(placed).toBe(1);
-		expect(content).toBe(markdown.slice(0, last) + ref(photo) + markdown.slice(last + 5));
+		// A create trims the end of the content.
+		expect(content).toBe(expected.replaceAll("$", h()).trimEnd());
 	});
 
-	it.each([
-		["escaped quotes in a title", '![x](a.png "say \\"hi\\"")'],
-		["stray backticks in two list items", "- a ` tick\n- ![x](a.png) and ` another"],
-		["an unclosed fence in a quote", "> ```\n> code\n\n![x](a.png)"],
-		["backticks in two cells of a table", "| a | b | c |\n|-|-|-|\n| ` | ![x](a.png) | ` |"],
-		["an alt text over two lines", "![two\nlines](a.png)"],
-	])("places a picture after %s", async (_what, markdown) => {
-		const { content } = await created(markdown);
-		expect(content).toBe(markdown.replace("a.png", ref(photo)));
+	it("takes an address with escaped or balanced parentheses", async () => {
+		for (const address of ["chart\\(1\\).png", "chart(1).png"]) {
+			const { content } = await created(`![x](${address})`, "chart(1).png");
+			expect(content).toBe(`![x](${h()})`);
+		}
 	});
 
-	it("takes an address with escaped parentheses", async () => {
-		const { content } = await created("![x](chart\\(1\\).png)", "chart(1).png");
-		expect(content).toBe(shown);
+	it("cuts an alt text to what the Word file takes", async () => {
+		const photo = png("photo");
+		const t = tool(await chat([["photo.png", photo]]));
+		await t.create(`![${"a".repeat(299)}\\*${"b".repeat(50)}](photo.png)`);
+		expect(t.content()).toBe(`![${"a".repeat(299)}](${ref(photo)})`);
 	});
 
-	it("writes a bracketed reference back bare", async () => {
-		const { content } = await created(`![x](<${ref(photo)}>)`);
-		expect(content).toBe(shown);
+	it("normalises a hand-written reference", async () => {
+		const { content } = await created(`![a [1]]( <${h()}>  "t" )`);
+		expect(content).toBe(`![a (1)](${h()} "t")`);
 	});
 
 	it("leaves prose that only looks like a picture alone", async () => {
 		const { content, result } = await created("Great![1](see page 4)");
 		expect(content).toBe("Great![1](see page 4)");
-		expect(result.resultText).not.toContain("no picture is shown");
+		expect(result.resultText).toContain('no picture is shown for "see page 4"');
+	});
+
+	it.each([
+		"![x](a.png)",
+		"![x](<a.png>)",
+		'![a [1] \\[2\\] \\) (x](  a.png  "T ) ] \\\\ (" )',
+		"![](/mnt/data/a.png)",
+		"Text<br>![x](a.png) and ![y](a.png)",
+		"    ![x](a.png)",
+		"| ![x](a.png) |\r",
+	])("writes %s so that the exports and the page find it", async (markdown) => {
+		const { content = "" } = await created(markdown);
+		const count = markdown.match(/!\[/g)?.length ?? 0;
+		expect(pictureReferences(content)).toEqual([h()]);
+		const url = `/conversation/c1/output/${sha(photo)}`;
+		expect(showFileRefs(content, "", "c1").split(url)).toHaveLength(count + 1);
+		expect(withoutFileRefs(content)).not.toContain("cerea-file:");
+	});
+
+	it("finds an indented old_str under a list item", async () => {
+		const { id } = await created("![x](a.png)");
+		const t = tool(id);
+		await t.create("- item\n\n      ![x [1]](a.png)\n\nEnd");
+		const result = await t.call({
+			command: "update",
+			identifier: "doc",
+			old_str: "      ![x [1]](<a.png>)\n\nEnd",
+			new_str: "Gone",
+		});
+		expect(result.error).toBeUndefined();
+		expect(t.content()).toBe("- item\n\nGone");
+	});
+
+	it("finds old_str by name where the document keeps the reference unnormalised", async () => {
+		const id = await chat([["a.png", png("kept")]]);
+		const kept = `![a \\[1\\]](${ref(png("kept"))})`;
+		await collections.conversations.updateOne(
+			{ _id: id, "messages.id": "u1" },
+			{
+				$push: {
+					messages: {
+						id: "a0",
+						from: "assistant",
+						content: `<artifact identifier="doc" type="markdown" title="Doc">${kept}</artifact>`,
+						ancestors: ["u1"],
+					} as never,
+				},
+			}
+		);
+		const t = tool(id);
+		const result = await t.call({
+			command: "update",
+			identifier: "doc",
+			old_str: "![a \\[1\\]](a.png)",
+			new_str: "Gone",
+		});
+		expect(result.error).toBeUndefined();
+	});
+});
+
+describe("reading stays fast", () => {
+	const SIZE = 400_000;
+	const fill = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length));
+
+	it.each([
+		["[a] ", fill("[a] ")],
+		["![a] ", fill("![a] ")],
+		["![", fill("![")],
+		["![a](b ", fill("![a](b ")],
+		["![a](x, spaces, y", `![a](x${" ".repeat(SIZE)}y`],
+		["brackets", "[".repeat(50_000) + "]".repeat(50_000)],
+		["a <!-- ", fill("a <!-- ")],
+		["backticks and letters", fill("`a")],
+		["backslashes", fill("\\\\")],
+		["![a](((((", `![a]${"(".repeat(SIZE)}`],
+	])("%s", (_what, line) => {
+		// With "](" in the line, so that none of them is passed over unread.
+		const read = `${line}](`;
+		for (const text of [read, read.replace(/(.{40})/gs, "$1\n")]) {
+			const start = performance.now();
+			picturesIn(text);
+			expect(performance.now() - start).toBeLessThan(300);
+		}
 	});
 });
 
@@ -514,26 +602,6 @@ describe("how much is read", () => {
 		expect((await t.create("![x](a.png)\n".repeat(100))).error).toBeUndefined();
 		expect(read).toHaveBeenCalledTimes(1);
 		expect(t.content()).toBe(`![x](${ref(png("a"))})\n`.repeat(100).trimEnd());
-	});
-
-	it("counts data pictures toward the 20", async () => {
-		const id = await chat([["a.png", png("a")]]);
-		const inline = Array.from(
-			{ length: 20 },
-			(_, i) => `![d](data:image/png;base64,${png(`d${i}`).toString("base64")})`
-		);
-		const result = await tool(id).create([...inline, "![x](a.png)"].join("\n"));
-		expect(result.error).toMatch(/at most 20 pictures/);
-	});
-
-	it("says so when a document is too tangled to look through, and keeps the text", async () => {
-		const id = await chat([["a.png", png("a")]]);
-		const text = `![x](a.png)\n${"[l](u) ".repeat(2500)}`;
-		const t = tool(id);
-		const result = await t.create(text);
-		expect(result.error).toBeUndefined();
-		expect(result.resultText).toContain("no picture was placed");
-		expect(t.content()?.trimEnd()).toBe(text.trimEnd());
 	});
 });
 

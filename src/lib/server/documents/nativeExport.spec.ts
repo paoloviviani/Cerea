@@ -75,36 +75,6 @@ describe("front matter and picture references", () => {
 		expect(pictureReferences(md)).toEqual([PNG, "chat-file:1", "chat-file:2"]);
 	});
 
-	it("sees a picture with brackets in its alt text or a single-quoted title", () => {
-		expect(pictureReferences("![a [1]](x.png) ![b\\]](y.png 'T')")).toEqual(["x.png", "y.png"]);
-	});
-
-	it.each([
-		["a CRLF fence", "```\r\n![x](no.png)\r\n```\r\n\r\n![y](yes.png)", ["yes.png"]],
-		["indented code", "Text\n\n    ![x](no.png)", []],
-		["an HTML comment", "<!-- ![x](no.png) -->", []],
-		["escaped quotes in a title", '![x](yes.png "a \\"b\\"")', ["yes.png"]],
-		["escaped parentheses", "![x](chart\\(1\\).png)", ["chart(1).png"]],
-		["stray backticks", "- a `\n- ![x](yes.png) `", ["yes.png"]],
-		["a fence open in a quote", "> ```\n\n![x](yes.png)", ["yes.png"]],
-		["a picture in a picture", "![a ![b](in.png)](out.png)", ["in.png", "out.png"]],
-		["a name with spaces, which is text to a reader", "![x](my chart.png)", []],
-	])("reads %s as a parser does", (_what, markdown, refs) => {
-		expect(pictureReferences(markdown)).toEqual(refs);
-	});
-
-	it("rewrites only the address, also of a picture in a picture", () => {
-		const md = '![a ![b](<in.png>) c](out.png  "t")\r\n';
-		expect(rewritePictures(md, (r) => `long-${r}`)).toBe(
-			'![a ![b](long-in.png) c](long-out.png  "t")\r\n'
-		);
-		expect(rewritePictures(md, (r) => r)).toBe(md);
-	});
-
-	it("says when a document is too tangled to look through", () => {
-		expect(() => pictureReferences(`![x](a.png) ${"[l](u) ".repeat(2500)}`)).toThrow(ExportError);
-	});
-
 	it("rewrites addresses and keeps alt text and titles", () => {
 		expect(rewritePictures('![alt](x.png "t")', (r) => `y-${r}`)).toBe('![alt](y-x.png "t")');
 	});
