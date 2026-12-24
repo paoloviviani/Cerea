@@ -232,6 +232,16 @@ describe("checking a connector stored as one without a sign-in", () => {
 		expect(view.lastError).toContain("could not be read");
 	});
 
+	it("still lists the tools of a server that refuses only the bare probe", async () => {
+		const open = await startMockMcp(0);
+		vi.mocked(probe).mockResolvedValueOnce({ auth: "unknown", reason: "no resource metadata" });
+		const id = await seed({ auth: "none", url: open.url });
+		const view = await act(id, { action: "check" });
+		await open.close();
+		expect(view.lastError).toBeFalsy();
+		expect(toolNames(view)).toContain("echo");
+	});
+
 	it("lists the tools of a server that needs none", async () => {
 		const open = await startMockMcp(0);
 		const id = await seed({ auth: "none", url: open.url });

@@ -15,7 +15,7 @@ import {
 	oauthErrorFields,
 	staticRegistration,
 } from "#lib/server/mcp/oauth.ts";
-import { validateScopes } from "#lib/server/mcp/providerQuirks.ts";
+import { challengesOnlyToolCalls, validateScopes } from "#lib/server/mcp/providerQuirks.ts";
 import { checkConnectorTools } from "#lib/server/mcp/check.ts";
 import { checkUserKey, storeUserKey } from "#lib/server/mcp/userKeys.ts";
 import { clearPolicy, connectorKey } from "#lib/server/mcp/deploymentModes.ts";
@@ -511,7 +511,21 @@ export async function reprobeAndList(connector: McpConnector, userId: ObjectId):
 	// With a key, asking again was the listing.
 	if (connector.auth === "token" || connector.auth === "user-key") return;
 	const probed = await collections.mcpConnectors.findOne({ _id: connector._id });
-	if (probed && !probed.lastError) await checkConnectorTools(probed, userId);
+	if (!probed) return;
+	if (!probed.lastError) {
+		await checkConnectorTools(probed, userId);
+		return;
+	}
+	// A server may refuse the bare probe and still serve a real client. Not where a list proves
+	// nothing about the sign-in: there it would hide that the sign-in is unknown.
+	if (probed.auth !== "none" || challengesOnlyToolCalls(probed.url)) return;
+	const tools = await toolsWithoutSignIn(probed);
+	if (!tools) return;
+	await collections.mcpConnectors.updateOne(
+		{ _id: probed._id, url: probed.url, auth: "none" },
+		{ $set: { tools, checkedAt: new Date() }, $unset: { lastError: "" } }
+	);
+	ringConnectors(userId);
 }
 
 /** What the server lists with no credential while nobody holds a sign-in, or nothing. */

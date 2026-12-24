@@ -171,7 +171,7 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		// is what makes it work at all here: the credential is sealed in the
 		// database, so a browser-side check could never have used it.
 		await refusalAsError(
-			connector.auth === "none"
+			connector.auth === "none" || (connector.auth === "oauth" && !connector.oauth)
 				? reprobeAndList(connector, user._id)
 				: checkOrRefuse(connector, user._id, parsed.data.testKey)
 		);
