@@ -10,7 +10,9 @@
  *   manager's own idle timeout releases it (and a use renews it), so nothing is released here.
  * - **A lost lease is recreated** on the next call, and the result says so: state is gone.
  * - **Staging is on demand.** Attachments are copied into /mnt/data once per name and content;
- *   `stage` is asked on every call but only changed files are loaded and sent.
+ *   `stage` is asked on every call but only changed files are loaded and sent. A staged file that
+ *   is no longer wanted, or whose replacement cannot be loaded, is removed; if it cannot be, the
+ *   sandbox is given back and code runs in a new one.
  * - **One call at a time per conversation**, so two runs never interleave in one interpreter.
  */
 
@@ -114,7 +116,7 @@ export const SANDBOX_RESTARTED_NOTICE =
 interface Session {
 	leaseId: string;
 	owner: string;
-	/** name -> identity of what is staged under /mnt/data. */
+	/** name -> identity of what is staged under /mnt/data; "" when what the file holds is not known. */
 	staged: Map<string, string>;
 	/**
 	 * This sandbox replaced one the conversation had: the model has not yet been told. Set when
@@ -226,9 +228,7 @@ export class SandboxSessions {
 	 */
 	async prepare(request: SessionRunRequest): Promise<void> {
 		await this.runExclusive(request.conversationId, async () => {
-			const session = await this.ensure(request);
-			await this.verify(session);
-			await this.stage(session, request.files);
+			await this.ready(request);
 		});
 	}
 
@@ -269,19 +269,43 @@ export class SandboxSessions {
 		session.verified = true;
 	}
 
-	private async stage(session: Session, files: StageFile[]): Promise<void> {
-		// A file the conversation no longer holds (another branch, a deleted message) leaves the sandbox.
-		const wanted = new Set(files.map((f) => f.name));
-		for (const name of [...session.staged.keys()]) {
-			if (wanted.has(name)) continue;
-			session.staged.delete(name);
-			await this.client
+	/** The conversation's sandbox, holding the request's files: a new one if the old cannot. */
+	private async ready(request: SessionRunRequest): Promise<Session> {
+		const session = await this.ensure(request);
+		await this.verify(session);
+		if (await this.stage(session, request.files)) return session;
+		await this.release(request.conversationId);
+		const fresh = await this.ensure(request);
+		await this.verify(fresh);
+		await this.stage(fresh, request.files); // nothing to remove in it
+		return fresh;
+	}
+
+	/** Takes a staged file out of the sandbox; the entry stays until that has succeeded. */
+	private async unstage(session: Session, name: string): Promise<boolean> {
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			const result = await this.client
 				.exec(
 					session.leaseId,
 					{ cmd: ["rm", "-f", "--", `/workspace/data/${name}`], timeoutSeconds: 10 },
 					session.owner
 				)
 				.catch(() => undefined);
+			if (result?.exit_code === 0) {
+				session.staged.delete(name);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** False when the sandbox still holds a file it must not: no code is run in it then. */
+	private async stage(session: Session, files: StageFile[]): Promise<boolean> {
+		// A file the conversation no longer holds (another branch, a deleted message) leaves the sandbox.
+		const wanted = new Set(files.map((f) => f.name));
+		for (const name of [...session.staged.keys()]) {
+			if (wanted.has(name)) continue;
+			if (!(await this.unstage(session, name))) return false;
 		}
 		for (const file of files) {
 			if (session.staged.get(file.name) === file.identity) continue;
@@ -289,7 +313,11 @@ export class SandboxSessions {
 			try {
 				bytes = await file.load();
 			} catch {
-				continue; // withheld, deleted or unreadable: the file is simply not in the sandbox
+				// Withheld, deleted or unreadable: the file is not in the sandbox, nor is what it replaces.
+				if (session.staged.has(file.name) && !(await this.unstage(session, file.name))) {
+					return false;
+				}
+				continue;
 			}
 			try {
 				await this.client.putFile(session.leaseId, `data/${file.name}`, bytes, session.owner);
@@ -298,14 +326,13 @@ export class SandboxSessions {
 			}
 			session.staged.set(file.name, file.identity);
 		}
+		return true;
 	}
 
 	private async runNow(request: SessionRunRequest): Promise<SessionRunResult> {
-		let session = await this.ensure(request);
 		let attempt = 0;
 		for (;;) {
-			await this.verify(session);
-			await this.stage(session, request.files);
+			const session = await this.ready(request);
 			let exec: SandboxExecResult;
 			let relay: BridgeRelay | undefined;
 			try {
@@ -358,7 +385,6 @@ export class SandboxSessions {
 					// its sandbox no longer running and released it (410): one fresh start.
 					attempt += 1;
 					this.sessions.delete(request.conversationId);
-					session = await this.ensure(request);
 					continue;
 				}
 				throw this.unavailable(err);
@@ -393,7 +419,7 @@ export class SandboxSessions {
 				const sha256 = createHash("sha256").update(bytes).digest("hex");
 				session.staged.set(name, `output:${sha256}`);
 			} catch {
-				session.staged.delete(name); // staged again, from the store, before the next run
+				session.staged.set(name, ""); // staged again from the store, or removed, before the next run
 			}
 		}
 	}
