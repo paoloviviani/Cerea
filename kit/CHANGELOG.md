@@ -7,6 +7,24 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+## v0.98.0 — 2026-12-24
+
+Pins: Cerea `0.98.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.48.0`, other images unchanged.
+**To update from v0.97.0, v0.96.0 or v0.95:** back up first, then `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.98.0` (or `git pull`), then `docker compose pull && docker compose up -d`. There is no new required setting. Pystino's database changes in one small step, and the chat's data is not rewritten. From v0.96.0 or older, read the notes of the versions in between too.
+**With several chat replicas,** stop all the old ones before you start the new ones.
+**Users with Cerea open** reload the page once after the update.
+**Update galopin** on every computer that runs coding agents: several fixes below need it. The Agents panel offers it. Restart running cloud environments. If the sandbox host is a separate machine, update it too.
+**If you run your own reverse proxy,** it must pass all of `/chat/api/v3/`, WebSocket connections included; see [Your own reverse proxy](https://github.com/paoloviviani/Cerea/blob/v0.98.0/docs/deploy.md#your-own-reverse-proxy).
+**From v0.94.1 or older,** follow the kit README, [Upgrading to the release that moves to the gateway's user ids](https://github.com/paoloviviani/Cerea/blob/v0.98.0/kit/README.md#upgrading-to-the-release-that-moves-to-the-gateways-user-ids).
+**Going back to v0.97.0** needs no database restore, but some steps before you change the version, because Pystino 0.47.0 does not start on the new database. First delete speech models, their aliases and Kokoro providers in the console, and shorten your own reviewer instructions to 2,000 characters. Then, in the kit's folder, with this release still in place:
+
+```bash
+docker compose stop chat gateway
+docker compose run --rm migrate alembic -c apps/gateway/alembic.ini downgrade 0100
+```
+
+The second command refuses, changing nothing, while something is left that Pystino 0.47.0 cannot read, and says what. Then put the v0.97.0 files back and run `docker compose up -d`.
+
 - **Helpers follow the chat's approval setting when they read pages.** On Auto, a helper skips a page the reviewing model does not allow, without a card. No action needed on update.
 - **The first characters typed in a terminal that has just opened are no longer lost.** No action needed on update.
 - **A coding computer's terminal reports the exit code of its shell**, a session deleted on the computer is said to be gone instead of showing an error, and a renamed session keeps its mode and model in the answer. Update galopin on computers that run coding agents. No other action needed on update.
@@ -35,7 +53,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **`galopin launch opencode` leaves no background service behind.** Update galopin on computers that use it.
 - **galopin: Git actions on a computer check folders and branch names more strictly.** A folder that holds hidden files is not staged as a whole; stage its other files one by one. Update galopin on computers that run coding agents.
 - **Error notices with a long word or path fit the screen of a phone.** No action needed on update.
-- **With an alias of several models, a chat stays with the provider that answered it.** It moves when that provider fails, or after a pause in the chat (30 to 60 minutes by default). Replies can then be quicker and cost less, because the provider's prompt cache is kept. After an administrator puts a new model first, chats in use do not move at once, unless the alias had only one model before. Coding sessions in Mistral Vibe need the next Pystino for the same. No action needed on update.
+- **With an alias of several models, a chat stays with the provider that answered it.** It moves when that provider fails, or after a pause in the chat (30 to 60 minutes by default). Replies can then be quicker and cost less, because the provider's prompt cache is kept. After an administrator puts a new model first, chats in use do not move at once, unless the alias had only one model before. Coding sessions in Mistral Vibe do the same with Pystino 0.48.0, which this release brings. No action needed on update.
 - **On a phone, the scroll arrows no longer cover the buttons of a coding agent's request in a chat.** No action needed on update.
 - **On Auto, the reviewer now takes into account what the user asked for.** With the default policy, actions the user asked for in their own messages should come to them less often. This applies only when Cerea could read everything the user wrote in that session, typed in Cerea; otherwise the stricter text used until now applies. It is still a model's judgement. **Users who lowered "Allow at or above" should set it back to 0.85**, because lower values let more risky actions through with the new text. Agent sessions created before this update, on agents other than OpenCode, keep the stricter text. Policies that users wrote themselves do not change, and may now be 4,000 characters long. No other action needed on update.
 - **goose: a session started after deleting the newest one works.** It showed the deleted session's messages and got no answer. Update galopin on computers that run goose. No other action needed on update.
