@@ -16,18 +16,28 @@
 		dropCodeDevice,
 	} from "#lib/stores/codeDeviceList.svelte.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
+	import CodeConfirmDialog from "./CodeConfirmDialog.svelte";
 
 	interface Props {
 		/** Said when none waits; without it nothing is drawn then. */
 		empty?: string;
 		onpaired?: (device: CodeDeviceView) => void;
+		/** Ask before rejecting. Not for use inside another dialog. */
+		askReject?: boolean;
 	}
-	let { empty, onpaired }: Props = $props();
+	let { empty, onpaired, askReject = false }: Props = $props();
 
 	let busy = $state<string | null>(null);
 	let failure = $state<string | null>(null);
+	let asking = $state<CodeDeviceView | null>(null);
 
 	const pending = $derived(codeDeviceList.devices.filter((device) => device.status === "pending"));
+
+	// With no computer left waiting there is nothing for a failure or a question to be about.
+	$effect(() => {
+		if (pending.length === 0 && failure) failure = null;
+		if (asking && !pending.some((device) => device.id === asking?.id)) asking = null;
+	});
 
 	async function confirm(device: CodeDeviceView) {
 		busy = device.id;
@@ -38,18 +48,31 @@
 			onpaired?.(device);
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["code.pair.could_not_confirm"]();
+			void refreshCodeDevices();
 		} finally {
 			busy = null;
 		}
 	}
 
-	async function reject(device: CodeDeviceView) {
-		busy = device.id;
-		failure = null;
+	/** A refusal re-reads the list too: the computer may no longer be waiting. */
+	async function revoke(device: CodeDeviceView) {
 		try {
 			await revokeDevice(device.id, device.cloudEnvironmentId);
 			dropCodeDevice(device.id);
+		} finally {
 			void refreshCodeDevices();
+		}
+	}
+
+	async function reject(device: CodeDeviceView) {
+		if (askReject) {
+			asking = device;
+			return;
+		}
+		busy = device.id;
+		failure = null;
+		try {
+			await revoke(device);
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["code.pair.could_not_reject"]();
 		} finally {
@@ -58,7 +81,7 @@
 	}
 </script>
 
-{#if pending.length > 0 || empty || failure}
+{#if pending.length > 0 || empty}
 	<div data-testid="pending-computers">
 		<p class={s.LABEL}>{m["code.pair.waiting"]()}</p>
 		{#if failure}
@@ -100,4 +123,17 @@
 			</ul>
 		{/if}
 	</div>
+{/if}
+
+{#if asking}
+	{@const device = asking}
+	<CodeConfirmDialog
+		title={m["code.nav.reject_title"]()}
+		target={device.name}
+		message={m["code.nav.reject_message"]()}
+		confirmLabel={m["code.nav.reject_machine"]()}
+		busyLabel={m["code.nav.revoking"]()}
+		onconfirm={() => revoke(device)}
+		onclose={() => (asking = null)}
+	/>
 {/if}

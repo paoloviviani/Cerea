@@ -130,7 +130,7 @@
 				{m["code.nav.new_session"]()}
 			</button>
 		</div>
-		<PendingComputers />
+		<PendingComputers askReject />
 		{#if allOffline}
 			<p class="text-sm text-ink-muted" data-testid="agents-start-offline">
 				{m["code.start.all_offline"]()}
