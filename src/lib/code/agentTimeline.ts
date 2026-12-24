@@ -444,10 +444,7 @@ export class AgentTimeline {
 		return run && this.ran.has(run.id) && !this.ended.has(run.id) ? run : under;
 	}
 
-	private build(
-		start: number,
-		target: Run | undefined
-	): AgentTranscriptUpdate["messages"] {
+	private build(start: number, target: Run | undefined): AgentTranscriptUpdate["messages"] {
 		const message = this.list[start];
 		if (message.role === "assistant") {
 			const answer = this.answer(this.run(start), target);

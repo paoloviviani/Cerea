@@ -59,7 +59,9 @@ import type {
 	CodeChanges,
 	CodeProviderMode,
 	CodeProviderModel,
-	CodeSubagent, SubagentPages } from "#lib/types/CodeAgent.ts";
+	CodeSubagent,
+	SubagentPages,
+} from "#lib/types/CodeAgent.ts";
 import { type GatewayUsageResponse, type TurnSpan, turnQuery } from "#lib/utils/gatewayUsage.ts";
 import { CodeApiError, STALE_SIGN_IN, root, unwrap } from "#lib/code/client.ts";
 import { allPages } from "#lib/code/pages.ts";

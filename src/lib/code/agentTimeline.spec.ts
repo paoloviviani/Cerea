@@ -193,8 +193,7 @@ describe("AgentTimeline", () => {
 	});
 
 	const looseAsk = (approvalState: "pending" | "closed") => {
-		const { messageId: _, ...rest } = approval(approvalState);
-		return rest;
+		return { ...approval(approvalState), messageId: undefined };
 	};
 	const asksShown = (m: Message | undefined) =>
 		(m?.updates ?? []).flatMap((u) => (u.type === "elicitation" ? [u.subtype] : []));
