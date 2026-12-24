@@ -206,8 +206,17 @@ func backendErr(err error) *link.OpError {
 }
 
 // trackNewSession is trackSession for a session the engine has just created,
-// whose id may be a deleted session's.
+// whose id may be a deleted session's: one that vanished outside galopin still
+// has its delegate and turn records, which go as for a user's delete.
 func (mc *machine) trackNewSession(w workspaces.Workspace, s backend.Session) {
+	if at := mc.agentTools; at != nil {
+		rs := at.reports
+		rs.mu.Lock()
+		rec := rs.Delegates[s.ID]
+		rs.mu.Unlock()
+		at.forgetDeleted(s.ID, rec)
+		mc.turns().Forget(s.ID)
+	}
 	mc.mat.TrackNew(w.Path, s)
 	mc.trackSession(w, s)
 }

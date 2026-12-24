@@ -1325,6 +1325,12 @@ func (m *Materializer) Sync(ctx context.Context, sessionID, epoch string, afterS
 		m.mu.Unlock()
 		return SyncResult{}, ErrUnknownSession
 	}
+	// A deleted session is kept only so that late events are dropped: to a
+	// reader it does not exist, and the backend is not asked about it.
+	if st.deleted {
+		m.mu.Unlock()
+		return SyncResult{}, ErrUnknownSession
+	}
 	if epoch == m.epoch {
 		if events, ok := st.since(afterSeq); ok {
 			seq := st.seq
@@ -1332,7 +1338,7 @@ func (m *Materializer) Sync(ctx context.Context, sessionID, epoch string, afterS
 			return SyncResult{Epoch: m.epoch, Seq: seq, Events: events}, nil
 		}
 	}
-	needsSeed := !st.seeded && !st.deleted // the backend has nothing to say of a deleted one
+	needsSeed := !st.seeded
 	workspaceDir := st.workspaceDir
 	m.mu.Unlock()
 

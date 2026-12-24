@@ -66,9 +66,11 @@ func TestSyncOfADeletedSessionDoesNotAskTheBackend(t *testing.T) {
 	m := New(fb, policy.Default())
 	m.Track("/w", backend.Session{ID: "s1"})
 	m.ForgetAsks("s1")
-	res, err := m.Sync(context.Background(), "s1", "", 0)
-	if err != nil || res.Snapshot == nil || len(res.Snapshot.Messages) != 0 {
-		t.Fatalf("sync = %+v, %v", res, err)
+	// A fresh read, and an open viewer resuming from its cursor.
+	for _, epoch := range []string{"", m.epoch} {
+		if res, err := m.Sync(context.Background(), "s1", epoch, 0); err != ErrUnknownSession {
+			t.Fatalf("sync = %+v, %v, want ErrUnknownSession", res, err)
+		}
 	}
 	if fb.transcriptCalls != 0 {
 		t.Fatalf("%d transcript call(s)", fb.transcriptCalls)
