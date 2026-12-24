@@ -1,10 +1,10 @@
 <!--
-	Tools: one sidebar entry with three sections, each its own address (`/tools/schedules`,
-	`/tools/extraction`, `/tools/transcription`). Same frame as Resources: a title, a tab row from
+	Tools: one sidebar entry with four sections, each its own address (`/tools/schedules`,
+	`/tools/extraction`, `/tools/transcription`, `/tools/speech`). Same frame as Resources: a title, a tab row from
 	`md` up and the phone's section switcher below it, and the section's page underneath, which
 	scrolls in its own pane.
 
-	Schedules leads and is left out when scheduled actions are switched off; the two standalone
+	Schedules leads and is left out when scheduled actions are switched off; the three standalone
 	tools always show and explain themselves on their page when nothing backs them. `/tools` itself
 	redirects to the first section.
 -->
@@ -22,6 +22,7 @@
 	import LucideCalendarClock from "~icons/lucide/calendar-clock";
 	import LucideScanText from "~icons/lucide/scan-text";
 	import LucideAudioLines from "~icons/lucide/audio-lines";
+	import LucideVolume2 from "~icons/lucide/volume-2";
 
 	interface Props {
 		flags: ToolsFlags;
@@ -34,6 +35,7 @@
 		schedules: { label: () => m["tools.section.schedules"](), icon: LucideCalendarClock },
 		extraction: { label: () => m["tools.section.extraction"](), icon: LucideScanText },
 		transcription: { label: () => m["tools.section.transcription"](), icon: LucideAudioLines },
+		speech: { label: () => m["tools.section.speech"](), icon: LucideVolume2 },
 	} satisfies Record<ToolsSection, { label: () => string; icon: unknown }>;
 
 	const sections = $derived(availableToolsSections(flags));

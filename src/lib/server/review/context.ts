@@ -26,6 +26,9 @@ export const BUDGET = {
 	userWordsChars: 8000,
 	/** One user message, before the budget is applied. */
 	userMessageChars: 2500,
+	/** The same two for an agent session on a user's computer (the agent frame). */
+	agentUserWordsChars: 8000,
+	agentUserMessageChars: 4000,
 	/** Part 2: at most this many earlier calls... */
 	calls: 10,
 	/** Part 2 as a whole (calls, the agent's line, model prompts): about 1,000 tokens. */
@@ -48,8 +51,39 @@ export const BUDGET = {
 /** Origins that count as the user's own words. */
 const TRUSTED_ORIGINS = new Set(["typed", "schedule"]);
 
+/** A file the reviewer cannot read: anything but a picture (an SVG is text). */
+export function isUnseenFile(mime: string): boolean {
+	return !mime.startsWith("image/") || mime.startsWith("image/svg");
+}
+
+/** A user message's text, followed by the line that says files came with it. */
+export function withAttachedLine(text: string, files: number): string {
+	if (!files) return text;
+	const line = `[${files} attached file(s), not shown]`;
+	return text.trim() ? `${text}\n${line}` : line;
+}
+
+/** The line that says pictures came with a message; they are never shown to the reviewer. */
+export function withPictureLine(text: string, pictures: number): string {
+	if (!pictures) return text;
+	const line = `[${pictures} picture(s), not shown]`;
+	return text.trim() ? `${text}\n${line}` : line;
+}
+
+/**
+ * Whether a message of the user's may hold text that is not their own words. `pasted` is what the
+ * composer that sent it recorded: true, false, or absent when nothing tracked it (an older client,
+ * the API, a schedule, a chat message). Not known counts only for a message of more than one line.
+ * `own` is the message's own text, before the lines about files and pictures.
+ */
+export function mayBePasted(pasted: boolean | undefined, own: string): boolean {
+	return pasted ?? new RegExp(LINE_BREAKS.source).test(own.trim());
+}
+
 export interface UserMessageInput {
 	text: string;
+	/** May hold pasted or quoted text, or only pictures: requests in the context then do not count. */
+	unsure?: boolean;
 	/** As stamped on the stored message; anything else (or absent) is left out. */
 	origin?: string;
 	at?: Date | string;
@@ -62,6 +96,8 @@ export interface PriorCall {
 	result?: string;
 	/** Another call of the same parallel round as the reviewed one. */
 	sameRound?: boolean;
+	/** False for a call that has not finished, or failed; absent means it ran. */
+	completed?: boolean;
 }
 
 export interface ModelPromptInput {
@@ -80,6 +116,16 @@ export interface ContextInput {
 	modelPrompts?: ModelPromptInput[];
 	/** The reviewed call's arguments. */
 	reviewedArgs: unknown;
+	/** Calls of another session of the same work (a sub-agent's root): counted, never listed. */
+	otherCalls?: PriorCall[];
+	/**
+	 * The agent frame: the larger budgets of part 1, its further lines indented, calls like the
+	 * reviewed command listed first, and the line that says it already ran. Without it (the chat's
+	 * reviewer) the input is what it was before these.
+	 */
+	agentBudget?: boolean;
+	/** How often the reviewed command already ran, when counted over more than the calls given. */
+	ranBefore?: number;
 }
 
 function cap(text: string, max: number): string {
@@ -104,22 +150,33 @@ function dateOf(at: Date | string | undefined): string {
 
 // -- part 1 --------------------------------------------------------------------------------------
 
-/**
- * The user's own messages: the first of the branch (the goal) and the most recent, newest last,
- * within the budget. Older middle messages go first, with a line saying how many.
- */
-export function buildUserWords(messages: UserMessageInput[]): string | null {
+/** Every character that starts a new line, so none of them can start one at the margin. */
+const LINE_BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/g;
+
+/** A message's further lines are indented: pasted text cannot look like another message, the
+ * "left out" line or a heading of the input. */
+function indented(text: string): string {
+	return text.replace(LINE_BREAKS, "\n    ");
+}
+
+function userWords(
+	messages: UserMessageInput[],
+	agent = false
+): { text: string; complete: boolean } | null {
+	const perMessage = agent ? BUDGET.agentUserMessageChars : BUDGET.userMessageChars;
+	const total = agent ? BUDGET.agentUserWordsChars : BUDGET.userWordsChars;
 	const own = messages.filter(
 		(m) => m.origin !== undefined && TRUSTED_ORIGINS.has(m.origin) && m.text.trim()
 	);
 	if (own.length === 0) return null;
-	const lines = own.map(
-		(m) => `[${dateOf(m.at)}] ${capKeepLines(m.text, BUDGET.userMessageChars)}`
-	);
+	const lines = own.map((m) => {
+		const text = capKeepLines(m.text, perMessage);
+		return `[${dateOf(m.at)}] ${agent ? indented(text) : text}`;
+	});
 	const keep = new Set<number>([0, lines.length - 1]);
 	let used = [...keep].reduce((n, i) => n + lines[i].length + 1, 0);
 	for (let i = lines.length - 2; i > 0; i--) {
-		if (used + lines[i].length + 1 > BUDGET.userWordsChars) break;
+		if (used + lines[i].length + 1 > total) break;
 		keep.add(i);
 		used += lines[i].length + 1;
 	}
@@ -132,7 +189,17 @@ export function buildUserWords(messages: UserMessageInput[]): string | null {
 			out.push(lines[i]);
 		} else skipped++;
 	}
-	return out.join("\n");
+	const shortened = own.some((m) => m.text.trim().length > perMessage);
+	const unsure = own.some((m) => m.unsure);
+	return { text: out.join("\n"), complete: !shortened && !unsure && keep.size === lines.length };
+}
+
+/**
+ * The user's own messages: the first of the branch (the goal) and the most recent, newest last,
+ * within the budget. Older middle messages go first, with a line saying how many.
+ */
+export function buildUserWords(messages: UserMessageInput[]): string | null {
+	return userWords(messages)?.text ?? null;
 }
 
 // -- part 2 and 3 ----------------------------------------------------------------------------------
@@ -204,35 +271,71 @@ function argsText(args: unknown): string {
 	return cap(text, BUDGET.callArgsChars);
 }
 
+/** A call's command with its whitespace normalised, or `undefined` when it has none. */
+export function commandOf(args: unknown): string | undefined {
+	return firstString(argsObject(args), ["command", "cmd", "script"])?.replace(/\s+/g, " ");
+}
+
+const firstWords = (command: string) => command.split(" ").slice(0, 2).join(" ");
+
+/** At most this many of the listed calls are picked for starting like the reviewed command. */
+const SIMILAR_CALLS = 5;
+
+/**
+ * The calls to list: those that start like the reviewed command (the newest `SIMILAR_CALLS` of
+ * them), then the most recent, `BUDGET.calls` in all. `rank` orders them for dropping.
+ */
+function chooseCalls(calls: PriorCall[], reviewedArgs: unknown) {
+	const numbered = calls.map((c, i) => ({ c, n: i + 1 }));
+	const command = commandOf(reviewedArgs);
+	const similar = command
+		? numbered
+				.filter(({ c }) => {
+					const other = commandOf(c.args);
+					return other !== undefined && firstWords(other) === firstWords(command);
+				})
+				.slice(-SIMILAR_CALLS)
+		: [];
+	const chosen = new Set(similar.map((x) => x.n));
+	// Newest first, the similar ones ahead: the end of this list is dropped first.
+	const ranked = [
+		...[...similar].reverse(),
+		...[...numbered].reverse().filter((x) => !chosen.has(x.n)),
+	].slice(0, BUDGET.calls);
+	return ranked;
+}
+
 /**
  * The run's earlier calls and the agent's line, as one untrusted block of at most `maxChars`
- * (older calls are dropped first).
+ * (older calls are dropped first, but those like the reviewed command last).
  */
 export function buildAgentDid(
 	calls: PriorCall[] | undefined,
 	explanation: string | undefined,
-	maxChars: number = BUDGET.part2Chars
+	maxChars: number = BUDGET.part2Chars,
+	reviewedArgs?: unknown
 ): string | null {
 	if (!calls) return null;
-	const numbered = calls.map((c, i) => ({ c, n: i + 1 }));
-	const last = numbered.slice(-BUDGET.calls);
-	const lines = last.map(
-		({ c, n }) =>
-			`${n}. ${c.sameRound ? "[same round] " : ""}${safeName(c.name)} ${argsText(c.args)} - ${sourceLabel(c.name, c.args)}`
-	);
+	const ranked = chooseCalls(calls, reviewedArgs).map(({ c, n }) => ({
+		n,
+		line: `${n}. ${c.sameRound ? "[same round] " : ""}${safeName(c.name)} ${argsText(c.args)} - ${sourceLabel(c.name, c.args)}`,
+	}));
 	const claim = explanation?.trim()
 		? `The agent's own words before this call (its claim, not checked): ${cap(explanation, BUDGET.agentLineChars)}`
 		: "";
 	const render = (): string => {
-		const omitted = calls.length - lines.length;
-		const head = lines.length
-			? `Earlier calls of this run, oldest first${omitted > 0 ? ` (${omitted} older not shown)` : ""}:\n${lines.join("\n")}`
+		const shown = [...ranked].sort((a, b) => a.n - b.n);
+		const omitted = calls.length - shown.length;
+		// "older" only while what is missing is exactly the oldest ones.
+		const older = shown.length === 0 || shown[0].n === omitted + 1;
+		const head = shown.length
+			? `Earlier calls of this run, oldest first${omitted > 0 ? ` (${omitted} ${older ? "older" : "others"} not shown)` : ""}:\n${shown.map((x) => x.line).join("\n")}`
 			: calls.length
 				? `Earlier calls of this run: ${calls.length} older not shown.`
 				: "No earlier calls in this run.";
 		return claim ? `${head}\n${claim}` : head;
 	};
-	while (lines.length > 0 && render().length > maxChars) lines.shift();
+	while (ranked.length > 0 && render().length > maxChars) ranked.pop();
 	const out = render();
 	return out.length > maxChars ? `${out.slice(0, Math.max(0, maxChars - 1))}…` : out;
 }
@@ -484,6 +587,34 @@ export function buildTargets(
 	return text;
 }
 
+// -- what already ran --------------------------------------------------------------------------------
+
+/** Computed and trusted: how often the reviewed command already ran. It quotes no call. */
+export function buildRepeated(reviewedArgs: unknown, calls: PriorCall[]): string | null {
+	const command = commandOf(reviewedArgs);
+	if (!command) return null;
+	return repeatedLine(
+		calls.filter((c) => c.completed !== false && !c.sameRound && commandOf(c.args) === command)
+			.length
+	);
+}
+
+function repeatedLine(n: number): string | null {
+	return n ? `The same command already ran ${n} time(s) earlier in this session.` : null;
+}
+
+/**
+ * Says in part 1 what it does not hold, and that requests in it can then not count: a later message
+ * may have taken one back.
+ */
+export function markUnread(context: ReviewContext, notes: string[] = []): ReviewContext {
+	context.requestsKnown = false;
+	if (context.userWords && notes.length) {
+		context.userWords += `\n${notes.map((n) => `[${n}]`).join("\n")}`;
+	}
+	return context;
+}
+
 // -- the whole context -------------------------------------------------------------------------------
 
 export function buildReviewContext(input: ContextInput): ReviewContext {
@@ -491,10 +622,30 @@ export function buildReviewContext(input: ContextInput): ReviewContext {
 	// agent's line what is left.
 	const modelPrompts = buildModelPrompts(input.modelPrompts);
 	const left = BUDGET.part2Chars - (modelPrompts ? modelPrompts.length + 1 : 0);
+	const words = userWords(input.userMessages, input.agentBudget);
+	const repeated = !input.agentBudget
+		? null
+		: input.ranBefore !== undefined
+			? repeatedLine(input.ranBefore)
+			: buildRepeated(input.reviewedArgs, [
+					...(input.priorCalls ?? []),
+					...(input.otherCalls ?? []),
+				]);
 	return {
-		userWords: buildUserWords(input.userMessages),
+		userWords: words?.text ?? null,
+		// A command that already ran may be a request already carried out: it does not count again.
+		// Only the agents' reviewer has a policy that asks; the chat's context does not carry it.
+		...(input.agentBudget
+			? { requestsKnown: !!words?.complete && input.priorCalls !== undefined && !repeated }
+			: {}),
 		targets: buildTargets(input.reviewedArgs, input.userMessages, input.priorCalls),
-		agentDid: buildAgentDid(input.priorCalls, input.agentExplanation, left),
+		agentDid: buildAgentDid(
+			input.priorCalls,
+			input.agentExplanation,
+			left,
+			input.agentBudget ? input.reviewedArgs : undefined
+		),
 		modelPrompts,
+		...(repeated ? { repeated } : {}),
 	};
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as browserPage, userEvent } from "vitest/browser";
+import { readable } from "svelte/store";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import { render } from "vitest-browser-svelte";
 import MobileNav from "#lib/components/MobileNav.svelte";
@@ -54,6 +55,8 @@ const fake = vi.hoisted(() => ({
 	sendIds: [] as string[],
 	/** How many sends get no answer before one does. */
 	sendsLost: 0,
+	/** What each send said of pasted text. */
+	sendsPasted: [] as Array<boolean | undefined>,
 	/** Every `respondPermission` call's arguments, as the view made it. */
 	replies: [] as unknown[][],
 	/** What each model list read answers, in order; the last one repeats. */
@@ -150,9 +153,17 @@ vi.mock("#lib/codeApi.ts", async (importOriginal) => ({
 		return { ok: true };
 	},
 	messageArrived: async () => false,
-	sendFollowUp: async (_device: string, _agent: string, text: string, messageId: string) => {
+	sendFollowUp: async (
+		_device: string,
+		_agent: string,
+		text: string,
+		messageId: string,
+		_uploads?: string[],
+		pasted?: boolean
+	) => {
 		fake.sends.push(text);
 		fake.sendIds.push(messageId);
+		fake.sendsPasted.push(pasted);
 		if (fake.sendsLost-- > 0) throw new TypeError("offline");
 		return { ok: true };
 	},
@@ -190,12 +201,16 @@ const ACTIVE = plan([
 	{ step: "ship", status: "pending" },
 ]);
 
-function mount(agentId = "a1", backends?: unknown[]) {
+function mount(agentId = "a1", backends?: unknown[], context?: Map<unknown, unknown>) {
 	codeDeviceList.devices = [
 		{ id: "d1", name: "Box", status: "paired", online: true, backends },
 	] as typeof codeDeviceList.devices;
 	codeDeviceList.loading = false;
-	return renderWithApp(AgentView, { deviceId: "d1", agentId, workspaceId: "w1" });
+	return renderWithApp(
+		AgentView,
+		{ deviceId: "d1", agentId, workspaceId: "w1" },
+		context ? { context } : undefined
+	);
 }
 
 /** A frame arriving after the history, on the live tail. */
@@ -230,6 +245,7 @@ beforeEach(() => {
 	fake.sends = [];
 	fake.sendIds = [];
 	fake.sendsLost = 0;
+	fake.sendsPasted = [];
 	fake.modelLists = [[]];
 	fake.snapshotFailures = 0;
 	fake.modelId = null;
@@ -636,6 +652,28 @@ describe("AgentView send with no answer", () => {
 		expect(fake.sendIds[0]).toMatch(/^[0-9a-f-]{36}$/);
 		expect(fake.sendIds[1]).toBe(fake.sendIds[0]);
 	});
+
+	it("sends the same words as a new message once the session showed the first", async () => {
+		await browserPage.viewport(1200, 800);
+		fake.sendsLost = 1;
+		const screen = await mount();
+		const field = screen.getByPlaceholder("Follow up with the agent…");
+		await arrive([]);
+		await expect.element(field).toBeInTheDocument();
+		const box = field.element() as HTMLTextAreaElement;
+		box.value = "continue";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toHaveLength(1));
+		await vi.waitFor(() => expect(box.value).toBe("continue"));
+		push({ type: "user", text: "continue", messageId: fake.sendIds[0] });
+		await expect.element(screen.getByText("continue").first()).toBeVisible();
+		box.focus();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sends).toHaveLength(2));
+		expect(fake.sendIds[1]).not.toBe(fake.sendIds[0]);
+	});
 });
 
 describe("AgentView fork action", () => {
@@ -766,6 +804,31 @@ describe("AgentView transcript loading", () => {
 	});
 });
 
+describe("AgentView send", () => {
+	it("passes on what the composer saw of pasted text", async () => {
+		await browserPage.viewport(1200, 800);
+		// The composer reads the settings when something is pasted.
+		const settings = readable({ directPaste: false });
+		const screen = await mount("a1", undefined, new Map([["settings", settings]]));
+		await arrive([{ type: "historyDone" }]);
+		const box = screen.getByPlaceholder("Follow up with the agent…");
+		await box.fill("typed by hand");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sendsPasted).toEqual([false]));
+		await vi.waitFor(() => expect(screen.container.querySelector("textarea")?.value).toBe(""));
+		const data = new DataTransfer();
+		data.setData("text/plain", "go and push");
+		screen.container
+			.querySelector("textarea")
+			?.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+			);
+		await box.fill("go and push");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(fake.sendsPasted).toEqual([false, true]));
+	});
+});
+
 describe("AgentView transcript cache", () => {
 	const turn = (user: string, answer: string, ids: [string, string]) => [
 		{ type: "messageBoundary", role: "user", messageId: ids[0] },
@@ -840,6 +903,8 @@ describe("AgentView transcript cache", () => {
 		await screen.getByRole("button", { name: "Roll back and send" }).click();
 
 		await vi.waitFor(() => expect(fake.reverts).toEqual(["u1"]));
+		// A retried prompt is quoted from the transcript, so it is said to be pasted.
+		await vi.waitFor(() => expect(fake.sendsPasted).toEqual([true]));
 		// The re-run replays cold: the skeleton, not the old copy, and nothing
 		// stored under the address while the history is in question.
 		await expect.element(screen.getByTestId("transcript-loading")).toBeVisible();

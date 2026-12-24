@@ -8,7 +8,12 @@
 import { randomUUID } from "node:crypto";
 import { buildHandoffHistory } from "#lib/server/code/handoff.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
-import { copySessionOrigins, recordPromptOrigin } from "#lib/server/code/messageOrigins.ts";
+import {
+	copySessionOrigins,
+	recordPromptOrigin,
+	recordSessionCreated,
+} from "#lib/server/code/messageOrigins.ts";
+import { unseenFiles } from "#lib/server/code/promptAttachments.ts";
 import { getPairedDevice } from "#lib/server/codeDevices.ts";
 import { HANDOFF_TITLE_PREFIX, type CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { Session } from "#lib/types/machineProtocol.ts";
@@ -26,6 +31,8 @@ export interface HandoffInput {
 	native?: boolean;
 	/** Without `modeId`, start in the source's mode, not the computer's default. */
 	keepMode?: boolean;
+	/** Whether the composer saw pasted or quoted text in `prompt` (ADR 0156). */
+	pasted?: boolean;
 	/** The app sign-in that asked; absent for the web interface. */
 	appSignInId?: string;
 }
@@ -43,7 +50,11 @@ export async function handoffSession(
 		: device;
 	const targetDeviceId = targetDevice._id.toString();
 	const targetLink = targetDeviceId === sourceDeviceId ? link : new MachineLink(targetDeviceId);
-	const typed = { origin: "typed" as const, appSignInId: body.appSignInId };
+	const typed = {
+		origin: "typed" as const,
+		appSignInId: body.appSignInId,
+		...(body.pasted === undefined ? {} : { pasted: body.pasted }),
+	};
 
 	const { session: sourceSession } = await callOp(() =>
 		link.sessionGet({ sessionId: sourceSessionId })
@@ -148,11 +159,19 @@ export async function handoffSession(
 		})
 	);
 
+	// A session of its own, created here. A native fork above gets no such mark: it starts with
+	// words Cerea may never have seen.
+	await recordSessionCreated({
+		userId: targetDevice.userId,
+		deviceId: targetDeviceId,
+		sessionId: session.id,
+	});
+
 	const handoffMessageId = randomUUID();
 	await recordPromptOrigin(
 		{ userId: targetDevice.userId, deviceId: targetDeviceId, sessionId: session.id },
 		handoffMessageId,
-		typed
+		{ ...typed, files: unseenFiles(attachments) }
 	);
 	await callOp(() =>
 		targetLink.sessionPrompt({

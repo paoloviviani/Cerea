@@ -7,6 +7,8 @@
  *
  * Every site that sends a prompt or a command to a session records here, before the send: the
  * machine's echo can then never get ahead of the record. The wait is bounded (`RECORD_WAIT_MS`).
+ * The same collection holds, per session Cerea created, one row under `CREATED_MARKER`.
+ *
  * Deleted with the session, merged and erased with the account
  * (identity/userKeyedCollections), expired after 90 days.
  */
@@ -27,19 +29,55 @@ import type { PromptOrigin } from "#lib/types/CodeMessageOrigin.ts";
 export type { PromptOrigin };
 
 /** What a send site says about the prompt it is about to send. */
-export type PromptSource =
+export type PromptSource = (
 	| { origin: "typed"; appSignInId?: string }
 	| { origin: "command"; appSignInId?: string }
 	| { origin: "schedule" }
 	| { origin: "schedule-model"; writer: "chat" | "agent" }
-	| { origin: "chat"; conversationId?: ObjectId; chatMessageId?: string };
+	| { origin: "chat"; conversationId?: ObjectId; chatMessageId?: string }
+) & {
+	/** Attached files that are not images: the reviewer cannot read them. */
+	files?: number;
+	/** Attached pictures. */
+	pictures?: number;
+	/** What the composer saw: pasted or quoted text in the message. Absent: not known. */
+	pasted?: boolean;
+};
+
+/** The id of the row that says Cerea created a session; no message carries it. */
+export const CREATED_MARKER = "cerea:session-created";
 
 export interface RecordedOrigin {
-	origin: PromptOrigin;
+	origin: Exclude<PromptOrigin, "created">;
 	writer?: "chat" | "agent";
 	conversationId?: ObjectId;
 	chatMessageId?: string;
+	files?: number;
+	pictures?: number;
+	pasted?: boolean;
+	/** The prompt never reached the agent: withdrawn from the queue, or refused. */
+	withdrawn?: true;
+	/** The server's time of the send. */
+	at?: Date;
 }
+
+/** The origins that are the user's own words. */
+const USER_ORIGINS: PromptOrigin[] = ["typed", "command", "schedule"];
+
+/** The most records of one session a review reads; past it they are not all known. */
+export const SESSION_ORIGINS_LIMIT = 1000;
+
+const recordedOf = (r: RecordedOrigin): RecordedOrigin => ({
+	origin: r.origin,
+	...(r.writer ? { writer: r.writer } : {}),
+	...(r.conversationId ? { conversationId: r.conversationId } : {}),
+	...(r.chatMessageId ? { chatMessageId: r.chatMessageId } : {}),
+	...(r.files ? { files: r.files } : {}),
+	...(r.pictures ? { pictures: r.pictures } : {}),
+	...(r.pasted === undefined ? {} : { pasted: r.pasted }),
+	...(r.withdrawn ? { withdrawn: r.withdrawn } : {}),
+	...(r.at ? { at: r.at } : {}),
+});
 
 /** A fresh id for a prompt whose caller supplied none. */
 export function mintMessageId(): string {
@@ -104,6 +142,58 @@ export async function recordPromptOrigin(
 	else unset.conversationId = "";
 	if (source.origin === "chat" && source.chatMessageId) set.chatMessageId = source.chatMessageId;
 	else unset.chatMessageId = "";
+	if (source.files) set.files = source.files;
+	else unset.files = "";
+	if (source.pictures) set.pictures = source.pictures;
+	else unset.pictures = "";
+	if (source.pasted !== undefined) set.pasted = source.pasted;
+	else unset.pasted = "";
+	// A re-sent id is on its way again.
+	unset.withdrawn = "";
+	await writeRecord(where, clientMessageId, { $set: set, $unset: unset }, waitMs);
+}
+
+/**
+ * Records that Cerea created this session: the positive evidence that no words reached it before
+ * the ones Cerea sent. Best effort, like a prompt's record; without it the reviewer of an agent
+ * other than opencode counts no requests.
+ */
+export async function recordSessionCreated(
+	where: { userId: OwnerKey; deviceId: string; sessionId: string },
+	waitMs: number = RECORD_WAIT_MS
+): Promise<void> {
+	await writeRecord(
+		where,
+		CREATED_MARKER,
+		{ $set: { origin: "created", at: new Date() }, $unset: { withdrawn: "" } },
+		waitMs
+	);
+}
+
+/**
+ * Marks a recorded prompt that never reached the agent, so that its absence from the transcript
+ * means nothing is missing. Never creates a record; a failure is only logged.
+ */
+export async function markWithdrawn(
+	where: { userId: OwnerKey; deviceId: string; sessionId: string },
+	clientMessageId: string
+): Promise<void> {
+	try {
+		await collections.codeMessageOrigins.updateMany(
+			{ ...where, userId: await ownerFilterValue(where.userId), clientMessageId },
+			{ $set: { withdrawn: true } }
+		);
+	} catch (err) {
+		logger.warn({ err: String(err) }, "code: could not mark a withdrawn prompt");
+	}
+}
+
+async function writeRecord(
+	where: { userId: OwnerKey; deviceId: string; sessionId: string },
+	clientMessageId: string,
+	{ $set: set, $unset: unset }: OriginUpdate,
+	waitMs: number
+): Promise<void> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		// A re-sent id replaces what was there; `$unset` is never empty here.
@@ -134,32 +224,87 @@ export async function recordPromptOrigin(
 	}
 }
 
-/** The recorded origins among `ids`, by id. */
-export async function originsOf(
+/**
+ * Every record of one session, newest first up to `SESSION_ORIGINS_LIMIT` (`more` when there are
+ * others), by message id. Served by the unique index's prefix.
+ */
+export async function sessionOrigins(
 	userId: OwnerKey,
 	deviceId: string,
-	sessionId: string,
-	ids: string[]
-): Promise<Map<string, RecordedOrigin>> {
-	const out = new Map<string, RecordedOrigin>();
-	if (ids.length === 0) return out;
+	sessionId: string
+): Promise<{ records: Map<string, RecordedOrigin>; more: boolean; created: boolean }> {
 	const rows = await collections.codeMessageOrigins
-		.find({
+		.find(
+			{ userId: await ownerFilterValue(userId), deviceId, sessionId },
+			{
+				projection: {
+					_id: 0,
+					clientMessageId: 1,
+					origin: 1,
+					writer: 1,
+					conversationId: 1,
+					chatMessageId: 1,
+					files: 1,
+					pictures: 1,
+					pasted: 1,
+					withdrawn: 1,
+					at: 1,
+				},
+			}
+		)
+		.sort({ at: -1 })
+		.limit(SESSION_ORIGINS_LIMIT + 1)
+		.toArray();
+	const records = new Map<string, RecordedOrigin>();
+	for (const r of byAge(rows.slice(0, SESSION_ORIGINS_LIMIT))) {
+		if (r.clientMessageId !== CREATED_MARKER)
+			records.set(r.clientMessageId, recordedOf(r as RecordedOrigin));
+	}
+	// Past the limit the marker, the oldest row, may be cut: then it counts as absent.
+	const more = rows.length > SESSION_ORIGINS_LIMIT;
+	const created = rows.some((r) => r.clientMessageId === CREATED_MARKER);
+	return { records, more, created };
+}
+
+/** True when one of these prompts of the sessions was withdrawn. */
+export async function hasWithdrawn(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionIds: string[],
+	ids: string[]
+): Promise<boolean> {
+	if (!ids.length) return false;
+	const row = await collections.codeMessageOrigins.findOne(
+		{
 			userId: await ownerFilterValue(userId),
 			deviceId,
-			sessionId,
+			sessionId: { $in: sessionIds },
 			clientMessageId: { $in: ids },
-		})
-		.toArray();
-	for (const r of byAge(rows)) {
-		out.set(r.clientMessageId, {
-			origin: r.origin,
-			...(r.writer ? { writer: r.writer } : {}),
-			...(r.conversationId ? { conversationId: r.conversationId } : {}),
-			...(r.chatMessageId ? { chatMessageId: r.chatMessageId } : {}),
-		});
-	}
-	return out;
+			withdrawn: true,
+		},
+		{ projection: { _id: 1 } }
+	);
+	return !!row;
+}
+
+/** True when one of the sessions has a record of the user's own words whose id is not in `known`. */
+export async function hasUserRecordBesides(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionIds: string[],
+	known: string[]
+): Promise<boolean> {
+	const row = await collections.codeMessageOrigins.findOne(
+		{
+			userId: await ownerFilterValue(userId),
+			deviceId,
+			sessionId: { $in: sessionIds },
+			origin: { $in: USER_ORIGINS },
+			clientMessageId: { $nin: known },
+		},
+		{ projection: { _id: 1 } }
+	);
+	return !!row;
 }
 
 /** The newest chat that sent this session a prompt, from the origin records, with its message. */
@@ -203,7 +348,13 @@ export async function copySessionOrigins(
 		const keys = await ownerKeysFor(userId);
 		const owner = await ownerToStore(userId);
 		const found = await collections.codeMessageOrigins
-			.find({ userId: ownerMatch(keys), deviceId, sessionId: fromSessionId })
+			// Not the marker: a fork starts with words Cerea may never have seen.
+			.find({
+				userId: ownerMatch(keys),
+				deviceId,
+				sessionId: fromSessionId,
+				clientMessageId: { $ne: CREATED_MARKER },
+			})
 			.toArray();
 		if (found.length === 0) return 0;
 		// One per message id, the newest: the fork gets one row for it.

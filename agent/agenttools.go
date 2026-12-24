@@ -687,6 +687,9 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 	}
 
 	w, _ := at.mc.workspaces.Get(tc.workspaceID)
+	if err := at.mc.checkSend(ctx, tc.dir); err != nil {
+		return "", "", refuse("no session was created: %v", err)
+	}
 	child, err := at.mc.back.CreateSession(ctx, tc.dir, backend.CreateSessionOptions{
 		Title: title, ModeID: childMode, ModelID: childModel,
 		SpawnedBy: &backend.SpawnedBy{SessionID: tc.session.ID, Title: tc.session.Title},

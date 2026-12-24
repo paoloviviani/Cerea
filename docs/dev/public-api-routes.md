@@ -453,6 +453,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | Route                      | Methods    | For                       | Place |
 | -------------------------- | ---------- | ------------------------- | ----- |
 | `/api/v2/tools/extract`    | POST       | text from a document      | 4     |
+| `/api/v2/tools/speech`     | GET POST   | voices, speech from text  | 4     |
 | `/api/v2/tools/transcribe` | POST       | transcript of a recording | 4     |
 | `/api/v2/tools/runs`       | GET        | history                   | 4     |
 | `/api/v2/tools/runs/[id]`  | GET DELETE | one entry: read, delete   | 4     |

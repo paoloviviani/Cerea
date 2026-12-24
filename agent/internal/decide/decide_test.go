@@ -445,3 +445,11 @@ func autoRules() State {
 	return State{Mode: permrules.Ask, Auto: true, SecretRules: true, AutoRun: AutoRunSet(map[string]string{
 		"edit": "run", "command": "run", "web": "run", "outside": "rules", "agents": "run", "tools": "run"})}
 }
+
+func TestNamedKeysAreNotReadAsMCPTools(t *testing.T) {
+	for _, key := range NamedKeys {
+		if cat, _ := Classify(Policy{}, Request{Key: key}); cat == MCP {
+			t.Errorf("%s reads as an MCP tool", key)
+		}
+	}
+}

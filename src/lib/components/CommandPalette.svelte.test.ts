@@ -144,6 +144,20 @@ describe("CommandPalette", () => {
 		await vi.waitFor(() => expect(options()).toEqual([]));
 	});
 
+	it("finds the Speech page under Tools", async () => {
+		await mount();
+		press("k", { ctrlKey: true });
+		const input = (await vi.waitFor(() => {
+			const el = document.querySelector('[data-testid="palette-input"]');
+			expect(el).not.toBeNull();
+			return el;
+		})) as HTMLInputElement;
+		await userEvent.type(input, "speech");
+		await vi.waitFor(() => expect(options().map((o) => o.text)).toEqual(["Speech Tools"]));
+		await userEvent.keyboard("{Enter}");
+		expect(appNavigation().goto).toHaveBeenLastCalledWith("/tools/speech");
+	});
+
 	it("lists agent sessions from the machines' cache, only where agents are on", async () => {
 		codeDeviceList.devices = [{ id: "d1", name: "Build box", status: "paired" }] as never;
 		codeTreeCache.trees = {

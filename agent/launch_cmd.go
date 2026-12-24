@@ -384,17 +384,18 @@ func launchOpencode(ctx context.Context, opts launchOptions) error {
 
 	// A private TMPDIR, never the supervised one: galopin run empties that on
 	// every start, which would pull opencode's libraries from under us.
-	tmp := filepath.Join(filepath.Dir(opencodeTmpDir(stateDir)), fmt.Sprintf("opencode-launch-%d", os.Getpid()))
-	launchDir := tmp
+	// This launch's own directory, removed with it: TMPDIR is a subdirectory
+	// (opencode's start empties it), and galopin's permission plugin sits beside
+	// it, so a launch never rewrites the supervised one's.
+	launchDir, err := launchTempDir(stateDir, "opencode")
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(launchDir, "tmp")
 	if tempConfig {
 		// Never ~/.config/opencode and never the machine's state: a private
-		// file in this launch's own directory, removed with it (TMPDIR is a
-		// subdirectory: opencode's start empties it). It holds this launch's
-		// proxy secret, not the long-lived one.
-		if launchDir, err = launchTempDir(stateDir, "opencode"); err != nil {
-			return err
-		}
-		tmp = filepath.Join(launchDir, "tmp")
+		// file in this launch's own directory. It holds this launch's proxy
+		// secret, not the long-lived one.
 		configPath, err = writeLaunchOpencodeConfig(launchDir, ls.shimAddr(), ls.toolSecret, models, pol.AllowFreeModels)
 		if err != nil {
 			removeAllWritable(launchDir)
@@ -408,6 +409,7 @@ func launchOpencode(ctx context.Context, opts launchOptions) error {
 		ConfigPath:          configPath,
 		Env:                 opts.env,
 		TmpDir:              tmp,
+		StateDir:            launchDir,
 		ProjectConfig:       pol.ProjectConfigAllowed(),
 		BackgroundSubagents: pol.BackgroundSubagentsAllowed(),
 		// Non-nil so the "everything asks" permission floor is part of the

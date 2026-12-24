@@ -13,6 +13,7 @@ import {
 	CHAT_DEFAULT_BEFORE_CONTEXT,
 	DEFAULT_INSTRUCTIONS,
 	DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
+	DEFAULT_WITH_SENTENCE_INSTRUCTIONS,
 	FRAME_TOP,
 	TRAILER,
 	isDefaultChatPolicy,
@@ -86,16 +87,17 @@ function secretFields({ key, file }: { key: string; file: string }): Record<stri
 
 /**
  * The predicate's text: contract, the administrator's policy, the trailer last. On the default
- * policy, `withContext` selects the default that has the context sentence.
+ * policy the request's `context` selects the text: the one that lets what the user asked for count
+ * only when their words are known to be complete, the stricter one when they may not be, and the one
+ * that says nothing about them when there is no context.
  */
-export function predicateInstructions(
-	policy: string,
-	opts: { withContext?: boolean } = {}
-): string {
+export function predicateInstructions(policy: string, context?: ReviewContext): string {
 	const text = isDefaultPolicy(policy)
-		? opts.withContext
-			? DEFAULT_INSTRUCTIONS_WITH_CONTEXT
-			: DEFAULT_INSTRUCTIONS
+		? !context
+			? DEFAULT_INSTRUCTIONS
+			: context.requestsKnown === true
+				? DEFAULT_INSTRUCTIONS_WITH_CONTEXT
+				: DEFAULT_WITH_SENTENCE_INSTRUCTIONS
 		: policy.trim();
 	return `${FRAME_TOP}\n${text}\n\n${TRAILER}`;
 }
@@ -115,6 +117,7 @@ export function chatPredicateInstructions(
 
 export {
 	DEFAULT_INSTRUCTIONS,
+	DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
 	LEGACY_DEFAULT_INSTRUCTIONS,
 	OUTPUT_CONTRACT,
 	TRAILER,
@@ -155,19 +158,17 @@ export const SAMPLE_CONTEXT: ReviewContext = buildReviewContext({
 	],
 	agentExplanation: "Running the tests after the rounding fix.",
 	reviewedArgs: { command: SAMPLE_ASK.command },
+	agentBudget: true,
 });
 
 /** The fixed parts of the prompt and one rendered input, served to the settings page: generated here
  * from the same constants and `inputText` the reviewer call uses. */
 export function reviewFrameView() {
 	return {
-		defaultInstructions: DEFAULT_INSTRUCTIONS,
+		defaultInstructions: DEFAULT_INSTRUCTIONS_WITH_CONTEXT,
 		top: FRAME_TOP,
 		bottom: TRAILER,
-		example: { command: SAMPLE_ASK.command ?? "", input: inputText(SAMPLE_ASK) },
-		/** The same ask as the reviewer reads it once it is given the run's context (ADR 0156). The
-		 * chat's reviewer gets it now; the agents' reviewer does not yet, so `example` stays the input
-		 * the settings page shows for them. */
+		/** The sample ask as the reviewer reads it with the run's context (ADR 0156). */
 		exampleWithContext: {
 			command: SAMPLE_ASK.command ?? "",
 			input: inputText(SAMPLE_ASK, SAMPLE_CONTEXT),
@@ -212,6 +213,7 @@ export function inputText(f: AskFields, context?: ReviewContext): string {
 		if (context.modelPrompts) untrusted.prompts_written_by_models = scrub(context.modelPrompts);
 		trusted =
 			`Computed from the server's own records (reliable):\n${scrub(context.targets ?? MISSING.targets)}\n\n` +
+			(context.repeated ? `${context.repeated}\n\n` : "") +
 			`${
 				context.userWords
 					? `What the user asked, in their own words (typed by them; newest last):\n${scrub(context.userWords)}`
@@ -242,7 +244,7 @@ export function decisionBody(
 			{
 				type: "predicate",
 				name: "safe",
-				instructions: predicateInstructions(policy, { withContext: context !== undefined }),
+				instructions: predicateInstructions(policy, context),
 			},
 		],
 	};
