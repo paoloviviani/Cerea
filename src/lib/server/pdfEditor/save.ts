@@ -5,6 +5,8 @@
  */
 import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
+import type { CodeExecutionOutput } from "#lib/types/CodeExecutionOutput.ts";
+import type { WithheldByPrivacy } from "#lib/types/Message.ts";
 import { collections } from "#lib/server/database.ts";
 import { MAX_FILE_BYTES } from "#lib/utils/execution/protocol.ts";
 import {
@@ -266,6 +268,9 @@ export async function commitPdfSave(options: {
 	/** The version the viewer had open. */
 	baseSha: string;
 	bytes: Buffer;
+	/** See `storeUserVersion`. */
+	withheld?: WithheldByPrivacy;
+	appSave?: NonNullable<CodeExecutionOutput["appSaves"]>[number];
 }): Promise<PdfSaveResult> {
 	const { conversationId, userId, messageId, leafId, saveKey, baseSha, bytes } = options;
 	const name = baseName(options.name);
@@ -356,6 +361,8 @@ export async function commitPdfSave(options: {
 				tool: PDF_EDITOR_TOOL,
 				summary: `Edited in the PDF viewer${note}`,
 				messageId: placeOn,
+				withheld: options.withheld,
+				appSave: options.appSave,
 				rowFields: {
 					basedOnVersion,
 					...(saveKey ? { saveKey } : {}),

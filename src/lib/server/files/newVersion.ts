@@ -6,6 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
+import type { WithheldByPrivacy } from "#lib/types/Message.ts";
 import { fileTypeFromBuffer } from "file-type";
 import { collections } from "#lib/server/database.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
@@ -19,8 +20,9 @@ import { getLive } from "#lib/server/documents/live/liveDocumentStore.ts";
 import { requestSnapshot } from "#lib/server/euroOffice/commandService.ts";
 import { officeExtension } from "#lib/server/euroOffice/kinds.ts";
 import { inspectOoxml } from "#lib/server/euroOffice/ooxml.ts";
+import { latestVersionOf } from "#lib/server/euroOffice/store.ts";
 import { withholdDeliverable } from "#lib/server/execution/deliverables.ts";
-import { isDuplicateKeyError } from "#lib/server/execution/fileVersions.ts";
+import { APP_SAVES_KEPT, isDuplicateKeyError } from "#lib/server/execution/fileVersions.ts";
 import { withTurnLock } from "#lib/server/execution/turnRows.ts";
 import { startedFrom, storeUserVersion } from "#lib/server/execution/userVersion.ts";
 import {
@@ -46,6 +48,7 @@ import {
 import { extractDocument, isExtractableDocument } from "./extractDocument";
 import { outputVersionId } from "./fileIds";
 import { withheldMessage } from "./downloadFile";
+import { withholdStoredFile } from "./withholdRefusedImages";
 import { userDocumentReader } from "./userReader";
 
 type Conversation = { _id: ObjectId };
@@ -117,7 +120,7 @@ async function answerFor(
 	fileId: string,
 	leafId: string,
 	rowId: ObjectId,
-	supersededSha256: string | undefined
+	supersededVersionId: string | null
 ): Promise<NewVersionResult> {
 	const id = outputVersionId(rowId);
 	const onBranch = await findConversationFile(conversation, fileId, { leafId });
@@ -126,9 +129,6 @@ async function answerFor(
 		: await findConversationFile(conversation, fileId);
 	const version = file?.versions.find((v) => v.id === id);
 	if (!file || !version) throw noVersion();
-	const superseded = supersededSha256
-		? file.versions.filter((v) => v.contentKey === supersededSha256 && v.id !== id).at(-1)
-		: undefined;
 	const record = await collections.codeRunFiles.findOne({
 		conversationId: conversation._id,
 		fingerprint: version.contentKey,
@@ -137,7 +137,7 @@ async function answerFor(
 		fileId,
 		version,
 		unchanged: false,
-		supersededVersionId: superseded?.id ?? null,
+		supersededVersionId,
 		record: record
 			? { messageId: record.messageId, runKey: record.runKey, files: record.files }
 			: null,
@@ -168,7 +168,7 @@ async function repeatOf(
 ): Promise<NewVersionResult | null> {
 	const row = await collections.codeExecutionOutputs.findOne(
 		{ conversationId: conversation._id, name: file.name, "appSaves.key": input.requestId },
-		{ projection: { appSaves: 1 } }
+		{ projection: { appSaves: 1, supersededSha256: 1 } }
 	);
 	const save = row?.appSaves?.find((s) => s.key === input.requestId);
 	if (!row || !save) return null;
@@ -182,8 +182,20 @@ async function repeatOf(
 	if (upload) {
 		await confirmUploads(owner, [input.uploadId], conversation._id, claimKeyOf(input));
 	}
-	return answerFor(conversation, file.id, input.leafId, row._id, save.supersededSha256);
+	let superseded = save.supersededVersionId;
+	if (superseded === undefined) {
+		const now = await findConversationFile(conversation, file.id);
+		superseded = versionOf(now, row.supersededSha256, outputVersionId(row._id));
+	}
+	const answer = await answerFor(conversation, file.id, input.leafId, row._id, superseded);
+	return save.unchanged ? unchanged(file.id, answer.version) : answer;
 }
+
+/** The newest version with this content, other than `not`. */
+const versionOf = (file: ConversationFile | null, contentKey: string | undefined, not: string) =>
+	(contentKey &&
+		file?.versions.filter((v) => v.contentKey === contentKey && v.id !== not).at(-1)?.id) ||
+	null;
 
 const claimKeyOf = (input: NewVersionInput) => `file-version:${input.requestId}`;
 
@@ -290,11 +302,10 @@ async function save(
 	const name = file.name;
 	if (base.contentKey !== baseContentKey) {
 		// A reply may have rewritten its own version since the app read it.
-		const rewritten = await collections.codeExecutionOutputs.findOne(
-			{ conversationId, name, earlierShas: baseContentKey },
-			{ projection: { _id: 1 } }
-		);
-		if (!rewritten || outputVersionId(rewritten._id) !== base.id) {
+		const rewritten = await collections.codeExecutionOutputs
+			.find({ conversationId, name, earlierShas: baseContentKey }, { projection: { _id: 1 } })
+			.toArray();
+		if (!rewritten.some((row) => outputVersionId(row._id) === base.id)) {
 			throw new ApiProblem(
 				"conflict",
 				"The content key does not match that version. Read the file again."
@@ -345,14 +356,8 @@ async function save(
 			.find((v) => v.withheld && v.contentKey === sha256)?.withheld;
 		if (refused) throw new ApiProblem("file_withheld", withheldMessage(refused));
 
-		if (sha256 === baseContentKey) {
-			await taken.confirm();
-			kept = true;
-			return unchanged(fileId, base);
-		}
-
 		// The privacy rules of a file the user adds: the document reader reads it, and may refuse.
-		let withheld;
+		let withheld: WithheldByPrivacy | undefined;
 		if (after.kind === "document" && isExtractableDocument(after.mime)) {
 			const reader = await userDocumentReader(locals);
 			const extracted = await extractDocument({
@@ -365,6 +370,23 @@ async function save(
 			});
 			if (!extracted.ok) withheld = extracted.withheld;
 		}
+
+		// Nothing to store. What the reader refused is withheld all the same, and a save with this
+		// id that another process finished meanwhile answers as it did.
+		const asItIs = async (version: ConversationFileVersion) => {
+			const done = await repeatOf(locals, conversation, known, input);
+			if (!done && withheld) {
+				await withholdDeliverable(conversationId, sha256, withheld);
+				await withholdStoredFile(conversationId, sha256, withheld);
+			}
+			await taken.confirm();
+			kept = true;
+			if (done) return done;
+			const refusedNow = withheld && version.contentKey === sha256;
+			return unchanged(fileId, refusedNow ? { ...version, withheld } : version);
+		};
+
+		if (sha256 === baseContentKey) return await asItIs(base);
 
 		// What an open editor holds and no version has yet is kept first: neither side is lost.
 		if (office && (await getLive(conversationId, name))) {
@@ -390,39 +412,24 @@ async function save(
 		const now = await findConversationFile(conversation, fileId, { leafId: place.tip });
 		const current = now?.versions.find((v) => v.current);
 
-		const rowOf = (storedName: string, sha: string) =>
-			collections.codeExecutionOutputs.findOne(
-				{ conversationId, name: storedName, sha256: sha },
-				{ projection: { _id: 1 } }
-			);
-		const remember = (storedName: string, sha: string, supersededSha256?: string) =>
-			collections.codeExecutionOutputs.updateOne(
-				{ conversationId, name: storedName, sha256: sha },
-				{
-					$push: {
-						appSaves: {
-							$each: [
-								{
-									key: requestId,
-									upload: uploadSha,
-									...(supersededSha256 ? { supersededSha256 } : {}),
-								},
-							],
-							$slice: -20,
-						},
-					},
-				}
-			);
+		const appSave = { key: requestId, upload: uploadSha };
 
 		if (current && current.contentKey === sha256) {
-			if (!current.isAttachment) await remember(name, sha256);
-			await taken.confirm();
-			kept = true;
-			return unchanged(fileId, current);
+			const answer = await asItIs(current);
+			if (!current.isAttachment) {
+				await collections.codeExecutionOutputs.updateOne(
+					{ conversationId, name, sha256, "appSaves.key": { $ne: requestId } },
+					{
+						$push: {
+							appSaves: { $each: [{ ...appSave, unchanged: true }], $slice: -APP_SAVES_KEPT },
+						},
+					}
+				);
+			}
+			return answer;
 		}
 		const stale = current && current.contentKey !== baseContentKey ? current : undefined;
 		let storedName = name;
-		let superseded = stale?.contentKey;
 
 		if (after.mime === "application/pdf") {
 			const result = await commitPdfSave({
@@ -434,15 +441,12 @@ async function save(
 				name,
 				baseSha: baseContentKey,
 				bytes,
+				withheld,
+				appSave,
 			});
 			if (result.kind === "refused") throw pdfProblem(result);
-			if (result.kind === "unchanged") {
-				await taken.confirm();
-				kept = true;
-				return unchanged(fileId, current ?? base);
-			}
+			if (result.kind === "unchanged") return await asItIs(current ?? base);
 			storedName = result.name;
-			if (!result.supersededVersion) superseded = undefined;
 		} else {
 			const started = await startedFrom(conversationId, name, baseContentKey, stale?.contentKey, {
 				base: base.version,
@@ -458,6 +462,8 @@ async function save(
 				tool: APP_EDIT_TOOL,
 				summary: `Edited in your own app${started.note}`,
 				messageId: place.answer(stale?.messageId ?? base.messageId),
+				withheld,
+				appSave,
 				rowFields: {
 					basedOnVersion: started.basedOnVersion,
 					...(stale && started.supersededVersion
@@ -475,21 +481,33 @@ async function save(
 			if (!stored.ok) {
 				throw new ApiProblem("limit_reached", "This chat has reached its limit for saved files.");
 			}
-			// An earlier version the user came back to is theirs now: no reply may rewrite it.
-			if (stored.existing) {
-				await collections.codeExecutionOutputs.updateOne(
-					{ conversationId, name, sha256 },
-					{ $unset: { turnMessageId: "" } }
-				);
-			}
 		}
-		if (withheld) await withholdDeliverable(conversationId, sha256, withheld);
-		if (office) await adoptSnapshot(conversationId, storedName, sha256);
-		await remember(storedName, sha256, superseded);
+		// Another writer (a reply, another process) may have stored since: only the newest is opened.
+		if (office && (await latestVersionOf(conversationId, storedName))?.sha256 === sha256) {
+			await adoptSnapshot(conversationId, storedName, sha256);
+		}
+		const row = await collections.codeExecutionOutputs.findOne(
+			{ conversationId, name: storedName, sha256 },
+			{ projection: { supersededSha256: 1 } }
+		);
+		if (!row) throw noVersion();
+		const ours = outputVersionId(row._id);
+		// Listed again: what appeared since the look above is not in this save either.
+		const later = await findConversationFile(conversation, fileId, { leafId: place.tip });
+		const seen = new Set(now?.versions.map((v) => v.id));
+		const appeared = later?.versions
+			.filter((v) => !seen.has(v.id) && v.id !== ours && !v.side)
+			.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+			.at(-1)?.id;
+		// An earlier version the user came back to carries an older save's note, not this one's.
+		const superseded =
+			appeared ?? versionOf(later, seen.has(ours) ? stale?.contentKey : row.supersededSha256, ours);
+		await collections.codeExecutionOutputs.updateOne(
+			{ _id: row._id, "appSaves.key": requestId },
+			{ $set: { "appSaves.$.supersededVersionId": superseded } }
+		);
 		await taken.confirm();
 		kept = true;
-		const row = await rowOf(storedName, sha256);
-		if (!row) throw noVersion();
 		return await answerFor(conversation, fileId, input.leafId, row._id, superseded);
 	} finally {
 		if (!kept) await taken.release();

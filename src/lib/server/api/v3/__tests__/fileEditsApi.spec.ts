@@ -40,6 +40,24 @@ vi.mock("#lib/server/files/extractDocument.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/files/extractDocument.ts")>()),
 	extractDocument: services.extract,
 }));
+const hooks = vi.hoisted(() => ({
+	/** Run once, while a PDF save is being checked. */
+	duringPdfCheck: undefined as undefined | (() => Promise<unknown>),
+	/** While set, a diagram waits for it. */
+	diagramGate: undefined as undefined | Promise<void>,
+}));
+vi.mock("#lib/server/pdfEditor/inspect.ts", async (original) => {
+	const actual = await original<typeof import("#lib/server/pdfEditor/inspect.ts")>();
+	return {
+		...actual,
+		inspectPdf: async (bytes: Buffer) => {
+			const run = hooks.duringPdfCheck;
+			hooks.duringPdfCheck = undefined;
+			await run?.();
+			return actual.inspectPdf(bytes);
+		},
+	};
+});
 vi.mock("#lib/server/euroOffice/health.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/euroOffice/health.ts")>()),
 	euroOfficeHealth: async () => ({ reachable: true }),
@@ -64,11 +82,14 @@ vi.mock("#lib/server/documents/client.ts", async (original) => ({
 vi.mock("#lib/server/documents/mermaidRender.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/documents/mermaidRender.ts")>()),
 	isDiagramRendererConfigured: () => services.diagrams,
-	renderDiagramPictures: async ([source]: string[]) => [
-		source === "bad"
-			? { ok: false, error: "Parse error" }
-			: { ok: true, png: Buffer.from("png"), width: 1, height: 1, svg: "<svg/>" },
-	],
+	renderDiagramPictures: async ([source]: string[]) => {
+		await hooks.diagramGate;
+		return [
+			source === "bad"
+				? { ok: false, error: "Parse error" }
+				: { ok: true, png: Buffer.from("png"), width: 1, height: 1, svg: "<svg/>" },
+		];
+	},
 }));
 
 /** The editor server's settings, as the environment holds them. */
@@ -92,6 +113,12 @@ const { createUpload, appendToUpload } = await import("#lib/server/uploads/userU
 const { makeOffice } = await import("#lib/server/euroOffice/testOoxml.ts");
 const { plainPdf, signedPdf } = await import("#lib/server/pdfEditor/testPdfs.ts");
 const { apiFeatures } = await import("#lib/server/api/v3/me.ts");
+const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
+const { handleDocumentServerCallback } = await import("#lib/server/euroOffice/callback.ts");
+const { signJwt } = await import("#lib/server/euroOffice/jwt.ts");
+const fileRoute = (await import("../../../../../routes/euro-office/file/[token]/+server.ts")) as {
+	GET: RequestHandler;
+};
 
 const routes = import.meta.glob<Record<string, RequestHandler>>(
 	"../../../../../routes/api/v3/{conversations,slides,tables,diagrams}/**/+server.ts",
@@ -224,6 +251,8 @@ afterEach(async () => {
 	await collections.transferChunks.deleteMany({});
 	await collections.generations.deleteMany({});
 	await collections.liveDocuments.deleteMany({});
+	vi.restoreAllMocks();
+	hooks.duringPdfCheck = hooks.diagramGate = undefined;
 	await cleanupTestData();
 });
 
@@ -743,3 +772,173 @@ describe("slides, tables and diagrams", () => {
 		expect((await res.json()).code).toBe("invalid_request");
 	});
 });
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const refusedByRule = {
+	ok: false,
+	kind: "failed",
+	reason: "no",
+	withheld: { rule: "personal-data" },
+};
+
+/** The next card listing fails: the save stops right after its version was stored. */
+function stopAfterStoring() {
+	vi.spyOn(collections.codeRunFiles, "updateOne").mockImplementationOnce(() => {
+		throw new Error("stopped");
+	});
+}
+
+/** A reply (or another process) stores `bytes` as the next version of the file. */
+async function otherWriter(conversationId: ObjectId, name: string, bytes: string | Buffer) {
+	const stored = await storeDeliverable({
+		conversationId,
+		name,
+		mime: "text/plain",
+		bytes: Buffer.from(bytes),
+		messageId: "m2",
+		tool: "sandbox",
+	});
+	if (!stored.ok) throw new Error("store failed");
+}
+
+describe("a new version, when something comes between", () => {
+	it("is withheld as soon as it is stored", async () => {
+		const bytes = plainPdf("first");
+		const { user, save, versions } = await chat("a.pdf", bytes, "application/pdf");
+		services.extract.mockResolvedValue(refusedByRule);
+		const uploadId = await upload(user, "a.pdf", plainPdf("second"), "application/pdf");
+		const requestId = crypto.randomUUID();
+		stopAfterStoring();
+
+		expect((await save("", { uploadId, requestId })).status).toBe(500);
+		const made = (await versions()).find((v) => !v.isAttachment);
+		expect(made?.withheld).toEqual({ rule: "personal-data" });
+
+		const again = await (await save("", { uploadId, requestId })).json();
+		expect(again.version.withheld).toEqual({ rule: "personal-data" });
+	});
+
+	it("withholds bytes it does not store again", async () => {
+		const bytes = plainPdf("first");
+		const { base, save, versions } = await chat("a.pdf", bytes, "application/pdf");
+		services.extract.mockResolvedValue(refusedByRule);
+
+		const body = await (await save(bytes)).json();
+
+		expect(body).toMatchObject({ unchanged: true, version: { id: base.id } });
+		expect(body.version.withheld).toEqual({ rule: "personal-data" });
+		expect((await versions())[0].withheld).toEqual({ rule: "personal-data" });
+	});
+
+	it("answers a retry after a stop as a save, not as unchanged", async () => {
+		const { user, save, versions } = await chat();
+		const uploadId = await upload(user, "a.txt", "two");
+		const requestId = crypto.randomUUID();
+		stopAfterStoring();
+		await save("", { uploadId, requestId });
+
+		const body = await (await save("", { uploadId, requestId })).json();
+
+		expect(body).toMatchObject({ unchanged: false, version: { contentKey: sha256("two") } });
+		expect(await versions()).toHaveLength(2);
+	});
+
+	it("never puts its version back over a newer one on a retry", async () => {
+		const { user, conv, save, versions } = await chat();
+		const uploadId = await upload(user, "a.txt", "two");
+		const requestId = crypto.randomUUID();
+		stopAfterStoring();
+		await save("", { uploadId, requestId });
+		await otherWriter(conv._id, "a.txt", "written since");
+
+		await save("", { uploadId, requestId });
+
+		const current = (await versions()).find((v) => v.current);
+		expect(current?.contentKey).toBe(sha256("written since"));
+	});
+
+	it("repeats an unchanged answer as unchanged", async () => {
+		const { conv, save } = await chat();
+		await otherWriter(conv._id, "a.txt", "two");
+		const requestId = crypto.randomUUID();
+
+		const first = await (await save("two", { requestId })).json();
+		const again = await (await save("two", { requestId })).json();
+
+		expect(first.unchanged).toBe(true);
+		expect(again).toEqual(first);
+	});
+
+	it("names a PDF version made while it was being checked", async () => {
+		const { conv, save, versions } = await chat("a.pdf", plainPdf("first"), "application/pdf");
+		hooks.duringPdfCheck = () => otherWriter(conv._id, "a.pdf", plainPdf("meanwhile"));
+
+		const body = await (await save(plainPdf("second"))).json();
+
+		const other = (await versions()).find((v) => v.contentKey === sha256(plainPdf("meanwhile")));
+		expect(other).toBeDefined();
+		expect(body.supersededVersionId).toBe(other?.id);
+	});
+
+	it("names a version another writer stored while it was storing", async () => {
+		const { user, conv, save, versions } = await chat();
+		const uploadId = await upload(user, "a.txt", "two");
+		const put = collections.blobStore.put.bind(collections.blobStore);
+		const spy = vi.spyOn(collections.blobStore, "put").mockImplementationOnce(async (...args) => {
+			spy.mockRestore();
+			await otherWriter(conv._id, "a.txt", "meanwhile");
+			return put(...args);
+		});
+
+		const body = await (await save("", { uploadId })).json();
+
+		const other = (await versions()).find((v) => v.contentKey === sha256("meanwhile"));
+		expect(body.supersededVersionId).toBe(other?.id);
+	});
+
+	it("leaves the editor on a version stored after it", async () => {
+		const first = makeOffice("docx", "first");
+		const { conv, base, save } = await chat("a.docx", first, DOCX);
+		const { ensureLive } = await import("#lib/server/documents/live/liveDocumentStore.ts");
+		await ensureLive({
+			conversationId: conv._id,
+			name: "a.docx",
+			sha: base.contentKey,
+			messageId: "m2",
+		});
+		const list = collections.codeRunFiles.updateOne.bind(collections.codeRunFiles);
+		const spy = vi
+			.spyOn(collections.codeRunFiles, "updateOne")
+			.mockImplementationOnce(async (...args) => {
+				spy.mockRestore();
+				await otherWriter(conv._id, "a.docx", makeOffice("docx", "after"));
+				return list(...args);
+			});
+
+		expect((await save(makeOffice("docx", "from the app"))).status).toBe(200);
+
+		const live = await collections.liveDocuments.findOne({ conversationId: conv._id });
+		expect(live?.workingSha).toBe(base.contentKey);
+	});
+
+	it.each(["older", "newer"])(
+		"takes an earlier content key that another version had too: the %s",
+		async (which) => {
+			const { conv, save } = await chat();
+			await otherWriter(conv._id, "a.txt", "older");
+			await otherWriter(conv._id, "a.txt", "newer");
+			const earlier = sha256("read before the rewrite");
+			await collections.codeExecutionOutputs.updateMany(
+				{ conversationId: conv._id },
+				{ $set: { earlierShas: [earlier] } }
+			);
+			const [file] = await listConversationFiles(conv);
+			const base = file.versions.find((v) => v.contentKey === sha256(which));
+
+			const res = await save("two", { baseVersionId: base?.id, baseContentKey: earlier });
+
+			expect(res.status).toBe(200);
+		}
+	);
+});
+

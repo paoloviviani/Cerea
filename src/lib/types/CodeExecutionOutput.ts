@@ -75,7 +75,14 @@ export interface CodeExecutionOutput {
 	 * The saves of an app (`/api/v3`) that ended on this version, by the id the app gave each, with
 	 * the hash of what it uploaded: a repeat finds its answer instead of making a version.
 	 */
-	appSaves?: Array<{ key: string; upload: string; supersededSha256?: string }>;
+	appSaves?: Array<{
+		key: string;
+		upload: string;
+		/** The bytes were the file's already: no version was made. */
+		unchanged?: true;
+		/** What the save was answered with; absent when it stopped before knowing. */
+		supersededVersionId?: string | null;
+	}>;
 	/** The model was told it has no tool to read this save (`pendingPdfEditsNote`). */
 	modelToldUnreadable?: boolean;
 	/** The assistant has read this version; a user's save the assistant has not read is news to it. */

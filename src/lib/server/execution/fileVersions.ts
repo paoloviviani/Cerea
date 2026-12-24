@@ -254,3 +254,6 @@ export async function nextVersionNumber(
 	for (const row of rows) highest = Math.max(highest, row.version ?? 0);
 	return highest + 1;
 }
+
+/** How many of an app's saves a version remembers, for their repeats. */
+export const APP_SAVES_KEPT = 20;

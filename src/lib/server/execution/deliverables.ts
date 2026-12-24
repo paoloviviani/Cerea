@@ -9,6 +9,7 @@ import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { User } from "#lib/types/User.ts";
 import type { WithheldByPrivacy } from "#lib/types/Message.ts";
+import type { CodeExecutionOutput } from "#lib/types/CodeExecutionOutput.ts";
 import { versionWriteFor, type VersionAuthor } from "#lib/utils/turnVersions.ts";
 import { deleteArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import {
@@ -16,7 +17,7 @@ import {
 	heldBlobIds,
 	sweepStaleLiveDocuments,
 } from "#lib/server/documents/live/liveDocumentStore.ts";
-import { isDuplicateKeyError, nextVersionNumber } from "./fileVersions";
+import { APP_SAVES_KEPT, isDuplicateKeyError, nextVersionNumber } from "./fileVersions";
 import {
 	earlierShasOf,
 	freeBytes,
@@ -181,6 +182,9 @@ async function storeDeliverableOnce(
 		summary,
 		messageId,
 		appPage,
+		rowFields,
+		withheld,
+		appSave,
 	}: {
 		conversationId: Conversation["_id"];
 		userId?: User["_id"];
@@ -202,6 +206,12 @@ async function storeDeliverableOnce(
 		author?: VersionAuthor;
 		/** Set for an MCP App page: it takes the app caps instead of the deliverable ones. */
 		appPage?: { connector: string; uri: string };
+		/** Set on a new row by its insert, so it is never there without them. */
+		rowFields?: Record<string, unknown>;
+		/** A privacy rule refused these bytes: no row of them is ever readable. */
+		withheld?: WithheldByPrivacy;
+		/** An app's save (`/api/v3`): kept by the write that stores or finds its version. */
+		appSave?: NonNullable<CodeExecutionOutput["appSaves"]>[number];
 	},
 	/** Set when `messageId` is a turn that follows one-version-per-turn: see `storeDeliverable`. */
 	turnId?: string
@@ -215,6 +225,24 @@ async function storeDeliverableOnce(
 	}
 
 	const sha256 = createHash("sha256").update(bytes).digest("hex");
+
+	// An earlier version these bytes already had: one write, so a repeat never finds half of it.
+	const claim = async (rowId: ObjectId) => {
+		if (!withheld && !appSave) return;
+		await collections.codeExecutionOutputs.updateOne(
+			{ _id: rowId },
+			{
+				$set: { ...(withheld ? { withheld } : {}), ...(appSave ? { latestAt: new Date() } : {}) },
+				// The user came back to it: it is theirs now, and no reply may rewrite it.
+				...(appSave
+					? {
+							$push: { appSaves: { $each: [appSave], $slice: -APP_SAVES_KEPT } },
+							$unset: { turnMessageId: "" },
+						}
+					: {}),
+			}
+		);
+	};
 
 	// One row per (name, content): the same bytes under another name are another file with
 	// its own version history, never this one's row.
@@ -255,6 +283,7 @@ async function storeDeliverableOnce(
 	}
 	if (existing) {
 		await noteProducer(existing._id, messageId);
+		await claim(existing._id);
 		if (appPage) {
 			// Used again: newest for the pruning below.
 			await collections.codeExecutionOutputs.updateOne(
@@ -394,7 +423,9 @@ async function storeDeliverableOnce(
 					? { derivedFromSha256: derivedFrom.sha256, derivedFromName: derivedFrom.name }
 					: {}),
 				version,
-				...(refused?.withheld ? { withheld: refused.withheld } : {}),
+				...rowFields,
+				...(appSave ? { appSaves: [appSave] } : {}),
+				...((withheld ?? refused?.withheld) ? { withheld: withheld ?? refused?.withheld } : {}),
 				...(tool ? { tool } : {}),
 				...(appPage ? { appConnector: appPage.connector, appUri: appPage.uri } : {}),
 				...(summary ? { summary: safeSlice(summary, 0, 200) } : {}),
@@ -408,6 +439,7 @@ async function storeDeliverableOnce(
 			const twin = await collections.codeExecutionOutputs.findOne({ conversationId, name, sha256 });
 			if (twin) {
 				await noteProducer(twin._id, messageId);
+				await claim(twin._id);
 				return { ok: true, ref: { name: twin.name, size: twin.size, sha256 }, existing: true };
 			}
 			version = await nextVersionNumber(conversationId, name);
@@ -418,7 +450,7 @@ async function storeDeliverableOnce(
 
 	// A produced Office file is opened at once, so its PDF preview is made now
 	// (when the deployment has a converter) instead of at the first click.
-	if (wantsEagerPreview(name, bytes.byteLength)) {
+	if (!withheld && wantsEagerPreview(name, bytes.byteLength)) {
 		previewInBackground({
 			bytes,
 			name,
