@@ -545,6 +545,24 @@ describe("the escalate paths", () => {
 	});
 });
 
+describe("reading a log in galopin's temporary folder, and process information", () => {
+	const command = String.raw`date; echo "--- proc tree ---"; pstree -ap 112200 2>/dev/null || true; ps -o pid,ppid,pgid,sid,stat,etime,time,%cpu,%mem,cmd -p 112200; echo "--- open files ---"; ls -l /proc/112200/fd 2>/dev/null; echo "--- growth sample ---"; f=/media/disk/mirror/staging/site/site_2026-10.zim.part; s1=$(stat -c %s "$f"); t1=$(date +%s); sleep 5; s2=$(stat -c %s "$f"); t2=$(date +%s); echo "size1=$s1 size2=$s2 delta=$((s2-s1)) bytes in $((t2-t1))s"; echo "--- parts ---"; find /media/disk/mirror -maxdepth 4 \( -name '*.part' -o -name '*.zim' -o -name '*.lock' -o -name '*.json' \) -printf '%s %TY-%Tm-%Td %TH:%TM:%TS %p\n' | sort; echo "--- log now ---"; tail -n 20 /run/user/1000/galopin/opencode-tmp/opencode/stage-site.log`;
+
+	it.each(["command", "secrets"] as const)("reaches the model as a %s ask", async (cls) => {
+		const h = harness();
+		h.settings.perClass = {
+			...h.settings.perClass,
+			command: "reviewer",
+			outside: "reviewer",
+			secrets: "reviewer",
+		};
+		await run(h, ask({ cls, patterns: [command], metadata: { command } }));
+		expect(h.call).toHaveBeenCalledTimes(1);
+		expect(h.call.mock.calls[0][0].fields.command).toBe(command);
+		expect(h.push).not.toHaveBeenCalled();
+	});
+});
+
 describe("fail closed: every error kind comes to the user, never an allow", () => {
 	const kinds: Array<DecisionResult> = [
 		{ ok: false, kind: "unreachable", detail: "timed out" },
