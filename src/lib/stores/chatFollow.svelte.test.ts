@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatListBody } from "#lib/components/__tests__/chatList.ts";
 import { fakeEventFeed } from "./__tests__/fakeEventFeed";
-import { followChats, holdChats } from "./chatFollow.ts";
+import { archivedHere, followChats, holdChats, readingEverything } from "./chatFollow.ts";
 import { newConversationsStore } from "./conversations.svelte.ts";
 import { projectsTreeCache, clearProjectsCache } from "./projectsTreeCache.svelte.ts";
 
@@ -39,6 +39,8 @@ describe("following chats changed elsewhere", () => {
 
 	beforeEach(async () => {
 		hidden = false;
+		// No spreading of reads and reconnections: the timings here are exact.
+		vi.spyOn(Math, "random").mockReturnValue(0);
 		Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
 		server = [row("b", 2), row("a", 1)];
 		reads = [];
@@ -108,6 +110,71 @@ describe("following chats changed elsewhere", () => {
 		expect(reads).toEqual([]);
 		release();
 		await vi.waitFor(() => expect(convs.list).toHaveLength(3), { timeout: 2000 });
+	});
+
+	it("takes a chat moved out of a project elsewhere out of it here", async () => {
+		convs.init([{ ...row("b", 2), projectId: "p", unread: true }, row("a", 1)], null);
+		change("b", "moved");
+		await vi.waitFor(() => expect(reads).toHaveLength(1));
+		await vi.waitFor(() => expect(convs.list[0].projectId).toBeUndefined());
+		expect(convs.list[0].unread).toBeUndefined();
+	});
+
+	it("does not take out a chat unarchived here on a late `archived` event", async () => {
+		archivedHere("a", false);
+		change("a", "archived");
+		await vi.waitFor(() => expect(reads).toHaveLength(1), { timeout: 2000 });
+		await settle();
+		expect(convs.list.map((c) => c.id)).toEqual(["b", "a"]);
+	});
+
+	it("leaves the list to the app's own read when it comes back", async () => {
+		change("a", "renamed");
+		setHidden(true);
+		await settle(50);
+		readingEverything(Promise.resolve());
+		setHidden(false);
+		await vi.waitFor(() => expect(feed.open()).toBe(1));
+		feed.snapshot();
+		await settle(1500);
+		expect(reads).toEqual([]);
+		// Heard after that: read.
+		change("a", "renamed");
+		await vi.waitFor(() => expect(reads).toHaveLength(1), { timeout: 2000 });
+	});
+
+	it("reads after all when the app's own read failed", async () => {
+		readingEverything(Promise.reject(new Error("offline")));
+		feed.snapshot();
+		await vi.waitFor(() => expect(reads).toHaveLength(1), { timeout: 2000 });
+	});
+
+	it.each([
+		[2, 3, undefined],
+		[99, 4, "Old"],
+	])("tries a failed read again, a few times (%i failures)", async (failing, attempts, title) => {
+		let asked = 0;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				if (String(input).includes("/events")) return new Response("", { status: 503 });
+				asked += 1;
+				return asked > failing
+					? Response.json(chatListBody(listed(...server)))
+					: Response.json({}, { status: 500 });
+			})
+		);
+		convs.update("b", { title: "Old" });
+		vi.useFakeTimers();
+		change("b", "renamed");
+		// The event comes through the stream's reader.
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(asked).toBe(1);
+		expect(convs.titles.b).toBe("Old");
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(asked).toBe(attempts);
+		expect(convs.titles.b).toBe(title);
+		vi.useRealTimers();
 	});
 
 	it("keeps the rows paged in below what it reads, and their cursor", () => {

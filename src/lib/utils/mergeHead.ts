@@ -26,7 +26,8 @@ export function mergeHead<T extends Listed>(
 	const fresh = head.chats.map((row) => {
 		// A chat without a model of its own keeps the one it is shown with.
 		const model = row.model ?? known.get(String(row.id))?.model;
-		return { ...known.get(String(row.id)), ...row, ...(model ? { model } : {}) } as T;
+		// Otherwise the answer is the row: it leaves out what is no longer so (project, unread).
+		return { ...row, ...(model ? { model } : {}) } as T;
 	});
 	const read = new Set(fresh.map((row) => String(row.id)));
 	const last = fresh.at(-1);

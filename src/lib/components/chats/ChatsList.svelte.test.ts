@@ -316,9 +316,39 @@ describe("ChatsList archive", () => {
 });
 
 describe("ChatsList following changes made elsewhere", () => {
+	beforeEach(() => vi.spyOn(Math, "random").mockReturnValue(0));
 	afterEach(() => {
+		setPage({ url: "/" });
+		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 		document.body.innerHTML = "";
+	});
+
+	it("replaces the Archived tab, sorted by archiving, with the fresh read", async () => {
+		const archived = (id: string, title: string, minute: number) => ({
+			id,
+			title,
+			updatedAt: new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString(),
+			archivedAt: new Date().toISOString(),
+		});
+		// The row talked in longest ago was archived first: it comes last, and is then unarchived.
+		let body = chatListBody(
+			[archived("a1", "Recent talk", 9), archived("a2", "Old talk", 1)],
+			"after-a2"
+		);
+		const feed = fakeEventFeed((url) =>
+			url.includes("/api/v3/projects")
+				? Response.json({ items: [], nextCursor: null })
+				: Response.json(url.includes("cursor=") ? chatListBody([]) : body)
+		);
+		const stop = followChats(newConversationsStore());
+		await renderWithApp(ChatsList, {} as never, { page: { url: "/chats?tab=archived" } });
+		await vi.waitFor(() => expect(text()).toContain("Old talk"));
+		await vi.waitFor(() => expect(feed.open()).toBe(1));
+		body = chatListBody([archived("a1", "Recent talk", 9)], "after-a1");
+		feed.snapshot();
+		await vi.waitFor(() => expect(text()).not.toContain("Old talk"), { timeout: 3000 });
+		stop();
 	});
 
 	it("takes out a deleted chat and reads the others again", async () => {
