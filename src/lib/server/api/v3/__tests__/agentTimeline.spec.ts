@@ -831,6 +831,13 @@ describe("bytes", () => {
 		expect(await database.collections.codeAudit.countDocuments({ action: "attachment.raw" })).toBe(
 			1
 		);
+		// An `<img>` of the panel sends its cookie and no origin.
+		const drawn = await testRequest(images.GET, {
+			path: `/api/v3/agents/images?${query(s, { sha256: sha(png) })}`,
+			routeId: "/api/v3/agents/images" as never,
+			headers: { cookie: owner.cookie },
+		});
+		expect(drawn.status).toBe(200);
 		bytes = Buffer.from("<svg/>");
 		const refused = await read(sha(bytes));
 		expect((await refused.json()).code).toBe("unsupported_file_type");

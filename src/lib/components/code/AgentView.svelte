@@ -69,6 +69,7 @@
 	import { consumeAgentUpdates } from "#lib/utils/consumeAgentUpdates.ts";
 	import { keepOlderMessages } from "#lib/utils/keepOlderMessages.ts";
 	import { codeAgentStream } from "#lib/codeAgentStream.ts";
+	import { where } from "#lib/code/v3.ts";
 	import { resolveActiveModel } from "#lib/utils/activeModel.ts";
 	import { onAppResume } from "#lib/utils/appResume.ts";
 	import { watchCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
@@ -616,12 +617,11 @@
 		return Boolean(caps?.revertFiles) && workspace?.isGitRepo === true;
 	});
 
-	/** The session's slot in the attachment store (owner key
-	 * `code:<device>:<session>`): where the composer uploads, and where the
-	 * transcript's user files are served from. */
-	let attachmentsUrl = $derived(
-		`${base}/api/v2/code/attachments/${encodeURIComponent(`code:${deviceId}:${agentId}`)}`
-	);
+	/** Where the transcript's user files are served from: the session's own store. */
+	let attachmentUrl = $derived.by(() => {
+		const session = `${base}/api/v3/agents/attachments/content?${where(deviceId, { agentId })}`;
+		return (sha: string) => `${session}&fileId=${encodeURIComponent(sha)}`;
+	});
 
 	// The mobile top bar names the screen it is on; chats get their title
 	// from the conversations store, and an agent is not one — it reports
@@ -1989,7 +1989,7 @@
 			{showPlaceholder}
 			conversationKey="{deviceId}:{agentId}"
 			conversationId={agentId}
-			fileBaseUrl={attachmentsUrl}
+			fileBaseUrl={attachmentUrl}
 			onanswerElicitation={answerPermission}
 			onScrollNearTop={requestPreviousPage}
 			onretry={revertSupported &&

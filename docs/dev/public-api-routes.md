@@ -323,7 +323,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/agents/[id]/stream`                                             | GET, stream | a session's timeline †               | 3     |
 | `/api/v2/code/agents/[id]/usage`                                              | GET         | a session's metered usage †          | 3     |
 | `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments †        | 3     |
-| `/api/v2/code/attachments/[key]/[sha256]`                                     | GET         | download one                         | 3     |
+| `/api/v2/code/attachments/[key]/[sha256]`                                     | GET         | download one †                       | 3     |
 | `/api/v2/code/workspaces/[id]/files-events`                                   | GET, stream | changes to open files †              | 3     |
 | `/api/v2/code/v1/permissions/pending`                                         | GET         | approvals waiting †                  | 3     |
 | `/api/v2/code/v1/profiles`                                                    | GET POST    | a computer's delegate profiles †     | 3     |
@@ -333,7 +333,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/v1/agents`                                                      | GET POST    | list and start sessions †            | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]`                                          | GET DELETE  | read, delete †                       | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/archive`                                  | POST        | archive †                            | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/attachments/[sha=sha256]`                 | GET         | a picture from the timeline          | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/attachments/[sha=sha256]`                 | GET         | a picture from the timeline †        | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/cancel`                                   | POST        | stop the turn †                      | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/changes`                                  | GET         | files changed by a turn or session † | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/command`                                  | POST        | run a slash command †                | 3     |

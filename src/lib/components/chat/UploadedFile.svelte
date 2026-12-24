@@ -38,12 +38,13 @@
 		canClose?: boolean;
 		onclose?: () => void;
 		/**
-		 * Where a `hash` file's bytes are served, as `<fileBaseUrl>/<sha>`.
+		 * Where a `hash` file's bytes are served, as `<fileBaseUrl>/<sha>`, or what gives the
+		 * URL of one by its sha.
 		 * Defaults to the page's own `…/output`, which is chat's
 		 * `conversation/[id]/output/[sha256]`; a surface with no conversation
 		 * in its path (the `/code` panel) passes its store's route instead.
 		 */
-		fileBaseUrl?: string;
+		fileBaseUrl?: string | ((sha: string) => string);
 		/** The viewer owns the conversation: a withheld file then offers its explicit download. */
 		canDownloadWithheld?: boolean;
 	}
@@ -88,10 +89,12 @@
 
 	// Capture URL once at component creation to prevent reactive updates during navigation
 	// svelte-ignore state_referenced_locally
-	let outputBase = (fileBaseUrl ?? page.url.pathname.replace(/\/$/, "") + "/output").replace(
-		/\/$/,
-		""
-	);
+	let outputBase = (
+		typeof fileBaseUrl === "string" ? fileBaseUrl : page.url.pathname.replace(/\/$/, "") + "/output"
+	).replace(/\/$/, "");
+	// svelte-ignore state_referenced_locally
+	const urlOf =
+		typeof fileBaseUrl === "function" ? fileBaseUrl : (sha: string) => `${outputBase}/${sha}`;
 
 	function truncateMiddle(text: string, maxLength: number): string {
 		if (text.length <= maxLength) {
@@ -159,7 +162,7 @@
 			? URL.createObjectURL(file.binary)
 			: file.type === "base64"
 				? `data:${file.mime || "application/octet-stream"};base64,${file.value}`
-				: outputBase + "/" + file.value;
+				: urlOf(file.value);
 		return { url, name: file.name };
 	}
 
@@ -260,7 +263,7 @@
 		try {
 			let source: string | Blob;
 			if (file.binary) source = file.binary;
-			else if (file.type === "hash") source = outputBase + "/" + file.value;
+			else if (file.type === "hash") source = urlOf(file.value);
 			else {
 				const bin = atob(file.value);
 				const bytes = new Uint8Array(bin.length);
@@ -291,7 +294,7 @@
 		officeBusy = true;
 		officeError = null;
 		try {
-			const fileUrl = outputBase + "/" + file.value;
+			const fileUrl = urlOf(file.value);
 			if (officeMode === "pdf") {
 				sidePane.openPreview({
 					...(await pdfPayloadFor(file.name, previewUrlFor(fileUrl, file.name))),
@@ -332,7 +335,7 @@
 			? (objectUrl ?? "")
 			: file.type === "base64"
 				? `data:${file.mime};base64,${file.value}`
-				: outputBase + "/" + file.value
+				: urlOf(file.value)
 	);
 	let measured = $state<number | null>(null);
 	const audioSeconds = $derived(file.audio?.durationSeconds ?? measured);
@@ -388,7 +391,7 @@
 		}
 		transcript = { state: "loading", text: "" };
 		try {
-			const res = await fetch(outputBase + "/" + file.extracted.value);
+			const res = await fetch(urlOf(file.extracted.value));
 			if (!res.ok) throw new Error(String(res.status));
 			transcript = { state: "ready", text: await res.text() };
 		} catch {
@@ -416,7 +419,7 @@
 			? (objectUrl ?? "")
 			: file.type === "base64"
 				? `data:${file.mime || "application/octet-stream"};base64,${file.value}`
-				: outputBase + "/" + file.value
+				: urlOf(file.value)
 	);
 	const fileBytes = $derived(
 		file.binary
@@ -614,11 +617,7 @@
 		{:else if isImage(file.mime)}
 			<div class="relative">
 				{#if file.type === "hash"}
-					<img
-						src={outputBase + "/" + file.value}
-						alt={m["chat.uploaded.input_alt"]()}
-						class="aspect-auto"
-					/>
+					<img src={urlOf(file.value)} alt={m["chat.uploaded.input_alt"]()} class="aspect-auto" />
 				{:else}
 					<!-- handle the case where this is a base64 encoded image -->
 					<img
@@ -648,7 +647,7 @@
 					<LucideX class="text-xl" />
 				</button>
 				{#if file.type === "hash"}
-					{#await fetch(outputBase + "/" + file.value).then((res) => res.text())}
+					{#await fetch(urlOf(file.value)).then((res) => res.text())}
 						<div class="flex h-full w-full items-center justify-center">
 							<LucideLoaderCircle class="animate-spin text-xl" />
 						</div>
@@ -758,7 +757,7 @@
 				<video
 					src={file.type === "base64"
 						? `data:${file.mime};base64,${file.value}`
-						: outputBase + "/" + file.value}
+						: urlOf(file.value)}
 					controls
 				></video>
 			</div>
@@ -798,7 +797,7 @@
 				<a
 					href={file.type === "base64"
 						? `data:application/octet-stream;base64,${file.value}`
-						: outputBase + "/" + file.value}
+						: urlOf(file.value)}
 					download={file.name}
 					class="ml-auto flex-none"
 					onclick={(e) => e.stopPropagation()}

@@ -196,7 +196,7 @@
 		 * `fileBaseUrl`) — for a surface whose page path is not a
 		 * conversation's. Unset, chat's page-relative `…/output` is used.
 		 */
-		fileBaseUrl?: string;
+		fileBaseUrl?: string | ((sha: string) => string);
 		/**
 		 * Extra per-message actions in the assistant footer, next to Copy and
 		 * Retry — the coding-agent panel's "Fork from here" (see `AgentView`).
