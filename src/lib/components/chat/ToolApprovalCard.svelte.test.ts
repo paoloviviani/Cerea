@@ -74,6 +74,39 @@ describe("ToolApprovalCard in another card", () => {
 	});
 });
 
+describe("ToolApprovalCard, reading the web", () => {
+	it("says what it gets and from where, the whole address and why it asks", async () => {
+		const url = "https://upload.wikimedia.org/pancake.jpg?note=from+the+chat";
+		const screen = await render(ToolApprovalCard, {
+			conversationId: "c1",
+			request: request("web_fetch", { url }),
+		});
+		await expect
+			.element(screen.getByTestId("approval-title"))
+			.toMatchTextContent("Get a picture from upload.wikimedia.org");
+		await expect.element(screen.getByTestId("web-approval-url")).toMatchTextContent(url);
+		await expect
+			.element(screen.getByTestId("web-approval-reason"))
+			.toMatchTextContent("not in your messages");
+		await expect.element(screen.getByText("Allow for this chat")).toBeVisible();
+	});
+
+	it("keeps those words on the settled row", async () => {
+		const screen = await render(ToolApprovalCard, {
+			conversationId: "c1",
+			request: request("web_fetch", { url: "https://a.test/page" }),
+			resolved: {
+				type: "elicitation",
+				subtype: "resolved",
+				elicitationId: "gp_1",
+				action: "accept",
+				resolution: "user",
+			} as never,
+		});
+		await expect.element(screen.getByText("Read a page on a.test")).toBeVisible();
+	});
+});
+
 describe("ToolApprovalCard, galopin approvals", () => {
 	it("shows whose messages a read asks for and how many, and offers no Always allow", async () => {
 		const screen = await render(ToolApprovalCard, {

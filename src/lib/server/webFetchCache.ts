@@ -82,9 +82,23 @@ export async function getCachedFetch(
 	return findOwnedRow(collections.webFetchCache, scope.userId, rest);
 }
 
+/** The picture addresses listed by the pages this conversation (and owner) has read and still keeps. */
+export async function listedPicturesOf(scope: CacheScope, now = new Date()): Promise<string[]> {
+	if (cacheDays() === 0) return [];
+	const rows = await collections.webFetchCache
+		.find({
+			conversationId: scope.conversationId,
+			userId: scope.userId ? await ownerFilterValue(scope.userId) : { $exists: false },
+			expiresAt: { $gt: now },
+		})
+		.project<Pick<WebFetchCacheEntry, "pictures">>({ _id: 0, pictures: 1 })
+		.toArray();
+	return rows.flatMap((row) => row.pictures ?? []);
+}
+
 export type NewCacheEntry = Pick<
 	WebFetchCacheEntry,
-	"finalUrl" | "title" | "text" | "contentHash" | "contentType" | "extractedBy"
+	"finalUrl" | "title" | "text" | "pictures" | "contentHash" | "contentType" | "extractedBy"
 >;
 
 /**
@@ -109,6 +123,7 @@ export async function putCachedFetch(
 	const update = {
 		$set: {
 			...entry,
+			pictures: entry.pictures ?? [],
 			textBytes,
 			fetchedAt: now,
 			extractedAt: now,

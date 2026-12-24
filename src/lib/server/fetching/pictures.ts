@@ -118,8 +118,12 @@ export function extractMainPictures(html: string, baseUrl: string): PagePicture[
 	}
 }
 
-/** The labelled block placed before the page's text, within the count and byte caps; "" when empty. */
-export function formatPictures(pictures: PagePicture[]): string {
+/**
+ * The labelled block placed before the page's text, within the count and byte caps ("" when empty),
+ * and the addresses it holds.
+ */
+export function formatPictures(pictures: PagePicture[]): { text: string; urls: string[] } {
+	const urls: string[] = [];
 	const lines: string[] = [];
 	const header = "Main pictures on this page, as text: address";
 	// The header, its count suffix and colon are inside the cap too.
@@ -131,9 +135,10 @@ export function formatPictures(pictures: PagePicture[]): string {
 		if (bytes + size > MAX_PICTURES_BYTES) continue;
 		bytes += size;
 		lines.push(line);
+		urls.push(picture.url);
 	}
-	if (lines.length === 0) return "";
+	if (lines.length === 0) return { text: "", urls };
 	const total = `${pictures.length}${pictures.length >= MAX_COLLECTED ? " or more" : ""}`;
 	const more = pictures.length > lines.length ? ` (${lines.length} of ${total})` : "";
-	return `${header}${more}:\n${lines.join("\n")}`;
+	return { text: `${header}${more}:\n${lines.join("\n")}`, urls };
 }

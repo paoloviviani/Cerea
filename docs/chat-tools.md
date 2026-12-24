@@ -25,8 +25,8 @@ browser to read those depends on your deployment.
 
 It can **get pictures** too. Ask for a page with its photos, for example "make a Word document of this
 recipe, with the pictures": each picture it fetches appears in the chat as a file, and it can put it in a
-Word, Excel, PowerPoint or PDF file. You may be asked to allow the addresses it picked from the page;
-**Allow for this chat** covers the rest. SVG drawings are not saved as pictures.
+Word, Excel, PowerPoint or PDF file. It gets the pictures of a page it read in the chat without asking
+you again. SVG drawings are not saved as pictures.
 
 ## Location
 

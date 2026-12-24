@@ -98,7 +98,7 @@ describe("a page made to be slow", () => {
 		// About 20 s when each picture looked through its whole figure for a caption.
 		expect(performance.now() - started).toBeLessThan(5_000);
 		expect(pictures).toHaveLength(200);
-		expect(formatPictures(pictures)).toContain("(20 of 200 or more):");
+		expect(formatPictures(pictures).text).toContain("(20 of 200 or more):");
 	});
 });
 
@@ -110,15 +110,15 @@ describe("formatPictures", () => {
 		}));
 
 	it("is empty without pictures, and says when it lists only some", () => {
-		expect(formatPictures([])).toBe("");
-		expect(formatPictures([{ text: "", url: "https://a.test/1.jpg" }])).toBe(
+		expect(formatPictures([]).text).toBe("");
+		expect(formatPictures([{ text: "", url: "https://a.test/1.jpg" }]).text).toBe(
 			"Main pictures on this page, as text: address:\n- (no description): https://a.test/1.jpg"
 		);
-		expect(formatPictures(many(30))).toContain(`(${MAX_PICTURES} of 30):`);
+		expect(formatPictures(many(30)).text).toContain(`(${MAX_PICTURES} of 30):`);
 	});
 
 	it("stays inside its size", () => {
-		const text = formatPictures(many(20, 400));
+		const text = formatPictures(many(20, 400)).text;
 		expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MAX_PICTURES_BYTES);
 	});
 });

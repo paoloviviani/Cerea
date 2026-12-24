@@ -58,6 +58,8 @@ const mocks = vi.hoisted(() => ({
 	scopes: [] as unknown[],
 	execParams: [] as unknown[],
 	fetchUrls: undefined as unknown,
+	listedPictures: undefined as unknown,
+	listed: [] as string[],
 	requestSignal: undefined as AbortSignal | undefined,
 	// Set, the turn's token refresh is this and what it was asked for is kept.
 	refresh: undefined as undefined | { asked: unknown[][] },
@@ -226,12 +228,18 @@ const FIXED_BUILTINS = [
 	"schedule",
 ];
 
+vi.mock("#lib/server/webFetchCache.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/server/webFetchCache.ts")>()),
+	listedPicturesOf: async () => mocks.listed,
+}));
+
 vi.mock("../builtinTools", async (importOriginal) => {
 	const real = await importOriginal<typeof import("../builtinTools")>();
 	return {
 		...real,
 		getEnabledBuiltinTools: (params: Parameters<typeof real.getEnabledBuiltinTools>[0]) => {
 			mocks.fetchUrls = params.allowedFetchUrls;
+			mocks.listedPictures = params.listedPictures;
 			return [
 				...real
 					.getEnabledBuiltinTools(params)
@@ -765,6 +773,8 @@ beforeEach(async () => {
 	mocks.scopes = [];
 	mocks.execParams = [];
 	mocks.fetchUrls = undefined;
+	mocks.listedPictures = undefined;
+	mocks.listed = [];
 	firstRequestAt = T0;
 	mocks.provider = null;
 	mocks.exec = fakeExec();
@@ -1011,6 +1021,14 @@ const recovered = (name: string) => ({
 
 describe("turn loop pins: what the tools are given", () => {
 	const params = () => mocks.execParams[0] as ExecuteToolCallsParams;
+
+	it("the pictures an earlier turn's pages listed, which web_fetch then gets without asking", async () => {
+		script([tool("c1"), { content: "done" }]);
+		mocks.listed = ["https://cdn.example.net/a.jpg"];
+		await turn({ messages: [{ from: "user", content: "now make it a Word file" }] });
+		expect([...(params().toolApproval?.webFetchListedPictures ?? [])]).toEqual(mocks.listed);
+		expect(params().toolApproval?.webFetchListedPictures).toBe(mocks.listedPictures);
+	});
 
 	it("file references, the turn's browser leases and the live set of fetchable URLs", async () => {
 		script([tool("c1"), { content: "done" }]);

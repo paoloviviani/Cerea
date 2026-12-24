@@ -27,6 +27,7 @@ const {
 	sha256Hex,
 	getCachedFetch,
 	putCachedFetch,
+	listedPicturesOf,
 } = await import("#lib/server/webFetchCache.ts");
 const { deleteConversationStorage } = await import("#lib/server/conversationStorage.ts");
 const { runErasure } = await import("#lib/server/identity/erasure.ts");
@@ -78,6 +79,39 @@ afterEach(async () => {
 	await collections.conversations.deleteMany({});
 	await collections.erasures.deleteMany({});
 	await collections.users.deleteMany({});
+});
+
+describe("pictures listed by the pages a chat read", () => {
+	const page = "https://recipes.example.test/bread";
+	const read = (img: string, scope = conv) => {
+		fetchPage.mockResolvedValueOnce({
+			url: page,
+			title: "Bread",
+			content: `<main><p>Bread</p>${img}</main>`,
+			contentType: "text/html",
+			backend: "direct",
+		});
+		return performFetch(page, { cache: new Map(), persist: scope });
+	};
+
+	it("are kept for later turns of that chat and its owner only", async () => {
+		await read('<img src="https://cdn.example.test/dough.jpg">');
+		expect(await listedPicturesOf(conv)).toEqual(["https://cdn.example.test/dough.jpg"]);
+		expect(await listedPicturesOf({ ...conv, userId: new ObjectId() })).toEqual([]);
+		expect(await listedPicturesOf({ conversationId: conv.conversationId })).toEqual([]);
+		expect(await listedPicturesOf(newScope())).toEqual([]);
+		// The stored page says them too, for the turn that reads it again.
+		const again = await performFetch(page, { cache: new Map(), persist: conv });
+		expect(fetchPage).toHaveBeenCalledTimes(1);
+		expect(again.pictures).toEqual(["https://cdn.example.test/dough.jpg"]);
+	});
+
+	it("go when the page no longer lists them", async () => {
+		await read('<img src="https://cdn.example.test/dough.jpg">');
+		await setAge(conv, 60 * 60_000);
+		await read("");
+		expect(await listedPicturesOf(conv)).toEqual([]);
+	});
 });
 
 describe("web_fetch cross-turn cache", () => {

@@ -34,8 +34,17 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
 - A page's text starts with its main pictures (`pictures.ts`, alt text or caption and address), so that a
   long page gives them with its first chunk, and ends with its main links. Pictures are found under
   `src`, the usual lazy-loading attributes or `srcset`; logos, avatars, icons and anything declared under
-  100 px are left out. Neither list is trusted: fetching an address from one asks for approval like any
-  address the user did not supply.
+  100 px are left out. A link from the list asks for approval like any address the user did not supply.
+- A listed **picture** does not ask (ADR 0075, amendment of 2026-12-24). `performFetch` returns the
+  addresses it listed, never parsed back out of the text, which a page can write as it likes. They join
+  `listedPictures`, a set the gate (`webFetchNeedsApproval`) and the tool share, and are stored with the
+  page (`webFetchCache.pictures`), so they hold in later messages for as long as the page is kept (7 days,
+  the chat's last 20 pages; with `CHAT_WEBFETCH_CACHE_DAYS=0`, for the turn only). The match is exact: no
+  other query, no slash toggled.
+- That clears a picture only. Anything else the address gives is withheld (`pictureOnly`), the address
+  leaves the set, and a second call asks. Where it redirected to is not cleared either.
+- The approval card names the site, shows the whole address and says why it asks (`approvalSummary.ts`,
+  `webReadSummary`). "Picture" there is a guess from the address's ending.
 - `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never `<body>`
   or what holds `<main>`: themes write `sidebar-right` on them.
 

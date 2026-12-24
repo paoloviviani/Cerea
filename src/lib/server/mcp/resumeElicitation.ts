@@ -100,6 +100,10 @@ const NON_MCP_GATED_TOOLS: Record<
 			offset: args.offset as number,
 			token,
 			owner,
+			// Kept like any page read in the chat, so that its pictures do not ask again.
+			...(owner?.conversationId
+				? { persist: { conversationId: owner.conversationId, userId: owner.userId } }
+				: {}),
 			render: args.render === true,
 		}),
 	[WEB_FETCH_STRUCTURED_TOOL_NAME]: (url) => performAccessibilitySnapshot(url),

@@ -446,7 +446,7 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 		fetchPageMock.mockResolvedValueOnce({
 			url,
 			title: "Unseen",
-			content: "<p>hello</p>",
+			content: '<p>hello</p><img src="https://cdn.test/a.jpg">',
 			contentType: "text/html",
 			backend: "playwright",
 		});
@@ -470,6 +470,10 @@ describe("resuming a tool-approval prompt (ADR 0075)", () => {
 
 		const conv = await collections.conversations.findOne({ _id: conversationId });
 		expect(conv?.approvedTools ?? []).toEqual([]);
+
+		// The page was read with the user's yes, so its pictures do not ask again (ADR 0075).
+		const kept = await collections.webFetchCache.findOne({ conversationId, url });
+		expect(kept?.pictures).toEqual(["https://cdn.test/a.jpg"]);
 	});
 
 	it("keeps an approved picture as a file of the chat and lists it", async () => {

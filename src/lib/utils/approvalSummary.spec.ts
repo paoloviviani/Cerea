@@ -89,6 +89,30 @@ describe("summarizeApproval", () => {
 		);
 	});
 
+	it("says what the assistant wants to get from the web, from where and why it asks", () => {
+		const ask = (tool: string, url: string) =>
+			summarizeApproval({ tool, args: { url }, chat: true });
+		const reason = "This exact address is not in your messages or in this reply's search results.";
+		expect(ask("web_fetch", "https://upload.wikimedia.org/a/Pancake.JPG?w=800")).toEqual({
+			title: "Get a picture from upload.wikimedia.org",
+			tags: [],
+			detail: "https://upload.wikimedia.org/a/Pancake.JPG?w=800",
+			reason,
+		});
+		expect(ask("web_fetch", "https://good.test@evil.test/page")).toMatchObject({
+			title: "Read a page on evil.test",
+			reason,
+		});
+		expect(ask("web_fetch_structured", "https://a.test/x.jpg")).toEqual({
+			title: "Read a page on a.test",
+			tags: [],
+			detail: "https://a.test/x.jpg",
+		});
+		expect(ask("web_fetch", "not an address").title).toBe("Use web_fetch");
+		// A connector may name a tool like the built-in one.
+		expect(ask("Notes:web_fetch", "https://a.test/").title).toBe("Notes wants to web fetch");
+	});
+
 	it("reads a connector ask in chat", () => {
 		expect(
 			summarizeApproval({ tool: "Team notes:search_notes", args: { query: "release" }, chat: true })

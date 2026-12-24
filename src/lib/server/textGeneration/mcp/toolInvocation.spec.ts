@@ -714,6 +714,43 @@ describe("executeToolCalls tool-approval gate (ADR 0075)", () => {
 		expect(summaryOf(events).awaitingInput).toBeUndefined();
 	});
 
+	it("runs web_fetch on a listed picture and asks for any other address (ADR 0075)", async () => {
+		await ready;
+		const execute = vi.fn<BuiltinTool["execute"]>(async () => ({ resultText: "kept" }));
+		const fetchTool: BuiltinTool = {
+			name: "web_fetch",
+			definition: { type: "function", function: { name: "web_fetch" } },
+			execute,
+		};
+		const fetchCall = (id: string, url: string): NormalizedToolCall => ({
+			id,
+			name: "web_fetch",
+			arguments: JSON.stringify({ url }),
+		});
+		const listed = "https://cdn.test/a.jpg";
+		const events = await drain(
+			[fetchCall("c1", listed), fetchCall("c2", `${listed}?d=secret`)],
+			{ conversationId: new ObjectId(), generationId: "gen-1", messageId: "m1" },
+			[fetchTool],
+			undefined,
+			{
+				policy: "manual",
+				approvedTools: new Set(),
+				webFetchAllowedUrls: new Set(),
+				webFetchListedPictures: new Set([listed]),
+			}
+		);
+		expect(execute.mock.calls.map(([args]) => args.url)).toEqual([listed]);
+		const asked = events.flatMap((e) =>
+			e.type === "update" &&
+			e.update.type === MessageUpdateType.Elicitation &&
+			e.update.subtype === "request"
+				? [e.update.request.toolApproval?.args.url]
+				: []
+		);
+		expect(asked).toEqual([`${listed}?d=secret`]);
+	});
+
 	it("never gates a tool the caller did not opt into gating", async () => {
 		// No `toolApproval` at all: every existing caller that doesn't wire ADR
 		// 0075 must keep dispatching exactly as before.

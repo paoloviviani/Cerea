@@ -46,7 +46,8 @@ import { DOC_EXTRACT_TOOL_NAME } from "../builtinTools/docExtractTool";
 import { DOC_READ_TOOL_NAME, LOOK_DOC_TOOL_NAME } from "../builtinTools/toolNames";
 import { resolveWebSearchFor } from "#lib/server/webSearch/config.ts";
 import { UNTRUSTED_SYSTEM_LINE } from "../untrusted";
-import { urlsInUserText } from "../builtinTools/webFetchTool";
+import { canonicalUrl, urlsInUserText } from "../builtinTools/webFetchTool";
+import { listedPicturesOf } from "#lib/server/webFetchCache.ts";
 import { injectPlanState, PLAN_TOOL_NAME } from "../builtinTools/planTool";
 import { billToHeader } from "#lib/server/billTo.ts";
 import { turnTagHeader } from "#lib/server/turnCost.ts";
@@ -209,6 +210,18 @@ async function* runMcpFlowInner({
 			.filter((message) => message.from === "user")
 			.flatMap((message) => urlsInUserText(message.content))
 	);
+	// Pictures listed by the pages this conversation read, in this turn or an earlier one.
+	const listedPictures = new Set<string>();
+	try {
+		const listed = await listedPicturesOf({ conversationId: conv._id, userId: identityUser?._id });
+		for (const url of listed) {
+			const canonical = canonicalUrl(url);
+			if (canonical) listedPictures.add(canonical);
+		}
+	} catch (err) {
+		// Only spares a question: without it the user is asked.
+		logger.warn({ err: String(err) }, "web_fetch_listed_pictures_failed");
+	}
 	// Web search has no per-chat switch: the user's opt-out
 	// (`Settings.webSearchEnabled === false`) wins, then a project that turns
 	// it off, otherwise it is on (see `resolveWebSearchEnabled`).
@@ -437,6 +450,7 @@ async function* runMcpFlowInner({
 			settingsEnabled: serverSettings?.webSearchEnabled,
 		}),
 		allowedFetchUrls,
+		listedPictures,
 		webFetchCache: { userId: identityUser?._id as import("mongodb").ObjectId | undefined },
 		playwrightReachable,
 		toolApprovalPolicy,
@@ -1026,6 +1040,7 @@ async function* runMcpFlowInner({
 				toolReviewer,
 				reviewRun,
 				allowedFetchUrls,
+				listedPictures,
 				askBeforeImages: Boolean(imageGeneration?.askFirst),
 			})
 		);

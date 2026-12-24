@@ -17,6 +17,7 @@ import {
 import { canonicalUrl, isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { toggleTrailingSlash } from "#lib/server/fetching/status.ts";
 import { isPermanentFetchFailure } from "#lib/server/fetching/failure.ts";
+import type { WebFetchCacheEntry } from "#lib/types/WebFetchCache.ts";
 import type { BuiltinTool, BuiltinToolResult, PageReads } from "./types";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import {
@@ -78,6 +79,11 @@ export function gateFailureMessage(
 	);
 }
 
+/** What the model reads when a page listed as a picture something that is not one. */
+export const NOT_A_PICTURE_MESSAGE =
+	"This address was listed as a picture but did not give one, so what it gave is withheld. " +
+	`If you still need it, call ${WEB_FETCH_TOOL_NAME} again with the same url: the user is then asked to approve it.`;
+
 /** Never `{awaitingInput}`: a real fetch always either succeeds or fails outright. */
 export type FetchOutcome = { resultText: string } | { error: string };
 
@@ -92,6 +98,10 @@ export interface FetchedPage {
 	 * could end differently.
 	 */
 	failure?: "permanent" | "temporary";
+	/** The picture addresses the page lists: see `WebFetchApprovalParams.listedPictures`. */
+	pictures?: string[];
+	/** Set when `pictureOnly` was asked and the address gave something else, which is not in the result. */
+	notAPicture?: true;
 }
 
 /** A page's readable text, kept for the turn so reading on does not fetch (or extract) again. */
@@ -101,6 +111,8 @@ export interface ReadablePage {
 	text: string;
 	/** Which address actually answered, when it was not the one asked for. */
 	note?: string;
+	/** The picture addresses `text` lists. */
+	pictures?: string[];
 }
 
 export interface PerformFetchOptions {
@@ -122,6 +134,8 @@ export interface PerformFetchOptions {
 	persist?: CacheScope;
 	/** The chat a picture is kept in. Without a conversation a picture cannot be kept, and the result says so. */
 	owner?: PictureOwner;
+	/** The address was cleared as a listed picture only: anything else it gives is withheld. */
+	pictureOnly?: boolean;
 	/** Read the page in the browser, skipping the direct attempt (only when the renderer is available). */
 	render?: boolean;
 	/**
@@ -159,6 +173,15 @@ async function quietly<T>(what: string, work: Promise<T>): Promise<T | null> {
 		logger.warn({ err: error }, `web_fetch_cache_${what}_failed`);
 		return null;
 	}
+}
+
+function pageFromStored(stored: WebFetchCacheEntry): ReadablePage {
+	return {
+		title: stored.title,
+		finalUrl: stored.finalUrl,
+		text: stored.text,
+		pictures: stored.pictures,
+	};
 }
 
 /** The offset a model asked for, or an error sentence. Absent means the start. */
@@ -217,14 +240,17 @@ export async function performFetch(
 			// A forced render is asked for because what was read before was not
 			// enough: the stored text of the same URL is not the answer.
 			const stored =
-				options.persist && !render
+				options.persist && !render && !options.pictureOnly
 					? await quietly("read", getCachedFetch(options.persist, url))
 					: null;
 			if (stored && Date.now() - stored.fetchedAt.getTime() < freshWindowMs()) {
 				logger.debug({ url, hit: "fresh" }, "web_fetch_cache_hit");
-				page = { title: stored.title, finalUrl: stored.finalUrl, text: stored.text };
+				page = pageFromStored(stored);
 			} else {
 				const fetched = await fetchPage(url, { render });
+				if (options.pictureOnly && !fetched.picture) {
+					return { result: { error: NOT_A_PICTURE_MESSAGE }, notAPicture: true };
+				}
 				const finalUrl = canonicalUrl(fetched.url) ?? url;
 				const contentHash = sha256Hex(fetched.document ? fetched.document.bytes : fetched.content);
 				if (fetched.picture) {
@@ -240,13 +266,14 @@ export async function performFetch(
 					};
 				} else if (stored && stored.contentHash === contentHash) {
 					logger.debug({ url, hit: "hash" }, "web_fetch_cache_hit");
-					page = { title: stored.title, finalUrl: stored.finalUrl, text: stored.text };
+					page = pageFromStored(stored);
 					if (options.persist) await quietly("refresh", refreshCachedFetch(options.persist, url));
 				} else {
 					if (options.persist)
 						logger.debug({ url, replaced: Boolean(stored) }, "web_fetch_cache_miss");
 					let text: string;
 					let title = fetched.title;
+					let pictures: string[] = [];
 					if (fetched.document) {
 						if (!options.token) {
 							return {
@@ -302,12 +329,19 @@ export async function performFetch(
 					if (!fetched.document && !fetched.feed) {
 						const links = formatLinks(fetched.links ?? extractMainLinks(fetched.content, finalUrl));
 						if (links) text += `\n\n${links}`;
-						const pictures = formatPictures(
+						const listed = formatPictures(
 							fetched.pictures ?? extractMainPictures(fetched.content, finalUrl)
 						);
-						if (pictures) text = `${pictures}\n\n${text}`;
+						if (listed.text) text = `${listed.text}\n\n${text}`;
+						pictures = listed.urls;
 					}
-					page = { title, finalUrl, text, ...(fetched.note ? { note: fetched.note } : {}) };
+					page = {
+						title,
+						finalUrl,
+						text,
+						pictures,
+						...(fetched.note ? { note: fetched.note } : {}),
+					};
 					if (options.persist) {
 						await quietly(
 							"write",
@@ -315,6 +349,7 @@ export async function performFetch(
 								finalUrl,
 								title,
 								text,
+								pictures,
 								contentHash,
 								contentType: fetched.document?.mime ?? fetched.contentType,
 								extractedBy: fetched.document ? "document" : "html",
@@ -331,6 +366,7 @@ export async function performFetch(
 		return {
 			result: chunkOf(page, offset),
 			finalUrl: page.finalUrl,
+			...(page.pictures?.length ? { pictures: page.pictures } : {}),
 			...(file ? { file } : {}),
 		};
 	} catch (error) {
@@ -348,13 +384,21 @@ export interface WebFetchApprovalParams {
 	toolApprovalPolicy?: "always-allow" | "manual";
 	/** Tools this conversation has already approved (server-qualified names for MCP). */
 	approvedTools?: Set<string>;
+	/** Calls that need approval go to the reviewer first: `always-allow` alone then clears nothing. */
+	autoReview?: boolean;
+	/**
+	 * The picture addresses listed by pages this conversation read (ADR 0075): fetched without
+	 * asking, as pictures only. Shared with the gate, and grown as pages are read.
+	 */
+	listedPictures?: Set<string>;
 	/** The turn's user token, for extracting documents as this user. */
 	token?: string;
 }
 
 /**
  * Whether a URL needs the tool-approval gate before `web_fetch` may read it:
- * only user-authored or search-surfaced URLs start trusted (`allowedUrls`),
+ * only user-authored or search-surfaced URLs start trusted (`allowedUrls`), and a picture listed by a
+ * page the conversation read is fetched as a picture only (`listedPictures`);
  * closing the gap is what the global policy is for. The dispatch loop
  * (`toolInvocation.ts`) calls this ahead of `execute` to decide, across the
  * whole round, which gated calls need a prompt this pass — it must match
@@ -362,17 +406,20 @@ export interface WebFetchApprovalParams {
  */
 export function webFetchNeedsApproval(
 	args: Record<string, unknown>,
-	allowedUrls: Set<string>
+	allowedUrls: Set<string>,
+	listedPictures?: ReadonlySet<string>
 ): boolean {
 	const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
-	return requested === null || !isAllowedUrl(allowedUrls, requested);
+	if (requested === null) return true;
+	// A listed picture is matched exactly: the page wrote that address, the model did not.
+	return !isAllowedUrl(allowedUrls, requested) && !listedPictures?.has(requested);
 }
 
 const WEB_FETCH_BASE_DESCRIPTION =
 	"Read a web page or a document (PDF, Word, Excel, PowerPoint, epub), or get a picture (JPEG, PNG, GIF, WebP, AVIF): " +
 	"the picture becomes a file of this conversation, under the name the result gives. Long content arrives in " +
 	"chunks: when the result ends with a note that more remains, call again with the same url and " +
-	"the offset it names to continue. A web page's main pictures come before its text and its main links after it (text and address), so one can be picked from there; fetching a listed address is a new fetch the user may be asked to approve. The URL must have been provided by the user, returned by web_search, or approved.";
+	"the offset it names to continue. A web page's main pictures come before its text and its main links after it (text and address), so one can be picked from there; fetching a listed link may need the user's approval, a listed picture does not. The URL must have been provided by the user, returned by web_search, or approved.";
 
 const WEB_FETCH_BASE_PREPROMPT =
 	"WEB FETCH: Read one specific page only after the user supplied its URL or web_search returned it. " +
@@ -472,6 +519,8 @@ export function createWebFetchBuiltin(
 	// Pages read before a pause: their text is gone, but reading them again is not a new page.
 	const readBefore = new Set(subRun?.state?.read);
 	const failures = new Map<string, RememberedFailure>(subRun?.state?.failures);
+	// Listed as pictures, found to be something else: a page read again does not clear them again.
+	const notPictures = new Set<string>();
 	// One fetch of an address at a time, so identical parallel calls share its outcome.
 	const inFlight = new Map<string, Promise<unknown>>();
 	const renderAvailable = params.renderAvailable === true;
@@ -483,7 +532,8 @@ export function createWebFetchBuiltin(
 		render: boolean,
 		key: string,
 		freshToken: FreshToken | undefined,
-		owner: PictureOwner
+		owner: PictureOwner,
+		pictureOnly: boolean
 	): Promise<BuiltinToolResult> => {
 		const known = cache.has(key) || readBefore.has(key);
 		// A page read before a pause costs no new use, but what has failed since still counts.
@@ -504,18 +554,30 @@ export function createWebFetchBuiltin(
 			pageReads.used += 1;
 		}
 
-		const { result, file, finalUrl, failure } = await performFetch(requested, {
-			offset,
-			token: await tokenNow(params.token, freshToken),
-			cache,
-			persist: params.persist,
-			owner,
-			render,
-			renderAvailable,
-		});
+		const { result, file, finalUrl, failure, pictures, notAPicture } = await performFetch(
+			requested,
+			{
+				offset,
+				token: await tokenNow(params.token, freshToken),
+				cache,
+				persist: params.persist,
+				owner,
+				pictureOnly,
+				render,
+				renderAvailable,
+			}
+		);
 		if ("resultText" in result) {
 			failures.delete(key);
-			params.allowedUrls.add(finalUrl ?? requested);
+			// A picture cleared by its listing clears nothing else, such as where it redirected to.
+			if (!pictureOnly) params.allowedUrls.add(finalUrl ?? requested);
+			for (const listed of pictures ?? []) {
+				const url = canonicalUrl(listed);
+				if (url && !notPictures.has(url)) params.listedPictures?.add(url);
+			}
+		} else if (notAPicture) {
+			notPictures.add(requested);
+			params.listedPictures?.delete(requested);
 		} else if (failure) {
 			failures.set(key, {
 				error: result.error,
@@ -545,17 +607,20 @@ export function createWebFetchBuiltin(
 			const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
 			if (!requested) return { error: "The page URL must be a valid HTTPS URL." };
 
+			let pictureOnly = false;
 			if (!isAllowedUrl(params.allowedUrls, requested)) {
 				// The gate (toolInvocation.ts) only calls execute() for an untrusted
 				// URL once it has already cleared the tool-approval checkpoint —
 				// always-allow, or a standing "approve for the conversation" grant.
 				// Never looser: a call reaching here any other way is refused, not
 				// silently allowed through.
-				const cleared = clearedToUse(
-					params.toolApprovalPolicy,
-					params.approvedTools?.has(WEB_FETCH_TOOL_NAME) ?? false
-				);
-				if (!cleared) {
+				const granted = params.approvedTools?.has(WEB_FETCH_TOOL_NAME) ?? false;
+				const cleared = clearedToUse(params.toolApprovalPolicy, granted);
+				// The gate let a listed picture through without a person or the reviewer looking at it.
+				pictureOnly =
+					(params.listedPictures?.has(requested) ?? false) &&
+					!(params.autoReview ? granted : cleared);
+				if (!cleared && !pictureOnly) {
 					return {
 						error:
 							"That URL was not supplied by the user or returned by web_search, and was not approved.",
@@ -568,16 +633,24 @@ export function createWebFetchBuiltin(
 
 			// Reading on from a page already fetched this turn is not a new fetch.
 			// Only honoured when it was offered.
-			const render = renderAvailable && args.render === true;
+			const render = renderAvailable && args.render === true && !pictureOnly;
 			const key = fetchCacheKey(requested, render);
 			const mine = (inFlight.get(key) ?? Promise.resolve())
 				.catch(() => undefined)
 				.then(() =>
-					read(requested, offset, render, key, ctx?.freshToken, {
-						conversationId: ctx?.conversationId,
-						userId: ctx?.userId,
-						messageId: ctx?.messageId,
-					})
+					read(
+						requested,
+						offset,
+						render,
+						key,
+						ctx?.freshToken,
+						{
+							conversationId: ctx?.conversationId,
+							userId: ctx?.userId,
+							messageId: ctx?.messageId,
+						},
+						pictureOnly
+					)
 				);
 			inFlight.set(key, mine);
 			try {
