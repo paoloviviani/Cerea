@@ -88,7 +88,7 @@ export const eventSchemas = {
 		),
 	conversation: z.object({
 		conversationId: z.string(),
-		change: openEnum(["created", "renamed", "archived", "unarchived", "deleted"]),
+		change: openEnum(["created", "renamed", "moved", "archived", "unarchived", "deleted"]),
 	}),
 };
 

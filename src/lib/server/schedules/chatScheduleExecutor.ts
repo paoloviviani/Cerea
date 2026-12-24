@@ -50,6 +50,7 @@ import {
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
+import { ringChats } from "#lib/server/bus/channels.ts";
 import { logger } from "#lib/server/logger.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { validateModel, models } from "#lib/server/models.ts";
@@ -200,6 +201,7 @@ async function createChatFor(input: {
 	});
 	const id = new ObjectId(created.conversationId);
 	await collections.conversations.updateOne({ _id: id }, { $set: { title: input.title } });
+	ringChats(locals);
 	return id;
 }
 

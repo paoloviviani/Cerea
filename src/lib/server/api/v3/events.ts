@@ -331,17 +331,24 @@ function scheduleRuns(locals: App.Locals, wanted: () => boolean) {
 
 /** Every conversation of the user, so it reads the index alone and only when something says so. */
 function conversationList(locals: App.Locals) {
-	let known: Map<string, { title: string; archived: boolean }> | undefined;
+	let known: Map<string, { title: string; archived: boolean; project: string }> | undefined;
 	return {
 		async read() {
 			const rows = await collections.conversations
-				.find(ownerCondition(locals), { projection: { _id: 1, title: 1, archivedAt: 1 } })
+				// Only what the index holds, so that no document is fetched.
+				.find(ownerCondition(locals), {
+					projection: { _id: 1, title: 1, archivedAt: 1, projectId: 1 },
+				})
 				.toArray();
 			return () => {
 				const now = new Map(
 					rows.map((row) => [
 						row._id.toString(),
-						{ title: row.title, archived: Boolean(row.archivedAt) },
+						{
+							title: row.title,
+							archived: Boolean(row.archivedAt),
+							project: row.projectId?.toString() ?? "",
+						},
 					])
 				);
 				const events: Event[] = [];
@@ -353,6 +360,7 @@ function conversationList(locals: App.Locals) {
 						if (!before) changed(id, "created");
 						else {
 							if (before.title !== conv.title) changed(id, "renamed");
+							if (before.project !== conv.project) changed(id, "moved");
 							if (before.archived !== conv.archived) {
 								changed(id, conv.archived ? "archived" : "unarchived");
 							}
@@ -564,12 +572,13 @@ class UserFeed {
 		const owner = locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId };
 		// Rows of a re-keyed user ring under any of their keys.
 		const owners = locals.user ? keysOfUser(locals.user).map((userId) => ({ userId })) : [owner];
-		const chats = chatsChannel(owner);
+		// A row re-keyed to the person key rings under it, the caller's own changes under `_id`.
+		const chats = [...new Set([owner, ...owners].map(chatsChannel))];
 		const bus = getBus();
 		const connectors = owners.map(connectorsChannel);
 		const computers = owners.map(computersChannel);
 		this.offs = [
-			bus.subscribe(chats, () => (this.listChanged = true)),
+			...chats.map((channel) => bus.subscribe(channel, () => (this.listChanged = true))),
 			...connectors.map((channel) =>
 				bus.subscribe(channel, () => {
 					this.connectorsChanged = true;
@@ -583,7 +592,7 @@ class UserFeed {
 				})
 			),
 			...owners.map((o) => bus.subscribe(agentsChannel(o), () => this.ring(false))),
-			...[...new Set([...owners.flatMap(liveChannelsFor), chats])].map((channel) =>
+			...[...new Set([...owners.flatMap(liveChannelsFor), ...chats])].map((channel) =>
 				bus.subscribe(channel, () => this.ring())
 			),
 		];

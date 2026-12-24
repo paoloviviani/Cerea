@@ -47076,11 +47076,12 @@
 						"x-extensible-enum": [
 							"created",
 							"renamed",
+							"moved",
 							"archived",
 							"unarchived",
 							"deleted"
 						],
-						"description": "Known values: created, renamed, archived, unarchived, deleted. More may be added."
+						"description": "Known values: created, renamed, moved, archived, unarchived, deleted. More may be added."
 					}
 				},
 				"required": [
