@@ -333,7 +333,6 @@ test("an app runs a coding session on a real computer", async ({ browser, mockOp
 	await toConsent(page, pending.url);
 	await decide(page, "Allow");
 	await pending.finish();
-	await context.close();
 
 	// ── The computer ─────────────────────────────────────────────────────────
 	await say({ content: ["Hello", " from", " the", " machine."], finishReason: "stop" });
@@ -342,7 +341,12 @@ test("an app runs a coding session on a real computer", async ({ browser, mockOp
 		(await api("GET", "/computers")).items.find((c: Item) => c.name === machine?.name);
 	await expect.poll(async () => (await computer())?.pending, { timeout: 60_000 }).toBe(true);
 	const computerId: string = (await computer()).id;
-	await api("POST", "/computers/confirm", { id: computerId });
+	const [refused, problem] = await send("POST", "/computers/confirm", { id: computerId });
+	expect([refused, problem.code]).toEqual([403, "confirm_in_browser"]);
+	await page.goto(`${second.server}/code`);
+	await page.getByRole("button", { name: "Confirm this computer" }).click();
+	await expect.poll(async () => (await computer()).pending, { timeout: 60_000 }).toBe(false);
+	await context.close();
 	await expect.poll(async () => (await computer()).online, { timeout: 60_000 }).toBe(true);
 
 	const workspace = await api("POST", "/workspaces", { computerId, path: machine.workspace });

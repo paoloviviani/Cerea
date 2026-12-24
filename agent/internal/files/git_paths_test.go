@@ -16,6 +16,9 @@ func gitRepo(t *testing.T) (*Service, string) {
 	git(t, root, "init", "-q", "-b", "main")
 	git(t, root, "config", "user.name", "Ada")
 	git(t, root, "config", "user.email", "ada@example.test")
+	// After a large commit git tidies up in the background, still writing when the folder is removed.
+	git(t, root, "config", "gc.auto", "0")
+	git(t, root, "config", "maintenance.auto", "false")
 	write(t, root, "base", "x\n")
 	git(t, root, "add", ".")
 	git(t, root, "commit", "-q", "-m", "first")
