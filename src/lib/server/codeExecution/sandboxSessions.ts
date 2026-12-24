@@ -14,6 +14,7 @@
  * - **One call at a time per conversation**, so two runs never interleave in one interpreter.
  */
 
+import { createHash } from "node:crypto";
 import {
 	SandboxError,
 	type SandboxClient,
@@ -47,6 +48,8 @@ export interface DaemonReply {
 export interface StageFile {
 	name: string;
 	identity: string;
+	/** The attachment (by stored hash) this stands for, and whether it is that one's extracted text. */
+	attachment?: { hash: string; text?: boolean };
 	load(): Promise<Uint8Array>;
 }
 
@@ -373,7 +376,25 @@ export class SandboxSessions {
 				return { reply, outputs: [], skipped: [], ...(notice ? { notice } : {}) };
 			}
 			const { outputs, skipped } = await this.collect(session, reply);
+			await this.holdOutputs(session, outputs);
 			return { reply, outputs, skipped, ...(notice ? { notice } : {}) };
+		}
+	}
+
+	/**
+	 * A run's output under the name of a saved version staged in /mnt/data is that name's newest
+	 * content: put it there, so what is recorded as staged stays what the folder holds.
+	 */
+	private async holdOutputs(session: Session, outputs: ProducedOutput[]): Promise<void> {
+		for (const { name, bytes } of outputs) {
+			if (!session.staged.get(name)?.startsWith("output:")) continue;
+			try {
+				await this.client.putFile(session.leaseId, `data/${name}`, bytes, session.owner);
+				const sha256 = createHash("sha256").update(bytes).digest("hex");
+				session.staged.set(name, `output:${sha256}`);
+			} catch {
+				session.staged.delete(name); // staged again, from the store, before the next run
+			}
 		}
 	}
 

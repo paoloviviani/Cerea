@@ -26,12 +26,19 @@ export async function preprocessMessages(
 	 */
 	conversationMessages: Message[] = messages,
 	/** The turn's model window in tokens, when known: what "too large to inline" is judged against. */
-	contextLengthTokens?: number
+	contextLengthTokens?: number,
+	/**
+	 * Set where code runs in a server sandbox, with the turn's message: the paths are then those of
+	 * what is staged there.
+	 */
+	serverSandbox?: { messageId?: string }
 ): Promise<EndpointMessage[]> {
+	const mounts = async () =>
+		serverSandbox
+			? stagedMountNames(convId, serverSandbox.messageId)
+			: mountNamesFor(conversationMessages, convId);
 	return Promise.resolve(messages)
-		.then(async (msgs) =>
-			downloadFiles(msgs, convId, canReadImages, await mountNamesFor(conversationMessages, convId))
-		)
+		.then(async (msgs) => downloadFiles(msgs, convId, canReadImages, await mounts()))
 		.then((msgs) => markLargeContent(msgs, contextLengthTokens))
 		.then((msgs) => injectClipboardFiles(msgs))
 		.then(stripEmptyInitialSystemMessage);
@@ -51,6 +58,18 @@ export async function mountNamesFor(
 		file.type === "hash" ? [file.value, ...(file.extracted ? [file.extracted.value] : [])] : []
 	);
 	return mountPlanByHash(files, await storedSizes([...new Set(hashes)], convId));
+}
+
+async function stagedMountNames(convId: ObjectId, messageId: string | undefined) {
+	const { attachmentsToStage } = await import("../codeExecution/sandboxStage");
+	const names = new Map<string, { name: string; textName?: string }>();
+	for (const { name, attachment } of await attachmentsToStage(convId, messageId)) {
+		if (!attachment) continue;
+		const mount = names.get(attachment.hash);
+		if (!attachment.text) names.set(attachment.hash, { name });
+		else if (mount) mount.textName = name;
+	}
+	return names;
 }
 
 /**

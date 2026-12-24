@@ -1,7 +1,7 @@
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { downloadFile, storedSizes } from "#lib/server/files/downloadFile.ts";
-import { branchOf, type Branch } from "#lib/server/execution/fileVersions.ts";
+import { branchOf, onBranch, type Branch } from "#lib/server/execution/fileVersions.ts";
 import { checkAttachmentCaps, planAttachments } from "#lib/utils/execution/attachmentNames.ts";
 import type { MessageFile } from "#lib/types/Message.ts";
 import { APP_SAVED } from "#lib/utils/appEditTool.ts";
@@ -16,9 +16,10 @@ import type { StageFile } from "./sandboxSessions";
  * and `downloadFile` refuses any stored entry carrying a withholding, so a file never reaches the
  * sandbox by either door. Bytes are read only when a file is first staged (`load` is lazy).
  *
- * Where a save from the user's own app replaced an attachment, the current saved version is staged
- * under the attachment's name, within the same caps and only if no privacy rule withheld it. The
- * text extracted from the old bytes is left out then.
+ * Once a save from the user's own app is among an attachment's versions, the attachment's name
+ * holds the current stored version, whichever tool made it, within the same caps. If a privacy rule
+ * withheld that one, the newest readable stored version; the attachment's own bytes only while the
+ * attachment itself is current. The text extracted from the old bytes is left out then.
  *
  * Not staged yet: files the document tools produced (the browser mounts those too).
  */
@@ -51,9 +52,10 @@ export async function attachmentsToStage(
 
 	const staged: StageFile[] = [];
 	let total = 0;
-	const stage = (name: string, sha: string) => {
+	const stage = (name: string, sha: string, attachment: StageFile["attachment"]) => {
 		staged.push({
 			name,
+			attachment,
 			identity: `hash:${sha}`,
 			async load() {
 				const file = await downloadFile(sha, conversationId);
@@ -63,12 +65,14 @@ export async function attachmentsToStage(
 	};
 	for (const entry of plan) {
 		const newer = saved.get(entry.file.value);
+		if (newer === null) continue;
 		if (newer) {
 			if (checkAttachmentCaps(total, newer.size) !== "ok") continue;
 			total += newer.size;
 			staged.push({
 				name: entry.name,
 				identity: `output:${newer.sha256}`,
+				attachment: { hash: entry.file.value },
 				async load() {
 					const { downloadDeliverable } = await import("#lib/server/execution/deliverables.ts");
 					const file = await downloadDeliverable(conversationId, newer.sha256);
@@ -82,7 +86,7 @@ export async function attachmentsToStage(
 		// A file with no stored size cannot be fetched; one over a cap is left out, as in the browser.
 		if (size === undefined || checkAttachmentCaps(total, size) !== "ok") continue;
 		total += size;
-		stage(entry.name, entry.file.value);
+		stage(entry.name, entry.file.value, { hash: entry.file.value });
 		const text = entry.file.extracted?.value;
 		const textSize = text ? sizes.get(text) : undefined;
 		if (
@@ -92,36 +96,49 @@ export async function attachmentsToStage(
 			checkAttachmentCaps(total, textSize) === "ok"
 		) {
 			total += textSize;
-			stage(entry.textName, text);
+			stage(entry.textName, text, { hash: entry.file.value, text: true });
 		}
 	}
 	return staged;
 }
 
 /**
- * By an attachment's hash: the stored version that is current in its place and that the user saved
- * from their own app.
+ * By an attachment's hash, for names with an app's save on the branch: the stored version to hold in
+ * its place, or null when none can be read. No entry where the attachment itself is current.
  */
 async function savedOverAttachments(conversationId: ObjectId, branch: Branch | undefined) {
 	const rows = await collections.codeExecutionOutputs
 		.find({ conversationId, ...APP_SAVED })
-		.project<{ name: string; sha256: string; size: number }>({ name: 1, sha256: 1, size: 1 })
+		.project<{ name: string; messageIds?: string[] }>({ name: 1, messageIds: 1 })
 		.toArray();
-	const replaced = new Map<string, { sha256: string; size: number }>();
-	if (rows.length === 0) return replaced;
+	const replaced = new Map<string, { sha256: string; size: number } | null>();
+	const names = new Set(rows.filter((row) => onBranch(row, branch)).map((row) => row.name));
+	if (names.size === 0) return replaced;
 	const { listFileVersions } =
 		await import("#lib/server/textGeneration/builtinTools/conversationFiles.ts");
-	for (const name of new Set(rows.map((row) => row.name))) {
+	for (const name of names) {
 		const listing = await listFileVersions(conversationId, name, branch, true);
 		const current = listing?.versions.find((v) => v.current);
 		if (!listing?.attachment || current?.origin !== "output") continue;
-		const row = rows.find((r) => r.name === name && r.sha256 === current.sha256);
-		if (!row) continue;
-		const withheld = await collections.codeExecutionOutputs.findOne(
-			{ conversationId, sha256: row.sha256, withheld: { $exists: true } },
-			{ projection: { _id: 1 } }
-		);
-		if (!withheld) replaced.set(listing.attachment.file.value, row);
+		const newestFirst = listing.versions
+			.filter((v) => v.origin === "output" && v !== current)
+			.sort((a, b) => (b.becameCurrentAt ?? 0) - (a.becameCurrentAt ?? 0));
+		let held: { sha256: string; size: number } | null = null;
+		for (const { sha256 } of [current, ...newestFirst]) {
+			const withheld = await collections.codeExecutionOutputs.findOne(
+				{ conversationId, sha256, withheld: { $exists: true } },
+				{ projection: { _id: 1 } }
+			);
+			if (withheld) continue;
+			const row = await collections.codeExecutionOutputs.findOne(
+				{ conversationId, sha256 },
+				{ projection: { size: 1 } }
+			);
+			if (!row) continue;
+			held = { sha256, size: row.size };
+			break;
+		}
+		replaced.set(listing.attachment.file.value, held);
 	}
 	return replaced;
 }
