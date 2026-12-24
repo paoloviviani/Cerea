@@ -14,7 +14,11 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
-import { recordPromptOrigin, type PromptSource } from "#lib/server/code/messageOrigins.ts";
+import {
+	recordPromptOrigin,
+	recordSessionCreated,
+	type PromptSource,
+} from "#lib/server/code/messageOrigins.ts";
 import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
 import { isCustomModelId } from "#lib/utils/customModelId.ts";
 import {
@@ -186,6 +190,8 @@ export class AgentStepError extends Error {
 export async function createOrReuseSession(
 	link: MachineLink,
 	input: {
+		/** Whose computer it is: a session created here is recorded as Cerea's (ADR 0156). */
+		owner: { userId: ObjectId; deviceId: string };
 		workspaceId: string;
 		title: string;
 		modeId?: string;
@@ -205,14 +211,14 @@ export async function createOrReuseSession(
 		}
 		return session;
 	}
-	return (
-		await link.sessionCreate({
-			workspaceId: input.workspaceId,
-			title: input.title,
-			modeId: input.modeId ?? "plan",
-			...(input.modelId ? { modelId: input.modelId } : {}),
-		})
-	).session;
+	const { session } = await link.sessionCreate({
+		workspaceId: input.workspaceId,
+		title: input.title,
+		modeId: input.modeId ?? "plan",
+		...(input.modelId ? { modelId: input.modelId } : {}),
+	});
+	await recordSessionCreated({ ...input.owner, sessionId: session.id });
+	return session;
 }
 
 /**
@@ -295,7 +301,10 @@ export async function startAgentSession(
 ): Promise<Session> {
 	let session: Session;
 	try {
-		session = await createOrReuseSession(link, input);
+		session = await createOrReuseSession(link, {
+			...input,
+			owner: { userId: input.sender.userId, deviceId: input.sender.deviceId },
+		});
 	} catch (err) {
 		throw new AgentStepError("create", err);
 	}

@@ -11,6 +11,7 @@
 -->
 <script lang="ts">
 	import { m } from "#lib/paraglide/messages.js";
+	import { dropsText, pastesWords, restoresText } from "#lib/utils/pastedText.ts";
 	import { onMount, untrack } from "svelte";
 	import Modal from "#lib/components/Modal.svelte";
 	import LucideGitFork from "~icons/lucide/git-fork";
@@ -82,6 +83,14 @@
 	let targetModeId = $state(untrack(() => modeId ?? ""));
 	let targetModelId = $state(untrack(() => modelId ?? ""));
 	let prompt = $state("");
+	// Whether the prompt holds pasted or quoted text, sent with it (ADR 0156).
+	let pasted = $state(false);
+	let pastedBefore = false;
+
+	function markPasted() {
+		pasted = true;
+		pastedBefore = true;
+	}
 	/** The machine can copy this session natively (`fork`): same computer and workspace, and a
 	 * turn to stop at. The conversation then travels in the agent's own history, not a file. */
 	let nativeFork = $derived(
@@ -144,6 +153,7 @@
 		try {
 			const result = await handoffAgent(deviceId, agentId, {
 				prompt: prompt.trim(),
+				pasted,
 				// The fork always carries the conversation: without it this is not
 				// a fork but a brand-new session with no memory of the work so
 				// far, which is not what "Fork from here" promises. The route
@@ -276,6 +286,16 @@
 				rows="4"
 				placeholder={m["code.handoff.prompt_placeholder"]()}
 				bind:value={prompt}
+				onpaste={(e) => {
+					if (pastesWords(e)) markPasted();
+				}}
+				ondrop={(e) => {
+					if (dropsText(e)) markPasted();
+				}}
+				oninput={(e) => {
+					if (e.currentTarget.value === "") pasted = false;
+					else if (pastedBefore && restoresText(e)) markPasted();
+				}}
 				disabled={busy}
 			></textarea>
 

@@ -665,7 +665,17 @@ describe("agent_start", () => {
 });
 
 describe("who wrote the prompt (ADR 0156)", () => {
-	const origins = () => collections.codeMessageOrigins.find({ userId: person.user._id }).toArray();
+	const origins = () =>
+		collections.codeMessageOrigins
+			.find({ userId: person.user._id, origin: { $ne: "created" } })
+			.toArray();
+	/** The sessions Cerea recorded that it created. */
+	const created = async () =>
+		(
+			await collections.codeMessageOrigins
+				.find({ userId: person.user._id, origin: "created" })
+				.toArray()
+		).map((r) => r.sessionId);
 	const sentId = () =>
 		(ops("session.prompt").at(-1)?.args as { clientMessageId: string }).clientMessageId;
 
@@ -683,6 +693,7 @@ describe("who wrote the prompt (ADR 0156)", () => {
 		});
 		expect(rows[0].conversationId?.toString()).toBe(conversationId.toString());
 		expect(JSON.stringify(rows[0])).not.toContain("Fix the test");
+		expect(await created()).toEqual([out.sessionId]);
 	});
 
 	it("agent_send records `chat` with the conversation", async () => {
@@ -696,6 +707,8 @@ describe("who wrote the prompt (ADR 0156)", () => {
 			origin: "chat",
 		});
 		expect(rows[0].conversationId?.toString()).toBe(conversationId.toString());
+		// A session Cerea did not create is not said to be.
+		expect(await created()).toEqual([]);
 	});
 
 	it("both record the chat's own message, the turn that called the tool", async () => {

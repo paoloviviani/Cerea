@@ -1,5 +1,6 @@
 import { agentsCreate, agentsList } from "#lib/codeContract.ts";
 import { modelDrivable, modelRefusalMessage } from "#lib/server/code/agentSessions.ts";
+import { recordSessionCreated } from "#lib/server/code/messageOrigins.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { toSession } from "#lib/server/code/panel/mappers.ts";
 import { codeFallback, codeRoute } from "#lib/server/code/panel/route.ts";
@@ -29,6 +30,12 @@ export const POST = codeRoute(agentsCreate, async (ctx) => {
 			...(body.title ? { title: body.title } : {}),
 		})
 	);
+	// Cerea created it: the reviewer then knows no words reached it before Cerea's (ADR 0156).
+	await recordSessionCreated({
+		userId: ctx.device.userId,
+		deviceId: ctx.deviceId,
+		sessionId: session.id,
+	});
 	return { agent: toSession(session) };
 });
 

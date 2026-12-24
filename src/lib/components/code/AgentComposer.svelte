@@ -108,7 +108,15 @@
 	import type { AutoSetup } from "#lib/utils/autoApproval.ts";
 	import IconShield from "~icons/lucide/shield";
 	import CopyToClipBoardBtn from "#lib/components/CopyToClipBoardBtn.svelte";
-	import { clearSentComposerDraft, codeDraftKey } from "#lib/utils/composerDraft.ts";
+	import {
+		clearSentComposerDraft,
+		codeDraftKey,
+		holdDraftPasted,
+		readComposerDraft,
+		readDraftPasted,
+		writeDraftPasted,
+	} from "#lib/utils/composerDraft.ts";
+	import { pastesWords, restoresText } from "#lib/utils/pastedText.ts";
 
 	interface Props {
 		deviceId: string;
@@ -147,7 +155,8 @@
 		 * engages the column's follow and raises its pending placeholder. It
 		 * rejects when the send did not land (the view has already said why),
 		 * and the draft is kept. */
-		onsend: (text: string, files: File[]) => Promise<void>;
+		/** `pasted`: whether the text holds pasted or quoted words; absent when not known. */
+		onsend: (text: string, files: File[], pasted?: boolean) => Promise<void>;
 		/** What the picker, paste and chips accept; empty hides the picker. */
 		mimeTypes?: string[];
 		/** The session's model takes images: the picker offers "Add image(s)"
@@ -342,12 +351,14 @@
 	 * treats a paste. The mimeTypes prop already says what this session
 	 * accepts; pasted files outside it are dropped by the helper. */
 	function handlePaste(e: ClipboardEvent) {
-		const pasted = pastedAttachments(e.clipboardData, {
+		const added = pastedAttachments(e.clipboardData, {
 			mimeTypes,
 			directPaste: $settings.directPaste,
 		});
-		if (pasted.preventDefault) e.preventDefault();
-		if (pasted.files.length) files = [...files, ...pasted.files];
+		if (added.preventDefault) e.preventDefault();
+		if (added.files.length) files = [...files, ...added.files];
+		// Text that goes into the box itself; a long paste turned into a chip is a file.
+		if (!added.preventDefault && pastesWords(e)) markPasted();
 	}
 
 	// Unsent-text persistence: one draft per device+agent, kept on this
@@ -356,6 +367,39 @@
 	// one keeps it (only the success paths empty the draft below).
 	let draftKey = $derived(codeDraftKey(deviceId, agentId));
 
+	// Whether the draft holds pasted or quoted text, sent with the prompt (ADR 0156): `undefined`
+	// for a draft restored from storage that does not say. Only an emptied box clears it.
+	let pasted = $state<boolean | undefined>(false);
+	let pastedBefore = false;
+	let hadText = false;
+
+	function markPasted() {
+		pasted = true;
+		pastedBefore = true;
+		holdDraftPasted(draftKey, true);
+		writeDraftPasted(draftKey);
+	}
+
+	$effect.pre(() => {
+		const key = draftKey;
+		const stored = readDraftPasted(key);
+		pasted = stored ? true : readComposerDraft(key) !== null ? undefined : false;
+		holdDraftPasted(key, stored);
+	});
+
+	$effect(() => {
+		const has = draft !== "";
+		if (!has && hadText) {
+			pasted = false;
+			untrack(() => holdDraftPasted(draftKey, false));
+		}
+		hadText = has;
+	});
+
+	function handleComposerInput(e: Event) {
+		if (pastedBefore && e.target instanceof HTMLTextAreaElement && restoresText(e)) markPasted();
+	}
+
 	// "Ask about this" (the change review, the file viewer) leaves a quoted block
 	// for this composer: it lands in the draft, never sent by itself.
 	$effect(() => {
@@ -363,7 +407,10 @@
 		if (!composerQuotes.has(key)) return;
 		untrack(() => {
 			const quote = composerQuotes.take(key);
-			if (quote) draft = appendQuote(draft, quote);
+			if (quote) {
+				draft = appendQuote(draft, quote);
+				markPasted();
+			}
 		});
 	});
 
@@ -404,7 +451,7 @@
 		busy = true;
 		const sentKey = draftKey;
 		try {
-			await onsend(message, files);
+			await onsend(message, files, pasted);
 			// The send landed, so its text is not a draft any more, wherever the
 			// composer is by now: it may have been unmounted or moved to another
 			// agent while the send was in flight, leaving the text in storage
@@ -440,8 +487,9 @@
 		busy = true;
 		const sentKey = draftKey;
 		try {
+			const wasPasted = pasted;
 			if ((await onstop?.()) === false) return;
-			await onsend(message, files);
+			await onsend(message, files, wasPasted);
 			clearSentComposerDraft(sentKey, message);
 			if (sentKey === draftKey && draft.trim() === message) {
 				draft = "";
@@ -501,18 +549,19 @@
 			(full.origin === "project" || full.shell === true) &&
 			confirmedHash(full) !== (full.templateHash ?? "")
 		) {
-			confirming = { command: full, args };
+			confirming = { command: full, args, pasted };
 			return false;
 		}
-		await executeBackendCommand(full, args);
+		await executeBackendCommand(full, args, pasted);
 		return true;
 	}
 
-	async function executeBackendCommand(full: CodeCommand, args: string) {
+	async function executeBackendCommand(full: CodeCommand, args: string, wasPasted?: boolean) {
 		try {
 			await runAgentCommand(deviceId, agentId, {
 				name: full.name,
 				arguments: args,
+				...(wasPasted === undefined ? {} : { pasted: wasPasted }),
 				...(full.templateHash ? { templateHash: full.templateHash } : {}),
 			});
 			// The template a refused run described may have changed since the
@@ -533,7 +582,7 @@
 		const pending = confirming;
 		if (!pending) return;
 		rememberConfirmation(pending.command);
-		await executeBackendCommand(pending.command, pending.args);
+		await executeBackendCommand(pending.command, pending.args, pending.pasted);
 		confirming = null;
 	}
 
@@ -723,7 +772,7 @@
 	/** The command the confirmation sheet is open for: a project-origin or
 	 * shell-expanding command whose (name, templateHash) this device has
 	 * not confirmed yet. Everything else runs straight away. */
-	let confirming = $state<{ command: CodeCommand; args: string } | null>(null);
+	let confirming = $state<{ command: CodeCommand; args: string; pasted?: boolean } | null>(null);
 	const CONFIRMED_KEY = "code:command-confirmations:";
 
 	function confirmedHash(command: CodeCommand): string | undefined {
@@ -1017,6 +1066,7 @@
 
 <form
 	tabindex="-1"
+	oninput={handleComposerInput}
 	onsubmit={(e) => {
 		e.preventDefault();
 		void submit();

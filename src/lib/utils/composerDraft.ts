@@ -48,6 +48,18 @@ export function readComposerDraft(key: string): string | null {
 	}
 }
 
+/** Drafts this tab knows to hold pasted or quoted text. */
+const heldPasted = new Set<string>();
+
+/**
+ * While `pasted`, every save of the draft under `key` writes its marker again: another tab on the
+ * same session may have removed it.
+ */
+export function holdDraftPasted(key: string, pasted: boolean): void {
+	if (pasted) heldPasted.add(key);
+	else heldPasted.delete(key);
+}
+
 /** Stores the draft, truncated to the cap. Never throws. */
 export function writeComposerDraft(key: string, text: string): void {
 	try {
@@ -59,10 +71,27 @@ export function writeComposerDraft(key: string, text: string): void {
 		const capped =
 			text.length > COMPOSER_DRAFT_MAX_CHARS ? text.slice(0, COMPOSER_DRAFT_MAX_CHARS) : text;
 		localStorage.setItem(key, capped);
+		if (heldPasted.has(key)) writeDraftPasted(key);
 	} catch {
 		// Quota or unavailable storage: the composer keeps working, the draft
 		// just does not survive a reload.
 	}
+}
+
+/** Beside a draft's key: the draft holds pasted or quoted text. Removed with the draft. */
+const PASTED_SUFFIX = "#pasted";
+
+export function writeDraftPasted(key: string): void {
+	try {
+		if (typeof localStorage === "undefined") return;
+		localStorage.setItem(`${key}${PASTED_SUFFIX}`, "1");
+	} catch {
+		// As for the draft itself.
+	}
+}
+
+export function readDraftPasted(key: string): boolean {
+	return readComposerDraft(`${key}${PASTED_SUFFIX}`) !== null;
 }
 
 /** Drops the stored draft, e.g. after a send landed. Never throws. */
@@ -70,6 +99,7 @@ export function clearComposerDraft(key: string): void {
 	try {
 		if (typeof localStorage === "undefined") return;
 		localStorage.removeItem(key);
+		localStorage.removeItem(`${key}${PASTED_SUFFIX}`);
 	} catch {
 		// Unavailable storage: nothing stored, nothing to clear.
 	}
@@ -100,6 +130,7 @@ export function clearSentComposerDraft(key: string, sent: string): void {
  * prefix (theme, MCP selections, …) are left alone.
  */
 export function clearAllComposerDrafts(): void {
+	heldPasted.clear();
 	try {
 		if (typeof localStorage === "undefined") return;
 		for (const key of Object.keys(localStorage)) {

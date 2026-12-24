@@ -126,7 +126,13 @@ describe("the review step", () => {
 		const seen: unknown[] = [];
 		const withContext = {
 			...ask,
-			context: { userWords: "do it", targets: null, agentDid: null, modelPrompts: null },
+			context: {
+				userWords: "do it",
+				requestsKnown: false,
+				targets: null,
+				agentDid: null,
+				modelPrompts: null,
+			},
 		};
 		const decision = decide(
 			"interactive",
