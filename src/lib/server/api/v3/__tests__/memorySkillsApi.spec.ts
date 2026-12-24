@@ -279,3 +279,47 @@ describe("skills", () => {
 		expect(await collections.skills.countDocuments({ _id: new ObjectId(params.id) })).toBe(1);
 	});
 });
+
+describe("one skill name written twice at once", () => {
+	const content = (name: string) => `---\nname: ${name}\ndescription: D.\n---\nBody.`;
+	const create = (name: string) =>
+		ask(owner.app, skills.POST, "/api/v3/skills", {
+			method: "POST",
+			body: { content: content(name) },
+		});
+	const zipped = (name: string) => {
+		const form = new FormData();
+		const zip = zipSync({ "SKILL.md": strToU8(content(name)) });
+		form.set("file", new File([new Uint8Array(zip)], "s.zip"));
+		return ask(owner.app, importing.POST, "/api/v3/skills/import", { method: "POST", body: form });
+	};
+
+	const expectOneRefused = (answers: { status: number; body: { code?: string } }[]) => {
+		const refused = answers.filter((answer) => answer.status >= 300);
+		expect(refused).toHaveLength(1);
+		expect(refused[0].status).toBe(409);
+		expect(refused[0].body.code).toBe("conflict");
+	};
+
+	it("answers conflict on create, import and rename", async () => {
+		for (let round = 0; round < 8; round++) {
+			expectOneRefused(await Promise.all([create(`made-${round}`), create(`made-${round}`)]));
+			expectOneRefused(await Promise.all([zipped(`zip-${round}`), zipped(`zip-${round}`)]));
+			const ids = [
+				(await create(`from-a-${round}`)).body.id as string,
+				(await create(`from-b-${round}`)).body.id as string,
+			];
+			expectOneRefused(
+				await Promise.all(
+					ids.map((id) =>
+						ask(owner.app, skill.PATCH, `/api/v3/skills/${id}`, {
+							method: "PATCH",
+							params: { id },
+							body: { content: content(`to-${round}`) },
+						})
+					)
+				)
+			);
+		}
+	});
+});

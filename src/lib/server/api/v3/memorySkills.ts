@@ -98,6 +98,10 @@ export async function skillWrite<T>(work: () => Promise<T>): Promise<T> {
 		return await work();
 	} catch (err) {
 		if (err instanceof SkillNameTakenError) throw new ApiProblem("conflict", err.message);
+		// Two writes of one name at once both find it free; the unique index refuses the second.
+		if ((err as { code?: number }).code === 11000) {
+			throw new ApiProblem("conflict", "You already have a skill with this name.");
+		}
 		if (err instanceof SkillValidationError) {
 			if (err.message === "skill not found") {
 				throw new ApiProblem("not_found", "No such skill.");
