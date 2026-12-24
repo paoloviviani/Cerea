@@ -48,6 +48,7 @@ import {
 	type SubagentRow,
 } from "#lib/code/sessionRow.ts";
 import type { AgentModelItem } from "#lib/api/v3/agentSessions.ts";
+import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
 import type { getAgentProfilesEndpoint } from "#lib/api/v3/agentSettings.ts";
 import type { getAgentRulesEndpoint } from "#lib/api/v3/agentApprovals.ts";
 import type {
@@ -302,7 +303,11 @@ async function sessionList(
 	} catch (err) {
 		throw panelRefusal(err);
 	}
-	return { agents: rows.map(sessionRow), ...(complete ? {} : { complete }) };
+	// The pages come in the order of the ids: the last used comes first here.
+	const agents = rows
+		.map(sessionRow)
+		.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+	return { agents, ...(complete ? {} : { complete }) };
 }
 
 /** Coding sessions in one workspace. Live on the daemon; never cached here. */
@@ -538,10 +543,10 @@ export async function messageArrived(
 	messageId: string
 ): Promise<boolean> {
 	try {
-		const { items } = await agentV3<{ items: Array<{ id: string }> }>(
+		const { items } = await agentV3<{ items: AgentMessage[] }>(
 			`/agents/messages?${where(deviceId, { agentId, limit: "50" })}`
 		);
-		return items.some((item) => item.id === messageId);
+		return items.some((item) => item.messageId === messageId);
 	} catch {
 		return false;
 	}
@@ -575,10 +580,22 @@ async function send(
 export async function runAgentCommand(
 	deviceId: string,
 	agentId: string,
-	input: { name: string; arguments: string; messageId?: string; templateHash?: string }
+	input: {
+		name: string;
+		arguments: string;
+		messageId?: string;
+		templateHash?: string;
+		pasted?: boolean;
+	}
 ): Promise<{ ok: boolean }> {
-	const { messageId = crypto.randomUUID(), ...command } = input;
-	return send(deviceId, agentId, messageId, { command }, agentsCommand.bodyError);
+	const { messageId = crypto.randomUUID(), pasted, ...command } = input;
+	return send(
+		deviceId,
+		agentId,
+		messageId,
+		{ command, ...(pasted === undefined ? {} : { pasted }) },
+		agentsCommand.bodyError
+	);
 }
 
 /**
@@ -685,13 +702,19 @@ export async function sendFollowUp(
 	/** The client's own id for the user message this creates. */
 	messageId: string = crypto.randomUUID(),
 	/** Files already up at `/api/v3/uploads`. */
-	uploads: string[] = []
+	uploads: string[] = [],
+	/** Whether the text holds pasted or quoted words; absent when not known (ADR 0156). */
+	pasted?: boolean
 ): Promise<{ ok: boolean }> {
 	return send(
 		deviceId,
 		agentId,
 		messageId,
-		{ text, ...(uploads.length ? { uploads } : {}) },
+		{
+			text,
+			...(uploads.length ? { uploads } : {}),
+			...(pasted === undefined ? {} : { pasted }),
+		},
 		agentsMessages.bodyError
 	);
 }
@@ -973,6 +996,7 @@ export async function handoffAgent(
 		modeId?: string;
 		modelId?: string;
 		uptoMessageId?: string;
+		pasted?: boolean;
 		/** A native fork on the same computer and workspace (capability `fork`). */
 		native?: boolean;
 	}

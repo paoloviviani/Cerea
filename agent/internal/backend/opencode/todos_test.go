@@ -103,7 +103,7 @@ func TestTranscriptTodosFromLatestTodowrite(t *testing.T) {
 // the config layer, and the floor still never names todowrite at the top level
 // or in a subagent block.
 func TestChildEnvEnablesTodoToolAndFloorStaysClean(t *testing.T) {
-	env, err := childEnv(Config{Env: []string{"PATH=/bin"}, BackgroundSubagents: true}, nil)
+	env, err := childEnv(Config{Env: []string{"PATH=/bin"}, BackgroundSubagents: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestChildEnvEnablesTodoToolAndFloorStaysClean(t *testing.T) {
 		t.Fatalf("no experimental.todo in the content layer: %v", content)
 	}
 
-	body, err := floorBackend(true).floorConfig(todoToolConfig(), nil, nil)
+	body, err := floorBackend(true).floorConfig(todoToolConfig(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

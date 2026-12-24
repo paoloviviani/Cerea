@@ -1,8 +1,10 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"galopin/internal/backend"
 	"galopin/internal/permrules"
@@ -181,8 +183,8 @@ func TestPassthroughP6TightenedCeilingRestartsAndDenies(t *testing.T) {
 	}
 }
 
-// The pending ask of a session dies with the restart, and no client is left
-// holding a card for it.
+// The pending ask of a session dies with its opencode process, and no client is
+// left holding a card for it.
 func TestPassthroughRestartWithdrawsPendingAsks(t *testing.T) {
 	r := newPermRig(t, permRigOpts{file: map[string]any{"edit": "ask"}})
 	s := r.session("restart", "")
@@ -191,8 +193,16 @@ func TestPassthroughRestartWithdrawsPendingAsks(t *testing.T) {
 		t.Fatal("no ask")
 	}
 	// A restart of opencode (a crash, an upgrade) kills what it held in memory.
-	if err := r.oc.RestartForPolicy(r.ctx); err != nil {
+	proc, err := os.FindProcess(int(r.pid()))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if err := proc.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for r.mat.PendingPermissions(s.ID) != 0 && time.Now().Before(deadline) {
+		time.Sleep(200 * time.Millisecond)
 	}
 	if n := r.mat.PendingPermissions(s.ID); n != 0 {
 		t.Errorf("pending = %d after the restart, want the dead ask withdrawn", n)

@@ -137,7 +137,6 @@ export const autoApprovalSchema = z
 				defaultInstructions: z.string(),
 				top: z.string(),
 				bottom: z.string(),
-				example: z.object({ command: z.string(), input: z.string() }),
 				exampleWithContext: z.object({ command: z.string(), input: z.string() }),
 			})
 			.describe("The fixed text around `instructions`, to show the user."),

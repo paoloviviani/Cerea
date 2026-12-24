@@ -21,6 +21,7 @@ import {
 	unrevertAgent,
 } from "#lib/codeApi.ts";
 import { codeReauth, resetCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
 import { answers, problem, stubFetch } from "./__tests__/fetch.ts";
 
 afterEach(() => {
@@ -57,6 +58,15 @@ describe("the session list", () => {
 		expect(list.agents.map((row) => row.id)).toEqual(["a", "b"]);
 		expect(list.complete).toBe(false);
 		expect(calls[1].url).toContain("cursor=n");
+	});
+
+	it("puts the last used first, whatever the order of the pages", async () => {
+		const used = (id: string, day: number) => agent(id, { updatedAt: `2026-01-0${day}T00:00:00Z` });
+		stubFetch(
+			answers({ items: [used("a", 2), used("b", 4)], nextCursor: "n", complete: true }),
+			answers({ items: [used("c", 3)], nextCursor: null, complete: true })
+		);
+		expect((await listAgents("d1")).agents.map((row) => row.id)).toEqual(["b", "c", "a"]);
 	});
 
 	it("gives a row the words the tree reads", async () => {
@@ -242,7 +252,20 @@ describe("refusals read as they did", () => {
 });
 
 describe("a send whose answer was lost", () => {
-	const arrived = (...ids: string[]) => answers({ items: ids.map((id) => ({ id })) });
+	/** A session's messages: `id` is the engine's own, `messageId` the sender's. */
+	const arrived = (...ids: string[]) =>
+		answers({
+			items: ids.map((messageId): AgentMessage => ({
+				id: `engine-${messageId}`,
+				role: "user",
+				createdAt: "2026-01-01T00:00:00.000Z",
+				parts: [],
+				files: [],
+				children: [],
+				updates: [],
+				messageId,
+			})),
+		});
 	const lost = () => problem(504, "computer_did_not_answer", "No answer.");
 
 	it("has succeeded when the session holds the message, and is not sent again", async () => {
@@ -272,5 +295,14 @@ describe("a send whose answer was lost", () => {
 			command: { name: "t", arguments: "" },
 			messageId: expect.any(String),
 		});
+	});
+
+	it("says whether the text was pasted, for a message and for a command", async () => {
+		const calls = stubFetch(answers({ messageId: "x" }, 202), answers({ messageId: "y" }, 202));
+		await sendFollowUp("d1", "a1", "hi", "m1", [], true);
+		await runAgentCommand("d1", "a1", { name: "t", arguments: "", pasted: false });
+		expect(calls[0].body).toMatchObject({ text: "hi", pasted: true });
+		expect(calls[1].body).toMatchObject({ pasted: false });
+		expect(calls[1].body).not.toHaveProperty("command.pasted");
 	});
 });

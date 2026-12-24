@@ -34,5 +34,5 @@ export async function agentV3<T = void>(path: string, options?: CodeV3Options): 
 export function mayHaveArrived(err: unknown): boolean {
 	if (!(err instanceof CodeApiError)) return true;
 	if (err.code === undefined) return err.status >= 500;
-	return err.code === "computer_did_not_answer" || err.code === "upstream_error";
+	return ["computer_did_not_answer", "upstream_error", "internal"].includes(err.code);
 }

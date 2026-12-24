@@ -10,6 +10,45 @@ describe("the static escalate list", () => {
 		expect(r("edit", "/home/u/.config/opencode/opencode.json")).toMatch(/configuration/);
 		expect(r("bash", "galopin policy set --limit command=run")).toMatch(/configuration/);
 	});
+	it("galopin's temporary folder and a search for its name are not its configuration", () => {
+		for (const p of [
+			"/run/user/1000/galopin/opencode-tmp",
+			"tail -n 20 /run/user/1000/galopin/opencode-tmp/opencode/stage.log",
+			'cat "$XDG_RUNTIME_DIR/galopin/opencode-tmp/x.log"',
+			"cat ${XDG_RUNTIME_DIR}/galopin/opencode-tmp/x.log",
+			"sh -c 'cat ~/.cache/galopin/opencode-tmp/a.txt'",
+			"/Users/u/Library/Caches/galopin/opencode-tmp/a.txt",
+			"ps aux | grep -i galopin | grep -v grep",
+			"pgrep -a -f 'galopin'; echo done",
+			"grep galopin /var/log/syslog",
+			"sh -c 'pgrep -af galopin'",
+			"grep --color=never -i Galopin x",
+			"systemctl --user status galopin",
+			"journalctl --user -u galopin -n 50",
+			"cat /home/galopin/.cache/galopin/opencode-tmp/x.log",
+			"ls /home/galopin/work",
+		]) {
+			expect(r("bash", p), p).toBeNull();
+		}
+		expect(r("edit", "/run/user/1000/galopin/opencode-tmp/x.log")).toBeNull();
+	});
+	it("its configuration beside them, or reached through them, still is", () => {
+		for (const p of [
+			"/home/u/.config/galopin/opencode-tmp/x",
+			"/run/user/1000/galopin/policy.json",
+			"/run/user/1000/galopin/opencode-tmp-old/x",
+			"cat ~/.cache/galopin/opencode-tmp/../../../.ssh/x",
+			"cat /run/user/1000/galopin/opencode-tmp/x; cat ~/.config/galopin/policy.json",
+			"cat ~/.cache/galopin/opencode-tmp/x ~/.local/share/opencode/auth.json",
+			"grep galopin ~/.config/galopin/policy.json",
+			"command -v rg\ngalopin policy set --limit command=run",
+			"cat /home/galopin/.config/galopin/policy.json",
+			"ls /run/user/1000/galopin/opencode-tmp/..;",
+			"ps aux | grep galopin; galopin policy set --limit command=run",
+		]) {
+			expect(r("bash", p), p).toMatch(/configuration/);
+		}
+	});
 	it("secrets are not on the list, for any tool: the user's rows route them", () => {
 		for (const [t, p] of [
 			["read", "/w/.env"],
@@ -147,8 +186,13 @@ describe("the static escalate list", () => {
 			".".repeat(100_000) + "x",
 			"a.env.".repeat(20_000),
 			".config/".repeat(20_000),
+			"grep ".repeat(20_000),
+			"grep" + " ".repeat(100_000) + "x",
+			"grep " + "-i ".repeat(30_000),
+			"/.cache/galopin/opencode-tmp/".repeat(4_000),
 		]) {
 			namesSecretFile([p]);
+			r("bash", p);
 		}
 		expect(Date.now() - start).toBeLessThan(1000);
 	});

@@ -53,6 +53,8 @@ export interface AgentConsumeContext {
 	/** A `queued` side-channel frame arrived: the whole list of follow-ups the machine
 	 * is holding for the running turn (empty: none). Same discipline as `onUsage`. */
 	onQueued?: (queued: AgentQueuedUpdate["queued"]) => void;
+	/** The transcript shows a message sent from here, by the id it was sent with. */
+	onUserMessage?: (messageId: string) => void;
 	/** A `compaction` side-channel frame arrived. Same discipline as `onUsage`. */
 	onCompaction?: (update: AgentCompactionUpdate) => void;
 	/** A `childActivity` side-channel frame arrived: a subagent of this
@@ -340,6 +342,7 @@ export async function consumeAgentUpdates(
 				break;
 			}
 			case "user": {
+				if (update.messageId) ctx.onUserMessage?.(update.messageId);
 				if (repeatedUserId !== undefined) {
 					repeatedUserId = undefined;
 					break;

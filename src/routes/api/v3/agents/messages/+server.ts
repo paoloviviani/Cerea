@@ -4,8 +4,11 @@ import {
 	withdrawAgentMessageEndpoint,
 } from "#lib/api/v3/agentSessions.ts";
 import { listAgentMessagesEndpoint } from "#lib/api/v3/agentTimeline.ts";
-import { callOp } from "#lib/server/code/panel/errors.ts";
-import { promptSession, runSessionCommand } from "#lib/server/code/panel/sessions.ts";
+import {
+	promptSession,
+	runSessionCommand,
+	withdrawPrompt,
+} from "#lib/server/code/panel/sessions.ts";
 import { agentRoute } from "#lib/server/api/v3/agentRoute.ts";
 import { surelyNotSent, takenFiles } from "#lib/server/api/v3/agentSessions.ts";
 import { agentMessages } from "#lib/server/api/v3/agentTimeline.ts";
@@ -41,6 +44,7 @@ export const POST = agentRoute(
 		const sending = {
 			messageId,
 			appSignInId: locals.appSignIn?.id,
+			pasted: body.pasted,
 			attachments: files.attachments,
 		};
 		try {
@@ -64,8 +68,9 @@ export const POST = agentRoute(
 	}
 );
 
-export const DELETE = agentRoute(withdrawAgentMessageEndpoint, async ({ link, query }) => {
-	await callOp(() => link.sessionDequeue({ sessionId: query.agentId, id: query.messageId }));
+export const DELETE = agentRoute(withdrawAgentMessageEndpoint, async (ctx) => {
+	const { device, deviceId, link, query } = ctx;
+	await withdrawPrompt(link, deviceId, device, query.agentId, query.messageId);
 	return undefined;
 });
 

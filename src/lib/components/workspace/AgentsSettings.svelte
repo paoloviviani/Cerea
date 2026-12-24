@@ -57,7 +57,7 @@
 		defaultInstructions: string;
 		top: string;
 		bottom: string;
-		example: { command: string; input: string };
+		exampleWithContext: { command: string; input: string };
 	}
 
 	let loading = $state(true);
@@ -655,11 +655,13 @@
 								<h4 class="text-sm font-medium">{m["workspace.agents.sees_title"]()}</h4>
 								<p class="text-xs text-ink-muted">{m["workspace.agents.sees_detail"]()}</p>
 								<p class="text-xs text-ink-muted">
-									{m["workspace.agents.sees_example"]({ command: frame.example.command })}
+									{m["workspace.agents.sees_example"]({
+										command: frame.exampleWithContext.command,
+									})}
 								</p>
 								<pre
 									class="{FRAME} rounded-md break-words whitespace-pre-wrap"
-									data-testid="agents-sees-example">{frame.example.input}</pre>
+									data-testid="agents-sees-example">{frame.exampleWithContext.input}</pre>
 							</div>
 						</div>
 					</details>

@@ -990,7 +990,11 @@
 						onAbort: () => abort.abort(),
 						onTurnEvent: () => (pending = false),
 						onUsage: (u) => (usage = keepReportedUsage(usage, u)),
-						onQueued: (q) => (queued = q),
+						onQueued: (q) => {
+							queued = q;
+							for (const entry of q) arrived(entry.id);
+						},
+						onUserMessage: arrived,
 						onCompaction: (c) => (lastCompaction = c),
 						onStreamNotice: (message) => (streamNotice = message ?? null),
 						onChildActivity: (childId) => noteChildActivity(childId),
@@ -1256,8 +1260,9 @@
 		await revertAgent(deviceId, agentId, userMessageId);
 		rollback = null;
 		restartStream();
-		// A refused resend is already on the banner; nothing else to keep here.
-		await handleSend(text).catch(() => undefined);
+		// A refused resend is already on the banner; nothing else to keep here. Its text is quoted
+		// from the transcript, whoever wrote it first (ADR 0156).
+		await handleSend(text, [], true).catch(() => undefined);
 	}
 
 	let loading = $derived(isConversationGenerationActive(messages));
@@ -1580,7 +1585,7 @@
 	// strip simply carries the pills.
 	let workspaceName = $derived(workspace?.name ?? "");
 
-	async function handleSend(text: string, files: File[] = []) {
+	async function handleSend(text: string, files: File[] = [], pasted?: boolean) {
 		// The composer already refuses to submit on a known-expired
 		// enrollment; this is the backstop for a send that raced ahead of
 		// the probe's answer (Enter fired before `enrollmentExpired` landed).
@@ -1594,7 +1599,7 @@
 		// The send is the request to see the exchange — same contract as chat.
 		column?.notifySend();
 		try {
-			await deliver(text, files);
+			await deliver(text, files, pasted);
 		} catch (err) {
 			pending = false;
 			// A 401 here is the forwarder's own word that the daemon's
@@ -1613,7 +1618,12 @@
 	 * uses the same id, so that it is never sent twice. */
 	let unanswered: { key: string; messageId: string } | null = null;
 
-	async function deliver(text: string, files: File[]) {
+	/** The session shows it: the same words sent later are a message of their own. */
+	function arrived(messageId: string) {
+		if (unanswered?.messageId === messageId) unanswered = null;
+	}
+
+	async function deliver(text: string, files: File[], pasted?: boolean) {
 		const [computer, session] = [deviceId, agentId];
 		const key = JSON.stringify([
 			computer,
@@ -1629,6 +1639,7 @@
 				(await messageArrived(computer, session, again)))
 		) {
 			unanswered = null;
+			pending = false;
 			return;
 		}
 		const messageId = again ?? crypto.randomUUID();
@@ -1636,7 +1647,7 @@
 		try {
 			// Files go up first; the message takes them.
 			if (files.length) uploads = await uploadFiles(files);
-			await sendFollowUp(computer, session, text, messageId, uploads);
+			await sendFollowUp(computer, session, text, messageId, uploads, pasted);
 			uploadsSent(uploads);
 			unanswered = null;
 		} catch (err) {
