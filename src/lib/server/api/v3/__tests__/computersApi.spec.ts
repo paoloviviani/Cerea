@@ -327,6 +327,16 @@ describe("GET /computers?include=agents", () => {
 		expect(plain.agents).not.toHaveProperty("detail");
 	});
 
+	it("lists a computer whose row has no sign-in state", async () => {
+		const agent = await machine("agent", full);
+		await db().codeDevices.updateOne(
+			{ _id: new ObjectId(agent.id) },
+			{ $set: { credentialState: null as never } }
+		);
+		const [computer] = await withAgents();
+		expect(computer.agents.detail?.credential).toBe("ok");
+	});
+
 	it("gives the web's own session what only its pages show", async () => {
 		await machine("agent", full);
 		await db().sessions.updateMany({ userId: owner.user._id }, { $set: { authTime: new Date() } });

@@ -122,7 +122,8 @@ export function agentDetail(device: CodeDevice, { web = false } = {}): Detail {
 			agentTools: policy?.agentTools ?? "allowed",
 			permissionCeiling: ceilingOfPolicy(policy),
 		},
-		credential: device.credentialState,
+		// A row without a state, written by hand or by an old version, must not fail the whole list.
+		credential: device.credentialState ?? "ok",
 		...(runMode ? { runMode } : {}),
 		...(device.cloudEnvironmentId
 			? { cloudEnvironmentId: device.cloudEnvironmentId.toString() }
