@@ -9,7 +9,7 @@
  *
  * Removing takes any of the caller's own computers, one that runs coding agents included, the
  * same way the Agents sidebar does (`code/removeDevice.ts`). Only a cloud environment's computer
- * is refused: it is deleted from the Agents sidebar together with its container.
+ * is refused: it is deleted from the sidebar (Computers) together with its container.
  */
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
@@ -66,7 +66,7 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 	const removed = await removeOwnedDevice(userId, device._id.toString(), { refuseCloud: true });
 	if (!removed.ok) {
 		if (removed.reason === "cloud_environment") {
-			error(409, "This is a cloud environment. Delete it from the Agents sidebar.");
+			error(409, "This is a cloud environment. Delete it under Computers in the sidebar.");
 		}
 		error(404, "No such computer.");
 	}

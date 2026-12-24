@@ -1,6 +1,8 @@
 /** Selecting several projects to delete them: only the ones the person owns can be ticked. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { get } from "svelte/store";
+import { projectsRevision } from "#lib/stores/projectsRevision.ts";
 import ProjectsManager from "./ProjectsManager.svelte";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 
@@ -70,6 +72,41 @@ describe("Projects list selection", () => {
 		expect(deleted[0]).toMatch(/\/api\/v2\/projects\/p1$/);
 		await vi.waitFor(() => expect(text()).not.toContain("Alpha"));
 		expect(text()).toContain("Beta");
+	});
+
+	it("reads projects again once after deleting several", async () => {
+		const deleted: string[] = [];
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (init?.method === "DELETE") {
+				deleted.push(String(input));
+				return Response.json({});
+			}
+			return Response.json({
+				data: [project("p1", "Alpha", true), project("p2", "Beta", true)],
+			});
+		});
+		await renderWithApp(ProjectsManager, {} as never);
+		await vi.waitFor(() => expect(text()).toContain("Alpha"));
+		byTestId("projects-select").click();
+		await vi.waitFor(() =>
+			expect(document.body.querySelectorAll('[data-testid="projects-row-check"]')).toHaveLength(2)
+		);
+		for (const box of document.body.querySelectorAll<HTMLInputElement>(
+			'[data-testid="projects-row-check"]'
+		)) {
+			box.click();
+		}
+		await vi.waitFor(() => expect(text()).toContain("2 selected"));
+		byTestId("projects-bulk-delete").click();
+		await vi.waitFor(() => expect(text()).toContain("Delete 2 projects"));
+		const revision = get(projectsRevision);
+		[...document.body.querySelectorAll("button")]
+			.filter((b) => b.textContent?.trim() === "Delete")
+			.at(-1)
+			?.click();
+		await vi.waitFor(() => expect(text()).not.toContain("Alpha"));
+		expect(deleted).toHaveLength(2);
+		expect(get(projectsRevision)).toBe(revision + 1);
 	});
 
 	it("draws each project card as one box, with its border around the whole body", async () => {

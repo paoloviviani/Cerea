@@ -203,7 +203,7 @@ test.describe("/code composer at 390×844", () => {
 		expect(modelBox.y).toBeGreaterThan(boxes[0].y + boxes[0].height);
 
 		// The `+`, ring and send sit inside the viewport; the pill group
-		// between them is free to run past it (it scrolls, checked below).
+		// between them scrolls if it has to (at 390px it does not, checked below).
 		for (const locator of [attach, ring, send]) {
 			const b = await box(locator);
 			expect(b.x + b.width).toBeLessThanOrEqual(390 + 0.5);
@@ -215,6 +215,12 @@ test.describe("/code composer at 390×844", () => {
 		const selectorBox = await box(selector);
 		expect(selectorBox.height).toBeLessThanOrEqual(32);
 		await expect(selector.getByRole("radio")).toHaveText(["Plan", "Ask", "Auto", "Allow"]);
+		// All four steps and the shield fit: nothing of "Allow" is clipped at 390px.
+		const overflow = await selector.evaluate((el) => {
+			const row = el.parentElement as HTMLElement;
+			return row.scrollWidth - row.clientWidth;
+		});
+		expect(overflow).toBeLessThanOrEqual(0);
 
 		// The model name itself truncates rather than pushing the row wider
 		// (the pill's own bounding box also carries the

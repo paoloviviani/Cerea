@@ -214,7 +214,7 @@
 		try {
 			await revokeLocalMachine(machine.id);
 			if (machine.mode === "agent") {
-				// The Agents sidebar lists it too: gone there now, then re-read as the sidebar does.
+				// The sidebar lists it too: gone there now, then re-read as the sidebar does.
 				dropCodeDevice(machine.id);
 				dropCachedTree(machine.id);
 				void refreshCodeDevices();

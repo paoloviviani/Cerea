@@ -167,7 +167,7 @@ versions; files have their own **Download**. Files older than the retention peri
 ### Archive or delete a helper or task { #archive-or-delete }
 
 The **⋯** menu of a helper or background task appears once it has finished. Cancel a task that is
-still working first.
+still working first. You can also ask the assistant in the chat to archive, restore or delete them.
 
 - **Archive** takes it off the list. It moves under **Archived**, at the end of the panel, where you
   can open it, **Unarchive** it or delete it. A task the assistant continues returns to the list by

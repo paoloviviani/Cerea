@@ -36,10 +36,13 @@ async function ownSubAgent(
 }
 
 /**
- * A 409 for one that still has work to do: its transcript is being written, or it is paused on an
+ * Whether it still has work to do: its transcript is being written, or it is paused on an
  * approval, in a turn that is alive. What a dead or abandoned turn left open is finished.
  */
-async function refuseUnfinished(conversationId: ObjectId, uuid: string): Promise<void> {
+export async function isSubAgentUnfinished(
+	conversationId: ObjectId,
+	uuid: string
+): Promise<boolean> {
 	const open =
 		(await collections.subAgentRuns.findOne(
 			{ conversationId, toolUuid: uuid, status: { $in: ["waiting", "answered", "running"] } },
@@ -49,9 +52,40 @@ async function refuseUnfinished(conversationId: ObjectId, uuid: string): Promise
 			{ conversationId, uuid, status: { $in: ["running", "waiting"] } },
 			{ projection: { messageId: 1 } }
 		));
-	if (open && (await isTurnAlive(conversationId, open.messageId)).alive) {
+	return !!open && (await isTurnAlive(conversationId, open.messageId)).alive;
+}
+
+async function refuseUnfinished(conversationId: ObjectId, uuid: string): Promise<void> {
+	if (await isSubAgentUnfinished(conversationId, uuid)) {
 		error(409, "This sub-agent has not finished");
 	}
+}
+
+/**
+ * Mark it archived or bring it back. The caller has checked that the chat is the user's, that the
+ * sub-agent is one of its own and, to archive it, that it has finished.
+ */
+export async function markSubAgentArchived(
+	conversationId: ObjectId,
+	uuid: string,
+	archived: boolean
+): Promise<void> {
+	await collections.conversations.updateOne(
+		{ _id: conversationId },
+		archived ? { $addToSet: { archivedSubAgents: uuid } } : { $pull: { archivedSubAgents: uuid } }
+	);
+}
+
+/** Delete a finished sub-agent's transcript and mark it deleted. Same checks left to the caller. */
+export async function eraseSubAgent(conversationId: ObjectId, uuid: string): Promise<void> {
+	// The content first: if that fails the row is still there to delete again.
+	await collections.subAgentTranscripts.deleteOne({ conversationId, uuid });
+	// A finished pause keeps the thread it had for up to a week.
+	await collections.subAgentRuns.deleteMany({ conversationId, toolUuid: uuid });
+	await collections.conversations.updateOne(
+		{ _id: conversationId },
+		{ $addToSet: { deletedSubAgents: uuid }, $pull: { archivedSubAgents: uuid } }
+	);
 }
 
 export async function setSubAgentArchived(
@@ -64,10 +98,7 @@ export async function setSubAgentArchived(
 	const { _id, deleted } = await ownSubAgent(locals, conversationId, uuid);
 	if (deleted) error(404, "Sub-agent not found");
 	if (archived) await refuseUnfinished(_id, uuid);
-	await collections.conversations.updateOne(
-		{ _id },
-		archived ? { $addToSet: { archivedSubAgents: uuid } } : { $pull: { archivedSubAgents: uuid } }
-	);
+	await markSubAgentArchived(_id, uuid, archived);
 }
 
 export async function deleteSubAgent(
@@ -77,12 +108,5 @@ export async function deleteSubAgent(
 ): Promise<void> {
 	const { _id } = await ownSubAgent(locals, conversationId, uuid);
 	await refuseUnfinished(_id, uuid);
-	// The content first: if that fails the row is still there to delete again.
-	await collections.subAgentTranscripts.deleteOne({ conversationId: _id, uuid });
-	// A finished pause keeps the thread it had for up to a week.
-	await collections.subAgentRuns.deleteMany({ conversationId: _id, toolUuid: uuid });
-	await collections.conversations.updateOne(
-		{ _id },
-		{ $addToSet: { deletedSubAgents: uuid }, $pull: { archivedSubAgents: uuid } }
-	);
+	await eraseSubAgent(_id, uuid);
 }

@@ -8,7 +8,7 @@
  * `E2E_APP_BASE` too (set it to `/chat` in the environment) — live serves
  * Cerea behind that base path.
  */
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { ObjectId } from "mongodb";
 import { seedUser } from "./machineHarness";
 import type { Db } from "mongodb";
@@ -55,7 +55,7 @@ test("removing a paired device sends a real DELETE and the row goes away", async
 	});
 
 	await page.goto(`${E2E_APP_BASE}/code`);
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 	await expect(page.getByText("real e2e box")).toBeVisible();
 
 	// The machine's ⋯ menu holds the removal (no trash on the row any more).
@@ -92,7 +92,7 @@ test("rejecting a pending device sends a real DELETE and the row goes away", asy
 	});
 
 	await page.goto(`${E2E_APP_BASE}/code`);
-	await page.getByRole("button", { name: "Agents", exact: true }).click();
+	await openComputers(page);
 	await expect(page.getByText("real e2e box")).toBeVisible();
 
 	await page.getByTitle("Reject this computer").click();

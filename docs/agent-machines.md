@@ -5,7 +5,7 @@
     Pair your own computer and drive a coding agent on it from the chat. If you
     run the deployment, see [Running the Agents panel](code-panel.md).
 
-The **Agents** panel in the sidebar drives coding agents that run **on your own
+**Computers** in the sidebar drives coding agents that run **on your own
 computer**. Your code stays there. The agent sends what it needs to the model
 through your gateway, and the chat shows you files and changes as you look at
 them.
@@ -22,7 +22,7 @@ group has to be allowed to use them.
 ![The Pair a computer dialog with the command to run on the computer.](assets/screenshots/agents-pair-dialog.webp)
 
 1. **Sign in to the chat once.** Pairing identifies you by the same account.
-2. **Copy the command.** In the sidebar, open **Agents** and click **Pair** (or
+2. **Copy the command.** In the sidebar, open **Computers** and click **Pair** (or
    **Pair a computer** if you have none yet). Look through **Options for this
    computer**, then copy the command. On a fresh computer, tick **Install
    opencode**.
@@ -74,7 +74,7 @@ coding agent on its own. To run agents:
    agents** and choose the engine and options. goose and Mistral Vibe are
    installed for you; Mistral Vibe needs
    [uv](https://docs.astral.sh/uv/getting-started/installation/).
-2. Confirm the computer in **Agents**.
+2. Confirm the computer under **Computers** in the sidebar.
 
 The other rows are your [connectors](local-connectors.md), the app's own
 [browser](browser-use.md) and the folders the chat may use (none until you add
@@ -103,7 +103,7 @@ or use Apple's `container` tool on a Mac, see
 ![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting.webp#only-light)
 ![An agent session waiting for you: an edit approval card, the Plan, Ask, Auto and Allow selector and the pane buttons.](assets/screenshots/agents-session-waiting-dark.webp#only-dark)
 
-The sidebar lists your computers, their workspaces and their sessions. A session
+**Computers** in the sidebar lists your computers, their workspaces and their sessions. A session
 reads like a chat, with pills for the mode, the model and the permission setting.
 An inbox gathers every approval and question waiting for you. You can see and
 revert what a session changed, browse and edit files, open a terminal, and check

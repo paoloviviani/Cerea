@@ -13,9 +13,21 @@ const actions = createRawSnippet(() => ({
 	render: () => `<button type="button">Reload</button>`,
 }));
 
-function mount(props: Record<string, unknown> = {}) {
+/** On a phone the pane slides in: a click on a button that still moves can miss it. */
+async function settled() {
+	const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+	// The slide starts a moment after the render.
+	await frame();
+	await frame();
+	await Promise.all(document.getAnimations().map((animation) => animation.finished));
+	await frame();
+}
+
+async function mount(props: Record<string, unknown> = {}) {
 	sidePane.open = true;
-	return render(SidePane, { label: "Tasks", children, ...props });
+	const screen = await render(SidePane, { label: "Tasks", children, ...props });
+	await settled();
+	return screen;
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -191,6 +203,7 @@ describe("SidePane on a phone", () => {
 		sidePane.openArtifact("report", null);
 		expect(sidePane.depth).toBe(1);
 		const screen = await render(SidePane, { label: "Tasks", children, title: "Report" });
+		await settled();
 		await screen.getByRole("button", { name: "Back" }).click();
 		expect(sidePane.view).toBe("library");
 		expect(sidePane.open).toBe(true);

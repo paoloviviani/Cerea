@@ -57,7 +57,7 @@ the gateway for the user's coding-agents right (`code_agents`), granted per grou
 [chat-only users](https://paoloviviani.github.io/Pystino/groups/#chat-only-people). The kit
 gives it to new groups by default (`ACCESS_CODE_AGENTS`).
 
-A user without it sees no Agents switch, gets "not available for your account", and every pairing, file,
+A user without it sees no **Computers** in the sidebar, gets "not available for your account", and every pairing, file,
 terminal and schedule request is refused. Their computers stay paired, disconnected, and reconnect when the
 right returns. Without a gateway, or with an older one that reports no rights, the variable alone decides.
 
@@ -88,7 +88,7 @@ tick **Remember me** get silent re-sign-in after an ordinary expiry.
   there too. A provider without a revocation endpoint is not asked. Cerea keeps the computer's last token
   for this, encrypted with `CHAT_SECRET_KEY`; without that key it asks only for a computer that is online
   at removal. If the identity provider does not answer, Cerea retries for up to 30 days.
-  **Remove computer** is in the Agents sidebar and on the computer's card in Resources → Connectors; a
+  **Remove computer** is under **Computers** in the sidebar and on the computer's card in Resources → Connectors; a
   cloud environment is deleted from the sidebar only.
 - **Stop using for agents**, in the sidebar, keeps the computer for its [connectors](local-connectors.md)
   only. Running sessions and terminals stop, or, if the computer is offline, stop when it next connects. Cerea treats
@@ -146,7 +146,7 @@ twelve in five minutes. See [Notifications](notifications.md).
 
 | Symptom                                    | Check                                                                                                            |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| No Agents switch, or `/code` answers 404   | `CODE_AGENTS_ENABLED` is exactly `true`; the user is signed in and has the coding-agents right                   |
+| No **Computers**, or `/code` answers 404   | `CODE_AGENTS_ENABLED` is exactly `true`; the user is signed in and has the coding-agents right                   |
 | A computer never appears, even as pending  | Its token fails the check: issuer, audience and client id, and that the user has signed in to this chat once     |
 | Stays **pending**                          | Its owner has not confirmed it                                                                                   |
 | "not connected"                            | galopin is not running there, or cannot open the WebSocket (check its log and your proxy)                        |

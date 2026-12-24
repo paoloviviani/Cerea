@@ -26,6 +26,8 @@ describe("routing eval cases", () => {
 				"agent",
 				"task-start",
 				"task-send",
+				"helpers-archive",
+				"agent-delete",
 				"none",
 			])
 		);
@@ -206,5 +208,50 @@ describe("the background task cases (ADR 0143)", () => {
 				{ name: "task_send", args: {} },
 			])
 		).toBe("task-send");
+	});
+});
+
+describe("the helper cases", () => {
+	const helpers = (action: string, failed?: boolean) => ({
+		name: "helpers",
+		args: { action },
+		...(failed ? { failed } : {}),
+	});
+	const agentDelete = { name: "agent_delete", args: {} };
+
+	it("offers the agent and task tools, with the chat's own session", () => {
+		const cases = CASES.filter((c) => ["helpers-archive", "agent-delete"].includes(c.expect));
+		expect(cases.filter((c) => c.expect === "helpers-archive")).toHaveLength(3);
+		expect(cases.filter((c) => c.expect === "agent-delete")).toHaveLength(2);
+		for (const c of cases) expect(c.withAgent && c.withTasks && c.ownSession, c.id).toBe(true);
+	});
+
+	it("tells an archive from a delete, and reads an archive then a delete as a delete", () => {
+		expect(classify(helpers("archive"))).toBe("helpers-archive");
+		expect(classify(helpers("delete"))).toBe("helpers-delete");
+		expect(
+			bodyOf([helpers("list"), { name: "tasks", args: {} }, { name: "agent_sessions", args: {} }])
+		).toBe("none");
+		expect(bodyOf([helpers("list"), helpers("archive")])).toBe("helpers-archive");
+		expect(bodyOf([helpers("archive"), helpers("delete")])).toBe("helpers-delete");
+	});
+
+	it("does not count a refused helpers call as a change", () => {
+		expect(bodyOf([helpers("delete", true)])).toBe("none");
+		expect(bodyOf([helpers("delete", true), helpers("archive")])).toBe("helpers-archive");
+		expect(bodyOf([helpers("delete", true), agentDelete])).toBe("agent-delete");
+	});
+
+	it("lets agent_delete win, and says when helpers were changed too", () => {
+		expect(bodyOf([helpers("list"), agentDelete])).toBe("agent-delete");
+		expect(bodyOf([helpers("archive"), agentDelete])).toBe("both");
+		expect(bodyOf([agentDelete, helpers("delete")])).toBe("both");
+		expect(tally([{ id: "agent-delete-cleanup", got: "both" }]).hits).toBe(0);
+	});
+
+	it("accepts a delete only where the request may mean either", () => {
+		expect(tally([{ id: "helpers-sub-chats", got: "helpers-delete" }]).hits).toBe(1);
+		expect(tally([{ id: "helpers-sub-chats", got: "helpers-archive" }]).hits).toBe(1);
+		expect(tally([{ id: "helpers-cleanup", got: "helpers-delete" }]).hits).toBe(0);
 	});
 });

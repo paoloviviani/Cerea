@@ -72,6 +72,11 @@ helper searches the web, reads sources, checks them against each other and cites
 Each helper is a card in the answer, with its title, its model, what it is doing and, when done, its
 answer and steps. **Stop** ends the message and every helper with it.
 
+You can also ask the chat to tidy up: it can archive, restore or delete its helpers and background
+tasks, with the same effect as [in the panel](artifacts.md#archive-or-delete). It asks for no
+confirmation first, and a delete cannot be undone. A scheduled run, or a turn the chat starts by
+itself, can archive but not delete.
+
 ### What a helper did
 
 **Open transcript** on the card, or the **Helpers** list in the **In this chat** panel, shows in the

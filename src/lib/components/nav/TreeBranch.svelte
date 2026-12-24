@@ -51,6 +51,8 @@
 		href?: string;
 		/** Given, the row itself acts on click instead of toggling. */
 		onactivate?: () => void;
+		/** The label at the size of the sidebar's rows: the top-level branches. */
+		prominent?: boolean;
 		/**
 		 * Given, the row is a drop target for a dragged sidebar chat while this
 		 * says yes (`chatDrag` holds what is in flight), and `ondropchat` runs on drop.
@@ -73,6 +75,7 @@
 		addTitle,
 		href,
 		onactivate,
+		prominent = false,
 		acceptsChat,
 		ondropchat,
 		icon,
@@ -132,7 +135,9 @@
 			</button>
 			<a {href} class="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-0.5">
 				{#if icon}{@render icon()}{/if}
-				<span class="min-w-0 truncate text-xs font-medium">{label}</span>
+				<span class="min-w-0 truncate {prominent ? 'text-smd sm:text-sm' : 'text-xs font-medium'}"
+					>{label}</span
+				>
 			</a>
 		{:else}
 			<button

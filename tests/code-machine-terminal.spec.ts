@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { paneButton } from "./codePanes";
-import { test, expect, E2E_APP_BASE } from "./fixtures";
+import { test, expect, E2E_APP_BASE, openComputers } from "./fixtures";
 import { opencodeAvailable, seedUser, startMachine, type Machine } from "./machineHarness";
 
 test.describe("the terminal on a real machine", () => {
@@ -27,7 +27,7 @@ test.describe("the terminal on a real machine", () => {
 
 	async function pairAndOpenWorkspace(page: import("playwright/test").Page, m: Machine) {
 		await page.goto(`${E2E_APP_BASE}/code`);
-		await page.getByRole("button", { name: "Agents", exact: true }).click();
+		await openComputers(page);
 		await expect(page.getByText(m.name)).toBeVisible({ timeout: 60_000 });
 		await page.getByRole("button", { name: "Confirm this computer" }).click();
 		await page.getByRole("button", { name: "Add a workspace to this computer" }).click();
