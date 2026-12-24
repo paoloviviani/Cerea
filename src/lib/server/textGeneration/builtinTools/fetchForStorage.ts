@@ -47,6 +47,12 @@ export async function fetchForStorage(url: string): Promise<StoredFetch> {
 				}),
 			};
 		}
+		if (fetched.picture) {
+			return {
+				ok: false,
+				error: "That address is a picture, not a page or a document. Nothing was added.",
+			};
+		}
 		const text = (fetched.feed ? fetched.content : readablePageText(fetched.content)).trim();
 		if (!text) return { ok: false, error: "That page had no readable text." };
 		if (!fetched.feed && detectGate(text, finalUrl)) {

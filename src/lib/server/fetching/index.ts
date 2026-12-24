@@ -43,10 +43,14 @@ export interface FetchedPage {
 	 * `extractDocument`, the reader an attached file uses.
 	 */
 	document?: { bytes: ArrayBuffer; mime: string; filename: string };
+	/** Set instead of `content` when the URL is a picture: the caller keeps it as a file. */
+	picture?: { bytes: ArrayBuffer; mime: string; ext: string };
 	/** `content` is already the compact list of an RSS/Atom feed: plain text, not markup to strip. */
 	feed?: boolean;
 	/** The page's main links (text and absolute URL), taken from the whole page, not the extracted article. */
 	links?: import("./links").PageLink[];
+	/** The page's main pictures (description and absolute URL), taken from the whole page like `links`. */
+	pictures?: import("./pictures").PagePicture[];
 	/** Absolute URLs of feeds the page advertises in its head (at most 3). */
 	feeds?: string[];
 	/** Said to the model above the content: which address actually answered, after a retry. */
@@ -108,8 +112,8 @@ async function fetchDirectFirst(url: string): Promise<FetchedPage> {
 	try {
 		const { page, raw } = await fetchDirectDetailed(url);
 		direct = page;
-		const isHtml = !page.document && /html/i.test(page.contentType);
-		// A document, or text that is not a page (JSON, plain text), has nothing a browser would add.
+		const isHtml = !page.document && !page.picture && /html/i.test(page.contentType);
+		// A document, a picture, or text that is not a page (JSON, plain text), has nothing a browser would add.
 		if (!isHtml) return page;
 		// Judge the whole page's readable text, not only Readability's article: a
 		// homepage is a list of headlines, yet is a real page.
