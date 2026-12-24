@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import time
 import zipfile
+from collections.abc import Callable
 from typing import Any
 
 import docx
@@ -365,6 +366,37 @@ def test_native_chart_data_stays_editable_in_the_package() -> None:
         assert len(books) == 1
         wb = openpyxl.load_workbook(io.BytesIO(zipfile.ZipFile(io.BytesIO(data)).read(books[0])))
         assert [c.value for c in wb.active[1]][:3] == [None, "2025", "2026"]
+
+
+def bare_jpeg(w: int, h: int) -> bytes:
+    """A JPEG with neither a JFIF nor an Exif segment, as sharp and some cameras write."""
+    data = jpeg(w, h)
+    assert data[2:4] == b"\xff\xe0"
+    return data[:2] + data[4 + int.from_bytes(data[4:6], "big") :]
+
+
+def broken_exif_jpeg(w: int, h: int) -> bytes:
+    body = b"Exif\x00\x00" + b"\xff" * 12
+    return b"\xff\xd8\xff\xe1" + (len(body) + 2).to_bytes(2, "big") + body + bare_jpeg(w, h)[2:]
+
+
+@pytest.mark.parametrize("make", [bare_jpeg, broken_exif_jpeg])
+def test_a_jpeg_python_docx_does_not_know_goes_in_a_word_file_unchanged(make: Callable[[int, int], bytes]) -> None:
+    photo = make(120, 60)
+    spec = {"blocks": [{"type": "image", "image": "photo.jpg", "width_cm": 6}]}
+    _, data = build("docx", spec, {"photo.jpg": photo})
+    shape = docx.Document(io.BytesIO(data)).inline_shapes[0]
+    assert (round(shape.width.cm, 1), round(shape.height.cm, 1)) == (6.0, 3.0)
+    assert zipfile.ZipFile(io.BytesIO(data)).read("word/media/image1.jpg") == photo
+
+
+def test_a_picture_word_cannot_take_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_: Any, **__: Any) -> None:
+        raise ValueError("no")
+
+    monkeypatch.setattr("docx.text.run.Run.add_picture", refuse)
+    with pytest.raises(InvalidRequest, match="image 'logo.png' could not be put in a Word file"):
+        build("docx", {"blocks": [{"type": "image", "image": "logo.png"}]}, {"logo.png": LOGO})
 
 
 def test_image_charts_are_deterministic_pngs() -> None:

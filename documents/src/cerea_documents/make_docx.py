@@ -12,9 +12,11 @@ import re
 from typing import Any
 
 import docx
+import docx.image
 from docx.document import Document as DocumentT
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.image.jpeg import Jpeg
 from docx.opc.constants import CONTENT_TYPE as CT
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
@@ -26,6 +28,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from lxml import etree
+from PIL import Image
 
 from . import charts, omml
 from .determinism import FIXED, fix_zip
@@ -54,6 +57,22 @@ FIELD = re.compile(r"\{(pages?)\}")
 MAX_FORMULAS = 2000  # equations converted per document; the rest stay LaTeX source (with a note)
 W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
 BOX_UNCHECKED, BOX_CHECKED = "\u2610", "\u2611"
+
+
+class _AnyJpeg(Jpeg):
+    """A JPEG by its size alone. python-docx only knows one that opens with a JFIF or an Exif segment, both
+    optional and left out by some encoders. The resolution they hold is not needed: every picture is
+    placed with a width and a height."""
+
+    @classmethod
+    def from_stream(cls, stream: Any) -> _AnyJpeg:
+        stream.seek(0)
+        with Image.open(stream, formats=["JPEG"]) as im:
+            return cls(im.width, im.height, 72, 72)
+
+
+# python-docx reads this list for each picture and takes the first match.
+docx.image.SIGNATURES = ((_AnyJpeg, 0, b"\xff\xd8\xff"), *docx.image.SIGNATURES)  # type: ignore[assignment]
 
 
 def _rgb(hex6: str) -> RGBColor:
@@ -708,9 +727,14 @@ class DocxBuilder:
         w, h = self._size(
             img.info.width / img.info.height, b.get("width_cm"), b.get("height_cm"), img.info.width / 96 * 2.54
         )
-        self._picture(
-            img.data, w, h, b.get("alt") or b.get("caption") or b["image"], b.get("align", "center"), b.get("caption")
-        )
+        alt = b.get("alt") or b.get("caption") or b["image"]
+        try:
+            self._picture(img.data, w, h, alt, b.get("align", "center"), b.get("caption"))
+        except Exception as exc:  # the picture is named, so that the rest can be made without it
+            raise InvalidRequest(
+                f"image {b['image']!r} could not be put in a Word file; leave it out or save it as PNG",
+                reason="image_damaged",
+            ) from exc
 
     def b_chart(self, b: dict[str, Any]) -> None:
         w, h = self._size(
