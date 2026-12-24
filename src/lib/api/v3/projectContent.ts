@@ -294,7 +294,10 @@ const projectNote = z
 		author: z.string().describe("A display name."),
 		mine: z.boolean(),
 		canManage: z.boolean().describe("Whether the user may change and delete it."),
-		conversationId: z.string().optional(),
+		conversationId: z
+			.string()
+			.optional()
+			.describe("The conversation the note came from, when it was the user's own."),
 		createdAt: z.string(),
 		updatedAt: z.string(),
 	})

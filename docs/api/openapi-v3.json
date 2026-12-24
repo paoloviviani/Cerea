@@ -24030,7 +24030,7 @@
 						"name": "Upload-Metadata",
 						"in": "header",
 						"required": true,
-						"description": "`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. `purpose` is `message` (the default) or `code_output`: a file a code run made, which may be of any type and is only for answering that run.",
+						"description": "`filename` (required), `filetype` and `purpose`, each as `key base64(value)`, comma-separated. Text that is not UTF-8 (Latin-1 or windows-1252, say) is taken only with a text type in `filetype`, so declare one, such as `text/plain`, for a text file. `purpose` is `message` (the default) or `code_output`: a file a code run made, which may be of any type and is only for answering that run.",
 						"schema": {
 							"type": "string"
 						}
@@ -37264,6 +37264,7 @@
 						"description": "Whether the user may change and delete it."
 					},
 					"conversationId": {
+						"description": "The conversation the note came from, when it was the user's own.",
 						"type": "string"
 					},
 					"createdAt": {
