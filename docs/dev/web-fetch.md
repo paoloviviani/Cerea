@@ -34,8 +34,27 @@ User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/
 - A page's text starts with its main pictures (`pictures.ts`, alt text or caption and address), so that a
   long page gives them with its first chunk, and ends with its main links. Pictures are found under
   `src`, the usual lazy-loading attributes or `srcset`; logos, avatars, icons and anything declared under
-  100 px are left out. Neither list is trusted: fetching an address from one asks for approval like any
-  address the user did not supply.
+  100 px are left out. A link from the list asks for approval like any address the user did not supply.
+- A listed **picture** does not ask (ADR 0075, amendment of 2026-12-24). `performFetch` returns the
+  addresses it listed, never parsed back out of the text, which a page can write as it likes. They join
+  `listedPictures`, a set the gate (`webFetchNeedsApproval`) and the tool share, and are stored with the
+  page (`webFetchCache.pictures`), so they hold in later messages for as long as the page is kept (7 days,
+  the chat's last 20 pages; with `CHAT_WEBFETCH_CACHE_DAYS=0`, for the turn only). The match is exact: no
+  other query, no slash toggled.
+- That clears a picture only, read with one plain request (`directOnly`: no browser, no second spelling).
+  Anything else the address gives is withheld (`pictureOnly`), the address leaves the set and the stored
+  page (`notPictures`), and it asks while the page is kept, with a card that says it is not a picture. A
+  sub-agent is refused it, unless the reviewer allows it (Auto). A redirect is followed like any fetch's;
+  its target is not cleared for a fetch of its own.
+- A sub-agent's page reads follow the chat's rule. On Auto its loop puts to the reviewer what the chat's
+  gate would (`BuiltinTool.needsReview`), and refuses what the reviewer does not allow: no card.
+- Also read without asking: addresses the user wrote, with or without `https://` (`webAddress.ts`; a bare
+  name that looks like a file, such as `notes.md`, is not one), results of this chat's searches, and pages
+  it was already allowed to read, so reading on in a long page never asks again. The last two are kept on
+  the conversation (`readableAddresses`, the latest 500), written by the tools from their own results. The
+  match is exact, but for the trailing slash. `http://` and bare addresses are read as `https://`.
+- The approval card names the site, shows the whole address and says why it asks (`approvalSummary.ts`,
+  `webReadSummary`). "Picture" there is a guess from the address's ending.
 - `parseContent` (`links.ts`) drops elements whose class or id names page furniture, but never `<body>`
   or what holds `<main>`: themes write `sidebar-right` on them.
 

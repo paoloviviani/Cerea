@@ -82,9 +82,56 @@ export async function getCachedFetch(
 	return findOwnedRow(collections.webFetchCache, scope.userId, rest);
 }
 
+/**
+ * The picture addresses listed by the pages this conversation (and owner) has read and still keeps,
+ * and those of them that gave something else, which no other listing clears again.
+ */
+export async function listedPicturesOf(
+	scope: CacheScope,
+	now = new Date()
+): Promise<{ listed: string[]; notPictures: string[] }> {
+	if (cacheDays() === 0) return { listed: [], notPictures: [] };
+	const rows = await collections.webFetchCache
+		.find({
+			conversationId: scope.conversationId,
+			userId: scope.userId ? await ownerFilterValue(scope.userId) : { $exists: false },
+			expiresAt: { $gt: now },
+		})
+		.project<Pick<WebFetchCacheEntry, "pictures" | "notPictures">>({
+			_id: 0,
+			pictures: 1,
+			notPictures: 1,
+		})
+		.toArray();
+	const notPictures = new Set(rows.flatMap((row) => row.notPictures ?? []));
+	const listed = rows.flatMap((row) => row.pictures ?? []).filter((url) => !notPictures.has(url));
+	return { listed, notPictures: [...notPictures] };
+}
+
+/** A listed address gave something else: it is asked about from now on, also in later turns. */
+export async function recordNotAPicture(scope: CacheScope, picture: string): Promise<void> {
+	await collections.webFetchCache.updateMany(
+		{
+			conversationId: scope.conversationId,
+			userId: scope.userId ? await ownerFilterValue(scope.userId) : { $exists: false },
+			pictures: picture,
+		},
+		{ $pull: { pictures: picture }, $addToSet: { notPictures: picture } }
+	);
+}
+
+/** Whether a page of this conversation listed the address as a picture and it was not one. */
+export async function knownNotAPicture(conversationId: ObjectId, url: string): Promise<boolean> {
+	const row = await collections.webFetchCache.findOne(
+		{ conversationId, notPictures: url },
+		{ projection: { _id: 1 } }
+	);
+	return row !== null;
+}
+
 export type NewCacheEntry = Pick<
 	WebFetchCacheEntry,
-	"finalUrl" | "title" | "text" | "contentHash" | "contentType" | "extractedBy"
+	"finalUrl" | "title" | "text" | "pictures" | "contentHash" | "contentType" | "extractedBy"
 >;
 
 /**
@@ -109,6 +156,7 @@ export async function putCachedFetch(
 	const update = {
 		$set: {
 			...entry,
+			pictures: entry.pictures ?? [],
 			textBytes,
 			fetchedAt: now,
 			extractedAt: now,

@@ -190,6 +190,7 @@ export interface TurnPolicyInput {
 	/** What the reviewer is told of this run; filled as the loop goes. */
 	reviewRun: { calls: PriorCall[]; explanation: string };
 	allowedFetchUrls: Set<string>;
+	listedPictures?: Set<string>;
 	askBeforeImages: boolean;
 }
 
@@ -644,6 +645,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				approvedTools: input.approvedTools,
 				...(toolReviewer ? { reviewer: toolReviewer } : {}),
 				webFetchAllowedUrls: input.allowedFetchUrls,
+				...(input.listedPictures ? { webFetchListedPictures: input.listedPictures } : {}),
 				...(input.askBeforeImages ? { askBeforeImages: true } : {}),
 				...(unattended ? { unattended: true } : {}),
 			},

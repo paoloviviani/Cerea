@@ -83,7 +83,12 @@ export interface ElicitationRequestPayload {
 	 * ordinary scope field (once / for the conversation) still validates and
 	 * persists through the existing elicitation-answer machinery.
 	 */
-	toolApproval?: { tool: string; args: Record<string, unknown> };
+	toolApproval?: {
+		tool: string;
+		args: Record<string, unknown>;
+		/** `web_fetch` only: a page listed this address as a picture, and it gave something else. */
+		notAPicture?: true;
+	};
 	/**
 	 * Set when the asker is a subagent rather than the watched session
 	 * itself: the child session id the reply must be forwarded to (the

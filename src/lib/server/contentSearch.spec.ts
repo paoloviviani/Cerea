@@ -27,6 +27,16 @@ describe("query reading", () => {
 });
 
 describe("buildSnippet", () => {
+	it("reads a very long message quickly, and keeps the words of links and images", () => {
+		const find = (content: string) => buildSnippet([{ id: "1", from: "user", content }], "heron");
+		const started = performance.now();
+		for (const piece of ["![", "[", "![a](", "[a]("]) {
+			find(`${piece.repeat(190_000 / piece.length)} heron`);
+		}
+		expect(performance.now() - started).toBeLessThan(1_500);
+		expect(find("[one](u) ![two](v) [![three](x)](y) heron")?.text).toBe("one two three heron");
+	});
+
 	it("marks the match ignoring case and accents, and strips markdown", () => {
 		const s = need(
 			buildSnippet(

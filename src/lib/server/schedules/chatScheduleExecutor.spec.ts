@@ -418,13 +418,14 @@ describe("a run in the same chat", () => {
 		}
 	});
 
-	it("marks the chat unread and tells the person it answered", async () => {
+	it("tells the person it answered, and leaves the unread mark to the turn", async () => {
 		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
 		await runNow(person.user._id, schedule._id.toString());
 
+		// Marked with the answer (`chatTurn.spec.ts`), not after it: an open page has read it by then.
 		expect(
 			(await collections.conversations.findOne({ _id: conversationId }))?.scheduledUnread
-		).toBe(true);
+		).toBeUndefined();
 		expect(flags.notify).toHaveBeenCalledWith(
 			await writeOwnerKey(person.user._id),
 			"scheduleRun",
@@ -500,12 +501,8 @@ describe("a run in the same chat", () => {
 
 		expect(run.status).toBe("sent");
 		expect(run.detail).toMatch(/still coming/);
-		await vi.waitFor(async () => {
-			expect(
-				(await collections.conversations.findOne({ _id: conversationId }))?.scheduledUnread
-			).toBe(true);
-		});
-		expect(flags.notify).toHaveBeenCalledTimes(1);
+		expect(flags.notify).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(flags.notify).toHaveBeenCalledTimes(1));
 	});
 });
 
@@ -521,7 +518,6 @@ describe("a run in a new chat", () => {
 		const id = new ObjectId(run.result?.ids.conversationId);
 		const conv = await collections.conversations.findOne({ _id: id });
 		expect(conv?.title).toMatch(/^Weekly news · \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-		expect(conv?.scheduledUnread).toBe(true);
 		expect(conv).toMatchObject({ model: "other-model", userId: person.user._id });
 		expect(conv?.messages).toEqual([expect.objectContaining({ from: "system" })]);
 		const turn = flags.turn.mock.calls[0][0] as TurnArgs;
@@ -692,6 +688,17 @@ describe("when the turn goes wrong", () => {
 		const after = await getSchedule(person.user._id, id);
 		expect(after.enabled).toBe(false);
 		expect(after.disabledReason).toMatch(/Switched off after 3 failed runs/);
+	});
+
+	it("marks the chat unread itself when the turn broke off before its own end", async () => {
+		flags.turn.mockImplementation(async () => ({
+			ended: Promise.resolve({ finished: false, broken: true, error: { message: "broke off" } }),
+		}));
+		const schedule = await make({ mode: "continue", conversationId: conversationId.toString() });
+		await runNow(person.user._id, schedule._id.toString());
+		expect(
+			(await collections.conversations.findOne({ _id: conversationId }))?.scheduledUnread
+		).toBe(true);
 	});
 
 	it("a turn refused before it starts (rate limit) is a failed run with its words", async () => {

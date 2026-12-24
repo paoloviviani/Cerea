@@ -195,7 +195,7 @@ messages shown so far, so press Ctrl+F first.
 ![An approval card in a chat: what the tool wants to do, with Deny on the left and Allow for this chat and Allow once on the right.](assets/screenshots/chat-approval-card.webp)
 
 Some tools act outside the chat, so by default the assistant asks first. The card shows what it wants
-to do, and you choose:
+to do, and for a web page or a picture the whole address and why you are asked. You choose:
 
 - **Deny**;
 - **Allow for this chat**: this tool, for the rest of the chat;

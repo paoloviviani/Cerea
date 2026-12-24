@@ -85,14 +85,17 @@ export function hasWholeWord(query: string): boolean {
 
 /** Markdown reduced to the words: no fences, markers, link targets or images. */
 export function stripMarkdown(text: string): string {
-	return text
-		.replace(/```[^\n]*\n?/g, " ")
-		.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
-		.replace(/[*_`~|]+/g, "")
-		.replace(/\s+/g, " ")
-		.trim();
+	return (
+		text
+			.replace(/```[^\n]*\n?/g, " ")
+			// No part runs on into the next image or link, so a long text takes one pass.
+			.replace(/!\[((?:[^\]!]|!(?!\[))*)\]\((?:[^)\]]|\](?!\())*\)/g, "$1")
+			.replace(/\[([^[\]]*)\]\((?:[^)\]]|\](?!\())*\)/g, "$1")
+			.replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+			.replace(/[*_`~|]+/g, "")
+			.replace(/\s+/g, " ")
+			.trim()
+	);
 }
 
 /** Folded text with, for each folded character, the offset it came from in the original. */

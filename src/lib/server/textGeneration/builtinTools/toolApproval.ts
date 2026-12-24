@@ -9,6 +9,9 @@ import type {
 	SubAgentAsk,
 } from "#lib/types/McpElicitation.ts";
 import type { ElicitationSink } from "#lib/server/mcp/elicitation.ts";
+import { knownNotAPicture } from "#lib/server/webFetchCache.ts";
+import { requestedAddress } from "#lib/utils/webAddress.ts";
+import { WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { getElicitationTimeoutMs } from "#lib/server/mcp/elicitationConfig.ts";
 import { MessageElicitationUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
@@ -89,6 +92,16 @@ export async function openToolApprovalPrompt({
 	}
 	return withTurnLock(`${sink.conversationId}:${messageId}`, openPrompt);
 
+	/** Only for the card's words: an address it cannot look up gets the usual ones. */
+	async function wasNotAPicture(): Promise<boolean> {
+		const url = requestedAddress(args.url);
+		if (!url) return false;
+		return knownNotAPicture(sink.conversationId, url).catch((err) => {
+			logger.warn({ err: String(err) }, "web_fetch_not_a_picture_lookup_failed");
+			return false;
+		});
+	}
+
 	async function openPrompt(): Promise<{
 		opened: boolean;
 		queued?: boolean;
@@ -123,6 +136,7 @@ export async function openToolApprovalPrompt({
 			}
 		}
 		const elicitationId = randomUUID();
+		const notAPicture = tool === WEB_FETCH_TOOL_NAME && (await wasNotAPicture());
 		const expiresAt = new Date(Date.now() + getElicitationTimeoutMs());
 		const request: ElicitationRequestPayload = {
 			elicitationId,
@@ -149,7 +163,7 @@ export async function openToolApprovalPrompt({
 					],
 				},
 			],
-			toolApproval: { tool, args },
+			toolApproval: { tool, args, ...(notAPicture ? { notAPicture: true } : {}) },
 			...(subAgent ? { helper: { kind: subAgent.kind, title: subAgent.title } } : {}),
 		};
 		const now = new Date();

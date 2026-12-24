@@ -111,6 +111,13 @@ export interface Conversation extends Timestamps {
 	approvedTools?: string[];
 
 	/**
+	 * Web addresses `web_fetch` may read again in this conversation without asking (ADR 0075): results
+	 * of its searches and pages it was allowed to read. Written only by those tools
+	 * (`readableAddresses.ts`), capped, and gone with the conversation.
+	 */
+	readableAddresses?: string[];
+
+	/**
 	 * Tools an MCP App page may call for the rest of this conversation (`"<server>:<tool>"`): the user's
 	 * own grants from the page's approval card. A separate list on purpose (ADR 0132): a
 	 * grant given to the model's call never covers a page's call, and the other way round.

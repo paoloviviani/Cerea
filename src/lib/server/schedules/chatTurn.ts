@@ -111,6 +111,8 @@ export interface TurnReport {
 	/** The text of an error the turn ended on. */
 	error?: { message: string; statusCode?: number };
 	finished: boolean;
+	/** The turn never reached its own end, so it did not mark the chat unread (`runTurn.ts`). */
+	broken?: true;
 }
 
 /** What one of a turn's updates says about how it went. */
@@ -193,6 +195,7 @@ export async function driveTurn(input: {
 			await run.run();
 		} catch (err) {
 			logger.warn({ err }, "scheduled_chat_stream_failed");
+			report.broken = true;
 			report.error ??= {
 				message: `The turn's stream broke off${err instanceof Error ? `: ${err.message}` : "."}`,
 			};

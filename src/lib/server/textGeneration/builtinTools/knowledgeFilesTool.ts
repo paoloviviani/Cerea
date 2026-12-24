@@ -37,7 +37,8 @@ import type { Project } from "#lib/types/Project.ts";
 import type { KnowledgeDocument, VectorStore } from "#lib/types/VectorStore.ts";
 import { latestArtifactAsFile } from "./artifactTool";
 import { findConversationFile, branchOfCall } from "./conversationFiles";
-import { canonicalUrl, isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
+import { requestedAddress } from "#lib/utils/webAddress.ts";
+import { isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { fetchForStorage } from "./fetchForStorage";
 import { REMEMBER_FOR_PROJECT_TOOL_NAME } from "./memoryTool";
 import { MAX_FETCHES_PER_TURN } from "./webFetchTool";
@@ -528,7 +529,7 @@ export function createKnowledgeFileBuiltins(params: KnowledgeFilesParams): Built
 		if (!rules) {
 			return { ok: false, error: "Web access is off in this chat, so a page cannot be fetched." };
 		}
-		const requested = canonicalUrl(url);
+		const requested = requestedAddress(url);
 		if (!requested) return { ok: false, error: "The page URL must be a valid HTTPS URL." };
 		if (!isAllowedUrl(rules.allowedUrls, requested)) {
 			// The same gate `web_fetch` has: a URL the user did not give and search did not return

@@ -275,10 +275,17 @@
 			? summarizeApproval({
 					tool: toolApproval.tool,
 					args: toolApproval.args ?? {},
+					notAPicture: toolApproval.notAPicture,
 					class: (request.permissionClass as PermissionClass | undefined) ?? null,
 					readOnly: request.readOnly ?? null,
 					chat: onanswer === undefined,
 				})
+			: null
+	);
+	/** A page or picture the assistant wants to get: the address is shown, not only the site. */
+	const webRead = $derived(
+		onanswer === undefined && toolApproval?.tool.startsWith("web_fetch") && summary?.detail
+			? summary
 			: null
 	);
 	const needsAlwaysConfirm = $derived(
@@ -355,7 +362,7 @@
 				</span>
 				<code
 					class="min-w-0 shrink truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
-					>{browse ? browse.sentence : toolApproval.tool}</code
+					>{browse ? browse.sentence : (webRead?.title ?? toolApproval.tool)}</code
 				>
 				<LucideChevronRight
 					class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {showArgs
@@ -615,6 +622,19 @@
 					{/each}
 				</dl>
 			{:else}
+				{#if webRead}
+					<div class="mt-2 space-y-1 text-sm" data-testid="web-approval">
+						<p class="max-h-24 overflow-y-auto break-all text-ink" data-testid="web-approval-url">
+							{webRead.detail}
+						</p>
+						{#if webRead.reason}
+							<p class="text-xs text-ink-faint" data-testid="web-approval-reason">
+								<span class="font-medium">{m["chat.approval.browse.why"]()}:</span>
+								{webRead.reason}
+							</p>
+						{/if}
+					</div>
+				{/if}
 				<button
 					type="button"
 					class="mt-3 inline-flex min-h-8 items-center gap-1 text-xs font-medium text-ink-faint hover:text-ink"

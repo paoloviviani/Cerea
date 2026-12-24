@@ -75,6 +75,18 @@ describe("front matter and picture references", () => {
 		expect(pictureReferences(md)).toEqual([PNG, "chat-file:1", "chat-file:2"]);
 	});
 
+	it("reads a very long line quickly, and an embedded picture of any size", () => {
+		const started = performance.now();
+		for (const piece of ["![", "![a](", '![a](x "', "![a](data:", "!"]) {
+			pictureReferences(piece.repeat(200_000 / piece.length));
+		}
+		expect(performance.now() - started).toBeLessThan(1_000);
+
+		const embedded = `data:image/png;base64,${"A".repeat(20_000_000)}`;
+		expect(pictureReferences(`![a](${embedded})`)[0]).toHaveLength(embedded.length);
+		expect(pictureReferences("![Hey! ![b](x!.png)")).toEqual(["x!.png"]);
+	});
+
 	it("rewrites addresses and keeps alt text and titles", () => {
 		expect(rewritePictures('![alt](x.png "t")', (r) => `y-${r}`)).toBe('![alt](y-x.png "t")');
 	});

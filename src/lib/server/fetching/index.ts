@@ -89,6 +89,8 @@ export interface FetchOptions {
 	 * without a renderer: the page is then read directly.
 	 */
 	render?: boolean;
+	/** One plain request to this very address: no browser fallback, no other spelling of it. */
+	directOnly?: boolean;
 }
 
 /**
@@ -167,6 +169,7 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 	try {
 		return await fetchPageOnce(url, options);
 	} catch (err) {
+		if (options.directOnly) throw err;
 		if (!(err instanceof FetchStatusError) || !SLASH_RETRY_STATUSES.has(err.status)) throw err;
 		const toggled = toggleTrailingSlash(url);
 		if (!toggled) throw err;
@@ -181,7 +184,7 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 }
 
 async function fetchPageOnce(url: string, options: FetchOptions = {}): Promise<FetchedPage> {
-	if (!rendererConfigured()) {
+	if (options.directOnly || !rendererConfigured()) {
 		const { fetchDirect } = await import("./direct");
 		return fetchDirect(url);
 	}

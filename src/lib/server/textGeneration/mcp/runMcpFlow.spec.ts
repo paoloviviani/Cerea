@@ -1731,6 +1731,30 @@ describe("runMcpFlow capability overrides", () => {
 	});
 });
 
+describe("runMcpFlow and the addresses web_fetch may read without asking", () => {
+	it("are those the user wrote and those the conversation found or read before", async () => {
+		const conv = context().conv;
+		await collections.conversations.insertOne({
+			...conv,
+			readableAddresses: ["https://found.test/a"],
+		} as never);
+		scriptRounds([{ content: "the answer" }]);
+		await runFlow({
+			conv,
+			messages: [
+				{ from: "user", content: "read example.org/page" },
+				{ from: "assistant", content: "or https://invented.test/" },
+				{ from: "user", origin: "wake", content: "Done: https://titled.test/ titled.test/a" },
+			] as never,
+		});
+		const { allowedFetchUrls } = mocks.builtinParams[0] as unknown as {
+			allowedFetchUrls: Set<string>;
+		};
+		expect([...allowedFetchUrls]).toEqual(["https://example.org/page", "https://found.test/a"]);
+		await collections.conversations.deleteOne({ _id: conv._id });
+	});
+});
+
 describe("runMcpFlow offering the question tool", () => {
 	const toolNames = () =>
 		(
