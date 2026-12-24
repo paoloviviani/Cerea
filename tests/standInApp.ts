@@ -19,9 +19,12 @@ export interface StandInApp {
 	stop(): Promise<void>;
 }
 
-async function browserEndpoint(profile: string): Promise<string> {
+/** `gone` says why the browser cannot be up, once it cannot: then there is nothing to wait for. */
+async function browserEndpoint(profile: string, gone: () => string | undefined): Promise<string> {
 	const file = join(profile, "DevToolsActivePort");
 	for (let tries = 0; tries < 600; tries++) {
+		const why = gone();
+		if (why) throw new Error(`the stand-in browser did not start: ${why}`);
 		try {
 			const [port, path] = readFileSync(file, "utf8").split("\n");
 			if (port && path) return `ws://127.0.0.1:${port}${path}`;
@@ -52,8 +55,23 @@ export async function startStandInApp(stateDir: string): Promise<StandInApp> {
 		],
 		{ stdio: "ignore" }
 	);
-	const exited = new Promise((ok) => browser.once("exit", ok));
-	const upstream = await browserEndpoint(profile);
+	let gone: string | undefined;
+	const exited = new Promise<void>((ok) => {
+		// A missing executable raises "error", and no "exit"; unhandled, it would end the whole run.
+		browser.on("error", (error) => {
+			gone = `${error.message} (install it with "npx playwright install chromium")`;
+			ok();
+		});
+		browser.on("exit", (code, signal) => {
+			gone ??= `it exited at once (${signal ?? `code ${code}`})`;
+			ok();
+		});
+	});
+	const upstream = await browserEndpoint(profile, () => gone).catch((error: unknown) => {
+		browser.kill();
+		rmSync(dir, { recursive: true, force: true });
+		throw error;
+	});
 
 	const server = createServer();
 	const relay = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 * 1024 });
@@ -84,10 +102,18 @@ export async function startStandInApp(stateDir: string): Promise<StandInApp> {
 		client.on("close", () => target.close());
 		target.on("close", () => client.close());
 		target.on("error", () => client.close());
+		client.on("error", () => target.close());
 	};
-	server.on("upgrade", (req, socket, head) => relay.handleUpgrade(req, socket, head, relayTo));
+	// A socket that errors is dropped: an unhandled "error" would end the whole run.
+	server.on("upgrade", (req, socket, head) => {
+		socket.on("error", () => socket.destroy());
+		relay.handleUpgrade(req, socket, head, relayTo);
+	});
 	const socket = join(dir, "bridge.sock");
-	await new Promise<void>((ok) => server.listen(socket, ok));
+	await new Promise<void>((ok, failed) => {
+		server.once("error", failed);
+		server.listen(socket, ok);
+	});
 	const connectFile = join(dir, "cdp-endpoint");
 	writeFileSync(connectFile, `ws+unix://${socket}:/cdp/${randomUUID()}\n`, { mode: 0o600 });
 
@@ -100,6 +126,8 @@ export async function startStandInApp(stateDir: string): Promise<StandInApp> {
 			// and nothing is still writing to the profile when it is removed.
 			const control = new WebSocket(upstream);
 			control.on("open", () => control.send(JSON.stringify({ id: 1, method: "Browser.close" })));
+			// A browser that cannot be asked (gone already, or not answering) is killed.
+			control.on("error", () => browser.kill());
 			await exited;
 			rmSync(dir, { recursive: true, force: true });
 		},
