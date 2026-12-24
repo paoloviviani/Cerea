@@ -297,7 +297,7 @@
 			const fileUrl = urlOf(file.value);
 			if (officeMode === "pdf") {
 				sidePane.openPreview({
-					...(await pdfPayloadFor(file.name, previewUrlFor(fileUrl, file.name))),
+					...(await pdfPayloadFor(file.name, previewUrlFor(page.params.id ?? "", file.value, file.name))),
 					download: sideDownload(),
 				});
 			} else {

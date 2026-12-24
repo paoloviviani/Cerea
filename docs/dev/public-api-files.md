@@ -37,6 +37,12 @@ encrypted PDFs are refused with `conflict`), so a save never overwrites.
 - There is no separate PDF save. `GET /conversation/[id]/pdf-edit` (is this attachment still the
   newest) is `current` in the file list.
 
+## Previews by content
+
+`GET /conversations/{id}/previews/{contentKey}` is the same PDF as a version's `preview`, for a file
+known by its content only (the web interface's file cards, which hold no version ids). A run's file
+is looked for first, then an attachment.
+
 ## Office editor in an app
 
 `POST /conversations/{id}/office-editor` answers what a web view needs: load `apiUrl`, then
