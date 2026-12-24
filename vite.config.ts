@@ -450,6 +450,9 @@ export default defineConfig({
 				test: {
 					name: "server",
 					environment: "node",
+					// Vitest stubs style sheets out, `?raw` ones too; the browser extension's is
+					// bundled into the server as text (extensionZip.ts).
+					css: { include: [/\/extension\//] },
 					include: ["src/**/*.{test,spec}.{js,ts}"],
 					exclude: ["src/**/*.svelte.{test,spec}.{js,ts}", "src/**/*.ssr.{test,spec}.{js,ts}"],
 					setupFiles: ["./scripts/setups/vitest-setup-server.ts"],

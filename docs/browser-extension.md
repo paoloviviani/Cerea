@@ -13,15 +13,17 @@ use a browser](browser-use.md); the differences are listed below.
 
 The extension is not in a browser store. You load it from a folder.
 
-1. Download the Cerea release you use and unpack it. The extension is its `extension/` folder. Keep
-   the folder where it is: the browser reads it from there.
+1. In Cerea, open **Resources**, **Connectors**, and choose **Download the extension**. Unzip the
+   file and keep the folder: the browser reads the extension from it. **How to install**, beside the
+   button, shows these steps and the address to sign in with.
 2. In Chrome open `chrome://extensions`, in Edge `edge://extensions`, and turn on **Developer mode**.
-3. Choose **Load unpacked** and pick the `extension/` folder.
+3. Choose **Load unpacked** and pick the unzipped folder.
 4. When you install it, the browser warns that the extension can use its debugger. That is how the
    assistant clicks and types in a page.
 
-You need Chrome or Edge version 125 or newer. To update, replace the folder with the one from the new
-release and choose **Reload** on the extensions page.
+You need Chrome or Edge version 125 or newer on a computer: a phone or tablet cannot load it. To
+update, download it again, replace the files in the folder and choose **Reload** on the extensions
+page.
 
 ## Sign in
 
@@ -106,7 +108,8 @@ With the deploy kit's own proxy and sign-in there is nothing else to set up.
 It signs in with the identity provider and client that galopin uses, by the device flow only: no
 redirect URI is needed, but the client must allow the device flow and refresh tokens, and
 `OIDC_MACHINE_FLOW` must not be `loopback`. Your own reverse proxy must let
-`/api/v2/browser-extension/config` and the WebSocket `/api/v2/code/browser` through (under `/chat`
+`/api/v2/browser-extension/config`, the download `/api/v2/browser-extension/download` and the
+WebSocket `/api/v2/code/browser` through (under `/chat`
 with the deploy kit), and must not add `X-Frame-Options` or a framing policy of its own.
 
 Cerea runs one browser engine for each browser in use: at most 20 per server and 3 per user,

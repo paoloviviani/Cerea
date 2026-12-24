@@ -148,42 +148,58 @@ describe("LocalConnectors", () => {
 		expect(text(screen)).not.toContain("Connect a computer");
 	});
 
-	it("shows the browser card, with this deployment's commands, only when browser use is on", async () => {
+	const byId = (screen: Awaited<ReturnType<typeof mount>>, id: string) =>
+		screen.baseElement.querySelector(`[data-testid="${id}"]`);
+
+	it("offers the extension's download and install steps only when browser use is on", async () => {
 		stubApi(() => [machine({ id: "m1", browser: "ready" }), machine({ id: "m2", name: "desk" })]);
 		const off = await mount();
 		await expect.element(off.getByText("laptop").first()).toBeInTheDocument();
-		expect(off.baseElement.querySelector('[data-testid="local-browser-card"]')).toBeNull();
+		expect(byId(off, "local-browser-card")).toBeNull();
 		await off.unmount();
 
 		stubApi(() => [machine({ id: "m1", browser: "ready" }), machine({ id: "m2", name: "desk" })]);
 		const on = await mount({ browserUseEnabled: true });
 		await expect
-			.element(on.getByRole("heading", { name: "Use the browser on your computer" }))
+			.element(on.getByRole("heading", { name: "Let the assistant use your browser" }))
 			.toBeInTheDocument();
-		const byId = (id: string) =>
-			on.baseElement.querySelector(`[data-testid="${id}"]`)?.textContent ?? "";
-		// The status is on the computer's own section; the card is the setup steps, folded away until asked for.
-		expect(on.baseElement.querySelector('[data-testid="local-browser-states"]')).toBeNull();
+		const link = byId(on, "local-browser-download") as HTMLAnchorElement;
+		expect(link.getAttribute("href")).toBe("/api/v2/browser-extension/download");
+		expect(link.hasAttribute("download")).toBe(true);
+		expect(link.textContent).toContain("Download the extension");
+		expect(text(on)).toContain("Needs Chrome or Edge 125 or newer on a computer.");
+		expect(byId(on, "local-browser-install-steps")).toBeNull();
+		const toggle = byId(on, "local-browser-toggle") as HTMLButtonElement;
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+		await on.getByRole("button", { name: "How to install" }).click();
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+		expect(toggle.textContent).toContain("Hide");
+		expect(byId(on, "local-browser-chrome")?.textContent).toBe("chrome://extensions");
+		expect(byId(on, "local-browser-edge")?.textContent).toBe("edge://extensions");
+		expect(byId(on, "local-browser-address")?.textContent).toBe("http://localhost:3000");
+		expect(text(on)).toContain("Choose Load unpacked and pick the unzipped folder.");
+		expect(text(on)).toContain("To update, download it again");
+		// No galopin commands on the card.
+		expect(byId(on, "local-browser-card")?.textContent).not.toContain("galopin");
+		// A browser set up through galopin is still listed, with its controls.
 		expect(text(on)).toContain("Browser: ready");
-		expect(on.baseElement.querySelector('[data-testid="local-browser-setup-steps"]')).toBeNull();
-		expect(on.baseElement.querySelector('[data-testid="local-browser-install"]')).toBeNull();
-		expect(text(on)).not.toContain("Node.js 22.18");
-		await on.getByRole("button", { name: "Set up a browser" }).click();
-		expect(
-			on.baseElement.querySelector('[data-testid="local-browser-toggle"]')?.textContent
-		).toContain("Hide");
-		expect(byId("local-browser-install")).toContain("http://localhost:3000/galopin/install.sh");
-		expect(byId("local-browser-enroll")).toContain("--connectors-only");
-		// Short by default: this Cerea tells the binary its issuer; the long form is one click away.
-		expect(byId("local-browser-enroll")).not.toContain("--issuer");
-		expect(byId("local-browser-enroll")).toContain("--cerea 'http://localhost:3000'");
-		expect(byId("local-browser-explicit")).toContain("--issuer 'https://auth.example.org'");
-		expect(text(on)).toContain("Using an older galopin?");
-		expect(byId("local-browser-setup")).toBe(
-			"~/.local/bin/galopin browser setup\n~/.local/bin/galopin browser enable"
+		expect(byId(on, "local-machine-open-browser")).not.toBeNull();
+		expect(byId(on, "local-machine-browser-default")).not.toBeNull();
+		expect(byId(on, "local-machine-revoke")).not.toBeNull();
+	});
+
+	it("says to use a computer instead of offering the download on a phone", async () => {
+		vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+			"Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36"
 		);
-		expect(byId("local-browser-run")).toBe("~/.local/bin/galopin run");
-		expect(text(on)).toContain("Node.js 22.18");
+		stubApi(() => []);
+		const screen = await mount({ browserUseEnabled: true });
+		await expect
+			.element(screen.getByText("Open this page in Chrome or Edge on a computer to download it."))
+			.toBeInTheDocument();
+		expect(byId(screen, "local-browser-download")).toBeNull();
+		vi.restoreAllMocks();
 	});
 
 	it("shows the machine's browser instead of saying it lists no servers", async () => {
@@ -661,7 +677,7 @@ describe("a browser connected by the Cerea extension (ADR 0149)", () => {
 		// A browser is not a computer running galopin: the how-to for one is still offered.
 		expect(screen.baseElement.querySelector('[data-testid="local-howto"]')).not.toBeNull();
 		expect(
-			screen.baseElement.querySelector('[data-testid="local-browser-extension"]')
+			screen.baseElement.querySelector('[data-testid="local-browser-download"]')
 		).not.toBeNull();
 	});
 });
