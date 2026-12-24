@@ -22,10 +22,17 @@ import {
 import { getChatToolAutoConfig, secondOptionOf } from "#lib/server/review/chatTools.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 
+/** How a read that can fail is made. `otherwise` stands for one the caller lets fail. */
+export type FlagRead = <T>(name: string, read: () => Promise<T>, otherwise: T) => Promise<T>;
+
 /**
  * What is on for this caller: the answer of `/api/v2/feature-flags`, also read by `/api/v3/me`.
+ * Without `guard`, a failed read fails the whole answer.
  */
-export async function featureFlagsFor(locals: App.Locals): Promise<FeatureFlags> {
+export async function featureFlagsFor(
+	locals: App.Locals,
+	guard: FlagRead = (_name, read) => read()
+): Promise<FeatureFlags> {
 	// Mirror the title-generation resolution (generateFromDefaultEndpoint): the
 	// live TASK_MODEL value wins over the startup-resolved task model, so the
 	// reported id stays correct when TASK_MODEL changes via the config manager.
@@ -45,11 +52,12 @@ export async function featureFlagsFor(locals: App.Locals): Promise<FeatureFlags>
 	// gateway means "no model", so the audio features stay off rather than the
 	// page waiting on them.
 	// The two catalogue probes run side by side; the image one backs the "Create an image" item.
-	const [transcriptionModel, imageModel, liveModel] = locals.token
+	const token = locals.token;
+	const [transcriptionModel, imageModel, liveModel] = token
 		? await Promise.all([
-				resolveTranscriptionModel(locals.token).then((r) => r.model),
-				resolveImageModel(locals.token).then((r) => r.model),
-				resolveLiveTranscriptionModel(locals.token).catch(() => null),
+				guard("transcription", () => resolveTranscriptionModel(token).then((r) => r.model), null),
+				guard("image_generation", () => resolveImageModel(token).then((r) => r.model), null),
+				resolveLiveTranscriptionModel(token).catch(() => null),
 			])
 		: [null, null, null];
 	const offers = dictationOffersFor(Boolean(transcriptionModel));
@@ -89,14 +97,16 @@ export async function featureFlagsFor(locals: App.Locals): Promise<FeatureFlags>
 		knowledgeEnabled: knowledgeEnabled(),
 		memoryEnabled: memoryEnabled(),
 		delegationEnabled: delegationEnabled(),
-		artifactSharingEnabled: await sharingEnabled(),
+		artifactSharingEnabled: await guard("artifact_sharing", sharingEnabled, false),
 		// A deployment fact, not a product toggle: the gateway profiles
 		// serve /console on this origin and the admin panel may link to it;
 		// the standalone profiles do not (satellite's console is central's,
 		// generic has none).
 		// And per person (Pystino's `console` capability): a user whose groups
 		// withhold the console gets no link to it, anywhere. Admins always have it.
-		consoleEnabled: appConfig.CHAT_CONSOLE_ENABLED && (await consoleAllowedFor(locals)),
+		consoleEnabled:
+			appConfig.CHAT_CONSOLE_ENABLED &&
+			(await guard("console", () => consoleAllowedFor(locals), false)),
 		// Per person (ADR 0096), not a deployment fact: the client's only
 		// source for the sidebar's agent parts (the universal layout load
 		// spreads feature-flags over the layout data), so the deployment-wide
@@ -104,7 +114,7 @@ export async function featureFlagsFor(locals: App.Locals): Promise<FeatureFlags>
 		// switch whose every use 404s. The same awaited /v1/me check the
 		// layout's server load makes — one gateway call a minute per session,
 		// shared through the cache.
-		codeAgentsEnabled: await codeAgentsAllowedFor(locals),
+		codeAgentsEnabled: await guard("agents", () => codeAgentsAllowedFor(locals), false),
 		codeOidcIssuerUrl: OIDConfig.PROVIDER_URL,
 		codeOidcClientId: machineClientId(),
 		codeMachineFlow: machineFlow(),
