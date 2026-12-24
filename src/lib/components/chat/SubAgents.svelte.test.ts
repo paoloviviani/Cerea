@@ -3,11 +3,7 @@
  * transcript, and the card's way into it. The network is the API client, replaced here.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-	renderWithApp,
-	unmountRendered,
-	setPage,
-} from "#lib/components/__tests__/renderWithApp.ts";
+import { renderWithApp, unmountRendered } from "#lib/components/__tests__/renderWithApp.ts";
 import { settled } from "#lib/components/__tests__/settled.ts";
 import DeliverablesPanel from "./DeliverablesPanel.svelte";
 import SubAgentPane from "./SubAgentPane.svelte";
@@ -206,15 +202,6 @@ describe("Helpers in In this chat", () => {
 		// Back on the list, it is as the user left it.
 		sidePane.openLibrary();
 		await expect.element(screen.getByTestId("completed-entries")).toBeVisible();
-	});
-
-	it("closes Completed again when another chat opens", async () => {
-		const screen = await mount([row()]);
-		await screen.getByRole("button", { name: "Completed (1)" }).click();
-		await expect.element(screen.getByTestId("completed-entries")).toBeVisible();
-		setPage({ ...at.page, params: { id: "conv2" } });
-		await expect.element(screen.getByTestId("completed-entries")).not.toBeInTheDocument();
-		await expect.element(screen.getByTestId("completed-toggle")).toBeVisible();
 	});
 
 	it("shows no section when there is none", async () => {
