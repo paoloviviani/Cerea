@@ -40,7 +40,7 @@ describe("errorSentence", () => {
 			{ code: "invalid_request", detail: "The request does not match the contract." },
 			"Bad Request"
 		);
-		expect(errorSentence(err, "Failed.")).toBe("This could not be saved. Check what you entered.");
+		expect(errorSentence(err, "Failed.")).toBe("This was not accepted. Check what you entered.");
 	});
 
 	it("keeps another error's message, and has a fallback for what is no error", () => {

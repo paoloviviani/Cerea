@@ -1140,7 +1140,7 @@
 	"app.file_drop.remove": "Remove {name}",
 	"app.file_drop.too_big": "Too big to add: {files}",
 	"app.gateway.answered": "Something went wrong ({status}). Try again.",
-	"app.not_saved": "This could not be saved. Check what you entered.",
+	"app.not_saved": "This was not accepted. Check what you entered.",
 	"app.signed_out": "You are signed out. Sign in again.",
 	"app.home.attachments_failed": "Could not load {count} attachment(s).",
 	"app.home.no_models": "No models available",

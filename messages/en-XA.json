@@ -1190,7 +1190,7 @@
 	"app.file_drop.remove": "[Ŕéḿóǚé {name}]",
 	"app.file_drop.too_big": "[Ťóó ƀíǧ ťó áďď: {files}]",
 	"app.gateway.answered": "[Śóḿéťȟíńǧ ŵéńť ŵŕóńǧ ({status}). Ťŕý áǧáíń.]",
-	"app.not_saved": "[Ťȟíś ćóúľď ńóť ƀé śáǚéď. Ćȟéćķ ŵȟáť ýóú éńťéŕéď.]",
+	"app.not_saved": "[Ťȟíś ŵáś ńóť áććéþťéď. Ćȟéćķ ŵȟáť ýóú éńťéŕéď.]",
 	"app.signed_out": "[Ýóú áŕé śíǧńéď óúť. Śíǧń íń áǧáíń.]",
 	"app.home.attachments_failed": "[Ćóúľď ńóť ľóáď {count} áťťáćȟḿéńť(ś).]",
 	"app.home.no_models": "[Ńó ḿóďéľś áǚáíľáƀľé]",

@@ -1150,7 +1150,7 @@
 	"app.file_drop.remove": "Rimuovi {name}",
 	"app.file_drop.too_big": "Troppo grandi per essere aggiunti: {files}",
 	"app.gateway.answered": "Qualcosa è andato storto ({status}). Riprova.",
-	"app.not_saved": "Impossibile salvare. Controlla quello che hai inserito.",
+	"app.not_saved": "Non è stato accettato. Controlla quello che hai inserito.",
 	"app.signed_out": "Sei stato disconnesso. Accedi di nuovo.",
 	"app.home.attachments_failed": "Impossibile caricare {count} allegato/i.",
 	"app.home.no_models": "Nessun modello disponibile",
