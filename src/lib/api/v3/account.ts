@@ -78,14 +78,14 @@ const linkOptions = {
 		.optional()
 		.describe("7, 30 or 90 days from now; null or absent: no expiry."),
 };
-const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const listed = "As `GET /artifacts` gives it.";
 
 const create = z.discriminatedUnion("kind", [
 	z
 		.object({
-			kind: z.literal("text"),
+			kind: z.literal("artifact"),
 			conversationId: z.string(),
-			identifier: z.string().min(1).max(500),
+			identifier: z.string().min(1).max(500).describe(listed),
 			version: z.number().int().min(1).optional().describe("Absent: the latest."),
 			...linkOptions,
 		})
@@ -94,17 +94,28 @@ const create = z.discriminatedUnion("kind", [
 		.object({
 			kind: z.literal("file"),
 			conversationId: z.string(),
-			name: z.string().min(1).max(500),
-			sha256: sha256.describe("Which version of the file."),
+			fileId: z
+				.string()
+				.describe("As `GET /conversations/{id}/files` or `GET /artifacts` gives it."),
+			versionId: z
+				.string()
+				.describe("A version a run or a tool made: an attached file cannot be shared."),
 			...linkOptions,
 		})
 		.meta({ id: "ShareFile" }),
 	z
 		.object({
 			kind: z.literal("agent"),
-			fileId: z.string().describe("A file a coding agent showed."),
-			sha256,
-			type: z.string().min(1).max(20).describe("How to show it, as the artifact panel does."),
+			artifactId: z.string().describe("A file a coding agent showed: `agent.artifactId`."),
+			versionId: z.string().describe("As `GET /artifacts` and `GET /agents/artifacts` give it."),
+			type: z
+				.string()
+				.min(1)
+				.max(20)
+				.optional()
+				.describe(
+					"How to show it, as the artifact panel does: a text artifact's kind or `file`. Absent: what its path opens as."
+				),
 			...linkOptions,
 		})
 		.meta({ id: "ShareAgentFile" }),

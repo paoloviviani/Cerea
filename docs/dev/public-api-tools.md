@@ -22,3 +22,10 @@ What the contract (`src/lib/api/v3/tools.ts`, `account.ts`) cannot say.
 `server/sharing/shares.ts` is unchanged in what it allows. One artifact has one live link, so a
 repeated create answers `conflict`: an app that lost the answer finds the link in the list and, if
 it needs the address, asks for a new one with `rotate`.
+
+A share names what it shows by what the lists give: a document by `identifier`, a produced file by
+`fileId` and `versionId` (the version must have a stored row, so an attached file is `not_found`), an
+agent's file by `artifactId` and `versionId`. The link of an agent's file keeps that `versionId`
+(`agent.versionId`), because the digest of the main file does not tell apart versions that differ in
+the files kept beside it. A link without it (made by digest) shows the first version with that
+digest. A version that is replaced or deleted moves or ends the links that name it.

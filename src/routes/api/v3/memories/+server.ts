@@ -1,5 +1,5 @@
 import { createMemoryEndpoint, listMemoriesEndpoint } from "#lib/api/v3/memorySkills.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageByCreation } from "#lib/server/api/v3/arrayPage.ts";
 import {
 	memoriesOf,
 	memoryWrite,
@@ -14,7 +14,7 @@ export const GET = apiRoute(
 	listMemoriesEndpoint,
 	async ({ locals, query }) => {
 		const memories = await memoriesOf(userOf(locals)._id);
-		return pageOfArray("memories", memories, (memory) => memory.id, query);
+		return pageByCreation("memories", memories, query);
 	},
 	{ before: requireMemory }
 );

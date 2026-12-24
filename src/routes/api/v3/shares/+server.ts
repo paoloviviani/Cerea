@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { createShareEndpoint, listSharesEndpoint } from "#lib/api/v3/account.ts";
-import { pageOfArray } from "#lib/server/api/v3/arrayPage.ts";
+import { pageByCreation } from "#lib/server/api/v3/arrayPage.ts";
 import { objectIdFrom, signedIn } from "#lib/server/api/v3/owned.ts";
 import { ApiProblem } from "#lib/server/api/v3/problem.ts";
 import { apiMethodNotAllowed, apiRoute, requireRecentSignIn } from "#lib/server/api/v3/route.ts";
@@ -15,7 +15,7 @@ export const GET = apiRoute(listSharesEndpoint, async ({ locals, query }) => {
 	return {
 		enabled: await sharingEnabled(),
 		onAppOrigin: sharedOnAppOrigin(),
-		...pageOfArray("shares", links.map(linkItem), (link) => link.id, query),
+		...pageByCreation("shares", links.map(linkItem), { ...query, newestFirst: true }),
 	};
 });
 
@@ -37,8 +37,8 @@ export const POST = apiRoute(createShareEndpoint, async ({ locals, body }) => {
 		// The same gate as every other route over an agent's files.
 		await requireCodeAgents(locals);
 		making = createAgentShare(user, {
-			fileId: ownId(body.fileId, "fileId"),
-			sha256: body.sha256,
+			fileId: ownId(body.artifactId, "artifactId"),
+			versionId: body.versionId,
 			type: body.type,
 			audience,
 			expiryDays,
@@ -47,9 +47,9 @@ export const POST = apiRoute(createShareEndpoint, async ({ locals, body }) => {
 		making = createShare(user, {
 			conversationId: ownId(body.conversationId, "conversationId"),
 			target:
-				body.kind === "text"
+				body.kind === "artifact"
 					? { kind: "text", identifier: body.identifier, version: body.version }
-					: { kind: "file", name: body.name, sha256: body.sha256 },
+					: { kind: "version", fileId: body.fileId, versionId: body.versionId },
 			audience,
 			expiryDays,
 		});

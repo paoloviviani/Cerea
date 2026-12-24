@@ -99,6 +99,22 @@ describe("memories", () => {
 		expect(removed.status).toBe(204);
 	});
 
+	it("skips none when each page is removed after it is read", async () => {
+		for (const text of ["One.", "Two.", "Three."]) await add(text);
+		const read: string[] = [];
+		for (let cursor = "", more = true; more;) {
+			const page = await ask(owner.app, memories.GET, `/api/v3/memories?limit=2${cursor}`);
+			for (const item of page.body.items) {
+				read.push(item.text);
+				const params = { id: item.id as string };
+				await ask(owner.app, memory.DELETE, one(params.id), { method: "DELETE", params });
+			}
+			more = page.body.nextCursor !== null;
+			cursor = `&cursor=${page.body.nextCursor}`;
+		}
+		expect(read).toEqual(["One.", "Two.", "Three."]);
+	});
+
 	it("marks what no longer fits the prompt, and refuses when full", async () => {
 		const rows = Array.from({ length: 200 }, (_, index) => ({
 			_id: new ObjectId(),
@@ -197,6 +213,24 @@ describe("skills", () => {
 			params,
 		});
 		expect(removed.status).toBe(204);
+	});
+
+	it("skips none when each page's own skills are removed after it is read", async () => {
+		for (const name of ["aa", "bb", "cc"]) await create(document(name));
+		const all = await ask(owner.app, skills.GET, "/api/v3/skills?limit=500");
+		const read: string[] = [];
+		for (let cursor = "", more = true; more;) {
+			const page = await ask(owner.app, skills.GET, `/api/v3/skills?limit=2${cursor}`);
+			for (const item of page.body.items) {
+				read.push(item.name);
+				if (item.scope !== "user") continue;
+				const params = { id: item.id as string };
+				await ask(owner.app, skill.DELETE, at(params.id), { method: "DELETE", params });
+			}
+			more = page.body.nextCursor !== null;
+			cursor = `&cursor=${page.body.nextCursor}`;
+		}
+		expect(read).toEqual(all.body.items.map((item: { name: string }) => item.name));
 	});
 
 	it("refuses a taken name and a bad document without the parser's words", async () => {

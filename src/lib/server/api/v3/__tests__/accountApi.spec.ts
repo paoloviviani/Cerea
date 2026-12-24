@@ -79,7 +79,7 @@ const patch = (as: Caller, id: string, body: unknown) =>
 const revoke = (as: Caller, id: string) =>
 	as(share.DELETE, `/api/v3/shares/${id}`, { method: "DELETE", params: { id } });
 const textLink = (conversationId: string, extra: object = {}) => ({
-	kind: "text",
+	kind: "artifact",
 	conversationId,
 	identifier: "n",
 	...extra,
@@ -126,8 +126,8 @@ describe("/api/v3/shares", () => {
 		const stale = { authTime: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) };
 		const agent = {
 			kind: "agent",
-			fileId: new ObjectId().toString(),
-			sha256: "a".repeat(64),
+			artifactId: new ObjectId().toString(),
+			versionId: "a".repeat(64),
 			type: "markdown",
 		};
 		const make = (as: Caller, locals?: Partial<App.Locals>) =>
@@ -162,6 +162,26 @@ describe("/api/v3/shares", () => {
 		const rest = await list(who.app, `?limit=2&cursor=${first.nextCursor}`);
 		expect(rest.items).toHaveLength(1);
 		expect(rest.nextCursor).toBeNull();
+	});
+
+	it("skips no link when the ones already read are gone", async () => {
+		const who = await testCaller();
+		const made: string[] = [];
+		for (let i = 0; i < 3; i++) {
+			const res = await create(who.app, textLink(await chatOf(who)));
+			made.push((await json(res)).share.id);
+		}
+		const read: string[] = [];
+		for (let cursor = "", more = true; more;) {
+			const page = await list(who.app, `?limit=2${cursor}`);
+			for (const item of page.items) {
+				read.push(item.id);
+				await collections.sharedArtifacts.deleteOne({ _id: new ObjectId(item.id as string) });
+			}
+			more = page.nextCursor !== null;
+			cursor = `&cursor=${page.nextCursor}`;
+		}
+		expect(read.sort()).toEqual(made.sort());
 	});
 
 	it("keeps another user's chats and links out of reach", async () => {
@@ -212,8 +232,8 @@ describe("/api/v3/shares", () => {
 		const who = await testCaller();
 		const res = await create(who.app, {
 			kind: "agent",
-			fileId: "0".repeat(24),
-			sha256: "a".repeat(64),
+			artifactId: "0".repeat(24),
+			versionId: "a".repeat(64),
 			type: "file",
 		});
 		expect(res.status).toBe(404);

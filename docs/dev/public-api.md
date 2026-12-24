@@ -364,6 +364,9 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
 
 - Lists use `pageQuery` and `pageOf` (`pagination.ts`), with `encodeCursor` and `decodeCursor` on
   the server.
+- A list the client can delete from pages by key (`pageByCreation`, `pageByKey`, `pageById` in
+  `arrayPage.ts`): a cursor that counts positions skips items once earlier ones are gone. A list
+  under a parent names it in the cursor's list name.
 - A field that may gain values is `openEnum([...])`, not `z.enum`.
 - A schema a zod transform or `z.custom` cannot describe in JSON Schema cannot be used.
 - Discovery's `issuer` and sign-in's `iss` come from one function, `issuerFor` (`signIn.ts`).

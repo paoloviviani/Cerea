@@ -7,6 +7,7 @@
  * the per-session caps, which files of a page go with it, one version per turn, and what a version
  * says about itself. The bytes, the registry and the ticket stay the engine's.
  */
+import { agentVersionId } from "./agentVersionId.ts";
 import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -326,20 +327,6 @@ export async function copyVerifiedShow(
 	return copyShownFile(link, { ...input, ...shown }, gate);
 }
 
-/**
- * Names one version. The main file's digest does not: two versions can differ only in the files
- * kept with it, and the same content can come back later. The time a version was made does not
- * change while it is kept.
- */
-export function agentVersionId(version: Pick<FileVersion, "sha256" | "files" | "at">): string {
-	const files = (version.files ?? [])
-		.map((file) => [file.relPath, file.sha256])
-		.sort(([a], [b]) => (a < b ? -1 : 1));
-	return createHash("sha256")
-		.update(JSON.stringify([version.sha256, files, version.at.getTime()]))
-		.digest("hex");
-}
-
 /** One version as the browser sees it: no digests of machine files beyond Cerea's own. */
 export interface AgentVersionDto {
 	sha256: string;
@@ -364,6 +351,8 @@ export interface AgentArtifactDto {
 	path: string;
 	versions: AgentVersionDto[];
 }
+
+export { agentVersionId };
 
 export function toAgentArtifactDto(file: RegisteredFile): AgentArtifactDto {
 	return {

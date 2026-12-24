@@ -27,6 +27,7 @@ import {
 	writeOwnerKey,
 } from "#lib/server/identity/personKey.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
+import { agentVersionId } from "#lib/server/transfer/agentVersionId.ts";
 import { findOwnedBlob } from "#lib/server/transfer/blobRefs.ts";
 import type { FileVersion, RegisteredFile } from "#lib/types/FileRegistry.ts";
 import type { SharedArtifact, SharedSnapshot, ViewableShare } from "#lib/types/SharedArtifact.ts";
@@ -54,6 +55,13 @@ const TEXT_ARTIFACT_KINDS: readonly string[] = [
 
 export type AgentSnapshot = Extract<SharedSnapshot, { kind: "agent" }>;
 
+/** What a copy of this path is shared as when the caller does not say. */
+export function defaultShareType(path: string): string {
+	const byPath = presentedKindOfPath(path);
+	if (copyClassOf(path, byPath) !== "text") return "file";
+	return byPath === "csv" ? "table" : byPath;
+}
+
 /** The file name a link carries: the last segment of the shown path. */
 const nameOf = (path: string) => path.split("/").pop() || path;
 
@@ -75,18 +83,29 @@ export function shareableType(path: string, type: string): ArtifactKind | "file"
 	return allowed.has(type) && TEXT_ARTIFACT_KINDS.includes(type) ? (type as ArtifactKind) : null;
 }
 
+/**
+ * The version a link or a request names: by its own id when it has one, else the first with the
+ * digest of its main file.
+ */
+export interface VersionRef {
+	sha256?: string;
+	versionId?: string;
+}
+
 /** The entry and version a link names, when the owner has them: an agent session's copy. */
 export async function ownedAgentVersion(
 	ownerId: OwnerKey,
 	fileId: ObjectId,
-	sha256: string
+	{ sha256, versionId }: VersionRef
 ): Promise<{ file: RegisteredFile; version: FileVersion } | null> {
 	const file = await collections.fileRegistry.findOne({
 		_id: fileId,
 		userId: await ownerFilterValue(ownerId),
 	});
 	if (!file || file.scope.kind !== "agentSession") return null;
-	const version = file.versions.find((v) => v.sha256 === sha256);
+	const version = file.versions.find((v) =>
+		versionId ? agentVersionId(v) === versionId : v.sha256 === sha256
+	);
 	return version ? { file, version } : null;
 }
 
@@ -215,13 +234,16 @@ export async function materializeAgentShare(
 	// The gateway outcome it consults is kept by Cerea user id: an owner it cannot place is refused.
 	const ownerUserId = await userIdOfOwner(row.ownerId);
 	if (!ownerUserId || !codeAgentsAllowedForOwner(ownerUserId)) return null;
-	const found = await ownedAgentVersion(row.ownerId, row.agent.fileId, snapshot.sha256);
+	const found = await ownedAgentVersion(row.ownerId, row.agent.fileId, {
+		sha256: snapshot.sha256,
+		versionId: row.agent.versionId,
+	});
 	if (!found) return null;
 	const { file, version } = found;
 	// The type was checked when the link was made; a path that has stopped being shareable is a 404.
 	if (shareableType(file.path, snapshot.type) !== snapshot.type) return null;
 	// The number is the version's place in the entry now, not what it was when the link was made.
-	const number = file.versions.findIndex((v) => v.sha256 === version.sha256) + 1;
+	const number = file.versions.indexOf(version) + 1;
 	if (snapshot.type === "file") {
 		return {
 			...row,
