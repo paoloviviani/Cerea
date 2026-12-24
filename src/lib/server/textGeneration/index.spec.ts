@@ -1,3 +1,4 @@
+import { storeUserVersion } from "#lib/server/execution/userVersion.ts";
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { collections, ready } from "#lib/server/database.ts";
 import { ObjectId } from "mongodb";
@@ -163,6 +164,34 @@ describe("textGeneration MCP fallback", () => {
 		await collect(makeContext());
 
 		expect(mocks.generate).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("textGeneration and a file saved from the user's own app", () => {
+	it("tells a generation without tools what a small text file says now", async () => {
+		const ctx = makeContext();
+		const saved = await storeUserVersion({
+			conversationId: ctx.conv._id,
+			name: "notes.txt",
+			mime: "text/plain",
+			bytes: Buffer.from("the new line"),
+			baseSha: "0".repeat(64),
+			tool: "app_edit",
+			summary: "Edited in your own app",
+			messageId: "m1",
+			rowFields: {},
+		});
+		expect(saved.ok).toBe(true);
+		// On every branch: the context here has no messages of its own.
+		await collections.codeExecutionOutputs.updateMany(
+			{ conversationId: ctx.conv._id },
+			{ $unset: { messageIds: "" } }
+		);
+		mocks.runMcpFlow.mockImplementation(mcpFlow({ result: "not_applicable" }));
+
+		await collect(ctx);
+
+		expect(mocks.generate.mock.calls[0][2]).toContain("the new line");
 	});
 });
 

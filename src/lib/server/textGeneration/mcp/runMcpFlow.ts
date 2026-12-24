@@ -132,6 +132,8 @@ type RunMcpFlowInnerArgs = RunMcpFlowContext & {
 	turnContext?: string;
 	/** The line about PDFs the user edited, given the tool of this turn that reads them (ADR 0168). */
 	pdfEditsNote?: (readWith: string | null) => Promise<string | null>;
+	/** The line about files the user saved from their own app, given this turn's tools. */
+	appEditsNote?: (tools: ReadonlySet<string>) => Promise<string | null>;
 	/** The administrator's block, already at the start of `preprompt`: moved to the very front here. */
 	adminInstructions?: string;
 	abortSignal?: AbortSignal;
@@ -163,6 +165,7 @@ async function* runMcpFlowInner({
 	preprompt,
 	turnContext: givenTurnContext,
 	pdfEditsNote,
+	appEditsNote,
 	adminInstructions,
 	abortSignal,
 	abortController,
@@ -610,7 +613,9 @@ async function* runMcpFlowInner({
 			LOOK_DOC_TOOL_NAME,
 		].find((name) => builtinNames.has(name));
 		const pdfEdits = await pdfEditsNote?.(readsPdf ?? null);
-		const turnContext = [givenTurnContext, pdfEdits].filter(Boolean).join("\n\n") || undefined;
+		const appEdits = await appEditsNote?.(builtinNames);
+		const turnContext =
+			[givenTurnContext, pdfEdits, appEdits].filter(Boolean).join("\n\n") || undefined;
 		// What the model reads of the managed Playwright server's page text (ADR 0144 section 5):
 		// old snapshots replaced by a note, a huge one cut. A pure function of the messages, applied
 		// to every request, so a later turn's rebuilt history gets the same prefix; what is stored,

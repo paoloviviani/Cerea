@@ -20,8 +20,11 @@ encrypted PDFs are refused with `conflict`), so a save never overwrites.
 - **Open in the Office editor**: what the editor holds and no version has is kept as a version
   first, then the working copy follows the app's save and the editor reopens. What is typed there
   afterwards is saved by the editor as a newer version, and both stay.
-- **Repeat**: `requestId` is kept on the version row (the last 20 per version). It lasts as long as
-  the version.
+- **Repeat**: `requestId` is kept on the version row (the last 20 per version), written with the row.
+  It lasts as long as the version.
+- **The assistant** is told of a version it has not read (`server/files/appEditNews.ts`; a PDF by the
+  PDF viewer's note): a small text file is quoted in the turn, other files name the tool that reads
+  them. A server sandbox stages attachments only, so code there does not see a saved version.
 - **Type**: the bytes must be taken, under the file's name, as the same type as the base version.
   Limits are an attachment's. A document is read by the user's document reader, so a privacy rule
   withholds it as it would an upload; bytes already withheld in the chat are refused.
@@ -35,7 +38,10 @@ encrypted PDFs are refused with `conflict`), so a save never overwrites.
 `POST /conversations/{id}/office-editor` answers what a web view needs: load `apiUrl`, then
 `new DocsAPI.DocEditor(element, config)`. The links in the configuration are scoped to one version
 of one file (read 15 minutes, saves 24 hours) and signed for the editor server, which is what a
-browser holds too; removing the app's sign-in does not close a session already open. While an
+browser holds too. An app's links also name its sign-in: once that has ended they are refused, and
+the editor server is told to close the session at its next report. What it holds then and has not
+saved is not kept, since a save is a write by an ended sign-in. An app's sessions have keys of their
+own, so an app and a browser open on one version do not co-edit: each saves its own. While an
 editor is open, poll `office-editor/status` every few seconds and open the file again when `own`
 is false or `assistantWorking` changes: the assistant's turn waits (16 s) for that before it writes.
 
