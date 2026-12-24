@@ -52,6 +52,7 @@ const { setBusForTests } = await import("#lib/server/bus/index.ts");
 const subagents = await import("../../../../../routes/api/v3/agents/subagents/+server.ts");
 const content = await import("../../../../../routes/api/v3/agents/attachments/content/+server.ts");
 const images = await import("../../../../../routes/api/v3/agents/images/+server.ts");
+const approvals = await import("../../../../../routes/api/v3/agents/approvals/+server.ts");
 const old = await import("../../../../../routes/api/v2/code/agents/[id]/stream/+server.ts");
 
 type Users = Awaited<ReturnType<typeof twoUsers>>;
@@ -313,6 +314,75 @@ const connectWeb = (at: { deviceId: string; agentId: string }, lastEventId = "")
 const shownOf = (messages: Message[]) => ({
 	turns: harness.turnsOfOld(messages),
 	bubbles: messages.map((x) => [x.from, x.machineMessageId ?? null]),
+});
+
+describe("what the web is told besides", () => {
+	const asked = harness.APPROVALS_AND_SUBAGENTS.findIndex(
+		(step) => "kind" in step && step.kind === "permission.asked"
+	);
+	const digests = (messages: Message[]) =>
+		messages
+			.flatMap((message) => message.updates ?? [])
+			.flatMap((u) =>
+				u.type === "elicitation" && u.subtype === "request" ? [u.request.shown] : []
+			);
+
+	it("puts on each waiting card the digest the list's accept names", async () => {
+		const s = await start();
+		const { request } = harness.APPROVALS_AND_SUBAGENTS[asked] as unknown as { request: object };
+		s.machine.onOp("permissions.pending", () => ({
+			permissions: [{ sessionId: s.agentId, workspaceId: "ws", sessionTitle: "T", request }],
+			questions: [],
+		}));
+		for (const step of harness.APPROVALS_AND_SUBAGENTS.slice(0, asked + 1)) s.emit(step);
+		// An ask a reviewer is still looking at is not listed yet, and may gain its note.
+		const shown = await vi.waitFor(
+			async () => {
+				const listed = await call(approvals.GET, owner, {
+					query: new URLSearchParams({ computerId: s.deviceId }).toString(),
+				});
+				const digest = (
+					listed.body as { items: { actions: { content?: { shown?: string } }[] }[] }
+				).items.map((item) => item.actions.find((a) => a.content?.shown)?.content?.shown);
+				expect(digest).toHaveLength(1);
+				return digest;
+			},
+			{ timeout: 5000 }
+		);
+		const reader = panelReader();
+		const stream = await connectWeb(s);
+		for (;;) {
+			const event = await stream.next();
+			if (!event) throw new Error("the stream ended early");
+			await reader.apply(event);
+			if (ready(event)) break;
+		}
+		stream.cancel();
+		expect(digests(reader.messages)).toEqual(shown);
+	});
+
+	it("says a whole history's start only for a computer that pages", async () => {
+		for (const historyPaging of [true, false]) {
+			const s = await start({ backends: [paging(historyPaging)] });
+			const stream = await connectWeb(s);
+			const seen: { event: string; data: Record<string, unknown> }[] = [];
+			while (!seen.some(ready)) {
+				const event = await stream.next();
+				if (!event) throw new Error("the stream ended early");
+				seen.push(event);
+			}
+			stream.cancel();
+			expect(seen.find(ready)?.data.web).toEqual(historyPaging ? undefined : { unpaged: true });
+		}
+	});
+
+	it("gives a page of the newest messages the turn's state, to the web only", async () => {
+		const s = await start();
+		s.emit({ kind: "status", status: "busy" });
+		const forWeb = await call(messages.GET, owner, { query: query(s) });
+		expect(forWeb.body.web).toMatchObject({ turn: { state: "running" } });
+		expect((await call(messages.GET, token, { query: query(s) })).body.web).toBeUndefined();
+	});
 });
 
 describe.each(RECORDINGS)("the panel's reader, on %s", (_name, steps) => {

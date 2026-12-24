@@ -4713,6 +4713,14 @@
 										"before": {
 											"description": "Set when there are: the `before` for them.",
 											"type": "string"
+										},
+										"web": {
+											"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+											"type": "object",
+											"propertyNames": {
+												"type": "string"
+											},
+											"additionalProperties": {}
 										}
 									},
 									"required": [
@@ -31319,6 +31327,14 @@
 					"before": {
 						"description": "The `before` for them.",
 						"type": "string"
+					},
+					"web": {
+						"description": "Only for the web interface's own signed-in session, never for an app: internal fields its page keeps. No part of the contract.",
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
 				"description": "What you hold is now whole. Show it."

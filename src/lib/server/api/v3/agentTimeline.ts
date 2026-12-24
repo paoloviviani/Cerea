@@ -41,7 +41,12 @@ export async function agentMessages({
 	before?: string;
 	limit: number;
 	web: boolean;
-}): Promise<{ items: AgentMessage[]; hasMore: boolean; before?: string }> {
+}): Promise<{
+	items: AgentMessage[];
+	hasMore: boolean;
+	before?: string;
+	web?: Record<string, unknown>;
+}> {
 	const imageUrl = agentImageUrl(deviceId, agentId);
 	const transcript = new AgentTranscript({ sessionId: agentId, web });
 	let messages: Transcript["messages"];
@@ -71,10 +76,16 @@ export async function agentMessages({
 	const frames = [];
 	for (const update of updates) frames.push({ update: await withFiles(update) });
 	await transcript.apply(frames);
+	// The turn's state is told apart from the messages: the web's cards show it on the answer.
+	const turn =
+		web && before === undefined
+			? updates.findLast((update) => update.type === MessageUpdateType.TurnState)
+			: undefined;
 	return {
 		items: transcript.messages(),
 		hasMore: older.hasMore === true,
 		...(older.hasMore && older.before ? { before: older.before } : {}),
+		...(turn ? { web: { turn } } : {}),
 	};
 }
 

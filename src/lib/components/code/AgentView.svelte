@@ -251,6 +251,8 @@
 	let messages = $state<Message[]>([]);
 	let pending = $state(false);
 	let failure = $state<string | null>(null);
+	/** Why the stream is waiting, while it is. */
+	let streamNotice = $state<string | null>(null);
 	/** The machine's whole transcript is still replaying into `messages`
 	 * (a fresh subscription's history, or a rollback's re-replay): the
 	 * transcript area shows a loading state instead of the turns, and the
@@ -939,6 +941,7 @@
 		}
 		historyFetching = false;
 		historyError = null;
+		streamNotice = null;
 		pagingEpoch += 1;
 		const abort = new AbortController();
 		// The array the fold appends to: `messages` itself on a cold open,
@@ -989,6 +992,7 @@
 						onUsage: (u) => (usage = keepReportedUsage(usage, u)),
 						onQueued: (q) => (queued = q),
 						onCompaction: (c) => (lastCompaction = c),
+						onStreamNotice: (message) => (streamNotice = message ?? null),
 						onChildActivity: (childId) => noteChildActivity(childId),
 						onHistoryDone: () => {
 							rebuilding = false;
@@ -1939,8 +1943,8 @@
 		>
 			{m["code.view.offline"]()}
 		</div>
-	{:else if failure}
-		<div class="pointer-events-auto {s.ERROR} mx-4 mb-2">{failure}</div>
+	{:else if failure || streamNotice}
+		<div class="pointer-events-auto {s.ERROR} mx-4 mb-2">{failure ?? streamNotice}</div>
 	{/if}
 	{#if agent?.staleDeny}
 		<!-- An earlier Deny is stuck in this session's stored rules (opencode

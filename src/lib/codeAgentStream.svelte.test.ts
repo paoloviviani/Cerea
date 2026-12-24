@@ -1,40 +1,79 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { codeAgentStream } from "./codeAgentStream";
 import { meResponse, signedOutResponse } from "#lib/code/__tests__/me.ts";
+import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import { resetAppResume } from "#lib/utils/appResume.ts";
 import { codeReauth, resetCodeReauth, signOutRedirect } from "#lib/stores/codeReauth.svelte.ts";
 
-/**
- * The agent stream's two ways of learning the sign-in lapsed: the server's
- * closing `reauth_required` frame (scheduled at authTime + 7d), and a refusal
- * at open — which closes an EventSource silently, so the stream asks
- * `/me` and lets the shared flag say why.
- */
-class FakeSource {
-	static last: FakeSource | null = null;
-	static CLOSED = 2;
-	readyState = 1;
+const AT = "2026-01-01T00:00:00.000Z";
+const user = (id: string, text: string) => ({
+	message: {
+		id,
+		role: "user",
+		createdAt: AT,
+		parts: [{ id: `${id}-p`, type: "text", text, complete: true }],
+		files: [],
+		updates: [],
+	},
+});
+
+/** The server's side of the stream: each open is a `Connection` the test writes into. */
+class Connection {
 	closed = false;
-	private listeners = new Map<string, Array<(event: unknown) => void>>();
-	constructor(readonly url: string) {
-		FakeSource.last = this;
+	private controller!: ReadableStreamDefaultController<Uint8Array>;
+	readonly response: Response;
+	constructor(
+		readonly url: string,
+		readonly headers: Record<string, string>,
+		signal: AbortSignal
+	) {
+		const body = new ReadableStream<Uint8Array>({
+			start: (controller) => void (this.controller = controller),
+		});
+		signal.addEventListener("abort", () => {
+			this.closed = true;
+			this.controller.error(new DOMException("aborted", "AbortError"));
+		});
+		this.response = new Response(body);
 	}
-	addEventListener(type: string, fn: (event: unknown) => void) {
-		this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+	raw(text: string) {
+		this.controller.enqueue(new TextEncoder().encode(text));
 	}
-	close() {
-		this.closed = true;
-		this.readyState = 2;
+	send(event: string, data: object, id?: string) {
+		const line = id === undefined ? "" : `id: ${id}\n`;
+		this.raw(`${line}event: ${event}\ndata: ${JSON.stringify({ ...data, pad: "xx" })}\n\n`);
 	}
-	emit(type: string, data?: string) {
-		for (const fn of this.listeners.get(type) ?? []) fn({ data });
+	end() {
+		this.controller.close();
 	}
 }
 
+const connections: Connection[] = [];
+let refusals: Response[] = [];
+let me: () => Response = () => meResponse();
+let meAsked = 0;
+
 beforeEach(() => {
 	resetCodeReauth();
-	FakeSource.last = null;
-	vi.stubGlobal("EventSource", FakeSource);
+	resetAppResume();
+	connections.length = 0;
+	refusals = [];
+	me = () => meResponse();
+	meAsked = 0;
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = String(input);
+		if (url.includes("/api/v3/me")) {
+			meAsked++;
+			return me();
+		}
+		const connection = new Connection(
+			url,
+			(init?.headers ?? {}) as Record<string, string>,
+			init?.signal as AbortSignal
+		);
+		connections.push(connection);
+		return refusals.shift() ?? connection.response;
+	});
 });
 
 afterEach(() => {
@@ -43,156 +82,141 @@ afterEach(() => {
 	resetCodeReauth();
 });
 
-describe("codeAgentStream and the sign-in", () => {
-	// Issue #391: the backstop check dropped `queued` frames, so a message sent mid-turn never showed
-	// as waiting.
-	it("passes the queued frame through, with its list", async () => {
-		const abort = new AbortController();
-		const frames: unknown[] = [];
-		const done = (async () => {
-			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) frames.push(frame);
-		})();
-		const source = FakeSource.last as FakeSource;
-		const queued = { type: "queued", queued: [{ id: "c1", text: "steer me" }] };
-		source.emit("update", JSON.stringify(queued));
-		source.emit("update", JSON.stringify({ type: "queued", queued: [] }));
-		source.emit("end", "");
-		await done;
-		expect(frames).toEqual([queued, { type: "queued", queued: [] }]);
+const refusal = (status: number, code: string, headers: Record<string, string> = {}) =>
+	new Response(JSON.stringify({ status, code, detail: `Refused: ${code}.` }), { status, headers });
+
+function follow() {
+	const abort = new AbortController();
+	const frames: AgentStreamUpdate[] = [];
+	const done = (async () => {
+		for await (const frame of codeAgentStream("d1", "a1", abort.signal)) frames.push(frame);
+	})();
+	return {
+		frames,
+		done,
+		types: () => frames.map((frame) => frame.type),
+		async open(n = 1) {
+			await vi.waitFor(() => expect(connections).toHaveLength(n), { timeout: 8000 });
+			return connections[n - 1];
+		},
+		stop() {
+			abort.abort();
+			return done;
+		},
+	};
+}
+
+describe("codeAgentStream", () => {
+	it("opens one stream of the session, and passes a snapshot on whole", async () => {
+		const s = follow();
+		const first = await s.open();
+		expect(first.url).toContain("/api/v3/agents/events?computerId=d1&agentId=a1");
+		expect(first.headers["last-event-id"]).toBeUndefined();
+		first.send("reset", {}, "e:-1");
+		first.send("message", user("u1", "hi"));
+		first.send("queued", { queued: [] });
+		first.send("ready", { hasMore: false }, "e:3");
+		await vi.waitFor(() => expect(s.types()).toContain("historyDone"));
+		// Nothing to drop on a first connect, so no reset.
+		expect(s.types()).toEqual(["transcript", "queued", "historyMeta", "historyDone"]);
+		await s.stop();
+		expect(first.closed).toBe(true);
 	});
 
-	it("hands on each update without the frame's padding", async () => {
-		const abort = new AbortController();
-		const frames: unknown[] = [];
-		const done = (async () => {
-			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) frames.push(frame);
-		})();
-		const source = FakeSource.last as FakeSource;
-		const update = { type: "user", text: "hi", messageId: "m1" };
-		source.emit("update", JSON.stringify({ ...update, pad: "xxxx" }));
-		source.emit("end", "");
-		await done;
-		expect(frames).toStrictEqual([update]);
+	it("reads an event that arrives in pieces", async () => {
+		const s = follow();
+		const first = await s.open();
+		first.raw(": keep-alive\n\nevent: que");
+		first.raw('ued\ndata: {"queued":[{"messageId":"c1","text":"steer me"}]}\n');
+		first.raw("\n");
+		await vi.waitFor(() =>
+			expect(s.frames).toEqual([{ type: "queued", queued: [{ id: "c1", text: "steer me" }] }])
+		);
+		await s.stop();
 	});
 
-	it("flips the flag on the closing reauth_required frame, and ends", async () => {
-		const abort = new AbortController();
-		const frames: unknown[] = [];
-		const done = (async () => {
-			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) frames.push(frame);
-		})();
-		const source = FakeSource.last as FakeSource;
-		source.emit("update", JSON.stringify({ type: "reset" }));
-		source.emit("reauth_required", JSON.stringify({ code: "reauth_required" }));
-		await done;
-		expect(frames).toEqual([{ type: "reset" }]);
+	it("resumes after the last event that had an id", async () => {
+		const s = follow();
+		const first = await s.open();
+		first.send("ready", {}, "e:4");
+		first.send("queued", { queued: [] });
+		await vi.waitFor(() => expect(s.types()).toContain("queued"));
+		first.end();
+		window.dispatchEvent(new Event("online"));
+		const second = await s.open(2);
+		expect(second.headers["last-event-id"]).toBe("e:4");
+		await s.stop();
+	});
+
+	it("flips the flag on the closing reauth_required event, and ends", async () => {
+		const s = follow();
+		(await s.open()).send("reauth_required", { code: "reauth_required" });
+		await s.done;
 		expect(codeReauth.required).toBe(true);
-		expect(source.closed).toBe(true);
 	});
 
-	it("asks /me, and flips the flag, when the server refused the open", async () => {
-		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => meResponse({ fresh: false }));
-		vi.stubGlobal("fetch", fetchSpy);
-		const abort = new AbortController();
-		const done = (async () => {
-			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) void frame;
-		})();
-		const source = FakeSource.last as FakeSource;
-		source.readyState = FakeSource.CLOSED;
-		source.emit("error");
-		await done;
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		expect(String(fetchSpy.mock.calls[0][0])).toContain("/api/v3/me");
-		await vi.waitFor(() => expect(codeReauth.required).toBe(true));
+	it("ends at a refusal for a stale sign-in", async () => {
+		refusals = [refusal(401, "reauth_required")];
+		const s = follow();
+		await s.done;
+		expect(codeReauth.required).toBe(true);
+		expect(connections).toHaveLength(1);
 	});
 
-	it("a signed-out status at open hides the panel without the stale flag", async () => {
-		// The redirect is a page navigation: stay here and assert the state.
+	it("asks /me about a refusal; a signed-out answer hides the panel", async () => {
 		vi.spyOn(signOutRedirect, "go").mockImplementation(() => {});
-		const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => signedOutResponse());
-		vi.stubGlobal("fetch", fetchSpy);
-		const abort = new AbortController();
-		const done = (async () => {
-			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) void frame;
-		})();
-		const source = FakeSource.last as FakeSource;
-		source.readyState = FakeSource.CLOSED;
-		source.emit("error");
-		await done;
-		await vi.waitFor(() => expect(codeReauth.required).toBe(true));
-		// Hidden like stale, but the card is the signed-out one: no forced
-		// password prompt for an ordinary hourly expiry.
+		refusals = [refusal(401, "unauthenticated")];
+		me = () => signedOutResponse();
+		const s = follow();
+		await s.done;
+		expect(meAsked).toBe(1);
 		expect(codeReauth.signedOut).toBe(true);
 	});
 
-	it("leaves an ordinary reconnecting error alone", async () => {
-		const fetchSpy = vi.fn();
-		vi.stubGlobal("fetch", fetchSpy);
-		const abort = new AbortController();
-		const done = (async () => {
-			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) void frame;
-		})();
-		const source = FakeSource.last as FakeSource;
-		source.readyState = 0; // CONNECTING: EventSource is retrying by itself
-		source.emit("error");
-		expect(fetchSpy).not.toHaveBeenCalled();
-		expect(codeReauth.required).toBe(false);
-		abort.abort();
-		await done;
-	});
-
-	it("reconnects with backoff after a refusal that is not the sign-in, and refolds", async () => {
-		{
-			// /me says the sign-in is fine: the server was only away (a 502
-			// during a deploy closes an EventSource for good).
-			vi.stubGlobal(
-				"fetch",
-				vi.fn(async () => meResponse())
-			);
-			const abort = new AbortController();
-			const frames: unknown[] = [];
-			const done = (async () => {
-				for await (const frame of codeAgentStream("d1", "a1", abort.signal)) frames.push(frame);
-			})();
-			const first = FakeSource.last as FakeSource;
-			first.readyState = FakeSource.CLOSED;
-			first.emit("error");
-			await vi.waitFor(() => expect(FakeSource.last).not.toBe(first), { timeout: 3000 });
-			const second = FakeSource.last as FakeSource;
-			// The new connection replays the history from the start: the
-			// consumer is told to refold before it arrives.
-			expect(frames).toEqual([{ type: "reset" }]);
-			second.emit("update", JSON.stringify({ type: "reset" }));
-			abort.abort();
-			await done;
-		}
+	it("tries again after a refusal that is not the sign-in, without a reset", async () => {
+		refusals = [refusal(502, "computer_offline")];
+		const s = follow();
+		const second = await s.open(2);
+		expect(second.headers["last-event-id"]).toBeUndefined();
+		expect(s.frames).toEqual([]);
+		await s.stop();
 	});
 
 	it("retries at once when the app comes back, instead of waiting out the backoff", async () => {
-		{
-			vi.stubGlobal(
-				"fetch",
-				vi.fn(async () => meResponse())
-			);
-			const abort = new AbortController();
-			const done = (async () => {
-				for await (const frame of codeAgentStream("d1", "a1", abort.signal)) void frame;
-			})();
-			const first = FakeSource.last as FakeSource;
-			first.readyState = FakeSource.CLOSED;
-			first.emit("error");
-			// While /status is in flight, nothing has been retried; once the
-			// backoff is armed, coming back online retries at once (well before
-			// the 1s wait could elapse on its own).
-			const started = Date.now();
-			await vi.waitFor(() => {
-				resetAppResume();
-				window.dispatchEvent(new Event("online"));
-				expect(FakeSource.last).not.toBe(first);
-			});
-			expect(Date.now() - started).toBeLessThan(900);
-			abort.abort();
-			await done;
-		}
+		refusals = [refusal(502, "computer_offline")];
+		const s = follow();
+		const started = Date.now();
+		await vi.waitFor(() => {
+			resetAppResume();
+			window.dispatchEvent(new Event("online"));
+			expect(connections.length).toBeGreaterThan(1);
+		});
+		expect(Date.now() - started).toBeLessThan(900);
+		await s.stop();
+	});
+
+	it("waits as long as a 429 says, and says why", async () => {
+		refusals = [refusal(429, "rate_limited", { "retry-after": "2" })];
+		const s = follow();
+		await vi.waitFor(() => expect(s.types()).toEqual(["streamNotice"]));
+		const started = Date.now();
+		resetAppResume();
+		window.dispatchEvent(new Event("online"));
+		await s.open(2);
+		expect(Date.now() - started).toBeGreaterThan(1500);
+		await vi.waitFor(() => expect(s.types()).toEqual(["streamNotice", "streamNotice"]));
+		expect(s.frames[1]).toEqual({ type: "streamNotice" });
+		expect(meAsked).toBe(0);
+		await s.stop();
+	});
+
+	it("says reset when the server starts over", async () => {
+		const s = follow();
+		const first = await s.open();
+		first.send("message", user("u1", "hi"));
+		first.send("ready", {}, "e:1");
+		first.send("reset", {}, "f:-1");
+		await vi.waitFor(() => expect(s.types()).toContain("reset"));
+		await s.stop();
 	});
 });

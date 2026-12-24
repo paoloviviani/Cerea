@@ -8,7 +8,7 @@ import { z } from "zod";
 import { codeId, computerId, COMPUTER_CALL_ERRORS } from "./agentCommon.ts";
 import { defineEndpoint, type Endpoint } from "./define.ts";
 import { messageSchema } from "./messages.ts";
-import { streamEvents, UPDATE_KINDS, updateSchema } from "./replyEvents.ts";
+import { streamEvents, UPDATE_KINDS, updateSchema, webOnly } from "./replyEvents.ts";
 import { openEnum } from "./schema.ts";
 
 const agentId = codeId
@@ -183,6 +183,7 @@ export const agentStreamEvents = {
 					"After a `reset`: whether there are older messages (`GET /agents/messages?before`). Absent on a resume: keep what you had."
 				),
 			before: z.string().optional().describe("The `before` for them."),
+			web: webOnly,
 		})
 		.describe("What you hold is now whole. Show it."),
 	caughtUp: streamEvents.caughtUp.describe(
@@ -232,6 +233,7 @@ export const listAgentMessagesEndpoint = defineEndpoint({
 		items: z.array(agentMessageSchema),
 		hasMore: z.boolean().describe("Whether there are older messages."),
 		before: z.string().optional().describe("Set when there are: the `before` for them."),
+		web: webOnly,
 	}),
 	errors: COMPUTER_CALL_ERRORS,
 });

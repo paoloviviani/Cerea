@@ -209,20 +209,25 @@ function syncTails() {
 	}
 }
 
-/** A resolved frame from any stream of a session dismisses the ask it answers. */
+/** The asks a frame carries: asked or settled. */
+const asksOf = (update: AgentStreamUpdate) =>
+	update.type === "transcript"
+		? (update.asks ?? [])
+		: update.type === MessageUpdateType.Elicitation
+			? [update]
+			: [];
+
+/** A resolved ask from any stream of a session dismisses the one it answers. */
 function noteFrame(deviceId: string, sessionId: string, update: AgentStreamUpdate) {
-	if (
-		update.type !== MessageUpdateType.Elicitation ||
-		update.subtype !== MessageElicitationUpdateType.Resolved
-	) {
-		return;
+	for (const ask of asksOf(update)) {
+		if (ask.subtype !== MessageElicitationUpdateType.Resolved) continue;
+		const found = untrack(() =>
+			codeAsks.items.find(
+				(item) => isAskOf(item, deviceId, sessionId) && item.request.id === ask.elicitationId
+			)
+		);
+		if (found) dismissCodeAsk(found.key);
 	}
-	const found = untrack(() =>
-		codeAsks.items.find(
-			(item) => isAskOf(item, deviceId, sessionId) && item.request.id === update.elicitationId
-		)
-	);
-	if (found) dismissCodeAsk(found.key);
 }
 
 async function tailSession(deviceId: string, sessionId: string, signal: AbortSignal) {
@@ -275,11 +280,10 @@ export async function* watchCodeAsks(
 				const ids = new SvelteSet(received);
 				panel = ids;
 				untrack(() => answersHere.set(key, { owner, ids }));
-			} else if (
-				update.type === MessageUpdateType.Elicitation &&
-				update.subtype === MessageElicitationUpdateType.Request
-			) {
-				const id = update.request.elicitationId;
+			}
+			for (const ask of asksOf(update)) {
+				if (ask.subtype !== MessageElicitationUpdateType.Request) continue;
+				const id = ask.request.elicitationId;
 				received.add(id);
 				untrack(() => panel?.add(id));
 				// A new ask: listed now rather than at the next tick.

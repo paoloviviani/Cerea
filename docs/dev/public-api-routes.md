@@ -320,7 +320,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/auto-approval/settings`                                         | GET PUT     | the user's auto-approval settings †  | 3     |
 | `/api/v2/code/auto-approval/test`                                             | POST        | try the reviewer on standard cases † | 3     |
 | `/api/v2/code/review-log`                                                     | GET         | the reviewer's decisions †           | 3     |
-| `/api/v2/code/agents/[id]/stream`                                             | GET, stream | a session's timeline                 | 3     |
+| `/api/v2/code/agents/[id]/stream`                                             | GET, stream | a session's timeline †               | 3     |
 | `/api/v2/code/agents/[id]/usage`                                              | GET         | a session's metered usage †          | 3     |
 | `/api/v2/code/attachments/[key]`                                              | GET POST    | upload and list attachments †        | 3     |
 | `/api/v2/code/attachments/[key]/[sha256]`                                     | GET         | download one                         | 3     |
@@ -343,7 +343,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/v1/agents/[id=codeId]/diff`                                     | GET         | uncommitted changes †                | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/effort`                                   | POST        | set reasoning effort †               | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/handoff`                                  | POST        | hand over to a new session †         | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/history`                                  | GET         | older timeline                       | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/history`                                  | GET         | older timeline †                     | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/messages`                                 | POST        | send a message †                     | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/mode`                                     | POST        | set the mode †                       | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/model`                                    | POST        | set the model †                      | 3     |
@@ -356,7 +356,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/code/v1/agents/[id=codeId]/revert`                                   | POST        | revert to a message †                | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/review-marks`                             | GET POST    | keep or revert marks †               | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/subagents`                                | GET         | list sub-agents †                    | 3     |
-| `/api/v2/code/v1/agents/[id=codeId]/subagents/[subId=codeId]/timeline`        | GET         | a sub-agent's timeline               | 3     |
+| `/api/v2/code/v1/agents/[id=codeId]/subagents/[subId=codeId]/timeline`        | GET         | a sub-agent's timeline †             | 3     |
 | `/api/v2/code/v1/agents/[id=codeId]/unrevert`                                 | POST        | undo the revert †                    | 3     |
 
 ### Workspaces, files, git and terminals

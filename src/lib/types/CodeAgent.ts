@@ -4,7 +4,6 @@ import type { Message, MessageFile } from "#lib/types/Message.ts";
 import type { GalopinUpgradeCapability, UpgradeRun } from "#lib/galopinUpgrade.ts";
 import type { Backend, CredentialState, Machine, Policy } from "#lib/types/machineProtocol.ts";
 import {
-	MessageUpdateType,
 	type MessageBackgroundTaskUpdate,
 	type MessageElicitationRequestUpdate,
 	type MessageElicitationResolvedUpdate,
@@ -252,37 +251,6 @@ export type AgentStreamUpdate =
 	| MessageElicitationRequestUpdate
 	| MessageElicitationResolvedUpdate
 	| MessageTurnStateUpdate;
-
-/**
- * Every frame `type` the bridge may emit. A Record over the union's own `type` keys, so a frame
- * type added to `AgentStreamUpdate` without being listed here fails the type check: the list is
- * the client's backstop and silently drops anything it lacks (the `queued` frame once was, so a
- * message sent mid-turn never showed as waiting).
- */
-const AGENT_STREAM_UPDATE_TYPE_SET: Record<AgentStreamUpdate["type"], true> = {
-	transcript: true,
-	streamNotice: true,
-	user: true,
-	reset: true,
-	usage: true,
-	queued: true,
-	compaction: true,
-	messageBoundary: true,
-	childActivity: true,
-	historyDone: true,
-	historyMeta: true,
-	[MessageUpdateType.Stream]: true,
-	[MessageUpdateType.Tool]: true,
-	[MessageUpdateType.BackgroundTask]: true,
-	[MessageUpdateType.Plan]: true,
-	[MessageUpdateType.Elicitation]: true,
-	[MessageUpdateType.TurnState]: true,
-};
-
-/** Frame `type` values the bridge may emit, for the client's backstop check. */
-export const AGENT_STREAM_UPDATE_TYPES: readonly string[] = Object.keys(
-	AGENT_STREAM_UPDATE_TYPE_SET
-);
 
 export type CodeTurnState = "idle" | "running" | "waiting-permission" | "done" | "error";
 

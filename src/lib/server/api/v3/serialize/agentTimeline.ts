@@ -306,7 +306,16 @@ export class AgentTranscript {
 			}
 		}
 		const paging = this.paging ?? (this.snapshot ? { hasMore: false } : undefined);
-		this.send({ event: "ready", data: { hasMore: paging?.hasMore, before: paging?.before } });
+		// The web says where a whole history starts only for a computer that pages.
+		const unpaged = this.web && this.snapshot && !this.paging;
+		this.send({
+			event: "ready",
+			data: {
+				hasMore: paging?.hasMore,
+				before: paging?.before,
+				...(unpaged ? { web: { unpaged: true } } : {}),
+			},
+		});
 		if (!this.caughtUp) {
 			this.caughtUp = true;
 			this.send({ event: "caughtUp", data: {} });

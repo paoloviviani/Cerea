@@ -154,8 +154,10 @@ export class AgentTimeline {
 				return [{ type: "childActivity", childId: data.agentId as string }];
 			case "ready": {
 				this.shown = true;
+				// A computer that cannot page says nothing of where its history starts.
+				const unpaged = (data.web as { unpaged?: boolean } | undefined)?.unpaged;
 				const meta: AgentStreamUpdate[] =
-					typeof data.hasMore === "boolean"
+					typeof data.hasMore === "boolean" && !unpaged
 						? [
 								{
 									type: "historyMeta",
@@ -516,11 +518,15 @@ export class AgentTimeline {
 	}
 }
 
-/** A page of a transcript (`GET /agents/messages`), oldest first, as the frames the fold takes. */
-export function pageFrames(items: AgentMessage[]): AgentStreamUpdate[] {
+/**
+ * A page of a transcript (`GET /agents/messages`), oldest first, as the frames the fold takes.
+ * `turn` is the state of the newest answer, where the server told it.
+ */
+export function pageFrames(items: AgentMessage[], turn?: unknown): AgentStreamUpdate[] {
 	const timeline = new AgentTimeline();
 	const side = items.flatMap((message) =>
 		timeline.apply("message", { message: structuredClone(message) })
 	);
+	if (turn) timeline.apply("state", turn as Fields);
 	return [...side, ...timeline.flush()];
 }

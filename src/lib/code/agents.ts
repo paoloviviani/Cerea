@@ -29,14 +29,14 @@ import {
 	agentsPermissionMode,
 	agentsPermissionReply,
 	agentsQuestionReply,
-	agentsHistory,
-	agentsSaveReviewMark,
-	agentsSubagentTimeline,
 	permissionsPending,
+	agentsSaveReviewMark,
 	profilesSet,
 } from "#lib/codeContract.ts";
 import { agentV3, mayHaveArrived, panelRefusal } from "#lib/code/agentCall.ts";
 import { where } from "#lib/code/v3.ts";
+import { pageFrames } from "#lib/code/agentTimeline.ts";
+import type { listAgentMessagesEndpoint } from "#lib/api/v3/agentTimeline.ts";
 import {
 	changes,
 	command,
@@ -597,32 +597,46 @@ export async function listPendingApprovals(
 
 export type { PendingPermission, PendingQuestion };
 
+/** `GET /agents/messages`: one page of a session's transcript. */
+type MessagePage = z.output<typeof listAgentMessagesEndpoint.response>;
+
+const messagePage = (deviceId: string, agentId: string, before?: string, limit = 100) =>
+	agentV3<MessagePage>(
+		`/agents/messages?${where(deviceId, { agentId, before, limit: String(limit) })}`
+	);
+
 /** One subagent's own transcript, as agent frames for the chat's fold. */
 export async function fetchSubagentTimeline(
 	deviceId: string,
-	agentId: string,
+	_agentId: string,
 	subagentId: string
 ): Promise<{ updates: AgentStreamUpdate[] }> {
-	return call(agentsSubagentTimeline, {
-		params: { id: agentId, subId: subagentId },
-		query: { device: deviceId },
-	});
+	const newest = await messagePage(deviceId, subagentId);
+	const items = [...newest.items];
+	let page = newest;
+	while (page.hasMore && page.before) {
+		page = await messagePage(deviceId, subagentId, page.before);
+		items.unshift(...page.items);
+	}
+	return { updates: pageFrames(items, newest.web?.turn) };
 }
 
-/** One older page of a session's transcript (§6 `session.history`), as
- * agent frames for the chat's fold. `before` is the caller's oldest loaded
- * message's id; the answer names the next cursor in `before`, and `hasMore`
- * says whether another page exists behind it. */
+/** One older page of a session's transcript, as agent frames for the chat's
+ * fold. `before` is the caller's oldest loaded message's id; the answer names
+ * the next cursor in `before`, and `hasMore` says whether another page exists
+ * behind it. */
 export async function fetchAgentHistory(
 	deviceId: string,
 	agentId: string,
 	before: string,
 	limit: number
 ): Promise<{ updates: AgentStreamUpdate[]; hasMore: boolean; before?: string }> {
-	return call(agentsHistory, {
-		params: { id: agentId },
-		query: { device: deviceId, before, limit: String(limit) },
-	});
+	const page = await messagePage(deviceId, agentId, before, Math.min(limit, 100));
+	return {
+		updates: pageFrames(page.items),
+		hasMore: page.hasMore,
+		...(page.before ? { before: page.before } : {}),
+	};
 }
 
 // -- control: follow-ups and approvals (Phase 3) ----------------------------

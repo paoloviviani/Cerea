@@ -1,131 +1,209 @@
-import { base } from "#lib/utils/base.ts";
-import { codeReauth, flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import { AgentTimeline } from "#lib/code/agentTimeline.ts";
+import { codeError, where } from "#lib/code/v3.ts";
 import { loadCodeStatus } from "#lib/codeApi.ts";
+import { codeReauth, flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
+import { ApiV3Error } from "#lib/utils/apiV3.ts";
 import { onAppResume } from "#lib/utils/appResume.ts";
+import { base } from "#lib/utils/base.ts";
 import { createPushQueue } from "#lib/utils/pushQueue.ts";
-import { AGENT_STREAM_UPDATE_TYPES, type AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 
 /**
- * Consume the agent timeline bridge (`api/v2/code/agents/[id]/stream`) as an
- * async iterator of agent frames.
- *
- * The shape mirrors `reattachStream.ts`: EventSource auto-reconnects and
- * resends the last event id, so this surfaces `update` frames and stops on
- * `end` or abort. A fresh subscription starts at `fromSeq=0`, and the bridge
- * replays the daemon's log before tailing — so mounting this iterator is the
- * whole history fetch; no separate snapshot call is needed. The frames are
- * the chat's update shapes (see `types/CodeAgent.ts`), folded into
- * `Message[]` by `consumeAgentUpdates`.
+ * A session's transcript and its live tail (`/api/v3/agents/events`) as the frames
+ * `consumeAgentUpdates` folds. The stream is read with `fetch`, not `EventSource`, which hides why
+ * it was refused and how long to wait. It resumes after the last event it has whole; the server
+ * says `reset` when it cannot.
  */
 
-const KNOWN_TYPES = new Set<string>(AGENT_STREAM_UPDATE_TYPES);
-
-function isAgentUpdate(value: unknown): value is AgentStreamUpdate {
-	if (typeof value !== "object" || value === null) return false;
-	const type = (value as { type?: unknown }).type;
-	return typeof type === "string" && KNOWN_TYPES.has(type);
-}
-
 export function agentStreamUrl(deviceId: string, agentId: string): string {
-	return `${base}/api/v2/code/agents/${encodeURIComponent(agentId)}/stream?device=${encodeURIComponent(deviceId)}`;
+	return `${base}/api/v3/agents/events?${where(deviceId, { agentId })}`;
 }
 
-/** Consecutive failed (re)connects before the stream gives up and ends, as it
- * always did on a refusal; the person can reopen the chat. */
-const MAX_RECONNECTS = 8;
+/** Consecutive refused connects before the stream gives up and ends; the person can reopen it. */
+const MAX_REFUSALS = 8;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
+/** After a connection ends or drops, as `EventSource` waits. */
+const REOPEN_MS = 3000;
+/** The server sends something every 2 s: this long without a byte, the connection is gone. */
+const SILENCE_MS = 15_000;
+/** When told to wait without being told how long. */
+const RATE_WAIT_S = 10;
+/** A changed transcript reaches the view once per paint, or this long after in a hidden tab. */
+const FLUSH_MS = 48;
 
 export async function* codeAgentStream(
 	deviceId: string,
 	agentId: string,
 	signal: AbortSignal
 ): AsyncGenerator<AgentStreamUpdate> {
-	let source: EventSource;
 	const queue = createPushQueue<AgentStreamUpdate>();
-	let done = false;
-	let failures = 0;
-	let retryTimer: ReturnType<typeof setTimeout> | null = null;
+	const timeline = new AgentTimeline();
+	const stop = new AbortController();
+	let lastEventId = "";
+	let refusals = 0;
+	let noticed = false;
+	let scheduled = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	// Close ourselves so EventSource does not auto-reconnect after a deliberate end.
-	const finish = () => {
-		done = true;
-		if (retryTimer) clearTimeout(retryTimer);
-		retryTimer = null;
-		source?.close();
+	const push = (frames: AgentStreamUpdate[]) => frames.forEach((frame) => queue.push(frame));
+	const flush = () => {
+		clearTimeout(timer);
+		scheduled = false;
+		push(timeline.flush());
+	};
+	const schedule = () => {
+		if (scheduled || !timeline.changed) return;
+		scheduled = true;
+		if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => flush());
+		timer = setTimeout(flush, FLUSH_MS);
+	};
+
+	/** Waits, or until stopped; with `wakes`, also until the app comes back. */
+	const wait = (ms: number, wakes = true) =>
+		new Promise<void>((resolve) => {
+			const done = () => {
+				clearTimeout(pause);
+				off?.();
+				stop.signal.removeEventListener("abort", done);
+				resolve();
+			};
+			const pause = setTimeout(done, ms);
+			const off = wakes ? onAppResume(done) : undefined;
+			stop.signal.addEventListener("abort", done);
+			if (stop.signal.aborted) done();
+		});
+
+	/** One event. Answers false when the stream must not be opened again. */
+	const take = (raw: string, open: { whole: boolean }): boolean => {
+		let id: string | undefined;
+		let event = "";
+		let text = "";
+		for (const line of raw.split("\n")) {
+			if (line.startsWith("id: ")) id = line.slice(4);
+			else if (line.startsWith("event: ")) event = line.slice(7);
+			else if (line.startsWith("data: ")) text += line.slice(6);
+		}
+		if (!event) return true;
+		if (event === "reauth_required") {
+			flagCodeReauth();
+			return false;
+		}
+		try {
+			const data = JSON.parse(text) as Record<string, unknown>;
+			// `pad` only evens out the frame's size on the wire.
+			delete data.pad;
+			if (event === "reset") open.whole = false;
+			const side = timeline.apply(event, data);
+			if (event === "ready") open.whole = true;
+			if (side.length) {
+				flush();
+				push(side);
+			}
+		} catch {
+			// A malformed event must not take the transcript down.
+		}
+		if (id !== undefined) lastEventId = id;
+		return true;
+	};
+
+	/** Reads one connection to its end. Answers false when the stream is over. */
+	const read = async (body: ReadableStream<Uint8Array>, silence: () => void): Promise<boolean> => {
+		const reader = body.getReader();
+		const decoder = new TextDecoder();
+		/** Until `ready`, what arrives is a history still coming: it is passed on whole. */
+		const open = { whole: false };
+		let buffer = "";
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) return true;
+			silence();
+			buffer += decoder.decode(value, { stream: true });
+			let start = 0;
+			for (let end; (end = buffer.indexOf("\n\n", start)) !== -1; start = end + 2) {
+				if (!take(buffer.slice(start, end), open)) return false;
+			}
+			buffer = buffer.slice(start);
+			if (open.whole) schedule();
+		}
+	};
+
+	const run = async () => {
+		while (!stop.signal.aborted) {
+			const connection = new AbortController();
+			const drop = () => connection.abort();
+			stop.signal.addEventListener("abort", drop);
+			let quiet: ReturnType<typeof setTimeout> | undefined;
+			const silence = () => {
+				clearTimeout(quiet);
+				quiet = setTimeout(drop, SILENCE_MS);
+			};
+			let refused: Response | undefined;
+			try {
+				silence();
+				const response = await fetch(agentStreamUrl(deviceId, agentId), {
+					headers: {
+						accept: "text/event-stream",
+						...(lastEventId ? { "last-event-id": lastEventId } : {}),
+					},
+					cache: "no-store",
+					signal: connection.signal,
+				});
+				if (!response.ok || !response.body) refused = response;
+				else {
+					refusals = 0;
+					if (noticed) queue.push({ type: "streamNotice" });
+					noticed = false;
+					if (!(await read(response.body, silence))) break;
+				}
+			} catch {
+				// The network, or a silent connection dropped: open it again.
+			} finally {
+				clearTimeout(quiet);
+				stop.signal.removeEventListener("abort", drop);
+			}
+			if (stop.signal.aborted) break;
+			// What folded before the connection ended is shown.
+			flush();
+			if (!refused) {
+				await wait(REOPEN_MS);
+				continue;
+			}
+			const problem = await refused.json().catch(() => null);
+			const error = codeError(new ApiV3Error(refused.status, problem, refused.statusText)) as Error;
+			if (codeReauth.required) break;
+			if (refused.status === 429) {
+				// Told how long to wait: coming back to the tab does not shorten it.
+				noticed = true;
+				queue.push({ type: "streamNotice", message: error.message });
+				const seconds = Number(refused.headers.get("retry-after")) || RATE_WAIT_S;
+				await wait(seconds * 1000, false);
+				continue;
+			}
+			// Ask `/me`, the one call a stale session may make, whether the sign-in is the
+			// reason. Otherwise the server or the computer was only away.
+			await loadCodeStatus(true);
+			if (stop.signal.aborted || codeReauth.required) break;
+			refusals += 1;
+			if (refusals > MAX_REFUSALS) break;
+			await wait(Math.min(RECONNECT_BASE_MS * 2 ** (refusals - 1), RECONNECT_MAX_MS));
+		}
+		flush();
 		queue.end();
 	};
 
-	const connect = () => {
-		retryTimer = null;
-		const next = new EventSource(agentStreamUrl(deviceId, agentId));
-		source = next;
-		next.addEventListener("open", () => {
-			failures = 0;
-		});
-		next.addEventListener("update", (event) => {
-			failures = 0;
-			try {
-				const parsed: unknown = JSON.parse((event as MessageEvent).data);
-				// The bridge validates too; this is the backstop for anything that
-				// reached the page another way (a cached frame, a proxy's injection).
-				if (!isAgentUpdate(parsed)) return;
-				// `pad` only evens out the frame's size on the wire; it is no part of the update.
-				delete (parsed as { pad?: string }).pad;
-				queue.push(parsed);
-			} catch {
-				// ignore a malformed frame rather than tear down the transcript
-			}
-		});
-		next.addEventListener("end", finish);
-		// The sign-in behind this stream lapsed (the server schedules this frame
-		// at `authTime + 7d` and closes): flip the shared flag, then stop. The
-		// panel drops its state and shows the one card.
-		next.addEventListener("reauth_required", () => {
-			flagCodeReauth();
-			finish();
-		});
-		// A refusal at open closes an EventSource for good and says nothing about
-		// why: a stale or missing sign-in (the /code guard's 401), or a server
-		// that is restarting (a 502 from the proxy) look the same. Ask `/status`,
-		// the one call a stale session may make: it flips the flag if the
-		// sign-in is the reason, and then the stream ends. Otherwise the server
-		// or the network was only away: reconnect with backoff, and tell the
-		// consumer to refold, because the new connection replays the history
-		// from the start.
-		next.addEventListener("error", () => {
-			if (next.readyState !== EventSource.CLOSED || done || next !== source) return;
-			next.close();
-			void (async () => {
-				await loadCodeStatus(true);
-				if (done || codeReauth.required) return finish();
-				failures += 1;
-				if (failures > MAX_RECONNECTS) return finish();
-				const wait = Math.min(RECONNECT_BASE_MS * 2 ** (failures - 1), RECONNECT_MAX_MS);
-				retryTimer = setTimeout(reconnect, wait);
-			})();
-		});
+	const abort = () => {
+		stop.abort();
+		queue.end();
 	};
-
-	const reconnect = () => {
-		if (done) return;
-		if (retryTimer) clearTimeout(retryTimer);
-		queue.push({ type: "reset" } as AgentStreamUpdate);
-		connect();
-	};
-
-	connect();
-	// The network came back or the tab woke: a stream waiting out its backoff
-	// retries now instead of at the end of the wait.
-	const stopResume = onAppResume(() => {
-		if (retryTimer) reconnect();
-	});
-	signal.addEventListener("abort", finish, { once: true });
-
+	signal.addEventListener("abort", abort);
+	if (signal.aborted) abort();
 	try {
+		void run();
 		yield* queue.drain();
 	} finally {
-		stopResume();
-		finish();
+		signal.removeEventListener("abort", abort);
+		stop.abort();
+		clearTimeout(timer);
 	}
 }
