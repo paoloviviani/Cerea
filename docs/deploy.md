@@ -73,7 +73,7 @@ The kit's proxy handles these. If you put your own in front:
   `/chat/conversation/<id>/pdf-edit` (saving an edited PDF).
 - Pass `/chat/api/v3/` with `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`, without buffering the
   answers. The web interface uses it for chats, attachments, settings, connectors, computers,
-  schedules, cloud environments, workspaces, files and git.
+  schedules, cloud environments and coding agents.
 - Do not buffer `text/event-stream` answers on any other path either.
 - For native apps, also pass `/chat/app-sign-in` and `/chat/mcp/signed-in`, and the `Authorization`
   and `Last-Event-ID` headers.
