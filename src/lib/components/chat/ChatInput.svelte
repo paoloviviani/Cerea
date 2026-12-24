@@ -443,7 +443,9 @@
 			const field = document.activeElement;
 			return (
 				field !== textareaElement &&
-				(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+				(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+				// A dialog that navigates is closing: its fields are no longer typed in.
+				!field.closest("[role=dialog]")
 			);
 		});
 	}

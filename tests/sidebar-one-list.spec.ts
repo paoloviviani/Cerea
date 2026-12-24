@@ -200,6 +200,36 @@ test("a rename started by a double click survives the chat's page opening", asyn
 	await expect(list.getByRole("link", { name: "Train fares" })).toBeVisible();
 });
 
+test("opening another page during a rename saves it and gives the message box the focus", async ({
+	page,
+	db,
+	session,
+}) => {
+	await seedConversation(db, session.sessionId, { title: "Travel costs" });
+	await page.goto(`${E2E_APP_BASE}/`);
+	await waitForHydration(page);
+	const list = page.locator("nav.app-sidebar").getByTestId("sidebar-list");
+	const link = list.getByRole("link", { name: "Travel costs" });
+	await link.click();
+	await expect(page.getByText("seeded answer")).toBeVisible();
+	await page.evaluate(() => {
+		const counted = window as { renameFocus?: number };
+		counted.renameFocus = 0;
+		document.addEventListener("focusin", (event) => {
+			if (!(event.target as Element).matches(".app-sidebar input")) return;
+			counted.renameFocus = (counted.renameFocus ?? 0) + 1;
+		});
+	});
+	await link.dblclick();
+	// The click's own navigation starts a moment later and would win over a shortcut pressed before
+	// it. The box takes the focus when the edit opens, and again when that navigation is over.
+	await page.waitForFunction(() => (window as { renameFocus?: number }).renameFocus === 2);
+	await page.keyboard.type("Train fares");
+	await page.keyboard.press("ControlOrMeta+Shift+O");
+	await expect(list.getByRole("link", { name: "Train fares" })).toBeVisible();
+	await expect(page.locator("textarea").first()).toBeFocused();
+});
+
 test("a project chat stays in step in the date list and under Projects", async ({
 	page,
 	db,

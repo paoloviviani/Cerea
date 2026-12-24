@@ -106,10 +106,11 @@
 
 	// The first click of the double click that starts an edit also opens the chat, and the router takes
 	// the focus away when that page arrives. That blur is not the user leaving: the edit stays, with
-	// its focus and caret.
+	// its focus and caret. Any other page that opens ends the edit, which saves it.
 	let pageArriving = false;
-	onNavigate(() => {
+	onNavigate(({ to, type }) => {
 		if (!inlineEditing || document.activeElement !== inputEl) return;
+		if (type !== "link" || to?.params?.id !== conv.id.toString()) return;
 		const caret = [inputEl?.selectionStart ?? null, inputEl?.selectionEnd ?? null] as const;
 		pageArriving = true;
 		return () => {
