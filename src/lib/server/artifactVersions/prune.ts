@@ -133,6 +133,42 @@ async function freeRows(
 	return rows.length;
 }
 
+const fileKey = (name: string, sha256: string) => `${name}\u0000${sha256}`;
+
+type VersionRow = {
+	name: string;
+	sha256: string;
+	sideVersion?: boolean;
+	latestAt?: Date | null;
+	createdAt: Date;
+};
+
+/**
+ * The stored files of a conversation by what orders them: when each last became current
+ * (`latestAt ?? createdAt`), which names are current now, and the side versions, which are kept
+ * beside the current one and never count as the newest.
+ */
+async function storedVersions(conversationId: ObjectId) {
+	const rows = await collections.codeExecutionOutputs
+		.find({ conversationId })
+		.project<VersionRow>({ name: 1, sha256: 1, sideVersion: 1, latestAt: 1, createdAt: 1 })
+		.toArray();
+	const liveAt = new Map<string, number>();
+	const side = new Set<string>();
+	const newest = new Map<string, { key: string; at: number }>();
+	for (const row of rows) {
+		const key = fileKey(row.name, row.sha256);
+		if (row.sideVersion) {
+			side.add(key);
+			continue;
+		}
+		const at = (row.latestAt ?? row.createdAt).getTime();
+		liveAt.set(key, at);
+		if (at >= (newest.get(row.name)?.at ?? -Infinity)) newest.set(row.name, { key, at });
+	}
+	return { liveAt, side, current: new Set([...newest.values()].map((entry) => entry.key)) };
+}
+
 /** Delete the versions of one conversation that `options` says may go. */
 export async function pruneConversation(
 	conversationId: ObjectId,
@@ -161,6 +197,7 @@ export async function pruneConversation(
 		await withRunFiles(conversationId, conversation.messages)
 	)) as PathMessage[];
 	const pruned = new Set(conversation.prunedArtifactVersions ?? []);
+	const stored = await storedVersions(conversationId);
 	const shares = await activeShares(conversationId, now);
 	const everyBranch = branches(messages);
 	if (options.leafMessageId && !messages.some((m) => m.id === options.leafMessageId)) {
@@ -181,7 +218,7 @@ export async function pruneConversation(
 		{ shared: boolean; file?: { name: string; sha256: string } }
 	>();
 	/** (name, sha256) of every file version that stays, to know which rows are still needed. */
-	const stillUsed = new Set<string>();
+	const stillUsed = new Set<string>(stored.current);
 
 	for (const branch of everyBranch) {
 		const targeted = isTargeted(branch);
@@ -204,14 +241,29 @@ export async function pruneConversation(
 		const files = collectFileArtifacts(branch, pruned);
 		for (const artifact of files.artifacts.values()) {
 			const live = artifact.versions.filter((v) => !v.deleted);
-			const key = (v: (typeof live)[number]) => fileVersionKey(v.messageId, v.name, v.sha256);
-			for (const v of live.slice(-keep)) {
+			type Version = (typeof live)[number];
+			const key = (v: Version) => fileVersionKey(v.messageId, v.name, v.sha256);
+			const content = (v: Version) => fileKey(v.name, v.sha256);
+			const ranked = live.filter((v) => !stored.side.has(content(v)));
+			const at = (v: Version) => stored.liveAt.get(content(v)) ?? 0;
+			// What this branch shows as current: an older version restored counts.
+			const current = ranked.reduce<Version | undefined>(
+				(best, v) => (!best || at(v) >= at(best) ? v : best),
+				undefined
+			);
+			// The record of a file that is current in the chat, whichever branch made it current.
+			const chatCurrent = ranked.findLast((v) => stored.current.has(content(v)));
+			const newest = ranked.slice(-keep);
+			const staying = new Set([...newest, current, chatCurrent]);
+			for (const v of live.filter((v) => staying.has(v))) {
 				keepers.add(key(v));
-				stillUsed.add(`${v.name}\u0000${v.sha256}`);
+				stillUsed.add(content(v));
 			}
-			if (!targeted || !wanted(artifact.name) || !newestIsOnScreen(live.at(-1)?.messageId))
+			if (!targeted || !wanted(artifact.name) || live.length <= keep) continue;
+			if (!newestIsOnScreen(ranked.at(-1)?.messageId) && !newestIsOnScreen(current?.messageId)) {
 				continue;
-			for (const v of live.slice(0, Math.max(0, live.length - keep))) {
+			}
+			for (const v of live.filter((v) => !staying.has(v))) {
 				const shared = shares.some(
 					(s) =>
 						s.snapshot.kind === "file" &&
@@ -223,25 +275,35 @@ export async function pruneConversation(
 		}
 	}
 
-	const marked: string[] = [];
+	let marked: string[] = [];
 	let keptShared = 0;
 	const freeing = new Map<string, { name: string; sha256: string }>();
 	for (const [key, candidate] of candidates) {
 		if (keepers.has(key)) continue;
 		if (candidate.shared) {
 			keptShared += 1;
-			if (candidate.file) stillUsed.add(`${candidate.file.name}\u0000${candidate.file.sha256}`);
+			if (candidate.file) stillUsed.add(fileKey(candidate.file.name, candidate.file.sha256));
 			continue;
 		}
 		marked.push(key);
 		if (candidate.file)
-			freeing.set(`${candidate.file.name}\u0000${candidate.file.sha256}`, candidate.file);
+			freeing.set(fileKey(candidate.file.name, candidate.file.sha256), candidate.file);
 	}
 	// A candidate that shares its content with a version that stays (a file made again
 	// later with the same bytes) is marked deleted but its stored file stays.
 	// Shared-file candidates were added to stillUsed above, after the loop saw them first;
 	// recheck so ordering does not matter.
 	for (const key of [...freeing.keys()]) if (stillUsed.has(key)) freeing.delete(key);
+	// Looked at again before anything goes: a restore or a save may have made one current since.
+	if (freeing.size > 0) {
+		const now = (await storedVersions(conversationId)).current;
+		const current = new Set([...now].filter((key) => !stored.current.has(key)));
+		marked = marked.filter((key) => {
+			const file = candidates.get(key)?.file;
+			return !file || !current.has(fileKey(file.name, file.sha256));
+		});
+		for (const key of [...freeing.keys()]) if (current.has(key)) freeing.delete(key);
+	}
 
 	let freedFiles = 0;
 	if (freeing.size > 0) {

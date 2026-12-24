@@ -26,7 +26,8 @@ const { collections } = await import("#lib/server/database.ts");
 const { cleanupTestData, createTestConversation, createTestUser } =
 	await import("#lib/server/api/__tests__/testHelpers.ts");
 const { createShare, revokeShare } = await import("#lib/server/sharing/shares.ts");
-const { storeDeliverable } = await import("#lib/server/execution/deliverables.ts");
+const { markCurrentVersion, storeDeliverable } =
+	await import("#lib/server/execution/deliverables.ts");
 const { countBlobs } = await import("#lib/server/blobs/testing.ts");
 const { deleteOlderVersions, pruneConversation, sweepArtifactVersions } = await import("./prune");
 const { forgetMaxVersionsCache, maxArtifactVersions, setMaxArtifactVersions, parseMaxVersions } =
@@ -305,6 +306,8 @@ describe("delete older versions of a file artifact", () => {
 	it("keeps the stored file when a later version has the same bytes", async () => {
 		const { owner, chat, refs } = await fileChat(["same", "other", "same"]);
 		expect(refs[0].sha256).toBe(refs[2].sha256);
+		// Those bytes are the current ones again, as after a restore.
+		await markCurrentVersion(chat._id, "report.txt", refs[2].sha256);
 		await deleteOlderVersions(
 			{ userId: owner.user._id },
 			{ conversationId: chat._id, identifier: "report.txt" }
@@ -321,6 +324,65 @@ describe("delete older versions of a file artifact", () => {
 			true,
 			false,
 		]);
+	});
+});
+
+describe("which file version is current", () => {
+	const remaining = async (id: ObjectId) => (await rowsOf(id)).map((r) => r.sha256).sort();
+	const prune = (userId: ObjectId, conversationId: ObjectId) =>
+		deleteOlderVersions({ userId }, { conversationId, identifier: "report.txt" });
+	const restore = (conversationId: ObjectId, sha256: string) =>
+		markCurrentVersion(conversationId, "report.txt", sha256);
+
+	it("keeps a version made current again, beside the newest recorded", async () => {
+		const { owner, chat, refs } = await fileChat();
+		await restore(chat._id, refs[0].sha256);
+
+		expect(await prune(owner.user._id, chat._id)).toMatchObject({ deleted: 1, freedFiles: 1 });
+		expect(await remaining(chat._id)).toEqual([refs[0].sha256, refs[2].sha256].sort());
+		expect(await countBlobs({}, "codeOutputs")).toBe(2);
+	});
+
+	it("never counts a side version as the newest", async () => {
+		const { owner, chat, refs } = await fileChat();
+		// The third one recorded is late typing, kept beside the current second one.
+		const current = await collections.codeExecutionOutputs.findOne({
+			conversationId: chat._id,
+			sha256: refs[1].sha256,
+		});
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId: chat._id, sha256: refs[2].sha256 },
+			{
+				$set: {
+					sideVersion: true,
+					latestAt: new Date((current?.createdAt.getTime() ?? 0) - 1),
+				},
+			}
+		);
+
+		expect(await prune(owner.user._id, chat._id)).toMatchObject({ deleted: 2, freedFiles: 2 });
+		expect(await remaining(chat._id)).toEqual([refs[1].sha256]);
+	});
+
+	it("looks again before freeing bytes", async () => {
+		const { owner, chat, refs } = await fileChat();
+		// The restore lands after the run has read what is current.
+		const find = vi.spyOn(collections.sharedArtifacts, "find").mockImplementationOnce(
+			() =>
+				({
+					toArray: async () => {
+						await restore(chat._id, refs[0].sha256);
+						return [];
+					},
+				}) as never
+		);
+
+		const result = await prune(owner.user._id, chat._id);
+		find.mockRestore();
+
+		expect(result).toMatchObject({ deleted: 1, freedFiles: 1 });
+		expect(await remaining(chat._id)).toEqual([refs[0].sha256, refs[2].sha256].sort());
+		expect(await pruned(chat._id)).toEqual([fileVersionKey("m2", "report.txt", refs[1].sha256)]);
 	});
 });
 
