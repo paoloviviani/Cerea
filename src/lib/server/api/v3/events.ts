@@ -269,6 +269,15 @@ function agentSessions(locals: App.Locals) {
 					send("agent", { computerId, agentId, state });
 				}
 			}
+			// Created, renamed or deleted: said again, whatever the state, unless said just now.
+			for (const [key, touched] of now.touched) {
+				if (before.touched.get(key)?.at === touched.at) continue;
+				const listed = now.agents.get(key);
+				const was = before.agents.get(key);
+				if (listed ? was?.state !== listed.state : was) continue;
+				const { computerId, agentId } = touched;
+				send("agent", { computerId, agentId, state: listed?.state ?? agentFeedLeft(touched) });
+			}
 			return events;
 		},
 		snapshot: () => ({

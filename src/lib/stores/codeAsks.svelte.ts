@@ -5,6 +5,11 @@
  * and its one-line notice) subscribes here, so there is one poller and at most one tail
  * stream per waiting session however many components are mounted. The answer paths live
  * here too: an ask answered anywhere is dismissed for every surface at once.
+ *
+ * Each computer is read on its own: when the event stream says something about it, and by a
+ * poll that is slow only for a computer the healthy stream shows with nothing under way. A
+ * computer drops events when its buffer fills, which only one at work can make happen, and the
+ * server then hears of the ask minutes later.
  */
 import { untrack } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -13,6 +18,14 @@ import { m } from "#lib/paraglide/messages.js";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 import { replyOutcome } from "#lib/utils/permissionReply.ts";
 import { codeDeviceList } from "#lib/stores/codeDeviceList.svelte.ts";
+import {
+	coalesced,
+	eventFeed,
+	feedBusy,
+	feedCovers,
+	subscribeFeed,
+	type FeedEvent,
+} from "#lib/stores/eventFeed.svelte.ts";
 import {
 	listPendingApprovals,
 	respondPermission,
@@ -69,6 +82,17 @@ export function isAskOf(ask: CodeAsk, deviceId: string, sessionId: string): bool
 let users = 0;
 let stopAll: (() => void) | null = null;
 let fetchSeq = 0;
+/** Bumped when the last subscriber leaves: a read begun before must not land. */
+let epoch = 0;
+let offFeed: (() => void) | null = null;
+/** One reader per computer: at most one read of it under way. */
+const readers = new Map<string, ReturnType<typeof coalesced>>();
+/** When the last read of each computer that succeeded in full began. One that failed, was cut
+ * off, was not whole or was thrown away leaves none, so that the next tick reads again. */
+const coveredAt = new Map<string, number>();
+const aborts = new Set<AbortController>();
+/** The newest read of each computer whose root modes may land. */
+const modesSeq = new Map<string, number>();
 /** The tail streams of waiting sessions (`device:session` → its abort). */
 const tails = new Map<string, AbortController>();
 /** Sessions another surface already streams (the side panel): no second tail for them. */
@@ -128,40 +152,98 @@ function toItems(
 	];
 }
 
-/** The read under way, and when it began. */
-let reading: { seq: number; since: number } | null = null;
-/** A slow computer's answer is waited for this long before the next poll replaces the read. */
+/** A read that takes longer is aborted, and the next one starts. */
 const READ_MS = 40_000;
 
-/** A poll: a read under way goes on, or a computer slower than the poll would never be heard. */
-function pollCodeAsks(): void {
-	if (reading && Date.now() - reading.since < READ_MS) return;
-	void refreshCodeAsks();
+const readerOf = (deviceId: string) => {
+	let reader = readers.get(deviceId);
+	if (!reader) readers.set(deviceId, (reader = coalesced(() => readDevice(deviceId))));
+	return reader;
+};
+
+/** Drops what belongs to computers that can no longer be asked; with none left, that is the answer. */
+function prune(devices: { id: string }[]) {
+	const ids = new Set(devices.map((d) => d.id));
+	const items = untrack(() => codeAsks.items);
+	const kept = items.filter((item) => ids.has(item.deviceId));
+	if (kept.length !== items.length) codeAsks.items = kept;
+	if (devices.length === 0) codeAsks.loaded = true;
 }
 
+/** Read every computer that can be asked; a slow one holds up only itself. */
 export async function refreshCodeAsks(): Promise<void> {
 	// A hidden tab asks nothing; the visibility handler re-reads on return.
 	if (!browser || document.hidden || users === 0) return;
-	const seq = ++fetchSeq;
-	reading = { seq, since: Date.now() };
 	const devices = untrack(eligibleDevices);
-	const settled = await Promise.allSettled(
-		devices.map(async (d) => ({ device: d, pending: await listPendingApprovals(d.id) }))
-	);
-	if (reading?.seq === seq) reading = null;
-	if (seq !== fetchSeq) return;
-	for (const [key, at] of answered) if (at < seq) answered.delete(key);
-	const next: CodeAsk[] = [];
-	for (const result of settled) {
+	prune(devices);
+	syncTails();
+	await Promise.all(devices.map((d) => readerOf(d.id).run()));
+}
+
+function refreshDevice(deviceId: string): void {
+	if (!browser || document.hidden || users === 0) return;
+	void readerOf(deviceId).run();
+}
+
+function pollCodeAsks(): void {
+	const devices = untrack(eligibleDevices);
+	prune(devices);
+	syncTails();
+	const asking = new Set(untrack(() => codeAsks.items).map((item) => item.deviceId));
+	for (const { id } of devices) {
+		// A read under way goes on, or a computer slower than the poll would never be heard.
+		if (readerOf(id).busy()) continue;
+		if (feedCovers(coveredAt.get(id) ?? 0) && !feedBusy(id) && !asking.has(id)) continue;
+		refreshDevice(id);
+	}
+}
+
+function onFeed(event: FeedEvent) {
+	if (event.kind === "resync") void refreshCodeAsks();
+	else if (event.kind === "agent_approval") refreshDevice(event.computerId);
+}
+
+/** Read one computer and put its answer in the list, leaving the others' as they are. */
+async function readDevice(deviceId: string): Promise<void> {
+	const eligible = () => untrack(eligibleDevices).find((d) => d.id === deviceId);
+	if (document.hidden || users === 0 || !eligible()) return;
+	const seq = ++fetchSeq;
+	const began = epoch;
+	const startedAt = Date.now();
+	const abort = new AbortController();
+	aborts.add(abort);
+	const timer = setTimeout(() => abort.abort(), READ_MS);
+	let pending: Awaited<ReturnType<typeof listPendingApprovals>> | null = null;
+	try {
+		pending = await listPendingApprovals(deviceId, { signal: abort.signal });
+	} catch {
 		// An unreachable computer reads as "nothing pending", never a failure:
 		// the next tick re-asks.
-		if (result.status !== "fulfilled") continue;
-		const { device, pending } = result.value;
-		const listed = toItems(device.id, device.name, pending);
-		next.push(...listed);
+	} finally {
+		clearTimeout(timer);
+		aborts.delete(abort);
+	}
+	const device = eligible();
+	if (began !== epoch) return;
+	if (device && pending && pending.complete !== false) coveredAt.set(deviceId, startedAt);
+	else coveredAt.delete(deviceId);
+	if (!device) return;
+	// A read that was cut off learned nothing: what is listed stays.
+	if (!pending && abort.signal.aborted) {
+		codeAsks.loaded = true;
+		return;
+	}
+	for (const [key, at] of answered) {
+		if (at < seq && key.startsWith(`${deviceId}:`)) answered.delete(key);
+	}
+	const items = untrack(() => codeAsks.items);
+	const next = items.filter((item) => item.deviceId !== deviceId);
+	const listed = pending ? toItems(device.id, device.name, pending) : [];
+	next.push(...listed);
+	if (pending) {
 		const keys = new Set(listed.map((item) => item.key));
-		for (const item of untrack(() => codeAsks.items)) {
-			if (item.deviceId !== device.id) continue;
+		for (const item of items) {
+			if (item.deviceId !== deviceId) continue;
 			const times = keys.has(item.key) ? 0 : (missed.get(item.key) ?? 0) + 1;
 			if (times === 0 || pending.complete !== false || times > MISSED_READS) {
 				missed.delete(item.key);
@@ -171,35 +253,50 @@ export async function refreshCodeAsks(): Promise<void> {
 			}
 		}
 	}
-	// Stable order: a poll tick must not reshuffle the cards someone is reading.
+	// Stable order: a read must not reshuffle the cards someone is reading.
 	next.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 	codeAsks.items = next.filter((item) => !answered.has(item.key));
 	codeAsks.loaded = true;
-	void refreshRootModes(next, seq);
+	void refreshRootModes(
+		deviceId,
+		next.filter((item) => item.deviceId === deviceId),
+		seq
+	);
 	syncTails();
 }
 
 /**
  * The first-turn chip needs each asking subagent's ROOT mode, which the pending items
- * don't carry: one snapshot read per distinct root, redone every poll.
+ * don't carry: one snapshot read per distinct root, redone at every read of its computer.
  */
-async function refreshRootModes(list: CodeAsk[], seq: number) {
-	const roots = new Map<string, { deviceId: string; rootId: string }>();
+async function refreshRootModes(deviceId: string, list: CodeAsk[], seq: number) {
+	modesSeq.set(deviceId, seq);
+	const began = epoch;
+	const roots = new Set<string>();
 	for (const item of list) {
 		if (item.kind !== "permission" || !item.rootId || item.rootId === item.sessionId) continue;
-		roots.set(`${item.deviceId}:${item.rootId}`, {
-			deviceId: item.deviceId,
-			rootId: item.rootId,
-		});
+		roots.add(item.rootId);
 	}
 	const settled = await Promise.allSettled(
-		[...roots].map(async ([key, { deviceId, rootId }]) => {
-			const detail = await getAgent(deviceId, rootId);
-			return { key, mode: detail.agent?.permissionMode ?? null };
+		[...roots].map(async (rootId) => {
+			const abort = new AbortController();
+			aborts.add(abort);
+			const timer = setTimeout(() => abort.abort(), READ_MS);
+			try {
+				const detail = await getAgent(deviceId, rootId, { signal: abort.signal });
+				return { key: `${deviceId}:${rootId}`, mode: detail.agent?.permissionMode ?? null };
+			} finally {
+				clearTimeout(timer);
+				aborts.delete(abort);
+			}
 		})
 	);
-	if (seq !== fetchSeq) return;
-	const modes: Record<string, string> = {};
+	if (began !== epoch || modesSeq.get(deviceId) !== seq) return;
+	const modes = Object.fromEntries(
+		Object.entries(untrack(() => codeAsks.rootModes)).filter(
+			([key]) => !key.startsWith(`${deviceId}:`)
+		)
+	);
 	for (const result of settled) {
 		if (result.status === "fulfilled" && result.value.mode) {
 			modes[result.value.key] = result.value.mode;
@@ -214,10 +311,10 @@ export function dismissCodeAsk(key: string) {
 	syncTails();
 }
 
-/** An ask answered here: the list is read again at once. The read starts first, so that the
- * dismissal also covers what it may still list. */
-function settle(key: string) {
-	void refreshCodeAsks();
+/** An ask answered here: its computer is read again at once. The read starts first, so that
+ * the dismissal also covers what it may still list. */
+function settle({ key, deviceId }: CodeAsk) {
+	refreshDevice(deviceId);
 	dismissCodeAsk(key);
 }
 
@@ -225,10 +322,12 @@ function settle(key: string) {
  * Tail a waiting session's own stream, for a few of them while the tab is shown: a
  * replied/resolved frame for a listed ask dismisses it the moment it is answered anywhere, and a
  * `reset` (the computer's process restarted) re-reads rather than trusting stale ids.
+ * Not while the event stream is healthy, which says the same and costs one connection for all.
  */
 function syncTails() {
 	const wanted = new Map<string, CodeAsk>();
-	for (const item of document.hidden ? [] : untrack(() => codeAsks.items)) {
+	const none = document.hidden || untrack(() => eventFeed.healthy);
+	for (const item of none ? [] : untrack(() => codeAsks.items)) {
 		const streamed = [item.sessionId, item.rootId].some(
 			(id) => id && untrack(() => streamedElsewhere.has(`${item.deviceId}:${id}`))
 		);
@@ -280,7 +379,7 @@ async function tailSession(deviceId: string, sessionId: string, signal: AbortSig
 			if (update.type === "reset") {
 				// Followed again if the re-read still lists its ask.
 				tails.delete(`${deviceId}:${sessionId}`);
-				void refreshCodeAsks();
+				refreshDevice(deviceId);
 				return;
 			}
 			noteFrame(deviceId, sessionId, update);
@@ -332,7 +431,7 @@ export async function* watchCodeAsks(
 				// A new ask: listed now rather than at the next tick.
 				reading ??= setTimeout(() => {
 					reading = null;
-					void refreshCodeAsks();
+					refreshDevice(deviceId);
 				}, 300);
 			}
 			yield update;
@@ -354,17 +453,29 @@ export function useCodeAsks(): () => void {
 	if (!browser) return () => undefined;
 	users += 1;
 	if (users === 1) {
+		offFeed = subscribeFeed(onFeed);
 		stopAll = $effect.root(() => {
-			// Read as soon as there is a computer to ask, and again when the set changes
+			// Read as soon as there is a computer to ask, and each that joins them later
 			// (the device list may land after the first subscriber).
 			const eligible = $derived(
 				eligibleDevices()
 					.map((d) => d.id)
 					.join(",")
 			);
+			let known = new Set<string>();
 			$effect(() => {
-				void eligible;
-				untrack(() => void refreshCodeAsks());
+				const ids = eligible ? eligible.split(",") : [];
+				untrack(() => {
+					prune(ids.map((id) => ({ id })));
+					for (const id of ids) if (!known.has(id)) refreshDevice(id);
+					known = new Set(ids);
+					syncTails();
+				});
+			});
+			// The tails give way to the event stream, and come back without it.
+			$effect(() => {
+				void eventFeed.healthy;
+				untrack(syncTails);
 			});
 			// A hidden tab holds no streams.
 			document.addEventListener("visibilitychange", syncTails);
@@ -384,8 +495,14 @@ export function useCodeAsks(): () => void {
 		if (users > 0) return;
 		stopAll?.();
 		stopAll = null;
-		fetchSeq += 1;
-		reading = null;
+		offFeed?.();
+		offFeed = null;
+		epoch += 1;
+		for (const abort of aborts) abort.abort();
+		aborts.clear();
+		readers.clear();
+		coveredAt.clear();
+		modesSeq.clear();
 		for (const abort of tails.values()) abort.abort();
 		tails.clear();
 		answered.clear();
@@ -397,8 +514,8 @@ export function useCodeAsks(): () => void {
 }
 
 /** An ask that changed under the answer is read again, to be shown as it now is. */
-function rereadIfChanged(err: unknown): void {
-	if (err instanceof CodeApiError && err.code === "approval_changed") void refreshCodeAsks();
+function rereadIfChanged(err: unknown, deviceId: string): void {
+	if (err instanceof CodeApiError && err.code === "approval_changed") refreshDevice(deviceId);
 }
 
 /**
@@ -430,12 +547,12 @@ export async function answerCodePermission(
 			decision,
 			...rest
 		);
-		settle(item.key);
+		settle(item);
 		return { ok: true };
 	} catch (err) {
 		const outcome = replyOutcome(err, m["code.inbox.could_not_answer"]());
 		if (outcome.ok) dismissCodeAsk(item.key);
-		else rereadIfChanged(err);
+		else rereadIfChanged(err, item.deviceId);
 		return outcome;
 	}
 }
@@ -467,10 +584,10 @@ export async function answerCodeQuestion(
 			answers,
 			...rest
 		);
-		settle(item.key);
+		settle(item);
 		return { ok: true };
 	} catch (err) {
-		rereadIfChanged(err);
+		rereadIfChanged(err, item.deviceId);
 		return {
 			ok: false,
 			error: err instanceof Error ? err.message : m["code.inbox.could_not_answer_question"](),

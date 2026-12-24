@@ -3,13 +3,21 @@ import { reconcileById } from "#lib/utils/reconcileById.ts";
 import { onAppResume } from "#lib/utils/appResume.ts";
 import { visibleInterval } from "#lib/utils/visibleInterval.ts";
 import { codeReauth, onCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
+import {
+	coalesced,
+	eventFeed,
+	feedCovers,
+	subscribeFeed,
+	type FeedEvent,
+} from "#lib/stores/eventFeed.svelte.ts";
 
 /**
  * The one shared poll of paired machines. `CodeNavTree` (the tree, every
  * mutation) and `CodePanel` (the empty-state / pending-approval branches)
  * are siblings that both need this list; before this store existed each
  * polled it separately every 8s (X4) — one interval, ref-counted across
- * however many consumers are mounted, replaces both.
+ * however many consumers are mounted, replaces both. While the event stream is
+ * healthy it says when the list changed, and the poll asks about once a minute.
  */
 export const codeDeviceList = $state<{
 	devices: CodeDeviceView[];
@@ -29,6 +37,12 @@ const EMPTY_POLL_EVERY = 4;
  * panel re-reads it only once it is older than this. */
 export const CODE_LIST_STALE_MS = POLL_MS;
 
+/** What the event stream may be trusted to have kept current: the last read that succeeded, or 0
+ * once one has failed or been thrown away, so that the next tick reads again. */
+let coveredAt = 0;
+/** How often the last consumer has left: a read begun before the last time does not count. */
+let unheard = 0;
+
 let stopPoll: (() => void) | null = null;
 let refCount = 0;
 /** Consumers that wait for a machine to appear (the pairing dialog, the Agents panel) keep the full rate. */
@@ -42,6 +56,7 @@ onCodeReauth(() => {
 	listEpoch += 1;
 	codeDeviceList.loading = false;
 	codeDeviceList.fetchedAt = 0;
+	coveredAt = 0;
 });
 
 /** Sign-out or another account: forget the list, and show the loading state
@@ -53,6 +68,7 @@ export function clearCodeDeviceList(): void {
 	// would never end.
 	codeDeviceList.loading = !codeReauth.required;
 	codeDeviceList.fetchedAt = 0;
+	coveredAt = 0;
 }
 
 // Bumped by every local mutation (and every new read): a list read that
@@ -76,6 +92,7 @@ export function isAgentDevice(device: CodeDeviceView): boolean {
  * waiting on a round trip, and discard any list read still in flight. */
 export function dropCodeDevice(id: string): void {
 	listEpoch += 1;
+	coveredAt = 0;
 	codeDeviceList.loading = false;
 	codeDeviceList.devices = codeDeviceList.devices.filter((d) => d.id !== id);
 }
@@ -88,14 +105,18 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 	if (codeReauth.required) return;
 	if (opts.ifStale && Date.now() - codeDeviceList.fetchedAt < CODE_LIST_STALE_MS) return;
 	const epoch = ++listEpoch;
+	const unheardBefore = unheard;
 	try {
 		const { devices } = await listDevices();
 		if (epoch === listEpoch) {
 			const next = reconcileById(codeDeviceList.devices, devices.filter(isAgentDevice));
 			if (next !== codeDeviceList.devices) codeDeviceList.devices = next;
 			codeDeviceList.fetchedAt = Date.now();
+			// With nobody subscribed there is no listener to take it back.
+			coveredAt = refCount > 0 && unheard === unheardBefore ? codeDeviceList.fetchedAt : 0;
 		}
 	} catch (err) {
+		if (epoch === listEpoch) coveredAt = 0;
 		// A 401 that is not the stale-sign-in answer means there is no session
 		// at all (it lapsed while the tab was open): the list cannot come back
 		// by polling. Ask `/status`, which flags it and sends the person to
@@ -108,6 +129,13 @@ export async function refreshCodeDevices(opts: { ifStale?: boolean } = {}): Prom
 	}
 }
 
+const reread = coalesced(() => refreshCodeDevices());
+let offFeed: (() => void) | null = null;
+
+function onFeed(event: FeedEvent) {
+	if (event.kind === "resync" || event.kind === "computer") void reread.run();
+}
+
 /** Call from `onMount`; call the returned function from its cleanup. The
  * interval runs while at least one consumer is mounted, and stops with the
  * last one — never zero, never more than one. `fast` keeps the full rate
@@ -117,12 +145,18 @@ export function useCodeDevicePoll(opts: { fast?: boolean } = {}): () => void {
 	if (opts.fast) fastRefs += 1;
 	if (refCount === 1) {
 		void refreshCodeDevices({ ifStale: true });
+		offFeed = subscribeFeed(onFeed);
 		// A hidden tab asks nothing (`visibleInterval` stops, and re-reads on
 		// return). With no machine paired nothing can change on its own (pairing
 		// and removing both re-read at once), so that case asks every fourth tick.
 		let emptyTicks = 0;
 		stopPoll = visibleInterval(() => {
-			if (codeDeviceList.devices.length === 0 && !codeReauth.required && fastRefs === 0) {
+			// What the list says beyond the stream's news (last seen, credentials) waits.
+			if (feedCovers(coveredAt)) return;
+			// A read owed to the stream is not put off.
+			const owed = eventFeed.healthy && coveredAt === 0;
+			const empty = codeDeviceList.devices.length === 0;
+			if (empty && !owed && !codeReauth.required && fastRefs === 0) {
 				emptyTicks += 1;
 				if (emptyTicks % EMPTY_POLL_EVERY !== 0) return;
 			} else {
@@ -145,6 +179,11 @@ export function useCodeDevicePoll(opts: { fast?: boolean } = {}): () => void {
 			stopPoll = null;
 			stopResume?.();
 			stopResume = null;
+			offFeed?.();
+			offFeed = null;
+			// What changes until someone subscribes again is heard by nobody.
+			coveredAt = 0;
+			unheard += 1;
 		}
 	};
 }

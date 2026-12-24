@@ -117,6 +117,9 @@ no event. Like the conversation list it is read on its doorbell
 every 60 seconds, which is how an administrator's change arrives. It is not in the snapshot: after
 a reconnect, list the connectors again.
 
+The web follows this stream too (`src/lib/stores/eventFeed.svelte.ts`, see
+[code-panel.md](code-panel.md)); it takes 20 seconds without a byte for a dead connection.
+
 A new kind of thing is one more source: a field of the snapshot and an event kind, added without
 changing the others.
 
@@ -133,6 +136,20 @@ filled with `session.list` and `permissions.pending` when the computer connects 
 that) and kept by the events of every session, which also ring `agents:{owner}`. What arrived while
 the computer was being asked is applied again to its answer.
 
+- An `agent` event is also sent with an unchanged state, so a client compares with what it holds
+  before telling its user anything. That happens when a session or sub-agent is new or renamed (the
+  computer's `session` event, or a create, fork or rename made here, since an ACP engine sends
+  none) and when a session is deleted (`gone`) or its folder archived, idle ones included (at most
+  200 of a folder are named). The titles and folders are kept for that, in memory, up to 1000 a
+  computer.
+- A computer may have one folder twice, so archiving does not by itself say that a session is gone.
+  Its sessions are said again at once with the state they had (idle ones as `idle`), so that
+  clients read the folder again, and the computer is asked for its sessions. `gone` follows for
+  those a whole list lacks. While the computer cannot give one, they stay as they were and it is
+  asked again; no `gone` is guessed.
+- A removed session that is heard of again in a create, fork, rename or `session` event is not
+  taken at its word, as that may be the late answer about a deleted one: the computer is asked, and
+  it is announced if listed. Adding a folder also asks for the sessions.
 - A computer drops events when its buffer is full, so one that holds anything is asked again about
   every 3 minutes, with jitter.
 - A question that failed, or a list that was not whole (`complete: false`), is asked again alone:
@@ -143,7 +160,8 @@ the computer was being asked is applied again to its answer.
 - A failed turn is an `error` event followed by `status: idle`: the root shows `error` until it is
   busy again. An error first heard of from a list is old and is not reported.
 - A deleted session or an archived folder sends no event, so the functions that do them
-  (`deleteCodeSession`, `archiveWorkspace`) tell the table.
+  (`deleteCodeSession`, `archiveWorkspace`, and the handoff that removes a fork it could not
+  finish) tell the table.
 - A link that drops, for any reason, takes everything of the computer with it. Nothing is held back:
   apps know an ask by `computerId`, `agentId` and `id`, and do not notify twice for one.
 - At most 1000 sessions and asks are held for one user. At the limit a new ask takes the place of a

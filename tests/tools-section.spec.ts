@@ -56,8 +56,10 @@ function wav(): Buffer {
 	return Buffer.concat([header, data]);
 }
 
-/** Tools has no composer to type into (what `waitForHydration` does), so wait for the page to settle. */
-const hydrated = (page: Page) => page.waitForLoadState("networkidle");
+/** Tools has no composer to type into (what `waitForHydration` does). Not "networkidle": the
+ * event stream stays open. */
+const hydrated = (page: Page) =>
+	page.waitForFunction(() => document.documentElement.dataset.hydrated === "true");
 
 async function horizontalOverflow(page: Page): Promise<string[]> {
 	return page.evaluate(() =>

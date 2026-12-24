@@ -1,6 +1,7 @@
 /**
  * What the event feed (`/api/v3/events`) knows of agent sessions: for each computer on the link,
- * the sessions that are not idle and the asks not yet answered. Ids and states only, in memory:
+ * the sessions that are not idle and the asks not yet answered. In memory, with titles only to
+ * tell that one changed (no title leaves this module):
  * filled from the computer when it connects and kept by its events (the ones `push/watch.ts`
  * sees), so reading it never calls a computer, the gateway or the database. It is right only in
  * the process that holds the link, as everything about a link is.
@@ -17,6 +18,9 @@ export const MAX_PER_OWNER = 1000;
 /** Changes kept while a computer is being asked. */
 const MAX_LOG = 2000;
 const MAX_REMOVED = 200;
+/** Titles remembered for one computer, the least lately heard of going first. */
+export const MAX_TITLES = 1000;
+const MAX_TITLE = 200;
 const MAX_ID = 200;
 /** After a server restart every computer connects at once: this many are asked at a time. */
 export const MAX_ASKING = 8;
@@ -27,6 +31,8 @@ const RETRY_MS = [5_000, 30_000, 120_000];
 /** A computer drops events when its buffer is full, so what is held is asked for again. */
 export const REFRESH_MS = 180_000;
 const JITTER = 0.2;
+/** The least time between two askings that a removed session's events cause. */
+export const DOUBT_GAP_MS = 5_000;
 
 type Link = Pick<MachineLink, "sessionList" | "permissionsPending">;
 type Question = "sessions" | "asks";
@@ -53,8 +59,7 @@ type Change =
 	| { type: "failed"; sessionId: string }
 	| { type: "asked"; id: string; sessionId: string; root: string }
 	| { type: "answered"; id: string; sessionId: string }
-	| { type: "forget"; sessionId: string }
-	| { type: "archive"; workspaceId: string };
+	| { type: "forget"; sessionId: string };
 
 interface Computer {
 	deviceId: string;
@@ -65,8 +70,15 @@ interface Computer {
 	/** By session: every one that is not idle, sub-agents included. */
 	sessions: Map<string, Session>;
 	asks: Map<string, Ask>;
-	/** Root sessions that were deleted, as opposed to idle. */
+	/** Root sessions that were deleted or left with their folder, as opposed to idle. */
 	removed: Set<string>;
+	/** By session: those the computer's next list decides about, with their root and since when.
+	 * `back` marks one that was removed and has been heard of again. */
+	unsure: Map<string, { root: string; at: number; back: boolean }>;
+	/** By session, to tell a new or renamed one from one heard of again. */
+	titles: Map<string, { title: string; root: string; workspaceId?: string }>;
+	/** Root sessions to announce whether or not their state differs, each with when. */
+	touched: Map<string, number>;
 	/** While the computer is asked: what happened meanwhile, to be done again on its answer. */
 	log: Change[] | null;
 	overflowed: boolean;
@@ -81,6 +93,9 @@ interface Computer {
 	/** Gives back its place among those being asked. Set while it has one. */
 	release?: () => void;
 	timer?: ReturnType<typeof setTimeout>;
+	/** When it was last asked because a removed session was heard of, and the next time, if waiting. */
+	doubtedAt: number;
+	doubtTimer?: ReturnType<typeof setTimeout>;
 }
 
 const computers = new Map<string, Computer>();
@@ -89,6 +104,7 @@ const queue = new Set<Computer>();
 const full = new Set<string>();
 let asking = 0;
 let connections = 0;
+let touches = 0;
 
 const askKey = (sessionId: string, id: string) => `${sessionId} ${id}`;
 const fits = (...ids: string[]) => ids.every((id) => id.length <= MAX_ID);
@@ -129,6 +145,88 @@ function put<V>(c: Computer, map: Map<string, V>, key: string, value: V): boolea
 function markRemoved(c: Computer, root: string) {
 	if (c.removed.size >= MAX_REMOVED) c.removed.delete(c.removed.values().next().value as string);
 	c.removed.add(root);
+}
+
+/** Keeps a session's title. True when the session is new or its title differs. */
+function noteTitle(
+	c: Computer,
+	sessionId: string,
+	root: string,
+	title: string,
+	workspaceId?: string
+): boolean {
+	const kept = title.slice(0, MAX_TITLE);
+	const before = c.titles.get(sessionId);
+	c.titles.delete(sessionId);
+	if (c.titles.size >= MAX_TITLES) c.titles.delete(c.titles.keys().next().value as string);
+	c.titles.set(sessionId, {
+		title: kept,
+		root,
+		workspaceId: workspaceId ?? before?.workspaceId,
+	});
+	return before?.title !== kept;
+}
+
+/** Something of a root session changed that its state does not tell: the feed says it again. */
+function touch(c: Computer, root: string) {
+	c.touched.delete(root);
+	if (c.touched.size >= MAX_REMOVED) c.touched.delete(c.touched.keys().next().value as string);
+	c.touched.set(root, ++touches);
+}
+
+function announce(c: Computer, root: string) {
+	touch(c, root);
+	ringAgents(c.owner);
+}
+
+/** The answer to a list asked from now on says whether this session is there. */
+function doubt(c: Computer, sessionId: string, root: string, back: boolean) {
+	c.unsure.delete(sessionId);
+	c.unsure.set(sessionId, { root, at: ++touches, back });
+}
+
+/** Settles what was in doubt when a list was asked. One it does not name is gone only if the
+ * list is whole. */
+function settle(c: Computer, there: Map<string, string>, whole: boolean, asOf: number) {
+	for (const [id, { root, at, back }] of c.unsure) {
+		if (at > asOf) continue;
+		const workspaceId = there.get(id);
+		if (workspaceId !== undefined) {
+			c.unsure.delete(id);
+			const known = c.titles.get(id);
+			if (known) known.workspaceId = workspaceId;
+			if (back) announce(c, root);
+		} else if (whole) {
+			c.unsure.delete(id);
+			if (back) continue;
+			c.titles.delete(id);
+			removeWhere(c, (sessionId) => sessionId === id);
+			if (there.has(root)) continue;
+			markRemoved(c, root);
+			touch(c, root);
+		}
+	}
+}
+
+/** A session was created or renamed: by the computer's event, or by a change made here, since not
+ * every engine sends one for that. */
+export function agentFeedSession(
+	deviceId: string,
+	session: { id: string; title: string; rootId?: string; workspaceId?: string },
+	eventRoot?: string
+): void {
+	const c = computers.get(deviceId);
+	if (!c) return;
+	// An old galopin's rename answer names no root: the one already known holds.
+	const root = eventRoot || session.rootId || c.titles.get(session.id)?.root || session.id;
+	if (!fits(session.id, root)) return;
+	// Removed, and heard of again: its folder was added back, or this is the late answer to a
+	// create or rename of a deleted session. Only the computer can tell which.
+	if (c.removed.has(session.id)) {
+		doubt(c, session.id, root, true);
+		return askInDoubt(c);
+	}
+	if (noteTitle(c, session.id, root, session.title, session.workspaceId)) announce(c, root);
 }
 
 function setStatus(
@@ -200,11 +298,6 @@ function apply(c: Computer, change: Change): boolean {
 			markRemoved(c, sessionId);
 			return roots.size > 0;
 		}
-		case "archive": {
-			const roots = removeWhere(c, (_, row) => row.workspaceId === change.workspaceId);
-			for (const root of roots) markRemoved(c, root);
-			return roots.size > 0;
-		}
 	}
 }
 
@@ -225,6 +318,8 @@ export function agentFeedEvent(deviceId: string, envelope: Envelope): void {
 	const root = envelope.rootSessionId ?? sessionId;
 	if (!fits(sessionId, root)) return;
 	switch (event.kind) {
+		case "session":
+			return agentFeedSession(deviceId, event.session, envelope.rootSessionId ?? undefined);
 		case "status":
 			return change(c, { type: "status", sessionId, root, status: event.status });
 		case "error":
@@ -248,16 +343,71 @@ export function agentFeedEvent(deviceId: string, envelope: Envelope): void {
 /** A session was deleted: it and what hangs under it leave. */
 export function agentFeedForget(deviceId: string, sessionId: string): void {
 	const c = computers.get(deviceId);
-	if (c) change(c, { type: "forget", sessionId });
+	if (!c) return;
+	const root = c.titles.get(sessionId)?.root ?? sessionId;
+	for (const [id, known] of c.titles) {
+		if (id === sessionId || known.root === sessionId) c.titles.delete(id);
+	}
+	for (const [id, doubted] of c.unsure) {
+		if (id === sessionId || doubted.root === sessionId) c.unsure.delete(id);
+	}
+	change(c, { type: "forget", sessionId });
+	if (fits(root)) announce(c, root);
 }
 
-/** A folder was archived: its sessions leave, and the computer sends no event for that. */
+/**
+ * A folder was archived: its sessions leave, and the computer sends no event for that. One can be
+ * under a second folder too (a computer may have a path twice), so none is said to be gone until
+ * the computer's next list lacks it. Until such a list arrives they stay as they were.
+ */
 export function agentFeedForgetWorkspace(deviceId: string, workspaceId: string): void {
 	const c = computers.get(deviceId);
 	if (!c) return;
-	change(c, { type: "archive", workspaceId });
-	// For the sessions whose folder is not known here, known only from their events.
+	const leaving = new Map<string, string>();
+	const roots = new Set<string>();
+	// Idle sessions are known only by their titles.
+	for (const [id, known] of c.titles) {
+		if (known.workspaceId !== workspaceId) continue;
+		leaving.set(id, known.root);
+		if (known.root === id) roots.add(id);
+	}
+	// Those with a state to take back last: the bounds keep the latest.
+	for (const [id, row] of [
+		...c.sessions,
+		...[...c.asks.values()].map((ask) => [ask.sessionId, ask] as const),
+	]) {
+		if (row.workspaceId !== workspaceId) continue;
+		leaving.delete(id);
+		leaving.set(id, row.root);
+		roots.delete(row.root);
+		roots.add(row.root);
+	}
+	for (const [id, root] of leaving) doubt(c, id, root, false);
+	// Said again at once, so that whoever shows the folder reads it again.
+	for (const root of roots) touch(c, root);
+	if (roots.size) ringAgents(c.owner);
+	// Also for the sessions whose folder is not known here, known only from their events.
 	request(c, QUESTIONS);
+}
+
+/** A folder was added: its sessions, some perhaps removed with it before, are asked for. */
+export function agentFeedNewWorkspace(deviceId: string): void {
+	const c = computers.get(deviceId);
+	if (c) request(c, ["sessions"]);
+}
+
+/** Asks for the sessions now, or once the gap since the last such asking is over. */
+function askInDoubt(c: Computer) {
+	if (c.doubtTimer) return;
+	const ask = () => {
+		c.doubtTimer = undefined;
+		c.doubtedAt = Date.now();
+		request(c, ["sessions"]);
+	};
+	const wait = c.doubtedAt + DOUBT_GAP_MS - Date.now();
+	if (wait <= 0) return ask();
+	c.doubtTimer = setTimeout(ask, wait);
+	c.doubtTimer.unref?.();
 }
 
 /** Asks again later: what failed, else everything while there is anything to be wrong about. */
@@ -279,7 +429,8 @@ function schedule(c: Computer) {
 }
 
 function request(c: Computer, questions: Question[]) {
-	for (const q of questions) if (!c.unsupported.has(q)) c.wants.add(q);
+	// What failed goes along: its own retry is put off by this one.
+	for (const q of [...questions, ...c.failed]) if (!c.unsupported.has(q)) c.wants.add(q);
 	// One already being asked is asked again when it has answered.
 	if (!c.wants.size || c.release) return;
 	clearTimeout(c.timer);
@@ -320,6 +471,7 @@ async function ask(c: Computer): Promise<void> {
 	c.wants.clear();
 	c.log = [];
 	c.overflowed = false;
+	const asOf = touches;
 	const [list, pending] = await Promise.allSettled([
 		wanted.has("sessions") ? c.link.sessionList() : undefined,
 		wanted.has("asks") ? c.link.permissionsPending() : undefined,
@@ -338,10 +490,11 @@ async function ask(c: Computer): Promise<void> {
 	if (list.status === "rejected") rejected("sessions", list.reason);
 	else if (list.value) {
 		const { sessions, complete } = list.value;
+		const there = new Map(sessions.map((s) => [s.id, s.workspaceId]));
+		settle(c, there, complete !== false, asOf);
 		if (complete === false) c.failed.add("sessions");
 		else {
 			c.answeredAt.sessions = Date.now();
-			const there = new Set(sessions.map((s) => s.id));
 			for (const [id, { root }] of c.sessions) {
 				if (there.has(id)) continue;
 				if (!there.has(root)) markRemoved(c, root);
@@ -350,6 +503,10 @@ async function ask(c: Computer): Promise<void> {
 		}
 		for (const s of sessions) {
 			c.removed.delete(s.id);
+			// What an event said meanwhile is newer than the list.
+			if (!c.titles.has(s.id)) {
+				noteTitle(c, s.id, s.rootId || s.id, s.title ?? "", s.workspaceId);
+			}
 			// A failure first heard of here may be long past: it is not news.
 			if (s.status === "error" && !c.sessions.has(s.id)) continue;
 			setStatus(c, s.id, s.rootId || s.id, s.status, { workspaceId: s.workspaceId });
@@ -389,6 +546,9 @@ export function openAgentFeed(deviceId: string, owner: ObjectId | string, link: 
 		sessions: new Map(),
 		asks: new Map(),
 		removed: new Set(),
+		unsure: new Map(),
+		titles: new Map(),
+		touched: new Map(),
 		log: null,
 		overflowed: false,
 		wants: new Set(),
@@ -396,6 +556,7 @@ export function openAgentFeed(deviceId: string, owner: ObjectId | string, link: 
 		unsupported: new Set(),
 		answeredAt: { sessions: 0, asks: 0 },
 		attempt: 0,
+		doubtedAt: 0,
 	};
 	computers.set(deviceId, c);
 	request(c, QUESTIONS);
@@ -406,6 +567,7 @@ export function closeAgentFeed(deviceId: string): void {
 	const c = computers.get(deviceId);
 	if (!c) return;
 	clearTimeout(c.timer);
+	clearTimeout(c.doubtTimer);
 	computers.delete(deviceId);
 	queue.delete(c);
 	c.release?.();
@@ -458,6 +620,10 @@ export function agentFeedStates(deviceId: string): ReadonlyMap<string, FeedAgent
 export function agentFeedOf(owners: string[]) {
 	const agents = new Map<string, FeedAgent>();
 	const asks = new Map<string, FeedAsk>();
+	const touched = new Map<
+		string,
+		{ computerId: string; agentId: string; connection: number; at: number }
+	>();
 	for (const [computerId, c] of computers) {
 		if (!owners.includes(c.owner)) continue;
 		for (const { id, sessionId } of c.asks.values()) {
@@ -472,12 +638,20 @@ export function agentFeedOf(owners: string[]) {
 				connection: c.connection,
 			});
 		}
+		for (const [agentId, at] of c.touched) {
+			const { connection } = c;
+			touched.set(`${computerId} ${agentId}`, { computerId, agentId, connection, at });
+		}
 	}
-	return { agents, asks };
+	return { agents, asks, touched };
 }
 
 /** What a session that is no longer listed became: idle, or out of the feed. */
-export function agentFeedLeft({ computerId, agentId, connection }: FeedAgent): "idle" | "gone" {
+export function agentFeedLeft({
+	computerId,
+	agentId,
+	connection,
+}: Omit<FeedAgent, "state">): "idle" | "gone" {
 	const c = computers.get(computerId);
 	return !c || c.connection !== connection || c.removed.has(agentId) ? "gone" : "idle";
 }

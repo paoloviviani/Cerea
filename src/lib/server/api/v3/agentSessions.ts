@@ -13,11 +13,14 @@ import type {
 	AgentUsageTotalsItem,
 } from "#lib/api/v3/agentSessions.ts";
 import { ObjectId } from "mongodb";
-import type { z } from "zod";
+import { z } from "zod";
+import { decodeCursor, encodeCursor } from "./cursor.ts";
+import { ApiProblem } from "./problem.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import type { MachineLink } from "#lib/server/code/machines.ts";
 import { callOp } from "#lib/server/code/panel/errors.ts";
 import { toSession } from "#lib/server/code/panel/mappers.ts";
+import { sessionChatPage } from "#lib/server/code/panel/sessionChats.ts";
 import { panelRefusal } from "#lib/server/code/panel/refusal.ts";
 import { attachmentsOf } from "#lib/server/code/promptAttachments.ts";
 import type { ReviewMark } from "#lib/server/code/reviewMarks.ts";
@@ -295,5 +298,33 @@ export function takenFiles(
 			await end?.release().catch((err) => logger.warn({ err }, "code_upload_release_failed"));
 			if (refused) await discard();
 		},
+	};
+}
+
+const conversationPosition = z.object({ computerId: z.string(), agentId: z.string() });
+
+export async function listAgentConversations(
+	locals: App.Locals,
+	{ cursor, limit }: { cursor?: string; limit: number }
+) {
+	if (!locals.user) throw new ApiProblem("unauthenticated", "Sign in to continue.");
+	const list = "agent-conversations";
+	const after = cursor ? decodeCursor(list, conversationPosition, cursor) : undefined;
+	const { links, next } = await sessionChatPage(locals, locals.user._id, {
+		after: after && { deviceId: after.computerId, sessionId: after.agentId },
+		limit,
+	});
+	return {
+		items: links.map((link) => ({
+			computerId: link.deviceId,
+			agentId: link.sessionId,
+			conversationId: link.conversationId,
+		})),
+		nextCursor: next
+			? encodeCursor(list, conversationPosition, {
+					computerId: next.deviceId,
+					agentId: next.sessionId,
+				})
+			: null,
 	};
 }

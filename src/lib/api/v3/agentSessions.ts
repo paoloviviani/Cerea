@@ -305,6 +305,24 @@ export const deleteAgentEndpoint = defineEndpoint({
 	response: z.undefined(),
 });
 
+const agentConversationSchema = z
+	.object({ computerId: z.string(), agentId: z.string(), conversationId: z.string() })
+	.meta({ id: "AgentConversation" });
+
+export type AgentConversationItem = z.output<typeof agentConversationSchema>;
+
+export const listAgentConversationsEndpoint = defineEndpoint({
+	...common,
+	name: "listAgentConversations",
+	method: "GET",
+	path: "/api/v3/agents/conversations",
+	summary:
+		"Which of the user's conversations started, or last prompted, each session, on all computers at once; computers need not be online. A session with no entry belongs to the conversation of the nearest session above it that has one: go up by `parentId`, else by `startedBy` when it is on the same computer (no `computerId`). Entries of archived and deleted conversations are left out. The entry is written once the conversation has sent its prompt, so a session that has just appeared may not have it yet, and it goes 30 days after the last prompt. In the order of `computerId` and `agentId`.",
+	query: z.object({ ...pageQuery(100, 500) }),
+	errors: ["not_found", "invalid_cursor"],
+	response: pageOf(agentConversationSchema),
+});
+
 // -- messages and turns -------------------------------------------------------------------------
 
 const PASTED =
@@ -585,6 +603,7 @@ export const agentSessionEndpoints: readonly Endpoint[] = [
 	compactAgentEndpoint,
 	revertAgentEndpoint,
 	handOffAgentEndpoint,
+	listAgentConversationsEndpoint,
 	listAgentCommandsEndpoint,
 	getAgentUsageEndpoint,
 	listAgentEnginesEndpoint,

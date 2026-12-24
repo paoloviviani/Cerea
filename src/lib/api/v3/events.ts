@@ -54,7 +54,7 @@ export const eventSchemas = {
 	approval: approval.extend({ state: openEnum(["open", "closed"]) }),
 	task,
 	agent: agent.describe(
-		"An agent session changed state: it replaces what you held for this `computerId` and `agentId`. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these. When its connection drops and returns, sessions leave as `gone` and come back: that is not new work."
+		"An agent session changed: it replaces what you held for this `computerId` and `agentId`. It comes when the state changes, and also with the state it already had (`idle` included) when the session or one of its sub-agents was created or renamed, or when a session was deleted: read the lists again for what else changed, and notify only when the state differs from what you held. `gone` may name a session you did not hold. Only for a sign-in from the last 7 days, as agents are. A computer is heard from when it is connected; after it connects, its sessions arrive as these. When its connection drops and returns, sessions leave as `gone` and come back: that is not new work."
 	),
 	agent_approval: agentApproval
 		.extend({ state: openEnum(["open", "closed"]) })

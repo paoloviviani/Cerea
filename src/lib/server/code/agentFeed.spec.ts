@@ -5,9 +5,12 @@ import {
 	agentFeedForgetWorkspace,
 	agentFeedLeft,
 	agentFeedOf,
+	agentFeedSession,
 	closeAgentFeed,
+	DOUBT_GAP_MS,
 	MAX_ASKING,
 	MAX_PER_OWNER,
+	MAX_TITLES,
 	openAgentFeed,
 	REFRESH_MS,
 } from "./agentFeed.ts";
@@ -178,25 +181,145 @@ describe("the agent feed's table", () => {
 		expect([...agentFeedOf(["me"]).agents.values()].map((a) => a.state)).toEqual(["error"]);
 	});
 
-	it("drops an archived folder's sessions at once, whatever the computer then answers", async () => {
-		let answers = true;
+	/** A computer with these rows, which a spec may change or stop answering. */
+	const computer = (rows: Record<string, unknown>[]) => {
+		const state = { rows, answers: true, complete: true };
+		const made = link(async () => {
+			if (!state.answers) throw new OpError("unavailable", "no");
+			return { sessions: state.rows, complete: state.complete };
+		});
+		openAgentFeed("d1", "me", made);
+		return { state, made };
+	};
+	const row = (id: string, workspaceId: string, status = "idle") => ({ id, status, workspaceId });
+	const touched = () => [...agentFeedOf(["me"]).touched.values()];
+	const said = () => touched().map((t) => [t.agentId, agentFeedLeft(t)]);
+
+	it("drops an archived folder's sessions once a whole list lacks them", async () => {
+		const { state } = computer([row("a", "w1", "busy"), row("q", "w1"), row("b", "w2", "busy")]);
+		await settle();
+		// No list, then a list that is not whole: nothing is known to be gone.
+		state.answers = false;
+		agentFeedForgetWorkspace("d1", "w1");
+		await settle();
+		expect(ids()).toEqual(["a", "b"]);
+		expect(said()).toEqual([
+			["q", "idle"],
+			["a", "idle"],
+		]);
+		state.answers = true;
+		state.complete = false;
+		state.rows = [row("b", "w2", "busy")];
+		await vi.advanceTimersByTimeAsync(6_000);
+		expect(ids()).toEqual(["a", "b"]);
+		expect(said().map(([, is]) => is)).toEqual(["idle", "idle"]);
+		state.complete = true;
+		await vi.advanceTimersByTimeAsync(40_000);
+		expect(ids()).toEqual(["b"]);
+		expect(said()).toEqual([
+			["q", "gone"],
+			["a", "gone"],
+		]);
+	});
+
+	it.each(["idle", "busy"])(
+		"never says gone for a session (%s) that is under another folder too",
+		async (status) => {
+			// The computer has one path twice; either folder may be the one archived.
+			for (const [first, second] of [
+				["w1", "w2"],
+				["w2", "w1"],
+			]) {
+				const { state } = computer([row("a", first, status), row("a", second, status)]);
+				await settle();
+				state.rows = [row("a", "w2", status)];
+				agentFeedForgetWorkspace("d1", "w1");
+				expect(ids()).toEqual(status === "busy" ? ["a"] : []);
+				expect(said().map(([, is]) => is)).not.toContain("gone");
+				await settle();
+				expect(ids()).toEqual(status === "busy" ? ["a"] : []);
+				expect(said().map(([, is]) => is)).not.toContain("gone");
+				// The other one too: now it is.
+				state.rows = [];
+				agentFeedForgetWorkspace("d1", "w2");
+				await settle();
+				expect(said()).toEqual([["a", "gone"]]);
+			}
+		}
+	);
+
+	it("does not take a list asked before the archive for what is left after it", async () => {
+		const answers: ((value: unknown) => void)[] = [];
 		openAgentFeed(
 			"d1",
 			"me",
-			link(async () => {
-				if (!answers) throw new OpError("unavailable", "no");
-				return {
-					sessions: [
-						{ ...session("a"), workspaceId: "w1" },
-						{ ...session("b"), workspaceId: "w2" },
-					],
-				};
-			})
+			link(() => new Promise((resolve) => answers.push(resolve)))
+		);
+		answers[0]({ sessions: [row("a", "w1")] });
+		await settle();
+		agentFeedEvent("d1", busy("x"));
+		await vi.advanceTimersByTimeAsync(REFRESH_MS * 1.3);
+		expect(answers).toHaveLength(2);
+		agentFeedForgetWorkspace("d1", "w1");
+		answers[1]({ sessions: [row("a", "w1")] });
+		await settle();
+		answers[2]({ sessions: [] });
+		await settle();
+		expect(said()).toContainEqual(["a", "gone"]);
+	});
+
+	it("says the idle sessions of an archived folder are gone, however many", async () => {
+		const rows = Array.from({ length: 250 }, (_, i) => row(`s${i}`, "w1"));
+		const { state } = computer([...rows, row("kept", "w2")]);
+		await settle();
+		agentFeedSession("d1", { id: "new", title: "New", workspaceId: "w1" });
+		state.rows = [row("kept", "w2")];
+		agentFeedForgetWorkspace("d1", "w1");
+		await settle();
+		const gone = touched();
+		expect(gone).toHaveLength(200);
+		expect(gone.map((t) => t.agentId)).toContain("new");
+		expect(gone.map((t) => t.agentId)).not.toContain("kept");
+		expect(new Set(gone.map(agentFeedLeft))).toEqual(new Set(["gone"]));
+	});
+
+	it("announces a session of a folder added again, at its next rename", async () => {
+		const { state } = computer([row("a", "w1")]);
+		await settle();
+		state.rows = [];
+		agentFeedForgetWorkspace("d1", "w1");
+		await settle();
+		expect(said()).toEqual([["a", "gone"]]);
+		const before = touched()[0].at;
+		state.rows = [row("a", "w3")];
+		agentFeedSession("d1", { id: "a", title: "Renamed", workspaceId: "w3" });
+		await settle();
+		expect(said()).toEqual([["a", "idle"]]);
+		expect(touched()[0].at).toBeGreaterThan(before);
+	});
+
+	it("keeps ignoring the late answer to a rename of a deleted session", async () => {
+		const { made } = computer([]);
+		await settle();
+		agentFeedForget("d1", "a");
+		const before = touched();
+		agentFeedSession("d1", { id: "a", title: "Late" });
+		await settle();
+		expect(made.sessionList).toHaveBeenCalledTimes(2);
+		expect(touched()).toEqual(before);
+		expect(said()).toEqual([["a", "gone"]]);
+	});
+
+	it("announces the root already known when a rename names none", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [] }))
 		);
 		await settle();
-		answers = false;
-		agentFeedForgetWorkspace("d1", "w1");
-		expect(ids()).toEqual(["b"]);
+		agentFeedSession("d1", { id: "kid", title: "Task", rootId: "top" });
+		agentFeedSession("d1", { id: "kid", title: "Renamed" });
+		expect(touched().map((t) => t.agentId)).toEqual(["top"]);
 	});
 
 	it("says idle, not gone, for a session that started while the list was made", async () => {
@@ -286,6 +409,38 @@ describe("the agent feed's table", () => {
 		expect(ids()).toEqual([]);
 	});
 
+	it("spaces the askings a removed session's events cause, and asks what failed along", async () => {
+		let asksFail = true;
+		const computer = link(
+			async () => ({ sessions: [] }),
+			async () => {
+				if (asksFail) throw new OpError("unavailable", "no");
+				return { permissions: [], questions: [] };
+			}
+		);
+		openAgentFeed("d1", "me", computer);
+		await settle();
+		agentFeedForget("d1", "gone");
+		const asked = () => vi.mocked(computer.sessionList).mock.calls.length;
+		const asks = () => vi.mocked(computer.permissionsPending).mock.calls.length;
+		const [before, asksBefore] = [asked(), asks()];
+		asksFail = false;
+		for (let i = 0; i < 100; i++) {
+			agentFeedSession("d1", { id: "gone", title: `t${i}` });
+			await vi.advanceTimersByTimeAsync(100);
+		}
+		// Ten seconds of events: at once, then once per gap.
+		expect(asked() - before).toBeGreaterThanOrEqual(2);
+		expect(asked() - before).toBeLessThanOrEqual(10_000 / DOUBT_GAP_MS + 1);
+		expect(asks()).toBeGreaterThan(asksBefore);
+
+		const last = asked();
+		agentFeedSession("d1", { id: "gone", title: "late" });
+		closeAgentFeed("d1");
+		await vi.advanceTimersByTimeAsync(DOUBT_GAP_MS * 2);
+		expect(asked()).toBe(last);
+	});
+
 	it("asks again after an answer that could not be taken in", async () => {
 		let broken = true;
 		const computer = link(async () => (broken ? { sessions: null } : { sessions: [session("a")] }));
@@ -309,5 +464,28 @@ describe("the agent feed's table", () => {
 		agentFeedEvent("d1", envelope("a", { kind: "error", message: "boom" }));
 		agentFeedEvent("d1", envelope("a", { kind: "status", status: "idle" }));
 		expect(ids()).toEqual([]);
+	});
+
+	it("knows the titles a computer lists, and remembers a bounded number", async () => {
+		openAgentFeed(
+			"d1",
+			"me",
+			link(async () => ({ sessions: [{ ...session("a"), title: "A" }] }))
+		);
+		await settle();
+		const said = () => [...agentFeedOf(["me"]).touched.values()].map((t) => [t.agentId, t.at]);
+		const heard = (id: string, title: string) =>
+			agentFeedEvent("d1", envelope(id, { kind: "session", session: { id, title } as never }));
+
+		heard("a", "A");
+		expect(said()).toEqual([]);
+		heard("b", "B");
+		const [[, first]] = said();
+		heard("b", "B");
+		expect(said()).toEqual([["b", first]]);
+		for (let i = 0; i < MAX_TITLES; i++) heard(`s${i}`, "x");
+		// Forgotten, so it counts as new again.
+		heard("b", "B");
+		expect(said().find(([id]) => id === "b")?.[1]).toBeGreaterThan(first as number);
 	});
 });

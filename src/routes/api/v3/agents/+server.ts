@@ -12,6 +12,7 @@ import { resolveWorkspace } from "#lib/server/code/panel/lookup.ts";
 import {
 	createSession,
 	listSessions,
+	renameSession,
 	setPermissionMode,
 	setSessionModel,
 } from "#lib/server/code/panel/sessions.ts";
@@ -66,7 +67,7 @@ export const PATCH = agentRoute(
 		const sessionId = body.agentId;
 		const { name, mode, model, effort, permissions } = body;
 		if (name !== undefined) {
-			await callOp(() => link.sessionRename({ sessionId, title: name }));
+			await renameSession(link, sessionId, name);
 		} else if (mode !== undefined) {
 			await callOp(() => link.sessionSetMode({ sessionId, modeId: mode }));
 		} else if (model !== undefined) {

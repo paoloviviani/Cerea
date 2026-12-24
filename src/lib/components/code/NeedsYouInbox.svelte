@@ -39,6 +39,7 @@
 	import { page } from "$app/state";
 	import { clearPending, isClaimed, publishPending } from "#lib/stores/codeNeedsYou.svelte.ts";
 	import { codeAsks, useCodeAsks } from "#lib/stores/codeAsks.svelte.ts";
+	import { coalesced, feedCovers, subscribeFeed } from "#lib/stores/eventFeed.svelte.ts";
 	import LucideChevronDown from "~icons/lucide/chevron-down";
 	import LucideExternalLink from "~icons/lucide/external-link";
 	import ToolApprovalCard from "#lib/components/chat/ToolApprovalCard.svelte";
@@ -121,23 +122,32 @@
 
 	/** The user's pending browse approvals: a read of the chat's own database, no machine needed. */
 	let browseAbort: AbortController | null = null;
-	let browseSeq = 0;
-	async function refreshBrowse() {
+	/** When the last read that succeeded began; 0 once one has failed. */
+	let browseCoveredAt = 0;
+	/** A read that takes longer is aborted, so that the next one can start. */
+	const BROWSE_READ_MS = 40_000;
+	async function readBrowse() {
 		// A hidden tab asks nothing; the visibility handler re-reads on return.
 		if (browser && document.hidden) return;
-		const seq = ++browseSeq;
-		browseAbort?.abort();
+		const startedAt = Date.now();
+		let ok = false;
 		const abort = (browseAbort = new AbortController());
+		const timer = setTimeout(() => abort.abort(), BROWSE_READ_MS);
 		try {
 			const response = await fetch(`${base}/api/v2/browse/approvals`, { signal: abort.signal });
 			if (!response.ok) return;
 			const body = (await response.json()) as { approvals?: InboxBrowseItem[] };
-			if (seq !== browseSeq) return;
+			if (abort.signal.aborted) return;
 			browseItems = body.approvals ?? [];
+			ok = true;
 		} catch {
 			// Unreachable reads as nothing pending; the next tick asks again.
+		} finally {
+			clearTimeout(timer);
+			browseCoveredAt = ok ? startedAt : 0;
 		}
 	}
+	const browse = coalesced(readBrowse);
 
 	$effect(() => {
 		if (!publish) return;
@@ -151,12 +161,17 @@
 	onMount(() => {
 		if (!browser) return;
 		const release = useCodeAsks();
-		void refreshBrowse();
-		const stopPoll = visibleInterval(() => void refreshBrowse(), POLL_MS);
+		void browse.run();
+		const offFeed = subscribeFeed(({ kind }) => {
+			if (kind === "resync" || kind === "approval") void browse.run();
+		});
+		const stopPoll = visibleInterval(() => {
+			if (!feedCovers(browseCoveredAt) && !browse.busy()) void browse.run();
+		}, POLL_MS);
 		return () => {
 			release();
+			offFeed();
 			stopPoll();
-			browseSeq += 1;
 			browseAbort?.abort();
 		};
 	});

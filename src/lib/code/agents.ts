@@ -47,7 +47,7 @@ import {
 	type CommandRow,
 	type SubagentRow,
 } from "#lib/code/sessionRow.ts";
-import type { AgentModelItem } from "#lib/api/v3/agentSessions.ts";
+import type { AgentConversationItem, AgentModelItem } from "#lib/api/v3/agentSessions.ts";
 import type { AgentMessage } from "#lib/api/v3/agentTimeline.ts";
 import type { getAgentProfilesEndpoint } from "#lib/api/v3/agentSettings.ts";
 import type { getAgentRulesEndpoint } from "#lib/api/v3/agentApprovals.ts";
@@ -432,7 +432,8 @@ export async function createAgent(
  * `permissionMode`), with the working directory beside it. */
 export async function getAgent(
 	deviceId: string,
-	agentId: string
+	agentId: string,
+	{ signal }: { signal?: AbortSignal } = {}
 ): Promise<{
 	agent: CodeAgentSession;
 	cwd: string;
@@ -441,7 +442,8 @@ export async function getAgent(
 	enrollmentExpired: boolean;
 }> {
 	const answer = await agentV3<{ agent: AgentRow; cwd?: string; enrollmentExpired: boolean }>(
-		`/agents/detail?${where(deviceId, { agentId })}`
+		`/agents/detail?${where(deviceId, { agentId })}`,
+		{ signal }
 	);
 	return {
 		agent: sessionRow(answer.agent),
@@ -607,13 +609,14 @@ export async function runAgentCommand(
  * whose stream events clear the ask everywhere.
  */
 export async function listPendingApprovals(
-	deviceId: string
+	deviceId: string,
+	{ signal }: { signal?: AbortSignal } = {}
 ): Promise<{ permissions: PendingPermission[]; questions: PendingQuestion[]; complete?: boolean }> {
 	let complete = true;
 	const items = await allPages<AgentApprovalItem, { complete: boolean }>(
 		"/agents/approvals",
 		where(deviceId, { limit: "100" }),
-		{},
+		{ signal },
 		(page) => (complete &&= page.complete !== false)
 	).catch((err: unknown) => {
 		throw panelRefusal(err);
@@ -1064,11 +1067,22 @@ export async function getAgentGatewayUsage(
 	) as Promise<GatewayUsageResponse>;
 }
 
-/** Which chat started each session, for the sidebar (`/api/v2/code/session-chats`). */
+/** Which chat started each session, for the sidebar (`/api/v3/agents/conversations`). */
 export async function listSessionChats(): Promise<{
 	links: { deviceId: string; sessionId: string; conversationId: string }[];
 }> {
-	return unwrap(
-		await fetch(`${root()}/session-chats`, { signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) })
-	);
+	const items = await allPages<AgentConversationItem>(
+		"/agents/conversations",
+		new URLSearchParams({ limit: "500" }),
+		{ signal: AbortSignal.timeout(DEVICE_TIMEOUT_MS) }
+	).catch((err: unknown) => {
+		throw panelRefusal(err);
+	});
+	return {
+		links: items.map(({ computerId, agentId, conversationId }) => ({
+			deviceId: computerId,
+			sessionId: agentId,
+			conversationId,
+		})),
+	};
 }

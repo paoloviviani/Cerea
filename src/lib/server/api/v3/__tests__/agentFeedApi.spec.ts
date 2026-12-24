@@ -4,6 +4,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
+import { isDeepStrictEqual } from "node:util";
 
 const statesRead = vi.hoisted(() => ({ times: 0 }));
 vi.mock("#lib/server/code/agentFeed.ts", async (original) => {
@@ -56,13 +57,18 @@ const { releaseAsk, setReviewNote, clearReviewNote } =
 	await import("#lib/server/review/wording.ts");
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
+const { OpError } = await import("#lib/types/machineProtocol.ts");
+const { MachineLink } = await import("#lib/server/code/machines.ts");
 const { removeOwnedDevice } = await import("#lib/server/code/removeDevice.ts");
 const { setAgentUse } = await import("#lib/server/code/agentUse.ts");
 const { agentFeedOf } = await import("#lib/server/code/agentFeed.ts");
 const { keysOfUser } = await import("#lib/server/identity/personKey.ts");
 const { STEP_UP_WINDOW_MS } = await import("#lib/server/code/stepUp.ts");
 const sessionsRoute = await import("../../../../../routes/api/v3/agents/+server.ts");
+const { testRequest, TEST_ORIGIN } = await import("#lib/server/__tests__/testRequest.ts");
+const old = await import("../../../../../routes/api/v2/code/__tests__/forwarder.ts");
 const approvalsRoute = await import("../../../../../routes/api/v3/agents/approvals/+server.ts");
+const handoffRoute = await import("../../../../../routes/api/v3/agents/handoff/+server.ts");
 const workspacesRoute = await import("../../../../../routes/api/v3/workspaces/+server.ts");
 
 type User = Awaited<ReturnType<typeof twoUsers>>["owner"];
@@ -349,7 +355,10 @@ describe("agent sessions in the event feed", () => {
 			token
 		);
 		expect(archived.status).toBe(204);
-		expect(await take(stream, 1)).toEqual([agent(c, "b", "gone")]);
+		// Said as it was at once, and gone once the computer's list lacks it.
+		let [said] = await take(stream, 1);
+		if (isDeepStrictEqual(said, agent(c, "b", "running"))) [said] = await take(stream, 1);
+		expect(said).toEqual(agent(c, "b", "gone"));
 
 		const second = await computers.machine(
 			owner,
@@ -492,5 +501,106 @@ describe("agent sessions in the event feed", () => {
 		});
 		expect(await take(stream, 1)).toEqual([agent(c, "d", "running")]);
 		await quiet(stream);
+	}, 30_000);
+
+	it("says a session again when it is new, renamed or deleted, though its state is the same", async () => {
+		const { m, deviceId: c, sessionId: s } = await computers.machine(owner);
+		await database.collections.sessions.updateMany(
+			{ userId: owner.user._id },
+			{ $set: { authTime: new Date() } }
+		);
+		const token = await appToken(owner);
+		const stream = open(recent(owner));
+		await snapshotOf(stream);
+		const heard = (id: string, title: string, root?: string) =>
+			m.pushEvent(id, { kind: "session", session: fakeSession(id, { title }) }, root);
+
+		// Created, then heard of again unchanged, then renamed by its engine.
+		heard("n", "New");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "idle")]);
+		heard("n", "New");
+		await quiet(stream);
+		heard("n", "Named");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "idle")]);
+
+		// A sub-agent counts for its root, and a running root keeps its state.
+		status(m, "n", "busy");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "running")]);
+		heard("kid", "Task", "n");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "running")]);
+		status(m, "n", "idle");
+		expect(await take(stream, 1)).toEqual([agent(c, "n", "idle")]);
+
+		// Created and forked here, which this computer sends no event for either.
+		const link = new MachineLink(c);
+		const { session: made } = await link.sessionCreate({ workspaceId: "ws1", title: "Made" });
+		expect(await take(stream, 1)).toEqual([agent(c, made.id, "idle")]);
+		heard(made.id, "Made");
+		await quiet(stream);
+		m.onOp("session.fork", () => ({ session: fakeSession("fork") }));
+		await link.sessionFork({ sessionId: made.id });
+		expect(await take(stream, 1)).toEqual([agent(c, "fork", "idle")]);
+
+		// Renames made here, which this computer sends no event for.
+		m.model.sessions.push(fakeSession("acp"));
+		const input = { computerId: c, agentId: "acp" };
+		expect((await api(sessionsRoute.PATCH, { ...input, name: "One" }, token)).status).toBe(204);
+		expect(await take(stream, 1)).toEqual([agent(c, "acp", "idle")]);
+		const renamed = await testRequest(old.POST, {
+			path: `/api/v2/code/v1/agents/${s}/name?device=${c}`,
+			method: "POST",
+			headers: {
+				cookie: owner.cookie,
+				origin: TEST_ORIGIN,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ name: "Two" }),
+		});
+		expect(renamed.status).toBe(200);
+		expect(await take(stream, 1)).toEqual([agent(c, s, "idle")]);
+
+		// Deleted while idle.
+		expect((await api(sessionsRoute.DELETE, input, token)).status).toBe(204);
+		expect(await take(stream, 1)).toEqual([agent(c, "acp", "gone")]);
+		await quiet(stream);
+	}, 30_000);
+
+	it("says a forked session is gone when the handoff that made it fails and removes it", async () => {
+		const { m, deviceId: c, sessionId: s } = await computers.machine(owner);
+		await database.collections.sessions.updateMany(
+			{ userId: owner.user._id },
+			{ $set: { authTime: new Date() } }
+		);
+		const token = await appToken(owner);
+		const stream = open(recent(owner));
+		await snapshotOf(stream);
+		m.onOp("session.fork", () => {
+			const session = fakeSession("fork");
+			m.model.sessions.push(session);
+			return { session };
+		});
+		let fail: () => void = () => undefined;
+		m.onOp(
+			"session.prompt",
+			() => new Promise((_, reject) => (fail = () => reject(new OpError("unavailable", "no"))))
+		);
+		const handed = api(
+			handoffRoute.POST,
+			{ computerId: c, agentId: s, prompt: "go", carry: false, native: true },
+			token
+		);
+		expect(await take(stream, 1)).toEqual([agent(c, "fork", "idle")]);
+		await vi.waitFor(() => expect(m.opLog.some((o) => o.op === "session.prompt")).toBe(true));
+		fail();
+		expect((await handed).status).toBeGreaterThanOrEqual(400);
+		expect(await take(stream, 1)).toEqual([agent(c, "fork", "gone")]);
+	}, 30_000);
+
+	it("asks a computer for its sessions once a folder is added", async () => {
+		const { m, deviceId: c } = await computers.machine(owner);
+		const link = new MachineLink(c);
+		m.opLog.length = 0;
+		await link.workspaceCreate({ path: "/tmp/again" });
+		await vi.waitFor(() => expect(m.opLog.map((o) => o.op)).toContain("session.list"));
 	}, 30_000);
 });
