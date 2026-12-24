@@ -13,6 +13,8 @@ interface Setup {
 	owned?: boolean;
 	role?: string;
 	readerModel?: string | null;
+	/** The first answers to `/document-readers` that fail. */
+	readerFailures?: number;
 	documents?: {
 		id: string;
 		status: string;
@@ -31,7 +33,13 @@ const FILE_DOC: Setup["documents"] extends (infer D)[] | undefined ? D : never =
 };
 const TEXT_DOC = { id: "t1", status: "ready", hasFile: false, title: "pasted note" };
 
-function stub({ owned = true, role = "owner", readerModel = null, documents }: Setup = {}) {
+function stub({
+	owned = true,
+	role = "owner",
+	readerModel = null,
+	readerFailures = 0,
+	documents,
+}: Setup = {}) {
 	const posts: { url: string; body: unknown }[] = [];
 	const store = {
 		id: ID,
@@ -71,6 +79,8 @@ function stub({ owned = true, role = "owner", readerModel = null, documents }: S
 					defaultDocumentReaderId: "markitdown",
 					maxDocumentBytes: 1_000_000,
 				});
+			if (url.includes("/document-readers") && readerFailures-- > 0)
+				return new Response("", { status: 502 });
 			if (url.includes("/document-readers"))
 				return page(["markitdown", "docling", "mistral-ocr"].map((id) => ({ id })));
 			if (url.includes(`/knowledge-bases/${ID}/documents?`)) return page(docs);
@@ -130,6 +140,13 @@ describe("a base's reader", () => {
 				"New uploads to this knowledge base use this reader"
 			)
 		);
+	});
+
+	it("asks for the readers again while polling, until they have been read", async () => {
+		await open({ readerFailures: 1, documents: [{ ...FILE_DOC, status: "pending" }] });
+		const offered = () => [...select("kb-reader-current").options].map((o) => o.text);
+		expect(offered()).not.toContain("docling");
+		await vi.waitFor(() => expect(offered()).toContain("docling"), { timeout: 8_000 });
 	});
 
 	it("says it applies to files added from now on", async () => {
