@@ -3,7 +3,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import { base } from "#lib/utils/base.ts";
 	import { page } from "$app/state";
-	import { goto } from "$app/navigation";
+	import { goto, onNavigate } from "$app/navigation";
 	import { tick } from "svelte";
 	import { DropdownMenu } from "bits-ui";
 
@@ -104,6 +104,21 @@
 		inputEl?.select();
 	}
 
+	// The first click of the double click that starts an edit also opens the chat, and the router takes
+	// the focus away when that page arrives. That blur is not the user leaving: the edit stays, with
+	// its focus and caret.
+	let pageArriving = false;
+	onNavigate(() => {
+		if (!inlineEditing || document.activeElement !== inputEl) return;
+		const caret = [inputEl?.selectionStart ?? null, inputEl?.selectionEnd ?? null] as const;
+		pageArriving = true;
+		return () => {
+			pageArriving = false;
+			inputEl?.focus({ preventScroll: true });
+			inputEl?.setSelectionRange(...caret);
+		};
+	});
+
 	function commitInlineEdit() {
 		if (!inlineEditing || inlineCancelled) return;
 		const trimmed = inlineTitle.trim();
@@ -172,7 +187,9 @@
 					cancelInlineEdit();
 				}
 			}}
-			onblur={commitInlineEdit}
+			onblur={() => {
+				if (!pageArriving) commitInlineEdit();
+			}}
 			class="my-0 h-full min-w-0 flex-1 truncate border-none bg-transparent p-0 text-inherit outline-hidden first-letter:uppercase focus:ring-0"
 		/>
 	{:else}

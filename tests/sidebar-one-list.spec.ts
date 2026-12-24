@@ -170,6 +170,36 @@ async function seedProjectChats(db: Db, sessionId: string) {
 	}
 }
 
+test("a rename started by a double click survives the chat's page opening", async ({
+	page,
+	db,
+	session,
+}) => {
+	await seedConversation(db, session.sessionId, { title: "Travel costs" });
+	await page.goto(`${E2E_APP_BASE}/`);
+	await waitForHydration(page);
+	// The page of the chat arrives while the user is typing.
+	let arrive = () => {};
+	const held = new Promise<void>((resolve) => (arrive = resolve));
+	await page.route(/conversation/, async (route) => {
+		await held;
+		await route.continue();
+	});
+	const list = page.locator("nav.app-sidebar").getByTestId("sidebar-list");
+	await list.getByRole("link", { name: "Travel costs" }).dblclick();
+	const box = list.locator("div.group input");
+	await expect(box).toBeFocused();
+	await page.keyboard.type("Train");
+	arrive();
+	await page.waitForURL(/\/conversation\//);
+	await expect(page.locator("textarea").first()).toBeVisible();
+	await page.waitForTimeout(300); // the message box takes the focus two frames after the page opens
+	await expect(box).toBeFocused();
+	await page.keyboard.type(" fares");
+	await page.keyboard.press("Enter");
+	await expect(list.getByRole("link", { name: "Train fares" })).toBeVisible();
+});
+
 test("a project chat stays in step in the date list and under Projects", async ({
 	page,
 	db,
