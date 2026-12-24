@@ -15,15 +15,22 @@ export async function withholdStoredFile(
 	sha: string,
 	withheld: WithheldByPrivacy
 ): Promise<void> {
+	const mark = {
+		$set: {
+			"metadata.withheldRule": withheld.rule,
+			...(withheld.pipeline ? { "metadata.withheldPipeline": withheld.pipeline } : {}),
+		},
+	};
 	await collections.blobStore.update(
 		"files",
 		{ filename: `${conversationId.toString()}-${sha}` },
-		{
-			$set: {
-				"metadata.withheldRule": withheld.rule,
-				...(withheld.pipeline ? { "metadata.withheldPipeline": withheld.pipeline } : {}),
-			},
-		}
+		mark
+	);
+	// A picture converted from these bytes for a document holds the same content.
+	await collections.blobStore.update(
+		"files",
+		{ "metadata.conversation": conversationId.toString(), "metadata.convertedFrom": sha },
+		mark
 	);
 	// Addressed by the file's hash, not by position: messages may be added or removed meanwhile.
 	await collections.conversations.updateOne(

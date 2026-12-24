@@ -6,6 +6,7 @@
  * (`AgentView`'s "Handed off from ‹title›", a title-based link, per the spec's "keep it simple").
  */
 import { randomUUID } from "node:crypto";
+import { forgetEarlierSession } from "#lib/server/code/reusedSessionId.ts";
 import { agentFeedForget } from "#lib/server/code/agentFeed.ts";
 import { buildHandoffHistory } from "#lib/server/code/handoff.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
@@ -99,6 +100,7 @@ export async function handoffSession(
 		}
 		if (forked) {
 			const fork = forked.session;
+			await forgetEarlierSession(targetDevice.userId, targetDeviceId, fork.id);
 			try {
 				if (modeId && modeId !== fork.modeId) {
 					await callOp(() => link.sessionSetMode({ sessionId: fork.id, modeId }));
@@ -165,6 +167,7 @@ export async function handoffSession(
 		})
 	);
 
+	await forgetEarlierSession(targetDevice.userId, targetDeviceId, session.id);
 	// A session of its own, created here. A native fork above gets no such mark: it starts with
 	// words Cerea may never have seen.
 	await recordSessionCreated({

@@ -116,7 +116,7 @@ A profile that was just added pairs its computer once, when the user is first se
 the app: no second sign-in in the system browser and no Approve step in the web app. The CLI's
 `galopin enroll` keeps the second sign-in (the device code). Only a `--connectors-only` enrolment has no
 Approve step (such a machine pairs itself at its first hello, below, so there is no connectors Confirm
-left for the app to skip); a coding-agent enrolment keeps its Confirm in Agents.
+left for the app to skip); a coding-agent enrolment keeps its Confirm under Computers.
 
 1. The profile carries `pairDue` (set by `profile:add`, never for a profile that existed before,
    cleared the moment the pairing is tried, whatever the outcome: "once"). On a page load of the
@@ -134,7 +134,7 @@ left for the app to skip); a coding-agent enrolment keeps its Confirm in Agents.
    one expectation for (this session's user, this machine id), valid ten minutes. It no longer decides
    anything: a connectors-only machine arrives `paired` at its first hello whether or not the app asked
    (the hello only uses the record up so it does not linger), and a coding-agent computer keeps its
-   explicit Confirm in Agents. The call needs the sign-in to be younger than 7 days only where it
+   explicit Confirm under Computers. The call needs the sign-in to be younger than 7 days only where it
    pairs a row that connected first and is still `pending` (from before this change; recorded `approve`);
    otherwise it answers 200 whatever the sign-in's age, but records the expectation (or upgrades a row
    that paired itself to `app`) only on a fresh sign-in; a removed
@@ -298,7 +298,7 @@ give**, each with a check or a cross and its one action, from facts the main pro
   `enroll --yes` for the same profile with agents on, start). Whether the account may use agents is
   the per-user `codeAgentsEnabled` of `/api/v2/feature-flags`, read with the profile's web session
   (`account.ts`); when false the row reads "Not available on your account" with no button. An agent
-  computer reads "Waiting for confirmation in Agents" while `/api/v2/code/devices` lists a pending
+  computer reads "Waiting for confirmation under Computers in the chat" while `/api/v2/code/devices` lists a pending
   row with this computer's host name (the list has no machine id; the match is by name).
 - **Browser**: the embedded one, set up with pairing (`ensureAppBrowser`: after `galopin:pair`, and
   once per start for a paired profile). A check only when `mcp.json`'s `cerea-playwright` entry has

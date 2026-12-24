@@ -11,6 +11,8 @@ export type LoadReport =
 	| { name: string; status: "unknown"; suggestions?: string[] }
 	/** More than one connector matches the name (or offers the tool): none is loaded. */
 	| { name: string; status: "ambiguous"; candidates: string[] }
+	/** A tool call no listed connector offers, while these, never listed, are not loaded. */
+	| { name: string; status: "not loaded"; candidates: string[] }
 	| { name: string; status: "switched off" }
 	| { name: string; status: "needs sign-in" }
 	/** Another connector has this name and was kept; this one is left out until renamed. */
@@ -56,6 +58,8 @@ export function connectorCatalogNotice(connectors: TurnConnector[]): string {
 
 function describe(report: LoadReport): string {
 	switch (report.status) {
+		case "not loaded":
+			return `These connectors are not loaded yet: ${report.candidates.join(", ")}.`;
 		case "loaded":
 			return `Loaded ${report.name}. Its tools are available from now on: ${report.tools.join(", ") || "none listed"}.`;
 		case "already":

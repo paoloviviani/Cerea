@@ -35,6 +35,8 @@ export const MAX_PICTURES = 20;
 /** One picture, and all of them together. */
 export const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
 export const MAX_TOTAL_PICTURE_BYTES = 20 * 1024 * 1024;
+/** A converted WebP stays PNG up to this size; a larger opaque one becomes JPEG. */
+const MAX_WEBP_PNG_BYTES = 2 * 1024 * 1024;
 /** The Markdown itself (the document service accepts 500 000 characters). */
 export const MAX_MARKDOWN_CHARS = 500_000;
 /** The HTML sent to Chromium, pictures included (Gotenberg takes 32 MB per request). */
@@ -127,10 +129,19 @@ function sniff(bytes: Uint8Array): Sniffed {
 	return "other";
 }
 
-async function toPng(bytes: Uint8Array, what: string): Promise<Buffer> {
+/** A WebP picture as PNG, or as JPEG when that PNG is large (a photo) and nothing shows through. */
+async function fromWebp(
+	bytes: Uint8Array,
+	what: string
+): Promise<{ bytes: Buffer; mime: "image/png" | "image/jpeg" }> {
 	try {
 		const { default: sharp } = await import("sharp");
-		return await sharp(Buffer.from(bytes), { limitInputPixels: 40_000_000 }).png().toBuffer();
+		const image = sharp(Buffer.from(bytes), { limitInputPixels: 40_000_000 });
+		const png = await image.png().toBuffer();
+		if (png.byteLength > MAX_WEBP_PNG_BYTES && (await image.stats()).isOpaque) {
+			return { bytes: await image.jpeg({ quality: 90 }).toBuffer(), mime: "image/jpeg" };
+		}
+		return { bytes: png, mime: "image/png" };
 	} catch (err) {
 		logger.warn({ err }, "native_export_picture_convert_failed");
 		throw new ExportError("picture", `The picture ${what} could not be read; it may be damaged.`);
@@ -172,9 +183,9 @@ async function fetchPicture(
 }
 
 /**
- * Every picture of the Markdown, fetched, checked and brought to PNG, JPEG or GIF (WebP becomes PNG), named
- * `img-N.ext`. Throws `ExportError` for an address on the web, a missing or damaged picture, an SVG, or too
- * many or too large pictures.
+ * Every picture of the Markdown, fetched, checked and brought to PNG, JPEG or GIF (WebP becomes PNG,
+ * or JPEG when it is opaque and its PNG is over 2 MB), named `img-N.ext`. Throws `ExportError` for an
+ * address on the web, a missing or damaged picture, an SVG, or too many or too large pictures.
  */
 export async function preparePictures(
 	markdown: string,
@@ -203,9 +214,10 @@ export async function preparePictures(
 		if (kind === "other") {
 			throw new ExportError("picture", `Picture ${label} is not a PNG, JPEG, GIF or WebP image.`);
 		}
-		const mime =
-			kind === "jpeg" ? "image/jpeg" : kind === "gif" ? "image/gif" : ("image/png" as const);
-		const bytes = kind === "webp" ? await toPng(raw, label) : Buffer.from(raw);
+		const { bytes, mime } =
+			kind === "webp"
+				? await fromWebp(raw, label)
+				: { bytes: Buffer.from(raw), mime: `image/${kind}` as const };
 		total += bytes.byteLength;
 		if (total > MAX_TOTAL_PICTURE_BYTES) {
 			throw new ExportError(

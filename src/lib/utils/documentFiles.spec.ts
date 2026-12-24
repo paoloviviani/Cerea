@@ -52,4 +52,16 @@ describe("document file references", () => {
 			"Look: the chart done"
 		);
 	});
+
+	it("shows and hides a reference that has a title or brackets in its alt text", () => {
+		const md = `![a [1]](cerea-file:${sha} "t")`;
+		expect(showFileRefs(md, "", "c1")).toBe(`![a [1]](/conversation/c1/output/${sha} "t")`);
+		expect(withoutFileRefs(md)).toBe("a [1]");
+	});
+
+	it("takes a title with escaped quotes", () => {
+		const md = `![a](cerea-file:${sha} "say \\"hi\\"")`;
+		expect(showFileRefs(md, "", "c1")).toBe(`![a](/conversation/c1/output/${sha} "say \\"hi\\"")`);
+		expect(withoutFileRefs(md)).toBe("a");
+	});
 });

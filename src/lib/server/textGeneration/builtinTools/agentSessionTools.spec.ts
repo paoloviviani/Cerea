@@ -45,6 +45,7 @@ import {
 import { stopPassTiming } from "#lib/server/code/stopAgentWork.ts";
 import { forgetSession } from "#lib/server/code/chatWake.ts";
 import { EXTERNAL_BUILTIN_TOOLS, UNTRUSTED_DESCRIPTION_SUFFIX } from "../untrusted";
+import { recordSessionCreated } from "#lib/server/code/messageOrigins.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const flags = vi.hoisted(() => ({
@@ -1747,6 +1748,14 @@ describe("agent_delete", () => {
 		expect(parse(await del(session.id))).toMatchObject({ deleted: true });
 	});
 
+	it("takes no card of an earlier session for a new one under the same id", async () => {
+		const session = addSession(machine);
+		await conversationWith(conversationId, card("started", session.id));
+		await recordSessionCreated({ userId: person.user._id, deviceId, sessionId: session.id });
+		expect(errorOf(await del(session.id))).toBe(NOT_STARTED_BY_THIS_CHAT);
+		expect(deletes()).toEqual([]);
+	});
+
 	it("refuses a session it only prompted, or has nothing to do with", async () => {
 		const prompted = addSession(machine);
 		parse(await run(AGENT_SEND_TOOL_NAME, { deviceId, sessionId: prompted.id, prompt: "go on" }));
@@ -1762,12 +1771,31 @@ describe("agent_delete", () => {
 		expect(deletes()).toEqual([]);
 	});
 
+	it("does not count what another conversation sent to an earlier session of this id", async () => {
+		const session = await started();
+		const elsewhere = new ObjectId();
+		await conversationWith(elsewhere, card("prompted", session.id));
+		await collections.codeAudit.insertOne({
+			_id: new ObjectId(),
+			userId: await writeOwnerKey(person.user._id),
+			deviceId: new ObjectId(deviceId),
+			sessionId: session.id,
+			conversationId: elsewhere.toString(),
+			action: "agent.send",
+			outcome: "ok",
+			at: new Date(Date.now() - 60_000),
+		} as never);
+		expect(parse(await del(session.id))).toMatchObject({ deleted: true });
+	});
+
 	it.each(["audit row", "stored card"])(
 		"refuses one another conversation prompted since (%s)",
 		async (from) => {
 			const session = await started({ status: "busy" });
 			const elsewhere = new ObjectId();
 			if (from === "stored card") {
+				// Cards count only for a session Cerea has no record of creating.
+				await collections.codeMessageOrigins.deleteMany({ sessionId: session.id });
 				await conversationWith(elsewhere, card("prompted", session.id));
 			} else {
 				session.status = "idle";
@@ -1990,7 +2018,16 @@ describe("agent_delete", () => {
 		const elsewhere = new ObjectId();
 		machine.onOp<{ sessionId: string }>("session.cancel", async () => {
 			session.status = "idle";
-			await conversationWith(elsewhere, card("prompted", session.id));
+			await collections.codeAudit.insertOne({
+				_id: new ObjectId(),
+				userId: await writeOwnerKey(person.user._id),
+				deviceId: new ObjectId(deviceId),
+				sessionId: session.id,
+				conversationId: elsewhere.toString(),
+				action: "agent.send",
+				outcome: "ok",
+				at: new Date(),
+			} as never);
 			return {};
 		});
 		expect(errorOf(await del(session.id))).toBe(PROMPTED_AFTER_STOP);

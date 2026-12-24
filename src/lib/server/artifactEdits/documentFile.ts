@@ -18,7 +18,7 @@ import {
 	writeAttachment,
 } from "#lib/server/files/uploadFile.ts";
 import { collectArtifacts, type ArtifactVersion } from "#lib/utils/artifacts.ts";
-import { fileRef } from "#lib/utils/documentFiles.ts";
+import { PICTURE_MIMES, fileRef } from "#lib/utils/documentFiles.ts";
 import {
 	MessageCodeExecutionUpdateType,
 	MessageUpdateType,
@@ -166,9 +166,6 @@ export async function makeWordFile(
 	}
 }
 
-/** What can be placed in a document: pictures a browser and the exports both show. */
-export const DOCUMENT_PICTURES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-
 /**
  * A picture added in the document editor: stored as a file of the chat, the same store and limits
  * as an upload, and answered as the reference the Markdown holds (`utils/documentFiles.ts`).
@@ -180,7 +177,7 @@ export async function storeDocumentPicture(
 ) {
 	// What the bytes are decides, not what the browser said.
 	const sniffed = (await fileTypeFromBuffer(new Uint8Array(await file.arrayBuffer())))?.mime;
-	if (!sniffed || !DOCUMENT_PICTURES.has(sniffed)) error(415, "Only pictures can be added here.");
+	if (!sniffed || !PICTURE_MIMES.has(sniffed)) error(415, "Only pictures can be added here.");
 	try {
 		const stored = await writeAttachment(
 			new File([file], file.name || "picture", { type: sniffed }),

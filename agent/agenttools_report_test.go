@@ -431,3 +431,25 @@ func quiesceReports(t *testing.T, at *agentTools, spawner string) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// An id can be given out again after a session vanished outside galopin: the
+// new session's turns are not the old delegate's.
+func TestAReusedIDDoesNotReportToTheOldSpawner(t *testing.T) {
+	r := reportRig(t)
+	child := r.spawn(map[string]any{})
+	dir, wsID, operr := r.mc.resolveSession(child)
+	if operr != nil {
+		t.Fatal(operr)
+	}
+	w, ok := r.mc.workspaces.Get(wsID)
+	if !ok || w.Path != dir {
+		t.Fatalf("workspace %q of %s not found", wsID, child)
+	}
+	r.mc.trackNewSession(w, backend.Session{ID: child})
+	r.finishTurn(child, "Somebody else's answer.")
+	for _, p := range r.toCaller() {
+		if strings.Contains(p.prompt.Text, "Report from") || strings.Contains(p.prompt.Text, "Somebody else's answer.") {
+			t.Errorf("the old spawner got %q", p.prompt.Text)
+		}
+	}
+}

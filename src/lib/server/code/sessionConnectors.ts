@@ -246,6 +246,19 @@ export async function getSessionConnectorKeys(
 	return options.filter((o) => !gone.has(o.key)).map((o) => o.key);
 }
 
+/** Forget what a session turned off: it is deleted, or has every connector on again. */
+export async function deleteSessionConnectors(
+	userId: OwnerKey,
+	deviceId: string,
+	sessionId: string
+): Promise<void> {
+	await collections.codeSessionConnectors.deleteMany({
+		userId: await ownerFilterValue(userId),
+		deviceId,
+		sessionId,
+	});
+}
+
 export class SessionConnectorsError extends Error {}
 
 /**
@@ -270,11 +283,7 @@ export async function setSessionConnectorKeys(
 	}
 	const off = inherited.filter((k) => !wanted.has(k));
 	if (off.length === 0) {
-		await collections.codeSessionConnectors.deleteMany({
-			userId: await ownerFilterValue(userId),
-			deviceId,
-			sessionId,
-		});
+		await deleteSessionConnectors(userId, deviceId, sessionId);
 	} else {
 		const now = new Date();
 		await writeOwnedRow(

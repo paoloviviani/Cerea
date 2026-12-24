@@ -4,10 +4,13 @@
  * chat's `agent_delete`.
  */
 import { agentFeedForget } from "#lib/server/code/agentFeed.ts";
+import { dropSessionWakes } from "#lib/server/code/chatWake.ts";
 import { codeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { logger } from "#lib/server/logger.ts";
+import { deleteSessionChats } from "#lib/server/code/panel/sessionChats.ts";
 import { deleteSessionOrigins } from "#lib/server/code/messageOrigins.ts";
 import { deleteSessionReviewMarks } from "#lib/server/code/reviewMarks.ts";
+import { deleteSessionConnectors } from "#lib/server/code/sessionConnectors.ts";
 import {
 	isListingIncomplete,
 	isSessionAlreadyGone,
@@ -104,6 +107,17 @@ export async function deleteCodeSession(
 	);
 	await deleteSessionOrigins(device.userId, deviceId, sessionId).catch((err) =>
 		logger.error({ err, sessionId }, "failed to delete a deleted session's prompt origins")
+	);
+	// goose gives a deleted session's id out again: the next one must inherit neither its chat nor
+	// its connectors.
+	await deleteSessionChats(device.userId, deviceId, sessionId).catch((err) =>
+		logger.error({ err, sessionId }, "failed to delete a deleted session's chat link")
+	);
+	await deleteSessionConnectors(device.userId, deviceId, sessionId).catch((err) =>
+		logger.error({ err, sessionId }, "failed to delete a deleted session's connector choice")
+	);
+	await dropSessionWakes(device.userId, deviceId, sessionId).catch((err) =>
+		logger.error({ err, sessionId }, "failed to drop a deleted session's waiting wake")
 	);
 	// The copies of the files the session showed (ADR 0150 item 3), with their share links when those exist.
 	await deleteScope(device.userId, { kind: "agentSession", deviceId, sessionId }).catch((err) =>
